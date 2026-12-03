@@ -1,0 +1,42 @@
+# mail-budget
+
+Monorepo for the newsletter platform: pnpm workspaces + Turborepo.
+
+```
+apps/
+  web/   Next.js 16 (App Router, TypeScript, Tailwind)   → http://localhost:3000
+  api/   NestJS 12 (ESM, Vitest, oxlint)                  → http://localhost:4000
+packages/   shared code goes here (block registry, validation, email, types)
+```
+
+## Setup
+
+Needs Node 22+ and pnpm. If `pnpm` isn't installed:
+
+```bash
+corepack enable pnpm
+```
+
+Then:
+
+```bash
+pnpm install
+pnpm dev          # runs web and api together
+```
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `pnpm dev` | Start every app in watch mode |
+| `pnpm build` | Build every app (Turbo caches results) |
+| `pnpm lint` | Lint every app |
+| `pnpm test` | Run unit tests |
+| `pnpm --filter @mail-budget/web dev` | Run one app only |
+| `pnpm --filter @mail-budget/api add <pkg>` | Add a dependency to one app |
+
+## Adding a shared package
+
+Create `packages/<name>/package.json` with `"name": "@mail-budget/<name>"`, then add
+`"@mail-budget/<name>": "workspace:*"` to the app that uses it and run `pnpm install`.
+Keep shared packages free of Next and Nest imports so both apps can use them.
