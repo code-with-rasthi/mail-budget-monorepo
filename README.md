@@ -40,3 +40,14 @@ pnpm dev          # runs web and api together
 Create `packages/<name>/package.json` with `"name": "@mail-budget/<name>"`, then add
 `"@mail-budget/<name>": "workspace:*"` to the app that uses it and run `pnpm install`.
 Keep shared packages free of Next and Nest imports so both apps can use them.
+
+## Puck
+
+`apps/web` includes a minimal Puck setup:
+
+| Path | What it is |
+|---|---|
+| `src/puck/config.tsx` | The block list (Heading, Text). Add blocks here. |
+| `src/puck/storage.ts` | Saves the page to `localStorage` until the API exists. |
+| `/editor` | The default Puck editor. **Publish** saves the page. |
+| `/preview` | Renders the published page with `<Render>`. |
