@@ -1,0 +1,446 @@
+// Mail Budget database schema.
+// Conventions: UUIDv7 ids, snake_case tables and columns, timestamptz everywhere,
+// child rows of a publication are deleted with it.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Enums ───────────────────────────────────────────────────────────────────
+
+enum OAuthProvider {
+  GOOGLE
+  GITHUB
+}
+
+enum MemberRole {
+  OWNER
+  ADMIN
+  EDITOR
+  WRITER
+}
+
+enum TemplateKind {
+  WEB
+  EMAIL
+}
+
+enum PageType {
+  HOME
+  ARCHIVE
+  POST // layout used for every post page
+  PAGE // any custom page (about, subscribe, …)
+}
+
+enum DomainPurpose {
+  WEBSITE
+  SENDING
+}
+
+enum DomainStatus {
+  PENDING
+  VERIFIED
+  FAILED
+}
+
+enum PostStatus {
+  DRAFT
+  SCHEDULED
+  PUBLISHED
+  ARCHIVED
+}
+
+enum PostAudience {
+  EVERYONE
+  FREE
+  PAID
+}
+
+enum SubscriberStatus {
+  ACTIVE
+  UNSUBSCRIBED
+  BOUNCED
+  COMPLAINED
+}
+
+enum SubscriberTier {
+  FREE
+  PAID
+}
+
+enum SubscriberSource {
+  WEBSITE
+  IMPORT
+  MANUAL
+  API
+  REFERRAL
+}
+
+enum EmailSendStatus {
+  QUEUED
+  SENDING
+  SENT
+  FAILED
+  CANCELED
+}
+
+enum EmailEventType {
+  DELIVERED
+  OPENED
+  CLICKED
+  BOUNCED
+  COMPLAINED
+  UNSUBSCRIBED
+}
+
+// ─── Accounts & auth ─────────────────────────────────────────────────────────
+
+model User {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  email           String    @unique // stored lower-cased
+  name            String?
+  avatarUrl       String?   @map("avatar_url")
+  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(3)
+  lastLoginAt     DateTime? @map("last_login_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  accounts    OAuthAccount[]
+  sessions    Session[]
+  memberships PublicationMember[]
+  posts       Post[]
+  templates   Template[]
+
+  @@map("users")
+}
+
+// One row per linked sign-in provider (a user can link Google and GitHub).
+model OAuthAccount {
+  id                String        @id @default(uuid(7)) @db.Uuid
+  userId            String        @map("user_id") @db.Uuid
+  provider          OAuthProvider
+  providerAccountId String        @map("provider_account_id")
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@map("oauth_accounts")
+}
+
+// Refresh-token sessions. Only a hash of the token is stored.
+model Session {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  refreshTokenHash String    @unique @map("refresh_token_hash")
+  userAgent        String?   @map("user_agent")
+  ipAddress        String?   @map("ip_address")
+  expiresAt        DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+// ─── Publications ────────────────────────────────────────────────────────────
+
+model Publication {
+  id                    String    @id @default(uuid(7)) @db.Uuid
+  name                  String
+  slug                  String    @unique // subdomain: <slug>.mailbudget.app
+  description           String?
+  logoUrl               String?   @map("logo_url")
+  brandColor            String    @default("#2F5BEA") @map("brand_color")
+  category              String?
+  language              String    @default("en")
+  timezone              String    @default("UTC")
+  onboardingStep        Int       @default(1) @map("onboarding_step")
+  onboardingCompletedAt DateTime? @map("onboarding_completed_at") @db.Timestamptz(3)
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt             DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  members         PublicationMember[]
+  emailSettings   EmailSettings?
+  website         Website?
+  domains         Domain[]
+  templates       Template[]
+  posts           Post[]
+  subscribers     Subscriber[]
+  emailSends      EmailSend[]
+  formSubmissions FormSubmission[]
+
+  @@map("publications")
+}
+
+model PublicationMember {
+  publicationId String     @map("publication_id") @db.Uuid
+  userId        String     @map("user_id") @db.Uuid
+  role          MemberRole @default(WRITER)
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([publicationId, userId])
+  @@index([userId])
+  @@map("publication_members")
+}
+
+// Sender details and defaults for every email the publication sends.
+model EmailSettings {
+  publicationId     String   @id @map("publication_id") @db.Uuid
+  fromName          String   @map("from_name")
+  fromEmail         String?  @map("from_email") // null until a sending domain is verified
+  replyToEmail      String?  @map("reply_to_email")
+  mailingAddress    String?  @map("mailing_address") // required by anti-spam laws before sending
+  defaultTemplateId String?  @map("default_template_id") @db.Uuid
+  trackOpens        Boolean  @default(true) @map("track_opens")
+  trackClicks       Boolean  @default(true) @map("track_clicks")
+  showReadOnline    Boolean  @default(true) @map("show_read_online")
+  paywallPreview    Boolean  @default(false) @map("paywall_preview")
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  publication     Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  defaultTemplate Template?   @relation("DefaultEmailTemplate", fields: [defaultTemplateId], references: [id], onDelete: SetNull)
+
+  @@map("email_settings")
+}
+
+// ─── Templates (web + email) ─────────────────────────────────────────────────
+
+// publication_id NULL = a starter template everyone can copy.
+// content is the editor (Puck) JSON; version is for optimistic locking on save.
+model Template {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  kind             TemplateKind
+  publicationId    String?      @map("publication_id") @db.Uuid
+  sourceTemplateId String?      @map("source_template_id") @db.Uuid
+  createdById      String?      @map("created_by_id") @db.Uuid
+  name             String
+  description      String?
+  thumbnailUrl     String?      @map("thumbnail_url")
+  content          Json
+  schemaVersion    Int          @map("schema_version")
+  version          Int          @default(1)
+  isArchived       Boolean      @default(false) @map("is_archived")
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  publication    Publication? @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  sourceTemplate Template?    @relation("TemplateCopies", fields: [sourceTemplateId], references: [id], onDelete: SetNull)
+  copies         Template[]   @relation("TemplateCopies")
+  createdBy      User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  defaultFor EmailSettings[] @relation("DefaultEmailTemplate")
+  websites   Website[]
+  posts      Post[]
+  emailSends EmailSend[]
+
+  @@index([publicationId, kind])
+  @@index([kind, isArchived])
+  @@map("templates")
+}
+
+// ─── Website ─────────────────────────────────────────────────────────────────
+
+model Website {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  publicationId String    @unique @map("publication_id") @db.Uuid
+  templateId    String?   @map("template_id") @db.Uuid // starter it was created from
+  theme         Json? // theme tokens shared by every page
+  publishedAt   DateTime? @map("published_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  publication Publication   @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  template    Template?     @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  pages       WebsitePage[]
+
+  @@map("websites")
+}
+
+// draft = what the editor autosaves; published = what readers see.
+model WebsitePage {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  websiteId      String    @map("website_id") @db.Uuid
+  type           PageType  @default(PAGE)
+  path           String // "/", "/about", "/p/:slug"
+  title          String
+  draft          Json
+  published      Json?
+  schemaVersion  Int       @map("schema_version")
+  version        Int       @default(1)
+  seoTitle       String?   @map("seo_title")
+  seoDescription String?   @map("seo_description")
+  publishedAt    DateTime? @map("published_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  website         Website          @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  formSubmissions FormSubmission[]
+
+  @@unique([websiteId, path])
+  @@map("website_pages")
+}
+
+model Domain {
+  id            String        @id @default(uuid(7)) @db.Uuid
+  publicationId String        @map("publication_id") @db.Uuid
+  hostname      String        @unique
+  purpose       DomainPurpose
+  status        DomainStatus  @default(PENDING)
+  dnsRecords    Json?         @map("dns_records") // records the user must add, with per-record status
+  verifiedAt    DateTime?     @map("verified_at") @db.Timestamptz(3)
+  lastCheckedAt DateTime?     @map("last_checked_at") @db.Timestamptz(3)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@index([publicationId])
+  @@map("domains")
+}
+
+// Submissions from custom forms placed on website pages.
+model FormSubmission {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  publicationId String   @map("publication_id") @db.Uuid
+  pageId        String?  @map("page_id") @db.Uuid
+  formId        String   @map("form_id") // id of the Form block inside the page JSON
+  data          Json
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  publication Publication  @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  page        WebsitePage? @relation(fields: [pageId], references: [id], onDelete: SetNull)
+
+  @@index([publicationId, formId, createdAt])
+  @@map("form_submissions")
+}
+
+// ─── Posts ───────────────────────────────────────────────────────────────────
+
+model Post {
+  id                   String       @id @default(uuid(7)) @db.Uuid
+  publicationId        String       @map("publication_id") @db.Uuid
+  authorId             String?      @map("author_id") @db.Uuid
+  emailTemplateId      String?      @map("email_template_id") @db.Uuid // null = publication default
+  title                String
+  subtitle             String?
+  slug                 String
+  excerpt              String?
+  coverImageUrl        String?      @map("cover_image_url")
+  content              Json // post editor JSON
+  contentSchemaVersion Int          @map("content_schema_version")
+  status               PostStatus   @default(DRAFT)
+  audience             PostAudience @default(EVERYONE)
+  sendEmail            Boolean      @default(true) @map("send_email")
+  publishOnWeb         Boolean      @default(true) @map("publish_on_web")
+  seoTitle             String?      @map("seo_title")
+  seoDescription       String?      @map("seo_description")
+  scheduledAt          DateTime?    @map("scheduled_at") @db.Timestamptz(3)
+  publishedAt          DateTime?    @map("published_at") @db.Timestamptz(3)
+  version              Int          @default(1)
+  createdAt            DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt            DateTime?    @map("deleted_at") @db.Timestamptz(3)
+
+  publication   Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  author        User?       @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  emailTemplate Template?   @relation(fields: [emailTemplateId], references: [id], onDelete: SetNull)
+  emailSends    EmailSend[]
+
+  @@unique([publicationId, slug])
+  @@index([publicationId, status, publishedAt])
+  @@index([status, scheduledAt]) // scheduler picks due posts
+  @@map("posts")
+}
+
+// ─── Subscribers ─────────────────────────────────────────────────────────────
+
+model Subscriber {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  publicationId  String           @map("publication_id") @db.Uuid
+  email          String // stored lower-cased
+  name           String?
+  status         SubscriberStatus @default(ACTIVE)
+  tier           SubscriberTier   @default(FREE)
+  source         SubscriberSource @default(WEBSITE)
+  metadata       Json?
+  subscribedAt   DateTime         @default(now()) @map("subscribed_at") @db.Timestamptz(3)
+  confirmedAt    DateTime?        @map("confirmed_at") @db.Timestamptz(3) // double opt-in
+  unsubscribedAt DateTime?        @map("unsubscribed_at") @db.Timestamptz(3)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  publication Publication  @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  emailEvents EmailEvent[]
+
+  @@unique([publicationId, email])
+  @@index([publicationId, status, tier])
+  @@index([publicationId, subscribedAt])
+  @@map("subscribers")
+}
+
+// ─── Email sending & analytics ───────────────────────────────────────────────
+
+// One send of a post (or a test/one-off email) to an audience.
+// The *_count columns are rolled up from email_events for fast dashboards.
+model EmailSend {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  publicationId  String          @map("publication_id") @db.Uuid
+  postId         String?         @map("post_id") @db.Uuid
+  templateId     String?         @map("template_id") @db.Uuid
+  subject        String
+  previewText    String?         @map("preview_text")
+  audience       PostAudience
+  status         EmailSendStatus @default(QUEUED)
+  recipientCount Int             @default(0) @map("recipient_count")
+  deliveredCount Int             @default(0) @map("delivered_count")
+  openCount      Int             @default(0) @map("open_count")
+  clickCount     Int             @default(0) @map("click_count")
+  bounceCount    Int             @default(0) @map("bounce_count")
+  scheduledAt    DateTime?       @map("scheduled_at") @db.Timestamptz(3)
+  startedAt      DateTime?       @map("started_at") @db.Timestamptz(3)
+  completedAt    DateTime?       @map("completed_at") @db.Timestamptz(3)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  publication Publication  @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  post        Post?        @relation(fields: [postId], references: [id], onDelete: SetNull)
+  template    Template?    @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  events      EmailEvent[]
+
+  @@index([publicationId, createdAt])
+  @@index([postId])
+  @@map("email_sends")
+}
+
+// High-volume table: one row per delivery/open/click/bounce from the email provider.
+model EmailEvent {
+  id                BigInt         @id @default(autoincrement())
+  sendId            String         @map("send_id") @db.Uuid
+  subscriberId      String         @map("subscriber_id") @db.Uuid
+  type              EmailEventType
+  url               String? // clicked link
+  providerMessageId String?        @map("provider_message_id")
+  occurredAt        DateTime       @default(now()) @map("occurred_at") @db.Timestamptz(3)
+
+  send       EmailSend  @relation(fields: [sendId], references: [id], onDelete: Cascade)
+  subscriber Subscriber @relation(fields: [subscriberId], references: [id], onDelete: Cascade)
+
+  @@index([sendId, type])
+  @@index([subscriberId, occurredAt])
+  @@map("email_events")
+}

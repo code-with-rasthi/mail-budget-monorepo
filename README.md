@@ -20,9 +20,14 @@ corepack enable pnpm
 Then:
 
 ```bash
+docker compose up -d                       # Postgres for the api
+cp apps/api/.env.example apps/api/.env
 pnpm install
-pnpm dev          # runs web and api together
+pnpm --filter @mail-budget/api db:migrate  # create the tables
+pnpm dev                                   # runs web and api together
 ```
+
+Database details: [apps/api/README.md](apps/api/README.md).
 
 ## Commands
 
