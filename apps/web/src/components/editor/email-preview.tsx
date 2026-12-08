@@ -1,0 +1,162 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { NewsletterData } from "@/puck/newsletter/model";
+import { renderNewsletter } from "@/puck/newsletter/render";
+import { EditorIcon } from "./editor-icon";
+import styles from "./editor-shell.module.css";
+
+export function downloadEmailHtml(html: string) {
+  const url = URL.createObjectURL(
+    new Blob([html], { type: "text/html;charset=utf-8" }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "budgetly-newsletter.html";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function EmailPreview({
+  data,
+  onClose,
+}: {
+  data: NewsletterData;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const [tab, setTab] = useState<"preview" | "html">("preview");
+  const [device, setDevice] = useState<"desktop" | "phone">("desktop");
+  const result = useMemo(() => renderNewsletter(data), [data]);
+  useEffect(() => {
+    const previous = document.activeElement;
+    const element = dialog.current!;
+    element.showModal();
+    closeButton.current?.focus();
+    return () => {
+      element.close();
+      if (previous instanceof HTMLElement) previous.focus();
+    };
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      className={styles.emailDialog}
+      aria-labelledby="email-preview-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+    >
+      <header className={styles.previewHeader}>
+        <div>
+          <h2 id="email-preview-title">Email preview</h2>
+          <p>{data.root.props?.subject || "Untitled newsletter"}</p>
+        </div>
+        <div className={styles.previewHeaderActions}>
+          <button
+            type="button"
+            onClick={() => downloadEmailHtml(result.html)}
+            disabled={result.issues.length > 0}
+            className={styles.exportButton}
+          >
+            Download HTML
+          </button>
+          <button
+            type="button"
+            ref={closeButton}
+            aria-label="Close email preview"
+            className={styles.closePreview}
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </div>
+      </header>
+      <div className={styles.previewTabs}>
+        <div role="tablist" aria-label="Email preview view">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "preview"}
+            aria-controls="email-preview-content"
+            onClick={() => setTab("preview")}
+          >
+            Preview
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "html"}
+            aria-controls="email-preview-content"
+            onClick={() => setTab("html")}
+          >
+            HTML source
+          </button>
+        </div>
+        {tab === "preview" && (
+          <div className={styles.deviceSwitch}>
+            <button
+              type="button"
+              aria-label="Desktop email preview"
+              aria-pressed={device === "desktop"}
+              onClick={() => setDevice("desktop")}
+            >
+              <EditorIcon name="desktop" size={15} />
+            </button>
+            <button
+              type="button"
+              aria-label="Phone email preview"
+              aria-pressed={device === "phone"}
+              onClick={() => setDevice("phone")}
+            >
+              <EditorIcon name="phone" size={15} />
+            </button>
+          </div>
+        )}
+      </div>
+      {result.issues.length > 0 && (
+        <div className={styles.exportIssues} role="alert">
+          <strong>Before exporting</strong>
+          <ul>
+            {result.issues.map((issue, index) => (
+              <li key={`${issue.blockId}-${index}`}>{issue.message}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div
+        id="email-preview-content"
+        className={styles.previewContent}
+        role="tabpanel"
+        aria-label={tab === "preview" ? "Rendered email" : "Email HTML source"}
+      >
+        {tab === "html" ? (
+          <textarea
+            aria-label="Email HTML source"
+            className={styles.htmlSource}
+            readOnly
+            value={result.html}
+            spellCheck={false}
+          />
+        ) : (
+          <iframe
+            title="Email HTML preview"
+            sandbox=""
+            referrerPolicy="no-referrer"
+            className={styles.emailFrame}
+            style={{ width: device === "phone" ? 375 : 660 }}
+            srcDoc={result.html}
+          />
+        )}
+      </div>
+      <footer className={styles.previewFoot}>
+        HTML preview · Check the exported template in your target email clients
+        before sending. Replace the unsubscribe placeholder when sending.
+      </footer>
+    </dialog>
+  );
+}

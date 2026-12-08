@@ -1,0 +1,919 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Puck, createUsePuck, type ComponentData, type Config } from "@puckeditor/core";
+import { websiteConfig, WEBSITE_BLOCKS } from "@/puck/website/config";
+import { flywillPresets } from "@/puck/website/templates/flywill/document";
+import {
+  insertSections,
+  sectionCatalog,
+  sectionLocations,
+  type SectionTarget,
+} from "@/puck/website/section-library";
+import {
+  SectionInsertionContext,
+  SectionInsertionControl,
+  sectionEditorOverrides,
+} from "./section-inserter";
+import { SectionLibrary } from "./section-library";
+import { WebsiteEnvironmentContext, type SiteParts } from "@/puck/website/environment";
+import { demoArticles } from "@/puck/website/templates/flywill/data";
+import { cloneWebsiteBlocks } from "@/puck/website/document-utils";
+import { WebsitePreview } from "./website-preview";
+import { newsletterConfig, NEWSLETTER_BLOCKS } from "@/puck/newsletter/config";
+import { EMAIL_COLUMN_TYPES, renderNewsletter } from "@/puck/newsletter/render";
+import type { NewsletterData } from "@/puck/newsletter/model";
+import { EditorIcon } from "./editor-icon";
+import { EditorSidebar, NavigationRail } from "./editor-sidebar";
+import { StyleInspector } from "./style-inspector";
+import { PageSettingsInspector } from "./page-settings-inspector";
+import type { WebsiteRoot } from "@/puck/website/model";
+import { EmailPreview, downloadEmailHtml } from "./email-preview";
+import { captureEditorSession, editorLayers, editorSlotContent } from "./editor-document";
+import type { EditorBlockOption, EditorSession, EditorTemplate } from "./editor-model";
+import type { BlockStyle, EditorMode, EditorTab, MockLayer, MockPage } from "./mock-data";
+import { EditorLoading } from "./editor-loading";
+import { PageDialog, type PageAction, type PageValues } from "./page-dialog";
+import { defaultPageLayouts } from "./workspace-defaults";
+import {
+  addPage,
+  renamePage,
+  deletePage,
+  clonePageData,
+  documentFor,
+  updateDocument,
+  pageView,
+  type Workspace,
+} from "./workspace-model";
+import {
+  useWorkspace,
+  changeWorkspace,
+  flushWorkspace,
+  downloadDraft,
+  restartWorkspace,
+} from "./workspace-store";
+import styles from "./editor-shell.module.css";
+
+const useEditorPuck = createUsePuck();
+const websiteBlocks: EditorBlockOption[] = WEBSITE_BLOCKS.map((block) => ({
+  ...block,
+  slots: block.slots ?? [],
+}));
+const templates: Record<EditorMode, EditorTemplate> = {
+  website: {
+    id: "flywill",
+    name: "Flywill AI",
+    tone: "blue",
+    description: "A home for your publication",
+  },
+  newsletter: {
+    id: "newsletter-starter",
+    name: "The Weekly Letter",
+    tone: "sand",
+    description: "A thoughtful newsletter, ready to make yours",
+  },
+};
+
+export function EditorShell() {
+  const state = useWorkspace();
+  const [sessions, setSessions] = useState<Record<string, EditorSession>>({});
+  const lastWebsite = useRef("page:home");
+  if (!state) return <EditorLoading />;
+  if (!state.workspace)
+    return (
+      <main className={styles.recoveryScreen}>
+        <h1>Your saved draft needs recovery</h1>
+        <p>
+          The local draft could not be read. Download the saved data before starting a new draft.
+          The original will also be kept as a recovery copy in this browser.
+        </p>
+        <button type="button" onClick={() => downloadDraft(state.recoveryRaw)}>
+          Download saved data
+        </button>
+        <button type="button" onClick={restartWorkspace}>
+          Start a new local draft
+        </button>
+      </main>
+    );
+  const workspace = state.workspace;
+  const view = workspace.activeView;
+  const documentKey = `${workspace.templateRevision ?? 0}:${view}`;
+  const mode = view === "newsletter" ? "newsletter" : "website";
+  const transition = (next: string, session: EditorSession) => {
+    setSessions((previous) => ({ ...previous, [documentKey]: session }));
+    if (mode === "website") lastWebsite.current = view;
+    changeWorkspace(
+      (current) => ({ ...updateDocument(current, view, session.data), activeView: next }),
+      true,
+    );
+  };
+  return (
+    <DocumentEditor
+      key={documentKey}
+      session={
+        sessions[documentKey] ?? {
+          data: documentFor(workspace, view),
+          ui: { itemSelector: null, itemExpanded: {} },
+        }
+      }
+      mode={mode}
+      websiteTarget={view}
+      workspace={workspace}
+      saveLabel={state.status}
+      saveError={state.error}
+      recoveryRaw={state.recoveryRaw}
+      onTarget={transition}
+      onMode={(next, session) => {
+        if (next === mode) return;
+        const target = lastWebsite.current;
+        const validTarget =
+          target.startsWith("part:") ||
+          workspace.pages.some((page) => pageView(page.id) === target);
+        transition(
+          next === "newsletter"
+            ? "newsletter"
+            : validTarget
+              ? target
+              : pageView(workspace.pages.find((page) => page.path === "/")!.id),
+          session,
+        );
+      }}
+      onPageCommit={(action, id, values, session) => {
+        setSessions((previous) => ({ ...previous, [documentKey]: session }));
+        changeWorkspace((current) => {
+          const saved = updateDocument(current, view, session.data);
+          if (action === "rename") return renamePage(saved, id!, values.name, values.path);
+          if (action === "delete") {
+            const next = deletePage(saved, id!);
+            return next;
+          }
+          const newId = crypto.randomUUID();
+          const source =
+            action === "duplicate"
+              ? saved.pages.find((page) => page.id === id)?.data
+              : defaultPageLayouts().find((layout) => layout.id === values.layout)?.data;
+          if (!source) throw new Error("Choose a starting layout.");
+          const data = clonePageData(source, newId);
+          data.root.props = { ...data.root.props, title: values.name.trim() };
+          return addPage(saved, { id: newId, name: values.name, path: values.path, data });
+        }, true);
+      }}
+    />
+  );
+}
+
+function DocumentEditor({
+  session,
+  ...props
+}: React.ComponentProps<typeof EditorInterface> & { session: EditorSession }) {
+  // Keep the Puck seed stable while autosaving. Switching pages restores that page's UI/history.
+  const [seed] = useState(session);
+  const config: Config = props.mode === "website" ? websiteConfig : newsletterConfig;
+  return (
+    <Puck
+      config={config}
+      data={seed.data}
+      initialHistory={seed.history}
+      ui={seed.ui}
+      onChange={(data) =>
+        changeWorkspace((current) => updateDocument(current, props.websiteTarget, data))
+      }
+      iframe={{ enabled: false }}
+      dnd={{ enableDragHandle: true }}
+      overrides={sectionEditorOverrides}
+      height="100dvh"
+    >
+      <EditorInterface {...props} />
+    </Puck>
+  );
+}
+
+function EditorInterface({
+  mode,
+  onMode,
+  websiteTarget,
+  onTarget,
+  workspace,
+  saveLabel,
+  saveError,
+  recoveryRaw,
+  onPageCommit,
+}: {
+  mode: EditorMode;
+  websiteTarget: string;
+  workspace: Workspace;
+  saveLabel: string;
+  saveError?: string;
+  recoveryRaw?: string;
+  onPageCommit: (
+    action: PageAction,
+    id: string | undefined,
+    values: PageValues,
+    session: EditorSession,
+  ) => void;
+  onTarget: (target: string, session: EditorSession) => void;
+  onMode: (mode: EditorMode, session: EditorSession) => void;
+}) {
+  const api = useEditorPuck((state) => state);
+  const { appState, selectedItem, dispatch, getSelectorForId, getItemById, history } = api;
+  const [tab, setTab] = useState<EditorTab>("pages");
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [device, setDevice] = useState<"desktop" | "phone">("desktop");
+  const [zoom, setZoom] = useState("100%");
+  const [columnTarget, setColumnTarget] = useState<"left" | "right">("left");
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [sectionLibrary, setSectionLibrary] = useState<{
+    target: SectionTarget;
+    initial?: string;
+  } | null>(null);
+  const [hoveredSection, setHoveredSection] = useState<string | null>(null);
+  const [lockedSection, setLockedSection] = useState<string | null>(null);
+  const canvas = useRef<HTMLDivElement>(null);
+  const canvasViewport = useRef<HTMLDivElement>(null);
+  const sections = useMemo(() => sectionLocations(appState.data), [appState.data]);
+  const pendingSelection = useRef<{
+    selector: { zone: string; index: number } | null;
+  } | null>(null);
+  const email = mode === "newsletter";
+  const siteParts: SiteParts = workspace.parts;
+  const activePage = workspace.pages.find((item) => pageView(item.id) === websiteTarget);
+  const documentNames: Record<string, string> = Object.fromEntries([
+    ...workspace.pages.map((item) => [pageView(item.id), item.name]),
+    ["part:header", "Global header"],
+    ["part:footer", "Global footer"],
+  ]);
+  const [pageDialog, setPageDialog] = useState<{ action: PageAction; id?: string } | null>(null);
+  const blocks = email ? NEWSLETTER_BLOCKS : websiteBlocks;
+  const template = templates[mode];
+  const page: MockPage = {
+    id: email ? "newsletter-template" : (activePage?.id ?? websiteTarget),
+    name: email ? "Newsletter template" : documentNames[websiteTarget],
+    path: email ? "Email" : (activePage?.path ?? "Shared across all pages"),
+    layers: editorLayers(appState.data.content, blocks),
+  };
+  const selectedOption = selectedItem
+    ? blocks.find((block) => block.type === selectedItem.type)
+    : undefined;
+  const selected: MockLayer | null = selectedItem
+    ? {
+        id: selectedItem.props.id,
+        name: selectedItem.props.name,
+        kind: selectedOption?.kind ?? "section",
+      }
+    : null;
+  const selectedStyle = selectedItem?.props.style as BlockStyle | undefined;
+  const selector = selectedItem ? getSelectorForId(selectedItem.props.id) : undefined;
+  const siblings = selector ? editorSlotContent(appState.data, selector.zone, getItemById) : [];
+  // Select only after Puck has committed and indexed the structural edit.
+
+  useEffect(() => {
+    const pending = pendingSelection.current;
+    if (!pending) return;
+    pendingSelection.current = null;
+    dispatch({
+      type: "setUi",
+      ui: { itemSelector: pending.selector },
+      recordHistory: true,
+    });
+    const target = pending.selector
+      ? editorSlotContent(appState.data, pending.selector.zone, getItemById)[pending.selector.index]
+      : undefined;
+    if (target)
+      requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLElement>(`[data-budgetly-block-id="${CSS.escape(target.props.id)}"]`)
+          ?.scrollIntoView({ block: "nearest", inline: "nearest" }),
+      );
+  }, [appState.data, dispatch, getItemById]);
+
+  function selectTab(next: EditorTab) {
+    setTab(next);
+    setPanelOpen(true);
+  }
+  function showPageSettings() {
+    selectTab("pages");
+    dispatch({ type: "setUi", ui: { itemSelector: null }, recordHistory: false });
+  }
+  function selectLayer(layer: MockLayer) {
+    const target = getSelectorForId(layer.id);
+    if (target)
+      dispatch({
+        type: "setUi",
+        ui: { itemSelector: target },
+        recordHistory: false,
+      });
+    document
+      .querySelector<HTMLElement>(`[data-budgetly-block-id="${CSS.escape(layer.id)}"]`)
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+  function replaceProps(patch: Record<string, unknown>) {
+    if (!selectedItem || !selector) return;
+    dispatch({
+      type: "replace",
+      destinationZone: selector.zone,
+      destinationIndex: selector.index,
+      data: {
+        ...selectedItem,
+        props: { ...selectedItem.props, ...patch },
+      } as ComponentData,
+    });
+  }
+  function insertBlock(type: string) {
+    if (!blocks.some((block) => block.type === type)) return;
+    let destination = selector
+      ? { zone: selector.zone, index: selector.index + 1 }
+      : { zone: "root:default-zone", index: appState.data.content.length };
+    const slots =
+      selectedItem?.type === "Carousel" && selectedItem.props.source !== "custom"
+        ? []
+        : (selectedOption?.slots ?? []);
+    if (selectedItem && slots.length && (!email || EMAIL_COLUMN_TYPES.includes(type))) {
+      const slot = email ? columnTarget : slots[0];
+      destination = {
+        zone: `${selectedItem.props.id}:${slot}`,
+        index: (selectedItem.props[slot] as unknown[]).length,
+      };
+    } else if (
+      email &&
+      selector &&
+      /:(left|right)$/.test(selector.zone) &&
+      !EMAIL_COLUMN_TYPES.includes(type)
+    ) {
+      const parent = getSelectorForId(selector.zone.slice(0, selector.zone.lastIndexOf(":")));
+      if (parent) destination = { zone: parent.zone, index: parent.index + 1 };
+    }
+    pendingSelection.current = { selector: destination };
+    dispatch({
+      type: "insert",
+      componentType: type,
+      destinationZone: destination.zone,
+      destinationIndex: destination.index,
+    });
+  }
+  function insertPreset(presetId: string) {
+    const preset = flywillPresets.find((item) => item.id === presetId);
+    if (!preset) return;
+    const copies = cloneWebsiteBlocks(preset.blocks);
+    const footerIndex = appState.data.content.findIndex(
+      (item) => item.type === "SitePart" && item.props.part === "footer",
+    );
+    const start = footerIndex < 0 ? appState.data.content.length : footerIndex;
+    pendingSelection.current = {
+      selector: { zone: "root:default-zone", index: start },
+    };
+    // A preset is one document edit. Reindex its nested slots in the same public action.
+    dispatch({
+      type: "setData",
+      data: (previous) => ({
+        ...previous,
+        content: [...previous.content.slice(0, start), ...copies, ...previous.content.slice(start)],
+      }),
+    });
+    setTab("pages");
+  }
+  function openSectionLibrary(target: SectionTarget, initial?: string) {
+    setSectionLibrary({ target, initial });
+    setLockedSection(null);
+  }
+  function applySection(id: string) {
+    if (!sectionLibrary || email || !activePage)
+      throw new Error("Open a website page to add a section.");
+    const preset = sectionCatalog.some((item) => item.id === id)
+      ? flywillPresets.find((item) => item.id === id)
+      : undefined;
+    const blocks: ComponentData[] =
+      id === "empty"
+        ? [
+            {
+              type: "Section",
+              props: {
+                ...structuredClone(websiteConfig.components.Section.defaultProps),
+                id: "empty-section",
+                name: "Empty section",
+                content: [],
+                style: {
+                  ...websiteConfig.components.Section.defaultProps?.style,
+                  minHeight: 180,
+                  padding: 32,
+                },
+              },
+            },
+          ]
+        : (preset?.blocks ?? []);
+    const result = insertSections(appState.data, blocks, sectionLibrary.target);
+    pendingSelection.current = { selector: result.selector };
+    dispatch({ type: "setData", data: result.data });
+    setSectionLibrary(null);
+    setHoveredSection(null);
+    setLockedSection(null);
+    setTab("pages");
+    setPanelOpen(true);
+  }
+  function moveBlock(offset: number) {
+    if (!selector) return;
+    const destinationIndex = selector.index + offset;
+    if (destinationIndex < 0 || destinationIndex >= siblings.length) return;
+    pendingSelection.current = {
+      selector: { zone: selector.zone, index: destinationIndex },
+    };
+    dispatch({
+      type: "reorder",
+      sourceIndex: selector.index,
+      destinationIndex,
+      destinationZone: selector.zone,
+    });
+  }
+  function duplicateBlock() {
+    if (!selector) return;
+    pendingSelection.current = {
+      selector: { zone: selector.zone, index: selector.index + 1 },
+    };
+    dispatch({
+      type: "duplicate",
+      sourceZone: selector.zone,
+      sourceIndex: selector.index,
+    });
+  }
+  function deleteBlock() {
+    if (!selector) return;
+    pendingSelection.current = { selector: null };
+    dispatch({ type: "remove", zone: selector.zone, index: selector.index });
+  }
+  function exportEmail() {
+    const result = renderNewsletter(appState.data as NewsletterData);
+    if (result.issues.length) setPreviewOpen(true);
+    else downloadEmailHtml(result.html);
+  }
+
+  return (
+    <WebsiteEnvironmentContext.Provider
+      value={{
+        articles: demoArticles,
+        publicationId: "flywill",
+        editing: !email,
+        parts: siteParts,
+        pages: workspace.pages,
+        onEditPart: (part) => onTarget(`part:${part}`, captureEditorSession(api)),
+      }}
+    >
+      <SectionInsertionContext.Provider
+        value={
+          !email && activePage
+            ? {
+                items: sections,
+                canvas,
+                viewport: canvasViewport,
+                open: openSectionLibrary,
+                selected:
+                  selectedItem && sections.some((item) => item.id === selectedItem.props.id)
+                    ? selectedItem.props.id
+                    : null,
+                hovered: hoveredSection,
+                setHovered: setHoveredSection,
+                locked: lockedSection,
+                setLocked: setLockedSection,
+                dragging: !!appState.ui.isDragging,
+              }
+            : null
+        }
+      >
+        <div className={`${styles.shell} ${!panelOpen ? styles.panelCollapsed : ""}`}>
+          <Link
+            href="/"
+            className={styles.homeButton}
+            aria-label="Back to Budgetly"
+            title="Back to Budgetly"
+          >
+            <EditorIcon name="home" size={18} />
+          </Link>
+          <header className={styles.header}>
+            <div className={styles.templatePicker}>
+              <select
+                aria-label={email ? "Newsletter template" : "Website template"}
+                value={email ? template.id : websiteTarget}
+                onChange={(event) =>
+                  !email && onTarget(event.target.value, captureEditorSession(api))
+                }
+              >
+                {email ? (
+                  <option value={template.id}>{template.name}</option>
+                ) : (
+                  Object.entries(documentNames).map(([id, label]) => (
+                    <option value={id} key={id}>
+                      {label}
+                    </option>
+                  ))
+                )}
+              </select>
+              <EditorIcon name="chevron" size={13} />
+            </div>
+            <button
+              type="button"
+              className={`${styles.panelToggle} ${!panelOpen ? styles.panelToggleClosed : ""}`}
+              aria-label={panelOpen ? "Collapse side panel" : "Expand side panel"}
+              aria-expanded={panelOpen}
+              aria-controls="editor-side-panel"
+              onClick={() => setPanelOpen(!panelOpen)}
+              title={panelOpen ? "Collapse side panel" : "Expand side panel"}
+            >
+              <EditorIcon name="panel" size={18} />
+            </button>
+            <div className={styles.headerBreadcrumb}>
+              <span>{email ? "Newsletter" : "Website"}</span>
+              <span>/</span>
+              <span>{page.name}</span>
+            </div>
+          </header>
+          <div className={styles.publishToolbar}>
+            <button
+              type="button"
+              className={styles.previewButton}
+              aria-label={email ? "Preview email" : "Preview website"}
+              title={
+                email
+                  ? "Preview the exported email HTML"
+                  : "Preview website with animations and interactions"
+              }
+              onClick={() => setPreviewOpen(true)}
+            >
+              <EditorIcon name="play" size={18} />
+            </button>
+            <button
+              type="button"
+              className={styles.publishButton}
+              disabled={!email}
+              title={
+                email
+                  ? "Download this newsletter as HTML"
+                  : "Publishing will be connected in a later step"
+              }
+              onClick={exportEmail}
+            >
+              {email ? "Export HTML" : "Publish"}
+            </button>
+          </div>
+          <NavigationRail
+            mode={mode}
+            tab={tab}
+            panelOpen={panelOpen}
+            onTab={selectTab}
+            onMode={(next) => {
+              if (next !== mode) onMode(next, captureEditorSession(api));
+            }}
+          />
+          {panelOpen && (
+            <EditorSidebar
+              tab={tab}
+              mode={mode}
+              page={page}
+              selectedId={selected?.id ?? ""}
+              template={template}
+              blocks={blocks}
+              websiteTools={
+                !email ? (
+                  <div className={styles.websiteTools}>
+                    <button
+                      type="button"
+                      onClick={() => onTarget("part:header", captureEditorSession(api))}
+                    >
+                      Edit global header
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onTarget("part:footer", captureEditorSession(api))}
+                    >
+                      Edit global footer
+                    </button>
+                  </div>
+                ) : undefined
+              }
+              onPreset={!email ? insertPreset : undefined}
+              onSectionLibrary={
+                !email && activePage
+                  ? (initial) =>
+                      openSectionLibrary(
+                        selectedItem && sections.some((item) => item.id === selectedItem.props.id)
+                          ? { afterId: selectedItem.props.id }
+                          : { end: true },
+                        initial,
+                      )
+                  : undefined
+              }
+              onAsset={
+                !email && selectedItem && "src" in selectedItem.props
+                  ? (src) => replaceProps({ src })
+                  : undefined
+              }
+              onLayer={selectLayer}
+              pages={!email ? workspace.pages : undefined}
+              onAddPage={!email ? () => setPageDialog({ action: "create" }) : undefined}
+              onPageAction={!email ? (action, id) => setPageDialog({ action, id }) : undefined}
+              onPage={
+                !email
+                  ? (id) => {
+                      if (id === activePage?.id) showPageSettings();
+                      else onTarget(pageView(id!), captureEditorSession(api));
+                    }
+                  : undefined
+              }
+              onInsert={insertBlock}
+              expandedItems={appState.ui.itemExpanded ?? {}}
+              onExpand={(id, open) =>
+                dispatch({
+                  type: "setUi",
+                  ui: {
+                    itemExpanded: { ...appState.ui.itemExpanded, [id]: open },
+                  },
+                  recordHistory: false,
+                })
+              }
+              details={
+                email
+                  ? {
+                      subject: String(appState.data.root.props?.subject ?? ""),
+                      preheader: String(appState.data.root.props?.preheader ?? ""),
+                    }
+                  : undefined
+              }
+              onDetailsChange={
+                email
+                  ? (patch) =>
+                      dispatch({
+                        type: "replaceRoot",
+                        root: {
+                          props: { ...appState.data.root.props, ...patch },
+                        },
+                      })
+                  : undefined
+              }
+            />
+          )}
+          <main className={styles.workspace} aria-label="Editor workspace">
+            {(saveError || recoveryRaw) && (
+              <div className={styles.saveNotice} role="status">
+                <span>
+                  {saveError ??
+                    "A backup was restored. Download the unreadable saved data or save the restored draft."}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (recoveryRaw) changeWorkspace((current) => ({ ...current }), true);
+                    else flushWorkspace();
+                  }}
+                >
+                  Retry save
+                </button>
+                <button type="button" onClick={() => downloadDraft()}>
+                  Download draft
+                </button>
+                {recoveryRaw && (
+                  <button type="button" onClick={() => downloadDraft(recoveryRaw)}>
+                    Download original
+                  </button>
+                )}
+              </div>
+            )}
+            <div className={styles.workspaceTop}>
+              <div className={styles.pageBreadcrumb}>
+                <EditorIcon name={email ? "mail" : "globe"} size={13} />
+                <span>{page.name}</span>
+                <span className={styles.breadcrumbDivider}>/</span>
+                <span>{page.path}</span>
+              </div>
+              <div className={styles.canvasTools}>
+                <div className={styles.historyControls}>
+                  <button
+                    type="button"
+                    aria-label="Undo"
+                    title="Undo"
+                    disabled={!history.hasPast}
+                    onClick={history.back}
+                  >
+                    ↶
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Redo"
+                    title="Redo"
+                    disabled={!history.hasFuture}
+                    onClick={history.forward}
+                  >
+                    ↷
+                  </button>
+                </div>
+                <div className={styles.deviceSwitch} aria-label="Canvas device">
+                  <button
+                    type="button"
+                    aria-label="Desktop canvas"
+                    aria-pressed={device === "desktop"}
+                    onClick={() => setDevice("desktop")}
+                    title="Desktop"
+                  >
+                    <EditorIcon name="desktop" size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Phone canvas"
+                    aria-pressed={device === "phone"}
+                    onClick={() => setDevice("phone")}
+                    title="Phone"
+                  >
+                    <EditorIcon name="phone" size={14} />
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div ref={canvasViewport} className={styles.liveCanvasArea}>
+              <div
+                ref={canvas}
+                className={`${styles.liveCanvas} ${!email && (websiteTarget === "part:header" || websiteTarget === "part:footer") ? styles.partArtboard : ""} ${email ? styles.newsletterArtboard : ""} ${device === "phone" ? styles.phoneArtboard : ""}`}
+                style={{ zoom: Number.parseInt(zoom) / 100 }}
+              >
+                <Puck.Preview />
+                {!email &&
+                  activePage &&
+                  appState.data.content.every((item) => item.type === "SitePart") && (
+                    <div className={styles.emptyPageSections}>
+                      <strong>Start building this page</strong>
+                      <p>Add an empty section or choose a Flywill design.</p>
+                      <button type="button" onClick={() => openSectionLibrary({ end: true })}>
+                        ＋ Add first section
+                      </button>
+                    </div>
+                  )}
+              </div>
+            </div>
+            <footer className={styles.workspaceFooter}>
+              <span className={styles.workspaceStatus}>
+                <span className={styles.previewDot} />
+                {saveLabel}
+              </span>
+              <span className={styles.workspaceFooterPage}>
+                {email ? "Email template" : `${workspace.pages.length} pages`}
+              </span>
+              <div className={styles.zoomControl}>
+                <select
+                  aria-label="Canvas zoom"
+                  value={zoom}
+                  onChange={(event) => setZoom(event.target.value)}
+                >
+                  <option>75%</option>
+                  <option>100%</option>
+                  <option>125%</option>
+                </select>
+                <EditorIcon name="chevron" size={11} />
+              </div>
+            </footer>
+          </main>
+          {selected && selectedStyle ? (
+            <StyleInspector
+              key={selected.id}
+              live
+              saveLabel={saveLabel}
+              email={email}
+              block={selected}
+              value={selectedStyle}
+              onChange={(patch) => replaceProps({ style: { ...selectedStyle, ...patch } })}
+              content={{
+                name: selected.name,
+                ...("text" in selectedItem!.props
+                  ? { text: String(selectedItem!.props.text) }
+                  : {}),
+                ...("src" in selectedItem!.props ? { src: String(selectedItem!.props.src) } : {}),
+                ...("level" in selectedItem!.props
+                  ? { level: String(selectedItem!.props.level) }
+                  : {}),
+                ...("unsubscribeLabel" in selectedItem!.props
+                  ? {
+                      unsubscribeLabel: String(selectedItem!.props.unsubscribeLabel),
+                      unsubscribeUrl: String(selectedItem!.props.unsubscribeUrl),
+                    }
+                  : {}),
+              }}
+              onContentChange={replaceProps}
+              columnTarget={
+                email && selectedItem?.type === "EmailColumns"
+                  ? { value: columnTarget, onChange: setColumnTarget }
+                  : undefined
+              }
+              extra={
+                !email ? (
+                  <div className={styles.widgetFields}>
+                    <Puck.Fields />
+                  </div>
+                ) : undefined
+              }
+              actions={
+                <div className={styles.blockActions} aria-label="Selected block actions">
+                  <button
+                    type="button"
+                    onClick={() => moveBlock(-1)}
+                    disabled={!selector || selector.index === 0}
+                    title="Move up"
+                    aria-label="Move block up"
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => moveBlock(1)}
+                    disabled={!selector || selector.index === siblings.length - 1}
+                    title="Move down"
+                    aria-label="Move block down"
+                  >
+                    ↓
+                  </button>
+                  <button type="button" onClick={duplicateBlock} aria-label="Duplicate block">
+                    Duplicate
+                  </button>
+                  <button
+                    type="button"
+                    onClick={deleteBlock}
+                    className={styles.deleteBlock}
+                    aria-label="Delete block"
+                  >
+                    Delete
+                  </button>
+                </div>
+              }
+            />
+          ) : !email ? (
+            <PageSettingsInspector
+              pageName={page.name}
+              saveLabel={saveLabel}
+              pagePath={activePage?.path}
+              onEditDetails={
+                activePage
+                  ? () => setPageDialog({ action: "rename", id: activePage.id })
+                  : undefined
+              }
+              value={appState.data.root.props as Partial<WebsiteRoot>}
+              onChange={(patch) =>
+                dispatch({
+                  type: "replaceRoot",
+                  root: { ...appState.data.root, props: { ...appState.data.root.props, ...patch } },
+                })
+              }
+            />
+          ) : (
+            <aside className={styles.inspector} aria-label="Styling inspector">
+              <div className={styles.inspectorEmpty}>
+                <EditorIcon name="elements" size={25} />
+                <h2>Make it yours</h2>
+                <p>Select a block on the canvas or in Layers to edit its content and style.</p>
+                <button type="button" onClick={() => selectTab("elements")}>
+                  Add a block <EditorIcon name="plus" size={13} />
+                </button>
+              </div>
+            </aside>
+          )}
+        </div>
+        {pageDialog && (
+          <PageDialog
+            action={pageDialog.action}
+            page={workspace.pages.find((item) => item.id === pageDialog.id)}
+            pages={workspace.pages}
+            layouts={defaultPageLayouts()}
+            onClose={() => setPageDialog(null)}
+            onCommit={(values) =>
+              onPageCommit(pageDialog.action, pageDialog.id, values, captureEditorSession(api))
+            }
+          />
+        )}
+        {previewOpen && !email && (
+          <WebsitePreview
+            data={appState.data}
+            parts={siteParts}
+            pages={workspace.pages}
+            activePageId={activePage?.id}
+            onClose={() => setPreviewOpen(false)}
+          />
+        )}
+        {previewOpen && email && (
+          <EmailPreview
+            data={appState.data as NewsletterData}
+            onClose={() => setPreviewOpen(false)}
+          />
+        )}
+        <SectionInsertionControl />
+        {sectionLibrary && (
+          <SectionLibrary
+            location={
+              "afterId" in sectionLibrary.target
+                ? `Add below ${sections.find((item) => item.id === (sectionLibrary.target as { afterId: string }).afterId)?.name ?? "the selected section"}`
+                : "Add at the end of the page, before the footer"
+            }
+            initial={sectionLibrary.initial}
+            onClose={() => {
+              setSectionLibrary(null);
+              setLockedSection(null);
+            }}
+            onApply={applySection}
+          />
+        )}
+      </SectionInsertionContext.Provider>
+    </WebsiteEnvironmentContext.Provider>
+  );
+}
