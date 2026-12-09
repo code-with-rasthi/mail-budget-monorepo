@@ -103,3 +103,42 @@ Rules worth knowing:
 - **Author profiles** are public bylines, not permissions. Removing a member keeps their profile on old posts.
 - **Assets**: the `assets` table and id checks exist; upload endpoints come with the storage provider.
 - **Audit columns** (`created_by_id`, `updated_by_id`, `published_by_id`, `sent_by_id`) have no foreign key on purpose, so history survives a user being deleted.
+
+## Posts and categories
+
+All under `/v1/publications/:publicationId`.
+
+| Route | Who |
+| --- | --- |
+| `GET categories` | any member |
+| `POST categories`, `PATCH`/`DELETE categories/:id` | owner, admin, editor (`DELETE` returns 409 `category_in_use` while posts use it) |
+| `GET posts?status&categoryId&authorId&q&inReview&mine&limit&cursor` | any member. Summaries only, newest change first |
+| `POST posts`, `GET posts/:id` | any member can read; every role can create |
+| `PATCH posts/:id` | editors edit any post; writers only their own drafts that were never published |
+| `POST posts/:id/request-review` | same as `PATCH` |
+| `POST posts/:id/publish {version}`, `POST posts/:id/unpublish` | owner, admin, editor |
+| `DELETE posts/:id` | same as `PATCH` (soft delete; frees the slug) |
+
+**Drafts and versions:**
+- The `posts` row is the working draft. Every save must send the `version` it was based on.
+  - If someone saved since, nothing is written. The API returns 409 `version_conflict`, and `details.current` holds the latest post, so the editor can merge or reload without losing work.
+- Publishing copies the draft into an immutable `post_versions` row and points `published.versionId` at it. That row includes the author and category names as they were at that moment.
+- Later saves change only the draft (`hasUnpublishedChanges: true`) until you publish again.
+- Publishing a version that was already published reuses its snapshot.
+- `publishedAt` is the first publish; `published.lastPublishedAt` is the latest.
+
+**Documents:**
+- `body` (the shared article body) and `emailLayout` (the newsletter around it) are Puck documents. They are checked in `src/documents/` against the editor's block types:
+  - unique block ids, at most 8 levels and 400 blocks;
+  - safe link and image URLs;
+  - the Newsletter body block at most once, at the top level.
+- Errors point at the block, e.g. `body.content.3.props.href`.
+- `editor-contract.spec.ts` imports the editor's own starter documents from `apps/web`, so a change on either side that would break saving fails the tests.
+- JSON requests may be up to 2 MB.
+
+**Authors and categories:**
+- `authorIds` and `categoryIds` are ordered (the first category is the primary one). A post has at most 10 authors and 5 categories, all from this publication.
+- New posts default to the caller's own author profile. Invited members get no profile until someone creates one.
+- Only newly added authors are checked: writers may add only their own profile, and authors already on the post may stay.
+
+**Publishing requires** a title, some content, and at least one author whose profile is active. Otherwise the API returns 400 `cannot_publish` with `fieldErrors`.

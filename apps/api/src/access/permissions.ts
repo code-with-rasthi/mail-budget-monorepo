@@ -14,6 +14,7 @@ const MATRIX = {
   'authors.manage': ['OWNER', 'ADMIN', 'EDITOR'], // writers: own linked profile only
   'posts.edit': ['OWNER', 'ADMIN', 'EDITOR', 'WRITER'], // writers: own drafts only
   'posts.publish': ['OWNER', 'ADMIN', 'EDITOR'], // writers submit for review
+  'categories.manage': ['OWNER', 'ADMIN', 'EDITOR'],
   'website.edit': ['OWNER', 'ADMIN', 'EDITOR'],
   'templates.edit': ['OWNER', 'ADMIN', 'EDITOR'],
   'subscribers.manage': ['OWNER', 'ADMIN'],

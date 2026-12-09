@@ -5,10 +5,12 @@ import { PublicationAccessGuard } from './access/publication-access.guard.js';
 import { AuthGuard } from './auth/auth.guard.js';
 import { AuthModule } from './auth/auth.module.js';
 import { AuthorsModule } from './authors/authors.module.js';
+import { CategoriesModule } from './categories/categories.module.js';
 import { HttpErrorFilter, validationException } from './common/errors.js';
 import { validateEnv } from './config/env.js';
 import { HealthModule } from './health/health.module.js';
 import { MembersModule } from './members/members.module.js';
+import { PostsModule } from './posts/posts.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { PublicationsModule } from './publications/publications.module.js';
 
@@ -25,6 +27,8 @@ import { PublicationsModule } from './publications/publications.module.js';
     PublicationsModule,
     MembersModule,
     AuthorsModule,
+    CategoriesModule,
+    PostsModule,
   ],
   providers: [
     // Global guards run in this order: who are you, then what can you do in this publication.

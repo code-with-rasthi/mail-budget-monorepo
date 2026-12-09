@@ -1,0 +1,68 @@
+import { z } from 'zod';
+import { pageQuerySchema } from '../common/pagination.js';
+import { URL_SLUG } from '../common/slugs.js';
+import { documentSchema } from '../documents/puck-document.js';
+import { BODY_SPEC, EMAIL_LAYOUT_SPEC } from '../documents/post-documents.js';
+
+const uniqueIds = (max: number, what: string) =>
+  z
+    .array(z.uuid())
+    .max(max, `A post can have at most ${max} ${what}`)
+    .refine(
+      (ids) => new Set(ids).size === ids.length,
+      `Each of the ${what} can appear only once`,
+    );
+
+/** Everything a client can set on a post draft. Mirrors the editor's ArticleDocument. */
+const fields = {
+  title: z.string().trim().max(200),
+  slug: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(1)
+    .max(100)
+    .regex(URL_SLUG, 'Use lowercase letters, numbers and hyphens'),
+  excerpt: z.string().trim().max(1000),
+  coverAssetId: z.uuid().nullable(),
+  body: documentSchema(BODY_SPEC),
+  bodySchemaVersion: z.literal(1),
+  emailSubject: z.string().max(200),
+  emailPreheader: z.string().max(300),
+  emailLayout: documentSchema(EMAIL_LAYOUT_SPEC).nullable(),
+  emailTemplateId: z.uuid().nullable(),
+  featured: z.boolean(),
+  readingMinutes: z.number().int().min(1).max(600).nullable(),
+  seoTitle: z.string().trim().max(200).nullable(),
+  seoDescription: z.string().trim().max(500).nullable(),
+  sendEmail: z.boolean(),
+  publishOnWeb: z.boolean(),
+  authorIds: uniqueIds(10, 'authors'),
+  categoryIds: uniqueIds(5, 'categories'),
+};
+
+export const createPostSchema = z.object(fields).partial().strict();
+export type CreatePostInput = z.infer<typeof createPostSchema>;
+
+/** `version` is the draft version this edit is based on; a stale one gets 409 version_conflict. */
+export const updatePostSchema = z
+  .object({ version: z.number().int().positive(), ...fields })
+  .partial()
+  .required({ version: true })
+  .strict();
+export type UpdatePostInput = z.infer<typeof updatePostSchema>;
+
+/** Publish exactly the draft version the editor is looking at. */
+export const versionBodySchema = z
+  .object({ version: z.number().int().positive() })
+  .strict();
+
+export const listPostsQuerySchema = pageQuerySchema.extend({
+  status: z.enum(['DRAFT', 'PUBLISHED', 'ARCHIVED']).optional(),
+  categoryId: z.uuid().optional(),
+  authorId: z.uuid().optional(),
+  q: z.string().trim().max(100).optional(),
+  inReview: z.stringbool().optional(),
+  mine: z.stringbool().optional(),
+});
+export type ListPostsQuery = z.infer<typeof listPostsQuerySchema>;

@@ -204,6 +204,7 @@ model Publication {
   domains         Domain[]
   templates       Template[]
   posts           Post[]
+  categories      Category[]
   subscribers     Subscriber[]
   emailSends      EmailSend[]
   formSubmissions FormSubmission[]
@@ -455,43 +456,116 @@ model FormSubmission {
 
 // ─── Posts ───────────────────────────────────────────────────────────────────
 
+// The post row is the working draft; `version` is its optimistic lock and goes
+// up on every save. Publishing copies the draft into an immutable PostVersion
+// and points publishedVersionId at it, so later edits never change what is live.
 model Post {
-  id                   String       @id @default(uuid(7)) @db.Uuid
-  publicationId        String       @map("publication_id") @db.Uuid
-  emailTemplateId      String?      @map("email_template_id") @db.Uuid // null = publication default
-  title                String
-  subtitle             String?
-  slug                 String
-  excerpt              String?
-  coverAssetId         String?      @map("cover_asset_id") @db.Uuid
-  content              Json // post editor JSON
-  contentSchemaVersion Int          @map("content_schema_version")
-  status               PostStatus   @default(DRAFT)
-  audience             PostAudience @default(EVERYONE)
-  sendEmail            Boolean      @default(true) @map("send_email")
-  publishOnWeb         Boolean      @default(true) @map("publish_on_web")
-  seoTitle             String?      @map("seo_title")
-  seoDescription       String?      @map("seo_description")
-  scheduledAt          DateTime?    @map("scheduled_at") @db.Timestamptz(3)
-  publishedAt          DateTime?    @map("published_at") @db.Timestamptz(3)
-  version              Int          @default(1)
-  createdById          String?      @map("created_by_id") @db.Uuid // audit only, no FK
-  updatedById          String?      @map("updated_by_id") @db.Uuid // audit only, no FK
-  publishedById        String?      @map("published_by_id") @db.Uuid // audit only, no FK
-  createdAt            DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
-  deletedAt            DateTime?    @map("deleted_at") @db.Timestamptz(3)
+  id                 String       @id @default(uuid(7)) @db.Uuid
+  publicationId      String       @map("publication_id") @db.Uuid
+  emailTemplateId    String?      @map("email_template_id") @db.Uuid // template the email layout was copied from
+  title              String
+  slug               String
+  excerpt            String       @default("")
+  coverAssetId       String?      @map("cover_asset_id") @db.Uuid
+  body               Json // shared article body (Puck document), rendered on web and in email
+  bodySchemaVersion  Int          @default(1) @map("body_schema_version")
+  emailSubject       String       @default("") @map("email_subject")
+  emailPreheader     String       @default("") @map("email_preheader")
+  emailLayout        Json?        @map("email_layout") // this post's own copy of its email layout
+  featured           Boolean      @default(false)
+  readingMinutes     Int?         @map("reading_minutes")
+  status             PostStatus   @default(DRAFT)
+  audience           PostAudience @default(EVERYONE)
+  sendEmail          Boolean      @default(true) @map("send_email")
+  publishOnWeb       Boolean      @default(true) @map("publish_on_web")
+  seoTitle           String?      @map("seo_title")
+  seoDescription     String?      @map("seo_description")
+  reviewRequestedAt  DateTime?    @map("review_requested_at") @db.Timestamptz(3) // a writer asked an editor to publish
+  publishedVersionId String?      @unique @map("published_version_id") @db.Uuid
+  scheduledAt        DateTime?    @map("scheduled_at") @db.Timestamptz(3)
+  publishedAt        DateTime?    @map("published_at") @db.Timestamptz(3) // first publish; kept on republish
+  version            Int          @default(1)
+  createdById        String?      @map("created_by_id") @db.Uuid // audit only, no FK
+  updatedById        String?      @map("updated_by_id") @db.Uuid // audit only, no FK
+  publishedById      String?      @map("published_by_id") @db.Uuid // audit only, no FK
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt          DateTime?    @map("deleted_at") @db.Timestamptz(3)
 
-  publication   Publication  @relation(fields: [publicationId], references: [id], onDelete: Cascade)
-  emailTemplate Template?    @relation(fields: [emailTemplateId], references: [id], onDelete: SetNull)
-  cover         Asset?       @relation("PostCover", fields: [coverAssetId], references: [id], onDelete: SetNull)
-  authors       PostAuthor[] // ordered bylines
-  emailSends    EmailSend[]
+  publication      Publication    @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  emailTemplate    Template?      @relation(fields: [emailTemplateId], references: [id], onDelete: SetNull)
+  cover            Asset?         @relation("PostCover", fields: [coverAssetId], references: [id], onDelete: SetNull)
+  authors          PostAuthor[] // ordered bylines
+  categories       PostCategory[]
+  versions         PostVersion[]  @relation("PostVersions")
+  publishedVersion PostVersion?   @relation("PostPublishedVersion", fields: [publishedVersionId], references: [id], onDelete: SetNull)
+  emailSends       EmailSend[]
 
   @@unique([publicationId, slug])
+  @@index([publicationId, deletedAt, updatedAt])
   @@index([publicationId, status, publishedAt])
   @@index([status, scheduledAt]) // scheduler picks due posts
   @@map("posts")
+}
+
+// An immutable published snapshot of a post: content, metadata and the
+// author/category names as they were at that moment.
+model PostVersion {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  postId            String   @map("post_id") @db.Uuid
+  sourceVersion     Int      @map("source_version") // the draft version it was published from
+  title             String
+  slug              String
+  excerpt           String
+  coverAssetId      String?  @map("cover_asset_id") @db.Uuid // no FK: assets used by snapshots are never deleted
+  body              Json
+  bodySchemaVersion Int      @map("body_schema_version")
+  emailSubject      String   @map("email_subject")
+  emailPreheader    String   @map("email_preheader")
+  emailLayout       Json?    @map("email_layout")
+  featured          Boolean
+  readingMinutes    Int?     @map("reading_minutes")
+  seoTitle          String?  @map("seo_title")
+  seoDescription    String?  @map("seo_description")
+  authors           Json // [{ id, displayName, bio, avatarAssetId }] in byline order
+  categories        Json // [{ id, name, slug }]
+  publishedById     String?  @map("published_by_id") @db.Uuid // audit only, no FK
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  post        Post  @relation("PostVersions", fields: [postId], references: [id], onDelete: Cascade)
+  livePostFor Post? @relation("PostPublishedVersion")
+
+  @@unique([postId, sourceVersion])
+  @@map("post_versions")
+}
+
+model Category {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  publicationId String   @map("publication_id") @db.Uuid
+  name          String
+  slug          String
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  publication Publication    @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  posts       PostCategory[]
+
+  @@unique([publicationId, slug])
+  @@map("categories")
+}
+
+model PostCategory {
+  postId     String @map("post_id") @db.Uuid
+  categoryId String @map("category_id") @db.Uuid
+  position   Int // 0 = primary category (shown on cards and breadcrumbs)
+
+  post     Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: NoAction) // in-use categories can't be deleted
+
+  @@id([postId, categoryId])
+  @@unique([postId, position])
+  @@index([categoryId])
+  @@map("post_categories")
 }
 
 // ─── Subscribers ─────────────────────────────────────────────────────────────

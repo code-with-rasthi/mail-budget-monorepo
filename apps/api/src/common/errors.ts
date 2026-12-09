@@ -19,6 +19,8 @@ export interface ErrorBody {
   code: string;
   message: string;
   fieldErrors?: FieldError[];
+  /** Extra data for the client, e.g. the latest post on a version conflict. */
+  details?: Record<string, unknown>;
 }
 
 export interface FieldError {
@@ -47,9 +49,15 @@ export function apiError(
   code: string,
   message: string,
   fieldErrors?: FieldError[],
+  details?: Record<string, unknown>,
 ) {
   return new HttpException(
-    { code, message, ...(fieldErrors ? { fieldErrors } : {}) },
+    {
+      code,
+      message,
+      ...(fieldErrors ? { fieldErrors } : {}),
+      ...(details ? { details } : {}),
+    },
     status,
   );
 }
@@ -105,6 +113,9 @@ function toBody(
     message,
     ...(Array.isArray(obj.fieldErrors)
       ? { fieldErrors: obj.fieldErrors as FieldError[] }
+      : {}),
+    ...(obj.details !== null && typeof obj.details === 'object'
+      ? { details: obj.details as Record<string, unknown> }
       : {}),
   };
 }
