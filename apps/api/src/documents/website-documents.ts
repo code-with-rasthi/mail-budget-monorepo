@@ -1,0 +1,217 @@
+import { check, type BlockSpec, type DocumentSpec } from './puck-document.js';
+import { isSafeUrl } from './safe-url.js';
+
+type Props = Record<string, unknown>;
+type Report = (field: string, message: string) => void;
+
+const isObject = (v: unknown): v is Props =>
+  v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * Every link or image anywhere in a block's props (including nested items
+ * and style) must be a safe URL: keys named href/url are links, src/image
+ * are images. Mirrors the editor's `contentUrl` used when rendering.
+ */
+function safeUrls(props: Props, report: Report) {
+  const visit = (value: unknown, path: string, depth: number) => {
+    if (depth > 6) return;
+    if (Array.isArray(value))
+      value.forEach((v, i) => visit(v, `${path}.${i}`, depth + 1));
+    else if (isObject(value)) {
+      for (const [key, v] of Object.entries(value)) {
+        const field = path ? `${path}.${key}` : key;
+        // Nested blocks are checked as blocks of their own.
+        if (
+          Array.isArray(v) &&
+          v.every(
+            (x) =>
+              isObject(x) && typeof x.type === 'string' && isObject(x.props),
+          )
+        )
+          continue;
+        if (
+          typeof v === 'string' &&
+          ['href', 'url', 'src', 'image'].includes(key)
+        ) {
+          const image = key === 'src' || key === 'image';
+          if (v.length > 2048) report(field, `${key} is too long`);
+          else if (!isSafeUrl(v, { image })) {
+            report(
+              field,
+              image
+                ? 'Use an http(s) or site-relative image URL'
+                : 'Use an http(s), relative, mailto: or tel: link',
+            );
+          }
+        } else visit(v, field, depth + 1);
+      }
+    }
+  };
+  visit(props, '', 0);
+}
+
+const block =
+  (extra?: (p: Props, r: Report) => void): BlockSpec['check'] =>
+  (p, r) => {
+    check.object(p, 'style', r);
+    safeUrls(p, r);
+    extra?.(p, r);
+  };
+
+const text = (field: string, max: number) => (p: Props, r: Report) =>
+  check.string(p, field, r, max);
+
+const linkItems = (p: Props, r: Report) => {
+  const items = p.items;
+  if (!Array.isArray(items) || items.length > 50)
+    return r('items', 'items must be a list of at most 50 links');
+  items.forEach((item, i) => {
+    if (
+      !isObject(item) ||
+      typeof item.label !== 'string' ||
+      typeof item.href !== 'string'
+    ) {
+      r(`items.${i}`, 'Each link needs a label and href');
+    }
+  });
+};
+
+const FORM_TYPES = [
+  'text',
+  'email',
+  'tel',
+  'url',
+  'textarea',
+  'select',
+  'checkbox',
+];
+
+/** Same limits as the editor's validFormFields (30 fields, stable ids). */
+const formFields = (p: Props, r: Report) => {
+  const fields = p.fields;
+  if (!Array.isArray(fields) || fields.length > 30)
+    return r('fields', 'A form can have at most 30 fields');
+  const ids = new Set<string>();
+  fields.forEach((f, i) => {
+    const ok =
+      isObject(f) &&
+      typeof f.id === 'string' &&
+      /^[a-zA-Z0-9_-]{1,100}$/.test(f.id) &&
+      !ids.has(f.id) &&
+      FORM_TYPES.includes(f.type as string) &&
+      typeof f.label === 'string' &&
+      f.label.length <= 120 &&
+      typeof f.placeholder === 'string' &&
+      f.placeholder.length <= 300 &&
+      typeof f.required === 'boolean' &&
+      ['full', 'half'].includes(f.width as string) &&
+      Array.isArray(f.options) &&
+      f.options.length <= 30 &&
+      f.options.every((o) => typeof o === 'string' && o.length <= 150);
+    if (!ok)
+      r(
+        `fields.${i}`,
+        'Each field needs a unique id, a known type, label, placeholder, required, width and options',
+      );
+    if (isObject(f) && typeof f.id === 'string') ids.add(f.id);
+  });
+};
+
+const processSteps = (p: Props, r: Report) => {
+  const steps = p.steps;
+  const ok =
+    Array.isArray(steps) &&
+    steps.length <= 12 &&
+    steps.every(
+      (s) =>
+        isObject(s) &&
+        typeof s.title === 'string' &&
+        s.title.length <= 200 &&
+        typeof s.description === 'string' &&
+        s.description.length <= 2000 &&
+        ['message', 'design', 'launch', 'number'].includes(s.icon as string),
+    );
+  if (!ok)
+    r('steps', 'Use at most 12 steps, each with a title, description and icon');
+  check.object(p, 'options', r);
+};
+
+const RICH_TEXT_MAX = 100_000;
+
+/**
+ * Website pages, the shared header/footer and the article layout. Mirrors
+ * the editor's `validDocument` (workspace-model.ts) and `validBuilderProps`,
+ * plus safe-URL checks on every link and image.
+ */
+export const WEBSITE_SPEC: DocumentSpec = {
+  name: 'Page',
+  maxDepth: 20,
+  maxBlocks: 2000,
+  allowZones: true,
+  optionalSlots: ['content', 'left', 'right'],
+  blocks: {
+    Section: { slots: ['content'], check: block() },
+    Container: { slots: ['content'], check: block() },
+    Columns: { slots: ['content'], check: block() },
+    Slide: { slots: ['content'], check: block() },
+    Carousel: {
+      slots: ['content'],
+      check: block((p, r) => {
+        check.object(p, 'query', r);
+        check.object(p, 'settings', r);
+        if (!Array.isArray(p.videos)) r('videos', 'videos must be a list');
+      }),
+    },
+    ArticleByline: { slots: ['content'], check: block() },
+    Heading: { check: block(text('text', RICH_TEXT_MAX)) },
+    Text: { check: block(text('text', RICH_TEXT_MAX)) },
+    Image: { check: block(text('src', 2048)) },
+    Logo: {
+      check: block(
+        (p, r) => (text('src', 2048)(p, r), text('href', 2048)(p, r)),
+      ),
+    },
+    Button: { check: block() },
+    Menu: { check: block(linkItems) },
+    SocialLinks: { check: block(linkItems) },
+    Posts: { check: block((p, r) => check.object(p, 'query', r)) },
+    SubscribeForm: { check: block() },
+    SitePart: {
+      check: block((p, r) => check.oneOf(p, 'part', r, ['header', 'footer'])),
+    },
+    ProcessSteps: { check: block(processSteps) },
+    Form: {
+      check: block((p, r) => {
+        formFields(p, r);
+        check.oneOf(p, 'layout', r, ['stacked', 'two-column']);
+        check.object(p, 'theme', r);
+        check.string(p, 'submitLabel', r, 120);
+      }),
+    },
+    RichText: {
+      check: block((p, r) => {
+        check.string(p, 'html', r, RICH_TEXT_MAX);
+        check.string(p, 'accentColor', r, 32);
+      }),
+    },
+    // Rendered in a sandboxed frame by the website; only sizes are limited here.
+    CustomHtml: {
+      check: block((p, r) => {
+        check.string(p, 'html', r, RICH_TEXT_MAX);
+        check.string(p, 'css', r, 30_000);
+        for (const f of ['frameHeight', 'mobileHeight']) {
+          if (typeof p[f] !== 'number' || !Number.isFinite(p[f]))
+            r(f, `${f} must be a number`);
+        }
+      }),
+    },
+    ArticleBreadcrumbs: { check: block() },
+    ArticleExcerpt: { check: block() },
+    ArticleAuthors: { check: block() },
+    ArticleShare: { check: block() },
+    ArticleTitle: { check: block() },
+    ArticleMeta: { check: block() },
+    ArticleCover: { check: block() },
+    ArticleBody: { check: block() },
+  },
+};

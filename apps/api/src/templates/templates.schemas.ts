@@ -39,9 +39,20 @@ export const updateTemplateSchema = z
   .object({ revision: z.number().int().positive(), description })
   .strict();
 
+/** Publication templates are newsletter templates for now. */
 export const templateKindQuerySchema = z.object({
   kind: z
     .enum(['email', 'EMAIL'])
     .default('email')
     .transform(() => 'EMAIL' as const),
+});
+
+/** The catalog has newsletter (email) and website templates. */
+export const catalogKindQuerySchema = z.object({
+  kind: z
+    .enum(['email', 'EMAIL', 'website', 'WEB'])
+    .default('email')
+    .transform((k) =>
+      k.toLowerCase() === 'email' ? ('EMAIL' as const) : ('WEB' as const),
+    ),
 });

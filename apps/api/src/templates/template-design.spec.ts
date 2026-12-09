@@ -5,8 +5,11 @@ import {
   type NewsletterDesign,
 } from './template-design.js';
 
-const blank = () =>
-  structuredClone(readCatalog().find((e) => e.key === 'blank')!.design);
+const blank = (): NewsletterDesign => {
+  const entry = readCatalog().find((e) => e.key === 'blank');
+  if (entry?.kind !== 'EMAIL') throw new Error('blank catalog entry missing');
+  return structuredClone(entry.design);
+};
 
 describe('newsletter template rules', () => {
   it('a catalog design can be saved', () => {

@@ -4,7 +4,7 @@ import { z } from 'zod';
 export interface PuckDocument {
   root: { props: Record<string, unknown> };
   content: PuckBlock[];
-  zones?: Record<string, never>;
+  zones?: Record<string, PuckBlock[]>;
 }
 
 export interface PuckBlock {
@@ -32,6 +32,10 @@ export interface DocumentSpec {
   maxDepth: number;
   maxBlocks: number;
   root?: (props: Record<string, unknown>, report: Report) => void;
+  /** Props that hold nested blocks on any block type that has them (website documents). */
+  optionalSlots?: string[];
+  /** Allow Puck's legacy `zones` map (website documents); its blocks are checked too. */
+  allowZones?: boolean;
   /** Checks across the whole document, after every block passed. */
   whole?: (
     doc: PuckDocument,
@@ -66,9 +70,17 @@ export function documentIssues(
       add(['root', 'props', field], message),
     );
   }
-  if (
-    doc.zones !== undefined &&
-    !(isObject(doc.zones) && Object.keys(doc.zones).length === 0)
+  const zones = doc.zones;
+  if (spec.allowZones) {
+    if (
+      zones !== undefined &&
+      (!isObject(zones) || !Object.values(zones).every(Array.isArray))
+    ) {
+      add(['zones'], 'zones must map names to block lists');
+    }
+  } else if (
+    zones !== undefined &&
+    !(isObject(zones) && Object.keys(zones).length === 0)
   ) {
     add(['zones'], 'Use slots instead of zones');
   }
@@ -120,15 +132,26 @@ export function documentIssues(
         (field, message) => add([...at, 'props', field], message),
         { depth },
       );
-      for (const slot of blockSpec.slots ?? []) {
+      const required = blockSpec.slots ?? [];
+      for (const slot of new Set([
+        ...required,
+        ...(spec.optionalSlots ?? []),
+      ])) {
         const children = props[slot];
-        if (!Array.isArray(children))
+        if (Array.isArray(children)) {
+          walk(children, [...at, 'props', slot], depth + 1);
+        } else if (required.includes(slot) || children !== undefined) {
           add([...at, 'props', slot], `Missing ${slot} slot`);
-        else walk(children, [...at, 'props', slot], depth + 1);
+        }
       }
     });
   };
   walk(doc.content, ['content'], 0);
+  if (spec.allowZones && isObject(zones)) {
+    for (const [name, blocks] of Object.entries(zones)) {
+      if (Array.isArray(blocks)) walk(blocks, ['zones', name], 1);
+    }
+  }
   if (!issues.length) spec.whole?.(doc as unknown as PuckDocument, add);
   return issues;
 }

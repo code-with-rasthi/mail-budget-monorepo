@@ -18,6 +18,7 @@ import {
 import { uuidParam } from '../members/members.schemas.js';
 import { CatalogService } from './catalog.service.js';
 import {
+  catalogKindQuerySchema,
   createTemplateSchema,
   revisionSchema,
   templateDraftSchema,
@@ -39,7 +40,9 @@ export class CatalogController {
   constructor(private readonly catalog: CatalogService) {}
 
   @Get()
-  list(@Query({ schema: templateKindQuerySchema }) query: { kind: 'EMAIL' }) {
+  list(
+    @Query({ schema: catalogKindQuerySchema }) query: { kind: 'EMAIL' | 'WEB' },
+  ) {
     return this.catalog.list(query.kind);
   }
 

@@ -4,6 +4,7 @@
 import { editorModule } from './editor-source.js';
 import { documentIssues } from './puck-document.js';
 import { BODY_SPEC, EMAIL_LAYOUT_SPEC } from './post-documents.js';
+import { WEBSITE_SPEC } from './website-documents.js';
 
 type Design = { body: unknown; email: unknown };
 type ArticleRecord = { draft: { body: unknown; emailTemplate?: unknown } };
@@ -39,6 +40,30 @@ describe('editor documents pass API validation', () => {
           documentIssues(record.draft.emailTemplate, EMAIL_LAYOUT_SPEC),
         ).toEqual([]);
       }
+    }
+  });
+
+  it('every page, part and the article layout of the default website', async () => {
+    type Workspace = {
+      pages: { path: string; data: unknown }[];
+      parts: { header: unknown; footer: unknown };
+      articleTemplate?: unknown;
+    };
+    const { createDefaultWorkspace } = await editorModule<{
+      createDefaultWorkspace: () => Workspace;
+    }>('components/editor/workspace-defaults.ts');
+    const ws = createDefaultWorkspace();
+    const docs: [string, unknown][] = [
+      ...ws.pages.map((p) => [p.path, p.data] as [string, unknown]),
+      ['header', ws.parts.header],
+      ['footer', ws.parts.footer],
+      ['article layout', ws.articleTemplate],
+    ];
+    for (const [name, doc] of docs) {
+      expect({ name, issues: documentIssues(doc, WEBSITE_SPEC) }).toEqual({
+        name,
+        issues: [],
+      });
     }
   });
 });

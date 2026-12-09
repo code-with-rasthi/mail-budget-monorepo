@@ -89,7 +89,8 @@ function comparable(design: NewsletterDesign) {
   };
 }
 
-function canonical(value: unknown): string {
+/** Stable JSON for comparing documents (sorted keys, empty readOnly/zones dropped). */
+export function canonical(value: unknown): string {
   const normalize = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.map(normalize);
     if (v !== null && typeof v === 'object') {

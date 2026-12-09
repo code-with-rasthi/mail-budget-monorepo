@@ -5,9 +5,10 @@ import {
 } from '@nestjs/common';
 import { apiError } from '../common/errors.js';
 import { BODY_SPEC, EMAIL_LAYOUT_SPEC } from '../documents/post-documents.js';
+import { WEBSITE_SPEC } from '../documents/website-documents.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { readCatalog, type CatalogEntry } from './catalog.js';
+import { catalogContent, readCatalog, type CatalogEntry } from './catalog.js';
 import { TEMPLATE_SCHEMA_VERSION } from './template-design.js';
 
 const SELECT = {
@@ -36,7 +37,7 @@ export class CatalogService implements OnApplicationBootstrap {
     for (const entry of readCatalog()) await this.seed(entry);
   }
 
-  list(kind: 'EMAIL') {
+  list(kind: 'EMAIL' | 'WEB') {
     return this.prisma.template
       .findMany({
         where: { publicationId: null, kind, isArchived: false },
@@ -46,7 +47,7 @@ export class CatalogService implements OnApplicationBootstrap {
       .then((items) => ({
         items: items.map((t) => ({
           ...t,
-          allowedBlockTypes: allowedBlockTypes(),
+          allowedBlockTypes: allowedBlockTypes(t.kind),
         })),
       }));
   }
@@ -61,16 +62,15 @@ export class CatalogService implements OnApplicationBootstrap {
     const { content, ...rest } = t;
     return {
       ...rest,
-      allowedBlockTypes: allowedBlockTypes(),
-      design: { name: t.name, ...(content as object) },
+      allowedBlockTypes: allowedBlockTypes(t.kind),
+      ...(t.kind === 'EMAIL'
+        ? { design: { name: t.name, ...(content as object) } }
+        : { website: content }),
     };
   }
 
   private async seed(entry: CatalogEntry) {
-    const content = {
-      body: entry.design.body,
-      email: entry.design.email,
-    } as unknown as Prisma.InputJsonValue;
+    const content = catalogContent(entry) as Prisma.InputJsonValue;
     try {
       await this.prisma.$transaction(async (tx) => {
         const existing = await tx.template.findUnique({
@@ -120,9 +120,11 @@ export class CatalogService implements OnApplicationBootstrap {
   }
 }
 
-function allowedBlockTypes() {
-  return {
-    body: Object.keys(BODY_SPEC.blocks),
-    email: Object.keys(EMAIL_LAYOUT_SPEC.blocks),
-  };
+function allowedBlockTypes(kind: 'EMAIL' | 'WEB') {
+  return kind === 'EMAIL'
+    ? {
+        body: Object.keys(BODY_SPEC.blocks),
+        email: Object.keys(EMAIL_LAYOUT_SPEC.blocks),
+      }
+    : { page: Object.keys(WEBSITE_SPEC.blocks) };
 }

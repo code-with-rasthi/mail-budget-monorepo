@@ -1,0 +1,543 @@
+import { Injectable } from '@nestjs/common';
+import type { Membership } from '../access/access.decorators.js';
+import { apiError } from '../common/errors.js';
+import { Prisma, type WebsitePartKind } from '../generated/prisma/client.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import type { WebsiteContent } from '../templates/catalog.js';
+import { freePath, pathFromTitle, pathProblem } from './page-paths.js';
+import {
+  PART_KINDS,
+  type CreatePageInput,
+  type PartKey,
+  type UpdatePageInput,
+} from './website.schemas.js';
+
+type Tx = Prisma.TransactionClient;
+
+export const WEBSITE_SCHEMA_VERSION = 1;
+const MAX_PAGES = 200;
+
+const PAGE_SUMMARY = {
+  id: true,
+  type: true,
+  path: true,
+  title: true,
+  version: true,
+  position: true,
+  seoTitle: true,
+  seoDescription: true,
+  updatedById: true,
+  updatedAt: true,
+} satisfies Prisma.WebsitePageSelect;
+
+const PAGE_FULL = {
+  ...PAGE_SUMMARY,
+  draft: true,
+} satisfies Prisma.WebsitePageSelect;
+const PART_SELECT = {
+  kind: true,
+  version: true,
+  draft: true,
+  updatedById: true,
+  updatedAt: true,
+} satisfies Prisma.WebsitePartSelect;
+
+type PageRow = Prisma.WebsitePageGetPayload<{ select: typeof PAGE_FULL }>;
+type PartRow = Prisma.WebsitePartGetPayload<{ select: typeof PART_SELECT }>;
+
+const partKey = (kind: WebsitePartKind) =>
+  (
+    Object.entries(PART_KINDS).find(([, k]) => k === kind) as [
+      PartKey,
+      WebsitePartKind,
+    ]
+  )[0];
+
+const pageView = ({ draft, ...rest }: PageRow) => ({ ...rest, data: draft });
+const partView = ({ kind, draft, ...rest }: PartRow) => ({
+  part: partKey(kind),
+  ...rest,
+  data: draft,
+});
+
+const json = (v: unknown) => v as Prisma.InputJsonValue;
+const emptyPage = (title: string) => ({
+  root: { props: { title } },
+  content: [],
+});
+
+const websiteNotFound = () =>
+  apiError(
+    404,
+    'website_not_found',
+    'This publication has no website yet. Choose a template to start one.',
+  );
+const pageNotFound = () => apiError(404, 'page_not_found', 'Page not found');
+const pathError = (message: string, status = 400, code = 'invalid_path') =>
+  apiError(status, code, message, [{ path: 'path', message }]);
+
+@Injectable()
+export class WebsiteService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** Pages (without documents), parts and publish state. */
+  async overview(publicationId: string) {
+    const website = await this.prisma.website.findUnique({
+      where: { publicationId },
+      select: {
+        id: true,
+        revision: true,
+        publishedAt: true,
+        updatedAt: true,
+        template: { select: { id: true, catalogKey: true, name: true } },
+        templateVersion: { select: { version: true } },
+        publishedVersion: {
+          select: {
+            id: true,
+            number: true,
+            sourceRevision: true,
+            createdAt: true,
+            publishedById: true,
+          },
+        },
+        pages: {
+          select: PAGE_SUMMARY,
+          orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+        },
+        parts: {
+          select: { kind: true, version: true, updatedAt: true },
+          orderBy: { kind: 'asc' },
+        },
+      },
+    });
+    if (!website) throw websiteNotFound();
+    const { template, templateVersion, publishedVersion, parts, ...rest } =
+      website;
+    return {
+      ...rest,
+      template: template
+        ? { ...template, version: templateVersion?.version ?? null }
+        : null,
+      firstPublishedAt: website.publishedAt,
+      published: publishedVersion
+        ? {
+            versionId: publishedVersion.id,
+            number: publishedVersion.number,
+            sourceRevision: publishedVersion.sourceRevision,
+            publishedAt: publishedVersion.createdAt,
+            publishedById: publishedVersion.publishedById,
+          }
+        : null,
+      hasUnpublishedChanges:
+        publishedVersion?.sourceRevision !== website.revision,
+      parts: parts.map(({ kind, ...p }) => ({ part: partKey(kind), ...p })),
+    };
+  }
+
+  /**
+   * Starts the website from a catalog template: copies its pages, header,
+   * footer and article layout. If the website already has pages, `replace`
+   * must be true; the drafts are replaced, and the live site keeps showing
+   * the last published version until the next publish.
+   */
+  async applyTemplate(actor: Membership, templateId: string, replace: boolean) {
+    const template = await this.prisma.template.findFirst({
+      where: {
+        id: templateId,
+        kind: 'WEB',
+        publicationId: null,
+        isArchived: false,
+      },
+      select: {
+        id: true,
+        version: true,
+        content: true,
+        versions: { select: { id: true, version: true } },
+      },
+    });
+    if (!template) {
+      const message = 'Choose a website template from the catalog';
+      throw apiError(400, 'invalid_template', message, [
+        { path: 'templateId', message },
+      ]);
+    }
+    const content = template.content as unknown as WebsiteContent;
+    const versionId =
+      template.versions.find((v) => v.version === template.version)?.id ?? null;
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM publications WHERE id = ${actor.publicationId}::uuid FOR UPDATE`;
+      const existing = await tx.website.findUnique({
+        where: { publicationId: actor.publicationId },
+        select: { id: true, _count: { select: { pages: true } } },
+      });
+      if (existing?._count.pages && !replace) {
+        throw apiError(
+          409,
+          'website_exists',
+          'This website already has pages. Send replace: true to replace its drafts with the template.',
+        );
+      }
+      const data = { templateId: template.id, templateVersionId: versionId };
+      const website = existing
+        ? await tx.website.update({
+            where: { id: existing.id },
+            data: { ...data, revision: { increment: 1 } },
+            select: { id: true },
+          })
+        : await tx.website.create({
+            data: { ...data, publicationId: actor.publicationId },
+            select: { id: true },
+          });
+      await tx.websitePage.deleteMany({ where: { websiteId: website.id } });
+      await tx.websitePart.deleteMany({ where: { websiteId: website.id } });
+      await tx.websitePage.createMany({
+        data: content.pages.map((p, position) => ({
+          websiteId: website.id,
+          type: p.path === '/' ? ('HOME' as const) : ('PAGE' as const),
+          path: p.path,
+          title: p.title,
+          draft: json(p.data),
+          schemaVersion: WEBSITE_SCHEMA_VERSION,
+          position,
+          updatedById: actor.userId,
+        })),
+      });
+      await tx.websitePart.createMany({
+        data: (Object.entries(PART_KINDS) as [PartKey, WebsitePartKind][]).map(
+          ([key, kind]) => ({
+            websiteId: website.id,
+            kind,
+            draft: json(
+              key === 'article-layout'
+                ? content.parts.articleLayout
+                : content.parts[key],
+            ),
+            schemaVersion: WEBSITE_SCHEMA_VERSION,
+            updatedById: actor.userId,
+          }),
+        ),
+      });
+    });
+    return this.overview(actor.publicationId);
+  }
+
+  async getPage(publicationId: string, pageId: string) {
+    const websiteId = await this.websiteId(this.prisma, publicationId);
+    return pageView(await this.findPage(this.prisma, websiteId, pageId));
+  }
+
+  /** A new page: empty, from a document, or a copy of another page. */
+  async createPage(actor: Membership, input: CreatePageInput) {
+    return this.prisma.$transaction(async (tx) => {
+      const websiteId = await this.lockWebsite(tx, actor.publicationId);
+      const pages = await tx.websitePage.findMany({
+        where: { websiteId },
+        select: { path: true, position: true },
+      });
+      if (pages.length >= MAX_PAGES)
+        throw apiError(
+          409,
+          'page_limit',
+          `A website can have up to ${MAX_PAGES} pages`,
+        );
+      const taken = new Set(pages.map((p) => p.path));
+
+      let path: string;
+      if (input.path !== undefined) {
+        path = input.path;
+        const problem = pathProblem(path, false);
+        if (problem) throw pathError(problem);
+        if (taken.has(path))
+          throw pathError('A page already uses this URL', 409, 'path_taken');
+      } else {
+        path = freePath(pathFromTitle(input.title), taken);
+      }
+
+      let data: unknown = input.data ?? emptyPage(input.title);
+      if (input.copyFromPageId)
+        data = (await this.findPage(tx, websiteId, input.copyFromPageId)).draft;
+
+      const page = await tx.websitePage.create({
+        data: {
+          websiteId,
+          path,
+          title: input.title,
+          draft: json(data),
+          schemaVersion: WEBSITE_SCHEMA_VERSION,
+          position: Math.max(-1, ...pages.map((p) => p.position)) + 1,
+          seoTitle: input.seoTitle ?? null,
+          seoDescription: input.seoDescription ?? null,
+          updatedById: actor.userId,
+        },
+        select: PAGE_FULL,
+      });
+      return pageView(page);
+    });
+  }
+
+  /** Saves a page draft. A stale `version` gets 409 with the latest page. */
+  async updatePage(actor: Membership, pageId: string, input: UpdatePageInput) {
+    const { version, data, ...fields } = input;
+    return this.prisma.$transaction(async (tx) => {
+      const websiteId = await this.lockWebsite(tx, actor.publicationId);
+      const page = await this.findPage(tx, websiteId, pageId);
+      if (page.version !== version) throw this.pageConflict(page);
+      if (fields.path !== undefined && fields.path !== page.path) {
+        const problem = pathProblem(fields.path, page.type === 'HOME');
+        if (problem) throw pathError(problem);
+        const clash = await tx.websitePage.findFirst({
+          where: { websiteId, path: fields.path },
+          select: { id: true },
+        });
+        if (clash)
+          throw pathError('A page already uses this URL', 409, 'path_taken');
+      }
+      const updated = await tx.websitePage.update({
+        where: { id: pageId },
+        data: {
+          ...fields,
+          ...(data !== undefined && { draft: json(data) }),
+          version: { increment: 1 },
+          updatedById: actor.userId,
+        },
+        select: PAGE_FULL,
+      });
+      return pageView(updated);
+    });
+  }
+
+  /** Deletes a page draft. It stays live until the next publish. */
+  async deletePage(actor: Membership, pageId: string) {
+    await this.prisma.$transaction(async (tx) => {
+      const websiteId = await this.lockWebsite(tx, actor.publicationId);
+      const page = await this.findPage(tx, websiteId, pageId);
+      if (page.type === 'HOME')
+        throw apiError(
+          409,
+          'cannot_delete_home',
+          "The home page can't be deleted",
+        );
+      await tx.websitePage.delete({ where: { id: pageId } });
+    });
+  }
+
+  /** Sets the page order; `pageIds` must list every page once. */
+  async reorderPages(actor: Membership, pageIds: string[]) {
+    await this.prisma.$transaction(async (tx) => {
+      const websiteId = await this.lockWebsite(tx, actor.publicationId);
+      const pages = await tx.websitePage.findMany({
+        where: { websiteId },
+        select: { id: true },
+      });
+      const ids = new Set(pages.map((p) => p.id));
+      if (
+        pageIds.length !== ids.size ||
+        new Set(pageIds).size !== ids.size ||
+        !pageIds.every((id) => ids.has(id))
+      ) {
+        const message = 'List every page exactly once';
+        throw apiError(400, 'invalid_order', message, [
+          { path: 'pageIds', message },
+        ]);
+      }
+      for (const [position, id] of pageIds.entries()) {
+        await tx.websitePage.update({ where: { id }, data: { position } });
+      }
+    });
+    return this.overview(actor.publicationId);
+  }
+
+  async getPart(publicationId: string, part: PartKey) {
+    const websiteId = await this.websiteId(this.prisma, publicationId);
+    return partView(await this.findPart(this.prisma, websiteId, part));
+  }
+
+  /** Saves the header, footer or article layout draft (shared by every page). */
+  async updatePart(
+    actor: Membership,
+    part: PartKey,
+    version: number,
+    data: unknown,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const websiteId = await this.lockWebsite(tx, actor.publicationId);
+      const row = await this.findPart(tx, websiteId, part);
+      if (row.version !== version) {
+        throw apiError(
+          409,
+          'version_conflict',
+          'Someone else saved this since you opened it. Your changes were not saved.',
+          undefined,
+          {
+            currentVersion: row.version,
+            current: partView(row),
+          },
+        );
+      }
+      const updated = await tx.websitePart.update({
+        where: { websiteId_kind: { websiteId, kind: PART_KINDS[part] } },
+        data: {
+          draft: json(data),
+          version: { increment: 1 },
+          updatedById: actor.userId,
+        },
+        select: PART_SELECT,
+      });
+      return partView(updated);
+    });
+  }
+
+  /**
+   * Publishes every page and part draft together as the next immutable
+   * WebsiteVersion. `revision` must be the website revision the editor saw,
+   * so a change made meanwhile is never published unseen.
+   */
+  async publish(actor: Membership, revision: number) {
+    await this.prisma.$transaction(async (tx) => {
+      const websiteId = await this.websiteId(tx, actor.publicationId);
+      await tx.$queryRaw`SELECT id FROM websites WHERE id = ${websiteId}::uuid FOR UPDATE`;
+      const website = await tx.website.findUniqueOrThrow({
+        where: { id: websiteId },
+        select: {
+          revision: true,
+          publishedAt: true,
+          publishedVersion: { select: { sourceRevision: true } },
+          pages: {
+            select: { ...PAGE_FULL, type: true },
+            orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+          },
+          parts: { select: PART_SELECT },
+        },
+      });
+      if (website.revision !== revision) {
+        throw apiError(
+          409,
+          'version_conflict',
+          'The website changed since you opened it. Review the latest changes, then publish.',
+          undefined,
+          {
+            currentRevision: website.revision,
+          },
+        );
+      }
+      if (website.publishedVersion?.sourceRevision === revision) return; // already live
+
+      const part = (kind: WebsitePartKind) =>
+        website.parts.find((p) => p.kind === kind)?.draft ?? null;
+      const snapshot = {
+        schemaVersion: WEBSITE_SCHEMA_VERSION,
+        pages: website.pages.map((p) => ({
+          id: p.id,
+          type: p.type,
+          path: p.path,
+          title: p.title,
+          seoTitle: p.seoTitle,
+          seoDescription: p.seoDescription,
+          data: p.draft,
+        })),
+        parts: {
+          header: part('HEADER'),
+          footer: part('FOOTER'),
+          articleLayout: part('ARTICLE_LAYOUT'),
+        },
+      };
+      const last = await tx.websiteVersion.findFirst({
+        where: { websiteId },
+        orderBy: { number: 'desc' },
+        select: { number: true },
+      });
+      const version = await tx.websiteVersion.create({
+        data: {
+          websiteId,
+          number: (last?.number ?? 0) + 1,
+          sourceRevision: revision,
+          snapshot: json(snapshot),
+          publishedById: actor.userId,
+        },
+        select: { id: true },
+      });
+      // Not a draft change, so the revision stays: published == draft now.
+      await tx.$executeRaw`UPDATE websites SET published_version_id = ${version.id}::uuid, published_at = COALESCE(published_at, now()) WHERE id = ${websiteId}::uuid`;
+    });
+    return this.overview(actor.publicationId);
+  }
+
+  async versions(publicationId: string) {
+    const websiteId = await this.websiteId(this.prisma, publicationId);
+    const items = await this.prisma.websiteVersion.findMany({
+      where: { websiteId },
+      select: {
+        id: true,
+        number: true,
+        sourceRevision: true,
+        publishedById: true,
+        createdAt: true,
+      },
+      orderBy: { number: 'desc' },
+      take: 100,
+    });
+    return { items };
+  }
+
+  /**
+   * Locks the website row and bumps its revision: every draft change goes
+   * through here, so publish can tell whether it saw the latest drafts.
+   */
+  private async lockWebsite(tx: Tx, publicationId: string): Promise<string> {
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      UPDATE websites SET revision = revision + 1, updated_at = now()
+      WHERE publication_id = ${publicationId}::uuid RETURNING id`;
+    if (!rows.length) throw websiteNotFound();
+    return rows[0].id;
+  }
+
+  private async websiteId(db: Tx | PrismaService, publicationId: string) {
+    const website = await db.website.findUnique({
+      where: { publicationId },
+      select: { id: true },
+    });
+    if (!website) throw websiteNotFound();
+    return website.id;
+  }
+
+  private async findPage(
+    db: Tx | PrismaService,
+    websiteId: string,
+    pageId: string,
+  ) {
+    const page = await db.websitePage.findFirst({
+      where: { id: pageId, websiteId },
+      select: PAGE_FULL,
+    });
+    if (!page) throw pageNotFound();
+    return page;
+  }
+
+  private async findPart(
+    db: Tx | PrismaService,
+    websiteId: string,
+    part: PartKey,
+  ) {
+    const row = await db.websitePart.findUnique({
+      where: { websiteId_kind: { websiteId, kind: PART_KINDS[part] } },
+      select: PART_SELECT,
+    });
+    if (!row)
+      throw apiError(404, 'part_not_found', 'This website has no such part');
+    return row;
+  }
+
+  private pageConflict(page: PageRow) {
+    return apiError(
+      409,
+      'version_conflict',
+      'Someone else saved this page since you opened it. Your changes were not saved.',
+      undefined,
+      {
+        currentVersion: page.version,
+        current: pageView(page),
+      },
+    );
+  }
+}

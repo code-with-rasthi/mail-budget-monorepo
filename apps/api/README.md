@@ -146,7 +146,7 @@ All under `/v1/publications/:publicationId`.
 ## Newsletter templates
 
 **Catalog:**
-- `GET /v1/templates?kind=email` and `GET /v1/templates/:id` (any signed-in user) return the product's built-in templates, which are immutable and versioned.
+- `GET /v1/templates?kind=email|website` and `GET /v1/templates/:id` (any signed-in user) return the product's built-in templates, which are immutable and versioned. Website templates (Cloudline) are applied with `POST /website/apply-template`, described below.
 - They come from `prisma/catalog/*.json` and are seeded on startup.
 - Those files are generated from the editor's defaults in `apps/web`. When the editor changes a default, `catalog.spec.ts` fails until you refresh it. The refresh bumps that entry's version; earlier versions and every copy stay as they were.
 
@@ -168,3 +168,31 @@ UPDATE_CATALOG=1 pnpm vitest run src/templates/catalog.spec.ts
 
 - **Concurrency:** every change sends `revision`. A stale one gets 409 `version_conflict` with the latest template in `details.current`.
 - **Posts:** `POST /posts {emailTemplateId}` copies the template's saved body and email layout into the post and records `emailTemplateVersionId`. Later template saves never change existing posts.
+
+## Website
+
+Under `/v1/publications/:publicationId/website`. Any member can read it; owners, admins and editors change and publish it.
+
+| Route | Does |
+| --- | --- |
+| `GET /` | Pages (no documents), parts, `revision`, `published` and `hasUnpublishedChanges`. 404 `website_not_found` until a template is applied |
+| `POST /apply-template` `{templateId, replace?}` | Copies a catalog website template's pages, header, footer and article layout. If pages already exist, needs `replace: true`. The live site stays until the next publish |
+| `POST /pages` `{title, path?, data? \| copyFromPageId?}` | New page. Without `path`, a free one is made from the title. Max 200 pages |
+| `GET /pages/:id`, `PATCH /pages/:id` `{version, title?, path?, data?, seoTitle?, seoDescription?}` | Read or save a page draft |
+| `DELETE /pages/:id` | Not the home page |
+| `PUT /pages/order` `{pageIds}` | Page order (every page once) |
+| `GET /parts/:part`, `PUT /parts/:part` `{version, data}` | `header`, `footer` or `article-layout` (renders every post) |
+| `POST /publish` `{revision}` | Publishes all drafts together as the next immutable website version |
+| `GET /versions` | Published versions, newest first |
+
+**How drafts and publishing work:**
+- Each page and part has its own `version`. A stale save gets 409 `version_conflict` with the latest document.
+- Any draft change raises the website's `revision`.
+- `publish` must send the revision the editor saw, so a change made meanwhile is never published unseen. Publishing the same revision twice does nothing.
+- The live site is always one consistent snapshot of pages, header and footer (`website_versions`).
+
+**Rules:**
+- **Validation:** documents are checked in `src/documents/website-documents.ts` against the editor's block rules (types, slots, form and step limits). Every `href`/`url`/`src` anywhere in a block must be a safe URL.
+- **Paths:** they follow the editor's rules: lowercase words and hyphens, the home page stays `/`, and reserved paths such as `/admin` and `/api` are refused.
+- **Cloudline catalog:** generated from the editor's default workspace (`createDefaultWorkspace`), without the local "Services HTML test" QA page.
+- **Not here yet:** serving the published site publicly (domains, SSR, article pages) is the next step in `backend.md`.
