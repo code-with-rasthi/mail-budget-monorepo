@@ -15,6 +15,8 @@ const MATRIX = {
   'posts.edit': ['OWNER', 'ADMIN', 'EDITOR', 'WRITER'], // writers: own drafts only
   'posts.publish': ['OWNER', 'ADMIN', 'EDITOR'], // writers submit for review
   'categories.manage': ['OWNER', 'ADMIN', 'EDITOR'],
+  'forms.read': ['OWNER', 'ADMIN', 'EDITOR'], // responses contain visitors' personal data
+  'forms.manage': ['OWNER', 'ADMIN'],
   'website.edit': ['OWNER', 'ADMIN', 'EDITOR'],
   'templates.edit': ['OWNER', 'ADMIN', 'EDITOR'],
   'subscribers.manage': ['OWNER', 'ADMIN'],

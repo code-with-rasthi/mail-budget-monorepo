@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Membership } from '../access/access.decorators.js';
 import { apiError } from '../common/errors.js';
 import { Prisma, type WebsitePartKind } from '../generated/prisma/client.js';
+import { FormsService } from '../forms/forms.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { WebsiteContent } from '../templates/catalog.js';
 import { freePath, pathFromTitle, pathProblem } from './page-paths.js';
@@ -78,7 +79,10 @@ const pathError = (message: string, status = 400, code = 'invalid_path') =>
 
 @Injectable()
 export class WebsiteService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly forms: FormsService,
+  ) {}
 
   /** Pages (without documents), parts and publish state. */
   async overview(publicationId: string) {
@@ -423,6 +427,12 @@ export class WebsiteService {
       }
       if (website.publishedVersion?.sourceRevision === revision) return; // already live
 
+      // Forms on the pages going live get (or keep) their server identity.
+      const forms = await this.forms.syncPublished(
+        tx,
+        { id: websiteId, publicationId: actor.publicationId },
+        website.pages,
+      );
       const part = (kind: WebsitePartKind) =>
         website.parts.find((p) => p.kind === kind)?.draft ?? null;
       const snapshot = {
@@ -441,6 +451,7 @@ export class WebsiteService {
           footer: part('FOOTER'),
           articleLayout: part('ARTICLE_LAYOUT'),
         },
+        forms,
       };
       const last = await tx.websiteVersion.findFirst({
         where: { websiteId },

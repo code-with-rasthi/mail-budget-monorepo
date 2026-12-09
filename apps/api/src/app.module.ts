@@ -8,6 +8,7 @@ import { AuthorsModule } from './authors/authors.module.js';
 import { CategoriesModule } from './categories/categories.module.js';
 import { HttpErrorFilter, validationException } from './common/errors.js';
 import { validateEnv } from './config/env.js';
+import { FormsModule } from './forms/forms.module.js';
 import { HealthModule } from './health/health.module.js';
 import { MembersModule } from './members/members.module.js';
 import { PostsModule } from './posts/posts.module.js';
@@ -33,6 +34,7 @@ import { WebsiteModule } from './website/website.module.js';
     PostsModule,
     TemplatesModule,
     WebsiteModule,
+    FormsModule,
   ],
   providers: [
     // Global guards run in this order: who are you, then what can you do in this publication.

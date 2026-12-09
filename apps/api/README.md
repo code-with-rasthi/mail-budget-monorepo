@@ -196,3 +196,29 @@ Under `/v1/publications/:publicationId/website`. Any member can read it; owners,
 - **Paths:** they follow the editor's rules: lowercase words and hyphens, the home page stays `/`, and reserved paths such as `/admin` and `/api` are refused.
 - **Cloudline catalog:** generated from the editor's default workspace (`createDefaultWorkspace`), without the local "Services HTML test" QA page.
 - **Not here yet:** serving the published site publicly (domains, SSR, article pages) is the next step in `backend.md`.
+
+## Forms
+
+Forms are authored as `Form` blocks in website pages. Publishing the website registers each one as a server form:
+- **Identity:** a form is its page plus its block id, so a copied page gets an independent form.
+- **Versions:** a field change creates a new immutable version.
+- **Retired forms:** forms that leave the site are marked `isLive: false`.
+- **Public site lookup:** the published snapshot's `forms` map (`pageId → blockId → formId`) tells the public site where to submit.
+- **Not synced:** Form blocks in the header or footer.
+
+**Public endpoint:**
+- `POST /v1/public/forms/:formId/submissions` `{values: {fieldId: string | boolean}}` needs no sign-in and is limited to 10 requests per minute per IP.
+- The publication comes from the form, never from the request.
+- Answers are checked against the live version with the editor's rules: required fields, email, URL, phone and select choices, and 5,000 characters per answer. Unknown fields are refused.
+- With an `Idempotency-Key` header, a retry returns the first submission (200) instead of storing a duplicate (201).
+- Paused forms return 409 `form_closed`. Unknown or retired forms return 404.
+- The IP is stored only as an HMAC, for abuse checks.
+
+**Inbox,** under `/v1/publications/:publicationId/forms`:
+
+| Route | Who |
+| --- | --- |
+| `GET /`, `GET /:formId` (definition and versions), `GET /:formId/submissions` (paginated, each with the fields of the version it answered) | owner, admin, editor |
+| `PATCH /:formId` `{name?, acceptingSubmissions?}`, `DELETE /:formId/submissions/:id` | owner, admin |
+
+**Not built yet:** notification emails (they need the outbox from the delivery step), a retention job, file uploads and multi-step forms. A form never subscribes anyone to the newsletter.

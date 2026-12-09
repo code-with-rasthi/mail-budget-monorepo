@@ -213,6 +213,7 @@ model Publication {
   categories      Category[]
   subscribers     Subscriber[]
   emailSends      EmailSend[]
+  forms           Form[]
   formSubmissions FormSubmission[]
 
   @@map("publications")
@@ -438,6 +439,7 @@ model Website {
   templateVersion  TemplateVersion? @relation("WebsiteTemplateVersion", fields: [templateVersionId], references: [id], onDelete: SetNull)
   pages            WebsitePage[]
   parts            WebsitePart[]
+  forms            Form[]
   versions         WebsiteVersion[] @relation("WebsiteVersions")
   publishedVersion WebsiteVersion?  @relation("WebsitePublishedVersion", fields: [publishedVersionId], references: [id], onDelete: SetNull)
 
@@ -462,8 +464,8 @@ model WebsitePage {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  website         Website          @relation(fields: [websiteId], references: [id], onDelete: Cascade)
-  formSubmissions FormSubmission[]
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  forms   Form[]
 
   @@unique([websiteId, path])
   @@map("website_pages")
@@ -523,18 +525,69 @@ model Domain {
 }
 
 // Submissions from custom forms placed on website pages.
+// A Form block on a published website page. Its identity is the page plus
+// the block id, so a copied page (or a re-added block) is a separate form.
+// Synced on every website publish; a field change adds a FormVersion.
+model Form {
+  id                   String   @id @default(uuid(7)) @db.Uuid
+  publicationId        String   @map("publication_id") @db.Uuid
+  websiteId            String   @map("website_id") @db.Uuid
+  pageId               String?  @map("page_id") @db.Uuid // null once the page is deleted
+  blockId              String   @map("block_id") // props.id of the Form block in the page
+  name                 String
+  isLive               Boolean  @default(true) @map("is_live") // in the published website now
+  acceptingSubmissions Boolean  @default(true) @map("accepting_submissions") // owners can pause it
+  currentVersionId     String?  @unique @map("current_version_id") @db.Uuid
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  publication    Publication      @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  website        Website          @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  page           WebsitePage?     @relation(fields: [pageId], references: [id], onDelete: SetNull)
+  currentVersion FormVersion?     @relation("FormCurrentVersion", fields: [currentVersionId], references: [id], onDelete: SetNull)
+  versions       FormVersion[]    @relation("FormVersions")
+  submissions    FormSubmission[]
+
+  @@unique([pageId, blockId])
+  @@index([publicationId, isLive])
+  @@map("forms")
+}
+
+// An immutable form definition: { fields, submitLabel, layout, theme }.
+model FormVersion {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  formId     String   @map("form_id") @db.Uuid
+  version    Int
+  definition Json
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  form        Form             @relation("FormVersions", fields: [formId], references: [id], onDelete: Cascade)
+  currentFor  Form?            @relation("FormCurrentVersion")
+  submissions FormSubmission[]
+
+  @@unique([formId, version])
+  @@map("form_versions")
+}
+
+// One response, validated against the form version that was live.
 model FormSubmission {
-  id            String   @id @default(uuid(7)) @db.Uuid
-  publicationId String   @map("publication_id") @db.Uuid
-  pageId        String?  @map("page_id") @db.Uuid
-  formId        String   @map("form_id") // id of the Form block inside the page JSON
-  data          Json
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  id             String   @id @default(uuid(7)) @db.Uuid
+  publicationId  String   @map("publication_id") @db.Uuid
+  formId         String   @map("form_id") @db.Uuid
+  formVersionId  String   @map("form_version_id") @db.Uuid
+  data           Json // { [fieldId]: string | boolean }
+  idempotencyKey String?  @map("idempotency_key") // Idempotency-Key header: a retry returns the first result
+  ipHash         String?  @map("ip_hash") // HMAC of the client IP, for abuse checks only
+  userAgent      String?  @map("user_agent")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  publication Publication  @relation(fields: [publicationId], references: [id], onDelete: Cascade)
-  page        WebsitePage? @relation(fields: [pageId], references: [id], onDelete: SetNull)
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  form        Form        @relation(fields: [formId], references: [id], onDelete: Cascade)
+  formVersion FormVersion @relation(fields: [formVersionId], references: [id], onDelete: NoAction)
 
-  @@index([publicationId, formId, createdAt])
+  @@unique([formId, idempotencyKey])
+  @@index([formId, createdAt])
+  @@index([publicationId, createdAt])
   @@map("form_submissions")
 }
 
