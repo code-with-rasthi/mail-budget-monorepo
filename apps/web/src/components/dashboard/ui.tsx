@@ -1,0 +1,251 @@
+"use client";
+import { useEffect, useRef, type ReactNode, type ButtonHTMLAttributes } from "react";
+import { Icon } from "./icon";
+import s from "./dashboard.module.css";
+export function Button({
+  children,
+  variant = "secondary",
+  className = "",
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: "primary" | "secondary" | "danger" | "ghost";
+}) {
+  return (
+    <button type="button" className={s.button + " " + s[variant] + " " + className} {...props}>
+      {children}
+    </button>
+  );
+}
+export function Badge({ children, status }: { children?: ReactNode; status: string }) {
+  return (
+    <span className={s.badge} data-status={status}>
+      {children ?? status}
+    </span>
+  );
+}
+export function Panel({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return <section className={s.panel + " " + className}>{children}</section>;
+}
+export function PageIntro({
+  description,
+  children,
+}: {
+  description: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className={s.pageIntro}>
+      <p>{description}</p>
+      <div className={s.actions}>{children}</div>
+    </div>
+  );
+}
+export function Search({
+  value,
+  onChange,
+  placeholder = "Search…",
+  label,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  label?: string;
+}) {
+  return (
+    <div className={s.search}>
+      <Icon name="search" size={17} />
+      <input
+        aria-label={label ?? placeholder}
+        type="search"
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {value && (
+        <button type="button" aria-label="Clear search" onClick={() => onChange("")}>
+          <Icon name="close" size={14} />
+        </button>
+      )}
+    </div>
+  );
+}
+export function Tabs({
+  items,
+  value,
+  onChange,
+}: {
+  items: { label: string; value: string; count?: number }[];
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <div className={s.tabs} role="group" aria-label="Filter by category">
+      {items.map((item) => (
+        <button
+          key={item.value}
+          type="button"
+          aria-pressed={value === item.value}
+          onClick={() => onChange(item.value)}
+        >
+          {item.label}
+          {item.count !== undefined && <span>{item.count.toLocaleString("en-US")}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+export function Empty({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className={s.empty}>
+      <span className={s.emptyIcon}>
+        <Icon name="search" size={24} />
+      </span>
+      <h3>{title}</h3>
+      <p>{description}</p>
+      {children}
+    </div>
+  );
+}
+export function Pagination({
+  page,
+  total,
+  size,
+  onChange,
+}: {
+  page: number;
+  total: number;
+  size: number;
+  onChange: (v: number) => void;
+}) {
+  const pages = Math.max(1, Math.ceil(total / size));
+  return (
+    <div className={s.pagination}>
+      <span>
+        {total === 0
+          ? "0 results"
+          : ((page - 1) * size + 1).toLocaleString("en-US") +
+            "–" +
+            Math.min(page * size, total).toLocaleString("en-US") +
+            " of " +
+            total.toLocaleString("en-US")}
+      </span>
+      <div>
+        <Button disabled={page <= 1} onClick={() => onChange(page - 1)}>
+          Previous
+        </Button>
+        <span>
+          Page {page} of {pages.toLocaleString("en-US")}
+        </span>
+        <Button disabled={page >= pages} onClick={() => onChange(page + 1)}>
+          Next
+        </Button>
+      </div>
+    </div>
+  );
+}
+export function Modal({
+  title,
+  children,
+  onClose,
+  wide = false,
+}: {
+  title: string;
+  children: ReactNode;
+  onClose: () => void;
+  wide?: boolean;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current!;
+    const previousFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      if (previousFocus?.isConnected && previousFocus.getClientRects().length)
+        previousFocus.focus();
+      else document.getElementById("dashboard-content")?.focus();
+    };
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className={s.dialog + (wide ? " " + s.wideDialog : "")}
+      aria-label={title}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          const rect = e.currentTarget.getBoundingClientRect();
+          if (
+            e.clientX < rect.left ||
+            e.clientX > rect.right ||
+            e.clientY < rect.top ||
+            e.clientY > rect.bottom
+          )
+            onClose();
+        }
+      }}
+    >
+      <div className={s.dialogHeader}>
+        <h2>{title}</h2>
+        <Button variant="ghost" aria-label="Close dialog" onClick={onClose}>
+          <Icon name="close" />
+        </Button>
+      </div>
+      <div className={s.dialogBody}>{children}</div>
+    </dialog>
+  );
+}
+export function Field({
+  label,
+  children,
+  hint,
+}: {
+  label: string;
+  children: ReactNode;
+  hint?: string;
+}) {
+  return (
+    <label className={s.field}>
+      <span>{label}</span>
+      {children}
+      {hint && <small>{hint}</small>}
+    </label>
+  );
+}
+export function DemoNote({ children }: { children?: ReactNode }) {
+  return (
+    <p className={s.demoNote}>
+      <Icon name="eye" size={15} />
+      {children ?? "Demo workspace · Changes stay in memory and reset on refresh."}
+    </p>
+  );
+}
+export function ChannelIcons({ channels }: { channels: ("web" | "email")[] }) {
+  return (
+    <span className={s.channels}>
+      {channels.length === 0
+        ? "—"
+        : channels.map((c) => (
+            <span
+              key={c}
+              title={c === "web" ? "Website" : "Email"}
+              aria-label={c === "web" ? "Website" : "Email"}
+            >
+              <Icon name={c === "web" ? "globe" : "mail"} size={13} />
+            </span>
+          ))}
+    </span>
+  );
+}

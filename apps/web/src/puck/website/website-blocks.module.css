@@ -12,10 +12,29 @@
 .block * {
   box-sizing: border-box;
 }
+.page[data-full-height] > * {
+  min-height: 100svh;
+  display: grid;
+}
 .block {
   min-width: 0;
   overflow-wrap: break-word;
   flex-shrink: 0;
+}
+.block[data-background-image] {
+  isolation: isolate;
+}
+.backgroundMedia {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background-image: var(--background-image);
+  background-size: var(--background-size);
+  background-position: var(--background-position);
+  background-repeat: var(--background-repeat);
+  opacity: var(--background-image-opacity, 1);
 }
 /* Puck's inline drag ref writes position:relative. Preserve the authored layout. */
 .block[data-position="absolute"] {
@@ -984,4 +1003,51 @@
 .articlePreview {
   max-height: 75dvh;
   overflow: auto;
+}
+/* Phone overrides are opt-in. Existing documents retain their original responsive behavior. */
+/* Explicit container alignment takes precedence over legacy automatic child margins.
+   Authored margins (including independent phone margins) remain untouched. */
+@container (min-width:620.01px) {
+  .slot[data-content-alignment] > .block[data-auto-margin-left] {
+    margin-left: 0 !important;
+  }
+  .slot[data-content-alignment] > .block[data-auto-margin-right] {
+    margin-right: 0 !important;
+  }
+}
+@container (max-width:620px) {
+  .slot[data-phone-content-alignment]
+    > .block[data-auto-margin-left]:not([data-mobile-margin-left]) {
+    margin-left: 0 !important;
+  }
+  .slot[data-phone-content-alignment]
+    > .block[data-auto-margin-right]:not([data-mobile-margin-right]) {
+    margin-right: 0 !important;
+  }
+  .backgroundMedia {
+    background-image: var(--phone-background-image);
+    background-size: var(--phone-background-size);
+    background-position: var(--phone-background-position);
+    background-repeat: var(--phone-background-repeat);
+  }
+  .block[data-phone-min-height] {
+    min-height: var(--phone-min-height) !important;
+  }
+  .block[data-phone-width] {
+    width: var(--phone-width) !important;
+    flex: var(--phone-flex) !important;
+  }
+  .block[data-phone-max-width] {
+    max-width: var(--phone-max-width) !important;
+  }
+  .block[data-phone-justify] {
+    justify-content: var(--phone-justify) !important;
+  }
+  .block > .slot {
+    align-items: var(--slot-phone-align, stretch) !important;
+  }
+  .block[data-phone-direction] > .slot {
+    display: var(--phone-slot-display) !important;
+    flex-direction: var(--phone-slot-direction) !important;
+  }
 }

@@ -2,6 +2,13 @@ import type { ComponentData, Data } from "@puckeditor/core";
 
 export const cloudlinePreviewPages = [
   { id: "home", name: "Home", path: "/templates/cloudline", sitePath: "/" },
+  {
+    id: "advertise",
+    name: "Advertise",
+    path: "/templates/cloudline/advertise",
+    sitePath: "/advertise",
+  },
+  { id: "sponsor", name: "Sponsor", path: "/templates/cloudline/sponsor", sitePath: "/sponsor" },
   { id: "about", name: "About", path: "/templates/cloudline/about", sitePath: "/about" },
   {
     id: "services",
@@ -33,21 +40,23 @@ export function bindDefaultNavigation(items: ComponentData[]) {
       props.items = props.items.map((link: { label: string; href: string; pageId?: string }) => {
         const pageId = /^(Home)$/i.test(link.label)
           ? "home"
-          : /^About(?: Us)?$/i.test(link.label)
-            ? "about"
-            : /^Services$/i.test(link.label)
-              ? "services"
-              : /^Newsletter$/i.test(link.label)
-                ? "newsletter"
-                : /^Privacy Policy$/i.test(link.label)
-                  ? "privacy"
-                  : /^Contact$/i.test(link.label)
-                    ? "contact"
-                    : undefined;
+          : /^Advertise$/i.test(link.label)
+            ? "advertise"
+            : /^About(?: Us)?$/i.test(link.label)
+              ? "about"
+              : /^Services$/i.test(link.label)
+                ? "services"
+                : /^Newsletter$/i.test(link.label)
+                  ? "newsletter"
+                  : /^Privacy Policy$/i.test(link.label)
+                    ? "privacy"
+                    : /^Contact$/i.test(link.label)
+                      ? "contact"
+                      : undefined;
         if (
           pageId &&
           (["#home", "#footer", "#latest", "mailto:hello@example.com"].includes(link.href) ||
-            (pageId === "services" && link.href === "#subscribe"))
+            (["services", "advertise"].includes(pageId) && link.href === "#subscribe"))
         )
           return { ...link, pageId, href: "" };
         if (["#latest", "#featured", "#academy", "#subscribe"].includes(link.href))
@@ -84,7 +93,7 @@ export function preparePreviewDocument<T extends Data>(source: T): T {
       if (typeof item.props.href === "string") item.props.href = previewHref(item.props.href);
       if (typeof item.props.style?.url === "string")
         item.props.style.url = previewHref(item.props.style.url);
-      if (Array.isArray(item.props.items))
+      if (["Menu", "SocialLinks"].includes(item.type) && Array.isArray(item.props.items))
         item.props.items = item.props.items.map((link: { href: string; pageId?: string }) =>
           link.pageId ? link : { ...link, href: previewHref(link.href) },
         );

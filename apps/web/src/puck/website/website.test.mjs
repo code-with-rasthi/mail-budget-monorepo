@@ -1,5 +1,159 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { backgroundImageVariables, safeBackgroundImage } from "./background.ts";
+import { responsiveLayoutVariables } from "../shared/responsive-layout.ts";
+import { resolvePageLink, draftPreviewHref } from "./page-links.ts";
+import {
+  validTestimonials,
+  normalizeTestimonialTheme,
+  sampleTestimonials,
+  defaultTestimonialTheme,
+} from "./testimonials-model.ts";
+
+test("responsive background images inherit desktop, support a phone override/removal and reject executable sources", () => {
+  const style = {
+    backgroundType: "image",
+    backgroundImage: "/editor/landscape.svg",
+    backgroundSize: "cover",
+    backgroundPosition: "right center",
+    backgroundOpacity: 45,
+  };
+  const before = structuredClone(style);
+  const inherited = backgroundImageVariables(style);
+  assert.equal(inherited["--background-image"], 'url("/editor/landscape.svg")');
+  assert.equal(inherited["--phone-background-image"], inherited["--background-image"]);
+  assert.equal(inherited["--background-image-opacity"], 0.45);
+  const phone = backgroundImageVariables({
+    ...style,
+    backgroundMobileMode: "custom",
+    backgroundImageMobile: "/templates/cloudline/about/team-placeholder.svg",
+    backgroundPositionMobile: "center top",
+    backgroundSizeMobile: "contain",
+  });
+  assert.equal(phone["--phone-background-position"], "center top");
+  assert.equal(phone["--phone-background-size"], "contain");
+  assert.notEqual(phone["--phone-background-image"], inherited["--background-image"]);
+  assert.equal(
+    backgroundImageVariables({ ...style, backgroundMobileMode: "none" })[
+      "--phone-background-image"
+    ],
+    "none",
+  );
+  assert.equal(
+    backgroundImageVariables({
+      ...style,
+      backgroundMobileMode: "custom",
+      backgroundImageMobile: "",
+    })["--phone-background-image"],
+    inherited["--background-image"],
+  );
+  for (const url of [
+    "javascript:alert(1)",
+    "//evil.example/image.png",
+    "data:text/html,test",
+    "https://user:secret@example.com/image.png",
+    "/test\nimage.png",
+  ])
+    assert.equal(safeBackgroundImage(url), "");
+  assert.equal(
+    backgroundImageVariables({ ...style, backgroundImage: "javascript:alert(1)" })[
+      "--background-image"
+    ],
+    "none",
+  );
+  assert.deepEqual(backgroundImageVariables({ backgroundType: "solid" }), {});
+  assert.deepEqual(style, before);
+});
+
+test("phone layout keeps explicit zero values, fills cards independently and leaves desktop settings intact", () => {
+  const style = {
+    direction: "Vertical",
+    contentAlign: "left",
+    minHeight: 350,
+    minHeightMobile: 0,
+    verticalAlignMobile: "bottom",
+    contentAlignMobile: "stretch",
+    widthModeMobile: "Fill",
+    width: 340,
+    maxWidth: 340,
+  };
+  const original = structuredClone(style),
+    result = responsiveLayoutVariables(style);
+  assert.equal(result["--phone-min-height"], "0px");
+  assert.equal(result["--phone-justify"], "flex-end");
+  assert.equal(result["--slot-align"], "flex-start");
+  assert.equal(result["--slot-phone-align"], "stretch");
+  assert.equal(result["--phone-width"], "100%");
+  assert.equal(result["--phone-max-width"], "100000px");
+  assert.equal(Object.hasOwn(responsiveLayoutVariables({}), "--phone-min-height"), false);
+  assert.equal(
+    responsiveLayoutVariables({ directionMobile: "Horizontal" })["--phone-slot-direction"],
+    "row",
+  );
+  assert.equal(
+    responsiveLayoutVariables({ minHeightMobile: NaN })["--phone-min-height"],
+    undefined,
+  );
+  assert.deepEqual(style, original);
+});
+
+test("page-bound buttons follow custom paths and new-tab preview links stay in the saved website", () => {
+  const pages = [
+    { id: "home", path: "/" },
+    { id: "sponsor", path: "/partner-with-us" },
+  ];
+  assert.equal(resolvePageLink("/sponsor#form", "sponsor", pages), "/partner-with-us#form");
+  assert.equal(resolvePageLink("/sponsor", "deleted", pages), "#");
+  assert.equal(resolvePageLink("javascript:alert(1)", undefined, pages), "#");
+  assert.equal(
+    draftPreviewHref("/partner-with-us#form", pages),
+    "/preview/website?page=sponsor#form",
+  );
+  assert.equal(draftPreviewHref("/", pages), "/preview/website?page=home");
+  assert.equal(draftPreviewHref("https://example.com/", pages), "https://example.com/");
+  assert.equal(draftPreviewHref("#form", pages), "#form");
+});
+
+test("testimonials retain editable content, normalize appearance and stay outside email documents", () => {
+  assert.ok(validTestimonials(sampleTestimonials));
+  assert.equal(validTestimonials([{ ...sampleTestimonials[0], quote: 7 }]), false);
+  assert.equal(validTestimonials(Array.from({ length: 31 }, () => sampleTestimonials[0])), false);
+  const theme = normalizeTestimonialTheme({
+    ...defaultTestimonialTheme,
+    background: "transparent",
+    quoteSize: 900,
+    imageSize: -4,
+    authorColor: "red;display:none",
+  });
+  assert.equal(theme.background, "transparent");
+  assert.equal(theme.quoteSize, 48);
+  assert.equal(theme.imageSize, 24);
+  assert.equal(theme.authorColor, defaultTestimonialTheme.authorColor);
+  const data = {
+    root: { props: {} },
+    content: [
+      {
+        type: "Testimonials",
+        props: {
+          id: "testimonials",
+          style: {},
+          items: sampleTestimonials,
+          theme,
+          settings: { visible: 1 },
+        },
+      },
+    ],
+  };
+  assert.ok(validDocument(JSON.parse(JSON.stringify(data))));
+  assert.equal(validDocument(data, true), false);
+  assert.equal(inspectorControls("Section", {}).has("backgroundImage"), true);
+  assert.equal(inspectorControls("Container", {}).has("responsiveLayout"), true);
+  assert.equal(inspectorControls("Image", {}).has("backgroundImage"), false);
+  assert.equal(inspectorControls("EmailColumns", {}).has("responsiveLayout"), false);
+  const preview = preparePreviewDocument(data);
+  assert.deepEqual(preview.content[0].props.items, sampleTestimonials);
+  assert.deepEqual(data.content[0].props.items, sampleTestimonials);
+});
 import {
   defaultInquiryFields,
   defaultFormTheme,

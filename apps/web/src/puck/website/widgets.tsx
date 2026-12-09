@@ -27,6 +27,8 @@ import {
   type ArchiveViewAction,
 } from "./archive";
 import styles from "./website-blocks.module.css";
+import { backgroundImageVariables } from "./background";
+import { responsiveLayoutVariables } from "../shared/responsive-layout";
 
 export function BlockFrame({
   id,
@@ -75,8 +77,22 @@ export function BlockFrame({
       data-website-anchor={anchor || id}
       data-budgetly-block-id={id}
       aria-label={name}
-      data-position={style.position || "relative"}
+      data-position={
+        style.backgroundType === "image" && style.position === "static"
+          ? "relative"
+          : style.position || "relative"
+      }
+      data-background-image={style.backgroundType === "image" || undefined}
+      data-phone-min-height={style.minHeightMobile !== undefined || undefined}
+      data-phone-width={style.widthModeMobile || undefined}
+      data-phone-max-width={
+        style.maxWidthMobile !== undefined || style.widthModeMobile || undefined
+      }
+      data-phone-justify={style.verticalAlignMobile || undefined}
+      data-phone-direction={style.directionMobile || undefined}
       data-width={style.widthMode}
+      data-auto-margin-left={marginStyles(style).marginLeft === "auto" || undefined}
+      data-auto-margin-right={marginStyles(style).marginRight === "auto" || undefined}
       data-grid-span={style.columnSpan || style.rowSpan || undefined}
       data-mobile-hidden={style.hideMobile || undefined}
       data-mobile-margin-top={hasPhoneMargin(style, "Top") || undefined}
@@ -96,6 +112,15 @@ export function BlockFrame({
           event.preventDefault();
           return;
         }
+        // Leave new-tab and modified clicks to the browser instead of the in-page preview router.
+        if (
+          link.target === "_blank" ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.shiftKey ||
+          event.altKey
+        )
+          return;
         const href = link.getAttribute("href");
         if (!event.defaultPrevented && href && env.onNavigate?.(href)) {
           event.preventDefault();
@@ -121,6 +146,11 @@ export function BlockFrame({
       style={
         {
           ...boxStyle(style),
+          ...backgroundImageVariables(style),
+          ...responsiveLayoutVariables(style),
+          ...(style.backgroundType === "image" && style.position === "static"
+            ? { position: "relative" }
+            : {}),
           "--item-column-span": Math.max(1, Math.min(4, Math.round(style.columnSpan || 1))),
           "--item-row-span": Math.max(1, Math.min(4, Math.round(style.rowSpan || 1))),
           opacity:
@@ -141,6 +171,9 @@ export function BlockFrame({
         } as CSSProperties
       }
     >
+      {style.backgroundType === "image" && (
+        <span aria-hidden="true" className={styles.backgroundMedia} />
+      )}
       {children}
       {style.overlayOpacity > 0 && (
         <span
@@ -833,12 +866,18 @@ export function CarouselWidget({
   );
 }
 
-function CustomCarousel({
+export function CustomCarousel({
   settings,
   children,
+  label = "Custom slides carousel",
+  itemLabel = "custom slide",
+  controlsClassName = "",
 }: {
   settings: CarouselSettings;
   children: ReactNode;
+  label?: string;
+  itemLabel?: string;
+  controlsClassName?: string;
 }) {
   const { editing } = useWebsiteEnvironment();
   const viewport = useRef<HTMLDivElement>(null);
@@ -953,7 +992,7 @@ function CustomCarousel({
       className={styles.carousel}
       role="region"
       aria-roledescription="carousel"
-      aria-label="Custom slides carousel"
+      aria-label={label}
       tabIndex={editing ? -1 : 0}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
@@ -977,10 +1016,10 @@ function CustomCarousel({
       }
     >
       {settings.arrows && (
-        <div className={styles.carouselControls}>
+        <div className={`${styles.carouselControls} ${controlsClassName}`}>
           <button
             type="button"
-            aria-label="Previous custom slide"
+            aria-label={`Previous ${itemLabel}`}
             disabled={!settings.loop && position.index === 0}
             onClick={() => move(-1)}
           >
@@ -988,7 +1027,7 @@ function CustomCarousel({
           </button>
           <button
             type="button"
-            aria-label="Next custom slide"
+            aria-label={`Next ${itemLabel}`}
             disabled={!settings.loop && position.atEnd}
             onClick={() => move(1)}
           >

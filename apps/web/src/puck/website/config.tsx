@@ -25,6 +25,8 @@ import { ArticleWidget } from "../../content/website-blocks";
 import { gridColumnStyles } from "../shared/grid";
 import articleStyles from "../../content/article-header.module.css";
 import { builderComponents } from "./builder-config";
+import { testimonialComponents } from "./testimonials";
+import { WebsiteLink } from "./website-link";
 export { WEBSITE_BLOCKS, websiteStyle } from "./model";
 export type { WebsiteProps, WebsiteBlockType } from "./model";
 export const safeLink = safeWebsiteLink;
@@ -181,6 +183,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       gutter: { type: "number", label: "Outer gutter", min: 0, max: 100 },
       background: { type: "text", label: "Page background" },
       partOnly: { type: "custom", render: () => <></> },
+      fullHeight: { type: "custom", render: () => <></> },
     },
     defaultProps: {
       title: "Your Publication",
@@ -189,17 +192,26 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       background: "#118DEE",
       partOnly: false,
     },
-    render: ({ children, contentWidth = 1120, gutter = 24, background = "#118DEE", partOnly }) =>
+    render: ({
+      children,
+      contentWidth = 1120,
+      gutter = 24,
+      background = "#118DEE",
+      partOnly,
+      fullHeight,
+    }) =>
       partOnly ? (
         <>{children}</>
       ) : (
         <div
           className={styles.page}
+          data-full-height={fullHeight || undefined}
           style={
             {
               "--site-content-width": `${contentWidth}px`,
               "--site-gutter": `${gutter}px`,
               background,
+              ...(fullHeight ? { minHeight: "100svh", display: "grid", paddingTop: 0 } : {}),
             } as CSSProperties
           }
         >
@@ -209,6 +221,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
   },
   components: {
     ...builderComponents,
+    ...testimonialComponents,
     ArticleBreadcrumbs: {
       label: "Article breadcrumbs",
       fields: {
@@ -404,13 +417,17 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           <Content
             className={styles.slot}
             data-direction={props.style.direction}
+            data-content-alignment={props.style.contentAlign}
+            data-phone-content-alignment={
+              props.style.contentAlignMobile || props.style.contentAlign
+            }
             minEmptyHeight={80}
             style={{
               position: "static",
               display: props.style.direction === "Grid" ? "grid" : "flex",
               ...gridColumnStyles(props.style),
               flexDirection: props.style.direction === "Horizontal" ? "row" : "column",
-              alignItems: props.style.direction === "Horizontal" ? "center" : undefined,
+              alignItems: "var(--slot-align, stretch)",
               gap: props.style.gap,
             }}
           />
@@ -432,13 +449,17 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           <Content
             className={styles.slot}
             data-direction={props.style.direction}
+            data-content-alignment={props.style.contentAlign}
+            data-phone-content-alignment={
+              props.style.contentAlignMobile || props.style.contentAlign
+            }
             minEmptyHeight={70}
             style={{
               position: "static",
               display: props.style.direction === "Grid" ? "grid" : "flex",
               ...gridColumnStyles(props.style),
               flexDirection: props.style.direction === "Horizontal" ? "row" : "column",
-              alignItems: props.style.direction === "Horizontal" ? "center" : undefined,
+              alignItems: "var(--slot-align, stretch)",
               gap: props.style.gap,
             }}
           />
@@ -561,10 +582,20 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
     Button: {
       label: "Button",
       inline: true,
-      fields: common,
+      fields: {
+        ...common,
+        pageId: {
+          type: "custom",
+          label: "Link to a page",
+          render: ({ value, onChange }) => <PageLinkField value={value} onChange={onChange} />,
+        },
+        newTab: { type: "radio", label: "Open in new tab", options: boolOptions },
+      },
       renderFields: renderExtra,
       defaultProps: {
         name: "Button",
+        pageId: "",
+        newTab: false,
         style: websiteStyle("Button", {
           widthMode: "Hug",
           padding: 12,
@@ -579,13 +610,20 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       },
       render: (props) => (
         <BlockFrame {...props}>
-          <a
+          <WebsiteLink
             className={styles.button}
-            href={safeLink(props.style.url)}
-            onClick={props.puck.isEditing ? (event) => event.preventDefault() : undefined}
+            href={props.style.url}
+            pageId={props.pageId}
+            newTab={props.newTab}
+            editing={props.puck.isEditing}
+            ariaLabel={
+              props.style.label === "↗"
+                ? `${props.name}${props.newTab ? " (opens in a new tab)" : ""}`
+                : undefined
+            }
           >
             {props.style.label}
-          </a>
+          </WebsiteLink>
         </BlockFrame>
       ),
     },

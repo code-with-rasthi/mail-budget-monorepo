@@ -2,6 +2,16 @@
 
 Updated: 2026-12-09
 
+## Customer publication dashboard
+
+Added an isolated customer workspace at `/dashboard` with 11 destinations, a responsive grouped sidebar, shared controls and publication-scoped in-memory fixtures. Overview and Posts follow the supplied references. Subscribers, media, website/email templates, website/email management, domains, publications and General/Branding/Team/Notifications settings support local demo workflows. The marketing home page and all existing editors, storage keys, Puck definitions and template assets are unchanged.
+
+See [dashboard routes, usage and integration limits](dashboard.md). Dashboard records are independent of editor documents. Domain checks, email tests and publication statuses are explicitly simulated.
+
+Validation: full web lint passed with no warnings; TypeScript and the production build passed; all 110 tests passed, including four dashboard import/fixture tests. HTTP smoke checks returned 200 for all 11 dashboard pages plus the homepage, editor/content/preview routes, local article route and Cloudline previews (21 checks total), with no redirects. Git checks confirmed the homepage, existing editor/content/Puck source and template assets are unchanged.
+
+Browser verification covered the desktop overview/posts/media/settings layouts, the 390px phone overview/subscribers/navigation drawer, post search/creation/duplication/pagination, subscriber import validation and publication isolation, template duplication/selection, simulated domain verification and a real local image-selection preview. Fixed phone table overflow and short-window sidebar fit; the rebuilt phone document has equal client and scroll widths. Escape closes dialogs and returns focus to the triggering button. Refresh restores the initial fixtures, and tested flows produced no browser console errors.
+
 ## Services process and wide-card refinements
 
 Process Steps now offers only Horizontal and Timeline. Removed the curved renderer and background-number option/rendering. Horizontal is the Cloudline Services default, with a straight connector between markers and automatic timeline stacking on phones. The section-library thumbnail reflects the horizontal design.
@@ -258,3 +268,13 @@ Per-post email layouts now persist with draft/published snapshots, and prepared 
 Browser checks in the isolated Incognito session covered the themed layout, blank creation, inline text, context-specific style fields, font-size edits with Undo, saving to My templates, starting from a saved template, independent post content/header edits, correct email rendering, refresh restoration, explicit template commit/reuse, phone canvas, panel collapse and website/newsletter switching. The normal browser draft was untouched.
 
 Validation: all 89 tests passed, including legacy template import, blank/template copies, fresh IDs, independent template drafts and committed starters, metadata normalization, per-post layout snapshots, prepared-email selection and local roundtrips. Production build including TypeScript, changed-file ESLint, formatting and git diff checks passed. The first shipped newsletter design remains Weekly Letter; no new runtime dependencies were added.
+
+## Cloudline Advertise and Sponsor with responsive backgrounds
+
+Sections and Containers now expose image backgrounds under Styles > Background, with Desktop/Phone sources, size, position and repeat controls. Phone can inherit, use a custom image or remove the image. Layout adds independent phone minimum height, child/vertical alignment, direction and width overrides. Explicit child alignment takes precedence over automatic margins while preserving authored numeric margins. All settings use the existing saved Puck document and Undo history; email controls remain unchanged.
+
+Cloudline includes Advertise and standalone Sponsor default pages, reusable section presets and schematic previews. Advertise uses existing dummy images, cloud-only hero, responsive readers panel, image/four-card placements, horizontal Steps, a dedicated Testimonials widget backed by the shared carousel, FAQ grid rows and the specified dark gradient CTA. Steps retains its stored ProcessSteps type and horizontal/timeline variants. Sponsor has no shared header/footer, fills the viewport and uses the existing demo Form.
+
+A one-time workspace upgrade adds missing pages without replacing owned pages, custom URLs/content or later deletions. Page-bound Buttons support native new-tab navigation; template previews open the default Sponsor, while owned previews open the saved browser-local page at /preview/website?page=<id>. Default templates remain independent of customer edits. Existing dashboard work was preserved.
+
+Validation: all 115 web tests passed, full ESLint plus final changed-file lint passed, final production build including TypeScript and 72 prerendered pages passed, and formatting/diff checks passed. Browser checks covered desktop/phone backgrounds and reader-card placement, inspector edits, refresh persistence, phone-image removal and Undo, testimonial navigation, required/valid demo form submission, new-tab default and saved Sponsor links, and the header/footer-free full-height Sponsor layout. No runtime dependencies were added. See [Advertise editor usage and backend handoff](advertise.md).

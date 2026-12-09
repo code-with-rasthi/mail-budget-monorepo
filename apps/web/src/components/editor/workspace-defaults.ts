@@ -21,6 +21,8 @@ import { upgradeArticleLayout } from "@/content/article-layout";
 import { upgradeCloudlineBranding } from "@/puck/website/templates/cloudline/branding";
 import { cloudlineServices } from "@/puck/website/templates/cloudline/services";
 import { upgradeServicesWorkspace } from "@/puck/website/templates/cloudline/services-upgrade";
+import { cloudlineAdvertise, cloudlineSponsor } from "@/puck/website/templates/cloudline/advertise";
+import { upgradeAdvertiseWorkspace } from "@/puck/website/templates/cloudline/advertise-upgrade";
 
 function block(
   type: WebsiteBlockType,
@@ -112,6 +114,8 @@ export function defaultPageLayouts() {
     { id: "blank", name: "Blank page", data: blankWebsite },
     { id: "home", name: "Cloudline Home", data: cloudlineWebsite },
     { id: "services", name: "Services", data: cloudlineServices },
+    { id: "advertise", name: "Advertise", data: cloudlineAdvertise },
+    { id: "sponsor", name: "Sponsor", data: cloudlineSponsor },
     {
       id: "about",
       name: "About",
@@ -155,12 +159,14 @@ export function createDefaultWorkspace(legacy?: unknown): Workspace {
         path: "/",
         data: structuredClone(cloudlineWebsite),
       },
-      ...["about", "newsletter", "services", "contact", "privacy"].map((id) => ({
-        id,
-        name: layouts.find((layout) => layout.id === id)!.name,
-        path: `/${id}`,
-        data: structuredClone(layouts.find((layout) => layout.id === id)!.data),
-      })),
+      ...["about", "newsletter", "services", "advertise", "sponsor", "contact", "privacy"].map(
+        (id) => ({
+          id,
+          name: layouts.find((layout) => layout.id === id)!.name,
+          path: `/${id}`,
+          data: structuredClone(layouts.find((layout) => layout.id === id)!.data),
+        }),
+      ),
     ],
     parts: {
       header: structuredClone(cloudlineHeader),
@@ -208,18 +214,22 @@ export function upgradeCloudlineWorkspace(workspace: Workspace): Workspace {
     legacyCloudlineArticle,
     cloudlineArticle,
   );
-  return upgradeServicesWorkspace(
-    upgradeCloudlineBranding(
-      articleTemplate === migrated.articleTemplate ? migrated : { ...migrated, articleTemplate },
-      {
-        previous: starter(
-          "about",
-          "About Flywill",
-          "We help curious people understand AI and put it to work. Tell readers about your publication, the people behind it, and what they can expect.",
-        ),
-        next: cloudlineAbout,
-      },
+  return upgradeAdvertiseWorkspace(
+    upgradeServicesWorkspace(
+      upgradeCloudlineBranding(
+        articleTemplate === migrated.articleTemplate ? migrated : { ...migrated, articleTemplate },
+        {
+          previous: starter(
+            "about",
+            "About Flywill",
+            "We help curious people understand AI and put it to work. Tell readers about your publication, the people behind it, and what they can expect.",
+          ),
+          next: cloudlineAbout,
+        },
+      ),
+      cloudlineServices,
     ),
-    cloudlineServices,
+    cloudlineAdvertise,
+    cloudlineSponsor,
   );
 }

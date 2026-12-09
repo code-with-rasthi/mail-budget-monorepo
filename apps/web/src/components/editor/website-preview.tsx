@@ -11,6 +11,8 @@ import { cloudlineArticle } from "@/puck/website/templates/cloudline/article";
 import type { WebsiteRoot } from "@/puck/website/model";
 import type { WebsitePage } from "./workspace-model";
 import styles from "./editor-shell.module.css";
+import { draftPreviewHref } from "@/puck/website/page-links";
+import { flushWorkspace } from "./workspace-store";
 
 export function WebsitePreview({
   data,
@@ -218,6 +220,8 @@ export function WebsitePreview({
                 : (currentPage?.path ?? "/"),
               parts,
               pages,
+              newTabHref: (href) => draftPreviewHref(href, pages),
+              beforeNewTab: flushWorkspace,
               onNavigate: navigate,
               idPrefix: "preview-",
             }}

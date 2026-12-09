@@ -22,6 +22,8 @@ export type WebsiteEnvironment = {
   onEditPart?: (part: "header" | "footer") => void;
   pages?: { id: string; name: string; path: string }[];
   onNavigate?: (href: string) => boolean;
+  newTabHref?: (href: string) => string;
+  beforeNewTab?: () => void;
 };
 export const WebsiteEnvironmentContext = createContext<WebsiteEnvironment>({
   articles: demoArticles,

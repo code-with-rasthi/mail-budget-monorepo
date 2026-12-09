@@ -66,3 +66,7 @@ See [Cloudline](cloudline.md) for the concrete block registry, editor/preview be
 ## Page workspace
 
 `workspace-model.ts` owns page operations, URL validation, document cloning, schema checks and the local repository. `workspace-defaults.ts` builds the five default pages and migrates any captured experimental draft. `workspace-store.ts` exposes browser state through `useSyncExternalStore`, debounces autosaving and flushes on switching or leaving. `page-dialog.tsx` handles page metadata and confirmation. Menu links can reference stable page IDs, so URL changes update their destination. Website preview can switch pages and follow local page links without public routes. See [page management](pages.md).
+
+## Customer publication dashboard
+
+The customer workspace begins at `/dashboard`; every management destination is under `/dashboard/*`. It has its own scoped layout, CSS module, typed sample records and in-memory provider. The home page remains unchanged. Dashboard records do not enter the existing editors’ saved libraries. See [dashboard routes and backend integration boundaries](dashboard.md).

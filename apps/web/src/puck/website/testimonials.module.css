@@ -1,0 +1,109 @@
+.testimonials {
+  width: 100%;
+  position: relative;
+}
+.card {
+  margin: 0;
+  height: 100%;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  isolation: isolate;
+}
+.card figcaption {
+  display: flex;
+  flex-direction: column;
+  align-items: inherit;
+  gap: 7px;
+  z-index: 1;
+}
+.card strong {
+  font-size: var(--author-size);
+  font-weight: 600;
+  color: var(--author-color);
+}
+.card small {
+  font-size: var(--role-size);
+  color: var(--role-color);
+}
+.card blockquote {
+  width: 100%;
+  font: inherit;
+  font-size: var(--quote-size);
+  line-height: 1.65;
+  color: var(--quote-color);
+  margin: 0;
+  white-space: pre-wrap;
+  z-index: 1;
+}
+.testimonials[data-variant="centered"] .card {
+  max-width: 850px;
+  margin: 0 auto;
+}
+.testimonials[data-variant="centered"] blockquote {
+  font-style: italic;
+}
+.testimonials[data-variant="centered"] .controls {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  transform: translateY(-50%);
+  z-index: 2;
+  pointer-events: none;
+}
+.testimonials[data-variant="centered"] .controls button {
+  pointer-events: auto;
+}
+.track {
+  scrollbar-width: none;
+}
+.track::-webkit-scrollbar {
+  display: none;
+}
+.avatar {
+  display: inline-block;
+  object-fit: cover;
+  max-width: 100%;
+  align-self: inherit;
+}
+.logo {
+  width: auto;
+  max-width: 150px;
+  height: 38px;
+  object-fit: contain;
+  align-self: inherit;
+}
+.quoteMark {
+  font-family: Georgia, serif;
+  font-size: 200px;
+  line-height: 1;
+  position: absolute;
+  left: 3%;
+  top: -12px;
+  color: #2370d511;
+  z-index: 0;
+  pointer-events: none;
+}
+.color {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+.color input:last-child {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid #dce2ec;
+  border-radius: 5px;
+  padding: 6px;
+}
+@container (max-width:620px) {
+  .card blockquote {
+    font-size: min(var(--quote-size), 20px);
+  }
+  .card {
+    gap: 16px;
+  }
+}

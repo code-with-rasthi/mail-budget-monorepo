@@ -8,6 +8,7 @@ import { getBackgroundType } from "@/puck/website/background";
 import { inspectorControls } from "@/puck/shared/inspector-controls";
 import { gridColumns } from "@/puck/shared/grid";
 import styles from "./editor-shell.module.css";
+import { BackgroundImageControls, ResponsiveLayoutControls } from "./responsive-controls";
 
 export function Disclosure({
   title,
@@ -406,7 +407,7 @@ export function StyleInspector({
                 onChange={(maxWidth) => onChange({ maxWidth })}
               />
             )}
-            {has("minHeight") && (
+            {has("minHeight") && !has("responsiveLayout") && (
               <Numeric
                 label="Minimum height"
                 value={value.minHeight || 0}
@@ -425,6 +426,9 @@ export function StyleInspector({
           </Disclosure>
         )}
         <Disclosure title="Layout" initialOpen={layout}>
+          {has("responsiveLayout") && (
+            <ResponsiveLayoutControls value={value} onChange={onChange} />
+          )}
           {has("direction") && (
             <SelectField
               label="Direction"
@@ -813,11 +817,16 @@ export function StyleInspector({
                 <legend>Background</legend>
                 <SelectField
                   label="Background type"
-                  value={gradient ? "Gradient" : "Solid"}
-                  options={["Solid", "Gradient"]}
+                  value={
+                    getBackgroundType(value) === "image" ? "Image" : gradient ? "Gradient" : "Solid"
+                  }
+                  options={
+                    has("backgroundImage") ? ["Solid", "Gradient", "Image"] : ["Solid", "Gradient"]
+                  }
                   onChange={(next) =>
                     onChange({
-                      backgroundType: next === "Gradient" ? "gradient" : "solid",
+                      backgroundType:
+                        next === "Image" ? "image" : next === "Gradient" ? "gradient" : "solid",
                       ...(next === "Gradient" && !value.gradientTo
                         ? { gradientTo: "#FFFFFF" }
                         : {}),
@@ -825,10 +834,19 @@ export function StyleInspector({
                   }
                 />
                 <ColorField
-                  label={gradient ? "Start colour" : "Background colour"}
+                  label={
+                    getBackgroundType(value) === "image"
+                      ? "Fallback colour"
+                      : gradient
+                        ? "Start colour"
+                        : "Background colour"
+                  }
                   value={value.background}
                   onChange={(background) => onChange({ background })}
                 />
+                {has("backgroundImage") && getBackgroundType(value) === "image" && (
+                  <BackgroundImageControls value={value} onChange={onChange} />
+                )}
                 {gradient && (
                   <>
                     <ColorField

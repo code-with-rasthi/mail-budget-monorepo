@@ -12,6 +12,7 @@ export type Workspace = {
   templateId: "flywill" | "cloudline";
   brandingRevision?: 1;
   servicesRevision?: 1 | 2;
+  advertiseRevision?: 1;
   templateRevision?: number;
   pages: WebsitePage[];
   parts: { header: Data; footer: Data };
@@ -197,6 +198,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 const websiteTypes = new Set([
+  "Testimonials",
   "ProcessSteps",
   "Form",
   "CustomHtml",
@@ -316,6 +318,7 @@ export function validWorkspace(value: unknown): value is Workspace {
     !["flywill", "cloudline"].includes(String(value.templateId)) ||
     (value.brandingRevision !== undefined && value.brandingRevision !== 1) ||
     (value.servicesRevision !== undefined && ![1, 2].includes(value.servicesRevision as number)) ||
+    (value.advertiseRevision !== undefined && value.advertiseRevision !== 1) ||
     (value.templateRevision !== undefined &&
       (!Number.isInteger(value.templateRevision) || Number(value.templateRevision) < 0)) ||
     !Array.isArray(value.pages) ||

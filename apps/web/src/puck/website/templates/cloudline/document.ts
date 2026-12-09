@@ -20,6 +20,15 @@ import {
   cloudlineInquiry,
 } from "./services";
 export { cloudlineAbout } from "./about";
+import {
+  cloudlineAdvertiseHero,
+  cloudlineReaders,
+  cloudlinePartnerships,
+  cloudlineAdvertiseSteps,
+  cloudlinePartnerTestimonials,
+  cloudlineAdvertiseFaq,
+  cloudlineSponsorCta,
+} from "./advertise";
 
 function b(
   type: WebsiteBlockType,
@@ -746,6 +755,13 @@ export const cloudlineArchive: TemplateData = {
   ],
 };
 export const cloudlinePresets = [
+  { id: "advertise-hero", name: "Advertise hero", blocks: [cloudlineAdvertiseHero] },
+  { id: "readers", name: "Our readers", blocks: [cloudlineReaders] },
+  { id: "placements", name: "Ways to work with us", blocks: [cloudlinePartnerships] },
+  { id: "advertise-steps", name: "Sponsorship steps", blocks: [cloudlineAdvertiseSteps] },
+  { id: "testimonials", name: "Partner testimonials", blocks: [cloudlinePartnerTestimonials] },
+  { id: "faq", name: "Sponsorship FAQs", blocks: [cloudlineAdvertiseFaq] },
+  { id: "sponsor-cta", name: "Sponsorship CTA", blocks: [cloudlineSponsorCta] },
   { id: "services-hero", name: "Services hero", blocks: [cloudlineServicesHero] },
   { id: "services-cards", name: "What we do", blocks: [cloudlineWhatWeDo] },
   { id: "process", name: "How it works", blocks: [cloudlineHowItWorks] },

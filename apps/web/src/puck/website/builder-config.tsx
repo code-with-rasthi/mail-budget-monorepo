@@ -135,7 +135,7 @@ export const builderComponents: Pick<
   "ProcessSteps" | "Form" | "CustomHtml" | "RichText"
 > = {
   ProcessSteps: {
-    label: "Process steps",
+    label: "Steps",
     fields: {
       ...common,
       steps: {

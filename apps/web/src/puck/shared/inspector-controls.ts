@@ -41,6 +41,8 @@ export type InspectorControl =
   | "effects"
   | "overlay"
   | "background"
+  | "responsiveLayout"
+  | "backgroundImage"
   | "border"
   | "radius";
 
@@ -69,9 +71,10 @@ const emailBox = ["horizontalAlign", "padding", "background", "border", "radius"
 
 /** Only controls consumed by each renderer belong here. Hidden values stay in the document. */
 export const inspectorProfiles = {
-  Section: [...websiteBox, ...layout],
-  Container: [...websiteBox, ...layout, "gridSpan"],
+  Section: [...websiteBox, ...layout, "responsiveLayout", "backgroundImage"],
+  Container: [...websiteBox, ...layout, "gridSpan", "responsiveLayout", "backgroundImage"],
   ProcessSteps: [...websiteBox, "typography"],
+  Testimonials: [...websiteBox],
   Form: [...websiteBox],
   CustomHtml: [...websiteBox],
   RichText: [...websiteBox, "typography", "fluidText"],

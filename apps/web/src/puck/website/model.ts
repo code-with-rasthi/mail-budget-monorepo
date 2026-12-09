@@ -7,9 +7,15 @@ import { paddingStyles } from "../shared/padding";
 import { marginStyles } from "../shared/margin";
 import type { ArchiveSettings } from "./archive";
 import type { FormField, FormTheme, ProcessOptions, ProcessStep } from "./builder-model";
+import type { Testimonial, TestimonialTheme } from "./testimonials-model";
 
 type SharedProps = { name: string; style: BlockStyle; anchor?: string };
 export type WebsiteProps = {
+  Testimonials: SharedProps & {
+    items: Testimonial[];
+    theme: TestimonialTheme;
+    settings: Omit<CarouselSettings, "layout" | "cardRadius">;
+  };
   ProcessSteps: SharedProps & { steps: ProcessStep[]; options: ProcessOptions };
   Form: SharedProps & {
     fields: FormField[];
@@ -51,7 +57,7 @@ export type WebsiteProps = {
   Text: SharedProps & { text: RichText };
   Image: SharedProps & { src: string };
   Logo: SharedProps & { src: string; href: string };
-  Button: SharedProps;
+  Button: SharedProps & { pageId?: string; newTab?: boolean };
   Columns: SharedProps & { content: Slot };
   Menu: SharedProps & {
     items: { label: string; href: string; pageId?: string }[];
@@ -90,6 +96,7 @@ export type WebsiteRoot = {
   gutter: number;
   background: string;
   partOnly?: boolean;
+  fullHeight?: boolean;
 };
 export type WebsiteBlockType = keyof WebsiteProps;
 export type VideoItem = {
@@ -142,8 +149,14 @@ export const WEBSITE_BLOCKS: {
   {
     type: "ProcessSteps",
     kind: "section",
-    name: "Process steps",
-    description: "Curved, horizontal or vertical editable steps",
+    name: "Steps",
+    description: "Horizontal or timeline steps",
+  },
+  {
+    type: "Testimonials",
+    kind: "posts",
+    name: "Testimonials",
+    description: "Partner quotes with a shared carousel and card styling",
   },
   {
     type: "Form",

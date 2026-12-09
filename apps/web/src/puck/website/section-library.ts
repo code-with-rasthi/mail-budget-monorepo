@@ -4,6 +4,55 @@ import { marginTopOverlap } from "../shared/margin.ts";
 
 export const sectionCatalog = [
   {
+    id: "advertise-hero",
+    name: "Advertise hero",
+    category: "Heroes",
+    description: "A cloud-only banner linked to a sponsorship request.",
+    preview: "/templates/cloudline/previews/advertise-hero.svg",
+  },
+  {
+    id: "readers",
+    name: "Our readers",
+    category: "About",
+    description: "Responsive background image with an editable inset text card.",
+    preview: "/templates/cloudline/previews/readers.svg",
+  },
+  {
+    id: "placements",
+    name: "Ways to work with us",
+    category: "Services",
+    description: "An image beside four placement cards.",
+    preview: "/templates/cloudline/previews/placements.svg",
+  },
+  {
+    id: "advertise-steps",
+    name: "Sponsorship steps",
+    category: "Process",
+    description: "Three horizontal sponsorship steps.",
+    preview: "/templates/cloudline/previews/process.svg",
+  },
+  {
+    id: "testimonials",
+    name: "Partner testimonials",
+    category: "Testimonials",
+    description: "Editable partner quotes in a carousel.",
+    preview: "/templates/cloudline/previews/testimonials.svg",
+  },
+  {
+    id: "faq",
+    name: "Sponsorship FAQs",
+    category: "FAQ",
+    description: "Editable question and answer rows.",
+    preview: "/templates/cloudline/previews/faq.svg",
+  },
+  {
+    id: "sponsor-cta",
+    name: "Sponsorship CTA",
+    category: "CTA",
+    description: "A dark gradient invitation linked to Sponsor.",
+    preview: "/templates/cloudline/previews/sponsor-cta.svg",
+  },
+  {
     id: "services-hero",
     name: "Services hero",
     category: "Heroes",
@@ -21,7 +70,7 @@ export const sectionCatalog = [
     id: "process",
     name: "How it works",
     category: "Process",
-    description: "Editable steps with a curved connector.",
+    description: "Editable horizontal or timeline steps.",
     preview: "/templates/cloudline/previews/process.svg",
   },
   {
@@ -174,6 +223,7 @@ export function insertSections(
           "archive-white-panel",
           "about-white-panel",
           "services-white-panel",
+          "advertise-white-panel",
         ].includes(following.props.id) ||
           (following.type === "SitePart" && following.props.part === "footer")) &&
         (marginTopOverlap(following.props.style ?? {}, "desktop") ||

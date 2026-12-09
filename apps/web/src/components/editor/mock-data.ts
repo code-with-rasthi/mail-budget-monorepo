@@ -228,7 +228,8 @@ export const ELEMENT_OPTIONS: {
   { kind: "footer", name: "Footer", description: "The details at the end" },
 ];
 
-export type BlockStyle = import("@/puck/shared/padding").PaddingStyle &
+export type BlockStyle = import("@/puck/shared/responsive-layout").ResponsiveLayout &
+  import("@/puck/shared/padding").PaddingStyle &
   import("@/puck/shared/margin").MarginStyle & {
     width: number;
     height: number;
@@ -275,7 +276,16 @@ export type BlockStyle = import("@/puck/shared/padding").PaddingStyle &
     left?: string;
     zIndex?: number;
     backgroundOpacity?: number;
-    backgroundType?: "solid" | "gradient";
+    backgroundType?: "solid" | "gradient" | "image";
+    backgroundImage?: string;
+    backgroundImageMobile?: string;
+    backgroundMobileMode?: "inherit" | "custom" | "none";
+    backgroundSize?: "cover" | "contain" | "auto";
+    backgroundPosition?: string;
+    backgroundRepeat?: "no-repeat" | "repeat" | "repeat-x" | "repeat-y";
+    backgroundSizeMobile?: "cover" | "contain" | "auto";
+    backgroundPositionMobile?: string;
+    backgroundRepeatMobile?: "no-repeat" | "repeat" | "repeat-x" | "repeat-y";
     gradientTo?: string;
     gradientAngle?: number;
     blur?: number;

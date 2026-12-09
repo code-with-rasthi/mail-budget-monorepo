@@ -1,5 +1,66 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { upgradeAdvertiseWorkspace } from "../../puck/website/templates/cloudline/advertise-upgrade.ts";
+
+test("Advertise upgrade adds independent standalone Sponsor once and preserves owned pages and links", () => {
+  const source = workspace();
+  source.pages.push({
+    id: "advertise",
+    name: "My custom advert page",
+    path: "/partners",
+    data: data(),
+  });
+  source.pages.push({
+    id: "custom-sponsor",
+    name: "Existing page",
+    path: "/sponsor",
+    data: data(),
+  });
+  source.parts.header.content.push({
+    type: "Menu",
+    props: {
+      id: "sponsor-menu",
+      style: {},
+      items: [
+        { label: "Advertise", href: "#footer" },
+        { label: "Advertise", href: "https://custom.example.com" },
+      ],
+    },
+  });
+  const sponsor = {
+    root: { props: { title: "Request a sponsorship", fullHeight: true } },
+    content: [
+      {
+        type: "Heading",
+        props: { id: "request-heading", style: {}, text: "Request a sponsorship", level: "h1" },
+      },
+    ],
+  };
+  const before = structuredClone(source),
+    original = structuredClone(sponsor);
+  const result = upgradeAdvertiseWorkspace(source, data(), sponsor);
+  assert.deepEqual(source, before);
+  assert.deepEqual(sponsor, original);
+  assert.deepEqual(result.pages[1], before.pages[1]);
+  assert.deepEqual(result.pages[2], before.pages[2]);
+  const page = result.pages.find((item) => item.id === "sponsor");
+  assert.equal(page.path, "/sponsor-2");
+  assert.equal(page.data.root.props.fullHeight, true);
+  assert.equal(
+    page.data.content.some((item) => item.type === "SitePart"),
+    false,
+  );
+  assert.notEqual(page.data.content[0].props.id, sponsor.content[0].props.id);
+  assert.equal(result.parts.header.content.at(-1).props.items[0].pageId, "advertise");
+  assert.equal(
+    result.parts.header.content.at(-1).props.items[1].href,
+    "https://custom.example.com",
+  );
+  assert.ok(validWorkspace(result));
+  assert.equal(upgradeAdvertiseWorkspace(result, data(), sponsor), result);
+  const deleted = { ...result, pages: result.pages.filter((item) => item.id !== "sponsor") };
+  assert.equal(upgradeAdvertiseWorkspace(deleted, data(), sponsor), deleted);
+});
 import {
   upgradeServicesWorkspace,
   createServicesHtmlDraft,
