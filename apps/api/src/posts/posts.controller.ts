@@ -1,0 +1,112 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
+import {
+  CurrentMembership,
+  RequirePermission,
+  type Membership,
+} from '../access/access.decorators.js';
+import { uuidParam } from '../members/members.schemas.js';
+import {
+  createPostSchema,
+  listPostsQuerySchema,
+  updatePostSchema,
+  versionBodySchema,
+  type CreatePostInput,
+  type ListPostsQuery,
+  type UpdatePostInput,
+} from './posts.schemas.js';
+import { PostsService } from './posts.service.js';
+
+/**
+ * Any member can read posts; writers create posts and edit their own
+ * unpublished drafts (checked in the service); editors and above publish.
+ */
+@Controller('publications/:publicationId/posts')
+export class PostsController {
+  constructor(private readonly posts: PostsService) {}
+
+  @Get()
+  list(
+    @CurrentMembership() m: Membership,
+    @Query({ schema: listPostsQuerySchema }) query: ListPostsQuery,
+  ) {
+    return this.posts.list(m, query);
+  }
+
+  @Post()
+  @RequirePermission('posts.edit')
+  create(
+    @CurrentMembership() m: Membership,
+    @Body({ schema: createPostSchema }) body: CreatePostInput,
+  ) {
+    return this.posts.create(m, body);
+  }
+
+  @Get(':postId')
+  get(
+    @CurrentMembership() m: Membership,
+    @Param('postId', { schema: uuidParam }) postId: string,
+  ) {
+    return this.posts.get(m.publicationId, postId);
+  }
+
+  @Patch(':postId')
+  @RequirePermission('posts.edit')
+  update(
+    @CurrentMembership() m: Membership,
+    @Param('postId', { schema: uuidParam }) postId: string,
+    @Body({ schema: updatePostSchema }) body: UpdatePostInput,
+  ) {
+    return this.posts.update(m, postId, body);
+  }
+
+  @Post(':postId/publish')
+  @RequirePermission('posts.publish')
+  @HttpCode(200)
+  publish(
+    @CurrentMembership() m: Membership,
+    @Param('postId', { schema: uuidParam }) postId: string,
+    @Body({ schema: versionBodySchema }) body: { version: number },
+  ) {
+    return this.posts.publish(m, postId, body.version);
+  }
+
+  @Post(':postId/unpublish')
+  @RequirePermission('posts.publish')
+  @HttpCode(200)
+  unpublish(
+    @CurrentMembership() m: Membership,
+    @Param('postId', { schema: uuidParam }) postId: string,
+  ) {
+    return this.posts.unpublish(m, postId);
+  }
+
+  @Post(':postId/request-review')
+  @RequirePermission('posts.edit')
+  @HttpCode(200)
+  requestReview(
+    @CurrentMembership() m: Membership,
+    @Param('postId', { schema: uuidParam }) postId: string,
+  ) {
+    return this.posts.requestReview(m, postId);
+  }
+
+  @Delete(':postId')
+  @RequirePermission('posts.edit')
+  @HttpCode(204)
+  async remove(
+    @CurrentMembership() m: Membership,
+    @Param('postId', { schema: uuidParam }) postId: string,
+  ) {
+    await this.posts.remove(m, postId);
+  }
+}

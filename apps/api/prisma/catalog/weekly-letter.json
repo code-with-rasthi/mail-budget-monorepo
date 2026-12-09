@@ -1,0 +1,331 @@
+{
+  "key": "weekly-letter",
+  "kind": "EMAIL",
+  "name": "The Weekly Letter",
+  "description": "A warm editorial newsletter with a lead story, image and two columns.",
+  "design": {
+    "name": "The Weekly Letter",
+    "body": {
+      "root": {
+        "props": {}
+      },
+      "content": [
+        {
+          "type": "BodyText",
+          "props": {
+            "id": "email-title",
+            "name": "Lead heading",
+            "style": {
+              "color": "#29334A",
+              "background": "#FFFFFF",
+              "fontSize": 32,
+              "lineHeight": 1.2,
+              "padding": 28,
+              "gap": 20,
+              "radius": 0,
+              "align": "left"
+            },
+            "html": "<p><strong>A fresh perspective.<br>A better kind of inbox.</strong></p>"
+          }
+        },
+        {
+          "type": "BodyText",
+          "props": {
+            "id": "email-intro",
+            "name": "Introduction",
+            "style": {
+              "color": "#6F7B8F",
+              "background": "#FFFFFF",
+              "fontSize": 16,
+              "lineHeight": 1.6,
+              "padding": 28,
+              "gap": 20,
+              "radius": 0,
+              "align": "left"
+            },
+            "html": "<p>Hello, curious reader.<br><br>Here are a few stories and ideas worth making time for this week. Settle in, find something new, and make it your own.</p>"
+          }
+        },
+        {
+          "type": "BodyImage",
+          "props": {
+            "id": "email-image",
+            "name": "Featured image",
+            "style": {
+              "color": "#29334A",
+              "background": "#FFFFFF",
+              "fontSize": 16,
+              "lineHeight": 1.6,
+              "padding": 28,
+              "gap": 20,
+              "radius": 0,
+              "align": "left"
+            },
+            "src": "https://placehold.co/1120x480/e7eee9/3b6256/png?text=A+fresh+perspective",
+            "alt": "A fresh perspective"
+          }
+        },
+        {
+          "type": "BodyButton",
+          "props": {
+            "id": "email-button",
+            "name": "Read the latest",
+            "style": {
+              "color": "#FFFFFF",
+              "background": "#E8734F",
+              "fontSize": 14,
+              "lineHeight": 1.6,
+              "padding": 14,
+              "gap": 20,
+              "radius": 5,
+              "align": "left"
+            },
+            "label": "Read the latest story →",
+            "href": "https://example.com/latest"
+          }
+        },
+        {
+          "type": "BodyDivider",
+          "props": {
+            "id": "email-divider",
+            "name": "Story divider",
+            "style": {
+              "color": "#29334A",
+              "background": "#FFFFFF",
+              "fontSize": 16,
+              "lineHeight": 1.6,
+              "padding": 28,
+              "gap": 20,
+              "radius": 0,
+              "align": "left"
+            }
+          }
+        },
+        {
+          "type": "BodyColumns",
+          "props": {
+            "id": "email-columns",
+            "name": "This week in two stories",
+            "style": {
+              "color": "#29334A",
+              "background": "#FFFFFF",
+              "fontSize": 16,
+              "lineHeight": 1.6,
+              "padding": 20,
+              "gap": 20,
+              "radius": 0,
+              "align": "left"
+            },
+            "left": [
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "email-left-title",
+                  "name": "Left story heading",
+                  "style": {
+                    "color": "#29334A",
+                    "background": "#FFFFFF",
+                    "fontSize": 20,
+                    "lineHeight": 1.3,
+                    "padding": 8,
+                    "gap": 20,
+                    "radius": 0,
+                    "align": "left"
+                  },
+                  "html": "<p><strong>A different point of view</strong></p>"
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "email-left-text",
+                  "name": "Left story summary",
+                  "style": {
+                    "color": "#6F7B8F",
+                    "background": "#FFFFFF",
+                    "fontSize": 14,
+                    "lineHeight": 1.6,
+                    "padding": 8,
+                    "gap": 20,
+                    "radius": 0,
+                    "align": "left"
+                  },
+                  "html": "<p>A small idea can lead to a new way of seeing things.</p>"
+                }
+              }
+            ],
+            "right": [
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "email-right-title",
+                  "name": "Right story heading",
+                  "style": {
+                    "color": "#29334A",
+                    "background": "#FFFFFF",
+                    "fontSize": 20,
+                    "lineHeight": 1.3,
+                    "padding": 8,
+                    "gap": 20,
+                    "radius": 0,
+                    "align": "left"
+                  },
+                  "html": "<p><strong>Something to take with you</strong></p>"
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "email-right-text",
+                  "name": "Right story summary",
+                  "style": {
+                    "color": "#6F7B8F",
+                    "background": "#FFFFFF",
+                    "fontSize": 14,
+                    "lineHeight": 1.6,
+                    "padding": 8,
+                    "gap": 20,
+                    "radius": 0,
+                    "align": "left"
+                  },
+                  "html": "<p>A useful thought to carry into the rest of your week.</p>"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "email": {
+      "root": {
+        "props": {
+          "subject": "A fresh perspective for your week",
+          "preheader": "A few good ideas, delivered with care."
+        }
+      },
+      "content": [
+        {
+          "type": "EmailHeader",
+          "props": {
+            "id": "email-header",
+            "name": "Publication header",
+            "text": "THE BUDGETLY LETTER",
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "left",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 28,
+              "font": "Arial",
+              "weight": "Bold",
+              "color": "#D76A4B",
+              "fontSize": 13,
+              "fontUnit": "Px",
+              "letterSpacing": 2,
+              "lineHeight": 1.6,
+              "background": "#FFFFFF",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2
+            }
+          }
+        },
+        {
+          "type": "EmailArticleBody",
+          "props": {
+            "id": "shared-article-body",
+            "name": "Newsletter body",
+            "showTitle": true,
+            "showMeta": true,
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "left",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 24,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#29334A",
+              "fontSize": 16,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "#FFFFFF",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2
+            }
+          }
+        },
+        {
+          "type": "EmailFooter",
+          "props": {
+            "id": "email-footer",
+            "name": "Publication footer",
+            "text": "The Budgetly Letter\nYour publication address",
+            "unsubscribeLabel": "Unsubscribe",
+            "unsubscribeUrl": "{{unsubscribe_url}}",
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "center",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 28,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#8A91A0",
+              "fontSize": 12,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "#F7F8FA",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2
+            }
+          }
+        }
+      ]
+    }
+  },
+  "version": 1
+}

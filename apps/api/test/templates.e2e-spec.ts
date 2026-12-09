@@ -1,0 +1,329 @@
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { ThrottlerGuard } from '@nestjs/throttler';
+import request from 'supertest';
+import { App } from 'supertest/types.js';
+import { AppModule } from '../src/app.module.js';
+import { PrismaService } from '../src/prisma/prisma.service.js';
+import { setupApp } from '../src/setup.js';
+
+const runId = `tpl${Date.now().toString(36)}`;
+
+interface TestUser {
+  id: string;
+  email: string;
+  cookie: string;
+}
+
+interface Design {
+  name: string;
+  body: {
+    root: { props: object };
+    content: { type: string; props: Record<string, unknown> }[];
+  };
+  email: {
+    root: { props: object };
+    content: { type: string; props: Record<string, unknown> }[];
+  };
+}
+
+describe('Templates (e2e)', () => {
+  let app: INestApplication<App>;
+  let prisma: PrismaService;
+  let ada: TestUser; // owner
+  let dee: TestUser; // writer
+  let pubId: string;
+  let base: string;
+  let blankId: string;
+
+  const as = (user: TestUser) => ({
+    get: (url: string) =>
+      request(app.getHttpServer()).get(url).set('Cookie', user.cookie),
+    post: (url: string, data?: object) =>
+      request(app.getHttpServer())
+        .post(url)
+        .set('Cookie', user.cookie)
+        .send(data),
+    put: (url: string, data: object) =>
+      request(app.getHttpServer())
+        .put(url)
+        .set('Cookie', user.cookie)
+        .send(data),
+    patch: (url: string, data: object) =>
+      request(app.getHttpServer())
+        .patch(url)
+        .set('Cookie', user.cookie)
+        .send(data),
+    delete: (url: string) =>
+      request(app.getHttpServer()).delete(url).set('Cookie', user.cookie),
+  });
+
+  async function signUp(name: string): Promise<TestUser> {
+    const email = `${name}@${runId}.test`;
+    const res = await request(app.getHttpServer())
+      .post('/v1/auth/signup')
+      .send({ email, password: 'a-long-enough-password', name })
+      .expect(201);
+    const access = (res.headers['set-cookie'] as unknown as string[]).find(
+      (c) => c.startsWith('mb_access='),
+    )!;
+    return { id: res.body.id, email, cookie: access.split(';')[0] };
+  }
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideGuard(ThrottlerGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
+    app = setupApp(moduleRef.createNestApplication());
+    await app.init(); // seeds the catalog
+    prisma = app.get(PrismaService);
+    [ada, dee] = await Promise.all(['ada', 'dee'].map(signUp));
+    const pub = await as(ada)
+      .post('/v1/publications', { name: `${runId} Letters` })
+      .expect(201);
+    pubId = pub.body.id;
+    base = `/v1/publications/${pubId}`;
+    const invite = await as(ada)
+      .post(`${base}/invitations`, { email: dee.email, role: 'WRITER' })
+      .expect(201);
+    await as(dee)
+      .post('/v1/invitations/accept', {
+        token: new URL(invite.body.acceptUrl).pathname.split('/').pop(),
+      })
+      .expect(200);
+  });
+
+  afterAll(async () => {
+    await prisma.publication.deleteMany({
+      where: { slug: { startsWith: runId } },
+    });
+    await prisma.user.deleteMany({
+      where: { email: { endsWith: `@${runId}.test` } },
+    });
+    await app.close();
+  });
+
+  describe('catalog', () => {
+    it('lists the built-in newsletter templates to any signed-in user', async () => {
+      const res = await as(dee).get('/v1/templates?kind=email').expect(200);
+      const keys = res.body.items.map(
+        (t: { catalogKey: string }) => t.catalogKey,
+      );
+      expect(keys).toEqual(expect.arrayContaining(['blank', 'weekly-letter']));
+      expect(res.body.items[0]).not.toHaveProperty('design');
+      expect(res.body.items[0].allowedBlockTypes.email).toContain(
+        'EmailArticleBody',
+      );
+      blankId = res.body.items.find(
+        (t: { catalogKey: string }) => t.catalogKey === 'blank',
+      ).id;
+
+      const one = await as(dee).get(`/v1/templates/${blankId}`).expect(200);
+      expect(
+        one.body.design.email.content.map((b: { type: string }) => b.type),
+      ).toContain('EmailFooter');
+    });
+
+    it('needs sign-in', async () => {
+      await request(app.getHttpServer()).get('/v1/templates').expect(401);
+    });
+
+    it('does not show publication templates as catalog entries', async () => {
+      const own = await as(ada)
+        .post(`${base}/templates`, { fromTemplateId: blankId, name: 'Private' })
+        .expect(201);
+      await as(ada).get(`/v1/templates/${own.body.id}`).expect(404);
+      await as(ada).delete(`${base}/templates/${own.body.id}`).expect(204);
+    });
+  });
+
+  describe('publication templates', () => {
+    let id: string;
+    let revision: number;
+    let saved: Design;
+
+    it('copies a catalog template as version 1', async () => {
+      const res = await as(ada)
+        .post(`${base}/templates`, {
+          fromTemplateId: blankId,
+          name: 'Monday letter',
+        })
+        .expect(201);
+      expect(res.body).toMatchObject({
+        name: 'Monday letter',
+        version: 1,
+        revision: 1,
+        hasUnsavedChanges: false,
+        draft: null,
+        source: { templateId: blankId, catalogKey: 'blank', version: 1 },
+      });
+      ({ id, revision } = res.body);
+      saved = res.body.saved;
+    });
+
+    it('writers can read templates but not change them', async () => {
+      await as(dee).get(`${base}/templates/${id}`).expect(200);
+      await as(dee)
+        .put(`${base}/templates/${id}/draft`, { revision, ...saved })
+        .expect(403);
+      await as(dee)
+        .post(`${base}/templates`, { fromTemplateId: blankId })
+        .expect(403);
+    });
+
+    it('autosaves a draft without touching the saved version', async () => {
+      const draft = structuredClone(saved);
+      draft.name = 'Monday letter v2';
+      draft.email.content[0].props.text = 'MONDAY';
+      const res = await as(ada)
+        .put(`${base}/templates/${id}/draft`, { revision, ...draft })
+        .expect(200);
+      expect(res.body).toMatchObject({
+        version: 1,
+        revision: revision + 1,
+        hasUnsavedChanges: true,
+        draftName: 'Monday letter v2',
+        name: 'Monday letter',
+      });
+      expect(res.body.saved.email.content[0].props.text).not.toBe('MONDAY');
+      revision = res.body.revision;
+    });
+
+    it('rejects a stale draft write with the latest template', async () => {
+      const res = await as(ada)
+        .put(`${base}/templates/${id}/draft`, {
+          revision: revision - 1,
+          ...saved,
+        })
+        .expect(409);
+      expect(res.body).toMatchObject({
+        code: 'version_conflict',
+        details: { currentRevision: revision },
+      });
+      expect(res.body.details.current.draft.name).toBe('Monday letter v2');
+    });
+
+    it('a draft equal to the saved version is dropped', async () => {
+      const res = await as(ada)
+        .put(`${base}/templates/${id}/draft`, { revision, ...saved })
+        .expect(200);
+      expect(res.body).toMatchObject({ hasUnsavedChanges: false, draft: null });
+      revision = res.body.revision;
+    });
+
+    it('save checks the full rules and commits a new version', async () => {
+      const broken = structuredClone(saved);
+      broken.email.content = broken.email.content.filter(
+        (b) => b.type !== 'EmailFooter',
+      );
+      revision = (
+        await as(ada)
+          .put(`${base}/templates/${id}/draft`, { revision, ...broken })
+          .expect(200)
+      ).body.revision;
+      const refused = await as(ada)
+        .post(`${base}/templates/${id}/save`, { revision })
+        .expect(400);
+      expect(refused.body).toMatchObject({
+        code: 'cannot_save_template',
+        message: 'Add an email footer with an unsubscribe link',
+      });
+
+      const fixed = structuredClone(saved);
+      fixed.email.content[0].props.text = 'TUESDAY';
+      revision = (
+        await as(ada)
+          .put(`${base}/templates/${id}/draft`, { revision, ...fixed })
+          .expect(200)
+      ).body.revision;
+      const res = await as(ada)
+        .post(`${base}/templates/${id}/save`, { revision })
+        .expect(200);
+      expect(res.body).toMatchObject({
+        version: 2,
+        hasUnsavedChanges: false,
+        draft: null,
+      });
+      expect(res.body.saved.email.content[0].props.text).toBe('TUESDAY');
+      revision = res.body.revision;
+
+      const versions = await as(dee)
+        .get(`${base}/templates/${id}/versions`)
+        .expect(200);
+      expect(
+        versions.body.items.map((v: { version: number }) => v.version),
+      ).toEqual([2, 1]);
+    });
+
+    it('discarding a draft restores the saved version', async () => {
+      const draft = structuredClone(saved);
+      draft.name = 'Scratch';
+      revision = (
+        await as(ada)
+          .put(`${base}/templates/${id}/draft`, { revision, ...draft })
+          .expect(200)
+      ).body.revision;
+      const res = await as(ada)
+        .delete(`${base}/templates/${id}/draft?revision=${revision}`)
+        .expect(200);
+      expect(res.body).toMatchObject({
+        hasUnsavedChanges: false,
+        name: 'Monday letter',
+      });
+      revision = res.body.revision;
+    });
+
+    it('new posts copy the saved version; later saves leave them alone', async () => {
+      const post = await as(dee)
+        .post(`${base}/posts`, { title: 'From template', emailTemplateId: id })
+        .expect(201);
+      expect(post.body.emailLayout.content[0].props.text).toBe('TUESDAY');
+      expect(post.body.emailTemplateVersionId).not.toBeNull();
+
+      const next = structuredClone(saved);
+      next.email.content[0].props.text = 'WEDNESDAY';
+      revision = (
+        await as(ada)
+          .put(`${base}/templates/${id}/draft`, { revision, ...next })
+          .expect(200)
+      ).body.revision;
+      revision = (
+        await as(ada)
+          .post(`${base}/templates/${id}/save`, { revision })
+          .expect(200)
+      ).body.revision;
+
+      const again = await as(dee)
+        .get(`${base}/posts/${post.body.id}`)
+        .expect(200);
+      expect(again.body.emailLayout.content[0].props.text).toBe('TUESDAY');
+    });
+
+    it('is invisible to other publications', async () => {
+      const outsider = await signUp('eve');
+      await as(outsider).get(`${base}/templates/${id}`).expect(404);
+      const theirs = await as(outsider)
+        .post('/v1/publications', { name: `${runId} Elsewhere` })
+        .expect(201);
+      const res = await as(outsider)
+        .post(`/v1/publications/${theirs.body.id}/templates`, {
+          fromTemplateId: id,
+        })
+        .expect(400);
+      expect(res.body.code).toBe('invalid_template');
+    });
+
+    it('archiving hides it from lists and new posts; existing posts keep their copy', async () => {
+      await as(ada).delete(`${base}/templates/${id}`).expect(204);
+      const list = await as(ada).get(`${base}/templates`).expect(200);
+      expect(list.body.items.map((t: { id: string }) => t.id)).not.toContain(
+        id,
+      );
+      const res = await as(ada)
+        .post(`${base}/posts`, { title: 'x', emailTemplateId: id })
+        .expect(400);
+      expect(res.body.code).toBe('invalid_template');
+    });
+  });
+});
