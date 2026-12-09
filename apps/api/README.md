@@ -222,3 +222,28 @@ Forms are authored as `Form` blocks in website pages. Publishing the website reg
 | `PATCH /:formId` `{name?, acceptingSubmissions?}`, `DELETE /:formId/submissions/:id` | owner, admin |
 
 **Not built yet:** notification emails (they need the outbox from the delivery step), a retention job, file uploads and multi-step forms. A form never subscribes anyone to the newsletter.
+
+## Importing the editor's browser data
+
+`POST /v1/publications/:publicationId/imports` (owners and admins) takes `{source: {workspace?, library?}, options?}`:
+- `workspace` is the editor's website workspace.
+- `library` is its post library: posts, authors and newsletter templates.
+- The request may be up to 10 MB.
+
+Importing is always an explicit action. Nothing is uploaded on sign-in, and the browser copy should be kept until a real run succeeds.
+
+| Option | Default | Does |
+| --- | --- | --- |
+| `dryRun` | `false` | Does the whole import, reports it, then rolls back. Run this first |
+| `replaceWebsite` | `false` | Replace an existing website's drafts. The live site stays until you publish |
+| `keepPublished` | `false` | Posts published in the browser go live here too. Otherwise they become drafts |
+| `authorMap` | `{}` | Local author id → an existing profile here, for people the report lists in `ambiguousAuthors` |
+
+**What happens:**
+- **All or nothing:** a run happens in one transaction. Everything gets new server ids, and `imported_items` remembers what each local id became, so importing again skips it.
+- **Bad items:** an invalid post or template is skipped and listed with the reason; the rest still import. A website with an invalid page is not imported at all.
+- **Unsafe URLs:** links or images that can't be kept (unsafe, or `data:`/`blob:` URLs embedded in the browser) are blanked and listed in `warnings`.
+- **Skipped content:** placeholder demo cards and the local "Services HTML test" page are skipped.
+- **Authors:** imported as guest profiles. Old text bylines are split on `/`, `&` and `,` as `backend.md` describes. A profile with the same name as an existing one is never merged silently; it shows up in `ambiguousAuthors` for the owner to map.
+- **Categories and covers:** text categories become categories. Cover URLs are kept in `coverUrl`.
+- **Backup:** each real run stores the uploaded JSON in `import_runs.source` as a backup. `GET /imports` lists runs with their reports.

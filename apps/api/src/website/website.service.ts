@@ -169,61 +169,89 @@ export class WebsiteService {
     const versionId =
       template.versions.find((v) => v.version === template.version)?.id ?? null;
 
-    await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM publications WHERE id = ${actor.publicationId}::uuid FOR UPDATE`;
-      const existing = await tx.website.findUnique({
-        where: { publicationId: actor.publicationId },
-        select: { id: true, _count: { select: { pages: true } } },
-      });
-      if (existing?._count.pages && !replace) {
-        throw apiError(
-          409,
-          'website_exists',
-          'This website already has pages. Send replace: true to replace its drafts with the template.',
-        );
-      }
-      const data = { templateId: template.id, templateVersionId: versionId };
-      const website = existing
-        ? await tx.website.update({
-            where: { id: existing.id },
-            data: { ...data, revision: { increment: 1 } },
-            select: { id: true },
-          })
-        : await tx.website.create({
-            data: { ...data, publicationId: actor.publicationId },
-            select: { id: true },
-          });
-      await tx.websitePage.deleteMany({ where: { websiteId: website.id } });
-      await tx.websitePart.deleteMany({ where: { websiteId: website.id } });
-      await tx.websitePage.createMany({
-        data: content.pages.map((p, position) => ({
-          websiteId: website.id,
-          type: p.path === '/' ? ('HOME' as const) : ('PAGE' as const),
-          path: p.path,
-          title: p.title,
-          draft: json(p.data),
-          schemaVersion: WEBSITE_SCHEMA_VERSION,
-          position,
-          updatedById: actor.userId,
-        })),
-      });
-      await tx.websitePart.createMany({
-        data: (Object.entries(PART_KINDS) as [PartKey, WebsitePartKind][]).map(
-          ([key, kind]) => ({
-            websiteId: website.id,
-            kind,
-            draft: json(
-              key === 'article-layout'
-                ? content.parts.articleLayout
-                : content.parts[key],
-            ),
-            schemaVersion: WEBSITE_SCHEMA_VERSION,
-            updatedById: actor.userId,
-          }),
-        ),
-      });
-    });
+    await this.prisma.$transaction((tx) =>
+      this.replaceDrafts(tx, actor, {
+        templateId: template.id,
+        templateVersionId: versionId,
+        content,
+        replace,
+      }),
+    );
     return this.overview(actor.publicationId);
+  }
+
+  /**
+   * Creates the website if needed and replaces all its page and part drafts
+   * with `content` (used by apply-template and by imports). Refuses when the
+   * website has pages and `replace` is false. Published versions stay.
+   */
+  async replaceDrafts(
+    tx: Tx,
+    actor: Membership,
+    input: {
+      templateId: string | null;
+      templateVersionId: string | null;
+      content: WebsiteContent;
+      replace: boolean;
+    },
+  ): Promise<{ websiteId: string }> {
+    const { content } = input;
+    await tx.$queryRaw`SELECT id FROM publications WHERE id = ${actor.publicationId}::uuid FOR UPDATE`;
+    const existing = await tx.website.findUnique({
+      where: { publicationId: actor.publicationId },
+      select: { id: true, _count: { select: { pages: true } } },
+    });
+    if (existing?._count.pages && !input.replace) {
+      throw apiError(
+        409,
+        'website_exists',
+        'This website already has pages. Send replace: true to replace its drafts.',
+      );
+    }
+    const data = {
+      templateId: input.templateId,
+      templateVersionId: input.templateVersionId,
+    };
+    const website = existing
+      ? await tx.website.update({
+          where: { id: existing.id },
+          data: { ...data, revision: { increment: 1 } },
+          select: { id: true },
+        })
+      : await tx.website.create({
+          data: { ...data, publicationId: actor.publicationId },
+          select: { id: true },
+        });
+    await tx.websitePage.deleteMany({ where: { websiteId: website.id } });
+    await tx.websitePart.deleteMany({ where: { websiteId: website.id } });
+    await tx.websitePage.createMany({
+      data: content.pages.map((p, position) => ({
+        websiteId: website.id,
+        type: p.path === '/' ? ('HOME' as const) : ('PAGE' as const),
+        path: p.path,
+        title: p.title,
+        draft: json(p.data),
+        schemaVersion: WEBSITE_SCHEMA_VERSION,
+        position,
+        updatedById: actor.userId,
+      })),
+    });
+    await tx.websitePart.createMany({
+      data: (Object.entries(PART_KINDS) as [PartKey, WebsitePartKind][]).map(
+        ([key, kind]) => ({
+          websiteId: website.id,
+          kind,
+          draft: json(
+            key === 'article-layout'
+              ? content.parts.articleLayout
+              : content.parts[key],
+          ),
+          schemaVersion: WEBSITE_SCHEMA_VERSION,
+          updatedById: actor.userId,
+        }),
+      ),
+    });
+    return { websiteId: website.id };
   }
 
   async getPage(publicationId: string, pageId: string) {

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { pageQuerySchema } from '../common/pagination.js';
 import { URL_SLUG } from '../common/slugs.js';
+import { isSafeUrl } from '../documents/safe-url.js';
 import { documentSchema } from '../documents/puck-document.js';
 import { BODY_SPEC, EMAIL_LAYOUT_SPEC } from '../documents/post-documents.js';
 
@@ -25,6 +26,16 @@ const fields = {
     .regex(URL_SLUG, 'Use lowercase letters, numbers and hyphens'),
   excerpt: z.string().trim().max(1000),
   coverAssetId: z.uuid().nullable(),
+  /** A bundled or external image, used until covers are uploaded as assets. */
+  coverUrl: z
+    .string()
+    .trim()
+    .max(2048)
+    .refine(
+      (v) => isSafeUrl(v, { image: true }),
+      'Use an http(s) or site-relative image URL',
+    )
+    .nullable(),
   body: documentSchema(BODY_SPEC),
   bodySchemaVersion: z.literal(1),
   emailSubject: z.string().max(200),

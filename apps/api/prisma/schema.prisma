@@ -214,6 +214,8 @@ model Publication {
   subscribers     Subscriber[]
   emailSends      EmailSend[]
   forms           Form[]
+  importRuns      ImportRun[]
+  importedItems   ImportedItem[]
   formSubmissions FormSubmission[]
 
   @@map("publications")
@@ -605,6 +607,7 @@ model Post {
   slug                   String
   excerpt                String       @default("")
   coverAssetId           String?      @map("cover_asset_id") @db.Uuid
+  coverUrl               String?      @map("cover_url") // bundled/external image until it is uploaded as an asset
   body                   Json // shared article body (Puck document), rendered on web and in email
   bodySchemaVersion      Int          @default(1) @map("body_schema_version")
   emailSubject           String       @default("") @map("email_subject")
@@ -657,6 +660,7 @@ model PostVersion {
   slug              String
   excerpt           String
   coverAssetId      String?  @map("cover_asset_id") @db.Uuid // no FK: assets used by snapshots are never deleted
+  coverUrl          String?  @map("cover_url")
   body              Json
   bodySchemaVersion Int      @map("body_schema_version")
   emailSubject      String   @map("email_subject")
@@ -785,4 +789,47 @@ model EmailEvent {
   @@index([sendId, type])
   @@index([subscriberId, occurredAt])
   @@map("email_events")
+}
+
+// ─── Imports ─────────────────────────────────────────────────────────────────
+
+enum ImportItemKind {
+  WEBSITE
+  AUTHOR
+  POST
+  TEMPLATE
+}
+
+// One explicit import of the editor's browser data. `source` keeps the
+// uploaded JSON as a backup; `report` is what was created, skipped and why.
+model ImportRun {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  publicationId String   @map("publication_id") @db.Uuid
+  userId        String?  @map("user_id") @db.Uuid // audit only, no FK
+  source        Json
+  report        Json
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  publication Publication    @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  items       ImportedItem[]
+
+  @@index([publicationId, createdAt])
+  @@map("import_runs")
+}
+
+// Which local id became which server row, so importing again skips it.
+model ImportedItem {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  publicationId String         @map("publication_id") @db.Uuid
+  importRunId   String         @map("import_run_id") @db.Uuid
+  kind          ImportItemKind
+  sourceId      String         @map("source_id") // id in the browser data
+  targetId      String         @map("target_id") @db.Uuid // the row it became
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  importRun   ImportRun   @relation(fields: [importRunId], references: [id], onDelete: Cascade)
+
+  @@unique([publicationId, kind, sourceId])
+  @@map("imported_items")
 }

@@ -17,6 +17,7 @@ const MATRIX = {
   'categories.manage': ['OWNER', 'ADMIN', 'EDITOR'],
   'forms.read': ['OWNER', 'ADMIN', 'EDITOR'], // responses contain visitors' personal data
   'forms.manage': ['OWNER', 'ADMIN'],
+  'imports.run': ['OWNER', 'ADMIN'],
   'website.edit': ['OWNER', 'ADMIN', 'EDITOR'],
   'templates.edit': ['OWNER', 'ADMIN', 'EDITOR'],
   'subscribers.manage': ['OWNER', 'ADMIN'],

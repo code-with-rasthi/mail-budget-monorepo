@@ -7,5 +7,6 @@ import { WebsiteService } from './website.service.js';
   imports: [FormsModule],
   controllers: [WebsiteController],
   providers: [WebsiteService],
+  exports: [WebsiteService],
 })
 export class WebsiteModule {}
