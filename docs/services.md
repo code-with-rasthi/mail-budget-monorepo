@@ -8,13 +8,13 @@ Review the source template at `/templates/cloudline/services`. In `/editor`, cho
 
 The cloud-only hero, services cards, process section, Why Your Publication section and inquiry section are reusable section presets. The existing site header and combined CTA/footer stay shared across this website's pages.
 
-The services cards use exactly one placeholder image each, from `public/templates/cloudline/services/`. The desktop three-column grid has a tall left card and a wide lower-right card. Container column/row spans reset on tablet/phone, giving two regular columns on tablet and one on phone. Text and images are individually editable.
+The services cards use exactly one placeholder image each, from `public/templates/cloudline/services/`. The desktop three-column grid has a tall left card and a wide lower-right card. The wide card has its title on the left and description on the right; they stack on phones. Container column/row spans reset on tablet/phone, giving two regular columns on tablet and one on phone. Text and images are individually editable.
 
 The Why Your Publication paragraph uses Puck's native rich-text field. Bold text takes the block's **Bold / highlight colour**, while ordinary text keeps the base typography colour. Existing Text blocks keep their current behavior. No additional rich-text editor dependency was added.
 
 ## Process Steps
 
-Select the process block in Layers. Add, remove or reorder steps in its Steps array; edit each title, description and icon. Choose wave, horizontal or vertical layout. Connector colour/width, marker size/colours, icons and background numbers are configurable. All variants become vertical on narrow canvases.
+Select the process block in Layers. Add, remove or reorder steps in its Steps array; edit each title, description and icon. Choose **Horizontal** or **Timeline**. Connector colour/width, marker size/colours and icons are configurable. Background numbers and the curved variant have been removed from the native widget. Cloudline Services defaults to Horizontal. Both layouts become a timeline on narrow canvases. Existing curved blocks fall back to Horizontal immediately; workspace revision 2 also updates their saved setting and removes the obsolete background-number flag while preserving step content and styling. The separate authored Custom HTML sample remains independent of the widget.
 
 ## Form
 

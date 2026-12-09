@@ -2,14 +2,6 @@
   width: 100%;
   position: relative;
 }
-.connector {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 140px;
-  pointer-events: none;
-}
 .steps {
   display: grid;
   grid-template-columns: repeat(var(--step-count, 3), minmax(0, 1fr));
@@ -24,8 +16,14 @@
   min-width: 0;
   padding-top: 0;
 }
-.step[data-low] {
-  padding-top: 80px;
+.step:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: calc(var(--marker-size) / 2);
+  top: calc(var(--marker-size) / 2);
+  width: calc(100% + 32px);
+  border-top: var(--line-width) solid var(--connector);
+  pointer-events: none;
 }
 .marker {
   width: var(--marker-size);
@@ -60,19 +58,6 @@
   margin: 0;
   max-width: 260px;
 }
-.ghostNumber {
-  font-size: 72px;
-  line-height: 1;
-  position: absolute;
-  right: 12%;
-  top: 36px;
-  color: #102b500d;
-  font-weight: 700;
-  pointer-events: none;
-}
-.step[data-low] .ghostNumber {
-  top: 116px;
-}
 .process[data-variant="vertical"] .steps {
   display: flex;
   flex-direction: column;
@@ -93,6 +78,8 @@
   left: calc(var(--marker-size) / 2);
   top: var(--marker-size);
   height: calc(100% + 32px - var(--marker-size));
+  width: 0;
+  border-top: 0;
   border-left: var(--line-width) solid var(--connector);
 }
 .process[data-variant="vertical"] .step h3,
@@ -302,11 +289,7 @@
     flex-direction: column;
     gap: 32px;
   }
-  .connector {
-    display: none;
-  }
-  .step,
-  .step[data-low] {
+  .step {
     padding: 0 0 0 calc(var(--marker-size) + 24px);
     min-height: 105px;
   }
@@ -321,12 +304,9 @@
     left: calc(var(--marker-size) / 2);
     top: var(--marker-size);
     height: calc(100% + 32px - var(--marker-size));
+    width: 0;
+    border-top: 0;
     border-left: var(--line-width) solid var(--connector);
-  }
-  .ghostNumber,
-  .step[data-low] .ghostNumber {
-    top: 0;
-    right: 0;
   }
   .step h3,
   .step p {

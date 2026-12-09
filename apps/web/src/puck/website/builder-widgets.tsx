@@ -7,7 +7,6 @@ import {
   customHtmlDocument,
   normalizeFormTheme,
   normalizeProcess,
-  processPath,
   safeHex,
   bounded,
   validateInquiry,
@@ -42,29 +41,9 @@ export function ProcessWidget({
           } as CSSProperties
         }
       >
-        {value.variant !== "vertical" && (
-          <svg
-            className={styles.connector}
-            viewBox="0 0 100 140"
-            preserveAspectRatio="none"
-            aria-hidden="true"
-          >
-            <path
-              d={processPath(steps.length, value.variant === "wave")}
-              fill="none"
-              stroke={value.lineColor}
-              strokeWidth={value.lineWidth}
-              vectorEffect="non-scaling-stroke"
-            />
-          </svg>
-        )}
         <ol className={styles.steps}>
           {steps.map((step, index) => (
-            <li
-              key={index}
-              className={styles.step}
-              data-low={(value.variant === "wave" && index % 2 === 1) || undefined}
-            >
+            <li key={index} className={styles.step}>
               <span className={styles.marker} aria-hidden="true">
                 {value.showIcons && step.icon !== "number" ? (
                   <svg
@@ -93,11 +72,6 @@ export function ProcessWidget({
                   index + 1
                 )}
               </span>
-              {value.showNumbers && (
-                <span className={styles.ghostNumber} aria-hidden="true">
-                  {index + 1}
-                </span>
-              )}
               <h3>{step.title}</h3>
               <p>{step.description}</p>
             </li>

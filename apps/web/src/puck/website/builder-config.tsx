@@ -164,9 +164,8 @@ export const builderComponents: Pick<
           variant: {
             type: "select",
             options: [
-              { label: "Curved wave", value: "wave" },
-              { label: "Straight horizontal", value: "horizontal" },
-              { label: "Vertical timeline", value: "vertical" },
+              { label: "Horizontal", value: "horizontal" },
+              { label: "Timeline", value: "vertical" },
             ],
           },
           lineColor: colorField("Connector colour"),
@@ -174,7 +173,6 @@ export const builderComponents: Pick<
           markerColor: colorField("Marker background"),
           iconColor: colorField("Marker text / icon"),
           markerSize: { type: "number", label: "Marker size", min: 24, max: 72 },
-          showNumbers: { type: "radio", label: "Background numbers", options: bool },
           showIcons: { type: "radio", label: "Step icons", options: bool },
         },
       },

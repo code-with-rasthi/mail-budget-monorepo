@@ -11,7 +11,6 @@ import {
   validProcessSteps,
   validateInquiry,
   customHtmlDocument,
-  processPath,
 } from "./builder-model.ts";
 import { validDocument } from "../../components/editor/workspace-model.ts";
 
@@ -94,13 +93,16 @@ test("form and process appearance normalize unsafe colours, sizes and variants w
     lineWidth: 100,
     lineColor: "red;display:none",
   });
-  assert.equal(options.variant, "wave");
+  assert.equal(options.variant, "horizontal");
   assert.equal(options.markerSize, 24);
   assert.equal(options.lineWidth, 6);
   assert.equal(options.lineColor, defaultProcess.lineColor);
   assert.ok(validProcessSteps(defaultProcessSteps));
   assert.equal(validProcessSteps([{ title: "Title", description: 5, icon: "number" }]), false);
-  assert.notEqual(processPath(3, true), processPath(3, false));
+  assert.equal(defaultProcess.variant, "horizontal");
+  assert.equal(normalizeProcess({ variant: "wave", showNumbers: true }).variant, "horizontal");
+  assert.equal(Object.hasOwn(normalizeProcess({ showNumbers: true }), "showNumbers"), false);
+  assert.equal(normalizeProcess({ variant: "vertical" }).variant, "vertical");
 });
 test("custom HTML uses a fixed restrictive policy before authored markup and bounds source sizes", () => {
   const html = customHtmlDocument(

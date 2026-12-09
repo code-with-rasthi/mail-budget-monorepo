@@ -2,13 +2,21 @@
 
 Updated: 2026-12-09
 
+## Services process and wide-card refinements
+
+Process Steps now offers only Horizontal and Timeline. Removed the curved renderer and background-number option/rendering. Horizontal is the Cloudline Services default, with a straight connector between markers and automatic timeline stacking on phones. The section-library thumbnail reflects the horizontal design.
+
+The wide fourth service card places its title on the left and description on the right, stacking on phones. Workspace Services revision 2 updates removed process settings and the shipped stacked wide-card body while retaining edited text, images, step content, other styling, custom layouts and deleted pages. The separate Custom HTML test content remains independently authored.
+
+Validation: all 106 tests, full web lint and the production build including TypeScript passed. Browser screenshots confirmed the desktop horizontal process without background numbers, the left/right card body, the narrow vertical timeline and stacked card text. The new migration test covers custom data preservation, legacy zones/shared blocks, retained timelines, deleted-page behavior and repeat-load stability.
+
 ## Cloudline Services and HTML test draft
 
-Added a cloud-only Services hero, responsive asymmetric service cards with one placeholder image each, editable Process Steps (wave/horizontal/vertical), formatted Why Your Publication text, and a configurable demo Form. Form fields support add/remove/duplicate/reorder, required/type/choice validation, stacked/two-column layout and input/label/button styling. Grid Containers support desktop row/column spans that reset on tablet/phone.
+Added a cloud-only Services hero, responsive asymmetric service cards with one placeholder image each, editable Process Steps (now Horizontal/Timeline), formatted Why Your Publication text, and a configurable demo Form. Form fields support add/remove/duplicate/reorder, required/type/choice validation, stacked/two-column layout and input/label/button styling. Grid Containers support desktop row/column spans that reset on tablet/phone.
 
 Custom HTML renders authored HTML/CSS inside a separate empty-sandbox iframe with a fixed restrictive CSP and explicit desktop/phone heights. A separate Services HTML test page is seeded into the prototype's local working workspace; it does not change the native default template or belong in production customer provisioning. A one-time bounded upgrade preserves existing pages and custom navigation. See [Services guide](services.md) and [backend handoff](backend.md) for form APIs and server-side requirements.
 
-Validation: all 105 tests, full web lint, TypeScript and the production build passed. Tests cover form validation, malformed field definitions, normalized appearance, fixed HTML CSP/source limits, website/email block boundaries and independent one-time draft upgrades. Browser checks in an isolated Incognito workspace confirmed the single-image card layout, three process variants, required-field errors, a valid demo submission, and field duplication/Undo. HTML/CSS editing and narrow-screen rendering still need a manual browser pass; source/schema checks passed. No runtime dependencies were added.
+Initial validation: all 105 tests, full web lint, TypeScript and the production build passed. Tests cover form validation, malformed field definitions, normalized appearance, fixed HTML CSP/source limits, website/email block boundaries and independent one-time draft upgrades. Browser checks in an isolated Incognito workspace confirmed the single-image card layout, the original process variants, required-field errors, a valid demo submission, and field duplication/Undo. Native process/card narrow-screen rendering was subsequently verified above; Custom HTML editing still needs a manual browser pass. No runtime dependencies were added.
 
 ## Cloudline branding and About page
 

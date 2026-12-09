@@ -4,13 +4,12 @@ export type ProcessStep = {
   icon: "message" | "design" | "launch" | "number";
 };
 export type ProcessOptions = {
-  variant: "wave" | "horizontal" | "vertical";
+  variant: "horizontal" | "vertical";
   lineColor: string;
   lineWidth: number;
   markerColor: string;
   iconColor: string;
   markerSize: number;
-  showNumbers: boolean;
   showIcons: boolean;
 };
 export const defaultProcessSteps: ProcessStep[] = [
@@ -34,13 +33,12 @@ export const defaultProcessSteps: ProcessStep[] = [
   },
 ];
 export const defaultProcess: ProcessOptions = {
-  variant: "wave",
+  variant: "horizontal",
   lineColor: "#B7D4FF",
   lineWidth: 2,
   markerColor: "#FFFFFF",
   iconColor: "#2370D5",
   markerSize: 42,
-  showNumbers: true,
   showIcons: true,
 };
 export const safeHex = (value: unknown, fallback: string) =>
@@ -51,33 +49,15 @@ export const bounded = (value: unknown, fallback: number, min: number, max: numb
     : fallback;
 export function normalizeProcess(value: Partial<ProcessOptions> = {}): ProcessOptions {
   return {
-    variant: ["wave", "horizontal", "vertical"].includes(value.variant ?? "")
-      ? value.variant!
-      : "wave",
+    // Older saved curved variants render as Horizontal without requiring a draft reset.
+    variant: value.variant === "vertical" ? "vertical" : "horizontal",
     lineColor: safeHex(value.lineColor, defaultProcess.lineColor),
     markerColor: safeHex(value.markerColor, defaultProcess.markerColor),
     iconColor: safeHex(value.iconColor, defaultProcess.iconColor),
     lineWidth: bounded(value.lineWidth, 2, 0, 6),
     markerSize: bounded(value.markerSize, 42, 24, 72),
-    showNumbers: value.showNumbers !== false,
     showIcons: value.showIcons !== false,
   };
-}
-export function processPath(count: number, wave: boolean) {
-  const size = Math.max(1, Math.min(12, Math.floor(count)));
-  let path = "M 0 22";
-  let lastX = 0,
-    lastY = 22;
-  for (let index = 0; index < size; index++) {
-    const x = (index * 100) / size + 3;
-    const y = wave && index % 2 ? 102 : 22;
-    const mid = (lastX + x) / 2;
-    path += ` C ${mid} ${lastY}, ${mid} ${y}, ${x} ${y}`;
-    lastX = x;
-    lastY = y;
-  }
-  path += ` C ${(lastX + 100) / 2} ${lastY}, 95 22, 100 22`;
-  return path;
 }
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);

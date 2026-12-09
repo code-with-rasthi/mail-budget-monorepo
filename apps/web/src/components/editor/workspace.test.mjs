@@ -81,6 +81,79 @@ test("Services upgrade creates independent native and HTML working drafts once w
   assert.deepEqual(services, template);
   assert.ok(validDocument(copy));
 });
+
+test("Services revision 2 retires curved settings and updates only the shipped wide card layout", () => {
+  const source = workspace();
+  source.servicesRevision = 1;
+  const makeCardBody = (direction = "Vertical") => ({
+    type: "Container",
+    props: {
+      id: `body-${direction}`,
+      name: "Service 4 content",
+      style: { direction, padding: 37, gap: 8 },
+      content: [
+        { type: "Heading", props: { id: `title-${direction}`, text: "My service", style: {} } },
+        { type: "Text", props: { id: `copy-${direction}`, text: "My own description", style: {} } },
+      ],
+    },
+  });
+  const process = (id, variant) => ({
+    type: "ProcessSteps",
+    props: {
+      id,
+      style: {},
+      options: { ...defaultProcess, variant, showNumbers: true, lineColor: "#123456" },
+      steps: [{ title: "My step", description: "Custom copy", icon: "number" }],
+    },
+  });
+  source.pages.push({
+    id: "services",
+    name: "My services",
+    path: "/our-services",
+    data: {
+      root: { props: { title: "My own page title" } },
+      content: [makeCardBody(), makeCardBody("Horizontal"), process("old-process", "wave")],
+    },
+  });
+  source.pages[0].data.content.push(process("custom-timeline", "vertical"));
+  source.pages[0].data.zones = { "legacy:content": [process("zoned-process", "wave")] };
+  source.pages[0].data.content.push(makeCardBody());
+  source.parts.header.content.push(process("shared-process", "wave"));
+  const before = structuredClone(source);
+  const result = upgradeServicesWorkspace(source, data());
+  assert.deepEqual(source, before);
+  assert.equal(result.servicesRevision, 2);
+  assert.equal(result.pages.length, source.pages.length);
+  assert.equal(
+    result.pages.some((page) => page.id === "services-html-test"),
+    false,
+  );
+  const services = result.pages.find((page) => page.id === "services");
+  assert.equal(services.path, "/our-services");
+  assert.equal(services.name, "My services");
+  assert.deepEqual(services.data.root, before.pages.at(-1).data.root);
+  const [wide, customLayout, horizontal] = services.data.content;
+  assert.deepEqual(wide.props.style, {
+    direction: "Grid",
+    padding: 37,
+    gap: 24,
+    columns: 2,
+    columnsTablet: 2,
+    columnsMobile: 1,
+  });
+  assert.deepEqual(wide.props.content, before.pages.at(-1).data.content[0].props.content);
+  assert.deepEqual(customLayout, before.pages.at(-1).data.content[1]);
+  assert.equal(horizontal.props.options.variant, "horizontal");
+  assert.equal(horizontal.props.options.lineColor, "#123456");
+  assert.equal(Object.hasOwn(horizontal.props.options, "showNumbers"), false);
+  assert.deepEqual(horizontal.props.steps, before.pages.at(-1).data.content[2].props.steps);
+  assert.equal(result.pages[0].data.content.at(-2).props.options.variant, "vertical");
+  assert.deepEqual(result.pages[0].data.content.at(-1), before.pages[0].data.content.at(-1));
+  assert.equal(result.pages[0].data.zones["legacy:content"][0].props.options.variant, "horizontal");
+  assert.equal(result.parts.header.content.at(-1).props.options.variant, "horizontal");
+  assert.ok(validWorkspace(result));
+  assert.equal(upgradeServicesWorkspace(result, data()), result);
+});
 import { upgradeCloudlineBranding } from "../../puck/website/templates/cloudline/branding.ts";
 
 test("Cloudline upgrade updates shipped branding and an untouched About without resetting customer edits", () => {

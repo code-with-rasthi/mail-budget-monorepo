@@ -103,7 +103,17 @@ const serviceCard = (number: number, src: string, style: Partial<BlockStyle> = {
             { align: "left", fontSize: 13 },
           ),
         ],
-        { contentWidth: false, padding: 18, gap: 8 },
+        {
+          contentWidth: false,
+          padding: 18,
+          gap: number === 4 ? 24 : 8,
+          ...(number === 4 && {
+            direction: "Grid",
+            columns: 2,
+            columnsTablet: 2,
+            columnsMobile: 1,
+          }),
+        },
       ),
     ],
     { contentWidth: false, gap: 0, background: "#E5F3FF", radius: 8, clip: true, ...style },

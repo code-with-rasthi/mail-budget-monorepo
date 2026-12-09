@@ -2,6 +2,52 @@ import type { ComponentData, Data } from "@puckeditor/core";
 import type { Workspace } from "../../../../components/editor/workspace-model";
 import { availablePath, clonePageData } from "../../../../components/editor/workspace-model.ts";
 import { PROCESS_TEST_HTML, PROCESS_TEST_CSS } from "./process-html.ts";
+import { normalizeProcess } from "../../builder-model.ts";
+
+/** Update only the removed process settings and the shipped wide card's stacked body. */
+function refineServicesWorkspace(workspace: Workspace): Workspace {
+  const visit = (items: ComponentData[], fixWideCard: boolean) => {
+    for (const item of items) {
+      if (item.type === "ProcessSteps") {
+        const options = { ...item.props.options };
+        delete options.showNumbers;
+        item.props.options = { ...options, variant: normalizeProcess(options).variant };
+      }
+      if (
+        fixWideCard &&
+        item.type === "Container" &&
+        item.props.name === "Service 4 content" &&
+        Array.isArray(item.props.content) &&
+        item.props.content.length === 2 &&
+        item.props.content[0].type === "Heading" &&
+        item.props.content[1].type === "Text" &&
+        (!item.props.style?.direction || item.props.style.direction === "Vertical")
+      ) {
+        item.props.style = {
+          ...item.props.style,
+          direction: "Grid",
+          columns: 2,
+          columnsTablet: 2,
+          columnsMobile: 1,
+          gap: 24,
+        };
+      }
+      if (Array.isArray(item.props.content)) visit(item.props.content, fixWideCard);
+    }
+  };
+  const document = (data: Data, fixWideCard = false) => {
+    visit(data.content, fixWideCard);
+    Object.values(data.zones ?? {}).forEach((items) => visit(items, fixWideCard));
+  };
+  workspace.pages.forEach((page) =>
+    document(page.data, ["services", "services-html-test"].includes(page.id)),
+  );
+  document(workspace.parts.header);
+  document(workspace.parts.footer);
+  if (workspace.articleTemplate) document(workspace.articleTemplate);
+  workspace.servicesRevision = 2;
+  return workspace;
+}
 
 export function createServicesHtmlDraft(source: Data): Data {
   const data = clonePageData(source, "services-html-test");
@@ -27,8 +73,10 @@ export function createServicesHtmlDraft(source: Data): Data {
 }
 /** Prototype-only test page is an owned working draft, never a catalogue template page. */
 export function upgradeServicesWorkspace(workspace: Workspace, services: Data): Workspace {
-  if (workspace.servicesRevision === 1) return workspace;
+  if (workspace.servicesRevision === 2) return workspace;
   const next = structuredClone(workspace);
+  // A previously deleted page stays deleted when upgrading the existing Services draft.
+  if (workspace.servicesRevision === 1) return refineServicesWorkspace(next);
   if (!next.pages.some((page) => page.id === "services") && next.pages.length < 200)
     next.pages.push({
       id: "services",
@@ -58,6 +106,5 @@ export function upgradeServicesWorkspace(workspace: Workspace, services: Data): 
     });
   links(next.parts.header.content);
   links(next.parts.footer.content);
-  next.servicesRevision = 1;
-  return next;
+  return refineServicesWorkspace(next);
 }

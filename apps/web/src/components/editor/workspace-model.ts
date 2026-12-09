@@ -11,7 +11,7 @@ export type Workspace = {
   schemaVersion: 1;
   templateId: "flywill" | "cloudline";
   brandingRevision?: 1;
-  servicesRevision?: 1;
+  servicesRevision?: 1 | 2;
   templateRevision?: number;
   pages: WebsitePage[];
   parts: { header: Data; footer: Data };
@@ -315,7 +315,7 @@ export function validWorkspace(value: unknown): value is Workspace {
     value.schemaVersion !== 1 ||
     !["flywill", "cloudline"].includes(String(value.templateId)) ||
     (value.brandingRevision !== undefined && value.brandingRevision !== 1) ||
-    (value.servicesRevision !== undefined && value.servicesRevision !== 1) ||
+    (value.servicesRevision !== undefined && ![1, 2].includes(value.servicesRevision as number)) ||
     (value.templateRevision !== undefined &&
       (!Number.isInteger(value.templateRevision) || Number(value.templateRevision) < 0)) ||
     !Array.isArray(value.pages) ||
