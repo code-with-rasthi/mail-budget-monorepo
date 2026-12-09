@@ -156,6 +156,20 @@ describe('Posts and categories (e2e)', () => {
       expect(res.body.code).toBe('category_in_use');
       await as(cy).delete(`${base}/posts/${post.body.id}`).expect(204);
     });
+
+    it('deleted posts no longer hold a category', async () => {
+      const spare = await as(cy)
+        .post(`${base}/categories`, { name: 'Short lived' })
+        .expect(201);
+      const post = await as(cy)
+        .post(`${base}/posts`, {
+          title: 'Gone soon',
+          categoryIds: [spare.body.id],
+        })
+        .expect(201);
+      await as(cy).delete(`${base}/posts/${post.body.id}`).expect(204);
+      await as(cy).delete(`${base}/categories/${spare.body.id}`).expect(204);
+    });
   });
 
   describe('drafts', () => {
