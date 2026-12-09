@@ -1,6 +1,6 @@
 "use client";
 import { useSyncExternalStore } from "react";
-import { createDefaultWorkspace, upgradeFlywillWorkspace } from "./workspace-defaults";
+import { createDefaultWorkspace, upgradeCloudlineWorkspace } from "./workspace-defaults";
 import { createWorkspaceRepository, LEGACY_KEY, type Workspace } from "./workspace-model";
 
 type Snapshot = {
@@ -32,7 +32,7 @@ function initialize() {
       });
     if (loaded.workspace) {
       recovery = loaded.state === "recovered";
-      const workspace = upgradeFlywillWorkspace(loaded.workspace);
+      const workspace = upgradeCloudlineWorkspace(loaded.workspace);
       dirty = !recovery && workspace !== loaded.workspace;
       return (snapshot = {
         workspace,

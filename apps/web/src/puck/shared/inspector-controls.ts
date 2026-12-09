@@ -1,0 +1,161 @@
+import type { BlockStyle } from "@/components/editor/mock-data";
+import type { WebsiteBlockType, CarouselSettings } from "../website/model";
+import type { NewsletterBlockType } from "../newsletter/model";
+
+export type InspectorBlockType = WebsiteBlockType | NewsletterBlockType;
+export type InspectorControl =
+  | "text"
+  | "headingLevel"
+  | "imageSource"
+  | "imageAlt"
+  | "imageFit"
+  | "button"
+  | "unsubscribe"
+  | "horizontalAlign"
+  | "verticalAlign"
+  | "width"
+  | "height"
+  | "fixedWidth"
+  | "fixedHeight"
+  | "padding"
+  | "margin"
+  | "direction"
+  | "gap"
+  | "columns"
+  | "gridSpan"
+  | "emailColumns"
+  | "sharedWidth"
+  | "outerGutter"
+  | "maxWidth"
+  | "minHeight"
+  | "clip"
+  | "position"
+  | "positionOffsets"
+  | "zIndex"
+  | "motion"
+  | "motionTiming"
+  | "visibility"
+  | "surface"
+  | "typography"
+  | "fluidText"
+  | "effects"
+  | "overlay"
+  | "background"
+  | "border"
+  | "radius";
+
+const websiteBox = [
+  "horizontalAlign",
+  "verticalAlign",
+  "width",
+  "height",
+  "padding",
+  "margin",
+  "maxWidth",
+  "minHeight",
+  "clip",
+  "position",
+  "motion",
+  "visibility",
+  "surface",
+  "effects",
+  "background",
+  "border",
+  "radius",
+] as const;
+const layout = ["direction", "gap", "sharedWidth", "outerGutter", "overlay"] as const;
+const copy = ["text", "typography", "fluidText"] as const;
+const emailBox = ["horizontalAlign", "padding", "background", "border", "radius"] as const;
+
+/** Only controls consumed by each renderer belong here. Hidden values stay in the document. */
+export const inspectorProfiles = {
+  Section: [...websiteBox, ...layout],
+  Container: [...websiteBox, ...layout, "gridSpan"],
+  ProcessSteps: [...websiteBox, "typography"],
+  Form: [...websiteBox],
+  CustomHtml: [...websiteBox],
+  RichText: [...websiteBox, "typography", "fluidText"],
+  Heading: [...websiteBox, ...copy, "headingLevel"],
+  Text: [...websiteBox, ...copy],
+  Image: [...websiteBox, "imageSource", "imageAlt", "imageFit", "overlay"],
+  Logo: [...websiteBox, "imageSource", "imageAlt"],
+  Button: [...websiteBox, "button", "typography", "fluidText"],
+  Columns: [...websiteBox, "gap", "columns", "sharedWidth", "outerGutter", "overlay"],
+  Menu: [...websiteBox, "typography"],
+  SubscribeForm: [...websiteBox],
+  Posts: [...websiteBox],
+  Carousel: [...websiteBox],
+  // Slide's slot does not consume direction, gap or grid columns.
+  Slide: [...websiteBox, "overlay"],
+  SocialLinks: [...websiteBox],
+  // Edit the shared document for its appearance and sticky behaviour.
+  SitePart: ["width", "height", "maxWidth", "minHeight", "margin", "horizontalAlign", "visibility"],
+  ArticleTitle: [...websiteBox, "typography", "fluidText"],
+  ArticleMeta: [...websiteBox, "typography"],
+  ArticleCover: [...websiteBox, "imageFit"],
+  ArticleBody: [...websiteBox],
+  ArticleBreadcrumbs: [...websiteBox, "typography"],
+  ArticleExcerpt: [...websiteBox, "typography", "fluidText"],
+  ArticleAuthors: [...websiteBox, "typography"],
+  ArticleShare: [...websiteBox],
+  ArticleByline: [...websiteBox, "gap"],
+  EmailHeader: [...emailBox, "text", "typography"],
+  EmailText: [...emailBox, "text", "typography"],
+  EmailImage: [...emailBox, "width", "imageSource", "imageAlt"],
+  EmailButton: [...emailBox, "width", "button", "typography"],
+  EmailDivider: ["padding", "background"],
+  EmailFooter: [...emailBox, "text", "typography", "unsubscribe"],
+  EmailColumns: [
+    "padding",
+    "background",
+    "border",
+    "radius",
+    "gap",
+    "verticalAlign",
+    "emailColumns",
+  ],
+  EmailArticleBody: [...emailBox],
+} as const satisfies Record<InspectorBlockType, readonly InspectorControl[]>;
+
+export function inspectorControls(type: string, style: Partial<BlockStyle>) {
+  const controls = new Set<InspectorControl>(
+    Object.hasOwn(inspectorProfiles, type) ? inspectorProfiles[type as InspectorBlockType] : [],
+  );
+  if ((type === "Section" || type === "Container") && style.direction === "Grid")
+    controls.add("columns");
+  if (controls.has("width")) {
+    // Earlier drafts could enable these on any website block. Keep a way to turn them off.
+    if (!type.startsWith("Email")) {
+      if (style.contentWidth) controls.add("sharedWidth");
+      if (style.outerGutter) controls.add("outerGutter");
+    }
+    if (style.contentWidth || style.outerGutter) controls.delete("width");
+    else if (style.widthMode === "Fixed") controls.add("fixedWidth");
+  }
+  if (style.contentWidth) controls.delete("maxWidth");
+  if (controls.has("height") && style.heightMode === "Fixed") controls.add("fixedHeight");
+  if (controls.has("position") && style.position !== "static") {
+    controls.add("positionOffsets");
+    controls.add("zIndex");
+  }
+  if (controls.has("motion") && style.animation && style.animation !== "none")
+    controls.add("motionTiming");
+  return controls;
+}
+
+/** Puck resolves these fields without deleting settings when their controls disappear. */
+export function carouselFieldVisible(key: string, source: string) {
+  return key === "query"
+    ? source === "posts"
+    : key === "videos"
+      ? source === "videos"
+      : key === "content"
+        ? source === "custom"
+        : true;
+}
+export function carouselSettingVisible(key: string, source: string, settings: CarouselSettings) {
+  if (key === "interval") return settings.autoplay;
+  if (source === "custom" && ["layout", "cardRadius"].includes(key)) return false;
+  if (key === "visible" && source !== "custom" && settings.layout === "center") return false;
+  return true;
+}

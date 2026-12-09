@@ -5,11 +5,12 @@ import type { NewsletterData } from "@/puck/newsletter/model";
 import { renderNewsletter } from "@/puck/newsletter/render";
 import { EditorIcon } from "./editor-icon";
 import styles from "./editor-shell.module.css";
+import type { ArticleDocument } from "@/content/model";
+import { defaultContentLibrary } from "@/content/fixtures";
+import { useContentLibrary } from "@/content/store";
 
 export function downloadEmailHtml(html: string) {
-  const url = URL.createObjectURL(
-    new Blob([html], { type: "text/html;charset=utf-8" }),
-  );
+  const url = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
   const link = document.createElement("a");
   link.href = url;
   link.download = "budgetly-newsletter.html";
@@ -22,15 +23,27 @@ export function downloadEmailHtml(html: string) {
 export function EmailPreview({
   data,
   onClose,
+  article,
+  onArticleChange,
 }: {
   data: NewsletterData;
   onClose: () => void;
+  article?: ArticleDocument;
+  onArticleChange?: (id: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const [tab, setTab] = useState<"preview" | "html">("preview");
   const [device, setDevice] = useState<"desktop" | "phone">("desktop");
-  const result = useMemo(() => renderNewsletter(data), [data]);
+  const contentState = useContentLibrary();
+  const records = (contentState?.library ?? defaultContentLibrary).records;
+  const selectedArticle = article ?? records[0].draft;
+  const baseUrl = typeof window === "undefined" ? undefined : window.location.origin;
+  const result = useMemo(
+    () => renderNewsletter(data, { article: selectedArticle, baseUrl }),
+    [data, selectedArticle, baseUrl],
+  );
+  const shared = data.content.some((node) => node.type === "EmailArticleBody");
   useEffect(() => {
     const previous = document.activeElement;
     const element = dialog.current!;
@@ -54,9 +67,26 @@ export function EmailPreview({
       <header className={styles.previewHeader}>
         <div>
           <h2 id="email-preview-title">Email preview</h2>
-          <p>{data.root.props?.subject || "Untitled newsletter"}</p>
+          <p>
+            {shared
+              ? selectedArticle.emailSubject || selectedArticle.title
+              : data.root.props?.subject || "Untitled newsletter"}
+          </p>
         </div>
         <div className={styles.previewHeaderActions}>
+          {shared && onArticleChange && (
+            <select
+              aria-label="Preview article"
+              value={selectedArticle.id}
+              onChange={(event) => onArticleChange(event.target.value)}
+            >
+              {records.map((record) => (
+                <option key={record.id} value={record.id}>
+                  {record.draft.title}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             type="button"
             onClick={() => downloadEmailHtml(result.html)}
@@ -154,8 +184,8 @@ export function EmailPreview({
         )}
       </div>
       <footer className={styles.previewFoot}>
-        HTML preview · Check the exported template in your target email clients
-        before sending. Replace the unsubscribe placeholder when sending.
+        HTML preview · Check the exported template in your target email clients before sending.
+        Replace the unsubscribe placeholder when sending.
       </footer>
     </dialog>
   );

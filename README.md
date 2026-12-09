@@ -46,7 +46,7 @@ Keep shared packages free of Next and Nest imports so both apps can use them.
 Open [the editor](http://localhost:3000/editor). Website and Newsletter modes now
 have separate working Puck documents and independent undo/redo history.
 
-- Website: Flywill Home, About, Newsletter archive, Contact, and Privacy starter pages; reusable layout, content, post, and carousel blocks.
+- Website: Cloudline Home, About, Newsletter archive, Contact, and Privacy starter pages; reusable layout, content, post, and carousel blocks.
 - Newsletter: The Weekly Letter starter with Header, Text, Image, Button, Divider,
   Footer, and Two columns; subject/preview text; HTML preview/source/download.
 - Both support selection, nested layers, inline text, live controls, insertion,
@@ -70,10 +70,10 @@ No new runtime packages were added.
 Project notes: [scope and architecture](docs/project.md), [plan](docs/plan.md), and
 [status and testing guide](docs/status.md).
 
-## Flywill website template
+## Cloudline website template
 
-The Website editor now opens Flywill AI. Open `/editor` to edit the default pages, create custom pages, or edit the shared header/footer, insert reusable sections from Templates, and configure Posts and Carousel widgets. The play button previews the current draft on desktop or phone. `/templates/flywill` is the standalone default-template preview.
+The Website editor now opens Cloudline AI. Open `/editor` to edit the default pages, create custom pages, or edit the shared header/footer, insert reusable sections from Templates, and configure Posts and Carousel widgets. The play button previews the current draft on desktop or phone. `/templates/cloudline` is the standalone default-template preview.
 
-The 17 supplied assets are in `apps/web/public/templates/flywill`, with a filename mapping in its README. Drafts, page settings, shared parts and the newsletter save to versioned localStorage; articles, subscription responses and YouTube links are demo data. See [Flywill documentation](docs/flywill.md) for architecture, controls, testing and limits.
+The 17 supplied assets are in `apps/web/public/templates/cloudline`, with a filename mapping in its README. Drafts, page settings, shared parts and the newsletter save to versioned localStorage; articles, subscription responses and YouTube links are demo data. See [Cloudline documentation](docs/cloudline.md) for architecture, controls, testing and limits.
 
 See [page management and local drafts](docs/pages.md) for testing, storage, and backend migration notes.

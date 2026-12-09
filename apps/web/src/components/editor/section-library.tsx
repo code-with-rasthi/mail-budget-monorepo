@@ -4,7 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { sectionCatalog } from "@/puck/website/section-library";
 import styles from "./section-library.module.css";
 
-const categories = ["All sections", "Layouts", "Heroes", "Articles", "Video", "CTA"];
+const categories = [
+  "All sections",
+  "Layouts",
+  ...new Set(sectionCatalog.map((item) => item.category)),
+];
 export function SectionLibrary({
   location,
   initial,
@@ -101,7 +105,7 @@ export function SectionLibrary({
             <div className={styles.libraryIntro}>
               <div>
                 <h3>Start with a section</h3>
-                <p>Choose a blank section or an editable Flywill design.</p>
+                <p>Choose a blank section or an editable Cloudline design.</p>
               </div>
               <input
                 aria-label="Search sections"

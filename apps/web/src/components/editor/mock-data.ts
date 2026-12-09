@@ -259,6 +259,10 @@ export type BlockStyle = import("@/puck/shared/padding").PaddingStyle &
     fit: string;
     alt: string;
     columns: number;
+    columnsTablet?: number;
+    columnsMobile?: number;
+    columnSpan?: number;
+    rowSpan?: number;
     // Website layout options are optional so the email document stays independent.
     contentWidth?: boolean;
     outerGutter?: boolean;

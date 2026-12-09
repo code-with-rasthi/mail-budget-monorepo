@@ -177,7 +177,7 @@ export const starterWebsite: WebsiteData = {
   ],
 };
 
-export { flywillWebsite as initialWebsite } from "./templates/flywill/document";
+export { cloudlineWebsite as initialWebsite } from "./templates/cloudline/document";
 
 export function isContainer(type: string) {
   return ["Section", "Container", "Columns", "Carousel", "Slide"].includes(type);

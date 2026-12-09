@@ -44,6 +44,12 @@ export function queryArticles(
 export function safeWebsiteLink(url: string) {
   return /^(https?:\/\/|mailto:|tel:|\/(?!\/)|#)/i.test(url) ? url : "#";
 }
+
+export function isCurrentPageLink(href: string, pagePath: string) {
+  if (!href.startsWith("/") || href.startsWith("//") || href.includes("#")) return false;
+  const normalize = (path: string) => path.split("?")[0].replace(/\/+$/, "") || "/";
+  return normalize(href) === normalize(pagePath);
+}
 export function youtubeId(value: string): string | null {
   try {
     const url = new URL(value);

@@ -14,6 +14,7 @@ export type NewsletterProps = {
     unsubscribeUrl: string;
   };
   EmailColumns: Shared & { left: Slot; right: Slot };
+  EmailArticleBody: Shared & { showTitle: boolean; showMeta: boolean };
 };
 export type NewsletterBlockType = keyof NewsletterProps;
 export type EmailDetails = {

@@ -5,9 +5,46 @@ import type { PostQuery } from "./queries";
 import { backgroundStyle } from "./background";
 import { paddingStyles } from "../shared/padding";
 import { marginStyles } from "../shared/margin";
+import type { ArchiveSettings } from "./archive";
+import type { FormField, FormTheme, ProcessOptions, ProcessStep } from "./builder-model";
 
 type SharedProps = { name: string; style: BlockStyle; anchor?: string };
 export type WebsiteProps = {
+  ProcessSteps: SharedProps & { steps: ProcessStep[]; options: ProcessOptions };
+  Form: SharedProps & {
+    fields: FormField[];
+    layout: "stacked" | "two-column";
+    theme: FormTheme;
+    submitLabel: string;
+  };
+  CustomHtml: SharedProps & {
+    html: string;
+    css: string;
+    frameHeight: number;
+    mobileHeight: number;
+  };
+  RichText: SharedProps & { html: RichText; accentColor: string };
+  ArticleTitle: SharedProps;
+  ArticleMeta: SharedProps;
+  ArticleCover: SharedProps;
+  ArticleBody: SharedProps;
+  ArticleBreadcrumbs: SharedProps & {
+    showCategory: boolean;
+    showTitle: boolean;
+  };
+  ArticleExcerpt: SharedProps;
+  ArticleAuthors: SharedProps & {
+    showImages: boolean;
+    showDate: boolean;
+    showReadingTime: boolean;
+    avatarSize: number;
+  };
+  ArticleShare: SharedProps & {
+    showX: boolean;
+    showLinkedIn: boolean;
+    showFacebook: boolean;
+  };
+  ArticleByline: SharedProps & { content: Slot };
   Section: SharedProps & { content: Slot };
   Container: SharedProps & { content: Slot };
   Heading: SharedProps & { text: RichText; level: "h1" | "h2" | "h3" };
@@ -28,7 +65,9 @@ export type WebsiteProps = {
   };
   Posts: SharedProps & {
     query: PostQuery;
-    layout: "lead-list" | "grid" | "list";
+    layout: "lead-list" | "grid" | "list" | "alternating";
+    dataSource?: "publication" | "placeholder";
+    archive?: ArchiveSettings;
     showMeta: boolean;
     cardRadius: number;
   };
@@ -100,6 +139,85 @@ export const WEBSITE_BLOCKS: {
   description: string;
   slots?: string[];
 }[] = [
+  {
+    type: "ProcessSteps",
+    kind: "section",
+    name: "Process steps",
+    description: "Curved, horizontal or vertical editable steps",
+  },
+  {
+    type: "Form",
+    kind: "form",
+    name: "Form",
+    description: "Editable fields, validation and a demo submission",
+  },
+  {
+    type: "CustomHtml",
+    kind: "section",
+    name: "Custom HTML",
+    description: "Isolated HTML/CSS/SVG without scripts",
+  },
+  {
+    type: "RichText",
+    kind: "text",
+    name: "Formatted text",
+    description: "Inline formatting and highlighted words",
+  },
+  {
+    type: "ArticleBreadcrumbs",
+    kind: "text",
+    name: "Article breadcrumbs",
+    description: "Publication, archive, category and article trail",
+  },
+  {
+    type: "ArticleExcerpt",
+    kind: "text",
+    name: "Article excerpt",
+    description: "Description from the current article",
+  },
+  {
+    type: "ArticleAuthors",
+    kind: "text",
+    name: "Article authors",
+    description: "Author profiles, avatars and publication date",
+  },
+  {
+    type: "ArticleShare",
+    kind: "button",
+    name: "Article sharing",
+    description: "Share the current article on social networks",
+  },
+  {
+    type: "ArticleByline",
+    kind: "section",
+    name: "Article byline row",
+    description: "Responsive row for authors and sharing",
+    slots: ["content"],
+  },
+  {
+    type: "ArticleTitle",
+    kind: "text",
+    name: "Article title",
+    description: "Title from the current article",
+  },
+  {
+    type: "ArticleMeta",
+    kind: "text",
+    name: "Article metadata",
+    description: "Category, author, date and reading time",
+  },
+  {
+    type: "ArticleCover",
+    kind: "image",
+    name: "Article cover",
+    description: "Cover image from the current article",
+  },
+  {
+    type: "ArticleBody",
+    kind: "posts",
+    name: "Article body",
+    description: "The shared newsletter content rendered for the web",
+  },
   {
     type: "Section",
     kind: "section",

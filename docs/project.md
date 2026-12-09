@@ -4,24 +4,29 @@ Budgetly is an MVP newsletter platform. Users will create publications, customiz
 
 ## Foundation
 
+Backend developers: start with [Backend implementation handoff](backend.md) for entity relationships, publication roles, proposed APIs, persistence/versioning and the publish/send pipeline. These are planned contracts; the API is currently a scaffold.
+
 pnpm workspaces and Turborepo; Next.js, TypeScript, React, Tailwind, and Puck in `apps/web`; a NestJS scaffold in `apps/api`. The editor has no API or database dependency. Shared packages can be introduced once document schemas stabilize.
 
 ## Current editor
 
-`/editor` has five editable Flywill website starter pages, custom page creation, shared header/footer documents, and one editable newsletter starter template. Both use the same custom shell and Puck's public composition API.
+The first website template is **Cloudline**, using **Your Publication** placeholder branding. Default previews include Home, About, Services, archive and article pages at `/templates/cloudline/**`. About has four editable placeholder team cards in a configurable 4/2/1 grid. Services adds reusable process steps, configurable demo forms, formatted text and isolated Custom HTML, with a separate local HTML test draft. See [Cloudline usage](cloudline.md) and [Services guide](services.md).
+
+`/editor` has editable Cloudline website starter pages, custom page creation and shared header/footer documents. Its Newsletter mode and `/content` open the same themed newsletter workspace with Blank, Default templates and My templates, using the existing shell styles/components and Puck's public composition API.
 
 - Website: Section, Container, Heading, Text, Image, Logo, Button, Columns, Menu, SubscribeForm, Posts, Carousel, Slide, SocialLinks, SitePart.
-- Newsletter: Header, Text, Image, Button, Divider, Footer, Two columns.
+- Newsletter: Header, Text, Image, Button, Divider, Footer, Two columns, Newsletter body.
+- Article templates: data-bound breadcrumbs, title, excerpt, authors/avatars/date, social sharing, cover and shared body; responsive byline row.
 - Both: nested layers, content/style controls, plain inline text, insertion, drag-and-drop, movement, duplication, deletion, and undo/redo.
 - Newsletter: subject/preview text, separate left/right slots, HTML preview, source view, and download.
 
-The versioned workspace saves pages, settings, shared parts, newsletter content and the selected document to localStorage. Page creation, switching, rename/URL, duplication and deletion are implemented. Undo/redo histories stay in memory per document and restart on refresh. Saved-template management, customer uploads, public routing/publishing, article rich text, slash commands and email delivery remain later milestones.
+The versioned workspace saves pages, settings, shared parts, the legacy newsletter design, article layout and selected website document to localStorage. `/content` separately saves shared body documents, article metadata, per-post email layout snapshots, template drafts/saved versions and published local snapshots. Posts and templates are independent copies. Undo/redo histories stay in memory per document and restart on refresh. Server template management, customer uploads, production public routing/publishing, slash commands and email delivery remain later milestones.
 
 ## State and source structure
 
 `apps/web/src/components/editor/editor-shell.tsx` mounts a single Puck provider at a time. Puck owns the active document. `editor-document.ts` derives layer/slot views and captures inactive-mode snapshots using public data/UI/history, including pending edits. Switching modes restores each document and its undo/redo branch without running two competing Puck keyboard contexts.
 
-`editor-sidebar.tsx` uses mode-specific registries. `style-inspector.tsx` dispatches edits to Puck and restricts newsletter controls to the implemented email styles. `email-preview.tsx` opens the exported HTML in a sandboxed iframe and downloads the same HTML string. `editor-model.ts` describes shared shell metadata and session snapshots.
+`editor-sidebar.tsx` supplies shared navigation, layers and element panels. `style-inspector.tsx` supplies reusable themed controls and supported email styles. `content/newsletter-workspace.tsx` composes them for post/template editing; `body-inspector.tsx` exposes body-renderer properties in the same style. `templates.ts` owns independent copies, legacy import, template drafts and explicit saves. `email-preview.tsx` opens exported HTML in a sandboxed iframe and downloads the same string.
 
 Website definitions remain in `apps/web/src/puck/website/`. Newsletter files are in `apps/web/src/puck/newsletter/`:
 
@@ -46,17 +51,17 @@ Browser preview and HTML download are tested. Actual Gmail, Outlook, Apple Mail,
 
 ## Next boundary
 
-Replace the local workspace repository with an asynchronous API adapter, backed by publication ownership, validation, draft/published versions and asset metadata. Define server migration for local drafts and saved-template workflows. Establish the shared article/rich-text model before expanding five website and five email templates.
+Replace the local workspace/content repositories with asynchronous API adapters, backed by publication ownership, validation, draft/published versions and asset metadata. Define server migration for local drafts and saved-template workflows. Extend the shared article/body model and rendering contracts as the remaining website/email designs are created. See [shared content](content.md) for the working local flow and its backend boundary.
 
 References checked: [Puck composition](https://puckeditor.com/docs/editor/customize/composition), [Puck slots](https://puckeditor.com/docs/editor/api-reference/fields/slot), [Gmail CSS support](https://developers.google.com/workspace/gmail/design/css), and [Mailchimp email structure](https://templates.mailchimp.com/development/structure/). The installed Puck 0.24.2 declarations were also inspected.
 
-## Flywill reusable website architecture
+## Cloudline reusable website architecture
 
-The first full website template lives under `apps/web/src/puck/website/templates/flywill`. Generic elements and data widgets compose named section presets, and those presets compose page documents. Shared SitePart blocks reference separate header/footer documents; ordinary inserted presets are independent copies. New pages can start blank with shared parts, or as an independent copy of a starter page.
+The first full website template lives under `apps/web/src/puck/website/templates/cloudline`. Generic elements and data widgets compose named section presets, and those presets compose page documents. Shared SitePart blocks reference separate header/footer documents; ordinary inserted presets are independent copies. New pages can start blank with shared parts, or as an independent copy of a starter page.
 
-The data/asset provider is separate from rendering. The current fixture provider can later be replaced by the publication API. Assets are bundled in `public/templates/flywill`; page JSON stores references and style values. Customer-uploaded media will use object storage and database metadata later.
+The data/asset provider is separate from rendering. The current fixture provider can later be replaced by the publication API. Assets are bundled in `public/templates/cloudline`; page JSON stores references and style values. Customer-uploaded media will use object storage and database metadata later.
 
-See [Flywill](flywill.md) for the concrete block registry, editor/preview behaviour, asset map and limits.
+See [Cloudline](cloudline.md) for the concrete block registry, editor/preview behaviour, asset map and limits.
 
 ## Page workspace
 

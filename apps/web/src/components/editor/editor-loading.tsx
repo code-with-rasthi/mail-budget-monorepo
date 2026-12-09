@@ -5,11 +5,7 @@ import styles from "./editor-shell.module.css";
 export function EditorLoading() {
   return (
     <div className={styles.shell} aria-busy="true" aria-label="Loading editor">
-      <Link
-        href="/"
-        className={styles.homeButton}
-        aria-label="Back to Budgetly"
-      >
+      <Link href="/" className={styles.homeButton} aria-label="Back to Budgetly">
         <EditorIcon name="home" />
       </Link>
       <header className={styles.header}>Budgetly Starter</header>
@@ -18,13 +14,11 @@ export function EditorLoading() {
       </div>
       <nav className={styles.rail} aria-label="Editor navigation">
         <div className={styles.railTop}>
-          {["Pages", "Templates", "Elements", "Texts", "Uploads"].map(
-            (name) => (
-              <span className={styles.railButton} key={name}>
-                {name}
-              </span>
-            ),
-          )}
+          {["Pages", "Templates", "Elements", "Texts", "Uploads"].map((name) => (
+            <span className={styles.railButton} key={name}>
+              {name}
+            </span>
+          ))}
         </div>
       </nav>
       <aside className={styles.sidebar}>

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
-import { flywillPresets } from "@/puck/website/templates/flywill/document";
+import { cloudlinePresets } from "@/puck/website/templates/cloudline/document";
 import { sectionCatalog } from "@/puck/website/section-library";
-import { flywillAssets } from "@/puck/website/templates/flywill/assets";
+import { cloudlineAssets } from "@/puck/website/templates/cloudline/assets";
 import { EditorIcon, type IconName } from "./editor-icon";
 import type { EditorBlockOption, EditorTemplate } from "./editor-model";
 import type { EmailDetails } from "@/puck/newsletter/model";
@@ -71,7 +71,7 @@ export function NavigationRail({
   );
 }
 
-function LayerTree({
+export function LayerTree({
   layers,
   selectedId,
   onSelect,
@@ -367,7 +367,7 @@ function TemplatesPanel({
       ) : (
         onPreset && (
           <div className={styles.presetList}>
-            {flywillPresets.map((preset) => (
+            {cloudlinePresets.map((preset) => (
               <button type="button" key={preset.id} onClick={() => onPreset(preset.id)}>
                 + {preset.name}
               </button>
@@ -379,14 +379,16 @@ function TemplatesPanel({
   );
 }
 
-function ElementsPanel({
+export function ElementsPanel({
   blocks,
   onInsert,
   newsletter,
+  note,
 }: {
   blocks: EditorBlockOption[];
   onInsert: (type: string) => void;
   newsletter: boolean;
+  note?: string;
 }) {
   const [search, setSearch] = useState("");
   const items = blocks.filter((item) =>
@@ -424,14 +426,15 @@ function ElementsPanel({
       </div>
       {!items.length && <p className={styles.libraryNote}>No elements found.</p>}
       <p className={styles.libraryNote}>
-        {newsletter
-          ? "Select Two columns and choose Left or Right in the inspector to add to that column. Headers, footers, and new column layouts stay outside columns."
-          : "Click to add inside the selected container, or after the selected block."}
+        {note ??
+          (newsletter
+            ? "Select Two columns and choose Left or Right in the inspector to add to that column. Headers, footers, and new column layouts stay outside columns."
+            : "Click to add inside the selected container, or after the selected block.")}
       </p>
     </div>
   );
 }
-function TextsPanel({
+export function TextsPanel({
   blocks,
   onInsert,
 }: {
@@ -464,20 +467,26 @@ function TextsPanel({
     </div>
   );
 }
-function UploadsPanel({ website, onAsset }: { website: boolean; onAsset?: (src: string) => void }) {
+export function UploadsPanel({
+  website,
+  onAsset,
+}: {
+  website: boolean;
+  onAsset?: (src: string) => void;
+}) {
   return (
     <div className={styles.libraryPanel}>
       <div className={styles.libraryHeading}>
         <h2>Uploads</h2>
         <p>
           {website
-            ? "Flywill template assets. Select an Image or Logo to replace its source."
+            ? "Cloudline template assets. Select an Image or Logo to replace its source."
             : "A home for your favorite visuals."}
         </p>
       </div>
       {website && (
         <div className={styles.assetGrid}>
-          {Object.entries(flywillAssets).map(([name, src]) => (
+          {Object.entries(cloudlineAssets).map(([name, src]) => (
             <button
               type="button"
               key={name}

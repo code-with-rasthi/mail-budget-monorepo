@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" role="img" aria-labelledby="title desc">
+  <title id="title">Dummy post image placeholder</title>
+  <desc id="desc">A neutral illustration labelled post image placeholder, used for demo articles.</desc>
+  <rect width="960" height="540" fill="#edf3f9"/>
+  <rect x="24" y="24" width="912" height="492" rx="20" fill="none" stroke="#c6d4e4" stroke-width="2" stroke-dasharray="9 9"/>
+  <g fill="none" stroke="#9db3cb" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="420" y="130" width="120" height="90" rx="10"/>
+    <circle cx="455" cy="158" r="10"/>
+    <path d="m422 208 35-30 24 20 23-31 34 42"/>
+  </g>
+  <text x="480" y="292" text-anchor="middle" font-family="Arial, sans-serif" font-size="32" font-weight="700" letter-spacing="3" fill="#506985">POST IMAGE</text>
+  <text x="480" y="333" text-anchor="middle" font-family="Arial, sans-serif" font-size="22" letter-spacing="4" fill="#758ca6">PLACEHOLDER</text>
+  <text x="480" y="397" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" fill="#758ca6">Dummy content · for layout preview</text>
+</svg>

@@ -4,39 +4,95 @@ import { marginTopOverlap } from "../shared/margin.ts";
 
 export const sectionCatalog = [
   {
+    id: "services-hero",
+    name: "Services hero",
+    category: "Heroes",
+    description: "A cloud-only service introduction.",
+    preview: "/templates/cloudline/previews/services-hero.svg",
+  },
+  {
+    id: "services-cards",
+    name: "What we do",
+    category: "Services",
+    description: "Four single-image service cards in an asymmetric grid.",
+    preview: "/templates/cloudline/previews/services-cards.svg",
+  },
+  {
+    id: "process",
+    name: "How it works",
+    category: "Process",
+    description: "Editable steps with a curved connector.",
+    preview: "/templates/cloudline/previews/process.svg",
+  },
+  {
+    id: "why-us",
+    name: "Why choose us",
+    category: "Services",
+    description: "A soft gradient and highlighted statement.",
+    preview: "/templates/cloudline/previews/why-us.svg",
+  },
+  {
+    id: "inquiry",
+    name: "Service inquiry",
+    category: "Forms",
+    description: "An editable service request form.",
+    preview: "/templates/cloudline/previews/inquiry.svg",
+  },
+  {
+    id: "about-hero",
+    name: "About hero",
+    category: "Heroes",
+    description: "A cloud-framed publication introduction.",
+    preview: "/templates/cloudline/previews/about-hero.svg",
+  },
+  {
+    id: "story",
+    name: "Our story",
+    category: "About",
+    description: "An editable image and story in two columns.",
+    preview: "/templates/cloudline/previews/story.svg",
+  },
+  {
+    id: "team",
+    name: "Our team",
+    category: "Team",
+    description: "Four editable member cards in a responsive grid.",
+    preview: "/templates/cloudline/previews/team.svg",
+  },
+  {
     id: "hero",
-    name: "Flywill hero",
+    name: "Cloudline hero",
     category: "Heroes",
     description: "A blue-sky introduction with an email signup.",
-    preview: "/templates/flywill/previews/hero.webp",
+    preview: "/templates/cloudline/previews/hero.webp",
   },
   {
     id: "latest",
     name: "Latest articles",
     category: "Articles",
     description: "One lead story with three compact article cards.",
-    preview: "/templates/flywill/previews/latest-articles.webp",
+    preview: "/templates/cloudline/previews/latest-articles.webp",
   },
   {
     id: "featured",
     name: "Featured stories",
     category: "Articles",
     description: "A carousel with a prominent center story.",
-    preview: "/templates/flywill/previews/featured-stories.webp",
+    preview: "/templates/cloudline/previews/featured-stories.webp",
   },
   {
     id: "academy",
     name: "AI Academy",
     category: "Video",
     description: "A three-card YouTube video carousel.",
-    preview: "/templates/flywill/previews/ai-academy.webp",
+    preview: "/templates/cloudline/previews/ai-academy.webp",
   },
   {
     id: "cta",
     name: "Subscription CTA",
     category: "CTA",
     description: "A cloud-framed invitation to subscribe.",
-    preview: "/templates/flywill/previews/subscription-cta.webp",
+    preview: "/templates/cloudline/previews/subscription-cta.svg",
   },
 ] as const;
 export type SectionPreset = (typeof sectionCatalog)[number];
@@ -109,11 +165,16 @@ export function insertSections(
   function update(items: ComponentData[], zone: string): ComponentData[] {
     if (zone === destination.zone) {
       let following = items[destination.index];
-      // These two Flywill overlaps depend on adjacency. A newly inserted section must stay visible.
+      // Panel/footer overlaps depend on adjacency. A newly inserted section must stay visible.
       if (
         zone === "root:default-zone" &&
         following &&
-        (following.props.id === "flywill-white-panel" ||
+        ([
+          "flywill-white-panel",
+          "archive-white-panel",
+          "about-white-panel",
+          "services-white-panel",
+        ].includes(following.props.id) ||
           (following.type === "SitePart" && following.props.part === "footer")) &&
         (marginTopOverlap(following.props.style ?? {}, "desktop") ||
           marginTopOverlap(following.props.style ?? {}, "phone"))

@@ -1,5 +1,7 @@
 # Editor plan
 
+Cloudline now has Home, About, Services, archive and article template previews. About uses reusable story/team sections and responsive 4/2/1 cards. Services adds process steps, configurable demo forms, formatted text and a separate isolated Custom HTML test draft. See [Services guide](services.md). Next designs can reuse these primitives; backend implementation remains specified in [backend handoff](backend.md).
+
 ## 1. Static interface — completed
 
 Custom toolbar, rail, collapsible pages/layers, and styling inspector.
@@ -32,10 +34,12 @@ Next: saved templates/replacement policy, shared article/rich-text model, the re
 
 ## 5. API and database
 
+Use [Backend implementation handoff](backend.md) as the backend developer's starting specification. Implement publication identity/memberships/author permissions first, then versioned repositories and public publishing, followed by subscribers and queued email delivery. Author profile editing currently works locally; it does not implement team invitations or backend role checks.
+
 Implement the repository contract using NestJS and a database, with authorization, validation, draft/published versions, and uploads. Then add subscribers, delivery jobs, sender/domain verification, and analytics. Define a local-draft migration policy.
 
-## Flywill milestone — completed before persistence
+## Cloudline milestone — completed before persistence
 
-Implemented the first full website template with reusable primitives/sections, Posts, post/video/custom carousels, shared header/footer documents, a blank-page fixture, authored positioning, entrance motion, asset selection and website preview. Fixed the installed Puck root-zone integration. See `flywill.md`.
+Implemented the first full website template with reusable primitives/sections, Posts, post/video/custom carousels, shared header/footer documents, a blank-page fixture, authored positioning, entrance motion, asset selection and website preview. Fixed the installed Puck root-zone integration. See `cloudline.md`.
 
-Page CRUD and local persistence are now implemented. Saved-template management and server persistence remain future work. Article/YouTube/subscriber data are demo values; remaining website designs and all Flywill email work remain separate milestones.
+Page CRUD and local persistence are now implemented. Saved-template management and server persistence remain future work. Article/YouTube/subscriber data are demo values; remaining website designs and all Cloudline email work remain separate milestones.

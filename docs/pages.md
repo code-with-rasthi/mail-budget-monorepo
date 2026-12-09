@@ -1,6 +1,6 @@
 # Website pages and local drafts
 
-Open `/editor`. A fresh workspace has Flywill Home, About, Newsletter archive, Contact and Privacy pages. These are editable starter layouts; Contact and Privacy contain text to replace before publishing.
+Open `/editor`. A fresh workspace has Cloudline Home, About, Newsletter archive, Services, Contact and Privacy pages. These are editable starter layouts; Contact and Privacy contain text to replace before publishing. The prototype also includes a separate **Services HTML test** QA draft; see the [Services guide](services.md). The test draft does not belong to the default template catalogue or production customer provisioning.
 
 ## Using pages
 
@@ -19,7 +19,7 @@ Open `/editor`. A fresh workspace has Flywill Home, About, Newsletter archive, C
 
 The previous valid save is retained under `:backup`. An unreadable primary can load that backup; explicitly saving the recovery first retains the original under `:recovery`. If neither can be read, the recovery screen allows downloading the original and starting a new local workspace. Schema versions and block structure are checked before rendering/saving. Another tab's changed storage value blocks writes from the stale tab rather than overwriting it; download any needed work and reload.
 
-The old editor fixture handoff, when present, is migrated once while seeding the new workspace: Home, shared parts, newsletter, and any modified blank page are retained. The original `budgetly:editor-fixtures:v1` snapshot is kept for recovery. The separate old `/preview` experiment is unaffected. `/templates/flywill` continues to show the bundled default template.
+The old editor fixture handoff, when present, is migrated once while seeding the new workspace: Home, shared parts, newsletter, and any modified blank page are retained. The original `budgetly:editor-fixtures:v1` snapshot is kept for recovery. The separate old `/preview` experiment is unaffected. `/templates/cloudline` continues to show the bundled default template.
 
 When backend work begins, replace the repository with an asynchronous API adapter and server schema migrations. Add publication ownership, authorization, server URL uniqueness, draft/published versions and object-storage media references. Keep Puck data and stable page IDs; do not bind blocks to localStorage. Saved-template creation/replacement and public website routing remain separate features.
 

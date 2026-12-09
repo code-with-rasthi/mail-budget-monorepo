@@ -12,12 +12,19 @@ import {
   type WebsiteRoot,
 } from "./model";
 import { queryArticles, safeWebsiteLink, type PostQuery } from "./queries";
-import { defaultMenu, demoVideos } from "./templates/flywill/data";
-import { flywillAssets } from "./templates/flywill/assets";
+import { defaultMenu, demoVideos } from "./templates/cloudline/data";
+import { cloudlineAssets } from "./templates/cloudline/assets";
 import type { BlockStyle } from "@/components/editor/mock-data";
 import { footerOverlapInsets, layoutSharedFooter } from "./site-part-layout";
 import { overlapLength } from "../shared/margin";
+import { carouselFieldVisible, carouselSettingVisible } from "../shared/inspector-controls";
+import { defaultArchive, archiveSearchOptions } from "./archive";
+import { placeholderArticles } from "./placeholder-articles";
 import styles from "./website-blocks.module.css";
+import { ArticleWidget } from "../../content/website-blocks";
+import { gridColumnStyles } from "../shared/grid";
+import articleStyles from "../../content/article-header.module.css";
+import { builderComponents } from "./builder-config";
 export { WEBSITE_BLOCKS, websiteStyle } from "./model";
 export type { WebsiteProps, WebsiteBlockType } from "./model";
 export const safeLink = safeWebsiteLink;
@@ -70,21 +77,23 @@ const queryField: Fields<{ query: PostQuery }>["query"] = {
           }
         />
       </label>
-      <label>
-        Order
-        <select
-          value={value.order}
-          onChange={(event) =>
-            onChange({
-              ...value,
-              order: event.target.value as PostQuery["order"],
-            })
-          }
-        >
-          <option value="newest">Newest first</option>
-          <option value="oldest">Oldest first</option>
-        </select>
-      </label>
+      {value.source !== "manual" && (
+        <label>
+          Order
+          <select
+            value={value.order}
+            onChange={(event) =>
+              onChange({
+                ...value,
+                order: event.target.value as PostQuery["order"],
+              })
+            }
+          >
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+          </select>
+        </label>
+      )}
       <label>
         Category
         <input
@@ -111,8 +120,7 @@ const queryField: Fields<{ query: PostQuery }>["query"] = {
         </label>
       )}
       <small>
-        Sample IDs: nvidia, security, qwen, claude, microsoft, ambient. Categories: AI news,
-        Research.
+        Choose latest or featured articles, or enter article IDs for a manual selection.
       </small>
     </div>
   ),
@@ -175,7 +183,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       partOnly: { type: "custom", render: () => <></> },
     },
     defaultProps: {
-      title: "Flywill AI",
+      title: "Your Publication",
       contentWidth: 1120,
       gutter: 24,
       background: "#118DEE",
@@ -200,6 +208,187 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       ),
   },
   components: {
+    ...builderComponents,
+    ArticleBreadcrumbs: {
+      label: "Article breadcrumbs",
+      fields: {
+        ...common,
+        showCategory: {
+          type: "radio",
+          label: "Show category",
+          options: boolOptions,
+        },
+        showTitle: {
+          type: "radio",
+          label: "Show article title",
+          options: boolOptions,
+        },
+      },
+      renderFields: renderExtra,
+      defaultProps: {
+        name: "Article breadcrumbs",
+        style: websiteStyle("ArticleBreadcrumbs", {
+          fontSize: 12,
+          color: "#71839D",
+        }),
+        showCategory: true,
+        showTitle: true,
+      },
+      render: (props) => <ArticleWidget {...props} kind="breadcrumbs" />,
+    },
+    ArticleExcerpt: {
+      label: "Article excerpt",
+      fields: common,
+      renderFields: renderExtra,
+      defaultProps: {
+        name: "Article excerpt",
+        style: websiteStyle("ArticleExcerpt", {
+          fontSize: 17,
+          lineHeight: 1.5,
+          color: "#344054",
+        }),
+      },
+      render: (props) => <ArticleWidget {...props} kind="excerpt" />,
+    },
+    ArticleAuthors: {
+      label: "Article authors",
+      fields: {
+        ...common,
+        showImages: {
+          type: "radio",
+          label: "Show profile images",
+          options: boolOptions,
+        },
+        showDate: {
+          type: "radio",
+          label: "Show publication date",
+          options: boolOptions,
+        },
+        showReadingTime: {
+          type: "radio",
+          label: "Show reading time",
+          options: boolOptions,
+        },
+        avatarSize: {
+          type: "number",
+          label: "Avatar size (px)",
+          min: 20,
+          max: 80,
+        },
+      },
+      renderFields: renderExtra,
+      defaultProps: {
+        name: "Article authors",
+        style: websiteStyle("ArticleAuthors", {
+          fontSize: 13,
+          color: "#0B2854",
+          widthMode: "Hug",
+        }),
+        showImages: true,
+        showDate: true,
+        showReadingTime: false,
+        avatarSize: 32,
+      },
+      render: (props) => <ArticleWidget {...props} kind="authors" />,
+    },
+    ArticleShare: {
+      label: "Article sharing",
+      fields: {
+        ...common,
+        showX: { type: "radio", label: "X", options: boolOptions },
+        showLinkedIn: {
+          type: "radio",
+          label: "LinkedIn",
+          options: boolOptions,
+        },
+        showFacebook: {
+          type: "radio",
+          label: "Facebook",
+          options: boolOptions,
+        },
+      },
+      renderFields: renderExtra,
+      defaultProps: {
+        name: "Article sharing",
+        style: websiteStyle("ArticleShare", { widthMode: "Hug", align: "right" }),
+        showX: true,
+        showLinkedIn: true,
+        showFacebook: true,
+      },
+      render: (props) => <ArticleWidget {...props} kind="share" />,
+    },
+    ArticleByline: {
+      label: "Article byline row",
+      fields: slotFields,
+      renderFields: renderExtra,
+      defaultProps: {
+        name: "Article byline row",
+        style: websiteStyle("ArticleByline", { gap: 20 }),
+        content: [],
+      },
+      render: ({ content: Content, ...props }) => (
+        <BlockFrame {...props}>
+          <Content
+            className={articleStyles.byline}
+            style={{
+              position: "static",
+              width: "100%",
+              display: "flex",
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: props.style.gap,
+            }}
+            minEmptyHeight={48}
+          />
+        </BlockFrame>
+      ),
+    },
+    ArticleTitle: {
+      label: "Article title",
+      fields: common,
+      renderFields: renderExtra,
+      defaultProps: {
+        name: "Article title",
+        style: websiteStyle("ArticleTitle", {
+          fontSize: 46,
+          lineHeight: 1.15,
+          weight: "Bold",
+        }),
+      },
+      render: (props) => <ArticleWidget {...props} kind="title" />,
+    },
+    ArticleMeta: {
+      label: "Article metadata",
+      fields: common,
+      renderFields: renderExtra,
+      defaultProps: {
+        name: "Article metadata",
+        style: websiteStyle("ArticleMeta", { fontSize: 13, color: "#647A93" }),
+      },
+      render: (props) => <ArticleWidget {...props} kind="meta" />,
+    },
+    ArticleCover: {
+      label: "Article cover",
+      fields: common,
+      renderFields: renderExtra,
+      defaultProps: {
+        name: "Article cover",
+        style: websiteStyle("ArticleCover", { radius: 12 }),
+      },
+      render: (props) => <ArticleWidget {...props} kind="cover" />,
+    },
+    ArticleBody: {
+      label: "Article body",
+      fields: common,
+      renderFields: renderExtra,
+      defaultProps: {
+        name: "Article body",
+        style: websiteStyle("ArticleBody"),
+      },
+      render: (props) => <ArticleWidget {...props} kind="body" />,
+    },
     Section: {
       label: "Section",
       inline: true,
@@ -219,7 +408,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
             style={{
               position: "static",
               display: props.style.direction === "Grid" ? "grid" : "flex",
-              gridTemplateColumns: `repeat(${props.style.columns}, minmax(0, 1fr))`,
+              ...gridColumnStyles(props.style),
               flexDirection: props.style.direction === "Horizontal" ? "row" : "column",
               alignItems: props.style.direction === "Horizontal" ? "center" : undefined,
               gap: props.style.gap,
@@ -247,7 +436,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
             style={{
               position: "static",
               display: props.style.direction === "Grid" ? "grid" : "flex",
-              gridTemplateColumns: `repeat(${props.style.columns}, minmax(0, 1fr))`,
+              ...gridColumnStyles(props.style),
               flexDirection: props.style.direction === "Horizontal" ? "row" : "column",
               alignItems: props.style.direction === "Horizontal" ? "center" : undefined,
               gap: props.style.gap,
@@ -346,12 +535,12 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       renderFields: renderExtra,
       defaultProps: {
         name: "Logo",
-        src: flywillAssets.logo,
+        src: cloudlineAssets.logo,
         href: "#home",
         style: websiteStyle("Logo", {
           widthMode: "Fixed",
-          width: 114,
-          alt: "Flywill AI",
+          width: 200,
+          alt: "Your Publication",
         }),
       },
       render: ({ src, href, ...props }) => (
@@ -418,7 +607,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
             minEmptyHeight={100}
             style={
               {
-                "--column-count": props.style.columns,
+                ...gridColumnStyles(props.style),
                 gap: props.style.gap,
               } as CSSProperties
             }
@@ -477,12 +666,18 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         icon: { type: "text", label: "Arrow icon URL" },
       },
       renderFields: renderExtra,
+      resolveFields: ({ props }, { fields }) => {
+        if (!props.compact) return fields;
+        return Object.fromEntries(
+          Object.entries(fields).filter(([key]) => key !== "label"),
+        ) as typeof fields;
+      },
       defaultProps: {
         name: "Subscribe form",
         placeholder: "Email address",
         label: "Subscribe",
         compact: false,
-        icon: flywillAssets.arrow,
+        icon: cloudlineAssets.arrow,
         style: websiteStyle("SubscribeForm", {
           widthMode: "Fixed",
           width: 460,
@@ -500,30 +695,142 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       inline: true,
       fields: {
         ...common,
+        dataSource: {
+          type: "select",
+          label: "Content source",
+          options: [
+            { label: "Publication articles", value: "publication" },
+            { label: "Dummy articles (placeholder)", value: "placeholder" },
+          ],
+        },
         query: queryField,
         layout: {
           type: "select",
+          label: "Post layout",
           options: [
             { label: "Lead + list", value: "lead-list" },
             { label: "Grid", value: "grid" },
             { label: "List", value: "list" },
+            { label: "Alternating rows (2 / 3)", value: "alternating" },
           ],
         },
         showMeta: { type: "radio", options: boolOptions },
         cardRadius: { type: "number", label: "Image radius", min: 0, max: 80 },
+        archive: {
+          type: "object",
+          label: "Archive layout",
+          objectFields: {
+            initialCount: {
+              type: "number",
+              label: "Initial articles",
+              min: 1,
+              max: 24,
+            },
+            batchSize: {
+              type: "number",
+              label: "Load more batch",
+              min: 1,
+              max: 24,
+            },
+            showCategoryFilter: {
+              type: "radio",
+              label: "Category filter",
+              options: boolOptions,
+            },
+            showCategories: {
+              type: "radio",
+              label: "Category badges",
+              options: boolOptions,
+            },
+            showLoadMore: {
+              type: "radio",
+              label: "Load more button",
+              options: boolOptions,
+            },
+            showSearch: {
+              type: "custom",
+              label: "Enable search",
+              render: ({ value, onChange }) => (
+                <div className={styles.queryFields}>
+                  <select
+                    aria-label="Enable search"
+                    value={
+                      archiveSearchOptions({ showSearch: value }).enabled ? "enabled" : "disabled"
+                    }
+                    onChange={(event) => onChange(event.target.value === "enabled")}
+                  >
+                    <option value="enabled">Enabled</option>
+                    <option value="disabled">Disabled</option>
+                  </select>
+                </div>
+              ),
+            },
+            searchPlaceholder: {
+              type: "custom",
+              label: "Search placeholder",
+              render: ({ value, onChange }) => (
+                <div className={styles.queryFields}>
+                  <input
+                    aria-label="Search placeholder"
+                    value={archiveSearchOptions({ searchPlaceholder: value }).placeholder}
+                    maxLength={120}
+                    onChange={(event) => onChange(event.target.value)}
+                  />
+                </div>
+              ),
+            },
+            gap: { type: "number", label: "Card spacing", min: 0, max: 80 },
+          },
+        },
       },
       renderFields: renderExtra,
+      resolveFields: ({ props }, { fields }) => {
+        const result = Object.fromEntries(
+          Object.entries(fields).filter(
+            ([key]) => key !== "archive" || props.layout === "alternating",
+          ),
+        ) as typeof fields;
+        if (result.archive?.type === "object")
+          result.archive = {
+            ...result.archive,
+            objectFields: Object.fromEntries(
+              Object.entries(result.archive.objectFields ?? {}).filter(
+                ([key]) =>
+                  (key !== "batchSize" || props.archive?.showLoadMore !== false) &&
+                  (key !== "searchPlaceholder" || props.archive?.showSearch !== false),
+              ),
+            ) as typeof result.archive.objectFields,
+          };
+        return result;
+      },
       defaultProps: {
         name: "Posts",
+        dataSource: "publication",
+        archive: defaultArchive,
         query: defaultQuery,
         layout: "lead-list",
         showMeta: true,
         cardRadius: 12,
         style: websiteStyle("Posts"),
       },
-      render: ({ query, layout, showMeta, cardRadius, ...props }) => (
+      render: ({
+        query,
+        layout,
+        showMeta,
+        cardRadius,
+        dataSource = "publication",
+        archive = defaultArchive,
+        ...props
+      }) => (
         <BlockFrame {...props}>
-          <QueriedPosts query={query} layout={layout} showMeta={showMeta} cardRadius={cardRadius} />
+          <QueriedPosts
+            query={query}
+            layout={layout}
+            showMeta={showMeta}
+            cardRadius={cardRadius}
+            dataSource={dataSource}
+            archive={archive}
+          />
         </BlockFrame>
       ),
     },
@@ -597,24 +904,14 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       renderFields: renderExtra,
       resolveFields: ({ props }, { fields }) => {
         const result = Object.fromEntries(
-          Object.entries(fields).filter(([key]) =>
-            props.source === "posts"
-              ? !["videos", "content"].includes(key)
-              : props.source === "videos"
-                ? !["query", "content"].includes(key)
-                : !["query", "videos"].includes(key),
-          ),
+          Object.entries(fields).filter(([key]) => carouselFieldVisible(key, props.source)),
         ) as typeof fields;
         if (result.settings?.type === "object")
           result.settings = {
             ...result.settings,
             objectFields: Object.fromEntries(
               Object.entries(result.settings.objectFields).filter(([key]) =>
-                props.source === "custom"
-                  ? !["layout", "cardRadius"].includes(key)
-                  : props.settings.layout === "center"
-                    ? key !== "visible"
-                    : true,
+                carouselSettingVisible(key, props.source, props.settings),
               ),
             ) as typeof result.settings.objectFields,
           };
@@ -671,7 +968,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           },
           defaultItemProps: {
             label: "Social profile",
-            icon: flywillAssets.instagram,
+            icon: cloudlineAssets.instagram,
             href: "#footer",
           },
           getItemSummary: (item) => item.label,
@@ -683,17 +980,17 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         items: [
           {
             label: "Instagram",
-            icon: flywillAssets.instagram,
+            icon: cloudlineAssets.instagram,
             href: "https://www.instagram.com/",
           },
           {
             label: "LinkedIn",
-            icon: flywillAssets.linkedin,
+            icon: cloudlineAssets.linkedin,
             href: "https://www.linkedin.com/",
           },
           {
             label: "Facebook",
-            icon: flywillAssets.facebook,
+            icon: cloudlineAssets.facebook,
             href: "https://www.facebook.com/",
           },
         ],
@@ -773,14 +1070,29 @@ function QueriedPosts({
   layout,
   showMeta,
   cardRadius,
-}: Pick<WebsiteProps["Posts"], "query" | "layout" | "showMeta" | "cardRadius">) {
+  dataSource,
+  archive,
+}: Pick<
+  WebsiteProps["Posts"],
+  "query" | "layout" | "showMeta" | "cardRadius" | "dataSource" | "archive"
+>) {
   const env = useWebsiteEnvironment();
+  const settings = { ...defaultArchive, ...archive };
   return (
     <PostsWidget
-      posts={queryArticles(env.articles, query, env.publicationId)}
+      key={JSON.stringify([query, layout, dataSource, settings])}
+      posts={queryArticles(
+        dataSource === "placeholder"
+          ? (env.placeholderArticles ?? placeholderArticles)
+          : env.articles,
+        query,
+        env.publicationId,
+      )}
       layout={layout}
       showMeta={showMeta}
       radius={cardRadius}
+      archive={settings}
+      placeholder={dataSource === "placeholder"}
     />
   );
 }

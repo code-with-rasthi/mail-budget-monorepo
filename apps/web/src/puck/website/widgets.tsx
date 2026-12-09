@@ -1,14 +1,31 @@
 "use client";
 /* Images are user-editable URLs and bundled SVG/PNG assets. */
 /* eslint-disable @next/next/no-img-element */
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useReducer, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { PuckContext } from "@puckeditor/core";
 import type { BlockStyle } from "@/components/editor/mock-data";
 import { hasPhonePadding, paddingStyles } from "../shared/padding";
 import { hasPhoneMargin, marginStyles } from "../shared/margin";
 import { useWebsiteEnvironment } from "./environment";
 import { boxStyle, type CarouselSettings, type VideoItem } from "./model";
-import { carouselIndex, carouselWindow, safeWebsiteLink, youtubeId, type Article } from "./queries";
+import {
+  carouselIndex,
+  carouselWindow,
+  safeWebsiteLink,
+  isCurrentPageLink,
+  youtubeId,
+  type Article,
+} from "./queries";
+import {
+  archivePage,
+  defaultArchive,
+  archiveSearchOptions,
+  createArchiveView,
+  reduceArchiveView,
+  type ArchiveSettings,
+  type ArchiveView,
+  type ArchiveViewAction,
+} from "./archive";
 import styles from "./website-blocks.module.css";
 
 export function BlockFrame({
@@ -60,6 +77,7 @@ export function BlockFrame({
       aria-label={name}
       data-position={style.position || "relative"}
       data-width={style.widthMode}
+      data-grid-span={style.columnSpan || style.rowSpan || undefined}
       data-mobile-hidden={style.hideMobile || undefined}
       data-mobile-margin-top={hasPhoneMargin(style, "Top") || undefined}
       data-mobile-margin-right={hasPhoneMargin(style, "Right") || undefined}
@@ -103,6 +121,8 @@ export function BlockFrame({
       style={
         {
           ...boxStyle(style),
+          "--item-column-span": Math.max(1, Math.min(4, Math.round(style.columnSpan || 1))),
+          "--item-row-span": Math.max(1, Math.min(4, Math.round(style.rowSpan || 1))),
           opacity:
             !editing && style.animation && style.animation !== "none"
               ? undefined
@@ -144,7 +164,7 @@ export function MenuWidget({
   items: { label: string; href: string; pageId?: string }[];
   layout: "horizontal" | "vertical";
 }) {
-  const { editing, pages } = useWebsiteEnvironment();
+  const { editing, pages, pagePath = "/" } = useWebsiteEnvironment();
   const [open, setOpen] = useState(false);
   return (
     <nav className={styles.menu} data-layout={layout} aria-label="Publication navigation">
@@ -160,23 +180,27 @@ export function MenuWidget({
         </button>
       )}
       <div className={styles.menuLinks} data-open={open || undefined}>
-        {items.map((item, index) => (
-          <a
-            key={index}
-            href={safeWebsiteLink(
-              item.pageId
-                ? (pages?.find((page) => page.id === item.pageId)?.path ?? "#") +
-                    (item.href.startsWith("#") ? item.href : "")
-                : item.href,
-            )}
-            onClick={(event) => {
-              if (editing) event.preventDefault();
-              else setOpen(false);
-            }}
-          >
-            {item.label}
-          </a>
-        ))}
+        {items.map((item, index) => {
+          const href = safeWebsiteLink(
+            item.pageId
+              ? (pages?.find((page) => page.id === item.pageId)?.path ?? "#") +
+                  (item.href.startsWith("#") ? item.href : "")
+              : item.href,
+          );
+          return (
+            <a
+              key={index}
+              href={href}
+              aria-current={isCurrentPageLink(href, pagePath) ? "page" : undefined}
+              onClick={(event) => {
+                if (editing) event.preventDefault();
+                else setOpen(false);
+              }}
+            >
+              {item.label}
+            </a>
+          );
+        })}
       </div>
     </nav>
   );
@@ -284,13 +308,16 @@ export function PostCard({
   variant = "standard",
   showMeta = true,
   radius = 10,
+  showCategory = false,
 }: {
   post: Article;
-  variant?: "standard" | "compact" | "lead";
+  variant?: "standard" | "compact" | "lead" | "archive";
   showMeta?: boolean;
   radius?: number;
+  showCategory?: boolean;
 }) {
-  const { editing } = useWebsiteEnvironment();
+  const env = useWebsiteEnvironment();
+  const { editing } = env;
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -300,13 +327,26 @@ export function PostCard({
         style={{ "--card-radius": `${radius}px` } as CSSProperties}
       >
         <a
-          href={safeWebsiteLink(post.href)}
+          href={safeWebsiteLink(env.articleHref?.(post) ?? post.href)}
           onClick={(event) => {
+            if (event.defaultPrevented) return;
+            if (!editing && env.articleHref) return;
             event.preventDefault();
             if (!editing) setOpen(true);
           }}
         >
-          <img loading="lazy" src={post.image} alt={post.title} className={styles.postImage} />
+          {variant === "archive" ? (
+            <div className={styles.archiveImage}>
+              <img loading="lazy" src={post.image} alt={post.title} className={styles.postImage} />
+              {showCategory && post.category && (
+                <span className={styles.categoryBadge} data-category={post.category}>
+                  {post.category}
+                </span>
+              )}
+            </div>
+          ) : (
+            <img loading="lazy" src={post.image} alt={post.title} className={styles.postImage} />
+          )}
           <div className={styles.postBody}>
             {showMeta && variant === "compact" && (
               <p className={styles.postMeta}>
@@ -316,9 +356,11 @@ export function PostCard({
             <h3>{post.title}</h3>
             {showMeta && (
               <p className={styles.postByline}>
-                {variant === "compact"
-                  ? "Parveen Jaffery +1"
-                  : `By: ${post.author}　 ${dateLabel(post.publishedAt)}`}
+                {variant === "archive"
+                  ? `${dateLabel(post.publishedAt)} · ${post.readingMinutes} min read · ${post.author}`
+                  : variant === "compact"
+                    ? "Parveen Jaffery +1"
+                    : `By: ${post.author}　 ${dateLabel(post.publishedAt)}`}
               </p>
             )}
           </div>
@@ -333,8 +375,8 @@ export function PostCard({
             </p>
             <h2>{post.title}</h2>
             <p>
-              Sample article for the Flywill template. Published article content will come from your
-              publication when the backend is connected.
+              Sample article for the Cloudline template. Published article content will come from
+              your publication when the backend is connected.
             </p>
           </div>
         </Modal>
@@ -347,12 +389,26 @@ export function PostsWidget({
   layout,
   showMeta,
   radius,
+  archive = defaultArchive,
+  placeholder = false,
 }: {
   posts: Article[];
   layout: string;
   showMeta: boolean;
   radius: number;
+  archive?: ArchiveSettings;
+  placeholder?: boolean;
 }) {
+  if (layout === "alternating")
+    return (
+      <ArchivePosts
+        posts={posts}
+        radius={radius}
+        showMeta={showMeta}
+        settings={archive}
+        placeholder={placeholder}
+      />
+    );
   if (!posts.length) return <p className={styles.empty}>No articles match this query.</p>;
   return (
     <div className={styles.posts} data-layout={layout}>
@@ -383,6 +439,141 @@ export function PostsWidget({
         ))
       )}
     </div>
+  );
+}
+
+function ArchivePosts({
+  posts,
+  radius,
+  showMeta,
+  settings,
+  placeholder,
+}: {
+  posts: Article[];
+  radius: number;
+  showMeta: boolean;
+  settings: ArchiveSettings;
+  placeholder: boolean;
+}) {
+  const { editing } = useWebsiteEnvironment();
+  const searchInput = useRef<HTMLInputElement>(null);
+  const [view, dispatch] = useReducer(
+    (view: ArchiveView, action: ArchiveViewAction) => reduceArchiveView(view, action, settings),
+    settings.initialCount,
+    createArchiveView,
+  );
+  const { enabled: showSearch, placeholder: searchPlaceholder } = archiveSearchOptions(settings);
+  const page = archivePage(
+    posts,
+    settings.showCategoryFilter ? view.category : "",
+    view.limit,
+    showSearch ? view.search : "",
+  );
+  return (
+    <section
+      className={styles.archive}
+      aria-label="Article archive"
+      style={{ "--archive-gap": `${settings.gap}px` } as CSSProperties}
+    >
+      <div className={styles.archiveToolbar}>
+        {placeholder && (
+          <span className={styles.demoLabel}>Dummy articles · placeholder images</span>
+        )}
+        <div className={styles.archiveControls}>
+          {showSearch && (
+            <div className={styles.archiveSearch} role="search" aria-label="Archive search">
+              <label>
+                <span className={styles.srOnly}>Search articles</span>
+                <input
+                  ref={searchInput}
+                  type="search"
+                  aria-label="Search articles"
+                  placeholder={searchPlaceholder}
+                  value={view.search}
+                  disabled={editing}
+                  autoComplete="off"
+                  onChange={(event) => dispatch({ type: "search", value: event.target.value })}
+                />
+              </label>
+              {view.search && (
+                <button
+                  type="button"
+                  disabled={editing}
+                  aria-label="Clear search"
+                  onClick={() => {
+                    dispatch({ type: "search", value: "" });
+                    searchInput.current?.focus();
+                  }}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          )}
+          {settings.showCategoryFilter && (
+            <label className={styles.archiveFilter}>
+              <span className={styles.srOnly}>Filter articles by category</span>
+              <select
+                aria-label="Filter articles by category"
+                value={view.category}
+                disabled={editing}
+                onChange={(event) => {
+                  dispatch({ type: "category", value: event.target.value });
+                }}
+              >
+                <option value="">All categories</option>
+                {page.categories.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      </div>
+      {page.rows.length ? (
+        <div className={styles.archiveRows}>
+          {page.rows.map((row, index) => (
+            <div
+              className={styles.archiveRow}
+              data-columns={index % 2 === 0 ? 2 : 3}
+              key={row[0].id}
+            >
+              {row.map((post) => (
+                <PostCard
+                  key={post.id}
+                  post={post}
+                  variant="archive"
+                  radius={radius}
+                  showMeta={showMeta}
+                  showCategory={settings.showCategories}
+                />
+              ))}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className={styles.empty}>
+          No articles found.
+          {showSearch || settings.showCategoryFilter ? " Try another search or category." : ""}
+        </p>
+      )}
+      <div className={styles.archiveMore}>
+        {settings.showLoadMore && page.hasMore && (
+          <button
+            type="button"
+            disabled={editing}
+            onClick={() => dispatch({ type: "more", total: page.total })}
+          >
+            Load more
+          </button>
+        )}
+        <p role="status">
+          Showing {page.shown} of {page.total} articles
+        </p>
+      </div>
+    </section>
   );
 }
 export function VideoCard({

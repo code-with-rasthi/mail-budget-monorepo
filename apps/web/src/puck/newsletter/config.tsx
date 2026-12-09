@@ -14,8 +14,15 @@ import {
   emailFont,
 } from "./render";
 import styles from "./newsletter-blocks.module.css";
+import { EmailArticleCanvas } from "../../content/email-context";
 
 export const NEWSLETTER_BLOCKS: EditorBlockOption[] = [
+  {
+    type: "EmailArticleBody",
+    kind: "posts",
+    name: "Newsletter body",
+    description: "The selected article's shared main content",
+  },
   {
     type: "EmailHeader",
     kind: "text",
@@ -122,6 +129,40 @@ export const newsletterConfig: Config<NewsletterProps, EmailDetails> = {
     render: ({ children }) => <div className={styles.page}>{children}</div>,
   },
   components: {
+    EmailArticleBody: {
+      label: "Newsletter body",
+      fields: {
+        name: nameField,
+        style: hiddenStyle,
+        showTitle: {
+          type: "radio",
+          label: "Article title",
+          options: [
+            { label: "Show", value: true },
+            { label: "Hide", value: false },
+          ],
+        },
+        showMeta: {
+          type: "radio",
+          label: "Article metadata",
+          options: [
+            { label: "Show", value: true },
+            { label: "Hide", value: false },
+          ],
+        },
+      },
+      defaultProps: {
+        name: "Newsletter body",
+        showTitle: true,
+        showMeta: true,
+        style: emailStyle({ padding: 24 }),
+      },
+      render: ({ id, name, style, showTitle, showMeta }) => (
+        <Frame id={id} name={name} value={style}>
+          <EmailArticleCanvas showTitle={showTitle} showMeta={showMeta} />
+        </Frame>
+      ),
+    },
     EmailHeader: {
       label: "Header",
       fields: { name: nameField, style: hiddenStyle, text: textField },

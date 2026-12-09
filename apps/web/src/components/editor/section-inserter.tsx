@@ -83,7 +83,7 @@ function InsertionButton({
       const rect = element.getBoundingClientRect();
       const bounds = viewport.getBoundingClientRect();
       const nextTop = next?.getBoundingClientRect().top;
-      // Flywill's overlapping white panel covers part of the hero's physical bounds.
+      // Cloudline's overlapping white panel covers part of the hero's physical bounds.
       const bottom =
         nextTop !== undefined && nextTop > rect.top + 24 && nextTop < rect.bottom
           ? nextTop

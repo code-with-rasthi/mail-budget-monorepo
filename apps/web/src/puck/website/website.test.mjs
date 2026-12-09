@@ -1,17 +1,234 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  defaultInquiryFields,
+  defaultFormTheme,
+  defaultProcess,
+  defaultProcessSteps,
+  normalizeFormTheme,
+  normalizeProcess,
+  validFormFields,
+  validProcessSteps,
+  validateInquiry,
+  customHtmlDocument,
+  processPath,
+} from "./builder-model.ts";
+import { validDocument } from "../../components/editor/workspace-model.ts";
+
+test("inquiry validation checks required fields, email, URL, select choices and consent independently", () => {
+  const fields = [
+    ...structuredClone(defaultInquiryFields),
+    {
+      id: "site",
+      type: "url",
+      label: "Website",
+      placeholder: "",
+      required: false,
+      width: "half",
+      options: [],
+    },
+    {
+      id: "agree",
+      type: "checkbox",
+      label: "Agreement",
+      placeholder: "",
+      required: true,
+      width: "full",
+      options: [],
+    },
+  ];
+  const original = structuredClone(fields);
+  const errors = validateInquiry(fields, {
+    email: "invalid",
+    service: "injected-choice",
+    site: "javascript:alert(1)",
+    agree: false,
+  });
+  assert.ok(errors["full-name"]);
+  assert.ok(errors.email);
+  assert.ok(errors.service);
+  assert.ok(errors.site);
+  assert.ok(errors.agree);
+  assert.deepEqual(
+    validateInquiry(fields, {
+      "full-name": "A reader",
+      email: "reader@example.com",
+      service: "Website",
+      site: "https://example.com",
+      agree: true,
+    }),
+    {},
+  );
+  assert.deepEqual(fields, original);
+  assert.ok(validateInquiry(fields, { "full-name": "x".repeat(5001) })["full-name"]);
+});
+test("form definitions preserve stable keys and allow draft edits while rejecting malformed structures", () => {
+  assert.ok(validFormFields(defaultInquiryFields));
+  assert.ok(validFormFields([]));
+  assert.equal(validFormFields([...defaultInquiryFields, defaultInquiryFields[0]]), false);
+  assert.equal(validFormFields([{ ...defaultInquiryFields[0], id: 'field"]bad' }]), false);
+  assert.equal(validFormFields([{ ...defaultInquiryFields[0], type: "script" }]), false);
+  assert.equal(validFormFields([{ ...defaultInquiryFields[0], width: "third" }]), false);
+  assert.equal(validFormFields([{ ...defaultInquiryFields[0], options: [5] }]), false);
+  assert.ok(validFormFields([{ ...defaultInquiryFields[2], label: "", options: [] }]));
+});
+test("form and process appearance normalize unsafe colours, sizes and variants without mutation", () => {
+  const theme = {
+    ...defaultFormTheme,
+    radius: -5,
+    inputHeight: 9000,
+    labelColor: "url(javascript:alert(1))",
+    gap: NaN,
+    buttonAlign: "evil",
+  };
+  const result = normalizeFormTheme(theme);
+  assert.equal(result.radius, 0);
+  assert.equal(result.inputHeight, 90);
+  assert.equal(result.labelColor, defaultFormTheme.labelColor);
+  assert.equal(result.gap, defaultFormTheme.gap);
+  assert.equal(result.buttonAlign, "left");
+  const options = normalizeProcess({
+    ...defaultProcess,
+    variant: "invalid",
+    markerSize: -1,
+    lineWidth: 100,
+    lineColor: "red;display:none",
+  });
+  assert.equal(options.variant, "wave");
+  assert.equal(options.markerSize, 24);
+  assert.equal(options.lineWidth, 6);
+  assert.equal(options.lineColor, defaultProcess.lineColor);
+  assert.ok(validProcessSteps(defaultProcessSteps));
+  assert.equal(validProcessSteps([{ title: "Title", description: 5, icon: "number" }]), false);
+  assert.notEqual(processPath(3, true), processPath(3, false));
+});
+test("custom HTML uses a fixed restrictive policy before authored markup and bounds source sizes", () => {
+  const html = customHtmlDocument(
+    '<style>body{background:red}</style><script>parent.document.title="changed"</script>',
+    "body { color: blue; }",
+  );
+  assert.match(html, /script-src 'none'/);
+  assert.match(html, /form-action 'none'/);
+  assert.match(html, /base-uri 'none'/);
+  assert.match(html, /default-src 'none'/);
+  assert.ok(html.indexOf("Content-Security-Policy") < html.indexOf("<script>"));
+  assert.match(html, /body \{ color: blue; \}/);
+  assert.doesNotMatch(
+    customHtmlDocument("x".repeat(100000) + "TOO_LONG", "y".repeat(30000) + "CSS_TOO_LONG"),
+    /TOO_LONG/,
+  );
+});
+test("new builder blocks roundtrip as website documents and are excluded from email schemas", () => {
+  const block = (type, id, props) => ({ type, props: { id, name: id, style: {}, ...props } });
+  const document = {
+    root: { props: {} },
+    content: [
+      block("Form", "form", {
+        fields: defaultInquiryFields,
+        layout: "stacked",
+        theme: defaultFormTheme,
+        submitLabel: "Send",
+      }),
+      block("ProcessSteps", "steps", { steps: defaultProcessSteps, options: defaultProcess }),
+      block("CustomHtml", "html", {
+        html: "<p>Test</p>",
+        css: "p{color:blue}",
+        frameHeight: 300,
+        mobileHeight: 600,
+      }),
+      block("RichText", "text", {
+        html: "<p><strong>Highlight</strong></p>",
+        accentColor: "#2370D5",
+      }),
+    ],
+  };
+  assert.ok(validDocument(JSON.parse(JSON.stringify(document))));
+  assert.equal(validDocument(document, true), false);
+  const bad = structuredClone(document);
+  bad.content[0].props.fields[0].id = "bad key";
+  assert.equal(validDocument(bad), false);
+  const badHtml = structuredClone(document);
+  badHtml.content[2].props.css = "x".repeat(30001);
+  assert.equal(validDocument(badHtml), false);
+  assert.equal(inspectorControls("CustomHtml", {}).has("typography"), false);
+});
+import { gridColumns, gridColumnStyles } from "../shared/grid.ts";
+
+test("responsive grids support independent desktop, tablet and mobile counts safely", () => {
+  const style = { columns: 4, columnsTablet: 2, columnsMobile: 1 };
+  assert.deepEqual(gridColumns(style), { desktop: 4, tablet: 2, mobile: 1 });
+  assert.deepEqual(gridColumnStyles(style), {
+    "--grid-columns": 4,
+    "--grid-columns-tablet": 2,
+    "--grid-columns-mobile": 1,
+  });
+  assert.deepEqual(gridColumns({ columns: 3 }), { desktop: 3, tablet: 2, mobile: 1 });
+  assert.deepEqual(gridColumns({ columns: 2, columnsTablet: 1, columnsMobile: 2 }), {
+    desktop: 2,
+    tablet: 1,
+    mobile: 2,
+  });
+  assert.deepEqual(
+    gridColumns({ columns: Infinity, columnsTablet: -8, columnsMobile: "4;display:none" }),
+    { desktop: 2, tablet: 1, mobile: 1 },
+  );
+  assert.equal(gridColumns({ columns: 999 }).desktop, 4);
+  assert.deepEqual(style, { columns: 4, columnsTablet: 2, columnsMobile: 1 });
+});
+
+test("inserting a section after the About hero clears only adjacency-dependent panel overlap", () => {
+  const source = insertionFixture();
+  source.content[2].props.id = "about-white-panel";
+  source.content[2].props.style = {
+    ...source.content[2].props.style,
+    marginTop: -64,
+    marginTopMobile: -40,
+  };
+  const inserted = insertSections(
+    source,
+    [sectionNode("new-section")],
+    { afterId: "hero" },
+    () => "about-copy",
+  );
+  assert.equal(inserted.data.content[3].props.style.marginTop, 0);
+  assert.equal(inserted.data.content[3].props.style.marginTopMobile, 0);
+  assert.equal(source.content[2].props.style.marginTop, -64);
+  assert.deepEqual(inserted.data.content[3].props.content, source.content[2].props.content);
+});
+import {
   queryArticles,
   youtubeId,
   safeWebsiteLink,
   carouselIndex,
   carouselWindow,
+  isCurrentPageLink,
 } from "./queries.ts";
+import {
+  archiveCount,
+  archivePage,
+  archiveRows,
+  archiveSearchOptions,
+  createArchiveView,
+  reduceArchiveView,
+} from "./archive.ts";
+import { placeholderArticles, POST_PLACEHOLDER } from "./placeholder-articles.ts";
+import {
+  bindDefaultNavigation,
+  cloudlinePreviewPages,
+  preparePreviewDocument,
+  previewHref,
+} from "./templates/cloudline/navigation.ts";
 import { cloneWebsiteBlocks } from "./document-utils.ts";
 import { backgroundStyle, getBackgroundType } from "./background.ts";
 import { editorSlotContent } from "../../components/editor/editor-document.ts";
 import { layoutSharedFooter } from "./site-part-layout.ts";
 import { insertSections, sectionLocations, standaloneSections } from "./section-library.ts";
+import {
+  inspectorProfiles,
+  inspectorControls,
+  carouselFieldVisible,
+  carouselSettingVisible,
+} from "../shared/inspector-controls.ts";
 import {
   changeMargin,
   changeMarginUnit,
@@ -209,7 +426,7 @@ test("shared footer clearance adds pixels to rem and percentage padding without 
   assert.deepEqual(footer, before);
 });
 
-test("legacy Flywill margins retain negative overlap, phone spacing and automatic horizontal centering", () => {
+test("legacy Cloudline margins retain negative overlap, phone spacing and automatic horizontal centering", () => {
   const style = { marginTop: -192, marginTopMobile: -72, marginBottom: 24, outerGutter: true };
   const before = structuredClone(style);
   assert.deepEqual(marginStyles(style), {
@@ -633,4 +850,363 @@ test("empty pages accept independent sections and a saved insertion retains its 
   assert.equal(standalone.props.style.marginTopMobile, undefined);
   assert.equal(standalone.props.style.padding, 32);
   assert.equal(preset.props.style.marginTop, -72);
+});
+
+test("inspector profiles distinguish widgets sharing the same editor icon", () => {
+  const controls = (type) => inspectorControls(type, {});
+  assert.equal(controls("Heading").has("headingLevel"), true);
+  assert.equal(controls("Text").has("headingLevel"), false);
+  assert.equal(controls("Menu").has("text"), false);
+  assert.equal(controls("Menu").has("typography"), true);
+  assert.equal(controls("Button").has("button"), true);
+  assert.equal(controls("SocialLinks").has("button"), false);
+  assert.equal(controls("SocialLinks").has("typography"), false);
+  assert.equal(controls("Image").has("imageFit"), true);
+  assert.equal(controls("Logo").has("imageFit"), false);
+  assert.equal(controls("Slide").has("direction"), false);
+  assert.equal(controls("Slide").has("gap"), false);
+  assert.equal(controls("Container").has("direction"), true);
+  assert.equal(controls("SitePart").has("margin"), true);
+  for (const key of ["background", "padding", "direction", "position", "typography"])
+    assert.equal(controls("SitePart").has(key), false, `shared placement: ${key}`);
+  assert.equal(controls("toString").size, 0);
+});
+
+test("email inspectors expose only settings supported by the email renderer", () => {
+  const emailTypes = Object.keys(inspectorProfiles).filter((type) => type.startsWith("Email"));
+  assert.equal(emailTypes.length, 8);
+  for (const type of emailTypes) {
+    const controls = inspectorControls(type, { position: "absolute", animation: "fade-left" });
+    for (const key of ["margin", "height", "position", "motion", "effects", "surface", "imageFit"])
+      assert.equal(controls.has(key), false, `${type}: ${key}`);
+    assert.equal(controls.has("padding"), true);
+  }
+  assert.equal(inspectorControls("EmailImage", {}).has("typography"), false);
+  assert.equal(inspectorControls("EmailColumns", {}).has("horizontalAlign"), false);
+  assert.equal(inspectorControls("EmailColumns", {}).has("verticalAlign"), true);
+  assert.equal(inspectorControls("EmailDivider", {}).has("border"), false);
+  assert.equal(inspectorControls("EmailFooter", {}).has("unsubscribe"), true);
+});
+
+test("conditional inspector controls retain values across mode changes and saved draft reloads", () => {
+  const saved = {
+    direction: "Grid",
+    columns: 3,
+    widthMode: "Fixed",
+    width: 300,
+    heightMode: "Fixed",
+    height: 200,
+    position: "absolute",
+    top: "12%",
+    animation: "fade-left",
+    animationDuration: 900,
+    marginTop: -192,
+  };
+  const before = structuredClone(saved);
+  const on = inspectorControls("Container", saved);
+  for (const key of [
+    "columns",
+    "fixedWidth",
+    "fixedHeight",
+    "positionOffsets",
+    "zIndex",
+    "motionTiming",
+  ])
+    assert.equal(on.has(key), true, key);
+  const hidden = inspectorControls("Container", {
+    ...saved,
+    direction: "Vertical",
+    widthMode: "Fill",
+    heightMode: "Hug",
+    position: "static",
+    animation: "none",
+  });
+  for (const key of [
+    "columns",
+    "fixedWidth",
+    "fixedHeight",
+    "positionOffsets",
+    "zIndex",
+    "motionTiming",
+  ])
+    assert.equal(hidden.has(key), false, key);
+  assert.deepEqual(saved, before);
+  assert.deepEqual(inspectorControls("Container", JSON.parse(JSON.stringify(saved))), on);
+  const legacy = inspectorControls("Heading", { contentWidth: true, outerGutter: true });
+  assert.equal(legacy.has("width"), false);
+  assert.equal(legacy.has("maxWidth"), false);
+  assert.equal(legacy.has("sharedWidth"), true);
+  assert.equal(legacy.has("outerGutter"), true);
+});
+
+test("carousel fields follow the source and active behaviour without mutating saved settings", () => {
+  const settings = {
+    autoplay: false,
+    interval: 9000,
+    layout: "center",
+    visible: 4,
+    cardRadius: 16,
+  };
+  const before = structuredClone(settings);
+  for (const [source, expected] of [
+    ["posts", "query"],
+    ["videos", "videos"],
+    ["custom", "content"],
+  ])
+    assert.deepEqual(
+      ["query", "videos", "content"].filter((key) => carouselFieldVisible(key, source)),
+      [expected],
+    );
+  assert.equal(carouselSettingVisible("interval", "videos", settings), false);
+  assert.equal(carouselSettingVisible("interval", "videos", { ...settings, autoplay: true }), true);
+  assert.equal(carouselSettingVisible("visible", "posts", settings), false);
+  assert.equal(carouselSettingVisible("visible", "posts", { ...settings, layout: "equal" }), true);
+  assert.equal(carouselSettingVisible("visible", "custom", settings), true);
+  assert.equal(carouselSettingVisible("layout", "custom", settings), false);
+  assert.equal(carouselSettingVisible("cardRadius", "custom", settings), false);
+  assert.deepEqual(settings, before);
+});
+
+test("archive rows alternate two and three cards without duplicating or reordering articles", () => {
+  const first = placeholderArticles.slice(0, 10);
+  const rows = archiveRows(first);
+  assert.deepEqual(
+    rows.map((row) => row.length),
+    [2, 3, 2, 3],
+  );
+  assert.deepEqual(rows.flat(), first);
+  assert.deepEqual(archiveRows([]), []);
+  assert.deepEqual(
+    archiveRows(first.slice(0, 4)).map((row) => row.length),
+    [2, 2],
+  );
+  const more = archivePage(placeholderArticles, "", 15);
+  assert.deepEqual(
+    more.rows.map((row) => row.length),
+    [2, 3, 2, 3, 2, 3],
+  );
+  assert.deepEqual(more.rows.flat().slice(0, 10), first);
+  assert.equal(new Set(more.rows.flat().map((post) => post.id)).size, 15);
+});
+
+test("archive categories filter published query results before display pagination", () => {
+  const posts = [
+    ...placeholderArticles,
+    { ...placeholderArticles[0], id: "private", publicationId: "another", category: "Private" },
+    { ...placeholderArticles[0], id: "draft", status: "draft", category: "Draft" },
+  ];
+  const query = { source: "latest", count: 24, order: "newest", category: "", ids: [] };
+  const available = queryArticles(posts, query, "flywill");
+  const first = archivePage(available, "", 10);
+  assert.equal(first.shown, 10);
+  assert.equal(first.total, 18);
+  assert.equal(first.hasMore, true);
+  assert.deepEqual(first.categories, ["AI news", "Guides", "Research", "Tools"]);
+  const filtered = archivePage(available, "Tools", 2);
+  assert.equal(filtered.shown, 2);
+  assert.equal(filtered.total, 5);
+  assert.equal(
+    filtered.rows.flat().every((post) => post.category === "Tools"),
+    true,
+  );
+  const end = archivePage(available, "", 24);
+  assert.equal(end.shown, 18);
+  assert.equal(end.hasMore, false);
+  const empty = archivePage(available, "Missing", 10);
+  assert.equal(empty.total, 0);
+  assert.equal(empty.hasMore, false);
+  assert.deepEqual(empty.rows, []);
+  assert.equal(archiveCount(Number.NaN, 10), 10);
+  assert.equal(archiveCount(-5, 10), 1);
+  assert.equal(archiveCount(200, 10), 24);
+});
+
+test("archive fixtures use one explicit placeholder and consistently dummy content", () => {
+  assert.deepEqual([...new Set(placeholderArticles.map((post) => post.image))], [POST_PLACEHOLDER]);
+  assert.equal(
+    placeholderArticles.every(
+      (post) => post.title.startsWith("Dummy article ") && post.author === "Demo author",
+    ),
+    true,
+  );
+  assert.equal(new Set(placeholderArticles.map((post) => post.id)).size, 18);
+});
+
+test("archive title search combines with category filters before pagination", () => {
+  const before = structuredClone(placeholderArticles);
+  const first = archivePage(placeholderArticles, "", 2, "  WORLD   of AI  ");
+  assert.equal(first.total, 3);
+  assert.deepEqual(
+    first.rows.flat().map((post) => post.id),
+    ["dummy-article-1", "dummy-article-7"],
+  );
+  assert.equal(first.hasMore, true);
+  const filtered = archivePage(placeholderArticles, "AI news", 10, "world of ai");
+  assert.deepEqual(
+    filtered.rows.flat().map((post) => post.id),
+    ["dummy-article-1", "dummy-article-13"],
+  );
+  assert.equal(filtered.hasMore, false);
+  assert.deepEqual(filtered.categories, ["AI news", "Guides", "Research", "Tools"]);
+  assert.equal(archivePage(placeholderArticles, "", 10, "[no such article]").total, 0);
+  assert.equal(archivePage(placeholderArticles, "", 10, "Tools").total, 0);
+  assert.deepEqual(
+    archivePage(placeholderArticles, "", 10, "   "),
+    archivePage(placeholderArticles, "", 10),
+  );
+  assert.deepEqual(placeholderArticles, before);
+});
+
+test("search changes and clearing restart Load more while retaining the selected category", () => {
+  const settings = { initialCount: 2, batchSize: 1 };
+  let view = createArchiveView(settings.initialCount);
+  view = reduceArchiveView(view, { type: "more", total: 18 }, settings);
+  assert.equal(view.limit, 3);
+  view = reduceArchiveView(view, { type: "search", value: "world of ai" }, settings);
+  assert.equal(view.limit, 2);
+  let page = archivePage(placeholderArticles, view.category, view.limit, view.search);
+  assert.equal(page.shown, 2);
+  view = reduceArchiveView(view, { type: "more", total: page.total }, settings);
+  assert.equal(
+    archivePage(placeholderArticles, view.category, view.limit, view.search).hasMore,
+    false,
+  );
+  const previous = view;
+  view = reduceArchiveView(view, { type: "category", value: "AI news" }, settings);
+  assert.equal(view.search, "world of ai");
+  assert.equal(view.limit, 2);
+  assert.equal(previous.category, "");
+  view = reduceArchiveView(view, { type: "search", value: "" }, settings);
+  assert.deepEqual(view, { category: "AI news", search: "", limit: 2 });
+  page = archivePage(placeholderArticles, view.category, view.limit, view.search);
+  assert.equal(page.total, 5);
+  assert.equal(page.hasMore, true);
+});
+
+test("legacy archive search defaults do not replace an explicitly disabled setting", () => {
+  const legacy = { initialCount: 5, gap: 16 };
+  assert.deepEqual(archiveSearchOptions(legacy), {
+    enabled: true,
+    placeholder: "Search articles…",
+  });
+  assert.equal(legacy.showSearch, undefined);
+  const saved = { ...legacy, showSearch: false, searchPlaceholder: "Find a story" };
+  assert.deepEqual(archiveSearchOptions(saved), { enabled: false, placeholder: "Find a story" });
+  assert.equal(archiveSearchOptions({ searchPlaceholder: "" }).placeholder, "");
+  assert.deepEqual(saved, {
+    initialCount: 5,
+    gap: 16,
+    showSearch: false,
+    searchPlaceholder: "Find a story",
+  });
+});
+
+test("menu page state follows the current page rather than the first menu item", () => {
+  assert.equal(isCurrentPageLink("/newsletter", "/newsletter"), true);
+  assert.equal(isCurrentPageLink("/", "/newsletter"), false);
+  assert.equal(isCurrentPageLink("/newsletter/?category=Tools", "/newsletter"), true);
+  assert.equal(isCurrentPageLink("/#academy", "/"), false);
+  assert.equal(isCurrentPageLink("#subscribe", "/newsletter"), false);
+  assert.equal(isCurrentPageLink("//example.com/newsletter", "/newsletter"), false);
+});
+
+test("template preview links stay within completed default pages and preserve anchors", () => {
+  assert.equal(previewHref("/"), "/templates/cloudline");
+  assert.equal(
+    previewHref("/newsletter?category=Tools#top"),
+    "/templates/cloudline/newsletter?category=Tools#top",
+  );
+  assert.equal(previewHref("/templates/cloudline/newsletter/"), "/templates/cloudline/newsletter");
+  assert.equal(previewHref("#home"), "/templates/cloudline");
+  assert.equal(previewHref("#academy"), "/templates/cloudline#academy");
+  assert.equal(previewHref("#subscribe"), "#subscribe");
+  assert.equal(previewHref("/about"), "/templates/cloudline/about");
+  assert.equal(previewHref("//example.com/newsletter"), "#");
+  assert.equal(previewHref("https://example.com/newsletter"), "https://example.com/newsletter");
+  assert.equal(previewHref("mailto:hello@example.com"), "mailto:hello@example.com");
+});
+
+test("default preview preparation copies the template and only rewrites navigation", () => {
+  const original = {
+    root: { props: { title: "Original template" } },
+    content: [
+      {
+        type: "Container",
+        props: {
+          id: "header",
+          style: { background: "#FFFFFF" },
+          content: [
+            {
+              type: "Logo",
+              props: {
+                id: "logo",
+                href: "#home",
+                src: "/templates/cloudline/brand/logo.svg",
+                style: {},
+              },
+            },
+            {
+              type: "Menu",
+              props: {
+                id: "menu",
+                style: {},
+                items: [
+                  { label: "Home", href: "#home" },
+                  { label: "Newsletter", href: "#latest" },
+                  { label: "AI Academy", href: "#academy" },
+                  { label: "About", href: "#footer" },
+                  { label: "Docs", href: "https://example.com" },
+                ],
+              },
+            },
+          ],
+        },
+      },
+      {
+        type: "Button",
+        props: { id: "all", style: { url: "/newsletter", label: "View all articles" } },
+      },
+      {
+        type: "Posts",
+        props: { id: "posts", style: {}, query: { count: 10 }, archive: { initialCount: 10 } },
+      },
+    ],
+  };
+  const before = structuredClone(original);
+  const preview = preparePreviewDocument(original);
+  assert.deepEqual(original, before);
+  const children = preview.content[0].props.content;
+  assert.equal(children[0].props.href, "/templates/cloudline");
+  assert.equal(children[0].props.src, before.content[0].props.content[0].props.src);
+  assert.deepEqual(children[1].props.items[1], {
+    label: "Newsletter",
+    href: "",
+    pageId: "newsletter",
+  });
+  assert.equal(
+    cloudlinePreviewPages.find((page) => page.id === children[1].props.items[1].pageId).path,
+    "/templates/cloudline/newsletter",
+  );
+  assert.deepEqual(children[1].props.items[2], {
+    label: "AI Academy",
+    href: "#academy",
+    pageId: "home",
+  });
+  assert.equal(
+    cloudlinePreviewPages.some((page) => page.id === children[1].props.items[3].pageId),
+    true,
+  );
+  assert.equal(preview.content[1].props.style.url, "/templates/cloudline/newsletter");
+  assert.deepEqual(preview.content[2], before.content[2]);
+  preview.content[2].props.archive.initialCount = 5;
+  assert.equal(original.content[2].props.archive.initialCount, 10);
+  const authored = [
+    {
+      type: "Menu",
+      props: { id: "custom", items: [{ label: "Newsletter", href: "https://custom.example.com" }] },
+    },
+  ];
+  bindDefaultNavigation(authored);
+  assert.equal(authored[0].props.items[0].href, "https://custom.example.com");
+  assert.equal(authored[0].props.items[0].pageId, undefined);
 });

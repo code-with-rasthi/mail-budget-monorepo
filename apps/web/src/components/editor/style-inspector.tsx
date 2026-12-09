@@ -5,9 +5,11 @@ import { SpacingControl } from "./spacing-control";
 import type { BlockStyle, MockLayer } from "./mock-data";
 import { EMAIL_FONTS } from "@/puck/newsletter/render";
 import { getBackgroundType } from "@/puck/website/background";
+import { inspectorControls } from "@/puck/shared/inspector-controls";
+import { gridColumns } from "@/puck/shared/grid";
 import styles from "./editor-shell.module.css";
 
-function Disclosure({
+export function Disclosure({
   title,
   initialOpen = false,
   children,
@@ -39,7 +41,7 @@ function Disclosure({
   );
 }
 
-function Numeric({
+export function Numeric({
   label,
   value,
   onChange,
@@ -78,7 +80,7 @@ function Numeric({
   );
 }
 
-function SelectField({
+export function SelectField({
   label,
   value,
   options,
@@ -104,7 +106,7 @@ function SelectField({
   );
 }
 
-function ColorField({
+export function ColorField({
   label,
   value,
   onChange,
@@ -137,7 +139,7 @@ function ColorField({
   );
 }
 
-function TextField({
+export function TextField({
   label,
   value,
   placeholder,
@@ -162,6 +164,7 @@ function TextField({
 
 export function StyleInspector({
   block,
+  blockType,
   value,
   onChange,
   actions,
@@ -174,6 +177,7 @@ export function StyleInspector({
   extra,
 }: {
   block: MockLayer;
+  blockType: string;
   value: BlockStyle;
   onChange: (patch: Partial<BlockStyle>) => void;
   actions?: ReactNode;
@@ -195,9 +199,10 @@ export function StyleInspector({
     onChange: (value: "left" | "right") => void;
   };
 }) {
-  const typography = ["text", "button", "footer"].includes(block.kind);
-  const layout = ["section", "columns"].includes(block.kind);
-  const overlay = !email && ["section", "image", "columns"].includes(block.kind);
+  const controls = inspectorControls(blockType, value);
+  const has = (control: Parameters<typeof controls.has>[0]) => controls.has(control);
+  const layout = has("direction") || has("columns") || has("emailColumns");
+  const heading = blockType === "Heading" || blockType === "EmailHeader";
   const gradient = !email && getBackgroundType(value) === "gradient";
   return (
     <aside className={styles.inspector} aria-label="Styling inspector">
@@ -207,13 +212,13 @@ export function StyleInspector({
           <strong>{block.name}</strong>
         </span>
         <span className={styles.blockType}>
-          {email ? "Email" : block.kind === "text" ? "Text" : "Block"}
+          {email ? "Email" : blockType.replace(/([a-z])([A-Z])/g, "$1 $2")}
         </span>
       </div>
       {actions}
-      {block.kind !== "divider" && (
+      {(has("horizontalAlign") || has("verticalAlign")) && (
         <div className={styles.alignmentToolbar} aria-label="Block alignment">
-          {(!email || block.kind !== "columns") && (
+          {has("horizontalAlign") && (
             <div>
               {(["left", "center", "right"] as const).map((align) => (
                 <button
@@ -228,8 +233,8 @@ export function StyleInspector({
               ))}
             </div>
           )}
-          {!email && <span />}
-          {(!email || block.kind === "columns") && (
+          {has("horizontalAlign") && has("verticalAlign") && <span />}
+          {has("verticalAlign") && (
             <div>
               {(["top", "middle", "bottom"] as const).map((verticalAlign) => (
                 <button
@@ -254,18 +259,18 @@ export function StyleInspector({
               value={content.name}
               onChange={(name) => onContentChange({ name })}
             />
-            {content.text !== undefined && (
+            {has("text") && content.text !== undefined && (
               <label className={styles.stackedField}>
-                <span>{content.level ? "Heading text" : "Text content"}</span>
+                <span>{heading ? "Heading text" : "Text content"}</span>
                 <textarea
-                  aria-label={content.level ? "Heading text" : "Text content"}
+                  aria-label={heading ? "Heading text" : "Text content"}
                   rows={4}
                   value={content.text}
                   onChange={(event) => onContentChange({ text: event.target.value })}
                 />
               </label>
             )}
-            {content.level && (
+            {has("headingLevel") && content.level && (
               <SelectField
                 label="Heading level"
                 value={content.level}
@@ -273,7 +278,7 @@ export function StyleInspector({
                 onChange={(level) => onContentChange({ level })}
               />
             )}
-            {content.src !== undefined && (
+            {has("imageSource") && content.src !== undefined && (
               <>
                 <TextField
                   label="Image URL"
@@ -287,14 +292,14 @@ export function StyleInspector({
                 </p>
               </>
             )}
-            {content.unsubscribeLabel !== undefined && (
+            {has("unsubscribe") && content.unsubscribeLabel !== undefined && (
               <TextField
                 label="Unsubscribe label"
                 value={content.unsubscribeLabel}
                 onChange={(unsubscribeLabel) => onContentChange({ unsubscribeLabel })}
               />
             )}
-            {content.unsubscribeUrl !== undefined && (
+            {has("unsubscribe") && content.unsubscribeUrl !== undefined && (
               <>
                 <TextField
                   label="Unsubscribe URL"
@@ -306,7 +311,7 @@ export function StyleInspector({
                 </p>
               </>
             )}
-            {columnTarget && (
+            {has("emailColumns") && columnTarget && (
               <SelectField
                 label="Add to column"
                 value={columnTarget.value === "left" ? "Left" : "Right"}
@@ -317,58 +322,70 @@ export function StyleInspector({
           </Disclosure>
         )}
         {extra}
-        {(!email || block.kind === "image" || block.kind === "button") && (
+        {(has("width") || has("height") || has("maxWidth") || has("minHeight")) && (
           <Disclosure title="Size" initialOpen>
-            <div className={styles.dimensionRow}>
-              <label htmlFor="block-width">Width</label>
-              <input
-                id="block-width"
-                type="number"
-                min={email ? 24 : 0}
-                max={email ? 600 : 4000}
-                value={value.width}
-                onChange={(event) =>
-                  onChange({
-                    width: Math.min(
-                      email ? 600 : 4000,
-                      Math.max(email ? 24 : 0, Number(event.target.value)),
-                    ),
-                  })
-                }
-              />
-              <div className={styles.selectField}>
-                <select
-                  aria-label="Width sizing"
-                  value={value.widthMode}
-                  onChange={(event) => onChange({ widthMode: event.target.value })}
-                >
-                  {(email && block.kind === "image"
-                    ? ["Fixed", "Fill"]
-                    : ["Fixed", "Fill", "Hug"]
-                  ).map((label) => (
-                    <option key={label}>{label}</option>
-                  ))}
-                </select>
-                <EditorIcon name="chevron" size={11} />
-              </div>
-            </div>
-            {!email && (
+            {has("width") && (
               <div className={styles.dimensionRow}>
-                <label htmlFor="block-height">Height</label>
-                <input
-                  id="block-height"
-                  type="number"
-                  min={0}
-                  max={4000}
-                  value={value.height}
-                  onChange={(event) =>
-                    onChange({
-                      height: Math.min(4000, Math.max(0, Number(event.target.value))),
-                    })
-                  }
-                />
+                <label htmlFor="block-width">Width</label>
+                {has("fixedWidth") ? (
+                  <input
+                    id="block-width"
+                    type="number"
+                    min={email ? 24 : 0}
+                    max={email ? 600 : 4000}
+                    value={value.width}
+                    onChange={(event) =>
+                      onChange({
+                        width: Math.min(
+                          email ? 600 : 4000,
+                          Math.max(email ? 24 : 0, Number(event.target.value)),
+                        ),
+                      })
+                    }
+                  />
+                ) : (
+                  <span>{value.widthMode === "Fill" ? "100%" : "Auto"}</span>
+                )}
                 <div className={styles.selectField}>
                   <select
+                    id={has("fixedWidth") ? undefined : "block-width"}
+                    aria-label="Width sizing"
+                    value={value.widthMode}
+                    onChange={(event) => onChange({ widthMode: event.target.value })}
+                  >
+                    {(blockType === "EmailImage" && value.widthMode !== "Hug"
+                      ? ["Fixed", "Fill"]
+                      : ["Fixed", "Fill", "Hug"]
+                    ).map((label) => (
+                      <option key={label}>{label}</option>
+                    ))}
+                  </select>
+                  <EditorIcon name="chevron" size={11} />
+                </div>
+              </div>
+            )}
+            {has("height") && (
+              <div className={styles.dimensionRow}>
+                <label htmlFor="block-height">Height</label>
+                {has("fixedHeight") ? (
+                  <input
+                    id="block-height"
+                    type="number"
+                    min={0}
+                    max={4000}
+                    value={value.height}
+                    onChange={(event) =>
+                      onChange({
+                        height: Math.min(4000, Math.max(0, Number(event.target.value))),
+                      })
+                    }
+                  />
+                ) : (
+                  <span>{value.heightMode === "Fill" ? "100%" : "Auto"}</span>
+                )}
+                <div className={styles.selectField}>
+                  <select
+                    id={has("fixedHeight") ? undefined : "block-height"}
                     aria-label="Height sizing"
                     value={value.heightMode}
                     onChange={(event) => onChange({ heightMode: event.target.value })}
@@ -381,10 +398,34 @@ export function StyleInspector({
                 </div>
               </div>
             )}
+            {has("maxWidth") && (
+              <Numeric
+                label="Max width"
+                value={value.maxWidth || 0}
+                unit="Px"
+                onChange={(maxWidth) => onChange({ maxWidth })}
+              />
+            )}
+            {has("minHeight") && (
+              <Numeric
+                label="Minimum height"
+                value={value.minHeight || 0}
+                unit="Px"
+                onChange={(minHeight) => onChange({ minHeight })}
+              />
+            )}
+            {has("clip") && (
+              <SelectField
+                label="Clip overflow"
+                value={value.clip ? "Enabled" : "Disabled"}
+                options={["Enabled", "Disabled"]}
+                onChange={(next) => onChange({ clip: next === "Enabled" })}
+              />
+            )}
           </Disclosure>
         )}
         <Disclosure title="Layout" initialOpen={layout}>
-          {!email && layout && block.kind !== "columns" && (
+          {has("direction") && (
             <SelectField
               label="Direction"
               value={value.direction}
@@ -392,7 +433,7 @@ export function StyleInspector({
               onChange={(direction) => onChange({ direction })}
             />
           )}
-          {(email ? block.kind === "columns" : layout) && (
+          {has("gap") && (
             <Numeric
               label="Gap"
               value={value.gap}
@@ -401,141 +442,185 @@ export function StyleInspector({
               onChange={(gap) => onChange({ gap })}
             />
           )}
-          <PaddingControl value={value} onChange={onChange} email={email} />
-          {!email && <SpacingControl kind="margin" value={value} onChange={onChange} />}
-          {!email && block.kind === "columns" && (
-            <Numeric
-              label="Columns"
-              value={value.columns}
-              min={1}
-              max={3}
-              onChange={(columns) => onChange({ columns })}
-            />
+          {has("gridSpan") && (
+            <>
+              <Numeric
+                label="Desktop column span"
+                value={value.columnSpan ?? 1}
+                min={1}
+                max={4}
+                onChange={(columnSpan) => onChange({ columnSpan })}
+              />
+              <Numeric
+                label="Desktop row span"
+                value={value.rowSpan ?? 1}
+                min={1}
+                max={4}
+                onChange={(rowSpan) => onChange({ rowSpan })}
+              />
+              <p className={styles.fieldHint}>
+                Grid placement on desktop. Cards return to single cells on tablet and phone.
+              </p>
+            </>
           )}
-          {email && block.kind === "columns" && (
+          {has("padding") && <PaddingControl value={value} onChange={onChange} email={email} />}
+          {has("margin") && <SpacingControl kind="margin" value={value} onChange={onChange} />}
+          {has("columns") && (
+            <>
+              <Numeric
+                label="Columns"
+                value={value.columns}
+                min={1}
+                max={4}
+                onChange={(columns) => onChange({ columns })}
+              />
+              <Numeric
+                label="Tablet columns"
+                value={gridColumns(value).tablet}
+                min={1}
+                max={4}
+                onChange={(columnsTablet) => onChange({ columnsTablet })}
+              />
+              <Numeric
+                label="Mobile columns"
+                value={gridColumns(value).mobile}
+                min={1}
+                max={4}
+                onChange={(columnsMobile) => onChange({ columnsMobile })}
+              />
+            </>
+          )}
+          {has("emailColumns") && (
             <p className={styles.fieldHint}>Two columns, stacked on small screens.</p>
           )}
         </Disclosure>
         {!email && (
           <>
-            <Disclosure title="Website layout">
-              <SelectField
-                label="Shared content width"
-                value={value.contentWidth ? "Enabled" : "Disabled"}
-                options={["Enabled", "Disabled"]}
-                onChange={(next) => onChange({ contentWidth: next === "Enabled" })}
-              />
-              <SelectField
-                label="Outer gutter"
-                value={value.outerGutter ? "Enabled" : "Disabled"}
-                options={["Enabled", "Disabled"]}
-                onChange={(next) => onChange({ outerGutter: next === "Enabled" })}
-              />
-              <Numeric
-                label="Max width"
-                value={value.maxWidth || 0}
-                unit="Px"
-                onChange={(maxWidth) => onChange({ maxWidth })}
-              />
-              <Numeric
-                label="Minimum height"
-                value={value.minHeight || 0}
-                unit="Px"
-                onChange={(minHeight) => onChange({ minHeight })}
-              />
-              <SelectField
-                label="Clip overflow"
-                value={value.clip ? "Enabled" : "Disabled"}
-                options={["Enabled", "Disabled"]}
-                onChange={(next) => onChange({ clip: next === "Enabled" })}
-              />
-            </Disclosure>
-            <Disclosure title="Position">
-              <SelectField
-                label="Position"
-                value={value.position || "relative"}
-                options={["static", "relative", "absolute", "sticky"]}
-                onChange={(position) => onChange({ position: position as BlockStyle["position"] })}
-              />
-              {(["top", "right", "bottom", "left"] as const).map((side) => (
-                <TextField
-                  key={side}
-                  label={side.charAt(0).toUpperCase() + side.slice(1)}
-                  value={value[side] || ""}
-                  placeholder="auto, 20px, 10%"
-                  onChange={(next) => onChange({ [side]: next })}
-                />
-              ))}
-              <Numeric
-                label="Z index"
-                value={value.zIndex || 0}
-                min={-1}
-                max={100}
-                onChange={(zIndex) => onChange({ zIndex })}
-              />
-            </Disclosure>
-            <Disclosure title="Motion">
-              <SelectField
-                label="Entrance"
-                value={value.animation || "none"}
-                options={["none", "fade-left", "fade-right"]}
-                onChange={(animation) =>
-                  onChange({ animation: animation as BlockStyle["animation"] })
-                }
-              />
-              <Numeric
-                label="Duration"
-                value={value.animationDuration || 700}
-                min={100}
-                max={3000}
-                unit="ms"
-                onChange={(animationDuration) => onChange({ animationDuration })}
-              />
-              <Numeric
-                label="Delay"
-                value={value.animationDelay || 0}
-                max={3000}
-                unit="ms"
-                onChange={(animationDelay) => onChange({ animationDelay })}
-              />
-              <SelectField
-                label="Hide on phone"
-                value={value.hideMobile ? "Enabled" : "Disabled"}
-                options={["Enabled", "Disabled"]}
-                onChange={(next) => onChange({ hideMobile: next === "Enabled" })}
-              />
-              <p className={styles.fieldHint}>
-                Motion runs in website preview. Reduced-motion preferences are respected.
-              </p>
-            </Disclosure>
-            <Disclosure title="Surface">
-              <Numeric
-                label="Backdrop blur"
-                value={value.blur || 0}
-                max={40}
-                unit="Px"
-                onChange={(blur) => onChange({ blur })}
-              />
-              {(["TopLeft", "TopRight", "BottomLeft", "BottomRight"] as const).map((corner) => {
-                const key = `radius${corner}` as
-                  "radiusTopLeft" | "radiusTopRight" | "radiusBottomLeft" | "radiusBottomRight";
-                return (
-                  <Numeric
-                    key={corner}
-                    label={`Radius ${corner}`}
-                    value={value[key] ?? value.radius}
-                    max={120}
-                    unit="Px"
-                    onChange={(next) => onChange({ [key]: next })}
+            {(has("sharedWidth") || has("outerGutter")) && (
+              <Disclosure title="Website layout">
+                {has("sharedWidth") && (
+                  <SelectField
+                    label="Shared content width"
+                    value={value.contentWidth ? "Enabled" : "Disabled"}
+                    options={["Enabled", "Disabled"]}
+                    onChange={(next) => onChange({ contentWidth: next === "Enabled" })}
                   />
-                );
-              })}
-            </Disclosure>
+                )}
+                {has("outerGutter") && !value.contentWidth && (
+                  <SelectField
+                    label="Outer gutter"
+                    value={value.outerGutter ? "Enabled" : "Disabled"}
+                    options={["Enabled", "Disabled"]}
+                    onChange={(next) => onChange({ outerGutter: next === "Enabled" })}
+                  />
+                )}
+              </Disclosure>
+            )}
+            {has("position") && (
+              <Disclosure title="Position">
+                <SelectField
+                  label="Position"
+                  value={value.position || "relative"}
+                  options={["static", "relative", "absolute", "sticky"]}
+                  onChange={(position) =>
+                    onChange({ position: position as BlockStyle["position"] })
+                  }
+                />
+                {has("positionOffsets") &&
+                  (["top", "right", "bottom", "left"] as const).map((side) => (
+                    <TextField
+                      key={side}
+                      label={side.charAt(0).toUpperCase() + side.slice(1)}
+                      value={value[side] || ""}
+                      placeholder="auto, 20px, 10%"
+                      onChange={(next) => onChange({ [side]: next })}
+                    />
+                  ))}
+                {has("zIndex") && (
+                  <Numeric
+                    label="Z index"
+                    value={value.zIndex || 0}
+                    min={-1}
+                    max={100}
+                    onChange={(zIndex) => onChange({ zIndex })}
+                  />
+                )}
+              </Disclosure>
+            )}
+            {has("motion") && (
+              <Disclosure title="Motion">
+                <SelectField
+                  label="Entrance"
+                  value={value.animation || "none"}
+                  options={["none", "fade-left", "fade-right"]}
+                  onChange={(animation) =>
+                    onChange({ animation: animation as BlockStyle["animation"] })
+                  }
+                />
+                {has("motionTiming") && (
+                  <>
+                    <Numeric
+                      label="Duration"
+                      value={value.animationDuration || 700}
+                      min={100}
+                      max={3000}
+                      unit="ms"
+                      onChange={(animationDuration) => onChange({ animationDuration })}
+                    />
+                    <Numeric
+                      label="Delay"
+                      value={value.animationDelay || 0}
+                      max={3000}
+                      unit="ms"
+                      onChange={(animationDelay) => onChange({ animationDelay })}
+                    />
+                  </>
+                )}
+                <p className={styles.fieldHint}>
+                  Motion runs in website preview. Reduced-motion preferences are respected.
+                </p>
+              </Disclosure>
+            )}
+            {has("visibility") && (
+              <Disclosure title="Visibility">
+                <SelectField
+                  label="Hide on phone"
+                  value={value.hideMobile ? "Enabled" : "Disabled"}
+                  options={["Enabled", "Disabled"]}
+                  onChange={(next) => onChange({ hideMobile: next === "Enabled" })}
+                />
+              </Disclosure>
+            )}
+            {has("surface") && (
+              <Disclosure title="Surface">
+                <Numeric
+                  label="Backdrop blur"
+                  value={value.blur || 0}
+                  max={40}
+                  unit="Px"
+                  onChange={(blur) => onChange({ blur })}
+                />
+                {(["TopLeft", "TopRight", "BottomLeft", "BottomRight"] as const).map((corner) => {
+                  const key = `radius${corner}` as
+                    "radiusTopLeft" | "radiusTopRight" | "radiusBottomLeft" | "radiusBottomRight";
+                  return (
+                    <Numeric
+                      key={corner}
+                      label={`Radius ${corner}`}
+                      value={value[key] ?? value.radius}
+                      max={120}
+                      unit="Px"
+                      onChange={(next) => onChange({ [key]: next })}
+                    />
+                  );
+                })}
+              </Disclosure>
+            )}
           </>
         )}
-        {typography && (
+        {has("typography") && (
           <Disclosure title="Typography" initialOpen>
-            {!email && (
+            {has("fluidText") && (
               <>
                 <SelectField
                   label="Fluid text"
@@ -629,9 +714,9 @@ export function StyleInspector({
             />
           </Disclosure>
         )}
-        {block.kind === "image" && (
+        {has("imageAlt") && (
           <Disclosure title="Image" initialOpen>
-            {!email && (
+            {has("imageFit") && (
               <SelectField
                 label="Fit"
                 value={value.fit}
@@ -647,7 +732,7 @@ export function StyleInspector({
             />
           </Disclosure>
         )}
-        {block.kind === "button" && (
+        {has("button") && (
           <Disclosure title="Button" initialOpen>
             <TextField
               label="Button label"
@@ -662,7 +747,7 @@ export function StyleInspector({
             />
           </Disclosure>
         )}
-        {block.kind === "divider" && (
+        {blockType === "EmailDivider" && (
           <Disclosure title="Divider" initialOpen>
             <ColorField
               label="Divider color"
@@ -679,7 +764,7 @@ export function StyleInspector({
             />
           </Disclosure>
         )}
-        {!email && (
+        {has("effects") && (
           <Disclosure title="Effects">
             <Numeric
               label="Opacity"
@@ -696,7 +781,7 @@ export function StyleInspector({
             />
           </Disclosure>
         )}
-        {overlay && (
+        {has("overlay") && (
           <Disclosure title="Overlays">
             <ColorField
               label="Overlay color"
@@ -712,89 +797,95 @@ export function StyleInspector({
             />
           </Disclosure>
         )}
-        <Disclosure
-          title="Styles"
-          initialOpen={block.kind === "section" || block.kind === "footer"}
-        >
-          {email ? (
-            <ColorField
-              label="Background"
-              value={value.background}
-              onChange={(background) => onChange({ background })}
-            />
-          ) : (
-            <fieldset className={styles.backgroundSettings}>
-              <legend>Background</legend>
-              <SelectField
-                label="Background type"
-                value={gradient ? "Gradient" : "Solid"}
-                options={["Solid", "Gradient"]}
-                onChange={(next) =>
-                  onChange({
-                    backgroundType: next === "Gradient" ? "gradient" : "solid",
-                    ...(next === "Gradient" && !value.gradientTo ? { gradientTo: "#FFFFFF" } : {}),
-                  })
-                }
-              />
+        {has("background") && (
+          <Disclosure
+            title="Styles"
+            initialOpen={block.kind === "section" || block.kind === "footer"}
+          >
+            {email ? (
               <ColorField
-                label={gradient ? "Start colour" : "Background colour"}
+                label="Background"
                 value={value.background}
                 onChange={(background) => onChange({ background })}
               />
-              {gradient && (
-                <>
-                  <ColorField
-                    label="End colour"
-                    value={value.gradientTo || "#FFFFFF"}
-                    onChange={(gradientTo) => onChange({ gradientTo })}
-                  />
+            ) : (
+              <fieldset className={styles.backgroundSettings}>
+                <legend>Background</legend>
+                <SelectField
+                  label="Background type"
+                  value={gradient ? "Gradient" : "Solid"}
+                  options={["Solid", "Gradient"]}
+                  onChange={(next) =>
+                    onChange({
+                      backgroundType: next === "Gradient" ? "gradient" : "solid",
+                      ...(next === "Gradient" && !value.gradientTo
+                        ? { gradientTo: "#FFFFFF" }
+                        : {}),
+                    })
+                  }
+                />
+                <ColorField
+                  label={gradient ? "Start colour" : "Background colour"}
+                  value={value.background}
+                  onChange={(background) => onChange({ background })}
+                />
+                {gradient && (
+                  <>
+                    <ColorField
+                      label="End colour"
+                      value={value.gradientTo || "#FFFFFF"}
+                      onChange={(gradientTo) => onChange({ gradientTo })}
+                    />
+                    <Numeric
+                      label="Gradient angle"
+                      value={value.gradientAngle ?? 180}
+                      max={360}
+                      unit="°"
+                      onChange={(gradientAngle) => onChange({ gradientAngle })}
+                    />
+                  </>
+                )}
+                <Numeric
+                  label="Background opacity"
+                  value={value.backgroundOpacity ?? 100}
+                  max={100}
+                  unit="%"
+                  onChange={(backgroundOpacity) => onChange({ backgroundOpacity })}
+                />
+              </fieldset>
+            )}
+            {has("border") && (
+              <>
+                <ColorField
+                  label="Border"
+                  value={value.borderColor}
+                  onChange={(borderColor) => onChange({ borderColor })}
+                />
+                <Numeric
+                  label="Border width"
+                  value={value.borderWidth}
+                  unit="Px"
+                  max={12}
+                  onChange={(borderWidth) => onChange({ borderWidth })}
+                />
+                {has("radius") && (
                   <Numeric
-                    label="Gradient angle"
-                    value={value.gradientAngle ?? 180}
-                    max={360}
-                    unit="°"
-                    onChange={(gradientAngle) => onChange({ gradientAngle })}
+                    label="Radius"
+                    value={value.radius}
+                    unit="Px"
+                    max={email ? 40 : 120}
+                    onChange={(radius) => onChange({ radius })}
                   />
-                </>
-              )}
-              <Numeric
-                label="Background opacity"
-                value={value.backgroundOpacity ?? 100}
-                max={100}
-                unit="%"
-                onChange={(backgroundOpacity) => onChange({ backgroundOpacity })}
-              />
-            </fieldset>
-          )}
-          {block.kind !== "divider" && (
-            <>
-              <ColorField
-                label="Border"
-                value={value.borderColor}
-                onChange={(borderColor) => onChange({ borderColor })}
-              />
-              <Numeric
-                label="Border width"
-                value={value.borderWidth}
-                unit="Px"
-                max={12}
-                onChange={(borderWidth) => onChange({ borderWidth })}
-              />
-              <Numeric
-                label="Radius"
-                value={value.radius}
-                unit="Px"
-                max={email ? 40 : 120}
-                onChange={(radius) => onChange({ radius })}
-              />
-            </>
-          )}
-        </Disclosure>
+                )}
+              </>
+            )}
+          </Disclosure>
+        )}
       </div>
       <div className={styles.inspectorFoot}>
         <span className={styles.previewDot} />
         {saveLabel}
-        <span title="Changes are kept in memory for this session only">ⓘ</span>
+        <span title="Draft changes are saved in this browser">ⓘ</span>
       </div>
     </aside>
   );

@@ -2,14 +2,25 @@ import type { ComponentData, Data } from "@puckeditor/core";
 import { websiteConfig } from "@/puck/website/config";
 import { websiteStyle, type WebsiteBlockType } from "@/puck/website/model";
 import {
-  flywillWebsite,
+  cloudlineWebsite,
   blankWebsite,
-  flywillHeader,
-  flywillFooter,
-} from "@/puck/website/templates/flywill/document";
+  cloudlineHeader,
+  cloudlineFooter,
+  cloudlineArchive,
+  cloudlineAbout,
+} from "@/puck/website/templates/cloudline/document";
 import { initialNewsletter } from "@/puck/newsletter/document";
 import { clonePageData, pageView, validDocument, type Workspace } from "./workspace-model";
-import { migrateFlywillWorkspace } from "@/puck/website/templates/flywill/migrations";
+import { migrateCloudlineWorkspace } from "@/puck/website/templates/cloudline/migrations";
+import { bindDefaultNavigation } from "@/puck/website/templates/cloudline/navigation";
+import {
+  cloudlineArticle,
+  legacyCloudlineArticle,
+} from "@/puck/website/templates/cloudline/article";
+import { upgradeArticleLayout } from "@/content/article-layout";
+import { upgradeCloudlineBranding } from "@/puck/website/templates/cloudline/branding";
+import { cloudlineServices } from "@/puck/website/templates/cloudline/services";
+import { upgradeServicesWorkspace } from "@/puck/website/templates/cloudline/services-upgrade";
 
 function block(
   type: WebsiteBlockType,
@@ -70,34 +81,46 @@ function starter(id: string, title: string, text: string, extra: ComponentData[]
   ];
   return data;
 }
+function previousArchiveStarter() {
+  const data = starter(
+    "archive",
+    "The latest from Flywill",
+    "Explore our latest stories. These sample articles will be replaced by your publication’s articles when the backend is connected.",
+    [
+      block("Posts", "archive-posts", {
+        name: "Latest articles",
+        layout: "grid",
+        query: {
+          source: "latest",
+          count: 9,
+          order: "newest",
+          category: "",
+          ids: [],
+        },
+      }),
+    ],
+  );
+  const posts = data.content[1].props.content[0].props.content.find(
+    (item: ComponentData) => item.type === "Posts",
+  );
+  delete posts.props.dataSource;
+  delete posts.props.archive;
+  return data;
+}
 export function defaultPageLayouts() {
   return [
     { id: "blank", name: "Blank page", data: blankWebsite },
-    { id: "home", name: "Flywill Home", data: flywillWebsite },
+    { id: "home", name: "Cloudline Home", data: cloudlineWebsite },
+    { id: "services", name: "Services", data: cloudlineServices },
     {
       id: "about",
       name: "About",
-      data: starter(
-        "about",
-        "About Flywill",
-        "We help curious people understand AI and put it to work. Tell readers about your publication, the people behind it, and what they can expect.",
-      ),
+      data: cloudlineAbout,
     },
     {
       id: "newsletter",
       name: "Newsletter archive",
-      data: starter(
-        "archive",
-        "The latest from Flywill",
-        "Explore our latest stories. These sample articles will be replaced by your publication’s articles when the backend is connected.",
-        [
-          block("Posts", "archive-posts", {
-            name: "Latest articles",
-            layout: "grid",
-            query: { source: "latest", count: 9, order: "newest", category: "", ids: [] },
-          }),
-        ],
-      ),
+      data: cloudlineArchive,
     },
     {
       id: "contact",
@@ -123,18 +146,26 @@ export function createDefaultWorkspace(legacy?: unknown): Workspace {
   const layouts = defaultPageLayouts();
   const workspace: Workspace = {
     schemaVersion: 1,
-    templateId: "flywill",
+    templateId: "cloudline",
     activeView: pageView("home"),
     pages: [
-      { id: "home", name: "Flywill Home", path: "/", data: structuredClone(flywillWebsite) },
-      ...["about", "newsletter", "contact", "privacy"].map((id) => ({
+      {
+        id: "home",
+        name: "Cloudline Home",
+        path: "/",
+        data: structuredClone(cloudlineWebsite),
+      },
+      ...["about", "newsletter", "services", "contact", "privacy"].map((id) => ({
         id,
         name: layouts.find((layout) => layout.id === id)!.name,
         path: `/${id}`,
         data: structuredClone(layouts.find((layout) => layout.id === id)!.data),
       })),
     ],
-    parts: { header: structuredClone(flywillHeader), footer: structuredClone(flywillFooter) },
+    parts: {
+      header: structuredClone(cloudlineHeader),
+      footer: structuredClone(cloudlineFooter),
+    },
     newsletter: structuredClone(initialNewsletter),
   };
   // The experimental editor had no persistence. Its temporary handoff captures any open draft.
@@ -162,41 +193,33 @@ export function createDefaultWorkspace(legacy?: unknown): Workspace {
     )
       workspace.activeView = pageView("legacy-blank");
   }
-  // Link the starter navigation to stable page IDs; user-authored custom URLs stay intact.
-  const linkDefaults = (items: ComponentData[]) =>
-    items.forEach((item) => {
-      const props = item.props as Record<string, unknown>;
-      if (item.type === "Logo" && props.href === "#home") props.href = "/";
-      if (item.type === "Menu" && Array.isArray(props.items))
-        props.items = props.items.map((link: { label: string; href: string; pageId?: string }) => {
-          const pageId = /^(Home)$/i.test(link.label)
-            ? "home"
-            : /^About(?: Us)?$/i.test(link.label)
-              ? "about"
-              : /^Newsletter$/i.test(link.label)
-                ? "newsletter"
-                : /^Privacy Policy$/i.test(link.label)
-                  ? "privacy"
-                  : /^Contact$/i.test(link.label)
-                    ? "contact"
-                    : undefined;
-          if (
-            pageId &&
-            ["#home", "#footer", "#latest", "mailto:hello@example.com"].includes(link.href)
-          )
-            return { ...link, pageId, href: "" };
-          if (["#latest", "#featured", "#academy", "#subscribe"].includes(link.href))
-            return { ...link, pageId: "home" };
-          return link;
-        });
-      for (const key of ["content", "left", "right"])
-        if (Array.isArray(props[key])) linkDefaults(props[key] as ComponentData[]);
-    });
-  linkDefaults(workspace.parts.header.content);
-  linkDefaults(workspace.parts.footer.content);
-  return upgradeFlywillWorkspace(workspace);
+  bindDefaultNavigation(workspace.parts.header.content);
+  bindDefaultNavigation(workspace.parts.footer.content);
+  return upgradeCloudlineWorkspace(workspace);
 }
 
-export function upgradeFlywillWorkspace(workspace: Workspace) {
-  return migrateFlywillWorkspace(workspace, flywillFooter);
+export function upgradeCloudlineWorkspace(workspace: Workspace): Workspace {
+  const migrated = migrateCloudlineWorkspace(workspace, cloudlineFooter, {
+    previous: previousArchiveStarter(),
+    next: cloudlineArchive,
+  });
+  const articleTemplate = upgradeArticleLayout(
+    migrated.articleTemplate,
+    legacyCloudlineArticle,
+    cloudlineArticle,
+  );
+  return upgradeServicesWorkspace(
+    upgradeCloudlineBranding(
+      articleTemplate === migrated.articleTemplate ? migrated : { ...migrated, articleTemplate },
+      {
+        previous: starter(
+          "about",
+          "About Flywill",
+          "We help curious people understand AI and put it to work. Tell readers about your publication, the people behind it, and what they can expect.",
+        ),
+        next: cloudlineAbout,
+      },
+    ),
+    cloudlineServices,
+  );
 }

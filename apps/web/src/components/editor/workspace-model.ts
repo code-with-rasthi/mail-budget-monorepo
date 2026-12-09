@@ -1,19 +1,29 @@
 import type { Data } from "@puckeditor/core";
+import { validBuilderProps } from "../../puck/website/builder-model.ts";
 
-export type WebsitePage = { id: string; name: string; path: string; data: Data };
+export type WebsitePage = {
+  id: string;
+  name: string;
+  path: string;
+  data: Data;
+};
 export type Workspace = {
   schemaVersion: 1;
-  templateId: "flywill";
+  templateId: "flywill" | "cloudline";
+  brandingRevision?: 1;
+  servicesRevision?: 1;
   templateRevision?: number;
   pages: WebsitePage[];
   parts: { header: Data; footer: Data };
   newsletter: Data;
+  articleTemplate?: Data;
   activeView: string;
 };
 export const WORKSPACE_KEY = "budgetly:workspace:flywill:v1";
 export const LEGACY_KEY = "budgetly:editor-fixtures:v1";
 export const pageView = (id: string) => `page:${id}`;
 export function documentFor(workspace: Workspace, view: string): Data {
+  if (view === "article-template" && workspace.articleTemplate) return workspace.articleTemplate;
   if (view === "newsletter") return workspace.newsletter;
   if (view === "part:header") return workspace.parts.header;
   if (view === "part:footer") return workspace.parts.footer;
@@ -22,6 +32,7 @@ export function documentFor(workspace: Workspace, view: string): Data {
   return page.data;
 }
 export function updateDocument(workspace: Workspace, view: string, data: Data): Workspace {
+  if (view === "article-template") return { ...workspace, articleTemplate: data };
   if (view === "newsletter") return { ...workspace, newsletter: data };
   if (view.startsWith("part:")) {
     const part = view === "part:header" ? "header" : "footer";
@@ -186,6 +197,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 const websiteTypes = new Set([
+  "ProcessSteps",
+  "Form",
+  "CustomHtml",
+  "RichText",
+  "ArticleBreadcrumbs",
+  "ArticleExcerpt",
+  "ArticleAuthors",
+  "ArticleShare",
+  "ArticleByline",
+  "ArticleTitle",
+  "ArticleMeta",
+  "ArticleCover",
+  "ArticleBody",
   "Section",
   "Container",
   "Heading",
@@ -203,6 +227,7 @@ const websiteTypes = new Set([
   "SitePart",
 ]);
 const emailTypes = new Set([
+  "EmailArticleBody",
   "EmailHeader",
   "EmailText",
   "EmailImage",
@@ -235,8 +260,11 @@ export function validDocument(value: unknown, email = false): value is Data {
       if (typeof props.id !== "string" || !props.id || ids.has(props.id) || !isRecord(props.style))
         return false;
       ids.add(props.id);
+      if (!email && !validBuilderProps(block.type, props)) return false;
       if (
-        ["Section", "Container", "Columns", "Slide", "Carousel"].includes(block.type) &&
+        ["Section", "Container", "Columns", "Slide", "Carousel", "ArticleByline"].includes(
+          block.type,
+        ) &&
         !Array.isArray(props.content)
       )
         return false;
@@ -285,7 +313,9 @@ export function validWorkspace(value: unknown): value is Workspace {
   if (
     !isRecord(value) ||
     value.schemaVersion !== 1 ||
-    value.templateId !== "flywill" ||
+    !["flywill", "cloudline"].includes(String(value.templateId)) ||
+    (value.brandingRevision !== undefined && value.brandingRevision !== 1) ||
+    (value.servicesRevision !== undefined && value.servicesRevision !== 1) ||
     (value.templateRevision !== undefined &&
       (!Number.isInteger(value.templateRevision) || Number(value.templateRevision) < 0)) ||
     !Array.isArray(value.pages) ||
@@ -315,11 +345,13 @@ export function validWorkspace(value: unknown): value is Workspace {
     validDocument(value.parts.header) &&
     validDocument(value.parts.footer) &&
     validDocument(value.newsletter, true) &&
+    (value.articleTemplate === undefined || validDocument(value.articleTemplate)) &&
     typeof value.activeView === "string" &&
     [
       "newsletter",
       "part:header",
       "part:footer",
+      ...(value.articleTemplate === undefined ? [] : ["article-template"]),
       ...pages.map((page) => pageView(page.id)),
     ].includes(value.activeView)
   );

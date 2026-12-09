@@ -1,5 +1,8 @@
 import type { BlockStyle } from "@/components/editor/mock-data";
 import type { NewsletterData, ExportIssue } from "./model";
+import type { ArticleDocument } from "../../content/model";
+import { withArticleAuthors } from "../../content/authors.ts";
+import { renderBody } from "../../content/render.ts";
 import {
   PADDING_SIDES,
   paddingDeclaration,
@@ -155,7 +158,10 @@ function emailPadding(s: BlockStyle, available: number) {
 }
 
 /** Pure renderer: consumes document data, never the editor DOM or React markup. */
-export function renderNewsletter(data: NewsletterData): {
+export function renderNewsletter(
+  data: NewsletterData,
+  context: { article?: ArticleDocument; baseUrl?: string } = {},
+): {
   html: string;
   issues: ExportIssue[];
 } {
@@ -188,7 +194,16 @@ export function renderNewsletter(data: NewsletterData): {
         let body = "";
         if (node.type === "EmailHeader")
           body = `<h1 style="margin:0;${typography(s)}">${text(p.text)}</h1>`;
-        else if (node.type === "EmailText")
+        else if (node.type === "EmailArticleBody") {
+          if (!context.article)
+            issue(id, `${name}: select an article for the shared newsletter body.`);
+          else {
+            const article = context.article;
+            const rendered = renderBody(article.body, "email", context.baseUrl, innerWidth);
+            issues.push(...rendered.issues);
+            body = `${p.showTitle !== false ? `<h1 style="margin:0 0 16px;font-family:${emailFont(s.font)};font-size:28px;line-height:1.25;color:${s.color};">${text(article.title)}</h1>` : ""}${p.showMeta !== false ? `<p style="margin:0 0 20px;font-family:${emailFont(s.font)};font-size:12px;color:#75859a;">${text(withArticleAuthors(article).author)} · ${article.readingMinutes} min read</p>` : ""}${rendered.html}`;
+          }
+        } else if (node.type === "EmailText")
           body = `<p style="margin:0;${typography(s)}">${text(p.text)}</p>`;
         else if (node.type === "EmailImage") {
           const src = emailUrl(p.src, { image: true });
@@ -236,8 +251,15 @@ export function renderNewsletter(data: NewsletterData): {
   const content = rows(data.content, 600);
   if (!data.content.length) issue("root", "Add content before exporting the newsletter.");
   if (!hasFooter) issue("root", "Add a Footer block with an unsubscribe link before exporting.");
-  const subject = escapeHtml(data.root.props?.subject ?? "Newsletter");
-  const preheader = escapeHtml(data.root.props?.preheader ?? "");
+  const shared = data.content.some((node) => node.type === "EmailArticleBody");
+  const subject = escapeHtml(
+    shared && context.article
+      ? context.article.emailSubject || context.article.title
+      : (data.root.props?.subject ?? "Newsletter"),
+  );
+  const preheader = escapeHtml(
+    shared && context.article ? context.article.emailPreheader : (data.root.props?.preheader ?? ""),
+  );
   const html = `<!doctype html>
 <html lang="en" xmlns="http://www.w3.org/1999/xhtml"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><meta name="x-apple-disable-message-reformatting" /><title>${subject}</title>
 <style>html{font-size:16px;}body{margin:0;padding:0;}table{border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt;}img{border:0;outline:none;text-decoration:none;}@media only screen and (max-width:620px){.email-frame{width:100%!important;}.email-column{display:block!important;width:100%!important;box-sizing:border-box!important;padding-left:0!important;padding-right:0!important;}.email-column-right{padding-top:16px!important;}.email-outer{padding:0!important;}}</style>
