@@ -1,18 +1,45 @@
-import { Module } from '@nestjs/common';
+import { Module, StandardSchemaValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { AppController } from './app.controller.js';
-import { AppService } from './app.service.js';
+import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
+import { PublicationAccessGuard } from './access/publication-access.guard.js';
+import { AuthGuard } from './auth/auth.guard.js';
+import { AuthModule } from './auth/auth.module.js';
+import { AuthorsModule } from './authors/authors.module.js';
+import { HttpErrorFilter, validationException } from './common/errors.js';
 import { validateEnv } from './config/env.js';
 import { HealthModule } from './health/health.module.js';
+import { MembersModule } from './members/members.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { PublicationsModule } from './publications/publications.module.js';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true, cache: true, validate: validateEnv }),
+    ConfigModule.forRoot({
+      isGlobal: true,
+      cache: true,
+      validate: validateEnv,
+    }),
     PrismaModule,
     HealthModule,
+    AuthModule,
+    PublicationsModule,
+    MembersModule,
+    AuthorsModule,
   ],
-  controllers: [AppController],
-  providers: [AppService],
+  providers: [
+    // Global guards run in this order: who are you, then what can you do in this publication.
+    { provide: APP_GUARD, useExisting: AuthGuard },
+    PublicationAccessGuard,
+    { provide: APP_GUARD, useExisting: PublicationAccessGuard },
+    // Validates any @Body/@Query/@Param that declares a { schema } (Zod).
+    {
+      provide: APP_PIPE,
+      useValue: new StandardSchemaValidationPipe({
+        exceptionFactory: validationException,
+      }),
+    },
+    // Every error leaves as { code, message, fieldErrors? }.
+    { provide: APP_FILTER, useClass: HttpErrorFilter },
+  ],
 })
 export class AppModule {}

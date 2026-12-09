@@ -1,13 +1,33 @@
 import { z } from 'zod';
 
+// Empty strings in .env count as "not set", so a provider can be left blank to disable it.
+const optional = z.preprocess(
+  (v) => (v === '' ? undefined : v),
+  z.string().optional(),
+);
+
 // Every environment variable the API reads. The app refuses to start if one is missing or invalid.
 export const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  NODE_ENV: z
+    .enum(['development', 'test', 'production'])
+    .default('development'),
   PORT: z.coerce.number().int().positive().default(4000),
   WEB_ORIGIN: z.url().default('http://localhost:3000'),
+  // Public URL of this API; OAuth callback URLs are built from it.
+  API_URL: z.url().default('http://localhost:4000'),
   DATABASE_URL: z
     .string()
-    .regex(/^postgres(ql)?:\/\//, 'DATABASE_URL must be a postgres:// connection string'),
+    .regex(
+      /^postgres(ql)?:\/\//,
+      'DATABASE_URL must be a postgres:// connection string',
+    ),
+
+  // Signs access tokens (HS256). Generate with: openssl rand -base64 48
+  JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
+
+  // Google sign-in is enabled only when both its id and secret are set.
+  GOOGLE_CLIENT_ID: optional,
+  GOOGLE_CLIENT_SECRET: optional,
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -15,7 +35,9 @@ export type Env = z.infer<typeof envSchema>;
 export function validateEnv(config: Record<string, unknown>): Env {
   const result = envSchema.safeParse(config);
   if (!result.success) {
-    const issues = result.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`).join('\n');
+    const issues = result.error.issues
+      .map((i) => `  - ${i.path.join('.')}: ${i.message}`)
+      .join('\n');
     throw new Error(`Invalid environment variables:\n${issues}`);
   }
   return result.data;

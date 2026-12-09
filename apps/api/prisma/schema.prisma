@@ -17,7 +17,6 @@ datasource db {
 
 enum OAuthProvider {
   GOOGLE
-  GITHUB
 }
 
 enum MemberRole {
@@ -25,6 +24,24 @@ enum MemberRole {
   ADMIN
   EDITOR
   WRITER
+}
+
+// Invitations live in their own table (an invitee may not have an account yet),
+// so a member row only exists once someone has joined.
+enum MemberStatus {
+  ACTIVE
+  SUSPENDED // keeps the row (and their bylines) but blocks access
+}
+
+enum AuthorStatus {
+  ACTIVE
+  ARCHIVED // kept on old posts, can't be added to new ones
+}
+
+enum AssetStatus {
+  PENDING // upload URL issued, object not confirmed yet
+  READY
+  FAILED
 }
 
 enum TemplateKind {
@@ -107,21 +124,26 @@ model User {
   email           String    @unique // stored lower-cased
   name            String?
   avatarUrl       String?   @map("avatar_url")
+  // scrypt hash for email sign-up; null for users who only use Google
+  passwordHash    String?   @map("password_hash")
   emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(3)
   lastLoginAt     DateTime? @map("last_login_at") @db.Timestamptz(3)
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  accounts    OAuthAccount[]
-  sessions    Session[]
-  memberships PublicationMember[]
-  posts       Post[]
-  templates   Template[]
+  accounts            OAuthAccount[]
+  sessions            Session[]
+  memberships         PublicationMember[]
+  templates           Template[]
+  authorProfiles      AuthorProfile[]
+  invitationsSent     Invitation[]        @relation("InvitationInvitedBy")
+  invitationsAccepted Invitation[]        @relation("InvitationAcceptedBy")
+  assetsUploaded      Asset[]
 
   @@map("users")
 }
 
-// One row per linked sign-in provider (a user can link Google and GitHub).
+// One row per linked sign-in provider (Google today; more can be added to the enum).
 model OAuthAccount {
   id                String        @id @default(uuid(7)) @db.Uuid
   userId            String        @map("user_id") @db.Uuid
@@ -158,9 +180,10 @@ model Session {
 model Publication {
   id                    String    @id @default(uuid(7)) @db.Uuid
   name                  String
-  slug                  String    @unique // subdomain: <slug>.mailbudget.app
+  slug                  String    @unique // subdomain: <slug>.<root domain>; see reserved list in code
   description           String?
-  logoUrl               String?   @map("logo_url")
+  logoAssetId           String?   @map("logo_asset_id") @db.Uuid
+  createdById           String?   @map("created_by_id") @db.Uuid // audit only, no FK
   brandColor            String    @default("#2F5BEA") @map("brand_color")
   category              String?
   language              String    @default("en")
@@ -171,7 +194,11 @@ model Publication {
   updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt             DateTime? @map("deleted_at") @db.Timestamptz(3)
 
+  logo            Asset?              @relation("PublicationLogo", fields: [logoAssetId], references: [id], onDelete: SetNull)
   members         PublicationMember[]
+  invitations     Invitation[]
+  authorProfiles  AuthorProfile[]
+  assets          Asset[]             @relation("PublicationAssets")
   emailSettings   EmailSettings?
   website         Website?
   domains         Domain[]
@@ -185,17 +212,111 @@ model Publication {
 }
 
 model PublicationMember {
-  publicationId String     @map("publication_id") @db.Uuid
-  userId        String     @map("user_id") @db.Uuid
-  role          MemberRole @default(WRITER)
-  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  publicationId String       @map("publication_id") @db.Uuid
+  userId        String       @map("user_id") @db.Uuid
+  role          MemberRole   @default(WRITER)
+  status        MemberStatus @default(ACTIVE)
+  invitedById   String?      @map("invited_by_id") @db.Uuid // audit only, no FK
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
   user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([publicationId, userId])
   @@index([userId])
+  @@index([publicationId, role, status]) // last-owner checks
   @@map("publication_members")
+}
+
+// A pending invite to join a publication. Single use, expires, and only the
+// account whose email matches can accept it. Only the token's hash is stored.
+model Invitation {
+  id            String     @id @default(uuid(7)) @db.Uuid
+  publicationId String     @map("publication_id") @db.Uuid
+  email         String // stored lower-cased
+  role          MemberRole
+  tokenHash     String     @unique @map("token_hash")
+  invitedById   String?    @map("invited_by_id") @db.Uuid
+  acceptedById  String?    @map("accepted_by_id") @db.Uuid
+  expiresAt     DateTime   @map("expires_at") @db.Timestamptz(3)
+  acceptedAt    DateTime?  @map("accepted_at") @db.Timestamptz(3)
+  revokedAt     DateTime?  @map("revoked_at") @db.Timestamptz(3)
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  invitedBy   User?       @relation("InvitationInvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+  acceptedBy  User?       @relation("InvitationAcceptedBy", fields: [acceptedById], references: [id], onDelete: SetNull)
+
+  @@index([publicationId, email])
+  @@map("invitations")
+}
+
+// A public byline. Not an access role: a member may have one, and a guest
+// author can have one without any login.
+model AuthorProfile {
+  id            String       @id @default(uuid(7)) @db.Uuid
+  publicationId String       @map("publication_id") @db.Uuid
+  userId        String?      @map("user_id") @db.Uuid // linked member, if any
+  displayName   String       @map("display_name")
+  bio           String?
+  avatarAssetId String?      @map("avatar_asset_id") @db.Uuid // none = show initials
+  status        AuthorStatus @default(ACTIVE)
+  createdById   String?      @map("created_by_id") @db.Uuid // audit only, no FK
+  updatedById   String?      @map("updated_by_id") @db.Uuid // audit only, no FK
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  publication Publication  @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  avatar      Asset?       @relation("AuthorAvatar", fields: [avatarAssetId], references: [id], onDelete: SetNull)
+  posts       PostAuthor[]
+
+  @@unique([publicationId, userId]) // one linked profile per member (guest rows have null userId)
+  @@index([publicationId, status])
+  @@map("author_profiles")
+}
+
+// Ordered bylines of a post (max 10, enforced by the API).
+model PostAuthor {
+  postId          String @map("post_id") @db.Uuid
+  authorProfileId String @map("author_profile_id") @db.Uuid
+  position        Int // 0 = first byline
+
+  post   Post          @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author AuthorProfile @relation(fields: [authorProfileId], references: [id], onDelete: NoAction) // checked at end of statement, so publication deletes still cascade
+
+  @@id([postId, authorProfileId])
+  @@unique([postId, position])
+  @@index([authorProfileId])
+  @@map("post_authors")
+}
+
+// Uploaded file metadata. The bytes live in object storage under a
+// publication-owned key; rows are never hard-deleted while referenced.
+model Asset {
+  id               String      @id @default(uuid(7)) @db.Uuid
+  publicationId    String      @map("publication_id") @db.Uuid
+  uploadedById     String?     @map("uploaded_by_id") @db.Uuid
+  storageKey       String      @unique @map("storage_key")
+  originalFilename String?     @map("original_filename")
+  mimeType         String      @map("mime_type")
+  sizeBytes        Int         @map("size_bytes")
+  width            Int?
+  height           Int?
+  status           AssetStatus @default(PENDING)
+  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt        DateTime?   @map("deleted_at") @db.Timestamptz(3)
+
+  publication   Publication     @relation("PublicationAssets", fields: [publicationId], references: [id], onDelete: Cascade)
+  uploadedBy    User?           @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  logoFor       Publication[]   @relation("PublicationLogo")
+  authorAvatars AuthorProfile[] @relation("AuthorAvatar")
+  postCovers    Post[]          @relation("PostCover")
+
+  @@index([publicationId, status, createdAt])
+  @@map("assets")
 }
 
 // Sender details and defaults for every email the publication sends.
@@ -228,6 +349,7 @@ model Template {
   publicationId    String?      @map("publication_id") @db.Uuid
   sourceTemplateId String?      @map("source_template_id") @db.Uuid
   createdById      String?      @map("created_by_id") @db.Uuid
+  updatedById      String?      @map("updated_by_id") @db.Uuid // audit only, no FK
   name             String
   description      String?
   thumbnailUrl     String?      @map("thumbnail_url")
@@ -285,6 +407,8 @@ model WebsitePage {
   seoTitle       String?   @map("seo_title")
   seoDescription String?   @map("seo_description")
   publishedAt    DateTime? @map("published_at") @db.Timestamptz(3)
+  updatedById    String?   @map("updated_by_id") @db.Uuid // audit only, no FK
+  publishedById  String?   @map("published_by_id") @db.Uuid // audit only, no FK
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -334,13 +458,12 @@ model FormSubmission {
 model Post {
   id                   String       @id @default(uuid(7)) @db.Uuid
   publicationId        String       @map("publication_id") @db.Uuid
-  authorId             String?      @map("author_id") @db.Uuid
   emailTemplateId      String?      @map("email_template_id") @db.Uuid // null = publication default
   title                String
   subtitle             String?
   slug                 String
   excerpt              String?
-  coverImageUrl        String?      @map("cover_image_url")
+  coverAssetId         String?      @map("cover_asset_id") @db.Uuid
   content              Json // post editor JSON
   contentSchemaVersion Int          @map("content_schema_version")
   status               PostStatus   @default(DRAFT)
@@ -352,13 +475,17 @@ model Post {
   scheduledAt          DateTime?    @map("scheduled_at") @db.Timestamptz(3)
   publishedAt          DateTime?    @map("published_at") @db.Timestamptz(3)
   version              Int          @default(1)
+  createdById          String?      @map("created_by_id") @db.Uuid // audit only, no FK
+  updatedById          String?      @map("updated_by_id") @db.Uuid // audit only, no FK
+  publishedById        String?      @map("published_by_id") @db.Uuid // audit only, no FK
   createdAt            DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt            DateTime?    @map("deleted_at") @db.Timestamptz(3)
 
-  publication   Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
-  author        User?       @relation(fields: [authorId], references: [id], onDelete: SetNull)
-  emailTemplate Template?   @relation(fields: [emailTemplateId], references: [id], onDelete: SetNull)
+  publication   Publication  @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  emailTemplate Template?    @relation(fields: [emailTemplateId], references: [id], onDelete: SetNull)
+  cover         Asset?       @relation("PostCover", fields: [coverAssetId], references: [id], onDelete: SetNull)
+  authors       PostAuthor[] // ordered bylines
   emailSends    EmailSend[]
 
   @@unique([publicationId, slug])
@@ -414,6 +541,8 @@ model EmailSend {
   scheduledAt    DateTime?       @map("scheduled_at") @db.Timestamptz(3)
   startedAt      DateTime?       @map("started_at") @db.Timestamptz(3)
   completedAt    DateTime?       @map("completed_at") @db.Timestamptz(3)
+  createdById    String?         @map("created_by_id") @db.Uuid // audit only, no FK
+  sentById       String?         @map("sent_by_id") @db.Uuid // audit only, no FK
   createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 

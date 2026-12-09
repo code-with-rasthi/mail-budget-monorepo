@@ -1,0 +1,105 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
+import {
+  CurrentMembership,
+  RequirePermission,
+  type Membership,
+} from '../access/access.decorators.js';
+import { CurrentUser } from '../auth/auth.decorators.js';
+import type { AuthUser } from '../auth/token.service.js';
+import { pageQuerySchema, type PageQuery } from '../common/pagination.js';
+import { InvitationsService } from './invitations.service.js';
+import {
+  acceptInvitationSchema,
+  createInvitationSchema,
+  updateMemberSchema,
+  uuidParam,
+  type CreateInvitationInput,
+  type UpdateMemberInput,
+} from './members.schemas.js';
+import { MembersService } from './members.service.js';
+
+@Controller('publications/:publicationId/members')
+export class MembersController {
+  constructor(private readonly members: MembersService) {}
+
+  @Get()
+  list(
+    @CurrentMembership() m: Membership,
+    @Query({ schema: pageQuerySchema }) page: PageQuery,
+  ) {
+    return this.members.list(m.publicationId, page);
+  }
+
+  @Patch(':userId')
+  @RequirePermission('members.manage')
+  update(
+    @CurrentMembership() m: Membership,
+    @Param('userId', { schema: uuidParam }) userId: string,
+    @Body({ schema: updateMemberSchema }) body: UpdateMemberInput,
+  ) {
+    return this.members.update(m, userId, body);
+  }
+
+  /** Remove a member, or `DELETE …/members/<your id>` to leave. Rules are in member-rules.ts. */
+  @Delete(':userId')
+  @HttpCode(204)
+  async remove(
+    @CurrentMembership() m: Membership,
+    @Param('userId', { schema: uuidParam }) userId: string,
+  ) {
+    await this.members.remove(m, userId);
+  }
+}
+
+@Controller('publications/:publicationId/invitations')
+@RequirePermission('members.manage')
+export class InvitationsController {
+  constructor(private readonly invitations: InvitationsService) {}
+
+  @Get()
+  list(@CurrentMembership() m: Membership) {
+    return this.invitations.list(m.publicationId);
+  }
+
+  @Post()
+  create(
+    @CurrentMembership() m: Membership,
+    @Body({ schema: createInvitationSchema }) body: CreateInvitationInput,
+  ) {
+    return this.invitations.create(m, body);
+  }
+
+  @Delete(':invitationId')
+  @HttpCode(204)
+  async revoke(
+    @CurrentMembership() m: Membership,
+    @Param('invitationId', { schema: uuidParam }) id: string,
+  ) {
+    await this.invitations.revoke(m, id);
+  }
+}
+
+/** Account-level: the invitee isn't a member yet, so this isn't publication-scoped. */
+@Controller('invitations')
+export class AcceptInvitationController {
+  constructor(private readonly invitations: InvitationsService) {}
+
+  @Post('accept')
+  @HttpCode(200)
+  accept(
+    @CurrentUser() user: AuthUser,
+    @Body({ schema: acceptInvitationSchema }) body: { token: string },
+  ) {
+    return this.invitations.accept(user.id, body.token);
+  }
+}
