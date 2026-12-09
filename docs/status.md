@@ -1,0 +1,260 @@
+# Status
+
+Updated: 2026-12-09
+
+## Services process and wide-card refinements
+
+Process Steps now offers only Horizontal and Timeline. Removed the curved renderer and background-number option/rendering. Horizontal is the Cloudline Services default, with a straight connector between markers and automatic timeline stacking on phones. The section-library thumbnail reflects the horizontal design.
+
+The wide fourth service card places its title on the left and description on the right, stacking on phones. Workspace Services revision 2 updates removed process settings and the shipped stacked wide-card body while retaining edited text, images, step content, other styling, custom layouts and deleted pages. The separate Custom HTML test content remains independently authored.
+
+Validation: all 106 tests, full web lint and the production build including TypeScript passed. Browser screenshots confirmed the desktop horizontal process without background numbers, the left/right card body, the narrow vertical timeline and stacked card text. The new migration test covers custom data preservation, legacy zones/shared blocks, retained timelines, deleted-page behavior and repeat-load stability.
+
+## Cloudline Services and HTML test draft
+
+Added a cloud-only Services hero, responsive asymmetric service cards with one placeholder image each, editable Process Steps (now Horizontal/Timeline), formatted Why Your Publication text, and a configurable demo Form. Form fields support add/remove/duplicate/reorder, required/type/choice validation, stacked/two-column layout and input/label/button styling. Grid Containers support desktop row/column spans that reset on tablet/phone.
+
+Custom HTML renders authored HTML/CSS inside a separate empty-sandbox iframe with a fixed restrictive CSP and explicit desktop/phone heights. A separate Services HTML test page is seeded into the prototype's local working workspace; it does not change the native default template or belong in production customer provisioning. A one-time bounded upgrade preserves existing pages and custom navigation. See [Services guide](services.md) and [backend handoff](backend.md) for form APIs and server-side requirements.
+
+Initial validation: all 105 tests, full web lint, TypeScript and the production build passed. Tests cover form validation, malformed field definitions, normalized appearance, fixed HTML CSP/source limits, website/email block boundaries and independent one-time draft upgrades. Browser checks in an isolated Incognito workspace confirmed the single-image card layout, the original process variants, required-field errors, a valid demo submission, and field duplication/Undo. Native process/card narrow-screen rendering was subsequently verified above; Custom HTML editing still needs a manual browser pass. No runtime dependencies were added.
+
+## Cloudline branding and About page
+
+Renamed the website template to Cloudline, replaced shipped publication branding and logo with Your Publication, moved source/assets/previews under `templates/cloudline`, and retained redirects from previous preview/asset URLs. The About page contains a cloud-only hero, overlapping white panel, placeholder story and four editable placeholder member cards, followed by the existing global CTA/footer. Story/team/hero presets are available in the section library.
+
+Website Section/Container grids and Columns now support independent desktop/tablet/mobile column counts (up to four), with responsive canvas-width rules at 850px and 620px. The team starts at 4/2/1. Duplicate a member Container to add another complete card.
+
+A one-time bounded migration upgrades known shipped branding and the untouched About starter while preserving custom pages/content, saved URLs, IDs, author profiles, backups and conflict guards. Legacy storage/publication identifiers remain compatible. See [Cloudline usage](cloudline.md) and [backend handoff](backend.md).
+
+Validation: all 99 tests passed, including legacy branding/About migration, custom-page preservation, independent responsive column counts and inserting sections next to the About panel. Full web lint and the production build including TypeScript passed. Browser checks in a fresh Incognito session confirmed neutral branding, About navigation, desktop/tablet/phone 4/2/1 cards, whole-card duplication and Undo. Default previews and old-route/asset redirects were checked without altering the normal browser's saved drafts. No runtime dependencies were added.
+
+## Article header, author profiles and backend handoff
+
+Added reusable Puck breadcrumbs, excerpt, author/avatars/date and sharing widgets with a responsive byline row to the Cloudline article layout. The old metadata widget remains supported. Local post settings now manage author profiles and ordered multi-author selection, with image/initial fallbacks. Legacy author data migrates without resetting content; untouched old article layouts upgrade while edited layouts stay intact. Publishing captures author snapshots and live website bylines can resolve current profiles.
+
+[Backend implementation handoff](backend.md) now specifies publication roles, author/member separation, entities, proposed APIs, template-copy/version rules, publishing and email queues, subscribers, assets, domains and implementation order. Real authentication, invitations, role enforcement and sending remain unimplemented server work. See [content usage](content.md) for the local author workflow.
+
+Validation: 94 tests passed, including legacy author migration, publication-scoped ordered selection, immutable published/email snapshots, safe share URLs and preservation of edited article layouts. TypeScript, changed-file ESLint and the production build passed. The isolated browser session verified profile creation, broken-image initials, author order, local publication, refresh persistence, responsive website preview and the matching email byline. No runtime dependencies were added.
+
+## Completed
+
+Stages 1–4: the custom editor shell, Cloudline website template with reusable sections and shared parts, and one editable newsletter template with HTML preview/export at `/editor`. See Stage 4 below for the current website capabilities.
+
+## Newsletter features
+
+- Header, Text, Image, Button, Divider, Footer, and Two columns.
+- Inline plain text and inspector editing, subject/preview text, and unsubscribe details.
+- Email-specific fonts, pixel sizes, spacing, colors, borders, image widths, and divider controls.
+- Independent column insertion, cross-column dragging, movement, duplication/deletion, and undo/redo.
+- Website/newsletter documents and history restored independently when switching modes.
+- A 600px table-based HTML export, desktop/phone preview, HTML source, and actual file download.
+- Validation blocks export for missing content/footer and invalid URLs.
+- No database, sending integration, local draft storage, or new runtime dependencies.
+
+## Validation
+
+- `pnpm --filter @mail-budget/web exec tsc --noEmit --incremental false` — passed.
+- `pnpm --filter @mail-budget/web lint` — passed without lint warnings.
+- `pnpm --filter @mail-budget/web test` — all 6 renderer tests passed. Node emits a module-type detection notice for the TypeScript renderer under the existing package configuration.
+- `pnpm --filter @mail-budget/web build` — passed, including prerendering.
+- Browser checks passed:
+  - Text, font size, color, subject, and preview text update the newsletter.
+  - Website/newsletter edits stay separate; undo and redo survive mode switches, including an edit switched away before the history debounce completes.
+  - HTML preview/source reflect edited content and metadata; mobile columns display as stacked blocks.
+  - All seven block types can be inserted. Header insertion from inside a column is correctly placed outside the columns.
+  - Right-column text and left-column images reach the intended slots.
+  - A real pointer drag moved text between columns; Undo restored the move.
+  - Duplicating a columns block preserved both slots; delete/undo recovered the contents.
+  - Divider, button, footer/unsubscribe, and inline-text controls update their rendered output.
+  - Deleting the footer opens a validation message and disables HTML download.
+  - Preview dismisses with Escape and returns focus to the preview button.
+  - Refresh resets both documents and removes test blocks.
+- Export downloaded to `C:\Users\mrahi\Downloads\budgetly-newsletter.html` (7,850 bytes). File inspection confirmed the doctype, starter content, both column classes, unsubscribe placeholder, and absence of scripts/editor markup.
+
+## Try it
+
+1. Run `pnpm --filter @mail-budget/web dev`, open `http://localhost:3000/editor`, and choose Newsletter at the bottom left.
+2. Select Lead heading or Introduction. Edit on the canvas or use Text content and Typography in the inspector.
+3. Edit Subject and Preview text in the Pages panel.
+4. Select This week in two stories. Choose Add to column → Left/Right, then use Elements to insert a block. Drag with the six-dot handle to move content between columns.
+5. Try Duplicate, Delete, Undo, and Redo. Switch to Website and back to confirm documents remain separate.
+6. Click the play icon for the HTML preview, phone preview, and source view. Export HTML or Download HTML saves the template file.
+7. Refresh to restore the starter documents.
+
+## Limits and next
+
+Current drafts save locally (see Stage 5). Page management is implemented; saved templates, customer uploads, website publishing, rich article editing, slash commands and delivery remain unimplemented. The old `/preview` route is still the earlier localStorage experiment.
+
+Replace the demo image/address/content for real use. The sender must fill `{{unsubscribe_url}}`; SMTP subject/delivery and Gmail/Outlook/Apple Mail inbox tests are not part of this milestone. Browser preview does not prove email-client compatibility.
+
+Next: backend repository integration, saved-template workflows and shared article content.
+
+## Stage 4 — Cloudline website template
+
+Cloudline is now the website editor's default. It adds 17 organised supplied assets, composed sections, reusable presets, shared header/footer documents, a blank-page fixture, responsive styles, positioning/motion controls, article queries, post/video/custom carousels, bundled-asset selection, and desktop/phone website preview. The standalone default preview is `/templates/cloudline`.
+
+The Puck root-zone integration is corrected to `root:default-zone`. Structural edits select after indexing. Website and newsletter sessions remain independent.
+
+See [Cloudline](cloudline.md) for the implementation inventory and detailed test checklist. Stage 5 adds real page management and local draft saving. Backend queries/uploads, subscriptions and publishing are still future work. Cloudline's email template has not been created in this stage.
+
+Cloudline validation: TypeScript, lint and production build passed; all 13 tests passed (6 newsletter + 7 website). All 17 supplied files were verified byte-for-byte against their renamed copies. Browser checks are documented in `cloudline.md`.
+
+## Page settings usability
+
+Clicking the active website page row opens the right-hand page settings inspector. The redundant shortcut beneath Uploads was removed. Page settings show background colour with a picker/hex field, content width, outside spacing and title. Selecting a block returns to block styling. The inspector scrolls properly and page edits remain in Puck history. Default template colours are unchanged.
+
+Page settings validation: TypeScript, lint, formatting, production build and all 13 existing tests passed. Browser checks confirmed page-row access, block-to-page inspector switching, live background changes and Undo restoring the original colour.
+
+## Stage 5 — website pages and local drafts
+
+Completed: five editable default Cloudline pages (Home, About, Newsletter archive, Contact and Privacy), custom pages from a blank/starter layout, page switching, right-hand page settings, rename/URL, independent nested duplication, and confirmed deletion. The homepage is protected; duplicate/reserved/invalid URLs are rejected. Header/footer remain shared. Menu items can bind to stable page IDs, and the draft preview supports page selection and internal menu navigation.
+
+A versioned workspace stores all pages, root settings, global parts, newsletter and the active document in localStorage. It includes load validation, the previous valid save as backup, recovery/download paths, visible save failures and stale-tab write protection. Any captured pre-storage experimental drafts are migrated during initial seeding. UI/history remains session-only. No new runtime dependencies were added.
+
+Validation: all 23 tests passed (10 workspace, 6 newsletter, 7 website), TypeScript and lint passed, and the production build passed. Browser checks in an isolated Incognito session confirmed blank-page creation and generated URL, background editing, selected-page/background restoration on refresh, duplicate URL errors, name/URL changes, page duplication with copied styling, preview page switching, internal shared-menu navigation, and independent newsletter subject restoration after refresh. Deletion/home protection and recovery/error cases were exercised through the pure workspace/repository tests. The normal browser's existing Home draft was carried over; test pages stayed in the isolated session.
+
+See [pages and local drafts](pages.md) for usage, storage keys and the backend boundary. Publishing/public routes, saved-template management, backend queries, uploads, subscriptions and sending remain future work.
+
+## Background styling controls
+
+Website Styles → Background now groups Solid/Gradient mode, colour controls and background opacity. Both gradient colours have pickers and hex inputs. Surface retains blur and corner controls. Explicit mode selection preserves stored gradient settings, while existing templates/drafts infer their original gradient mode. Zero-degree gradients render correctly, and gradient opacity applies to both stops without fading child content. Newsletter solid-background controls are unchanged.
+
+Validation: all 26 tests passed, lint passed, and the production build passed with TypeScript validation. Browser checks confirmed the regrouped controls, both native colour pickers opening independently, existing Cloudline gradient colours and a zero-degree angle updating the canvas.
+
+## Cloudline Home colours and combined global footer
+
+Home’s hero uses a 180° gradient from #0082EA to #FFFFFF. The shared header uses #FFFFFF at 80% background opacity. Home’s page background is white. The subscription CTA and footer card now belong to one shared footer wrapper; Home no longer contains a separate CTA layer. The footer’s own spacing reaches the bottom of the page.
+
+A one-time Cloudline layout revision upgrades older local drafts, preserving authored CTA/footer content, menus, hero text/spacing and newsletter data. Later edits are not reset. Migration tests cover independent page sections, idempotence, valid restored data and preservation of the previous saved draft as backup.
+
+Validation: all 29 tests passed, TypeScript and lint passed, and the production build passed. The existing saved workspace upgraded to four Home layers and remained correct after refresh. Desktop and phone previews showed the combined footer and the requested Home gradient/header appearance.
+
+## Cloudline white panel overlap
+
+The white content panel now overlaps the lower hero: -192px top margin on desktop and -72px on phone, keeping its 24px side gutters and rounded corners. Hero spacing and lower decorative images reserve room for the subscription form and artwork. Phone margin-top and bottom-padding overrides are editable website block styles. Layout revision 2 upgrades saved Home data once while preserving revision 1 colours, the combined footer, authored content and subsequent edits.
+
+Validation: all 30 tests passed, including the revision 2 migration preserving prior colours and footer content. TypeScript, lint and the production build passed.
+
+Browser checks in an isolated session confirmed the rounded white panel overlapping the blue gradient on desktop, a smaller phone overlap, visible subscription fields, and correctly sized decorative images. The existing phone absolute-image width cap now overrides inline max-width styles.
+
+## White panel over footer
+
+Home’s white content panel now overlaps the footer gradient at its bottom edge. The Global footer reference moves up 192px on desktop and 72px on phone, below the panel’s stacking context. Shared footer rendering adds equivalent internal top padding, leaving the CTA and footer card clear of the panel without changing shared saved data or other pages. Phone padding-top overrides and the canvas edit button respect the same responsive breakpoint. Layout revision 3 migrates eligible saved Home pages once.
+
+Validation: all 33 tests passed, including immutable footer rendering with separate desktop/phone clearance and the revision 3 saved-page migration. TypeScript, lint and the production build passed. The desktop editor check confirmed the blue gradient behind the rounded white edge, clear CTA content and the accessible footer edit button.
+
+Manual phone rendering could not be checked in this turn: the test window was minimized, and the automation guard reported user input in the window. Phone margin/clearance behaviour is covered by the automated layout tests.
+
+## Footer gradient colours
+
+The shared footer background fades vertically from #FFFFFF at the top to #45A4F0 at the bottom, at 100% background opacity. The CTA remains transparent over this shared background. Layout revision 4 applies these colours once to existing saved Cloudline footers, preserving content, spacing, Home overlap and later author edits.
+
+Validation: all 34 tests passed, including preserving footer content/overlap and later author edits during the colour update. Lint for changed files, formatting and the production build (including TypeScript) passed.
+
+## Unified padding control
+
+Layout → Padding now contains an Elementor-style four-sided control for all website and newsletter blocks. Top/Right/Bottom/Left values can be linked or edited independently, with px, % and rem units and decimal values. The duplicated general, per-side and phone padding fields have been removed from their former locations. Website blocks have desktop/phone buttons; empty phone fields inherit desktop values, and Reset restores that inheritance. Newsletter padding applies at all sizes.
+
+Existing numeric padding, individual side values and phone overrides retain their appearance without rewriting saved documents. Linked edits replace all previous side overrides. Relative units are rendered in the website canvas/preview and newsletter canvas/export. Email export includes pixel fallbacks, asymmetric image/column width calculations and button padding for Outlook; real inbox compatibility remains untested. Shared footer overlap adds presentation-only pixel clearance to the authored padding, including calc() for relative units, without changing the shared document.
+
+Validation: all 42 tests passed, including legacy spacing, linked/unlinked edits, independent phone values, storage-safe padding data, all seven email block types in all three units, relative-unit image widths, unsafe-value normalization and relative-unit footer clearance. Changed-file ESLint, TypeScript and the production build passed. Browser checks in the isolated test session confirmed the four-sided layout for website and newsletter blocks, px/%/rem choices, linked decimal rem edits, separate right-side editing, inherited phone placeholders and Undo restoring the test changes. The normal browser draft was untouched.
+
+## Unified website margins
+
+Website Layout → Margin now sits immediately beneath Padding and uses the same four-sided control. It supports linked or independent sides, px/%/rem units, negative and decimal values, desktop/phone overrides, inheritance and phone Reset. Former Website layout margin fields were removed. Existing saved numeric margins, Cloudline's -192px/-72px overlaps and automatic horizontal alignment retain their values without a migration. Explicit horizontal values override alignment; clearing them restores automatic margins. Newsletter outer spacing remains unchanged.
+
+Padding and margin share the control presentation and input handling. Inputs retain incomplete negative/decimal text while typing and reflect external model updates such as Undo. Footer overlap clearance and the global-footer edit button now follow relative-unit margins as well as pixels, without changing the shared source document.
+
+Validation: all 48 tests passed, including legacy overlap/centering, explicit zero/negative/relative margins, linked/unlinked edits, unit switching that preserves automatic margins, independent four-sided phone overrides, JSON roundtrip/reset and relative-unit footer clearance. Changed-file ESLint, TypeScript, formatting and the production build passed. Browser checks in the isolated test session confirmed placement beneath Padding, negative decimal input, automatic side margins, independent phone-side editing, the retained -72px phone overlap and Undo returning the original -192px desktop margin. Test edits were undone; the normal browser draft was untouched.
+
+## Quieter canvas selection
+
+Normal editing now hides Puck's inner drop-area outlines and tint, along with the block hover tint, while retaining the component selection outline and toolbar. The editor canvas scopes Puck's slot styling variables to entries without data-puck-dragging. During a drag the overrides stop applying, restoring the installed Puck drop-target styling. Empty slots retain their size and interactions; inline text focus guides remain available. Saved page data, authored colours, spacing and public previews are unchanged.
+
+Validation: production build including TypeScript passed, formatting and git diff checks passed. Browser checks in the isolated editor confirmed clean hero and white-content-panel selections with their block outline and toolbar retained. Drag-state restoration was checked against the installed Puck drag lifecycle and CSS; no mid-drag browser screenshot was captured. No data changes or new unit tests were needed for this CSS-only update.
+
+## Section library and visual presets
+
+Website pages now have an Add section below action at the visible lower boundary of the selected Section/Container, with hover access when no section is selected. The library also opens from Templates → Browse section library and its preview cards. It offers an empty section and five Cloudline designs: hero, latest articles, featured stories, AI Academy and subscription CTA. Categories, search and enlarged screenshot previews help choose a design before adding it. Header/footer editing and the newsletter keep their existing controls.
+
+Insertion adds an independent editable Puck copy immediately after the target in the same parent. Without a section target, the sidebar adds before the shared footer. New sections are selected and saved by the existing local workspace. Preset top overlaps are removed from reusable copies; inserting between Cloudline's overlapping neighbors clears the affected following overlap in the same undoable change. Existing section content and global parts are retained.
+
+Five optimized WebP previews ship with the template assets. Clean rendering routes and capture instructions support refreshing them when presets change, without a backend or image-generation dependency. See [section library usage](cloudline.md#section-library) and the [captured library](screenshots/section-library.jpg).
+
+Validation: all 53 tests passed, covering nested/root insertion, independent IDs, stale targets, footer placement and overlap restoration. Browser checks in an isolated session confirmed the sidebar and canvas entry points, category/search filtering, enlarged image previews, Escape dismissal, root insertion with one Undo restoring both sections and overlap, nested empty-section insertion and restoration after refresh. The selected nested-section action was corrected during visual verification. The normal browser draft was untouched.
+
+Final changed-file ESLint, formatting, git diff checks and the production build including TypeScript passed. No new runtime dependencies were added.
+
+## Block-specific inspector
+
+The right inspector now selects a typed control profile for each of the 15 website and seven newsletter component types, rather than relying on shared icon categories. Heading/text get copy and typography, images get image properties, and only actual buttons get button label/link controls. Section/Container expose their child layout; Slides omit unsupported slot direction/gap settings. Logo omits image-fit controls its renderer does not consume. Posts, forms, menus and social links retain their own Puck property fields.
+
+Shared header/footer references expose page placement and an Edit global header/footer action. Their visual appearance and sticky behaviour are edited in the shared document. Existing values remain stored and rendered; switching selection or hiding a control does not reset data. Legacy shared-width/gutter settings remain accessible when already enabled on another website block.
+
+Grid columns appear for Grid layouts, numeric dimensions appear only for Fixed sizing, position offsets hide for Static, and motion timing appears only with an entrance animation. Visibility is a separate group. Carousel source fields, layout-dependent card counts and autoplay timing follow their active settings. Compact subscribe forms omit the unused submit label; manual article queries omit ignored date-order controls. Email profiles omit unsupported website positioning, motion, effects, image fitting and heights.
+
+Validation: all 57 tests passed, including renderer-specific profiles, website/email separation, conditional controls and immutable saved settings. Changed-file ESLint passed. Browser checks in the isolated Incognito session covered section grid controls, heading/image differences, static offsets, shared footer placement/edit access, social-link fields, email image/divider/column controls, carousel article/video switching and autoplay timing. Undo restored test changes, original article query and Home spacing. The normal browser draft was untouched.
+
+The production build including TypeScript passed. No database migration or new dependencies were needed.
+
+## Cloudline newsletter archive
+
+The Newsletter archive starter now matches the supplied page structure: shared sticky header, short editable gradient/cloud hero, rounded overlapping white panel, article collection, and the shared subscription/footer. The active menu item follows the preview/editor page. Hero text, decorations and panel styling remain Puck blocks.
+
+Posts now offers **Alternating rows (2 / 3)** alongside its existing layouts. It exposes content source, query, image radius, metadata and archive settings: initial count, load-more batch, category filter/badges, button visibility and card spacing. Ten cards appear initially, followed by five per click. Rows retain their article ordering and become two columns on smaller tablets and one on phone. Filter and Load more interactions run in website Preview; the editing canvas retains block selection.
+
+The archive uses 18 explicitly dummy articles, one bundled `articles/post-placeholder.svg`, and four sample categories. This dataset is separate from Home's stories. Category options and badges come from article metadata. Publication articles currently use the existing sample publication data; API fetching, category management, server pagination and real article-detail pages remain backend/content work. The local query limit remains 24 articles. Viewer filter/pagination state is transient; authored widget settings save in the existing local workspace.
+
+Layout revision 5 upgrades only an untouched legacy archive starter. Edited/removed archives are preserved, as are Home, shared parts, newsletter content, page names and URLs. The new design remains available as a page starter. Upgrades keep the repository's prior valid draft backup and do not reapply to later edits.
+
+Validation: all 63 tests passed, including alternating order, category/query isolation, pagination boundaries, single-placeholder fixtures, menu state and safe/idempotent saved-archive upgrades. TypeScript, changed-file ESLint, formatting and the production build passed. Browser checks confirmed migration, two/three-card rows, sticky active Newsletter navigation, 10→15 Load more, category filtering to five matching posts with the exhausted button hidden, a one-column phone layout, footer alignment and dummy article preview. Editing the initial count to five persisted through refresh; it was restored to ten in the isolated session. See [archive usage](cloudline.md#newsletter-archive-page) and the [verified layout](screenshots/newsletter-archive.jpg).
+
+## Opened archive starter upgrade fix
+
+Revision 6 retries the archive update for drafts that revision 5 skipped after the old starter had been opened in Puck. The comparison ignores equivalent injected defaults: a false root partOnly flag, the generated root ID, empty zones and empty readOnly records. Content, styles, nonempty zones/permissions and authored root settings still participate in comparison, so edited archives remain protected. No storage reset is needed.
+
+Validation: all 65 tests passed, including the opened revision-5 starter and protection of authored content/root settings/permissions/zones. The user's normal browser showed the old starter before the fix and the new gradient hero, four layers, dummy articles and placeholder images afterward. The upgraded archive remained visible and saved after a second refresh.
+
+## Default template review links
+
+The Budgetly home page now has a Cloudline template card linking to `/templates/cloudline` (Home) and `/templates/cloudline/newsletter` (Newsletter archive). Both routes render cloned default Puck documents and shared parts directly from code. They do not load the editor workspace or consult local storage. A preview toolbar links between completed pages, back to Budgetly and to the existing editor.
+
+Default header/footer navigation is bound using the same helper as new editor workspaces. Completed internal links stay within the preview routes, logos return to the preview Home, and Home's default View all articles buttons open the archive. Cross-page Academy/section links preserve their anchors. Links to unfinished page IDs show a dismissible notice. Both preview routes are marked noindex. Existing customer drafts are not changed or reseeded.
+
+Validation: all 67 tests passed, including preview link scoping, cross-page hashes, immutable template copies and preservation of custom URLs. HTTP checks confirmed the home card and both preview routes return 200 with the expected default content and navigation. Native browser control could not reliably reach the isolated test window in this turn; live click-through verification remains a manual check.
+
+Changed-file ESLint, TypeScript, formatting and the production build passed; the build includes the standalone archive preview route. No runtime dependencies or draft migrations were added.
+
+## Optional archive search
+
+The Posts widget's Alternating rows layout now supports **Archive layout → Enable search** and an editable **Search placeholder**. Search is enabled in the default Cloudline archive. Older saved archives receive render/control defaults without a reset or migration; explicit disabled settings and custom placeholders are preserved. The placeholder control hides while search is disabled without removing its saved value.
+
+Title search ignores case and repeated whitespace and combines with category filtering before pagination. Changing search/category resets Load more to the initial count. Clear search retains the category and returns focus to the input. No matches show an empty-results message and no Load more button. Search and category state remain temporary; authored settings save in the existing local workspace. Inputs are active in Preview and disabled on the editing canvas. The controls stack on phone widths.
+
+Search operates on the widget's existing local query results (at most 24 articles). Full-publication search and server pagination remain backend work. No dependencies were added.
+
+Validation: all 70 tests passed, covering combined title/category matching, literal and whitespace searches, pagination resets, clearing while retaining the category and immutable legacy defaults. Changed-file ESLint and the production build including TypeScript passed. HTTP verification confirmed the archive preview returns 200 with the search input, placeholder, dummy cards and Load more. Live typing and inspector toggle verification could not be completed because browser control was unavailable and native actions could not reliably target the preview window.
+
+## Shared content and reusable article layout
+
+`/content` now authors one Puck body for both website and email output, with built-in rich text, headings, images, buttons, dividers, containers and two columns. Article/email metadata saves alongside the body. Local published snapshots remain separate from drafts. The content repository validates data, retains backups, protects invalid originals and detects cross-tab conflicts; editing pauses on external changes or write failures with JSON download available.
+
+One reusable article template adds data-bound title, metadata, cover and body widgets to the website registry and relevant inspector profiles. Existing workspaces receive this template only if absent; other authored documents are preserved. Website preview follows article links and allows article selection. Default fixture routes live under `/templates/cloudline/articles/[slug]`, independently of drafts; `/articles/[slug]` previews browser-local published content. The article layout is a foundation pending a detailed article design reference.
+
+The email registry has a Newsletter body block. Use shared body replaces sample story blocks while retaining header/footer in one undoable action. The content editor previews older starters through an adapted copy without changing their stored document. Email title/preview text come from the article. Both output channels rebuild the supported formatted content; email uses inline styles/tables and absolute asset URLs. A detached prepared-email payload supports future delivery snapshots, but no sending or queue persistence is implemented.
+
+Browser verification in the isolated Incognito session confirmed creating/editing a story, the identical body in web/email previews, desktop/phone layouts, local publication, refresh persistence, and a later draft change staying off the published page. Article-template editing and email article selection worked. The shared-body conversion was corrected to explicitly record Puck history; Undo restored the original eight-block email starter. The normal browser draft was untouched. See [content usage](content.md).
+
+Validation: all 81 tests passed, including shared rendering, rich-text/URL validation, independent published snapshots, template adaptation, immutable prepared-email payloads, local roundtrips, invalid-data retention, conflicts and workspace compatibility. Changed-file ESLint and the production build including TypeScript passed. HTTP checks confirmed the content/editor entry links, default article links and rendered article body; an unknown default article returns 404. No runtime dependencies were added.
+
+## Themed newsletter editor and reusable templates
+
+The previous default-Puck `/content` screen is replaced by the Budgetly editor layout from the supplied references: matching rail, collapsible posts/templates/layers panel, centered email canvas, Undo/Redo, zoom/devices and themed property inspector. Website → Newsletter switches to this same interface. Content and Email layout panes share one active Puck provider, with separate per-document session histories. The website editor's existing interface remains available through the bottom Website control.
+
+New post opens Blank, Default templates and My templates. Weekly Letter is the current default; Customize creates an owned copy. Save as template captures body and email layout together. Saved templates have independently autosaved working drafts and an explicit Save template action; starting a post uses the committed version. Each new post receives cloned content, IDs and email layout. Its changes leave the reusable source and other posts intact. Selected document and authored data survive refresh. Existing newsletter designs import once; original workspace/page/article data is retained.
+
+Per-post email layouts now persist with draft/published snapshots, and prepared emails use the chosen layout. Publication checks include a single shared-body slot and email export validation. Generated root IDs and empty Puck metadata do not create false template draft indicators. Templates are stored in the existing versioned local content repository, retaining conflict, backup and recovery guards. Additional default designs, backend persistence and delivery remain future work.
+
+Browser checks in the isolated Incognito session covered the themed layout, blank creation, inline text, context-specific style fields, font-size edits with Undo, saving to My templates, starting from a saved template, independent post content/header edits, correct email rendering, refresh restoration, explicit template commit/reuse, phone canvas, panel collapse and website/newsletter switching. The normal browser draft was untouched.
+
+Validation: all 89 tests passed, including legacy template import, blank/template copies, fresh IDs, independent template drafts and committed starters, metadata normalization, per-post layout snapshots, prepared-email selection and local roundtrips. Production build including TypeScript, changed-file ESLint, formatting and git diff checks passed. The first shipped newsletter design remains Weekly Letter; no new runtime dependencies were added.

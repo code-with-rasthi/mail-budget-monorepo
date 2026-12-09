@@ -1,0 +1,26 @@
+import type { Data, RichText, Slot } from "@puckeditor/core";
+import type { BlockStyle } from "@/components/editor/mock-data";
+
+type Shared = { name: string; style: BlockStyle };
+export type NewsletterProps = {
+  EmailHeader: Shared & { text: RichText };
+  EmailText: Shared & { text: RichText };
+  EmailImage: Shared & { src: string };
+  EmailButton: Shared;
+  EmailDivider: Shared;
+  EmailFooter: Shared & {
+    text: RichText;
+    unsubscribeLabel: string;
+    unsubscribeUrl: string;
+  };
+  EmailColumns: Shared & { left: Slot; right: Slot };
+  EmailArticleBody: Shared & { showTitle: boolean; showMeta: boolean };
+};
+export type NewsletterBlockType = keyof NewsletterProps;
+export type EmailDetails = {
+  subject: string;
+  preheader: string;
+  title?: string;
+};
+export type NewsletterData = Data<NewsletterProps, EmailDetails>;
+export type ExportIssue = { blockId: string; message: string };

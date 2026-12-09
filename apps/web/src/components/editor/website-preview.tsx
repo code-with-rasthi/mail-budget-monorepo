@@ -1,0 +1,231 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { Render, type Data } from "@puckeditor/core";
+import { websiteConfig } from "@/puck/website/config";
+import { WebsiteEnvironmentContext, type SiteParts } from "@/puck/website/environment";
+import { defaultContentLibrary } from "@/content/fixtures";
+import { findArticle, publishedArticles } from "@/content/library";
+import { useContentLibrary } from "@/content/store";
+import type { ArticleDocument } from "@/content/model";
+import { cloudlineArticle } from "@/puck/website/templates/cloudline/article";
+import type { WebsiteRoot } from "@/puck/website/model";
+import type { WebsitePage } from "./workspace-model";
+import styles from "./editor-shell.module.css";
+
+export function WebsitePreview({
+  data,
+  parts,
+  onClose,
+  pages,
+  activePageId,
+  article,
+  articleTemplate,
+}: {
+  data: Data;
+  parts: SiteParts;
+  pages: WebsitePage[];
+  activePageId?: string;
+  article?: ArticleDocument;
+  articleTemplate?: Data;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [phone, setPhone] = useState(false);
+  const scroll = useRef<HTMLDivElement>(null);
+  const contentState = useContentLibrary();
+  const library = contentState?.library ?? defaultContentLibrary;
+  const [location, setLocation] = useState({
+    id: activePageId ?? "",
+    hash: "",
+    visit: 0,
+    slug: article?.slug ?? "",
+  });
+  const [notice, setNotice] = useState("");
+  const currentPage = pages.find((page) => page.id === location.id);
+  const currentArticle = location.slug
+    ? article?.slug === location.slug
+      ? article
+      : findArticle(library, location.slug, !!article)
+    : undefined;
+  const currentData: Data = currentArticle
+    ? (articleTemplate ?? cloudlineArticle)
+    : !location.id || location.id === activePageId
+      ? data
+      : (currentPage?.data ?? data);
+  function navigate(href: string) {
+    if (!href.startsWith("/") || href.startsWith("//")) return false;
+    const url = new URL(href, window.location.origin);
+    const articleSlug = url.pathname.match(/^\/articles\/([a-z0-9-]+)\/?$/)?.[1];
+    if (articleSlug) {
+      if (!findArticle(library, articleSlug)) {
+        setNotice("This article has not been published locally yet.");
+        return true;
+      }
+      setNotice("");
+      setLocation((previous) => ({
+        id: "",
+        hash: "",
+        visit: previous.visit + 1,
+        slug: articleSlug,
+      }));
+      return true;
+    }
+    const target = pages.find(
+      (page) =>
+        page.path === url.pathname.replace(/\/$/, "") ||
+        (page.path === "/" && url.pathname === "/"),
+    );
+    if (!target) {
+      setNotice("This link has no page in the local draft yet.");
+      return true;
+    }
+    setNotice("");
+    setLocation((previous) => ({
+      id: target.id,
+      hash: url.hash.slice(1),
+      visit: previous.visit + 1,
+      slug: "",
+    }));
+    return true;
+  }
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const target = location.hash
+        ? scroll.current?.querySelector<HTMLElement>(
+            `[data-website-anchor="${CSS.escape(location.hash)}"]`,
+          )
+        : null;
+      if (target) target.scrollIntoView({ block: "start" });
+      else scroll.current?.scrollTo({ top: 0 });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [location]);
+  useEffect(() => {
+    const previous = document.activeElement;
+    const element = dialog.current!;
+    element.showModal();
+    return () => {
+      element.close();
+      if (previous instanceof HTMLElement) previous.focus();
+    };
+  }, []);
+  const previewData = (currentData.root.props as Partial<WebsiteRoot>)?.partOnly
+    ? {
+        ...currentData,
+        root: { props: { ...currentData.root.props, partOnly: false } },
+      }
+    : currentData;
+  return (
+    <dialog
+      ref={dialog}
+      className={`${styles.emailDialog} ${styles.websiteDialog}`}
+      aria-label="Website preview"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+    >
+      <header className={styles.previewHeader}>
+        <div>
+          <h2>Website preview</h2>
+          <p>
+            {currentArticle
+              ? `${currentArticle.title} · /articles/${currentArticle.slug}`
+              : currentPage
+                ? `${currentPage.name} · ${currentPage.path}`
+                : String(currentData.root.props?.title || "Your Publication")}
+          </p>
+        </div>
+        <div className={styles.previewHeaderActions}>
+          <select
+            aria-label="Preview page"
+            value={currentArticle ? `article:${currentArticle.id}` : location.id}
+            onChange={(event) => {
+              setNotice("");
+              const selected = event.target.value;
+              const next = selected.startsWith("article:")
+                ? library.records.find((record) => record.id === selected.slice(8))
+                : undefined;
+              setLocation({
+                id: next ? "" : selected,
+                hash: "",
+                visit: location.visit + 1,
+                slug: next ? ((article ? next.draft : next.published)?.slug ?? "") : "",
+              });
+            }}
+          >
+            {!activePageId && <option value="">Shared part</option>}
+            {pages.map((page) => (
+              <option key={page.id} value={page.id}>
+                {page.name}
+              </option>
+            ))}
+            <optgroup label="Articles">
+              {library.records
+                .filter((record) => article || record.published)
+                .map((record) => (
+                  <option key={record.id} value={`article:${record.id}`}>
+                    {(article ? record.draft : record.published)!.title}
+                  </option>
+                ))}
+            </optgroup>
+          </select>
+          <button
+            type="button"
+            aria-label="Desktop website preview"
+            aria-pressed={!phone}
+            onClick={() => setPhone(false)}
+          >
+            Desktop
+          </button>
+          <button
+            type="button"
+            aria-label="Phone website preview"
+            aria-pressed={phone}
+            onClick={() => setPhone(true)}
+          >
+            Phone
+          </button>
+          <button
+            type="button"
+            className={styles.closePreview}
+            aria-label="Close website preview"
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </div>
+      </header>
+      {notice && (
+        <div role="status" className={styles.saveNotice}>
+          {notice}
+        </div>
+      )}
+      <div ref={scroll} className={styles.websitePreviewScroll}>
+        <div className={styles.websitePreviewPage} style={{ width: phone ? 375 : "100%" }}>
+          <WebsiteEnvironmentContext.Provider
+            value={{
+              articles: publishedArticles(library, false),
+              placeholderArticles: publishedArticles(library, true),
+              article: currentArticle,
+              authorProfiles: library.authors,
+              articleHref: (post) =>
+                `/articles/${library.records.find((record) => record.id === post.id)?.published?.slug ?? post.id}`,
+              publicationId: "flywill",
+              editing: false,
+              pagePath: currentArticle
+                ? `/articles/${currentArticle.slug}`
+                : (currentPage?.path ?? "/"),
+              parts,
+              pages,
+              onNavigate: navigate,
+              idPrefix: "preview-",
+            }}
+          >
+            <Render config={websiteConfig} data={previewData} />
+          </WebsiteEnvironmentContext.Provider>
+        </div>
+      </div>
+    </dialog>
+  );
+}

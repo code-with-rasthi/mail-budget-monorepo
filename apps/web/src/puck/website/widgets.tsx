@@ -1,0 +1,1021 @@
+"use client";
+/* Images are user-editable URLs and bundled SVG/PNG assets. */
+/* eslint-disable @next/next/no-img-element */
+import { useEffect, useReducer, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import type { PuckContext } from "@puckeditor/core";
+import type { BlockStyle } from "@/components/editor/mock-data";
+import { hasPhonePadding, paddingStyles } from "../shared/padding";
+import { hasPhoneMargin, marginStyles } from "../shared/margin";
+import { useWebsiteEnvironment } from "./environment";
+import { boxStyle, type CarouselSettings, type VideoItem } from "./model";
+import {
+  carouselIndex,
+  carouselWindow,
+  safeWebsiteLink,
+  isCurrentPageLink,
+  youtubeId,
+  type Article,
+} from "./queries";
+import {
+  archivePage,
+  defaultArchive,
+  archiveSearchOptions,
+  createArchiveView,
+  reduceArchiveView,
+  type ArchiveSettings,
+  type ArchiveView,
+  type ArchiveViewAction,
+} from "./archive";
+import styles from "./website-blocks.module.css";
+
+export function BlockFrame({
+  id,
+  name,
+  anchor,
+  style,
+  puck,
+  children,
+  className = "",
+}: {
+  id: string;
+  name: string;
+  anchor?: string;
+  style: BlockStyle;
+  puck: PuckContext;
+  children: ReactNode;
+  className?: string;
+}) {
+  const env = useWebsiteEnvironment();
+  const ref = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  const editing = puck.isEditing || env.editing;
+  useEffect(() => {
+    if (editing || !style.animation || style.animation === "none") return;
+    const element = ref.current;
+    if (!element) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.08 },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [editing, style.animation]);
+  return (
+    <div
+      ref={(node) => {
+        ref.current = node;
+        puck.dragRef?.(node);
+      }}
+      id={`${env.idPrefix || ""}${anchor || id}`}
+      data-website-anchor={anchor || id}
+      data-budgetly-block-id={id}
+      aria-label={name}
+      data-position={style.position || "relative"}
+      data-width={style.widthMode}
+      data-grid-span={style.columnSpan || style.rowSpan || undefined}
+      data-mobile-hidden={style.hideMobile || undefined}
+      data-mobile-margin-top={hasPhoneMargin(style, "Top") || undefined}
+      data-mobile-margin-right={hasPhoneMargin(style, "Right") || undefined}
+      data-mobile-margin-bottom={hasPhoneMargin(style, "Bottom") || undefined}
+      data-mobile-margin-left={hasPhoneMargin(style, "Left") || undefined}
+      data-mobile-padding-top={hasPhonePadding(style, "Top") || undefined}
+      data-mobile-padding-right={hasPhonePadding(style, "Right") || undefined}
+      data-mobile-padding-bottom={hasPhonePadding(style, "Bottom") || undefined}
+      data-mobile-padding-left={hasPhonePadding(style, "Left") || undefined}
+      data-animation={!editing ? style.animation : undefined}
+      data-visible={visible || undefined}
+      onClickCapture={(event) => {
+        const link = event.target instanceof Element ? event.target.closest("a") : null;
+        if (!link) return;
+        if (editing) {
+          event.preventDefault();
+          return;
+        }
+        const href = link.getAttribute("href");
+        if (!event.defaultPrevented && href && env.onNavigate?.(href)) {
+          event.preventDefault();
+          return;
+        }
+        if (!event.defaultPrevented && href?.startsWith("#") && href.length > 1) {
+          const page = event.currentTarget.closest(`.${styles.page}`);
+          const target = page?.querySelector<HTMLElement>(
+            `[data-website-anchor="${CSS.escape(href.slice(1))}"]`,
+          );
+          if (target) {
+            event.preventDefault();
+            target.scrollIntoView({
+              block: "start",
+              behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+                ? "instant"
+                : "smooth",
+            });
+          }
+        }
+      }}
+      className={`${styles.block} ${className}`}
+      style={
+        {
+          ...boxStyle(style),
+          "--item-column-span": Math.max(1, Math.min(4, Math.round(style.columnSpan || 1))),
+          "--item-row-span": Math.max(1, Math.min(4, Math.round(style.rowSpan || 1))),
+          opacity:
+            !editing && style.animation && style.animation !== "none"
+              ? undefined
+              : style.opacity / 100,
+          "--block-opacity": style.opacity / 100,
+          "--motion-duration": `${style.animationDuration || 700}ms`,
+          "--motion-delay": `${style.animationDelay || 0}ms`,
+          "--block-mobile-margin-top": marginStyles(style, "phone").marginTop,
+          "--block-mobile-margin-right": marginStyles(style, "phone").marginRight,
+          "--block-mobile-margin-bottom": marginStyles(style, "phone").marginBottom,
+          "--block-mobile-margin-left": marginStyles(style, "phone").marginLeft,
+          "--block-mobile-padding-top": paddingStyles(style, "phone").paddingTop,
+          "--block-mobile-padding-right": paddingStyles(style, "phone").paddingRight,
+          "--block-mobile-padding-bottom": paddingStyles(style, "phone").paddingBottom,
+          "--block-mobile-padding-left": paddingStyles(style, "phone").paddingLeft,
+        } as CSSProperties
+      }
+    >
+      {children}
+      {style.overlayOpacity > 0 && (
+        <span
+          aria-hidden
+          className={styles.overlay}
+          style={{
+            background: style.overlay,
+            opacity: style.overlayOpacity / 100,
+            borderRadius: "inherit",
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+export function MenuWidget({
+  items,
+  layout,
+}: {
+  items: { label: string; href: string; pageId?: string }[];
+  layout: "horizontal" | "vertical";
+}) {
+  const { editing, pages, pagePath = "/" } = useWebsiteEnvironment();
+  const [open, setOpen] = useState(false);
+  return (
+    <nav className={styles.menu} data-layout={layout} aria-label="Publication navigation">
+      {layout === "horizontal" && (
+        <button
+          className={styles.menuToggle}
+          type="button"
+          aria-label="Toggle navigation"
+          aria-expanded={open}
+          onClick={() => !editing && setOpen(!open)}
+        >
+          ☰
+        </button>
+      )}
+      <div className={styles.menuLinks} data-open={open || undefined}>
+        {items.map((item, index) => {
+          const href = safeWebsiteLink(
+            item.pageId
+              ? (pages?.find((page) => page.id === item.pageId)?.path ?? "#") +
+                  (item.href.startsWith("#") ? item.href : "")
+              : item.href,
+          );
+          return (
+            <a
+              key={index}
+              href={href}
+              aria-current={isCurrentPageLink(href, pagePath) ? "page" : undefined}
+              onClick={(event) => {
+                if (editing) event.preventDefault();
+                else setOpen(false);
+              }}
+            >
+              {item.label}
+            </a>
+          );
+        })}
+      </div>
+    </nav>
+  );
+}
+export function SubscribeWidget({
+  placeholder,
+  label,
+  compact,
+  icon,
+}: {
+  placeholder: string;
+  label: string;
+  compact: boolean;
+  icon?: string;
+}) {
+  const { editing } = useWebsiteEnvironment();
+  const [message, setMessage] = useState("");
+  return (
+    <div className={styles.subscribe} data-compact={compact || undefined}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!editing) setMessage("Demo only — no subscription was saved.");
+        }}
+      >
+        <input
+          aria-label="Email address"
+          name="email"
+          type="email"
+          required
+          placeholder={placeholder}
+          readOnly={editing}
+        />
+        <button type="submit" aria-label={compact ? "Subscribe" : undefined}>
+          {!compact && label}
+          <span aria-hidden>
+            {icon && /^(https?:\/\/|\/(?!\/))/i.test(icon) ? (
+              <img src={icon} alt="" width={20} height={20} />
+            ) : (
+              "→"
+            )}
+          </span>
+        </button>
+      </form>
+      {message && (
+        <p className={styles.formMessage} role="status">
+          {message}
+        </p>
+      )}
+    </div>
+  );
+}
+function Modal({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const previous = document.activeElement;
+    const element = dialog.current!;
+    element.showModal();
+    return () => {
+      element.close();
+      if (previous instanceof HTMLElement) previous.focus();
+    };
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      className={styles.mediaDialog}
+      aria-label={title}
+      onCancel={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }}
+    >
+      <button
+        type="button"
+        className={styles.closeDialog}
+        onClick={onClose}
+        aria-label="Close media"
+      >
+        ×
+      </button>
+      {children}
+    </dialog>
+  );
+}
+function dateLabel(value: string) {
+  return new Intl.DateTimeFormat("en-US", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(value));
+}
+export function PostCard({
+  post,
+  variant = "standard",
+  showMeta = true,
+  radius = 10,
+  showCategory = false,
+}: {
+  post: Article;
+  variant?: "standard" | "compact" | "lead" | "archive";
+  showMeta?: boolean;
+  radius?: number;
+  showCategory?: boolean;
+}) {
+  const env = useWebsiteEnvironment();
+  const { editing } = env;
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <article
+        className={styles.postCard}
+        data-variant={variant}
+        style={{ "--card-radius": `${radius}px` } as CSSProperties}
+      >
+        <a
+          href={safeWebsiteLink(env.articleHref?.(post) ?? post.href)}
+          onClick={(event) => {
+            if (event.defaultPrevented) return;
+            if (!editing && env.articleHref) return;
+            event.preventDefault();
+            if (!editing) setOpen(true);
+          }}
+        >
+          {variant === "archive" ? (
+            <div className={styles.archiveImage}>
+              <img loading="lazy" src={post.image} alt={post.title} className={styles.postImage} />
+              {showCategory && post.category && (
+                <span className={styles.categoryBadge} data-category={post.category}>
+                  {post.category}
+                </span>
+              )}
+            </div>
+          ) : (
+            <img loading="lazy" src={post.image} alt={post.title} className={styles.postImage} />
+          )}
+          <div className={styles.postBody}>
+            {showMeta && variant === "compact" && (
+              <p className={styles.postMeta}>
+                {dateLabel(post.publishedAt)} · {post.readingMinutes} min read
+              </p>
+            )}
+            <h3>{post.title}</h3>
+            {showMeta && (
+              <p className={styles.postByline}>
+                {variant === "archive"
+                  ? `${dateLabel(post.publishedAt)} · ${post.readingMinutes} min read · ${post.author}`
+                  : variant === "compact"
+                    ? "Parveen Jaffery +1"
+                    : `By: ${post.author}　 ${dateLabel(post.publishedAt)}`}
+              </p>
+            )}
+          </div>
+        </a>
+      </article>
+      {open && (
+        <Modal title={post.title} onClose={() => setOpen(false)}>
+          <div className={styles.articlePreview}>
+            <img src={post.image} alt={post.title} />
+            <p>
+              {dateLabel(post.publishedAt)} · {post.readingMinutes} min read
+            </p>
+            <h2>{post.title}</h2>
+            <p>
+              Sample article for the Cloudline template. Published article content will come from
+              your publication when the backend is connected.
+            </p>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}
+export function PostsWidget({
+  posts,
+  layout,
+  showMeta,
+  radius,
+  archive = defaultArchive,
+  placeholder = false,
+}: {
+  posts: Article[];
+  layout: string;
+  showMeta: boolean;
+  radius: number;
+  archive?: ArchiveSettings;
+  placeholder?: boolean;
+}) {
+  if (layout === "alternating")
+    return (
+      <ArchivePosts
+        posts={posts}
+        radius={radius}
+        showMeta={showMeta}
+        settings={archive}
+        placeholder={placeholder}
+      />
+    );
+  if (!posts.length) return <p className={styles.empty}>No articles match this query.</p>;
+  return (
+    <div className={styles.posts} data-layout={layout}>
+      {layout === "lead-list" ? (
+        <>
+          <PostCard post={posts[0]} variant="lead" showMeta={showMeta} radius={radius} />
+          <div className={styles.postList}>
+            {posts.slice(1).map((post) => (
+              <PostCard
+                key={post.id}
+                post={post}
+                variant="compact"
+                showMeta={showMeta}
+                radius={radius}
+              />
+            ))}
+          </div>
+        </>
+      ) : (
+        posts.map((post) => (
+          <PostCard
+            key={post.id}
+            post={post}
+            variant={layout === "list" ? "compact" : "standard"}
+            showMeta={showMeta}
+            radius={radius}
+          />
+        ))
+      )}
+    </div>
+  );
+}
+
+function ArchivePosts({
+  posts,
+  radius,
+  showMeta,
+  settings,
+  placeholder,
+}: {
+  posts: Article[];
+  radius: number;
+  showMeta: boolean;
+  settings: ArchiveSettings;
+  placeholder: boolean;
+}) {
+  const { editing } = useWebsiteEnvironment();
+  const searchInput = useRef<HTMLInputElement>(null);
+  const [view, dispatch] = useReducer(
+    (view: ArchiveView, action: ArchiveViewAction) => reduceArchiveView(view, action, settings),
+    settings.initialCount,
+    createArchiveView,
+  );
+  const { enabled: showSearch, placeholder: searchPlaceholder } = archiveSearchOptions(settings);
+  const page = archivePage(
+    posts,
+    settings.showCategoryFilter ? view.category : "",
+    view.limit,
+    showSearch ? view.search : "",
+  );
+  return (
+    <section
+      className={styles.archive}
+      aria-label="Article archive"
+      style={{ "--archive-gap": `${settings.gap}px` } as CSSProperties}
+    >
+      <div className={styles.archiveToolbar}>
+        {placeholder && (
+          <span className={styles.demoLabel}>Dummy articles · placeholder images</span>
+        )}
+        <div className={styles.archiveControls}>
+          {showSearch && (
+            <div className={styles.archiveSearch} role="search" aria-label="Archive search">
+              <label>
+                <span className={styles.srOnly}>Search articles</span>
+                <input
+                  ref={searchInput}
+                  type="search"
+                  aria-label="Search articles"
+                  placeholder={searchPlaceholder}
+                  value={view.search}
+                  disabled={editing}
+                  autoComplete="off"
+                  onChange={(event) => dispatch({ type: "search", value: event.target.value })}
+                />
+              </label>
+              {view.search && (
+                <button
+                  type="button"
+                  disabled={editing}
+                  aria-label="Clear search"
+                  onClick={() => {
+                    dispatch({ type: "search", value: "" });
+                    searchInput.current?.focus();
+                  }}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          )}
+          {settings.showCategoryFilter && (
+            <label className={styles.archiveFilter}>
+              <span className={styles.srOnly}>Filter articles by category</span>
+              <select
+                aria-label="Filter articles by category"
+                value={view.category}
+                disabled={editing}
+                onChange={(event) => {
+                  dispatch({ type: "category", value: event.target.value });
+                }}
+              >
+                <option value="">All categories</option>
+                {page.categories.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      </div>
+      {page.rows.length ? (
+        <div className={styles.archiveRows}>
+          {page.rows.map((row, index) => (
+            <div
+              className={styles.archiveRow}
+              data-columns={index % 2 === 0 ? 2 : 3}
+              key={row[0].id}
+            >
+              {row.map((post) => (
+                <PostCard
+                  key={post.id}
+                  post={post}
+                  variant="archive"
+                  radius={radius}
+                  showMeta={showMeta}
+                  showCategory={settings.showCategories}
+                />
+              ))}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className={styles.empty}>
+          No articles found.
+          {showSearch || settings.showCategoryFilter ? " Try another search or category." : ""}
+        </p>
+      )}
+      <div className={styles.archiveMore}>
+        {settings.showLoadMore && page.hasMore && (
+          <button
+            type="button"
+            disabled={editing}
+            onClick={() => dispatch({ type: "more", total: page.total })}
+          >
+            Load more
+          </button>
+        )}
+        <p role="status">
+          Showing {page.shown} of {page.total} articles
+        </p>
+      </div>
+    </section>
+  );
+}
+export function VideoCard({
+  video,
+  radius,
+  onPlaying,
+}: {
+  video: VideoItem;
+  radius: number;
+  onPlaying: (playing: boolean) => void;
+}) {
+  const { editing } = useWebsiteEnvironment();
+  const [playing, setPlaying] = useState(false);
+  const id = youtubeId(video.url);
+  const close = () => {
+    setPlaying(false);
+    onPlaying(false);
+  };
+  return (
+    <div className={styles.videoCard}>
+      <button
+        type="button"
+        className={styles.videoThumb}
+        style={{ borderRadius: radius }}
+        aria-label={`Play ${video.title}`}
+        disabled={!id}
+        onClick={() => {
+          if (!editing) {
+            setPlaying(true);
+            onPlaying(true);
+          }
+        }}
+      >
+        {video.thumbnail ? (
+          <img loading="lazy" src={video.thumbnail} alt="" />
+        ) : (
+          <span className={styles.geminiThumb}>
+            <small>✦ Gemini 4 Argon</small>
+            <strong>4</strong>
+          </span>
+        )}
+        {!video.thumbnail && (
+          <span className={styles.playIcon} aria-hidden>
+            ▶
+          </span>
+        )}
+      </button>
+      <h3>{video.title}</h3>
+      <div className={styles.videoMeta}>
+        <span>{video.date}</span>
+        <span>{video.duration}</span>
+      </div>
+      {playing && id && (
+        <Modal title={video.title} onClose={close}>
+          <iframe
+            className={styles.videoPlayer}
+            src={`https://www.youtube-nocookie.com/embed/${id}?autoplay=1`}
+            title={video.title}
+            allow="autoplay; encrypted-media; picture-in-picture"
+            allowFullScreen
+            referrerPolicy="strict-origin-when-cross-origin"
+          />
+        </Modal>
+      )}
+    </div>
+  );
+}
+export function CarouselWidget({
+  source,
+  posts,
+  videos,
+  settings,
+  children,
+}: {
+  source: string;
+  posts: Article[];
+  videos: VideoItem[];
+  settings: CarouselSettings;
+  children?: ReactNode;
+}) {
+  const { editing } = useWebsiteEnvironment();
+  const length = source === "posts" ? posts.length : videos.length;
+  const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [mobile, setMobile] = useState(false);
+  const carousel = useRef<HTMLDivElement>(null);
+  const touch = useRef<number | null>(null);
+  const center = settings.layout === "center" && length >= 3;
+  const {
+    start: indexSafe,
+    stops,
+    count,
+    order,
+  } = carouselWindow(
+    length,
+    mobile ? settings.mobileVisible : center ? 3 : settings.visible,
+    index,
+    settings.loop,
+  );
+  const move = (delta: number) => {
+    if (!editing && !playing)
+      setIndex((current) => carouselIndex(current, delta, stops, settings.loop));
+  };
+  useEffect(() => {
+    const element = carousel.current?.closest(`.${styles.page}`) || carousel.current;
+    if (!element) return;
+    const observer = new ResizeObserver((entries) =>
+      setMobile(entries[0].contentRect.width <= 620),
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [source]);
+  useEffect(() => {
+    if (
+      source === "custom" ||
+      editing ||
+      paused ||
+      playing ||
+      !settings.autoplay ||
+      stops < 2 ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return;
+    const timer = window.setInterval(
+      () => {
+        if (
+          document.visibilityState === "visible" &&
+          !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        )
+          setIndex((current) => carouselIndex(current, 1, stops, settings.loop));
+      },
+      Math.max(1000, settings.interval),
+    );
+    return () => window.clearInterval(timer);
+  }, [
+    source,
+    editing,
+    paused,
+    playing,
+    settings.autoplay,
+    settings.interval,
+    settings.loop,
+    stops,
+  ]);
+  if (source === "custom") return <CustomCarousel settings={settings}>{children}</CustomCarousel>;
+  if (!length)
+    return <p className={styles.empty}>No carousel items. Add videos or adjust the post query.</p>;
+  return (
+    <div
+      ref={carousel}
+      className={styles.carousel}
+      role="region"
+      aria-roledescription="carousel"
+      aria-label={source === "posts" ? "Featured stories carousel" : "AI Academy carousel"}
+      tabIndex={editing ? -1 : 0}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocusCapture={() => setPaused(true)}
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setPaused(false);
+      }}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === "ArrowRight") {
+          event.preventDefault();
+          move(1);
+        }
+        if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          move(-1);
+        }
+      }}
+      onTouchStart={(event) => {
+        touch.current = event.touches[0].clientX;
+      }}
+      onTouchEnd={(event) => {
+        if (
+          touch.current !== null &&
+          Math.abs(event.changedTouches[0].clientX - touch.current) > 40
+        )
+          move(event.changedTouches[0].clientX < touch.current ? 1 : -1);
+        touch.current = null;
+      }}
+      style={
+        {
+          "--visible": Math.min(settings.visible, length),
+          "--mobile-visible": Math.min(settings.mobileVisible, length),
+          "--carousel-gap": `${settings.gap}px`,
+          "--transition": `${settings.transition}ms`,
+        } as CSSProperties
+      }
+    >
+      {settings.arrows && (
+        <div className={styles.carouselControls}>
+          <button
+            type="button"
+            aria-label={`Previous ${source === "posts" ? "story" : "video"}`}
+            disabled={playing || (!settings.loop && indexSafe === 0)}
+            onClick={() => move(-1)}
+          >
+            ⟵
+          </button>
+          <button
+            type="button"
+            aria-label={`Next ${source === "posts" ? "story" : "video"}`}
+            disabled={playing || (!settings.loop && indexSafe === stops - 1)}
+            onClick={() => move(1)}
+          >
+            ⟶
+          </button>
+        </div>
+      )}
+      <div className={styles.carouselWindow}>
+        <div
+          key={indexSafe}
+          className={`${styles.carouselTrack} ${center ? styles.centerTrack : ""}`}
+        >
+          {order.map((item, offset) => (
+            <div
+              key={source === "posts" ? posts[item].id : item}
+              className={styles.carouselItem}
+              inert={(!editing && offset >= count) || undefined}
+              aria-hidden={(!editing && offset >= count) || undefined}
+              data-active={(center && offset === 1) || undefined}
+            >
+              {source === "posts" ? (
+                <PostCard post={posts[item]} radius={settings.cardRadius} />
+              ) : (
+                <VideoCard
+                  video={videos[item]}
+                  radius={settings.cardRadius}
+                  onPlaying={setPlaying}
+                />
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+      {settings.dots && (
+        <div className={styles.carouselDots}>
+          {Array.from({ length: stops }, (_, item) => (
+            <button
+              key={item}
+              type="button"
+              aria-label={`Go to slide ${item + 1}`}
+              aria-current={indexSafe === item ? "true" : undefined}
+              onClick={() => !editing && !playing && setIndex(item)}
+            />
+          ))}
+        </div>
+      )}
+      <span className={styles.srOnly} aria-live={settings.autoplay ? "off" : "polite"}>
+        Slide {indexSafe + 1} of {stops}
+      </span>
+    </div>
+  );
+}
+
+function CustomCarousel({
+  settings,
+  children,
+}: {
+  settings: CarouselSettings;
+  children: ReactNode;
+}) {
+  const { editing } = useWebsiteEnvironment();
+  const viewport = useRef<HTMLDivElement>(null);
+  const [paused, setPaused] = useState(false);
+  const [position, setPosition] = useState({
+    index: 0,
+    count: 0,
+    atEnd: false,
+  });
+  const animation = useRef(0);
+  function track() {
+    return viewport.current?.querySelector<HTMLElement>(`.${styles.customTrack}`);
+  }
+  function goTo(target: number) {
+    const element = track();
+    if (!element || editing) return;
+    cancelAnimationFrame(animation.current);
+    const start = element.scrollLeft;
+    const duration = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? 0
+      : settings.transition;
+    if (duration <= 0) {
+      element.scrollLeft = target;
+      return;
+    }
+    const begun = performance.now();
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - begun) / duration);
+      element.scrollLeft = start + (target - start) * (1 - Math.pow(1 - progress, 3));
+      if (progress < 1) animation.current = requestAnimationFrame(tick);
+    };
+    animation.current = requestAnimationFrame(tick);
+  }
+  function move(delta: number) {
+    const element = track();
+    if (!element) return;
+    const step =
+      (element.firstElementChild as HTMLElement | null)?.offsetWidth || element.clientWidth;
+    const atEnd = element.scrollLeft >= element.scrollWidth - element.clientWidth - 3;
+    const target =
+      settings.loop && delta > 0 && atEnd
+        ? 0
+        : settings.loop && delta < 0 && element.scrollLeft <= 0
+          ? element.scrollWidth - element.clientWidth
+          : element.scrollLeft + delta * (step + settings.gap);
+    goTo(Math.max(0, Math.min(element.scrollWidth - element.clientWidth, target)));
+  }
+  useEffect(() => {
+    const element = viewport.current?.querySelector<HTMLElement>(`.${styles.customTrack}`);
+    if (!element) return;
+    const update = () => {
+      const step =
+        (element.firstElementChild as HTMLElement | null)?.offsetWidth || element.clientWidth;
+      setPosition({
+        index: Math.round(element.scrollLeft / (step + settings.gap)),
+        count: element.children.length,
+        atEnd: element.scrollLeft >= element.scrollWidth - element.clientWidth - 3,
+      });
+    };
+    const resize = new ResizeObserver(update);
+    const mutation = new MutationObserver(update);
+    resize.observe(element);
+    mutation.observe(element, { childList: true });
+    element.addEventListener("scroll", update);
+    return () => {
+      resize.disconnect();
+      mutation.disconnect();
+      element.removeEventListener("scroll", update);
+      cancelAnimationFrame(animation.current);
+    };
+  }, [settings.gap]);
+  useEffect(() => {
+    if (
+      editing ||
+      paused ||
+      !settings.autoplay ||
+      position.count < 2 ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return;
+    const timer = window.setInterval(
+      () => {
+        const element = viewport.current?.querySelector<HTMLElement>(`.${styles.customTrack}`);
+        if (!element || document.visibilityState !== "visible") return;
+        const step =
+          ((element.firstElementChild as HTMLElement | null)?.offsetWidth || element.clientWidth) +
+          settings.gap;
+        const max = element.scrollWidth - element.clientWidth;
+        element.scrollTo({
+          left:
+            element.scrollLeft >= max - 3 && settings.loop
+              ? 0
+              : Math.min(max, element.scrollLeft + step),
+          behavior: "smooth",
+        });
+      },
+      Math.max(1000, settings.interval),
+    );
+    return () => window.clearInterval(timer);
+  }, [
+    editing,
+    paused,
+    settings.autoplay,
+    settings.interval,
+    settings.loop,
+    settings.gap,
+    position.count,
+  ]);
+  return (
+    <div
+      ref={viewport}
+      className={styles.carousel}
+      role="region"
+      aria-roledescription="carousel"
+      aria-label="Custom slides carousel"
+      tabIndex={editing ? -1 : 0}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocusCapture={() => setPaused(true)}
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setPaused(false);
+      }}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (["ArrowLeft", "ArrowRight"].includes(event.key)) {
+          event.preventDefault();
+          move(event.key === "ArrowLeft" ? -1 : 1);
+        }
+      }}
+      style={
+        {
+          "--visible": settings.visible,
+          "--mobile-visible": settings.mobileVisible,
+          "--carousel-gap": `${settings.gap}px`,
+        } as CSSProperties
+      }
+    >
+      {settings.arrows && (
+        <div className={styles.carouselControls}>
+          <button
+            type="button"
+            aria-label="Previous custom slide"
+            disabled={!settings.loop && position.index === 0}
+            onClick={() => move(-1)}
+          >
+            ⟵
+          </button>
+          <button
+            type="button"
+            aria-label="Next custom slide"
+            disabled={!settings.loop && position.atEnd}
+            onClick={() => move(1)}
+          >
+            ⟶
+          </button>
+        </div>
+      )}
+      {children}
+      {settings.dots && (
+        <div className={styles.carouselDots}>
+          {Array.from({ length: position.count }, (_, i) => (
+            <button
+              type="button"
+              key={i}
+              aria-label={`Go to custom slide ${i + 1}`}
+              aria-current={position.index === i ? "true" : undefined}
+              onClick={() => {
+                const element = track();
+                const step =
+                  ((element?.firstElementChild as HTMLElement | null)?.offsetWidth || 0) +
+                  settings.gap;
+                goTo(i * step);
+              }}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

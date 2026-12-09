@@ -1,0 +1,66 @@
+.page {
+  width: 100%;
+  max-width: 600px;
+  min-height: 650px;
+  margin: 0 auto;
+  background: #fff;
+  color: #29334a;
+  font-family: Arial, sans-serif;
+  container-type: inline-size;
+}
+.block {
+  min-width: 0;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+.copy {
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+  white-space: pre-wrap;
+}
+.image {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 0;
+}
+.missingImage {
+  display: grid;
+  place-items: center;
+  min-height: 150px;
+  background: #f4f5f7;
+  color: #9aa2b0;
+  font-size: 12px;
+}
+.button {
+  display: inline-block;
+  box-sizing: border-box;
+  text-decoration: none;
+}
+.footerLink {
+  margin: 12px 0 0;
+  font: inherit;
+}
+.columns {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.column {
+  width: 50%;
+  vertical-align: top;
+}
+@container (max-width: 440px) {
+  .column {
+    display: block;
+    width: 100%;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+  .column + .column {
+    padding-top: 16px;
+  }
+}

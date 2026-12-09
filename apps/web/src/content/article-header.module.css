@@ -1,0 +1,124 @@
+.breadcrumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.breadcrumbs li {
+  display: flex;
+  gap: 5px;
+  min-width: 0;
+}
+.breadcrumbs li:last-child {
+  flex: 1 1 200px;
+}
+.breadcrumbs [aria-current] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.breadcrumbs a {
+  color: inherit;
+  text-decoration: none;
+}
+.breadcrumbs a:hover {
+  text-decoration: underline;
+}
+.byline {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.byline > * {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.authors {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.avatars {
+  display: flex;
+  flex-shrink: 0;
+  padding-left: 0;
+}
+.avatar {
+  width: var(--avatar-size, 32px);
+  height: var(--avatar-size, 32px);
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #e6f2ff;
+  color: #216ddd;
+  font-size: 11px;
+  font-weight: 600;
+  border: 2px solid white;
+  box-sizing: border-box;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.avatars .avatar + .avatar {
+  margin-left: -9px;
+}
+.avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.authorNames {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.date {
+  display: block;
+  font-size: 0.92em;
+  font-weight: 400;
+  color: #71839d;
+  margin-top: 3px;
+}
+.shares {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.shares a {
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #f3f9ff;
+  color: #2678e8;
+  text-decoration: none;
+  font-family: Arial, sans-serif;
+  font-size: 17px;
+  font-weight: 600;
+}
+.shares a:hover {
+  background: #dfedff;
+}
+.shares a:focus-visible,
+.breadcrumbs a:focus-visible {
+  outline: 2px solid #2678e8;
+  outline-offset: 3px;
+}
+@media (max-width: 600px) {
+  .byline {
+    gap: 18px !important;
+  }
+  .shares a {
+    width: 36px;
+    height: 36px;
+  }
+}

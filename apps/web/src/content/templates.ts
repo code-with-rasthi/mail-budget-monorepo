@@ -1,0 +1,240 @@
+import type { BodyData, BodyStyle, ContentLibrary, NewsletterDesign } from "./model";
+import type { Data } from "@puckeditor/core";
+import { defaultBodyStyle } from "./model.ts";
+import type { NewsletterData } from "../puck/newsletter/model";
+import { articleEmailTemplate } from "./email-template.ts";
+import { emailStyle, normalizedEmailStyle } from "../puck/newsletter/render.ts";
+import { escapeContent } from "./render.ts";
+import { clonePageData } from "../components/editor/workspace-model.ts";
+import { validBody } from "./library.ts";
+
+/** Import the pre-existing starter's editable story; header/footer remain email layout. */
+export function newsletterBody(
+  source: NewsletterData,
+  fallback: BodyData = { root: { props: {} }, content: [] },
+): BodyData {
+  if (source.content.some((node) => node.type === "EmailArticleBody"))
+    return structuredClone(fallback);
+  type Node = { type: string; props: Record<string, unknown> };
+  const walk = (items: unknown): unknown[] =>
+    Array.isArray(items)
+      ? items.flatMap((node: Node) => {
+          const p = node.props;
+          const old = normalizedEmailStyle(p.style as Parameters<typeof normalizedEmailStyle>[0]);
+          const style: BodyStyle = {
+            ...defaultBodyStyle,
+            fontSize: old.fontSize,
+            lineHeight: old.lineHeight,
+            color: old.color,
+            background: old.background,
+            padding: old.padding,
+            gap: old.gap,
+            radius: old.radius,
+            align: old.align as BodyStyle["align"],
+          };
+          const common = { id: String(p.id), name: String(p.name ?? node.type), style };
+          if (node.type === "EmailText") {
+            const text = escapeContent(p.text).replace(/\r\n|\n|\r/g, "<br>");
+            return [
+              {
+                type: "BodyText",
+                props: {
+                  ...common,
+                  html: `<p>${["Bold", "Semibold"].includes(old.weight) ? `<strong>${text}</strong>` : text}</p>`,
+                },
+              },
+            ];
+          }
+          if (node.type === "EmailImage")
+            return [{ type: "BodyImage", props: { ...common, src: String(p.src), alt: old.alt } }];
+          if (node.type === "EmailButton")
+            return [{ type: "BodyButton", props: { ...common, label: old.label, href: old.url } }];
+          if (node.type === "EmailDivider") return [{ type: "BodyDivider", props: common }];
+          if (node.type === "EmailColumns")
+            return [
+              {
+                type: "BodyColumns",
+                props: { ...common, left: walk(p.left), right: walk(p.right) },
+              },
+            ];
+          return [];
+        })
+      : [];
+  return { root: { props: {} }, content: walk(source.content) } as BodyData;
+}
+export function blankNewsletterDesign(): NewsletterDesign {
+  const email: NewsletterData = {
+    root: { props: { subject: "", preheader: "" } },
+    content: [
+      {
+        type: "EmailHeader",
+        props: {
+          id: "blank-brand",
+          name: "Publication header",
+          text: "YOUR PUBLICATION",
+          style: emailStyle({ fontSize: 14, weight: "Bold", color: "#FF704B", padding: 24 }),
+        },
+      },
+      {
+        type: "EmailFooter",
+        props: {
+          id: "blank-footer",
+          name: "Publication footer",
+          text: "Your publication · Your address",
+          unsubscribeLabel: "Unsubscribe",
+          unsubscribeUrl: "{{unsubscribe_url}}",
+          style: emailStyle({ fontSize: 12, padding: 24, color: "#8A91A0" }),
+        },
+      },
+    ],
+  };
+  return {
+    name: "Blank",
+    body: { root: { props: {} }, content: [] },
+    email: articleEmailTemplate(email),
+  };
+}
+export function upgradeNewsletterTemplates(
+  library: ContentLibrary,
+  source: NewsletterData,
+): ContentLibrary {
+  if (library.templates !== undefined) return library;
+  return {
+    ...library,
+    templates: [
+      {
+        id: "existing-newsletter",
+        name: "Existing newsletter design",
+        body: newsletterBody(source, library.records[0].draft.body),
+        email: articleEmailTemplate(source),
+      },
+    ],
+  };
+}
+export function validateDesign(design: NewsletterDesign) {
+  if (!design.name.trim() || design.name.trim().length > 80)
+    throw new Error("Enter a template name of 1–80 characters.");
+  if (!validBody(design.body)) throw new Error("This template has invalid content blocks.");
+  if (design.email.content.filter((node) => node.type === "EmailArticleBody").length !== 1)
+    throw new Error("Add exactly one Newsletter body block in Email layout.");
+  if (!design.email.content.some((node) => node.type === "EmailFooter"))
+    throw new Error("Add an email footer with an unsubscribe link.");
+}
+export function saveNewsletterTemplate(
+  library: ContentLibrary,
+  id: string,
+  design: NewsletterDesign,
+): ContentLibrary {
+  validateDesign(design);
+  const existing = library.templates ?? [];
+  if (existing.length >= 100 && !existing.some((item) => item.id === id))
+    throw new Error("This local library supports up to 100 templates.");
+  const template = {
+    id,
+    name: design.name.trim(),
+    body: structuredClone(design.body),
+    email: structuredClone(design.email),
+  };
+  return {
+    ...library,
+    templates: existing.some((item) => item.id === id)
+      ? existing.map((item) => (item.id === id ? template : item))
+      : [...existing, template],
+  };
+}
+export function updateNewsletterTemplateDraft(
+  library: ContentLibrary,
+  id: string,
+  draft: NewsletterDesign,
+): ContentLibrary {
+  const templates = library.templates ?? [];
+  const saved = templates.find((item) => item.id === id);
+  if (!saved) throw new Error("This template no longer exists.");
+  const same = sameDesign;
+  if (same(saved, draft)) {
+    if (!saved.draft) return library;
+    return {
+      ...library,
+      templates: templates.map((item) =>
+        item.id === id
+          ? { id: item.id, name: item.name, body: item.body, email: item.email }
+          : item,
+      ),
+    };
+  }
+  if (saved.draft && same(saved.draft, draft)) return library;
+  return {
+    ...library,
+    templates: templates.map((item) =>
+      item.id === id
+        ? {
+            ...item,
+            draft: {
+              name: draft.name,
+              body: structuredClone(draft.body),
+              email: structuredClone(draft.email),
+            },
+          }
+        : item,
+    ),
+  };
+}
+
+const sameDesign = (left: NewsletterDesign, right: NewsletterDesign) =>
+  JSON.stringify(comparableDesign(left)) === JSON.stringify(comparableDesign(right));
+export function newsletterTemplateHasChanges(
+  template: NewsletterDesign & { draft?: NewsletterDesign },
+) {
+  return !!template.draft && !sameDesign(template, template.draft);
+}
+
+function comparableDesign(design: NewsletterDesign) {
+  const document = (source: Data) => {
+    const copy = structuredClone(source);
+    if (copy.root.props) delete (copy.root.props as Record<string, unknown>).id;
+    return copy;
+  };
+  const normalize = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(normalize);
+    if (value !== null && typeof value === "object")
+      return Object.fromEntries(
+        Object.entries(value)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .filter(
+            ([key, value]) =>
+              !(
+                ["readOnly", "zones"].includes(key) &&
+                value !== null &&
+                typeof value === "object" &&
+                !Object.keys(value).length
+              ),
+          )
+          .map(([key, value]) => [key, normalize(value)]),
+      );
+    return value;
+  };
+  return normalize({
+    name: design.name,
+    body: document(design.body),
+    email: document(design.email),
+  });
+}
+export function createPostFromTemplate(
+  library: ContentLibrary,
+  record: ContentLibrary["records"][number],
+  design: NewsletterDesign,
+  templateId?: string,
+): ContentLibrary {
+  if (library.records.length >= 200)
+    throw new Error("This local library supports up to 200 posts.");
+  if (library.records.some((item) => item.id === record.id))
+    throw new Error("A post already uses this ID.");
+  const draft = {
+    ...structuredClone(record.draft),
+    body: clonePageData(design.body, `${record.id}-body`) as BodyData,
+    emailTemplate: clonePageData(design.email, `${record.id}-email`) as NewsletterData,
+    templateId,
+    templateName: design.name,
+  };
+  return { ...library, records: [...library.records, { ...record, draft }] };
+}
