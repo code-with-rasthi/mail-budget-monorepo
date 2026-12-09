@@ -1,14 +1,18 @@
 import { validateEnv } from './env.js';
 
 describe('validateEnv', () => {
-  const base = { DATABASE_URL: 'postgresql://u:p@localhost:5432/db' };
+  const base = {
+    DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
+    JWT_SECRET: 'x'.repeat(32),
+  };
 
   it('applies defaults', () => {
     expect(validateEnv(base)).toEqual({
       NODE_ENV: 'development',
       PORT: 4000,
       WEB_ORIGIN: 'http://localhost:3000',
-      DATABASE_URL: base.DATABASE_URL,
+      API_URL: 'http://localhost:4000',
+      ...base,
     });
   });
 
@@ -17,7 +21,26 @@ describe('validateEnv', () => {
   });
 
   it('rejects a missing or non-postgres DATABASE_URL', () => {
-    expect(() => validateEnv({})).toThrow(/DATABASE_URL/);
-    expect(() => validateEnv({ DATABASE_URL: 'mysql://x' })).toThrow(/postgres/);
+    expect(() => validateEnv({ JWT_SECRET: base.JWT_SECRET })).toThrow(
+      /DATABASE_URL/,
+    );
+    expect(() => validateEnv({ ...base, DATABASE_URL: 'mysql://x' })).toThrow(
+      /postgres/,
+    );
+  });
+
+  it('rejects a missing or short JWT_SECRET', () => {
+    expect(() => validateEnv({ DATABASE_URL: base.DATABASE_URL })).toThrow(
+      /JWT_SECRET/,
+    );
+    expect(() => validateEnv({ ...base, JWT_SECRET: 'short' })).toThrow(
+      /32 characters/,
+    );
+  });
+
+  it('treats blank OAuth values as not set', () => {
+    expect(
+      validateEnv({ ...base, GOOGLE_CLIENT_ID: '' }).GOOGLE_CLIENT_ID,
+    ).toBeUndefined();
   });
 });

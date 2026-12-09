@@ -1,0 +1,30 @@
+import { z } from 'zod';
+
+const role = z.enum(['OWNER', 'ADMIN', 'EDITOR', 'WRITER']);
+
+export const updateMemberSchema = z
+  .object({ role, status: z.enum(['ACTIVE', 'SUSPENDED']) })
+  .partial()
+  .strict()
+  .refine(
+    (v) => v.role !== undefined || v.status !== undefined,
+    'Send a role or a status',
+  );
+export type UpdateMemberInput = z.infer<typeof updateMemberSchema>;
+
+export const createInvitationSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(254)
+    .pipe(z.email('Enter a valid email address')),
+  role: role.default('WRITER'),
+});
+export type CreateInvitationInput = z.infer<typeof createInvitationSchema>;
+
+export const acceptInvitationSchema = z.object({
+  token: z.string().min(20).max(200),
+});
+
+export const uuidParam = z.uuid();

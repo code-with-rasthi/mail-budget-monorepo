@@ -1,0 +1,200 @@
+import { Injectable } from '@nestjs/common';
+import type { MemberRole, Prisma } from '../generated/prisma/client.js';
+import { permissionsFor } from '../access/permissions.js';
+import { AssetsService } from '../assets/assets.service.js';
+import { apiError } from '../common/errors.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import type {
+  CreatePublicationInput,
+  UpdatePublicationInput,
+} from './publications.schemas.js';
+import { RESERVED_SLUGS, slugify, slugProblem } from './slug.js';
+
+const PUBLICATION_SELECT = {
+  id: true,
+  name: true,
+  slug: true,
+  description: true,
+  logoAssetId: true,
+  brandColor: true,
+  category: true,
+  language: true,
+  timezone: true,
+  onboardingStep: true,
+  onboardingCompletedAt: true,
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.PublicationSelect;
+
+type PublicationRow = Prisma.PublicationGetPayload<{
+  select: typeof PUBLICATION_SELECT;
+}>;
+
+/** The publication as the API returns it, with the caller's role and what it lets them do. */
+function view(publication: PublicationRow, role: MemberRole) {
+  return { ...publication, role, permissions: permissionsFor(role) };
+}
+
+function slugTaken() {
+  const message = 'That URL is already taken';
+  return apiError(409, 'slug_taken', message, [{ path: 'slug', message }]);
+}
+
+function isUniqueViolation(err: unknown) {
+  return (err as { code?: string }).code === 'P2002';
+}
+
+@Injectable()
+export class PublicationsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly assets: AssetsService,
+  ) {}
+
+  /** Publications the user is an active member of. */
+  async listForUser(userId: string) {
+    const memberships = await this.prisma.publicationMember.findMany({
+      where: { userId, status: 'ACTIVE', publication: { deletedAt: null } },
+      select: { role: true, publication: { select: PUBLICATION_SELECT } },
+      orderBy: { createdAt: 'asc' },
+    });
+    return memberships.map((m) => view(m.publication, m.role));
+  }
+
+  async get(publicationId: string, role: MemberRole) {
+    const publication = await this.prisma.publication.findUniqueOrThrow({
+      where: { id: publicationId },
+      select: PUBLICATION_SELECT,
+    });
+    return view(publication, role);
+  }
+
+  async slugAvailability(slug: string) {
+    const problem = slugProblem(slug);
+    if (problem) return { slug, available: false, reason: problem };
+    const taken = await this.prisma.publication.findUnique({
+      where: { slug },
+      select: { id: true },
+    });
+    return taken
+      ? { slug, available: false, reason: 'taken' as const }
+      : { slug, available: true };
+  }
+
+  /**
+   * Creates a publication with the caller as its owner, default email settings
+   * and an author profile for the caller, so they can publish straight away.
+   */
+  async create(userId: string, input: CreatePublicationInput) {
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { name: true, email: true },
+    });
+    if (input.slug && slugProblem(input.slug) === 'reserved') {
+      const message = 'That URL is reserved';
+      throw apiError(400, 'slug_reserved', message, [
+        { path: 'slug', message },
+      ]);
+    }
+
+    // A generated slug can lose a race with another sign-up; try a couple of times.
+    for (let attempt = 0; ; attempt++) {
+      const slug =
+        input.slug ?? (await this.freeSlugFor(input.name, attempt > 0));
+      try {
+        const publication = await this.prisma.publication.create({
+          data: {
+            name: input.name,
+            slug,
+            description: input.description ?? null,
+            brandColor: input.brandColor,
+            category: input.category ?? null,
+            language: input.language,
+            timezone: input.timezone,
+            createdById: userId,
+            members: { create: { userId, role: 'OWNER' } },
+            emailSettings: { create: { fromName: input.name } },
+            authorProfiles: {
+              create: {
+                userId,
+                displayName: user.name ?? user.email.split('@')[0],
+                createdById: userId,
+              },
+            },
+          },
+          select: PUBLICATION_SELECT,
+        });
+        return view(publication, 'OWNER');
+      } catch (err) {
+        if (!isUniqueViolation(err)) throw err;
+        if (input.slug || attempt >= 2) throw slugTaken();
+      }
+    }
+  }
+
+  async update(
+    publicationId: string,
+    role: MemberRole,
+    input: UpdatePublicationInput,
+  ) {
+    if (input.slug && slugProblem(input.slug) === 'reserved') {
+      const message = 'That URL is reserved';
+      throw apiError(400, 'slug_reserved', message, [
+        { path: 'slug', message },
+      ]);
+    }
+    if (input.logoAssetId)
+      await this.assets.assertUsable(
+        publicationId,
+        input.logoAssetId,
+        'logoAssetId',
+      );
+
+    const { onboardingCompleted, ...rest } = input;
+    try {
+      const publication = await this.prisma.publication.update({
+        where: { id: publicationId },
+        data: {
+          ...rest,
+          ...(onboardingCompleted ? { onboardingCompletedAt: new Date() } : {}),
+        },
+        select: PUBLICATION_SELECT,
+      });
+      return view(publication, role);
+    } catch (err) {
+      if (isUniqueViolation(err)) throw slugTaken();
+      throw err;
+    }
+  }
+
+  /** Soft delete: content stays for recovery, the publication disappears for everyone. */
+  async remove(publicationId: string) {
+    await this.prisma.publication.update({
+      where: { id: publicationId },
+      data: { deletedAt: new Date() },
+    });
+  }
+
+  /** "Café Weekly" → cafe-weekly, or cafe-weekly-2 … if taken. */
+  private async freeSlugFor(name: string, randomize: boolean): Promise<string> {
+    let base = slugify(name);
+    if (base.length < 3) base = `${base || 'my'}-publication`.replace(/^-/, '');
+    base = base.slice(0, 34).replace(/-+$/, '');
+    if (randomize) return `${base}-${Math.random().toString(36).slice(2, 6)}`;
+
+    const taken = new Set(
+      (
+        await this.prisma.publication.findMany({
+          where: { slug: { startsWith: base } },
+          select: { slug: true },
+        })
+      ).map((p) => p.slug),
+    );
+    if (!taken.has(base) && !RESERVED_SLUGS.has(base)) return base;
+    for (let n = 2; n < 1000; n++) {
+      const candidate = `${base}-${n}`;
+      if (!taken.has(candidate)) return candidate;
+    }
+    return `${base}-${Math.random().toString(36).slice(2, 6)}`;
+  }
+}

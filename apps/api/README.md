@@ -45,3 +45,61 @@ Inject `PrismaService` anywhere; `PrismaModule` is global.
 pnpm test        # unit
 pnpm test:e2e    # needs Postgres running
 ```
+
+## Auth
+
+Users sign up with **email and password** or **Google**. Code lives in `src/auth/`.
+
+| Route | Auth | What it does |
+| --- | --- | --- |
+| `POST /v1/auth/signup` `{ email, password, name? }` | public, 5/min per IP | Creates the account, signs in, returns the user (409 if the email is taken) |
+| `POST /v1/auth/login` `{ email, password }` | public, 10/min per IP | Signs in, returns the user (401 "Incorrect email or password") |
+| `GET /v1/auth/providers` | public | Enabled OAuth providers (`["google"]` when configured) |
+| `GET /v1/auth/google?redirectTo=/path` | public | Redirects to Google |
+| `GET /v1/auth/google/callback` | public | Creates/links the user, sets cookies, redirects to the web app (`/onboarding` for new users, `/login?error=…` on failure) |
+| `POST /v1/auth/refresh` | refresh cookie | Rotates the refresh token, issues a new access token |
+| `POST /v1/auth/logout` | refresh cookie | Revokes the session, clears cookies |
+| `GET /v1/auth/me` | signed in | Current user, `emailVerified`, `hasPassword`, linked providers, publications |
+
+- **Passwords**: 8–128 characters, hashed with scrypt (`users.password_hash`).
+- **Access token**: 15-minute JWT in the `mb_access` cookie (or `Authorization: Bearer`).
+- **Refresh token**: random, 30 days, `mb_refresh` cookie scoped to `/v1/auth`; only its SHA-256 hash is stored in `sessions`. Each refresh replaces it.
+- **Every route needs sign-in** (global `AuthGuard`) unless marked `@Public()`. Use `@CurrentUser()` to get `{ id, sessionId }`.
+- **Google + existing email**: signing in with Google links to an existing account with the same email. Sign-up emails aren't verified yet, so if that account's email was unverified, its password and sessions are removed (Google proved who owns the inbox).
+- To turn Google on, set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env` and register the redirect URI shown in `.env.example`.
+
+## API conventions
+
+- **Prefix**: every route is under `/v1` (except `GET /health`).
+- **Errors** always look like `{ "code": "slug_taken", "message": "…", "fieldErrors": [{ "path": "slug", "message": "…" }] }`. Branch on `code`; show `message`.
+- **Validation**: Zod schemas on `@Body/@Query/@Param({ schema })`; unknown fields are rejected on updates.
+- **Lists**: `?limit=50&cursor=…` → `{ items, nextCursor }` (`null` at the end).
+
+## Publications, members and authors
+
+Everything under `/v1/publications/:publicationId/…` goes through `PublicationAccessGuard`: you need an **active** membership in a live publication, otherwise **404** (same answer as a missing publication, so nothing leaks). Each route then asks for a permission from the matrix in [`src/access/permissions.ts`](src/access/permissions.ts) (default `publication.read`); a role without it gets **403**.
+
+| Route | Who | Notes |
+| --- | --- | --- |
+| `GET /v1/publications` | signed in | Your publications, each with your `role` and `permissions` |
+| `POST /v1/publications` `{ name, slug?, … }` | signed in | You become owner; also creates email settings and your author profile. Slug is generated from the name if left out |
+| `GET /v1/publications/slug-availability?slug=` | signed in | `{ available, reason?: invalid \| reserved \| taken }` |
+| `GET /v1/publications/:id` | any member | |
+| `PATCH /v1/publications/:id` | owner, admin | Settings, `logoAssetId`, `onboardingStep`, `onboardingCompleted: true` |
+| `DELETE /v1/publications/:id` | owner | Soft delete |
+| `GET …/members` | any member | Paginated |
+| `PATCH …/members/:userId` `{ role?, status? }` | owner, admin | Admins can't touch owners or grant owner |
+| `DELETE …/members/:userId` | owner, admin, or yourself (leave) | |
+| `GET/POST …/invitations`, `DELETE …/invitations/:id` | owner, admin | `POST` returns `acceptUrl` once (share it until email sending exists); re-inviting replaces the old invite; 7-day expiry |
+| `POST /v1/invitations/accept` `{ token }` | signed in, invited email | Single use |
+| `GET …/authors?status=` | any member | Each has `assignable` (writers: only their own profile) |
+| `POST …/authors` | owner, admin, editor | Guest author, or `userId` to link a member |
+| `PATCH …/authors/:id` | editor+, or a writer on their own name/bio/photo | |
+
+Rules worth knowing:
+
+- **Last owner**: the last active owner can't be demoted, suspended or removed (409 `last_owner`). Membership changes lock the publication row, so concurrent edits can't remove every owner.
+- **Suspended** members keep their row and bylines but lose access.
+- **Author profiles** are public bylines, not permissions. Removing a member keeps their profile on old posts.
+- **Assets**: the `assets` table and id checks exist; upload endpoints come with the storage provider.
+- **Audit columns** (`created_by_id`, `updated_by_id`, `published_by_id`, `sent_by_id`) have no foreign key on purpose, so history survives a user being deleted.

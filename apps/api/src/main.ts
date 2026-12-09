@@ -2,14 +2,11 @@ import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { AppModule } from './app.module.js';
 import type { Env } from './config/env.js';
+import { setupApp } from './setup.js';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = setupApp(await NestFactory.create(AppModule));
   const config = app.get<ConfigService<Env, true>>(ConfigService);
-
-  app.enableCors({ origin: config.get('WEB_ORIGIN', { infer: true }) });
-  app.enableShutdownHooks(); // closes the database pool on SIGTERM
-
   await app.listen(config.get('PORT', { infer: true }));
 }
 await bootstrap();

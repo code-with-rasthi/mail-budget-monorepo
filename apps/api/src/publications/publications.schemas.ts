@@ -1,0 +1,64 @@
+import { z } from 'zod';
+import { SLUG_PATTERN } from './slug.js';
+
+const isTimeZone = (tz: string) => {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const fields = {
+  name: z.string().trim().min(1, 'Name is required').max(100),
+  slug: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(
+      SLUG_PATTERN,
+      'Use 3–40 lowercase letters, numbers and single hyphens',
+    ),
+  description: z.string().trim().max(500).nullable(),
+  brandColor: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/, 'Use a hex color like #2F5BEA'),
+  category: z.string().trim().max(50).nullable(),
+  language: z
+    .string()
+    .regex(/^[a-z]{2,3}(-[A-Z]{2})?$/, 'Use a language code like en or pt-BR'),
+  timezone: z.string().refine(isTimeZone, 'Unknown time zone'),
+};
+
+export const createPublicationSchema = z.object({
+  name: fields.name,
+  slug: fields.slug.optional(), // generated from the name when left out
+  description: fields.description.optional(),
+  brandColor: fields.brandColor.optional(),
+  category: fields.category.optional(),
+  language: fields.language.optional(),
+  timezone: fields.timezone.optional(),
+});
+export type CreatePublicationInput = z.infer<typeof createPublicationSchema>;
+
+export const updatePublicationSchema = z
+  .object({
+    name: fields.name,
+    slug: fields.slug,
+    description: fields.description,
+    brandColor: fields.brandColor,
+    category: fields.category,
+    language: fields.language,
+    timezone: fields.timezone,
+    logoAssetId: z.uuid().nullable(),
+    onboardingStep: z.number().int().min(1).max(20),
+    onboardingCompleted: z.literal(true),
+  })
+  .partial()
+  .strict();
+export type UpdatePublicationInput = z.infer<typeof updatePublicationSchema>;
+
+export const slugQuerySchema = z.object({
+  slug: z.string().trim().toLowerCase().max(100),
+});
