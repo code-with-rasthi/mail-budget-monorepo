@@ -62,6 +62,7 @@ const SUMMARY_SELECT = {
   emailSubject: true,
   emailPreheader: true,
   emailTemplateId: true,
+  emailTemplateVersionId: true,
   featured: true,
   readingMinutes: true,
   seoTitle: true,
@@ -185,7 +186,9 @@ export class PostsService {
 
   /**
    * Starts a draft. Without authorIds, the caller's own author profile is the
-   * byline. Without a slug, one is made from the title.
+   * byline. Without a slug, one is made from the title. With emailTemplateId,
+   * the template's saved body and email layout are copied in (unless given):
+   * the post owns its copy, so later template saves don't change it.
    */
   async create(actor: Membership, input: CreatePostInput) {
     const authorIds = input.authorIds ?? (await this.defaultAuthorIds(actor));
@@ -194,6 +197,9 @@ export class PostsService {
     const title = fields.title ?? '';
     const slug =
       fields.slug ?? (await this.freeSlug(actor.publicationId, title));
+    const template = fields.emailTemplateId
+      ? await this.templateCopy(fields.emailTemplateId)
+      : null;
 
     try {
       const post = await this.prisma.post.create({
@@ -201,8 +207,15 @@ export class PostsService {
           ...fields,
           title,
           slug,
-          body: (fields.body ?? EMPTY_BODY) as unknown as Prisma.InputJsonValue,
-          emailLayout: jsonOrNull(fields.emailLayout),
+          body: (fields.body ??
+            template?.body ??
+            EMPTY_BODY) as unknown as Prisma.InputJsonValue,
+          emailLayout: jsonOrNull(
+            fields.emailLayout !== undefined
+              ? fields.emailLayout
+              : template?.email,
+          ),
+          emailTemplateVersionId: template?.versionId,
           publicationId: actor.publicationId,
           createdById: actor.userId,
           updatedById: actor.userId,
@@ -259,6 +272,11 @@ export class PostsService {
           ...(emailLayout !== undefined && {
             emailLayout: jsonOrNull(emailLayout),
           }),
+          // A different template's id no longer describes where the layout came from.
+          ...(fields.emailTemplateId !== undefined &&
+            fields.emailTemplateId !== current.emailTemplateId && {
+              emailTemplateVersionId: null,
+            }),
           version: { increment: 1 },
           updatedById: actor.userId,
         };
@@ -506,6 +524,20 @@ export class PostsService {
         ]);
       }
     }
+  }
+
+  /** The saved design of a template checkReferences already accepted. */
+  private async templateCopy(templateId: string) {
+    const t = await this.prisma.template.findUniqueOrThrow({
+      where: { id: templateId },
+      select: { content: true, version: true },
+    });
+    const version = await this.prisma.templateVersion.findUnique({
+      where: { templateId_version: { templateId, version: t.version } },
+      select: { id: true },
+    });
+    const { body, email } = t.content as { body: unknown; email: unknown };
+    return { body, email, versionId: version?.id ?? null };
   }
 
   private async defaultAuthorIds(actor: Membership): Promise<string[]> {

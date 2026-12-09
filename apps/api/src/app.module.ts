@@ -13,6 +13,7 @@ import { MembersModule } from './members/members.module.js';
 import { PostsModule } from './posts/posts.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { PublicationsModule } from './publications/publications.module.js';
+import { TemplatesModule } from './templates/templates.module.js';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { PublicationsModule } from './publications/publications.module.js';
     AuthorsModule,
     CategoriesModule,
     PostsModule,
+    TemplatesModule,
   ],
   providers: [
     // Global guards run in this order: who are you, then what can you do in this publication.

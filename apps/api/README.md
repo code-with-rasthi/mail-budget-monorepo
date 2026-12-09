@@ -142,3 +142,29 @@ All under `/v1/publications/:publicationId`.
 - Only newly added authors are checked: writers may add only their own profile, and authors already on the post may stay.
 
 **Publishing requires** a title, some content, and at least one author whose profile is active. Otherwise the API returns 400 `cannot_publish` with `fieldErrors`.
+
+## Newsletter templates
+
+**Catalog:**
+- `GET /v1/templates?kind=email` and `GET /v1/templates/:id` (any signed-in user) return the product's built-in templates, which are immutable and versioned.
+- They come from `prisma/catalog/*.json` and are seeded on startup.
+- Those files are generated from the editor's defaults in `apps/web`. When the editor changes a default, `catalog.spec.ts` fails until you refresh it. The refresh bumps that entry's version; earlier versions and every copy stay as they were.
+
+```bash
+UPDATE_CATALOG=1 pnpm vitest run src/templates/catalog.spec.ts
+```
+
+**Publication templates,** under `/v1/publications/:publicationId/templates`. Any member can read them; owners, admins and editors change them.
+
+| Route | Does |
+| --- | --- |
+| `GET /`, `GET /:id`, `GET /:id/versions` | List (summaries), one template with `saved` and `draft` designs, saved version history |
+| `POST /` `{fromTemplateId, name?}` or `{name, body, email}` | New template saved as version 1. Copies from the catalog or this publication; nothing links back. Max 100 |
+| `PUT /:id/draft` `{revision, name, body, email}` | Autosave the working draft. A draft equal to the saved version is dropped |
+| `DELETE /:id/draft?revision=` | Discard the draft |
+| `POST /:id/save` `{revision}` | Commit the draft as the next version (needs exactly one Newsletter body block and a footer) |
+| `PATCH /:id` `{revision, description}` | Details |
+| `DELETE /:id` | Archive. Existing posts keep their copies |
+
+- **Concurrency:** every change sends `revision`. A stale one gets 409 `version_conflict` with the latest template in `details.current`.
+- **Posts:** `POST /posts {emailTemplateId}` copies the template's saved body and email layout into the post and records `emailTemplateVersionId`. Later template saves never change existing posts.

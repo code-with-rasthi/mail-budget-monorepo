@@ -344,36 +344,68 @@ model EmailSettings {
 
 // publication_id NULL = a starter template everyone can copy.
 // content is the editor (Puck) JSON; version is for optimistic locking on save.
+// A newsletter (EMAIL) or website (WEB) template. publicationId null = the
+// product catalog: immutable, seeded from prisma/catalog/*.json, one row per
+// catalogKey with a TemplateVersion per released version. Publication
+// templates keep the committed design in `content` (with a TemplateVersion
+// per save) and an optional autosaved working draft beside it.
 model Template {
   id               String       @id @default(uuid(7)) @db.Uuid
   kind             TemplateKind
   publicationId    String?      @map("publication_id") @db.Uuid
+  catalogKey       String?      @unique @map("catalog_key") // catalog entries only, e.g. "weekly-letter"
   sourceTemplateId String?      @map("source_template_id") @db.Uuid
+  sourceVersionId  String?      @map("source_version_id") @db.Uuid // the exact version it was copied from
   createdById      String?      @map("created_by_id") @db.Uuid
   updatedById      String?      @map("updated_by_id") @db.Uuid // audit only, no FK
   name             String
   description      String?
   thumbnailUrl     String?      @map("thumbnail_url")
-  content          Json
+  content          Json // committed design; EMAIL: { body, email }
   schemaVersion    Int          @map("schema_version")
-  version          Int          @default(1)
+  version          Int          @default(1) // committed version number, +1 per save
+  draftName        String?      @map("draft_name")
+  draftContent     Json?        @map("draft_content") // null = no unsaved changes
+  draftUpdatedAt   DateTime?    @map("draft_updated_at") @db.Timestamptz(3)
+  revision         Int          @default(1) // optimistic lock: +1 on every draft write or save
   isArchived       Boolean      @default(false) @map("is_archived")
   createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  publication    Publication? @relation(fields: [publicationId], references: [id], onDelete: Cascade)
-  sourceTemplate Template?    @relation("TemplateCopies", fields: [sourceTemplateId], references: [id], onDelete: SetNull)
-  copies         Template[]   @relation("TemplateCopies")
-  createdBy      User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  publication    Publication?      @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  sourceTemplate Template?         @relation("TemplateCopies", fields: [sourceTemplateId], references: [id], onDelete: SetNull)
+  sourceVersion  TemplateVersion?  @relation("TemplateCopiedFrom", fields: [sourceVersionId], references: [id], onDelete: SetNull)
+  copies         Template[]        @relation("TemplateCopies")
+  createdBy      User?             @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  versions       TemplateVersion[] @relation("TemplateVersions")
 
   defaultFor EmailSettings[] @relation("DefaultEmailTemplate")
   websites   Website[]
   posts      Post[]
   emailSends EmailSend[]
 
-  @@index([publicationId, kind])
+  @@index([publicationId, kind, isArchived])
   @@index([kind, isArchived])
   @@map("templates")
+}
+
+// An immutable committed version of a template.
+model TemplateVersion {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  templateId    String   @map("template_id") @db.Uuid
+  version       Int
+  name          String
+  content       Json
+  schemaVersion Int      @map("schema_version")
+  createdById   String?  @map("created_by_id") @db.Uuid // audit only, no FK
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  template   Template   @relation("TemplateVersions", fields: [templateId], references: [id], onDelete: Cascade)
+  copies     Template[] @relation("TemplateCopiedFrom")
+  postsUsing Post[]     @relation("PostTemplateVersion")
+
+  @@unique([templateId, version])
+  @@map("template_versions")
 }
 
 // ─── Website ─────────────────────────────────────────────────────────────────
@@ -460,46 +492,48 @@ model FormSubmission {
 // up on every save. Publishing copies the draft into an immutable PostVersion
 // and points publishedVersionId at it, so later edits never change what is live.
 model Post {
-  id                 String       @id @default(uuid(7)) @db.Uuid
-  publicationId      String       @map("publication_id") @db.Uuid
-  emailTemplateId    String?      @map("email_template_id") @db.Uuid // template the email layout was copied from
-  title              String
-  slug               String
-  excerpt            String       @default("")
-  coverAssetId       String?      @map("cover_asset_id") @db.Uuid
-  body               Json // shared article body (Puck document), rendered on web and in email
-  bodySchemaVersion  Int          @default(1) @map("body_schema_version")
-  emailSubject       String       @default("") @map("email_subject")
-  emailPreheader     String       @default("") @map("email_preheader")
-  emailLayout        Json?        @map("email_layout") // this post's own copy of its email layout
-  featured           Boolean      @default(false)
-  readingMinutes     Int?         @map("reading_minutes")
-  status             PostStatus   @default(DRAFT)
-  audience           PostAudience @default(EVERYONE)
-  sendEmail          Boolean      @default(true) @map("send_email")
-  publishOnWeb       Boolean      @default(true) @map("publish_on_web")
-  seoTitle           String?      @map("seo_title")
-  seoDescription     String?      @map("seo_description")
-  reviewRequestedAt  DateTime?    @map("review_requested_at") @db.Timestamptz(3) // a writer asked an editor to publish
-  publishedVersionId String?      @unique @map("published_version_id") @db.Uuid
-  scheduledAt        DateTime?    @map("scheduled_at") @db.Timestamptz(3)
-  publishedAt        DateTime?    @map("published_at") @db.Timestamptz(3) // first publish; kept on republish
-  version            Int          @default(1)
-  createdById        String?      @map("created_by_id") @db.Uuid // audit only, no FK
-  updatedById        String?      @map("updated_by_id") @db.Uuid // audit only, no FK
-  publishedById      String?      @map("published_by_id") @db.Uuid // audit only, no FK
-  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
-  deletedAt          DateTime?    @map("deleted_at") @db.Timestamptz(3)
+  id                     String       @id @default(uuid(7)) @db.Uuid
+  publicationId          String       @map("publication_id") @db.Uuid
+  emailTemplateId        String?      @map("email_template_id") @db.Uuid // template the email layout was copied from
+  emailTemplateVersionId String?      @map("email_template_version_id") @db.Uuid // ...and which saved version
+  title                  String
+  slug                   String
+  excerpt                String       @default("")
+  coverAssetId           String?      @map("cover_asset_id") @db.Uuid
+  body                   Json // shared article body (Puck document), rendered on web and in email
+  bodySchemaVersion      Int          @default(1) @map("body_schema_version")
+  emailSubject           String       @default("") @map("email_subject")
+  emailPreheader         String       @default("") @map("email_preheader")
+  emailLayout            Json?        @map("email_layout") // this post's own copy of its email layout
+  featured               Boolean      @default(false)
+  readingMinutes         Int?         @map("reading_minutes")
+  status                 PostStatus   @default(DRAFT)
+  audience               PostAudience @default(EVERYONE)
+  sendEmail              Boolean      @default(true) @map("send_email")
+  publishOnWeb           Boolean      @default(true) @map("publish_on_web")
+  seoTitle               String?      @map("seo_title")
+  seoDescription         String?      @map("seo_description")
+  reviewRequestedAt      DateTime?    @map("review_requested_at") @db.Timestamptz(3) // a writer asked an editor to publish
+  publishedVersionId     String?      @unique @map("published_version_id") @db.Uuid
+  scheduledAt            DateTime?    @map("scheduled_at") @db.Timestamptz(3)
+  publishedAt            DateTime?    @map("published_at") @db.Timestamptz(3) // first publish; kept on republish
+  version                Int          @default(1)
+  createdById            String?      @map("created_by_id") @db.Uuid // audit only, no FK
+  updatedById            String?      @map("updated_by_id") @db.Uuid // audit only, no FK
+  publishedById          String?      @map("published_by_id") @db.Uuid // audit only, no FK
+  createdAt              DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt              DateTime?    @map("deleted_at") @db.Timestamptz(3)
 
-  publication      Publication    @relation(fields: [publicationId], references: [id], onDelete: Cascade)
-  emailTemplate    Template?      @relation(fields: [emailTemplateId], references: [id], onDelete: SetNull)
-  cover            Asset?         @relation("PostCover", fields: [coverAssetId], references: [id], onDelete: SetNull)
-  authors          PostAuthor[] // ordered bylines
-  categories       PostCategory[]
-  versions         PostVersion[]  @relation("PostVersions")
-  publishedVersion PostVersion?   @relation("PostPublishedVersion", fields: [publishedVersionId], references: [id], onDelete: SetNull)
-  emailSends       EmailSend[]
+  publication          Publication      @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  emailTemplate        Template?        @relation(fields: [emailTemplateId], references: [id], onDelete: SetNull)
+  emailTemplateVersion TemplateVersion? @relation("PostTemplateVersion", fields: [emailTemplateVersionId], references: [id], onDelete: SetNull)
+  cover                Asset?           @relation("PostCover", fields: [coverAssetId], references: [id], onDelete: SetNull)
+  authors              PostAuthor[] // ordered bylines
+  categories           PostCategory[]
+  versions             PostVersion[]    @relation("PostVersions")
+  publishedVersion     PostVersion?     @relation("PostPublishedVersion", fields: [publishedVersionId], references: [id], onDelete: SetNull)
+  emailSends           EmailSend[]
 
   @@unique([publicationId, slug])
   @@index([publicationId, deletedAt, updatedAt])
