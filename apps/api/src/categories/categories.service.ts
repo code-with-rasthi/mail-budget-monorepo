@@ -76,17 +76,23 @@ export class CategoriesService {
   /** Refuses while posts still use it, so no post silently loses its category. */
   async remove(publicationId: string, categoryId: string) {
     await this.find(publicationId, categoryId);
-    const used = await this.prisma.postCategory.count({
-      where: { categoryId },
+    await this.prisma.$transaction(async (tx) => {
+      // Deleted posts are only hidden and can't be edited, so they don't
+      // count; their links go with the category.
+      const used = await tx.postCategory.count({
+        where: { categoryId, post: { deletedAt: null } },
+      });
+      if (used) {
+        throw apiError(
+          409,
+          'category_in_use',
+          `${used} post(s) use this category. Remove it from them first.`,
+        );
+      }
+      await tx.postCategory.deleteMany({ where: { categoryId } });
+      // A live post linked since the count makes this fail (NoAction FK).
+      await tx.category.delete({ where: { id: categoryId } });
     });
-    if (used) {
-      throw apiError(
-        409,
-        'category_in_use',
-        `${used} post(s) use this category. Remove it from them first.`,
-      );
-    }
-    await this.prisma.category.delete({ where: { id: categoryId } });
   }
 
   private async find(publicationId: string, categoryId: string) {
