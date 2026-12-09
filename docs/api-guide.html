@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mail Budget API guide</title>
+<meta name="claude:search" content="Integration guide for the Mail Budget REST API: local database setup with Docker and Prisma, a step-by-step Google Cloud console walkthrough for the OAuth client id and secret, and every endpoint with a short description and a copyable curl example. A developer reference page with a route map, role table and searchable endpoint list, like API docs.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a developer reference, dense and exact, scanned more than read
+   IDEA a printed API reference card: route map up top, then setup, then every endpoint
+   PICTURE the route map: one column per resource, a chip per endpoint coloured by HTTP method
+   COLOUR white ground, ink #101418, warm yellow slab behind the endpoint count, slate support
+   TYPE Manrope 800 for titles + Manrope text, JetBrains Mono for code
+   LAYOUT title and key figure across the top, route map full width beneath; one column of sections below; phone: map columns wrap */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101418);--ink:light-dark(#101418,#eef1f4);--soft:light-dark(#4a5563,#a7b0bc);--line:light-dark(#e3e6ea,#262d36);--panel:light-dark(#f5f6f8,#171c23);--code:light-dark(#0f1720,#0b0f14);--codeink:#e6edf3;--yellow:#ffd84a;--get:light-dark(#3b6ea8,#7fb0e8);--post:light-dark(#1d7f55,#5fd19b);--patch:light-dark(#a66a00,#f0b445);--put:light-dark(#7b4fb3,#b994ee);--delete:light-dark(#c8102e,#ff6b7f)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Manrope,system-ui,sans-serif;overflow-x:clip}
+a{color:inherit;text-underline-offset:3px}
+code,pre{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:13.5px}
+p code,li code,td code{background:var(--panel);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(5vw,16px)}
+.top{padding-block:clamp(28px,4vw,52px) 24px;border-top:8px solid var(--ink)}
+.head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px 40px;align-items:end}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05;letter-spacing:-.02em;margin:0 0 12px;font-weight:800;text-wrap:balance}
+.intro{margin:0;color:var(--soft);max-width:62ch}
+.kf{background:var(--yellow);color:#101418;padding:14px 22px;border-radius:6px;text-align:right}
+.kf b{display:block;font-size:clamp(40px,6vw,64px);line-height:1;font-weight:800}
+.kf span{font-size:14px;font-weight:600}
+.map{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px;margin-top:28px;border-top:1px solid var(--line);padding-top:18px}
+.col{display:flex;flex-direction:column;gap:4px;text-decoration:none;padding:8px 6px;border-radius:6px}
+.col:hover,.col:focus-visible{background:var(--panel);outline:none}
+.col b{font-size:13px;line-height:1.2;min-height:2.4em}
+.col i{display:block;height:10px;border-radius:2px}
+.col span{font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums}
+.c-get{background:var(--get)}.c-post{background:var(--post)}.c-patch{background:var(--patch)}.c-put{background:var(--put)}.c-delete{background:var(--delete)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:12px;font-size:13px;color:var(--soft)}
+.legend i{display:inline-block;width:14px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+nav.bar{position:sticky;top:0;z-index:5;background:var(--bg);border-block:1px solid var(--line)}
+nav.bar .wrap{display:flex;gap:4px 20px;align-items:center;overflow-x:auto;white-space:nowrap;padding-block:10px}
+nav.bar a{font-weight:600;font-size:14px;text-decoration:none;color:var(--soft);flex:none}
+nav.bar a:hover{color:var(--ink)}
+section.band{padding-block:clamp(28px,4vw,56px);border-bottom:1px solid var(--line)}
+h2{font-size:clamp(26px,3.4vw,34px);line-height:1.1;letter-spacing:-.02em;margin:0 0 8px;font-weight:800}
+h3{font-size:22px;margin:0 0 4px;font-weight:800;letter-spacing:-.01em}
+h4{margin:0 0 4px;font-size:16px}
+.sub{color:var(--soft);margin:0 0 24px;max-width:70ch}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px 40px}
+.steps{counter-reset:s;list-style:none;margin:0;padding:0;display:grid;gap:18px}
+.steps>li{counter-increment:s;display:grid;grid-template-columns:44px minmax(0,1fr);column-gap:12px}
+.steps>li::before{content:counter(s);font-weight:800;font-size:26px;line-height:1;grid-row:span 3}
+.steps>li>*{grid-column:2}
+.steps p{margin:0}
+.code{position:relative;margin:10px 0 0}
+.code pre{margin:0;background:var(--code);color:var(--codeink);padding:14px 16px;border-radius:6px;line-height:1.55;overflow-x:auto}
+.copy{position:absolute;top:8px;right:8px;font:600 13px Manrope,sans-serif;background:#26303b;color:#e6edf3;border:0;border-radius:4px;padding:6px 10px;min-height:32px;cursor:pointer}
+.copy:hover{background:#34404d}.copy:focus-visible{outline:2px solid var(--yellow)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--soft);font-weight:600}
+.roles td:not(:first-child),.roles th:not(:first-child){text-align:center;white-space:nowrap}
+.scroll{overflow-x:auto}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px;margin:0 0 20px;padding:0;list-style:none}
+.facts li{background:var(--panel);border-radius:6px;padding:14px 16px;font-size:15px}
+.facts b{display:block}
+.tools{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:8px}
+#q{font:16px Manrope,sans-serif;padding:10px 14px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);width:min(100%,420px);min-height:44px}
+#q:focus-visible{outline:2px solid var(--get);outline-offset:1px}
+#cnt{font-size:14px;color:var(--soft)}
+.grp{padding-top:28px}
+.lede{color:var(--soft);margin:0 0 6px}
+.n{font-size:14px;color:var(--soft);font-weight:600}
+.ep{border-top:1px solid var(--line);padding:18px 0 20px}
+.ep header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px}
+.ep p{margin:8px 0 0;max-width:80ch}
+.ep .note{font-size:14px;color:var(--soft)}
+.m{font:700 12px "JetBrains Mono",monospace;padding:3px 7px;border-radius:4px;color:#fff;min-width:58px;text-align:center}
+.m-get{background:var(--get)}.m-post{background:var(--post)}.m-patch{background:var(--patch)}.m-put{background:var(--put)}.m-delete{background:var(--delete)}
+:root:not([data-theme=light]) .m{color:light-dark(#fff,#101418)}
+.path{font-weight:600;font-size:14.5px;overflow-wrap:anywhere}
+.who{font-size:13px;color:var(--soft);margin-left:auto}
+.hidden{display:none}
+.foot{padding-block:28px;color:var(--soft);font-size:14px}
+@media(max-width:900px){.map{grid-template-columns:repeat(6,minmax(0,1fr))}.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.head{grid-template-columns:minmax(0,1fr)}.kf{text-align:left;justify-self:start}.map{grid-template-columns:repeat(3,minmax(0,1fr))}.who{margin-left:0;width:100%}table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{border:0;padding:3px 0}}
+@media(prefers-reduced-motion:no-preference){.col i{transition:transform .15s}.col:hover i{transform:scaleX(1.06)}}
+</style>
+</head>
+<body>
+<div class="wrap top">
+  <div class="head">
+    <div>
+      <h1>Mail Budget API: integration guide</h1>
+      <p class="intro">Everything needed to run the API locally and call it from the web app or a script: database setup, Google sign-in credentials, how sessions, errors and versions work, and a curl for every endpoint. Matches branch <code>feat/api-auth-and-tenancy</code> (backend steps 1 and 2).</p>
+    </div>
+    <div class="kf"><b>66</b><span>endpoints</span></div>
+  </div>
+  <div class="map" aria-label="Route map"><a class="col" href="#g-auth"><b>Auth</b><i class="c-get" title="GET /v1/auth/providers"></i><i class="c-post" title="POST /v1/auth/signup"></i><i class="c-post" title="POST /v1/auth/login"></i><i class="c-get" title="GET /v1/auth/me"></i><i class="c-get" title="GET /v1/auth/google?redirectTo=/dashboard"></i><i class="c-post" title="POST /v1/auth/refresh"></i><i class="c-post" title="POST /v1/auth/logout"></i><span>7</span></a><a class="col" href="#g-publications"><b>Publications</b><i class="c-get" title="GET /v1/publications"></i><i class="c-get" title="GET /v1/publications/slug-availability?slug="></i><i class="c-post" title="POST /v1/publications"></i><i class="c-get" title="GET /v1/publications/:publicationId"></i><i class="c-patch" title="PATCH /v1/publications/:publicationId"></i><i class="c-delete" title="DELETE /v1/publications/:publicationId"></i><span>6</span></a><a class="col" href="#g-members"><b>Members &amp; invitations</b><i class="c-get" title="GET /v1/publications/:publicationId/members"></i><i class="c-patch" title="PATCH /v1/publications/:publicationId/members/:userId"></i><i class="c-delete" title="DELETE /v1/publications/:publicationId/members/:userId"></i><i class="c-get" title="GET /v1/publications/:publicationId/invitations"></i><i class="c-post" title="POST /v1/publications/:publicationId/invitations"></i><i class="c-delete" title="DELETE /v1/publications/:publicationId/invitations/:invitationId"></i><i class="c-post" title="POST /v1/invitations/accept"></i><span>7</span></a><a class="col" href="#g-authors"><b>Authors</b><i class="c-get" title="GET /v1/publications/:publicationId/authors"></i><i class="c-post" title="POST /v1/publications/:publicationId/authors"></i><i class="c-patch" title="PATCH /v1/publications/:publicationId/authors/:authorId"></i><span>3</span></a><a class="col" href="#g-categories"><b>Categories</b><i class="c-get" title="GET /v1/publications/:publicationId/categories"></i><i class="c-post" title="POST /v1/publications/:publicationId/categories"></i><i class="c-patch" title="PATCH /v1/publications/:publicationId/categories/:categoryId"></i><i class="c-delete" title="DELETE /v1/publications/:publicationId/categories/:categoryId"></i><span>4</span></a><a class="col" href="#g-posts"><b>Posts</b><i class="c-get" title="GET /v1/publications/:publicationId/posts"></i><i class="c-post" title="POST /v1/publications/:publicationId/posts"></i><i class="c-get" title="GET /v1/publications/:publicationId/posts/:postId"></i><i class="c-patch" title="PATCH /v1/publications/:publicationId/posts/:postId"></i><i class="c-post" title="POST /v1/publications/:publicationId/posts/:postId/request-review"></i><i class="c-post" title="POST /v1/publications/:publicationId/posts/:postId/publish"></i><i class="c-post" title="POST /v1/publications/:publicationId/posts/:postId/unpublish"></i><i class="c-delete" title="DELETE /v1/publications/:publicationId/posts/:postId"></i><span>8</span></a><a class="col" href="#g-catalog"><b>Template catalog</b><i class="c-get" title="GET /v1/templates?kind=email|website"></i><i class="c-get" title="GET /v1/templates/:templateId"></i><span>2</span></a><a class="col" href="#g-templates"><b>Newsletter templates</b><i class="c-get" title="GET /v1/publications/:publicationId/templates"></i><i class="c-post" title="POST /v1/publications/:publicationId/templates"></i><i class="c-get" title="GET /v1/publications/:publicationId/templates/:templateId"></i><i class="c-get" title="GET /v1/publications/:publicationId/templates/:templateId/versions"></i><i class="c-patch" title="PATCH /v1/publications/:publicationId/templates/:templateId"></i><i class="c-put" title="PUT /v1/publications/:publicationId/templates/:templateId/draft"></i><i class="c-delete" title="DELETE /v1/publications/:publicationId/templates/:templateId/draft?revision="></i><i class="c-post" title="POST /v1/publications/:publicationId/templates/:templateId/save"></i><i class="c-delete" title="DELETE /v1/publications/:publicationId/templates/:templateId"></i><span>9</span></a><a class="col" href="#g-website"><b>Website</b><i class="c-get" title="GET /v1/publications/:publicationId/website"></i><i class="c-post" title="POST /v1/publications/:publicationId/website/apply-template"></i><i class="c-post" title="POST /v1/publications/:publicationId/website/pages"></i><i class="c-get" title="GET /v1/publications/:publicationId/website/pages/:pageId"></i><i class="c-patch" title="PATCH /v1/publications/:publicationId/website/pages/:pageId"></i><i class="c-put" title="PUT /v1/publications/:publicationId/website/pages/order"></i><i class="c-delete" title="DELETE /v1/publications/:publicationId/website/pages/:pageId"></i><i class="c-get" title="GET /v1/publications/:publicationId/website/parts/:part"></i><i class="c-put" title="PUT /v1/publications/:publicationId/website/parts/:part"></i><i class="c-post" title="POST /v1/publications/:publicationId/website/publish"></i><i class="c-get" title="GET /v1/publications/:publicationId/website/versions"></i><span>11</span></a><a class="col" href="#g-forms"><b>Forms</b><i class="c-get" title="GET /v1/publications/:publicationId/forms"></i><i class="c-get" title="GET /v1/publications/:publicationId/forms/:formId"></i><i class="c-patch" title="PATCH /v1/publications/:publicationId/forms/:formId"></i><i class="c-post" title="POST /v1/public/forms/:formId/submissions"></i><i class="c-get" title="GET /v1/publications/:publicationId/forms/:formId/submissions"></i><i class="c-delete" title="DELETE /v1/publications/:publicationId/forms/:formId/submissions/:submissionId"></i><span>6</span></a><a class="col" href="#g-imports"><b>Import</b><i class="c-post" title="POST /v1/publications/:publicationId/imports"></i><i class="c-get" title="GET /v1/publications/:publicationId/imports"></i><span>2</span></a><a class="col" href="#g-health"><b>Health</b><i class="c-get" title="GET /health"></i><span>1</span></a></div>
+  <div class="legend"><span><i class="c-get"></i>GET 26</span><span><i class="c-post"></i>POST 20</span><span><i class="c-patch"></i>PATCH 8</span><span><i class="c-put"></i>PUT 3</span><span><i class="c-delete"></i>DELETE 9</span></div>
+</div>
+
+<nav class="bar"><div class="wrap">
+  <a href="#setup">Local setup</a><a href="#google">Google sign-in</a><a href="#basics">Conventions</a><a href="#roles">Roles</a><a href="#endpoints">Endpoints</a>
+</div></nav>
+
+<section class="band" id="setup"><div class="wrap">
+  <h2>Run it locally in five commands</h2>
+  <p class="sub">You need Node 22 or newer, Docker, and git. The API lives in <code>apps/api</code> of the monorepo; Postgres runs in Docker from the root <code>docker-compose.yml</code>.</p>
+  <div class="two">
+    <div>
+      <h4>1. Install</h4><div class="code"><button class="copy" type="button">Copy</button><pre><code>git clone https://github.com/code-with-rasthi/mail-budget-monorepo.git mail-budget
+cd mail-budget
+corepack enable          # gives you the pinned pnpm 10.18.3
+pnpm install             # also generates the Prisma client</code></pre></div>
+      <h4 style="margin-top:20px">2. Start Postgres</h4><div class="code"><button class="copy" type="button">Copy</button><pre><code>docker compose up -d   # Postgres 17 on localhost:5432 (user, password and db: mailbudget)
+docker compose ps        # wait for &quot;healthy&quot;</code></pre></div>
+      <h4 style="margin-top:20px">3. Configure</h4><div class="code"><button class="copy" type="button">Copy</button><pre><code>cp apps/api/.env.example apps/api/.env
+openssl rand -base64 48  # paste the output as JWT_SECRET in apps/api/.env</code></pre></div>
+      <h4 style="margin-top:20px">4. Migrate and run</h4><div class="code"><button class="copy" type="button">Copy</button><pre><code>pnpm --filter @mail-budget/api db:deploy   # applies every migration in prisma/migrations
+pnpm --filter @mail-budget/api dev         # API on http://localhost:4000, restarts on change
+curl localhost:4000/health</code></pre></div>
+    </div>
+    <div>
+      <h4>apps/api/.env</h4><div class="code"><button class="copy" type="button">Copy</button><pre><code>NODE_ENV=development
+PORT=4000
+WEB_ORIGIN=http://localhost:3000      # the web app; the only origin CORS allows
+API_URL=http://localhost:4000         # Google returns to this host
+DATABASE_URL=postgresql://mailbudget:mailbudget@localhost:5432/mailbudget
+JWT_SECRET=&lt;32+ random characters&gt;
+GOOGLE_CLIENT_ID=&lt;from Google Cloud&gt;  # leave both blank to turn Google off
+GOOGLE_CLIENT_SECRET=&lt;from Google Cloud&gt;</code></pre></div>
+      <h4 style="margin-top:20px">Useful database commands</h4><div class="code"><button class="copy" type="button">Copy</button><pre><code>pnpm --filter @mail-budget/api db:studio    # browse the tables in a browser
+pnpm --filter @mail-budget/api db:reset     # drop everything and re-run migrations (local only)
+pnpm --filter @mail-budget/api db:migrate   # after editing prisma/schema.prisma: creates a migration
+pnpm --filter @mail-budget/api test:e2e     # end-to-end tests against the local database</code></pre></div>
+      <p class="note" style="color:var(--soft);font-size:14px">The built-in templates (Weekly Letter, Blank, Cloudline) are seeded automatically when the API starts; there is no seed command to run. To connect a GUI client, use the <code>DATABASE_URL</code> above.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="google"><div class="wrap">
+  <h2>Get a Google client id and secret</h2>
+  <p class="sub">Optional: email and password sign-up works without it. Each developer can use their own Google Cloud project, or share one dev client with everyone added as test users.</p>
+  <div class="two">
+    <ol class="steps"><li><h4>Create a project</h4><p>Open <a href="https://console.cloud.google.com/">console.cloud.google.com</a>, pick the project menu at the top, then <b>New project</b>. Name it, for example “Mail Budget dev”, and select it.</p></li><li><h4>Set up the consent screen</h4><p>Go to <b>APIs &amp; Services → OAuth consent screen</b> (newer consoles call it <b>Google Auth Platform</b> and show <b>Get started</b>). Enter the app name and your support email, choose <b>External</b> as the audience, add a contact email and agree to the policy.</p></li><li><h4>Scopes</h4><p>Under <b>Data access</b>, add <code>openid</code>, <code>…/auth/userinfo.email</code> and <code>…/auth/userinfo.profile</code>. They are non-sensitive, so Google needs no review. The API asks for exactly <code>openid email profile</code>.</p></li><li><h4>Test users</h4><p>While the app is in <b>Testing</b>, only listed accounts can sign in. Under <b>Audience → Test users</b>, add each developer’s Google address (up to 100).</p></li><li><h4>Create the client</h4><p>Go to <b>Clients</b> (or <b>Credentials → Create credentials → OAuth client ID</b>). Application type: <b>Web application</b>. Under <b>Authorized redirect URIs</b>, add exactly <code>http://localhost:4000/v1/auth/google/callback</code>, which is <code>API_URL</code> plus <code>/v1/auth/google/callback</code>. JavaScript origins aren’t needed: the browser never talks to Google directly.</p></li><li><h4>Copy the id and secret</h4><p>Copy the <b>Client ID</b> and <b>Client secret</b> into <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> in <code>apps/api/.env</code>. Newer consoles show the secret only once, so download the JSON too. Never commit <code>.env</code>.</p></li><li><h4>Check it</h4><p>Restart the API. <code>GET /v1/auth/providers</code> should now list <code>google</code>. Open <code>http://localhost:4000/v1/auth/google</code> in a browser and sign in.</p></li><li><h4>Going live</h4><p>Add the production redirect URI (for example <code>https://api.yourdomain.com/v1/auth/google/callback</code>) to the same client or a separate production client, then <b>Publish app</b> on the Audience page so any Google user can sign in.</p></li></ol>
+    <div>
+      <h4>When it goes wrong</h4>
+      <div class="scroll"><table class="stack"><thead><tr><th>You see</th><th>Why</th></tr></thead><tbody><tr><td><code>redirect_uri_mismatch (Google’s page)</code></td><td>The URI in Google must match API_URL exactly: scheme, host, port and path. localhost and 127.0.0.1 count as different.</td></tr><tr><td><code>/login?error=invalid_state</code></td><td>The sign-in started on a different host than API_URL, or took over 10 minutes. Start again from the same host.</td></tr><tr><td><code>/login?error=email_not_verified</code></td><td>The Google account’s email isn’t verified; the API refuses it so accounts can’t be taken over.</td></tr><tr><td><code>Error 403: access_denied</code></td><td>The account isn’t a test user while the app is in Testing.</td></tr><tr><td><code>google missing from /providers</code></td><td>GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET is blank, or the API wasn’t restarted.</td></tr></tbody></table></div>
+      <h4 style="margin-top:24px">How the flow works</h4>
+      <p style="margin:0">The web app links to <code>/v1/auth/google?redirectTo=/dashboard</code>. The API sends the browser to Google with PKCE and a one-time state cookie. Google returns to <code>/v1/auth/google/callback</code>; the API sets the session cookies and redirects to <code>WEB_ORIGIN</code> + <code>redirectTo</code>, or to <code>/onboarding</code> for a new account. An existing email account with the same verified address is linked, not duplicated.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="basics"><div class="wrap">
+  <h2>Conventions every call follows</h2>
+  <p class="sub">Base URL <code>http://localhost:4000/v1</code>. JSON in and out. The curls use <code>curl --json</code> (curl 7.82+, built into macOS) and keep the session in a cookie file, <code>mb.txt</code>.</p>
+  <ul class="facts">
+    <li><b>Sessions are cookies</b><code>mb_access</code> (15 min, httpOnly) and <code>mb_refresh</code> (30 days, path <code>/v1/auth</code>). On a 401, call <code>POST /auth/refresh</code> once, then retry. Scripts may send <code>Authorization: Bearer &lt;access token&gt;</code> instead.</li>
+    <li><b>CORS</b>Only <code>WEB_ORIGIN</code> is allowed, with credentials. Browser calls need <code>credentials: 'include'</code>.</li>
+    <li><b>Pagination</b>Lists that grow take <code>?limit=</code> (1–100, default 50) and <code>?cursor=</code>, and return <code>{items, nextCursor}</code>. Pass <code>nextCursor</code> back until it is null.</li>
+    <li><b>Versions on every draft</b>Posts, pages and parts carry <code>version</code>; templates and the website carry <code>revision</code>. Send the one you loaded. A stale one gets 409 <code>version_conflict</code> with the latest copy in <code>details</code>.</li>
+    <li><b>Editor documents</b><code>body</code>, <code>email</code>, <code>emailLayout</code> and page <code>data</code> are Puck documents (<code>{root, content, zones?}</code>), checked against the editor's block list and safe-URL rules.</li>
+    <li><b>Limits</b>Requests up to 2 MB (imports 10 MB). Sign-up 5/min, login 10/min, public form submissions 10/min per IP.</li>
+  </ul>
+  <div class="two">
+    <div><h4>First session</h4><div class="code"><button class="copy" type="button">Copy</button><pre><code>export API=http://localhost:4000
+curl -c mb.txt $API/v1/auth/signup \
+  --json &#x27;{&quot;email&quot;:&quot;ada@example.com&quot;,&quot;password&quot;:&quot;a-long-enough-password&quot;,&quot;name&quot;:&quot;Ada&quot;}&#x27;
+curl -b mb.txt $API/v1/auth/me      # every later call sends the cookies with -b mb.txt</code></pre></div><h4 style="margin-top:20px">Errors always look like this</h4><div class="code"><button class="copy" type="button">Copy</button><pre><code>{
+  &quot;code&quot;: &quot;validation_failed&quot;,
+  &quot;message&quot;: &quot;Use lowercase letters, numbers and hyphens&quot;,
+  &quot;fieldErrors&quot;: [{ &quot;path&quot;: &quot;slug&quot;, &quot;message&quot;: &quot;Use lowercase letters, numbers and hyphens&quot; }]
+}</code></pre></div><div class="code"><button class="copy" type="button">Copy</button><pre><code>// PATCH /posts/:id with a stale version → 409
+{ &quot;code&quot;: &quot;version_conflict&quot;,
+  &quot;message&quot;: &quot;Someone else saved this post since you opened it. Your changes were not saved.&quot;,
+  &quot;details&quot;: { &quot;currentVersion&quot;: 7, &quot;current&quot;: { …the latest post… } } }</code></pre></div></div>
+    <div><h4>A fetch wrapper for the web app</h4><div class="code"><button class="copy" type="button">Copy</button><pre><code>// Browser: cookies are httpOnly, so send them and let the API manage them.
+async function api(path, init = {}) {
+  const go = () =&gt; fetch(`${API}${path}`, {
+    ...init, credentials: &#x27;include&#x27;,
+    headers: { &#x27;content-type&#x27;: &#x27;application/json&#x27;, ...init.headers },
+  });
+  let res = await go();
+  if (res.status === 401 &amp;&amp; path !== &#x27;/v1/auth/refresh&#x27;) {
+    const r = await fetch(`${API}/v1/auth/refresh`, { method: &#x27;POST&#x27;, credentials: &#x27;include&#x27; });
+    if (r.ok) res = await go();          // else: send the user to /login
+  }
+  if (!res.ok) throw await res.json();   // {code, message, fieldErrors?, details?}
+  return res.status === 204 ? null : res.json();
+}</code></pre></div></div>
+  </div>
+</div></section>
+
+<section class="band" id="roles"><div class="wrap">
+  <h2>What each role can do</h2>
+  <p class="sub">Roles are per publication. <code>GET /auth/me</code> and <code>GET /publications/:id</code> return the caller's exact <code>permissions</code> list; drive the UI from that rather than from the role name.</p>
+  <div class="scroll"><table class="roles"><thead><tr><th>Action</th><th>Owner</th><th>Admin</th><th>Editor</th><th>Writer</th></tr></thead><tbody><tr><td>Read publication, posts, authors, website, templates</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr><tr><td>Edit posts</td><td>✓</td><td>✓</td><td>✓</td><td>own drafts</td></tr><tr><td>Publish and unpublish posts</td><td>✓</td><td>✓</td><td>✓</td><td>request review</td></tr><tr><td>Manage authors</td><td>✓</td><td>✓</td><td>✓</td><td>own profile</td></tr><tr><td>Manage categories, website, newsletter templates</td><td>✓</td><td>✓</td><td>✓</td><td>—</td></tr><tr><td>Read forms and responses</td><td>✓</td><td>✓</td><td>✓</td><td>—</td></tr><tr><td>Manage forms, delete responses</td><td>✓</td><td>✓</td><td>—</td><td>—</td></tr><tr><td>Members, invitations, settings, import</td><td>✓</td><td>✓ (not owners)</td><td>—</td><td>—</td></tr><tr><td>Delete the publication</td><td>✓</td><td>—</td><td>—</td><td>—</td></tr></tbody></table></div>
+</div></section>
+
+<section class="band" id="endpoints"><div class="wrap">
+  <h2>Endpoints</h2>
+  <p class="sub">Paths are shown with their <code>:params</code>; curls use shell variables (<code>$PUB</code>, <code>$POST_ID</code> …) that earlier responses fill in. Every curl here was run against the API on this branch.</p>
+  <div class="tools"><input id="q" type="search" placeholder="Filter: publish, forms, DELETE…" aria-label="Filter endpoints" autocomplete="off"><span id="cnt"></span></div>
+  <section class="grp" id="g-auth"><h3>Auth <span class="n">7</span></h3><p class="lede">Sign-up, sign-in, Google, session cookies.</p><article class="ep" id="providers" data-s="get /v1/auth/providers which sign-in buttons to show. google is listed only when its client id and secret are set. public">
+<header><span class="m m-get">GET</span><code class="path">/v1/auth/providers</code><span class="who">Public</span></header>
+<p>Which sign-in buttons to show. Google is listed only when its client id and secret are set.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl $API/v1/auth/providers</code></pre></div></article><article class="ep" id="signup" data-s="post /v1/auth/signup create an account with email and password (8–128 chars). signs in: sets the session cookies and returns the user. public · 5/min">
+<header><span class="m m-post">POST</span><code class="path">/v1/auth/signup</code><span class="who">Public · 5/min</span></header>
+<p>Create an account with email and password (8–128 chars). Signs in: sets the session cookies and returns the user.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -c mb.txt $API/v1/auth/signup \
+  --json &#x27;{&quot;email&quot;:&quot;ada@example.com&quot;,&quot;password&quot;:&quot;a-long-enough-password&quot;,&quot;name&quot;:&quot;Ada&quot;}&#x27;</code></pre></div></article><article class="ep" id="login" data-s="post /v1/auth/login email and password sign-in. same response and cookies as sign-up. wrong email or password gets one generic 401. public · 10/min">
+<header><span class="m m-post">POST</span><code class="path">/v1/auth/login</code><span class="who">Public · 10/min</span></header>
+<p>Email and password sign-in. Same response and cookies as sign-up. Wrong email or password gets one generic 401.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -c mb.txt $API/v1/auth/login \
+  --json &#x27;{&quot;email&quot;:&quot;ada@example.com&quot;,&quot;password&quot;:&quot;a-long-enough-password&quot;}&#x27;</code></pre></div></article><article class="ep" id="me" data-s="get /v1/auth/me the signed-in user and their publications with role and permissions. call it on app load. signed in">
+<header><span class="m m-get">GET</span><code class="path">/v1/auth/me</code><span class="who">Signed in</span></header>
+<p>The signed-in user and their publications with role and permissions. Call it on app load.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/auth/me</code></pre></div></article><article class="ep" id="google" data-s="get /v1/auth/google?redirectto=/dashboard start google sign-in. navigate the browser here (not fetch). google returns to /v1/auth/google/callback, which sets the cookies and redirects to web_origin + redirectto, or /onboarding for a new user. failures land on /login?error=… public · browser">
+<header><span class="m m-get">GET</span><code class="path">/v1/auth/google?redirectTo=/dashboard</code><span class="who">Public · browser</span></header>
+<p>Start Google sign-in. Navigate the browser here (not fetch). Google returns to /v1/auth/google/callback, which sets the cookies and redirects to WEB_ORIGIN + redirectTo, or /onboarding for a new user. Failures land on /login?error=…</p><p class="note">Errors: access_denied, invalid_state, missing_code, email_not_verified, oauth_failed.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>open &quot;$API/v1/auth/google?redirectTo=/dashboard&quot;</code></pre></div></article><article class="ep" id="refresh" data-s="post /v1/auth/refresh swap the refresh cookie for new cookies. call once when any request returns 401, then retry it. the refresh token rotates on every call; an old one stops working. refresh cookie">
+<header><span class="m m-post">POST</span><code class="path">/v1/auth/refresh</code><span class="who">Refresh cookie</span></header>
+<p>Swap the refresh cookie for new cookies. Call once when any request returns 401, then retry it. The refresh token rotates on every call; an old one stops working.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt -c mb.txt -X POST $API/v1/auth/refresh</code></pre></div></article><article class="ep" id="logout" data-s="post /v1/auth/logout end this session and clear the cookies. returns 204. public">
+<header><span class="m m-post">POST</span><code class="path">/v1/auth/logout</code><span class="who">Public</span></header>
+<p>End this session and clear the cookies. Returns 204.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt -c mb.txt -X POST $API/v1/auth/logout</code></pre></div></article></section><section class="grp" id="g-publications"><h3>Publications <span class="n">6</span></h3><p class="lede">The tenant. Every other resource lives under one.</p><article class="ep" id="pub-list" data-s="get /v1/publications publications the user is an active member of. signed in">
+<header><span class="m m-get">GET</span><code class="path">/v1/publications</code><span class="who">Signed in</span></header>
+<p>Publications the user is an active member of.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications</code></pre></div></article><article class="ep" id="pub-slug" data-s="get /v1/publications/slug-availability?slug= check a slug while the user types: {slug, available, reason?}. signed in">
+<header><span class="m m-get">GET</span><code class="path">/v1/publications/slug-availability?slug=</code><span class="who">Signed in</span></header>
+<p>Check a slug while the user types: {slug, available, reason?}.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt &quot;$API/v1/publications/slug-availability?slug=field-notes&quot;</code></pre></div></article><article class="ep" id="pub-create" data-s="post /v1/publications create a publication; the caller becomes its owner. only name is required; the slug is generated from it when left out. optional: description, brandcolor, category, language, timezone. signed in">
+<header><span class="m m-post">POST</span><code class="path">/v1/publications</code><span class="who">Signed in</span></header>
+<p>Create a publication; the caller becomes its owner. Only name is required; the slug is generated from it when left out. Optional: description, brandColor, category, language, timezone.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications \
+  --json &#x27;{&quot;name&quot;:&quot;Field Notes&quot;,&quot;language&quot;:&quot;en&quot;,&quot;timezone&quot;:&quot;Europe/London&quot;}&#x27;
+export PUB=&lt;id from the response&gt;</code></pre></div></article><article class="ep" id="pub-get" data-s="get /v1/publications/:publicationid one publication, with the caller&#x27;s role and permissions in it. any member">
+<header><span class="m m-get">GET</span><code class="path">/v1/publications/:publicationId</code><span class="who">Any member</span></header>
+<p>One publication, with the caller&#x27;s role and permissions in it.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB</code></pre></div></article><article class="ep" id="pub-update" data-s="patch /v1/publications/:publicationid change settings: name, slug, description, brandcolor, category, language, timezone, logoassetid, onboardingstep, onboardingcompleted (true only). owner, admin">
+<header><span class="m m-patch">PATCH</span><code class="path">/v1/publications/:publicationId</code><span class="who">Owner, admin</span></header>
+<p>Change settings: name, slug, description, brandColor, category, language, timezone, logoAssetId, onboardingStep, onboardingCompleted (true only).</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt -X PATCH $API/v1/publications/$PUB \
+  --json &#x27;{&quot;description&quot;:&quot;Notes from the field&quot;,&quot;brandColor&quot;:&quot;#2F5BEA&quot;,&quot;onboardingStep&quot;:2}&#x27;</code></pre></div></article><article class="ep" id="pub-delete" data-s="delete /v1/publications/:publicationid soft-delete the publication. returns 204. owner">
+<header><span class="m m-delete">DELETE</span><code class="path">/v1/publications/:publicationId</code><span class="who">Owner</span></header>
+<p>Soft-delete the publication. Returns 204.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt -X DELETE $API/v1/publications/$PUB</code></pre></div></article></section><section class="grp" id="g-members"><h3>Members &amp; invitations <span class="n">7</span></h3><p class="lede">Who belongs to a publication, and with which role.</p><article class="ep" id="mem-list" data-s="get /v1/publications/:publicationid/members members with user, role and status. paginated. any member">
+<header><span class="m m-get">GET</span><code class="path">/v1/publications/:publicationId/members</code><span class="who">Any member</span></header>
+<p>Members with user, role and status. Paginated.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt &quot;$API/v1/publications/$PUB/members?limit=50&quot;</code></pre></div></article><article class="ep" id="mem-update" data-s="patch /v1/publications/:publicationid/members/:userid change role (owner, admin, editor, writer) or status (active, suspended). only an owner can change an owner or make someone an owner, nobody can suspend themselves, and the last active owner can&#x27;t leave or be demoted (409 last_owner). owner, admin">
+<header><span class="m m-patch">PATCH</span><code class="path">/v1/publications/:publicationId/members/:userId</code><span class="who">Owner, admin</span></header>
+<p>Change role (OWNER, ADMIN, EDITOR, WRITER) or status (ACTIVE, SUSPENDED). Only an owner can change an owner or make someone an owner, nobody can suspend themselves, and the last active owner can&#x27;t leave or be demoted (409 last_owner).</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt -X PATCH $API/v1/publications/$PUB/members/$USER_ID \
+  --json &#x27;{&quot;role&quot;:&quot;EDITOR&quot;}&#x27;</code></pre></div></article><article class="ep" id="mem-remove" data-s="delete /v1/publications/:publicationid/members/:userid remove a member, or leave (your own user id). returns 204. owner, admin, or self">
+<header><span class="m m-delete">DELETE</span><code class="path">/v1/publications/:publicationId/members/:userId</code><span class="who">Owner, admin, or self</span></header>
+<p>Remove a member, or leave (your own user id). Returns 204.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt -X DELETE $API/v1/publications/$PUB/members/$USER_ID</code></pre></div></article><article class="ep" id="inv-list" data-s="get /v1/publications/:publicationid/invitations pending invitations that haven&#x27;t expired. owner, admin">
+<header><span class="m m-get">GET</span><code class="path">/v1/publications/:publicationId/invitations</code><span class="who">Owner, admin</span></header>
+<p>Pending invitations that haven&#x27;t expired.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB/invitations</code></pre></div></article><article class="ep" id="inv-create" data-s="post /v1/publications/:publicationid/invitations invite by email; role defaults to writer. no email is sent yet: share the returned accepturl yourself. inviting the same address again replaces the old link. owner, admin">
+<header><span class="m m-post">POST</span><code class="path">/v1/publications/:publicationId/invitations</code><span class="who">Owner, admin</span></header>
+<p>Invite by email; role defaults to WRITER. No email is sent yet: share the returned acceptUrl yourself. Inviting the same address again replaces the old link.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB/invitations \
+  --json &#x27;{&quot;email&quot;:&quot;cy@example.com&quot;,&quot;role&quot;:&quot;EDITOR&quot;}&#x27;
+export INVITE_ID=&lt;id&gt;  # the token is the last part of acceptUrl</code></pre></div></article><article class="ep" id="inv-revoke" data-s="delete /v1/publications/:publicationid/invitations/:invitationid revoke a pending invitation. returns 204. owner, admin">
+<header><span class="m m-delete">DELETE</span><code class="path">/v1/publications/:publicationId/invitations/:invitationId</code><span class="who">Owner, admin</span></header>
+<p>Revoke a pending invitation. Returns 204.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt -X DELETE $API/v1/publications/$PUB/invitations/$INVITE_ID</code></pre></div></article><article class="ep" id="inv-accept" data-s="post /v1/invitations/accept accept with the token from accepturl. the signed-in user&#x27;s email must match the invitation. signed in (invitee)">
+<header><span class="m m-post">POST</span><code class="path">/v1/invitations/accept</code><span class="who">Signed in (invitee)</span></header>
+<p>Accept with the token from acceptUrl. The signed-in user&#x27;s email must match the invitation.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b invitee.txt $API/v1/invitations/accept \
+  --json &#x27;{&quot;token&quot;:&quot;&lt;last part of acceptUrl&gt;&quot;}&#x27;</code></pre></div></article></section><section class="grp" id="g-authors"><h3>Authors <span class="n">3</span></h3><p class="lede">Byline profiles. Guests have no user account.</p><article class="ep" id="aut-list" data-s="get /v1/publications/:publicationid/authors author profiles. filter with ?status=active or archived. any member">
+<header><span class="m m-get">GET</span><code class="path">/v1/publications/:publicationId/authors</code><span class="who">Any member</span></header>
+<p>Author profiles. Filter with ?status=ACTIVE or ARCHIVED.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt &quot;$API/v1/publications/$PUB/authors?status=ACTIVE&quot;</code></pre></div></article><article class="ep" id="aut-create" data-s="post /v1/publications/:publicationid/authors create a profile. leave userid out for a guest author; set it to link a member. owner, admin, editor">
+<header><span class="m m-post">POST</span><code class="path">/v1/publications/:publicationId/authors</code><span class="who">Owner, admin, editor</span></header>
+<p>Create a profile. Leave userId out for a guest author; set it to link a member.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB/authors \
+  --json &#x27;{&quot;displayName&quot;:&quot;Parveen Jaffery&quot;,&quot;bio&quot;:&quot;Writes about rivers.&quot;}&#x27;
+export AUTHOR_ID=&lt;id&gt;</code></pre></div></article><article class="ep" id="aut-update" data-s="patch /v1/publications/:publicationid/authors/:authorid edit displayname, bio, avatarassetid, userid or status. writers may change only name, bio and avatar of their own linked profile. editors+, or writer on own profile">
+<header><span class="m m-patch">PATCH</span><code class="path">/v1/publications/:publicationId/authors/:authorId</code><span class="who">Editors+, or writer on own profile</span></header>
+<p>Edit displayName, bio, avatarAssetId, userId or status. Writers may change only name, bio and avatar of their own linked profile.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt -X PATCH $API/v1/publications/$PUB/authors/$AUTHOR_ID \
+  --json &#x27;{&quot;bio&quot;:&quot;Writes about rivers and maps.&quot;}&#x27;</code></pre></div></article></section><section class="grp" id="g-categories"><h3>Categories <span class="n">4</span></h3><p class="lede">Per-publication post categories.</p><article class="ep" id="cat-list" data-s="get /v1/publications/:publicationid/categories all categories, by name. any member">
+<header><span class="m m-get">GET</span><code class="path">/v1/publications/:publicationId/categories</code><span class="who">Any member</span></header>
+<p>All categories, by name.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB/categories</code></pre></div></article><article class="ep" id="cat-create" data-s="post /v1/publications/:publicationid/categories create a category (name up to 50 chars). the slug is generated when left out. owner, admin, editor">
+<header><span class="m m-post">POST</span><code class="path">/v1/publications/:publicationId/categories</code><span class="who">Owner, admin, editor</span></header>
+<p>Create a category (name up to 50 chars). The slug is generated when left out.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB/categories --json &#x27;{&quot;name&quot;:&quot;Travel&quot;}&#x27;
+export CATEGORY_ID=&lt;id&gt;</code></pre></div></article><article class="ep" id="cat-update" data-s="patch /v1/publications/:publicationid/categories/:categoryid rename or change the slug. owner, admin, editor">
+<header><span class="m m-patch">PATCH</span><code class="path">/v1/publications/:publicationId/categories/:categoryId</code><span class="who">Owner, admin, editor</span></header>
+<p>Rename or change the slug.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt -X PATCH $API/v1/publications/$PUB/categories/$CATEGORY_ID \
+  --json &#x27;{&quot;name&quot;:&quot;Travel notes&quot;}&#x27;</code></pre></div></article><article class="ep" id="cat-delete" data-s="delete /v1/publications/:publicationid/categories/:categoryid delete an unused category. returns 204, or 409 category_in_use while posts still have it, so no post silently loses its category. owner, admin, editor">
+<header><span class="m m-delete">DELETE</span><code class="path">/v1/publications/:publicationId/categories/:categoryId</code><span class="who">Owner, admin, editor</span></header>
+<p>Delete an unused category. Returns 204, or 409 category_in_use while posts still have it, so no post silently loses its category.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt -X DELETE $API/v1/publications/$PUB/categories/$CATEGORY_ID</code></pre></div></article></section><section class="grp" id="g-posts"><h3>Posts <span class="n">8</span></h3><p class="lede">Article drafts, publishing and review.</p><article class="ep" id="post-list" data-s="get /v1/publications/:publicationid/posts post summaries, newest first. filters: status (draft, published, archived), categoryid, authorid, q (title search), inreview, mine. paginated. any member">
+<header><span class="m m-get">GET</span><code class="path">/v1/publications/:publicationId/posts</code><span class="who">Any member</span></header>
+<p>Post summaries, newest first. Filters: status (DRAFT, PUBLISHED, ARCHIVED), categoryId, authorId, q (title search), inReview, mine. Paginated.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt &quot;$API/v1/publications/$PUB/posts?status=DRAFT&amp;q=river&amp;limit=20&quot;</code></pre></div></article><article class="ep" id="post-create" data-s="post /v1/publications/:publicationid/posts create a draft. everything is optional; slug is generated. pass emailtemplateid to copy a template&#x27;s design. writers are added as author automatically. any member">
+<header><span class="m m-post">POST</span><code class="path">/v1/publications/:publicationId/posts</code><span class="who">Any member</span></header>
+<p>Create a draft. Everything is optional; slug is generated. Pass emailTemplateId to copy a template&#x27;s design. Writers are added as author automatically.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB/posts \
+  --json &#x27;{&quot;title&quot;:&quot;A week on the river&quot;,&quot;categoryIds&quot;:[&quot;&#x27;$CATEGORY_ID&#x27;&quot;],&quot;authorIds&quot;:[&quot;&#x27;$AUTHOR_ID&#x27;&quot;]}&#x27;
+export POST_ID=&lt;id&gt;</code></pre></div></article><article class="ep" id="post-get" data-s="get /v1/publications/:publicationid/posts/:postid the full post: draft fields, body and email documents, version, and the published snapshot if any. any member">
+<header><span class="m m-get">GET</span><code class="path">/v1/publications/:publicationId/posts/:postId</code><span class="who">Any member</span></header>
+<p>The full post: draft fields, body and email documents, version, and the published snapshot if any.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB/posts/$POST_ID</code></pre></div></article><article class="ep" id="post-update" data-s="patch /v1/publications/:publicationid/posts/:postid autosave. send the version you loaded plus any fields: title, slug, excerpt, coverurl, body, emailsubject, emailpreheader, emaillayout, emailtemplateid, featured, readingminutes, seotitle, seodescription, sendemail, publishonweb, authorids, categoryids. returns the post with version + 1. any member (writers: own drafts)">
+<header><span class="m m-patch">PATCH</span><code class="path">/v1/publications/:publicationId/posts/:postId</code><span class="who">Any member (writers: own drafts)</span></header>
+<p>Autosave. Send the version you loaded plus any fields: title, slug, excerpt, coverUrl, body, emailSubject, emailPreheader, emailLayout, emailTemplateId, featured, readingMinutes, seoTitle, seoDescription, sendEmail, publishOnWeb, authorIds, categoryIds. Returns the post with version + 1.</p><p class="note">A stale version gets 409 version_conflict; details.current is the latest post and details.currentVersion its version.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt -X PATCH $API/v1/publications/$PUB/posts/$POST_ID \
+  --json &#x27;{&quot;version&quot;:1,&quot;title&quot;:&quot;A week on the river&quot;,&quot;excerpt&quot;:&quot;Six days, one canoe.&quot;}&#x27;</code></pre></div></article><article class="ep" id="post-review" data-s="post /v1/publications/:publicationid/posts/:postid/request-review writer asks an editor to review. no body. any member">
+<header><span class="m m-post">POST</span><code class="path">/v1/publications/:publicationId/posts/:postId/request-review</code><span class="who">Any member</span></header>
+<p>Writer asks an editor to review. No body.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt -X POST $API/v1/publications/$PUB/posts/$POST_ID/request-review</code></pre></div></article><article class="ep" id="post-publish" data-s="post /v1/publications/:publicationid/posts/:postid/publish publish the draft as it is at that version. it needs a title, some body content and an active author; otherwise 400 cannot_publish lists the problems in fielderrors. owner, admin, editor">
+<header><span class="m m-post">POST</span><code class="path">/v1/publications/:publicationId/posts/:postId/publish</code><span class="who">Owner, admin, editor</span></header>
+<p>Publish the draft as it is at that version. It needs a title, some body content and an active author; otherwise 400 cannot_publish lists the problems in fieldErrors.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB/posts/$POST_ID/publish --json &#x27;{&quot;version&quot;:2}&#x27;</code></pre></div></article><article class="ep" id="post-unpublish" data-s="post /v1/publications/:publicationid/posts/:postid/unpublish take it off the site; the draft stays. no body. owner, admin, editor">
+<header><span class="m m-post">POST</span><code class="path">/v1/publications/:publicationId/posts/:postId/unpublish</code><span class="who">Owner, admin, editor</span></header>
+<p>Take it off the site; the draft stays. No body.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt -X POST $API/v1/publications/$PUB/posts/$POST_ID/unpublish</code></pre></div></article><article class="ep" id="post-delete" data-s="delete /v1/publications/:publicationid/posts/:postid soft-delete. returns 204. editors+, or writer on own draft">
+<header><span class="m m-delete">DELETE</span><code class="path">/v1/publications/:publicationId/posts/:postId</code><span class="who">Editors+, or writer on own draft</span></header>
+<p>Soft-delete. Returns 204.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt -X DELETE $API/v1/publications/$PUB/posts/$POST_ID</code></pre></div></article></section><section class="grp" id="g-catalog"><h3>Template catalog <span class="n">2</span></h3><p class="lede">Built-in, read-only email and website templates.</p><article class="ep" id="cat-templates" data-s="get /v1/templates?kind=email|website built-in templates: email (weekly letter, blank) or website (cloudline). summaries only. signed in">
+<header><span class="m m-get">GET</span><code class="path">/v1/templates?kind=email|website</code><span class="who">Signed in</span></header>
+<p>Built-in templates: email (Weekly Letter, Blank) or website (Cloudline). Summaries only.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt &quot;$API/v1/templates?kind=email&quot;
+curl -b mb.txt &quot;$API/v1/templates?kind=website&quot;
+export CATALOG_ID=&lt;an email one&gt;  SITE_TEMPLATE_ID=&lt;cloudline&gt;</code></pre></div></article><article class="ep" id="cat-template" data-s="get /v1/templates/:templateid one catalog template with its full content. signed in">
+<header><span class="m m-get">GET</span><code class="path">/v1/templates/:templateId</code><span class="who">Signed in</span></header>
+<p>One catalog template with its full content.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/templates/$CATALOG_ID</code></pre></div></article></section><section class="grp" id="g-templates"><h3>Newsletter templates <span class="n">9</span></h3><p class="lede">A publication&#x27;s own email designs, with drafts and versions.</p><article class="ep" id="tpl-list" data-s="get /v1/publications/:publicationid/templates the publication&#x27;s newsletter templates (not archived). any member">
+<header><span class="m m-get">GET</span><code class="path">/v1/publications/:publicationId/templates</code><span class="who">Any member</span></header>
+<p>The publication&#x27;s newsletter templates (not archived).</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB/templates</code></pre></div></article><article class="ep" id="tpl-create" data-s="post /v1/publications/:publicationid/templates copy a catalog or own template ({fromtemplateid}), or create from a design ({name, body, email}). up to 100 per publication. owner, admin, editor">
+<header><span class="m m-post">POST</span><code class="path">/v1/publications/:publicationId/templates</code><span class="who">Owner, admin, editor</span></header>
+<p>Copy a catalog or own template ({fromTemplateId}), or create from a design ({name, body, email}). Up to 100 per publication.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB/templates \
+  --json &#x27;{&quot;fromTemplateId&quot;:&quot;&#x27;$CATALOG_ID&#x27;&quot;,&quot;name&quot;:&quot;Monday letter&quot;}&#x27;
+export TEMPLATE_ID=&lt;id&gt;</code></pre></div></article><article class="ep" id="tpl-get" data-s="get /v1/publications/:publicationid/templates/:templateid saved design, the unsaved draft if any, and revision. any member">
+<header><span class="m m-get">GET</span><code class="path">/v1/publications/:publicationId/templates/:templateId</code><span class="who">Any member</span></header>
+<p>Saved design, the unsaved draft if any, and revision.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB/templates/$TEMPLATE_ID</code></pre></div></article><article class="ep" id="tpl-versions" data-s="get /v1/publications/:publicationid/templates/:templateid/versions saved versions, newest first. any member">
+<header><span class="m m-get">GET</span><code class="path">/v1/publications/:publicationId/templates/:templateId/versions</code><span class="who">Any member</span></header>
+<p>Saved versions, newest first.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB/templates/$TEMPLATE_ID/versions</code></pre></div></article><article class="ep" id="tpl-update" data-s="patch /v1/publications/:publicationid/templates/:templateid change the description. owner, admin, editor">
+<header><span class="m m-patch">PATCH</span><code class="path">/v1/publications/:publicationId/templates/:templateId</code><span class="who">Owner, admin, editor</span></header>
+<p>Change the description.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt -X PATCH $API/v1/publications/$PUB/templates/$TEMPLATE_ID \
+  --json &#x27;{&quot;revision&quot;:1,&quot;description&quot;:&quot;Sent every Monday&quot;}&#x27;</code></pre></div></article><article class="ep" id="tpl-draft" data-s="put /v1/publications/:publicationid/templates/:templateid/draft autosave the working design: {revision, name, body, email}. body and email are editor (puck) documents. owner, admin, editor">
+<header><span class="m m-put">PUT</span><code class="path">/v1/publications/:publicationId/templates/:templateId/draft</code><span class="who">Owner, admin, editor</span></header>
+<p>Autosave the working design: {revision, name, body, email}. body and email are editor (Puck) documents.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt -X PUT $API/v1/publications/$PUB/templates/$TEMPLATE_ID/draft \
+  --json @template-draft.json   # {&quot;revision&quot;:2,&quot;name&quot;:&quot;…&quot;,&quot;body&quot;:{…},&quot;email&quot;:{…}}</code></pre></div></article><article class="ep" id="tpl-discard" data-s="delete /v1/publications/:publicationid/templates/:templateid/draft?revision= throw away the unsaved draft. owner, admin, editor">
+<header><span class="m m-delete">DELETE</span><code class="path">/v1/publications/:publicationId/templates/:templateId/draft?revision=</code><span class="who">Owner, admin, editor</span></header>
+<p>Throw away the unsaved draft.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt -X DELETE &quot;$API/v1/publications/$PUB/templates/$TEMPLATE_ID/draft?revision=3&quot;</code></pre></div></article><article class="ep" id="tpl-save" data-s="post /v1/publications/:publicationid/templates/:templateid/save save the draft as a new version. it needs one newsletter body block and a footer; otherwise 400 cannot_save_template lists the problems. owner, admin, editor">
+<header><span class="m m-post">POST</span><code class="path">/v1/publications/:publicationId/templates/:templateId/save</code><span class="who">Owner, admin, editor</span></header>
+<p>Save the draft as a new version. It needs one Newsletter body block and a footer; otherwise 400 cannot_save_template lists the problems.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB/templates/$TEMPLATE_ID/save --json &#x27;{&quot;revision&quot;:3}&#x27;</code></pre></div></article><article class="ep" id="tpl-archive" data-s="delete /v1/publications/:publicationid/templates/:templateid archive. posts made from it keep their copy. returns 204. owner, admin, editor">
+<header><span class="m m-delete">DELETE</span><code class="path">/v1/publications/:publicationId/templates/:templateId</code><span class="who">Owner, admin, editor</span></header>
+<p>Archive. Posts made from it keep their copy. Returns 204.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt -X DELETE $API/v1/publications/$PUB/templates/$TEMPLATE_ID</code></pre></div></article></section><section class="grp" id="g-website"><h3>Website <span class="n">11</span></h3><p class="lede">Pages, header/footer/article layout, whole-site publishing.</p><article class="ep" id="web-get" data-s="get /v1/publications/:publicationid/website overview: revision, template, page list with versions, parts, and what is live. 404 until a template is applied. any member">
+<header><span class="m m-get">GET</span><code class="path">/v1/publications/:publicationId/website</code><span class="who">Any member</span></header>
+<p>Overview: revision, template, page list with versions, parts, and what is live. 404 until a template is applied.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB/website</code></pre></div></article><article class="ep" id="web-apply" data-s="post /v1/publications/:publicationid/website/apply-template copy a website template&#x27;s pages, header, footer and article layout. 409 website_exists unless replace is true; replacing changes drafts only. owner, admin, editor">
+<header><span class="m m-post">POST</span><code class="path">/v1/publications/:publicationId/website/apply-template</code><span class="who">Owner, admin, editor</span></header>
+<p>Copy a website template&#x27;s pages, header, footer and article layout. 409 website_exists unless replace is true; replacing changes drafts only.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB/website/apply-template \
+  --json &#x27;{&quot;templateId&quot;:&quot;&#x27;$SITE_TEMPLATE_ID&#x27;&quot;,&quot;replace&quot;:false}&#x27;</code></pre></div></article><article class="ep" id="page-create" data-s="post /v1/publications/:publicationid/website/pages add a page: title, optional path (generated from the title), and data or copyfrompageid. owner, admin, editor">
+<header><span class="m m-post">POST</span><code class="path">/v1/publications/:publicationId/website/pages</code><span class="who">Owner, admin, editor</span></header>
+<p>Add a page: title, optional path (generated from the title), and data or copyFromPageId.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB/website/pages \
+  --json &#x27;{&quot;title&quot;:&quot;Our story&quot;,&quot;path&quot;:&quot;/our-story&quot;}&#x27;
+export PAGE_ID=&lt;id&gt;</code></pre></div></article><article class="ep" id="page-get" data-s="get /v1/publications/:publicationid/website/pages/:pageid a page with its full document. any member">
+<header><span class="m m-get">GET</span><code class="path">/v1/publications/:publicationId/website/pages/:pageId</code><span class="who">Any member</span></header>
+<p>A page with its full document.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB/website/pages/$PAGE_ID</code></pre></div></article><article class="ep" id="page-update" data-s="patch /v1/publications/:publicationid/website/pages/:pageid autosave a page: version plus title, path, data, seotitle or seodescription. owner, admin, editor">
+<header><span class="m m-patch">PATCH</span><code class="path">/v1/publications/:publicationId/website/pages/:pageId</code><span class="who">Owner, admin, editor</span></header>
+<p>Autosave a page: version plus title, path, data, seoTitle or seoDescription.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt -X PATCH $API/v1/publications/$PUB/website/pages/$PAGE_ID \
+  --json &#x27;{&quot;version&quot;:1,&quot;title&quot;:&quot;Our story so far&quot;}&#x27;</code></pre></div></article><article class="ep" id="page-order" data-s="put /v1/publications/:publicationid/website/pages/order reorder: send every page id in the new order. owner, admin, editor">
+<header><span class="m m-put">PUT</span><code class="path">/v1/publications/:publicationId/website/pages/order</code><span class="who">Owner, admin, editor</span></header>
+<p>Reorder: send every page id in the new order.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt -X PUT $API/v1/publications/$PUB/website/pages/order \
+  --json &#x27;{&quot;pageIds&quot;:[&quot;&lt;home id&gt;&quot;,&quot;&#x27;$PAGE_ID&#x27;&quot;,&quot;&lt;…every other page id&gt;&quot;]}&#x27;</code></pre></div></article><article class="ep" id="page-delete" data-s="delete /v1/publications/:publicationid/website/pages/:pageid delete a page (not the home page). the live site keeps it until the next publish. returns 204. owner, admin, editor">
+<header><span class="m m-delete">DELETE</span><code class="path">/v1/publications/:publicationId/website/pages/:pageId</code><span class="who">Owner, admin, editor</span></header>
+<p>Delete a page (not the home page). The live site keeps it until the next publish. Returns 204.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt -X DELETE $API/v1/publications/$PUB/website/pages/$PAGE_ID</code></pre></div></article><article class="ep" id="part-get" data-s="get /v1/publications/:publicationid/website/parts/:part header, footer or article-layout, with its document and version. any member">
+<header><span class="m m-get">GET</span><code class="path">/v1/publications/:publicationId/website/parts/:part</code><span class="who">Any member</span></header>
+<p>header, footer or article-layout, with its document and version.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB/website/parts/header</code></pre></div></article><article class="ep" id="part-update" data-s="put /v1/publications/:publicationid/website/parts/:part autosave a part: {version, data}. owner, admin, editor">
+<header><span class="m m-put">PUT</span><code class="path">/v1/publications/:publicationId/website/parts/:part</code><span class="who">Owner, admin, editor</span></header>
+<p>Autosave a part: {version, data}.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt -X PUT $API/v1/publications/$PUB/website/parts/footer \
+  --json @footer.json   # {&quot;version&quot;:1,&quot;data&quot;:{&quot;root&quot;:{&quot;props&quot;:{}},&quot;content&quot;:[…]}}</code></pre></div></article><article class="ep" id="web-publish" data-s="post /v1/publications/:publicationid/website/publish publish every page and part at once as a new website version. send the website revision you saw; 409 if anything changed since. also registers the pages&#x27; forms. owner, admin, editor">
+<header><span class="m m-post">POST</span><code class="path">/v1/publications/:publicationId/website/publish</code><span class="who">Owner, admin, editor</span></header>
+<p>Publish every page and part at once as a new website version. Send the website revision you saw; 409 if anything changed since. Also registers the pages&#x27; forms.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB/website/publish --json &#x27;{&quot;revision&quot;:4}&#x27;</code></pre></div></article><article class="ep" id="web-versions" data-s="get /v1/publications/:publicationid/website/versions published website versions, newest first. any member">
+<header><span class="m m-get">GET</span><code class="path">/v1/publications/:publicationId/website/versions</code><span class="who">Any member</span></header>
+<p>Published website versions, newest first.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB/website/versions</code></pre></div></article></section><section class="grp" id="g-forms"><h3>Forms <span class="n">6</span></h3><p class="lede">Created from Form blocks on published pages; public submissions.</p><article class="ep" id="form-list" data-s="get /v1/publications/:publicationid/forms forms from published pages, with response counts and whether they&#x27;re live. owner, admin, editor">
+<header><span class="m m-get">GET</span><code class="path">/v1/publications/:publicationId/forms</code><span class="who">Owner, admin, editor</span></header>
+<p>Forms from published pages, with response counts and whether they&#x27;re live.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB/forms
+export FORM_ID=&lt;id&gt;</code></pre></div></article><article class="ep" id="form-get" data-s="get /v1/publications/:publicationid/forms/:formid one form with its current fields. owner, admin, editor">
+<header><span class="m m-get">GET</span><code class="path">/v1/publications/:publicationId/forms/:formId</code><span class="who">Owner, admin, editor</span></header>
+<p>One form with its current fields.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB/forms/$FORM_ID</code></pre></div></article><article class="ep" id="form-update" data-s="patch /v1/publications/:publicationid/forms/:formid rename it, or pause it with acceptingsubmissions: false. owner, admin">
+<header><span class="m m-patch">PATCH</span><code class="path">/v1/publications/:publicationId/forms/:formId</code><span class="who">Owner, admin</span></header>
+<p>Rename it, or pause it with acceptingSubmissions: false.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt -X PATCH $API/v1/publications/$PUB/forms/$FORM_ID \
+  --json &#x27;{&quot;name&quot;:&quot;Contact us&quot;,&quot;acceptingSubmissions&quot;:true}&#x27;</code></pre></div></article><article class="ep" id="sub-submit" data-s="post /v1/public/forms/:formid/submissions a visitor sends the form. values is keyed by field id (from get /forms/:formid). send an idempotency-key header so a retry doesn&#x27;t make a second response. checked against the live form: required fields, email format, lengths. public · 10/min">
+<header><span class="m m-post">POST</span><code class="path">/v1/public/forms/:formId/submissions</code><span class="who">Public · 10/min</span></header>
+<p>A visitor sends the form. values is keyed by field id (from GET /forms/:formId). Send an Idempotency-Key header so a retry doesn&#x27;t make a second response. Checked against the live form: required fields, email format, lengths.</p><p class="note">The curl matches Cloudline&#x27;s contact form. Unknown or missing fields get 400 invalid_submission with fieldErrors per field.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl $API/v1/public/forms/$FORM_ID/submissions \
+  -H &quot;Idempotency-Key: $(uuidgen)&quot; \
+  --json &#x27;{&quot;values&quot;:{&quot;full-name&quot;:&quot;Cy&quot;,&quot;email&quot;:&quot;cy@example.com&quot;,&quot;service&quot;:&quot;Website&quot;,&quot;message&quot;:&quot;Hello!&quot;}}&#x27;</code></pre></div></article><article class="ep" id="sub-list" data-s="get /v1/publications/:publicationid/forms/:formid/submissions responses, newest first. paginated. owner, admin, editor">
+<header><span class="m m-get">GET</span><code class="path">/v1/publications/:publicationId/forms/:formId/submissions</code><span class="who">Owner, admin, editor</span></header>
+<p>Responses, newest first. Paginated.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt &quot;$API/v1/publications/$PUB/forms/$FORM_ID/submissions?limit=50&quot;
+export SUBMISSION_ID=&lt;id&gt;</code></pre></div></article><article class="ep" id="sub-delete" data-s="delete /v1/publications/:publicationid/forms/:formid/submissions/:submissionid delete a response. returns 204. owner, admin">
+<header><span class="m m-delete">DELETE</span><code class="path">/v1/publications/:publicationId/forms/:formId/submissions/:submissionId</code><span class="who">Owner, admin</span></header>
+<p>Delete a response. Returns 204.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt -X DELETE $API/v1/publications/$PUB/forms/$FORM_ID/submissions/$SUBMISSION_ID</code></pre></div></article></section><section class="grp" id="g-imports"><h3>Import <span class="n">2</span></h3><p class="lede">One-off import of the editor&#x27;s browser data.</p><article class="ep" id="imp-run" data-s="post /v1/publications/:publicationid/imports import the editor&#x27;s localstorage data: {source:{workspace?, library?}, options:{dryrun, replacewebsite, keeppublished, authormap}}. run with dryrun first and show the report; keep the browser copy until a real run succeeds. never call it automatically on sign-in. owner, admin · up to 10 mb">
+<header><span class="m m-post">POST</span><code class="path">/v1/publications/:publicationId/imports</code><span class="who">Owner, admin · up to 10 MB</span></header>
+<p>Import the editor&#x27;s localStorage data: {source:{workspace?, library?}, options:{dryRun, replaceWebsite, keepPublished, authorMap}}. Run with dryRun first and show the report; keep the browser copy until a real run succeeds. Never call it automatically on sign-in.</p><p class="note">The report lists created, skipped (with reasons), warnings and ambiguousAuthors to map with authorMap.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB/imports \
+  --json @browser-data.json   # {&quot;source&quot;:{&quot;workspace&quot;:{…},&quot;library&quot;:{…}},&quot;options&quot;:{&quot;dryRun&quot;:true}}</code></pre></div></article><article class="ep" id="imp-list" data-s="get /v1/publications/:publicationid/imports past real import runs with their reports. owner, admin">
+<header><span class="m m-get">GET</span><code class="path">/v1/publications/:publicationId/imports</code><span class="who">Owner, admin</span></header>
+<p>Past real import runs with their reports.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl -b mb.txt $API/v1/publications/$PUB/imports</code></pre></div></article></section><section class="grp" id="g-health"><h3>Health <span class="n">1</span></h3><p class="lede">Liveness check.</p><article class="ep" id="health" data-s="get /health returns ok when the api and database are up. not under /v1. public">
+<header><span class="m m-get">GET</span><code class="path">/health</code><span class="who">Public</span></header>
+<p>Returns ok when the API and database are up. Not under /v1.</p><div class="code"><button class="copy" type="button">Copy</button><pre><code>curl $API/health</code></pre></div></article></section>
+</div></section>
+
+<div class="wrap foot">Source of truth: <code>apps/api/src/**/*.controller.ts</code> and <code>*.schemas.ts</code>, plus <code>apps/api/README.md</code>. Not built yet: uploads, email sending, the public website renderer (backend step 3).</div>
+
+<script>
+{
+  const eps = [...document.querySelectorAll('.ep')];
+  const grps = [...document.querySelectorAll('.grp')];
+  const q = document.getElementById('q');
+  const cnt = document.getElementById('cnt');
+  const filter = () => {
+    const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    for (const e of eps) {
+      const ok = words.every((w) => e.dataset.s.includes(w));
+      e.classList.toggle('hidden', !ok);
+      if (ok) shown++;
+    }
+    for (const g of grps) g.classList.toggle('hidden', !g.querySelector('.ep:not(.hidden)'));
+    cnt.textContent = words.length ? `${shown} of ${eps.length}` : `${eps.length} endpoints`;
+  };
+  q.addEventListener('input', filter);
+  filter();
+  document.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('.copy');
+    if (!b) return;
+    try {
+      await navigator.clipboard.writeText(b.nextElementSibling.textContent);
+      b.textContent = 'Copied';
+    } catch {
+      const r = document.createRange();
+      r.selectNodeContents(b.nextElementSibling);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      b.textContent = 'Selected';
+    }
+    setTimeout(() => (b.textContent = 'Copy'), 1500);
+  });
+}
+</script>
+</body>
+</html>
