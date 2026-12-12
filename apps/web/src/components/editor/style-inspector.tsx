@@ -1,3 +1,17 @@
+import {
+  ResponsiveInspectorContext,
+  DeviceSettingsBar,
+  ResponsiveGroupControl,
+  useResponsiveInspector,
+  type InspectorTab,
+} from "./responsive-inspector";
+import {
+  resolveResponsiveStyle,
+  changeResponsiveStyle,
+  type WebsiteDevice,
+  type ResponsiveGroup,
+} from "@/puck/shared/responsive-style";
+import { WebsiteImageInput } from "./website-image-input";
 import { useState, type ReactNode } from "react";
 import { EditorIcon } from "./editor-icon";
 import { PaddingControl } from "./padding-control";
@@ -6,7 +20,6 @@ import type { BlockStyle, MockLayer } from "./mock-data";
 import { EMAIL_FONTS } from "@/puck/newsletter/render";
 import { getBackgroundType } from "@/puck/website/background";
 import { inspectorControls } from "@/puck/shared/inspector-controls";
-import { gridColumns } from "@/puck/shared/grid";
 import styles from "./editor-shell.module.css";
 import { BackgroundImageControls, ResponsiveLayoutControls } from "./responsive-controls";
 
@@ -19,8 +32,28 @@ export function Disclosure({
   initialOpen?: boolean;
   children: ReactNode;
 }) {
+  const responsive = useResponsiveInspector();
+  const purpose = ["Content", "Button"].includes(title)
+    ? "content"
+    : ["Attributes", "Position", "Motion", "Visibility"].includes(title)
+      ? "advanced"
+      : "style";
   const [open, setOpen] = useState(initialOpen);
   const id = `settings-${title.toLowerCase().replaceAll(" ", "-")}`;
+  if (responsive.enabled && responsive.tab !== purpose) return null;
+  const group = title === "Styles" ? "Background" : title;
+  const isResponsive = [
+    "Size",
+    "Layout",
+    "Website layout",
+    "Position",
+    "Surface",
+    "Typography",
+    "Image",
+    "Effects",
+    "Overlays",
+    "Background",
+  ].includes(group);
   return (
     <section className={styles.inspectorSection}>
       <button
@@ -35,6 +68,7 @@ export function Disclosure({
       </button>
       {open && (
         <div id={id} className={styles.disclosureBody}>
+          {isResponsive && <ResponsiveGroupControl group={group as ResponsiveGroup} />}
           {children}
         </div>
       )}
@@ -163,20 +197,10 @@ export function TextField({
   );
 }
 
-export function StyleInspector({
-  block,
-  blockType,
-  value,
-  onChange,
-  actions,
-  content,
-  onContentChange,
-  live = false,
-  saveLabel = "Not saved",
-  email = false,
-  columnTarget,
-  extra,
-}: {
+type InspectorProps = {
+  responsiveDevice?: { device: WebsiteDevice; setDevice: (device: WebsiteDevice) => void };
+  activeTab?: InspectorTab;
+  onTabChange?: (tab: InspectorTab) => void;
   block: MockLayer;
   blockType: string;
   value: BlockStyle;
@@ -185,6 +209,7 @@ export function StyleInspector({
   extra?: ReactNode;
   content?: {
     name: string;
+    anchor?: string;
     text?: string;
     src?: string;
     level?: string;
@@ -199,7 +224,54 @@ export function StyleInspector({
     value: "left" | "right";
     onChange: (value: "left" | "right") => void;
   };
-}) {
+};
+
+export function StyleInspector(props: InspectorProps) {
+  const [localTab, setLocalTab] = useState<InspectorTab>("content");
+  const tab = props.activeTab ?? localTab;
+  const device = props.responsiveDevice?.device ?? "desktop";
+  const enabled = !props.email && !!props.responsiveDevice;
+  return (
+    <ResponsiveInspectorContext.Provider
+      value={{
+        enabled,
+        device,
+        setDevice: props.responsiveDevice?.setDevice ?? (() => {}),
+        tab,
+        raw: props.value,
+        write: props.onChange,
+      }}
+    >
+      <InspectorPanel
+        {...props}
+        activeTab={tab}
+        onTabChange={props.onTabChange ?? setLocalTab}
+        value={enabled ? resolveResponsiveStyle(props.value, device) : props.value}
+        onChange={(patch) =>
+          props.onChange(enabled ? changeResponsiveStyle(props.value, device, patch) : patch)
+        }
+      />
+    </ResponsiveInspectorContext.Provider>
+  );
+}
+
+function InspectorPanel({
+  block,
+  blockType,
+  value,
+  onChange,
+  actions,
+  content,
+  onContentChange,
+  live = false,
+  saveLabel = "Not saved",
+  email = false,
+  columnTarget,
+  extra,
+  activeTab,
+  onTabChange,
+}: InspectorProps) {
+  const responsive = useResponsiveInspector();
   const controls = inspectorControls(blockType, value);
   const has = (control: Parameters<typeof controls.has>[0]) => controls.has(control);
   const layout = has("direction") || has("columns") || has("emailColumns");
@@ -217,42 +289,87 @@ export function StyleInspector({
         </span>
       </div>
       {actions}
-      {(has("horizontalAlign") || has("verticalAlign")) && (
-        <div className={styles.alignmentToolbar} aria-label="Block alignment">
-          {has("horizontalAlign") && (
-            <div>
-              {(["left", "center", "right"] as const).map((align) => (
-                <button
-                  type="button"
-                  key={align}
-                  aria-label={`Align ${align}`}
-                  aria-pressed={value.align === align}
-                  onClick={() => onChange({ align })}
-                >
-                  <EditorIcon name={`align-${align}`} size={15} />
-                </button>
-              ))}
-            </div>
-          )}
-          {has("horizontalAlign") && has("verticalAlign") && <span />}
-          {has("verticalAlign") && (
-            <div>
-              {(["top", "middle", "bottom"] as const).map((verticalAlign) => (
-                <button
-                  type="button"
-                  key={verticalAlign}
-                  aria-label={`Align ${verticalAlign}`}
-                  aria-pressed={value.verticalAlign === verticalAlign}
-                  onClick={() => onChange({ verticalAlign })}
-                >
-                  <EditorIcon name={`align-${verticalAlign}`} size={15} />
-                </button>
-              ))}
-            </div>
-          )}
+      {responsive.enabled && (
+        <div className={styles.inspectorTabs} role="tablist" aria-label="Element settings">
+          {(["content", "style", "advanced"] as const).map((tab) => (
+            <button
+              type="button"
+              key={tab}
+              role="tab"
+              aria-selected={activeTab === tab}
+              id={`inspector-tab-${tab}`}
+              aria-controls="inspector-tab-panel"
+              tabIndex={activeTab === tab ? 0 : -1}
+              onKeyDown={(event) => {
+                const order: InspectorTab[] = ["content", "style", "advanced"];
+                const index = order.indexOf(tab);
+                const next =
+                  event.key === "ArrowRight"
+                    ? order[(index + 1) % 3]
+                    : event.key === "ArrowLeft"
+                      ? order[(index + 2) % 3]
+                      : event.key === "Home"
+                        ? order[0]
+                        : event.key === "End"
+                          ? order[2]
+                          : undefined;
+                if (!next) return;
+                event.preventDefault();
+                onTabChange?.(next);
+                event.currentTarget.parentElement
+                  ?.querySelector<HTMLButtonElement>(`#inspector-tab-${next}`)
+                  ?.focus();
+              }}
+              onClick={() => onTabChange?.(tab)}
+            >
+              {tab.charAt(0).toUpperCase() + tab.slice(1)}
+            </button>
+          ))}
         </div>
       )}
-      <div className={styles.inspectorScroll}>
+      {responsive.enabled && activeTab !== "content" && <DeviceSettingsBar />}
+      {(!responsive.enabled || activeTab === "style") &&
+        (has("horizontalAlign") || has("verticalAlign")) && (
+          <div className={styles.alignmentToolbar} aria-label="Block alignment">
+            {has("horizontalAlign") && (
+              <div>
+                {(["left", "center", "right"] as const).map((align) => (
+                  <button
+                    type="button"
+                    key={align}
+                    aria-label={`Align ${align}`}
+                    aria-pressed={value.align === align}
+                    onClick={() => onChange({ align })}
+                  >
+                    <EditorIcon name={`align-${align}`} size={15} />
+                  </button>
+                ))}
+              </div>
+            )}
+            {has("horizontalAlign") && has("verticalAlign") && <span />}
+            {has("verticalAlign") && (
+              <div>
+                {(["top", "middle", "bottom"] as const).map((verticalAlign) => (
+                  <button
+                    type="button"
+                    key={verticalAlign}
+                    aria-label={`Align ${verticalAlign}`}
+                    aria-pressed={value.verticalAlign === verticalAlign}
+                    onClick={() => onChange({ verticalAlign })}
+                  >
+                    <EditorIcon name={`align-${verticalAlign}`} size={15} />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      <div
+        className={styles.inspectorScroll}
+        id={responsive.enabled ? "inspector-tab-panel" : undefined}
+        role={responsive.enabled ? "tabpanel" : undefined}
+        aria-labelledby={responsive.enabled ? `inspector-tab-${activeTab}` : undefined}
+      >
         {content && onContentChange && (
           <Disclosure title="Content" initialOpen>
             <TextField
@@ -281,6 +398,12 @@ export function StyleInspector({
             )}
             {has("imageSource") && content.src !== undefined && (
               <>
+                {!email && (
+                  <WebsiteImageInput
+                    src={content.src}
+                    onChange={(src) => onContentChange({ src })}
+                  />
+                )}
                 <TextField
                   label="Image URL"
                   value={content.src}
@@ -292,6 +415,14 @@ export function StyleInspector({
                     : "Use an image URL or a file path from this site."}
                 </p>
               </>
+            )}
+            {!email && has("imageAlt") && (
+              <TextField
+                label="Alt text"
+                value={value.alt}
+                placeholder="Describe this image"
+                onChange={(alt) => onChange({ alt })}
+              />
             )}
             {has("unsubscribe") && content.unsubscribeLabel !== undefined && (
               <TextField
@@ -322,7 +453,34 @@ export function StyleInspector({
             )}
           </Disclosure>
         )}
-        {extra}
+        {responsive.enabled && content && onContentChange && (
+          <Disclosure title="Attributes" initialOpen>
+            <TextField
+              label="CSS ID"
+              value={content.anchor ?? ""}
+              placeholder="e.g. newsletter-signup"
+              onChange={(anchor) =>
+                onContentChange({
+                  anchor: anchor
+                    .replace(/\s+/g, "-")
+                    .replace(/[^a-zA-Z0-9_:-]/g, "")
+                    .slice(0, 100),
+                })
+              }
+            />
+            <p className={styles.fieldHint}>
+              Link to this element with #{content.anchor || "your-id"}.
+            </p>
+            <TextField
+              label="CSS classes"
+              value={value.cssClass ?? ""}
+              placeholder="e.g. featured-section"
+              onChange={(cssClass) => responsive.write?.({ cssClass })}
+            />
+            <p className={styles.fieldHint}>Optional class names separated by spaces.</p>
+          </Disclosure>
+        )}
+        {(!responsive.enabled || activeTab !== "advanced") && extra}
         {(has("width") || has("height") || has("maxWidth") || has("minHeight")) && (
           <Disclosure title="Size" initialOpen>
             {has("width") && (
@@ -407,7 +565,7 @@ export function StyleInspector({
                 onChange={(maxWidth) => onChange({ maxWidth })}
               />
             )}
-            {has("minHeight") && !has("responsiveLayout") && (
+            {has("minHeight") && (
               <Numeric
                 label="Minimum height"
                 value={value.minHeight || 0}
@@ -449,50 +607,34 @@ export function StyleInspector({
           {has("gridSpan") && (
             <>
               <Numeric
-                label="Desktop column span"
+                label="Column span"
                 value={value.columnSpan ?? 1}
                 min={1}
                 max={4}
                 onChange={(columnSpan) => onChange({ columnSpan })}
               />
               <Numeric
-                label="Desktop row span"
+                label="Row span"
                 value={value.rowSpan ?? 1}
                 min={1}
                 max={4}
                 onChange={(rowSpan) => onChange({ rowSpan })}
               />
               <p className={styles.fieldHint}>
-                Grid placement on desktop. Cards return to single cells on tablet and phone.
+                Grid placement for this device. Tablet and mobile use single cells until overridden.
               </p>
             </>
           )}
           {has("padding") && <PaddingControl value={value} onChange={onChange} email={email} />}
           {has("margin") && <SpacingControl kind="margin" value={value} onChange={onChange} />}
           {has("columns") && (
-            <>
-              <Numeric
-                label="Columns"
-                value={value.columns}
-                min={1}
-                max={4}
-                onChange={(columns) => onChange({ columns })}
-              />
-              <Numeric
-                label="Tablet columns"
-                value={gridColumns(value).tablet}
-                min={1}
-                max={4}
-                onChange={(columnsTablet) => onChange({ columnsTablet })}
-              />
-              <Numeric
-                label="Mobile columns"
-                value={gridColumns(value).mobile}
-                min={1}
-                max={4}
-                onChange={(columnsMobile) => onChange({ columnsMobile })}
-              />
-            </>
+            <Numeric
+              label="Columns"
+              value={value.columns}
+              min={1}
+              max={4}
+              onChange={(columns) => onChange({ columns })}
+            />
           )}
           {has("emailColumns") && (
             <p className={styles.fieldHint}>Two columns, stacked on small screens.</p>
@@ -587,12 +729,26 @@ export function StyleInspector({
             )}
             {has("visibility") && (
               <Disclosure title="Visibility">
-                <SelectField
-                  label="Hide on phone"
-                  value={value.hideMobile ? "Enabled" : "Disabled"}
-                  options={["Enabled", "Disabled"]}
-                  onChange={(next) => onChange({ hideMobile: next === "Enabled" })}
-                />
+                {(["desktop", "tablet", "mobile"] as const).map((device) => {
+                  const key =
+                    device === "desktop"
+                      ? "hideDesktop"
+                      : device === "tablet"
+                        ? "hideTablet"
+                        : "hideMobile";
+                  return (
+                    <SelectField
+                      key={device}
+                      label={`Hide on ${device}`}
+                      value={responsive.raw?.[key] ? "Enabled" : "Disabled"}
+                      options={["Enabled", "Disabled"]}
+                      onChange={(next) => responsive.write?.({ [key]: next === "Enabled" })}
+                    />
+                  );
+                })}
+                <p className={styles.fieldHint}>
+                  Hidden blocks stay in Layers so you can select and show them again.
+                </p>
               </Disclosure>
             )}
             {has("surface") && (
@@ -718,22 +874,28 @@ export function StyleInspector({
             />
           </Disclosure>
         )}
-        {has("imageAlt") && (
+        {(has("imageAlt") || has("imageFit")) && (
           <Disclosure title="Image" initialOpen>
             {has("imageFit") && (
               <SelectField
                 label="Fit"
                 value={value.fit}
-                options={["Cover", "Contain", "Original"]}
+                options={
+                  blockType === "ArticleCover"
+                    ? ["Cover", "Contain"]
+                    : ["Cover", "Contain", "Original"]
+                }
                 onChange={(fit) => onChange({ fit })}
               />
             )}
-            <TextField
-              label="Alt text"
-              value={value.alt}
-              placeholder="Describe the image"
-              onChange={(alt) => onChange({ alt })}
-            />
+            {email && (
+              <TextField
+                label="Alt text"
+                value={value.alt}
+                placeholder="Describe the image"
+                onChange={(alt) => onChange({ alt })}
+              />
+            )}
           </Disclosure>
         )}
         {has("button") && (

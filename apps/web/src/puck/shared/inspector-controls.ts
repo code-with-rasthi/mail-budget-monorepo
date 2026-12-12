@@ -148,7 +148,7 @@ export function inspectorControls(type: string, style: Partial<BlockStyle>) {
 
 /** Puck resolves these fields without deleting settings when their controls disappear. */
 export function carouselFieldVisible(key: string, source: string) {
-  return key === "query"
+  return key === "query" || key === "dataSource"
     ? source === "posts"
     : key === "videos"
       ? source === "videos"

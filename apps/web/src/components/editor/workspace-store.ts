@@ -1,6 +1,15 @@
 "use client";
 import { useSyncExternalStore } from "react";
-import { createDefaultWorkspace, upgradeCloudlineWorkspace } from "./workspace-defaults";
+import {
+  createDefaultWorkspace,
+  createTemplateWorkspace,
+  upgradeWorkspace,
+} from "./workspace-defaults";
+import {
+  createWebsiteCopiesRepository,
+  saveWebsiteSwitch,
+  type WebsiteCopySummary,
+} from "./website-copies";
 import { createWorkspaceRepository, LEGACY_KEY, type Workspace } from "./workspace-model";
 
 type Snapshot = {
@@ -14,6 +23,7 @@ let repository: ReturnType<typeof createWorkspaceRepository> | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let dirty = false;
 let recovery = false;
+let savedCopies: WebsiteCopySummary[] = [];
 const listeners = new Set<() => void>();
 function emit(next: Snapshot) {
   snapshot = next;
@@ -22,6 +32,11 @@ function emit(next: Snapshot) {
 function initialize() {
   if (snapshot) return snapshot;
   try {
+    try {
+      savedCopies = createWebsiteCopiesRepository(window.localStorage).list();
+    } catch {
+      /* Archive errors are reported if a switch is requested. Never reset the active draft. */
+    }
     repository = createWorkspaceRepository(window.localStorage);
     const loaded = repository.load();
     if (loaded.state === "invalid")
@@ -32,7 +47,7 @@ function initialize() {
       });
     if (loaded.workspace) {
       recovery = loaded.state === "recovered";
-      const workspace = upgradeCloudlineWorkspace(loaded.workspace);
+      const workspace = upgradeWorkspace(loaded.workspace);
       dirty = !recovery && workspace !== loaded.workspace;
       return (snapshot = {
         workspace,
@@ -106,6 +121,39 @@ export function restartWorkspace() {
   });
   flushWorkspace();
 }
+export function selectWebsiteCopy(
+  selection: { templateId: string; name: string } | { copyId: string },
+) {
+  const state = initialize();
+  if (!state.workspace) throw new Error("Recover the current draft before choosing a website.");
+  flushWorkspace();
+  if (dirty)
+    throw new Error(snapshot?.error ?? "Save or download this draft before changing websites.");
+  const copies = createWebsiteCopiesRepository(window.localStorage);
+  const next =
+    "copyId" in selection
+      ? upgradeWorkspace(copies.get(selection.copyId))
+      : {
+          ...createTemplateWorkspace(selection.templateId, state.workspace.newsletter),
+          websiteName: selection.name.trim(),
+        };
+  const current = state.workspace.instanceId
+    ? state.workspace
+    : { ...state.workspace, instanceId: crypto.randomUUID() };
+  if (next.instanceId === current.instanceId) return;
+  // Saving is checked before changing the visible document. Quota/conflict errors
+  // leave the current website active and its archived copy remains recoverable.
+  if (!repository) {
+    repository = createWorkspaceRepository(window.localStorage);
+    repository.load();
+  }
+  savedCopies = saveWebsiteSwitch(window.localStorage, current, next, (workspace) =>
+    repository!.save(workspace, recovery),
+  );
+  dirty = false;
+  recovery = false;
+  emit({ workspace: next, status: "Saved on this browser" });
+}
 function subscribe(listener: () => void) {
   listeners.add(listener);
   const onHidden = () => {
@@ -121,7 +169,8 @@ function subscribe(listener: () => void) {
   };
 }
 export function useWorkspace() {
-  return useSyncExternalStore(subscribe, initialize, () => null);
+  const value = useSyncExternalStore(subscribe, initialize, () => null);
+  return value ? { ...value, copies: savedCopies } : null;
 }
 export function downloadDraft(raw?: string) {
   const content =

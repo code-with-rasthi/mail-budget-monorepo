@@ -1,4 +1,7 @@
 "use client";
+import { WEBSITE_WIDTHS, type WebsiteDevice } from "@/puck/shared/responsive-style";
+import { deviceIcon, deviceLabel } from "./responsive-inspector";
+import { EditorIcon } from "./editor-icon";
 import { useEffect, useRef, useState } from "react";
 import { Render, type Data } from "@puckeditor/core";
 import { websiteConfig } from "@/puck/website/config";
@@ -7,7 +10,8 @@ import { defaultContentLibrary } from "@/content/fixtures";
 import { findArticle, publishedArticles } from "@/content/library";
 import { useContentLibrary } from "@/content/store";
 import type { ArticleDocument } from "@/content/model";
-import { cloudlineArticle } from "@/puck/website/templates/cloudline/article";
+import { useWebsiteTemplate } from "./website-template-context";
+import { fallbackArticleLayout } from "@/puck/website/defaults";
 import type { WebsiteRoot } from "@/puck/website/model";
 import type { WebsitePage } from "./workspace-model";
 import styles from "./editor-shell.module.css";
@@ -32,8 +36,9 @@ export function WebsitePreview({
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [phone, setPhone] = useState(false);
+  const [device, setDevice] = useState<WebsiteDevice>("desktop");
   const scroll = useRef<HTMLDivElement>(null);
+  const design = useWebsiteTemplate();
   const contentState = useContentLibrary();
   const library = contentState?.library ?? defaultContentLibrary;
   const [location, setLocation] = useState({
@@ -50,7 +55,7 @@ export function WebsitePreview({
       : findArticle(library, location.slug, !!article)
     : undefined;
   const currentData: Data = currentArticle
-    ? (articleTemplate ?? cloudlineArticle)
+    ? (articleTemplate ?? design?.articleTemplate ?? fallbackArticleLayout)
     : !location.id || location.id === activePageId
       ? data
       : (currentPage?.data ?? data);
@@ -172,22 +177,18 @@ export function WebsitePreview({
                 ))}
             </optgroup>
           </select>
-          <button
-            type="button"
-            aria-label="Desktop website preview"
-            aria-pressed={!phone}
-            onClick={() => setPhone(false)}
-          >
-            Desktop
-          </button>
-          <button
-            type="button"
-            aria-label="Phone website preview"
-            aria-pressed={phone}
-            onClick={() => setPhone(true)}
-          >
-            Phone
-          </button>
+          {(["desktop", "tablet", "mobile"] as const).map((item) => (
+            <button
+              type="button"
+              key={item}
+              aria-label={`${deviceLabel(item)} website preview`}
+              aria-pressed={device === item}
+              onClick={() => setDevice(item)}
+              title={`${deviceLabel(item)} - ${WEBSITE_WIDTHS[item]}px`}
+            >
+              <EditorIcon name={deviceIcon(item)} size={16} />
+            </button>
+          ))}
           <button
             type="button"
             className={styles.closePreview}
@@ -204,7 +205,10 @@ export function WebsitePreview({
         </div>
       )}
       <div ref={scroll} className={styles.websitePreviewScroll}>
-        <div className={styles.websitePreviewPage} style={{ width: phone ? 375 : "100%" }}>
+        <div
+          className={styles.websitePreviewPage}
+          style={{ width: WEBSITE_WIDTHS[device], maxWidth: "none" }}
+        >
           <WebsiteEnvironmentContext.Provider
             value={{
               articles: publishedArticles(library, false),

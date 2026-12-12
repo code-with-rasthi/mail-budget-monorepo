@@ -20,6 +20,7 @@ export type PaddingStyle = {
   paddingTopInset?: number;
   paddingTopMobileInset?: number;
   paddingTopOverlap?: { value: number; unit: PaddingUnit };
+  paddingTopTabletOverlap?: { value: number; unit: PaddingUnit };
   paddingTopMobileOverlap?: { value: number; unit: PaddingUnit };
 };
 

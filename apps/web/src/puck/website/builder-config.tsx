@@ -1,4 +1,5 @@
 "use client";
+import { InspectorFields } from "@/components/editor/responsive-inspector";
 import type { Config, Fields } from "@puckeditor/core";
 import type { ReactNode as Node } from "react";
 import { websiteStyle, type WebsiteProps, type WebsiteRoot } from "./model";
@@ -23,13 +24,7 @@ const common = {
   anchor: { type: "text", label: "Anchor ID" },
 } as const;
 const renderFields = ({ fields }: { fields: Partial<Record<string, Node>> }) => (
-  <>
-    {Object.entries(fields)
-      .filter(([key]) => !["name", "style"].includes(key))
-      .map(([key, field]) => (
-        <div key={key}>{field}</div>
-      ))}
-  </>
+  <InspectorFields fields={fields} />
 );
 const bool = [
   { label: "Show", value: true },

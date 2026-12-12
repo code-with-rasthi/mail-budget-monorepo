@@ -6,10 +6,14 @@ export type WebsitePage = {
   name: string;
   path: string;
   data: Data;
+  templatePageId?: string;
 };
 export type Workspace = {
   schemaVersion: 1;
-  templateId: "flywill" | "cloudline";
+  templateId: string;
+  templateVersion?: number;
+  instanceId?: string;
+  websiteName?: string;
   brandingRevision?: 1;
   servicesRevision?: 1 | 2;
   advertiseRevision?: 1;
@@ -246,6 +250,14 @@ export function validDocument(value: unknown, email = false): value is Data {
     !Array.isArray(value.content)
   )
     return false;
+  const rootProps = value.root.props;
+  if (
+    !email &&
+    ["showHeader", "showFooter"].some(
+      (key) => rootProps[key] !== undefined && typeof rootProps[key] !== "boolean",
+    )
+  )
+    return false;
   const ids = new Set<string>();
   const validBlocks = (items: unknown[], depth = 0): boolean =>
     depth < 40 &&
@@ -315,7 +327,17 @@ export function validWorkspace(value: unknown): value is Workspace {
   if (
     !isRecord(value) ||
     value.schemaVersion !== 1 ||
-    !["flywill", "cloudline"].includes(String(value.templateId)) ||
+    typeof value.templateId !== "string" ||
+    !/^[a-z0-9][a-z0-9-]{0,79}$/.test(value.templateId) ||
+    (value.templateVersion !== undefined &&
+      (!Number.isInteger(value.templateVersion) || Number(value.templateVersion) < 1)) ||
+    (value.instanceId !== undefined &&
+      (typeof value.instanceId !== "string" ||
+        !/^[a-z0-9][a-z0-9-]{0,79}$/.test(value.instanceId))) ||
+    (value.websiteName !== undefined &&
+      (typeof value.websiteName !== "string" ||
+        !value.websiteName.trim() ||
+        value.websiteName.length > 80)) ||
     (value.brandingRevision !== undefined && value.brandingRevision !== 1) ||
     (value.servicesRevision !== undefined && ![1, 2].includes(value.servicesRevision as number)) ||
     (value.advertiseRevision !== undefined && value.advertiseRevision !== 1) ||

@@ -1,5 +1,375 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync as readLogoipsumAsset } from "node:fs";
+import { logoipsumTemplate } from "../../puck/website/templates/logoipsum/template.ts";
+import { boxStyle } from "../../puck/website/box-style.ts";
+import {
+  pageShowsSitePart,
+  pageSitePartAttributes,
+  setPageSitePartVisibility,
+} from "../../puck/website/page-site-parts.ts";
+import {
+  createTemplateRegistry,
+  createWebsiteCopy,
+  rebindTemplatePageLinks,
+  templatePageTargets,
+  upgradeTemplateWorkspace,
+} from "../../puck/website/templates/template-model.ts";
+import {
+  createWebsiteCopiesRepository,
+  saveWebsiteSwitch,
+  WEBSITE_COPIES_KEY,
+} from "./website-copies.ts";
+
+function registryFixture(id = "cloudline") {
+  const document = (name) => ({
+    root: { props: { title: name, background: "#FFFFFF" } },
+    content: [
+      {
+        type: "Section",
+        props: { id: `${name}-section`, name, style: {}, content: [] },
+      },
+    ],
+  });
+  const home = document("home"),
+    about = document("about"),
+    header = document("header"),
+    footer = document("footer");
+  home.content[0].props.content = [
+    {
+      type: "Menu",
+      props: {
+        id: "menu",
+        name: "Navigation",
+        style: {},
+        items: [
+          { label: "About", href: "", pageId: "about" },
+          { label: "Subscribe", href: "#subscribe" },
+          { label: "Footer", href: "#footer-copy" },
+        ],
+      },
+    },
+  ];
+  footer.content[0].props.anchor = "subscribe";
+  footer.content[0].props.content = [
+    {
+      type: "Text",
+      props: {
+        id: "footer-copy",
+        name: "Footer copy",
+        text: "Footer",
+        style: {},
+      },
+    },
+  ];
+  home.zones = {
+    "home-section:legacy": [
+      {
+        type: "Text",
+        props: { id: "legacy-text", name: "Legacy", text: "Keep", style: {} },
+      },
+    ],
+  };
+  return {
+    id,
+    aliases: id === "cloudline" ? ["flywill"] : [],
+    version: 1,
+    name: id,
+    description: `${id} design`,
+    tone: "blue",
+    previewHref: `/templates/${id}`,
+    pages: [
+      { id: "home", name: "Home", path: "/", data: home },
+      { id: "about", name: "About", path: "/about", data: about },
+    ],
+    layouts: [{ id: "blank", name: "Blank", data: document("blank") }],
+    parts: { header, footer },
+    articleTemplate: document("article"),
+    presets: [{ id: "hero", name: "Hero", blocks: home.content }],
+    sections: [
+      {
+        id: "hero",
+        name: "Hero",
+        category: "Heroes",
+        description: "A hero",
+        preview: `/${id}.svg`,
+        blocks: home.content,
+      },
+    ],
+    assets: [{ id: "logo", name: "Logo", src: `/${id}/logo.svg` }],
+    blockDefaults: { Logo: { src: `/${id}/logo.svg` } },
+  };
+}
+
+test("Website registry isolates template masters, scopes presets/assets and resolves legacy aliases", () => {
+  const source = registryFixture(),
+    other = registryFixture("editorial");
+  const registry = createTemplateRegistry([source, other]);
+  assert.deepEqual(
+    registry.list().map((item) => item.id),
+    ["cloudline", "editorial"],
+  );
+  assert.equal(registry.get("flywill"), registry.get("cloudline"));
+  assert.equal(registry.get("missing"), undefined);
+  source.parts.header.root.props.title = "External mutation";
+  assert.equal(registry.get("cloudline").parts.header.root.props.title, "header");
+  assert.throws(() => {
+    registry.get("cloudline").pages[0].data.root.props.title = "Mutation";
+  }, TypeError);
+  assert.notEqual(registry.get("cloudline").assets[0].src, registry.get("editorial").assets[0].src);
+  assert.equal(registry.get("editorial").sections[0].id, "hero");
+  assert.throws(() => createTemplateRegistry([registryFixture(), registryFixture()]), /unique/);
+  assert.throws(
+    () => createTemplateRegistry([registryFixture(), registryFixture("flywill")]),
+    /unique/,
+  );
+  const invalid = registryFixture("invalid");
+  invalid.layouts = [];
+  assert.throws(() => createTemplateRegistry([invalid]), /blank/);
+});
+
+test("Website copies detach pages, shared parts, defaults and article layouts; rebind IDs and links", () => {
+  const registry = createTemplateRegistry([registryFixture()]),
+    master = registry.get("cloudline"),
+    newsletter = { root: { props: {} }, content: [] };
+  const first = createWebsiteCopy(master, newsletter, "copy-a"),
+    second = createWebsiteCopy(master, newsletter, "copy-b");
+  assert.equal(validWorkspace(first), true);
+  assert.equal(first.templateVersion, 1);
+  assert.equal(first.activeView, `page:${first.pages[0].id}`);
+  assert.notEqual(first.pages[0].id, second.pages[0].id);
+  assert.notEqual(
+    first.pages[0].data.content[0].props.id,
+    second.pages[0].data.content[0].props.id,
+  );
+  const links = first.pages[0].data.content[0].props.content[0].props.items;
+  assert.equal(links[0].pageId, first.pages[1].id);
+  assert.equal(links[1].href, "#subscribe");
+  assert.equal(links[2].href, `#${first.parts.footer.content[0].props.content[0].props.id}`);
+  assert.equal(
+    Object.keys(first.pages[0].data.zones)[0],
+    `${first.pages[0].data.content[0].props.id}:legacy`,
+  );
+  first.pages[0].data.root.props.title = "Customer A";
+  first.parts.footer.root.props.title = "Customer footer";
+  first.articleTemplate.root.props.title = "Customer article";
+  first.newsletter.root.props.subject = "Mine";
+  assert.equal(second.pages[0].data.root.props.title, "home");
+  assert.equal(second.parts.footer.root.props.title, "footer");
+  assert.equal(second.articleTemplate.root.props.title, "article");
+  assert.equal(master.pages[0].data.root.props.title, "home");
+  assert.equal(newsletter.root.props.subject, undefined);
+});
+
+test("Website archive restores owned changes and preserves the active website on switch failures", () => {
+  const memory = new Map(),
+    storage = {
+      getItem: (key) => memory.get(key) ?? null,
+      setItem: (key, value) => memory.set(key, value),
+    };
+  const template = createTemplateRegistry([registryFixture("editorial")]).get("editorial");
+  const current = createWebsiteCopy(template, { root: { props: {} }, content: [] }, "owned-a"),
+    next = createWebsiteCopy(template, { root: { props: {} }, content: [] }, "owned-b");
+  current.pages[1].data.root.props.title = "Custom About";
+  const repository = createWorkspaceRepository(storage);
+  repository.load();
+  repository.save(current);
+  const summaries = saveWebsiteSwitch(storage, current, next, (workspace) =>
+    repository.save(workspace),
+  );
+  assert.equal(summaries[0].id, "owned-a");
+  assert.equal(createWorkspaceRepository(storage).load().workspace.instanceId, "owned-b");
+  const restored = createWebsiteCopiesRepository(storage).get("owned-a");
+  assert.equal(restored.pages[1].data.root.props.title, "Custom About");
+  restored.pages[1].data.root.props.title = "Only in memory";
+  assert.equal(
+    createWebsiteCopiesRepository(storage).get("owned-a").pages[1].data.root.props.title,
+    "Custom About",
+  );
+  assert.throws(
+    () =>
+      saveWebsiteSwitch(storage, next, current, () => {
+        throw new Error("Conflict");
+      }),
+    /Conflict/,
+  );
+  assert.equal(createWorkspaceRepository(storage).load().workspace.instanceId, "owned-b");
+  const blocked = {
+    getItem: storage.getItem,
+    setItem: () => {
+      throw new Error("Quota");
+    },
+  };
+  let activated = false;
+  assert.throws(
+    () =>
+      saveWebsiteSwitch(blocked, next, current, () => {
+        activated = true;
+      }),
+    /Quota/,
+  );
+  assert.equal(activated, false);
+  memory.set(WEBSITE_COPIES_KEY, "broken");
+  assert.throws(
+    () =>
+      saveWebsiteSwitch(storage, next, current, () => {
+        activated = true;
+      }),
+    /recovery/,
+  );
+  assert.equal(memory.get(WEBSITE_COPIES_KEY), "broken");
+  assert.equal(activated, false);
+});
+import {
+  canvasInsertionIndex,
+  layerIndex,
+  planElementDrop,
+  planLayerDrop,
+  ROOT_ZONE,
+} from "./layer-drop.ts";
+
+test("Canvas insertions respect column allowlists and reject unknown or stale destinations", () => {
+  const data = dragData();
+  assert.deepEqual(planElementDrop(data, dragConfig, "Text", "cols:right", 0), {
+    type: "insert",
+    componentType: "Text",
+    destinationZone: "cols:right",
+    destinationIndex: 0,
+  });
+  for (const [type, zone, index] of [
+    ["Header", "cols:left", 0],
+    ["Text", "b:missing", 0],
+    ["Unknown", ROOT_ZONE, 0],
+    ["Text", ROOT_ZONE, 100],
+  ])
+    assert.equal(planElementDrop(data, dragConfig, type, zone, index), null);
+});
+
+test("Canvas gaps follow vertical, horizontal and grid positions at scaled coordinates", () => {
+  const rects = [
+    { left: 100, right: 180, top: 100, bottom: 140 },
+    { left: 200, right: 280, top: 100, bottom: 140 },
+    { left: 100, right: 180, top: 170, bottom: 210 },
+  ];
+  assert.equal(canvasInsertionIndex([], 0, 0, "vertical"), 0);
+  assert.equal(canvasInsertionIndex(rects, 120, 115, "grid"), 0);
+  assert.equal(canvasInsertionIndex(rects, 190, 115, "grid"), 1);
+  assert.equal(canvasInsertionIndex(rects, 290, 115, "grid"), 2);
+  assert.equal(canvasInsertionIndex(rects, 110, 185, "grid"), 2);
+  assert.equal(canvasInsertionIndex(rects, 290, 220, "grid"), 3);
+  assert.equal(canvasInsertionIndex(rects.slice(0, 2), 190, 110, "horizontal"), 1);
+  assert.equal(canvasInsertionIndex([rects[0], rects[2]], 110, 160, "vertical"), 1);
+});
+
+const dragConfig = {
+  components: {
+    Section: { fields: { content: { type: "slot" } } },
+    Columns: {
+      fields: {
+        left: { type: "slot", allow: ["Text", "Section"] },
+        right: { type: "slot", allow: ["Text", "Section"] },
+      },
+    },
+    Carousel: { fields: { content: { type: "slot", allow: ["Slide"] } } },
+    Slide: { fields: { content: { type: "slot" } } },
+    Text: {},
+    Header: {},
+  },
+};
+const dragNode = (type, id, props = {}) => ({ type, props: { id, ...props } });
+const dragData = () => ({
+  root: {},
+  content: [
+    dragNode("Section", "a", {
+      content: [
+        dragNode("Text", "one"),
+        dragNode("Text", "two"),
+        dragNode("Section", "nested", { content: [] }),
+      ],
+    }),
+    dragNode("Section", "b", { content: [] }),
+    dragNode("Columns", "cols", {
+      left: [dragNode("Text", "left")],
+      right: [],
+    }),
+    dragNode("Header", "header"),
+  ],
+});
+
+test("Layer drops distinguish insertion gaps from final reorder indexes", () => {
+  const data = dragData();
+  assert.deepEqual(planLayerDrop(data, dragConfig, "one", "a:content", 3), {
+    type: "reorder",
+    sourceIndex: 0,
+    destinationIndex: 2,
+    destinationZone: "a:content",
+  });
+  assert.deepEqual(planLayerDrop(data, dragConfig, "nested", "a:content", 0), {
+    type: "reorder",
+    sourceIndex: 2,
+    destinationIndex: 0,
+    destinationZone: "a:content",
+  });
+  assert.equal(planLayerDrop(data, dragConfig, "one", "a:content", 1), null);
+  assert.equal(planLayerDrop(data, dragConfig, "one", "a:content", 0), null);
+});
+
+test("Layer drops support empty containers, columns, page level and moving a subtree", () => {
+  const data = dragData(),
+    before = structuredClone(data);
+  assert.deepEqual(planLayerDrop(data, dragConfig, "nested", "b:content", 0), {
+    type: "move",
+    sourceIndex: 2,
+    sourceZone: "a:content",
+    destinationIndex: 0,
+    destinationZone: "b:content",
+  });
+  assert.deepEqual(planLayerDrop(data, dragConfig, "left", "cols:right", 0), {
+    type: "move",
+    sourceIndex: 0,
+    sourceZone: "cols:left",
+    destinationIndex: 0,
+    destinationZone: "cols:right",
+  });
+  assert.deepEqual(planLayerDrop(data, dragConfig, "one", ROOT_ZONE, 4), {
+    type: "move",
+    sourceIndex: 0,
+    sourceZone: "a:content",
+    destinationIndex: 4,
+    destinationZone: ROOT_ZONE,
+  });
+  assert.deepEqual(planLayerDrop(data, dragConfig, "b", ROOT_ZONE, 4), {
+    type: "reorder",
+    sourceIndex: 1,
+    destinationIndex: 3,
+    destinationZone: ROOT_ZONE,
+  });
+  assert.deepEqual(data, before);
+});
+
+test("Layer drops reject cycles, unsupported nesting, stale targets and invalid gaps", () => {
+  const data = dragData();
+  for (const [id, zone, gap] of [
+    ["a", "a:content", 0],
+    ["a", "nested:content", 0],
+    ["header", "cols:left", 0],
+    ["one", "b:missing", 0],
+    ["missing", ROOT_ZONE, 0],
+    ["one", ROOT_ZONE, -1],
+    ["one", ROOT_ZONE, 9],
+    ["one", ROOT_ZONE, 1.5],
+  ]) {
+    assert.equal(
+      planLayerDrop(data, dragConfig, id, zone, gap),
+      null,
+      `${id} -> ${zone} at ${gap}`,
+    );
+  }
+  data.content.push(dragNode("Carousel", "carousel", { source: "articles", content: [] }));
+  assert.equal(layerIndex(data, dragConfig).zones.has("carousel:content"), false);
+  data.content.at(-1).props.source = "custom";
+  assert.equal(planLayerDrop(data, dragConfig, "one", "carousel:content", 0), null);
+});
 import { upgradeAdvertiseWorkspace } from "../../puck/website/templates/cloudline/advertise-upgrade.ts";
 
 test("Advertise upgrade adds independent standalone Sponsor once and preserves owned pages and links", () => {
@@ -32,7 +402,12 @@ test("Advertise upgrade adds independent standalone Sponsor once and preserves o
     content: [
       {
         type: "Heading",
-        props: { id: "request-heading", style: {}, text: "Request a sponsorship", level: "h1" },
+        props: {
+          id: "request-heading",
+          style: {},
+          text: "Request a sponsorship",
+          level: "h1",
+        },
       },
     ],
   };
@@ -58,7 +433,10 @@ test("Advertise upgrade adds independent standalone Sponsor once and preserves o
   );
   assert.ok(validWorkspace(result));
   assert.equal(upgradeAdvertiseWorkspace(result, data(), sponsor), result);
-  const deleted = { ...result, pages: result.pages.filter((item) => item.id !== "sponsor") };
+  const deleted = {
+    ...result,
+    pages: result.pages.filter((item) => item.id !== "sponsor"),
+  };
   assert.equal(upgradeAdvertiseWorkspace(deleted, data(), sponsor), deleted);
 });
 import {
@@ -153,8 +531,18 @@ test("Services revision 2 retires curved settings and updates only the shipped w
       name: "Service 4 content",
       style: { direction, padding: 37, gap: 8 },
       content: [
-        { type: "Heading", props: { id: `title-${direction}`, text: "My service", style: {} } },
-        { type: "Text", props: { id: `copy-${direction}`, text: "My own description", style: {} } },
+        {
+          type: "Heading",
+          props: { id: `title-${direction}`, text: "My service", style: {} },
+        },
+        {
+          type: "Text",
+          props: {
+            id: `copy-${direction}`,
+            text: "My own description",
+            style: {},
+          },
+        },
       ],
     },
   });
@@ -163,7 +551,12 @@ test("Services revision 2 retires curved settings and updates only the shipped w
     props: {
       id,
       style: {},
-      options: { ...defaultProcess, variant, showNumbers: true, lineColor: "#123456" },
+      options: {
+        ...defaultProcess,
+        variant,
+        showNumbers: true,
+        lineColor: "#123456",
+      },
       steps: [{ title: "My step", description: "Custom copy", icon: "number" }],
     },
   });
@@ -177,7 +570,9 @@ test("Services revision 2 retires curved settings and updates only the shipped w
     },
   });
   source.pages[0].data.content.push(process("custom-timeline", "vertical"));
-  source.pages[0].data.zones = { "legacy:content": [process("zoned-process", "wave")] };
+  source.pages[0].data.zones = {
+    "legacy:content": [process("zoned-process", "wave")],
+  };
   source.pages[0].data.content.push(makeCardBody());
   source.parts.header.content.push(process("shared-process", "wave"));
   const before = structuredClone(source);
@@ -239,7 +634,12 @@ test("Cloudline upgrade updates shipped branding and an untouched About without 
   const normalized = structuredClone(previous);
   normalized.root.props.id = "root";
   normalized.content[0].readOnly = {};
-  source.pages.push({ id: "about", name: "Our story", path: "/our-story", data: normalized });
+  source.pages.push({
+    id: "about",
+    name: "Our story",
+    path: "/our-story",
+    data: normalized,
+  });
   source.pages.push({
     id: "custom",
     name: "My custom page",
@@ -249,7 +649,11 @@ test("Cloudline upgrade updates shipped branding and an untouched About without 
       content: [
         {
           type: "Text",
-          props: { id: "custom-copy", text: "My Flywill notes stay as authored", style: {} },
+          props: {
+            id: "custom-copy",
+            text: "My Flywill notes stay as authored",
+            style: {},
+          },
         },
       ],
     },
@@ -279,7 +683,12 @@ test("Cloudline upgrade retains authored About pages and doesn't recreate delete
   const previous = data();
   const edited = structuredClone(previous);
   edited.content[0].props.style.padding = 37;
-  source.pages.push({ id: "about", name: "About", path: "/about", data: edited });
+  source.pages.push({
+    id: "about",
+    name: "About",
+    path: "/about",
+    data: edited,
+  });
   const upgraded = upgradeCloudlineBranding(source, {
     previous,
     next: { root: { props: {} }, content: [] },
@@ -305,6 +714,7 @@ import {
   validWorkspace,
   validDocument,
   documentFor,
+  pageView,
   updateDocument,
   WORKSPACE_KEY,
 } from "./workspace-model.ts";
@@ -596,7 +1006,10 @@ test("Cloudline migration keeps custom page sections and does not reset edits on
       .background,
     "#ABCDEF",
   );
-  const future = { ...updated, templateRevision: CLOUDLINE_LAYOUT_REVISION + 1 };
+  const future = {
+    ...updated,
+    templateRevision: CLOUDLINE_LAYOUT_REVISION + 1,
+  };
   assert.equal(migrateCloudlineWorkspace(future, defaultFooter()), future);
 });
 
@@ -1109,4 +1522,435 @@ test("archive normalization retains authored root settings, content, permissions
       authored,
     );
   }
+});
+
+test("Starter layouts and widget defaults target owned pages after URL changes", () => {
+  const template = createTemplateRegistry([registryFixture()]).get("cloudline");
+  const workspace = createWebsiteCopy(template, { root: { props: {} }, content: [] }, "copy-links");
+  workspace.pages[1].path = "/our-story";
+  const targets = templatePageTargets(template, workspace.pages);
+  const source = { items: [{ label: "About", pageId: "about", href: "" }] };
+  const result = rebindTemplatePageLinks(source, targets);
+  assert.equal(result.items[0].pageId, workspace.pages[1].id);
+  assert.equal(source.items[0].pageId, "about");
+  assert.deepEqual(templatePageTargets(undefined, workspace.pages), {});
+  const legacy = {
+    ...workspace,
+    pages: workspace.pages.map((page, index) => ({
+      ...page,
+      id: template.pages[index].id,
+      templatePageId: undefined,
+    })),
+  };
+  assert.equal(templatePageTargets(template, legacy.pages).about, "about");
+});
+
+test("Legacy upgrades are scoped to their source design and never reapply to versioned owned copies", () => {
+  const definition = registryFixture();
+  let calls = 0;
+  definition.upgrade = (workspace) => {
+    calls++;
+    return { ...workspace, brandingRevision: 1 };
+  };
+  const master = createTemplateRegistry([definition]).get("cloudline");
+  const owned = createWebsiteCopy(master, { root: { props: {} }, content: [] }, "pinned-copy");
+  assert.equal(upgradeTemplateWorkspace(master, owned), owned);
+  const legacy = {
+    ...owned,
+    templateId: "flywill",
+    templateVersion: undefined,
+  };
+  assert.equal(upgradeTemplateWorkspace(master, legacy).brandingRevision, 1);
+  assert.equal(calls, 1);
+  const unrelated = { ...legacy, templateId: "editorial" };
+  assert.equal(upgradeTemplateWorkspace(master, unrelated), unrelated);
+  assert.equal(upgradeTemplateWorkspace(undefined, unrelated), unrelated);
+  assert.equal(calls, 1);
+});
+
+import {
+  changeResponsiveStyle,
+  resetResponsiveStyle,
+  resolveResponsiveStyle,
+  RESPONSIVE_GROUPS,
+} from "../../puck/shared/responsive-style.ts";
+test("responsive drafts and resets roundtrip through existing storage and detach on page duplication", () => {
+  const source = workspace();
+  const storage = memoryStorage();
+  const repository = createWorkspaceRepository(storage);
+  repository.load();
+  const document = structuredClone(source.pages[0].data);
+  const base = {
+    padding: 24,
+    paddingTopMobile: 0,
+    fontSize: 40,
+    hideMobile: true,
+  };
+  document.content[0].props.style = {
+    ...base,
+    ...changeResponsiveStyle(base, "tablet", { fontSize: 28, paddingTop: 12 }),
+  };
+  const updated = updateDocument(source, "page:home", document);
+  repository.save(updated);
+  const loaded = createWorkspaceRepository(storage).load().workspace;
+  assert.equal(
+    resolveResponsiveStyle(loaded.pages[0].data.content[0].props.style, "mobile").fontSize,
+    28,
+  );
+  assert.equal(
+    resolveResponsiveStyle(loaded.pages[0].data.content[0].props.style, "mobile").paddingTop,
+    0,
+  );
+  assert.deepEqual(source.pages[0].data.content[0].props.style, {});
+  const copy = clonePageData(loaded.pages[0].data, "responsive-copy");
+  copy.content[0].props.style.responsive.tablet.fontSize = 22;
+  assert.equal(loaded.pages[0].data.content[0].props.style.responsive.tablet.fontSize, 28);
+  const resetStyle = {
+    ...document.content[0].props.style,
+    ...resetResponsiveStyle(document.content[0].props.style, "mobile", RESPONSIVE_GROUPS.Padding),
+  };
+  const resetData = structuredClone(document);
+  resetData.content[0].props.style = resetStyle;
+  repository.save(updateDocument(updated, "page:home", resetData));
+  const resetLoaded =
+    createWorkspaceRepository(storage).load().workspace.pages[0].data.content[0].props.style;
+  assert.equal(resolveResponsiveStyle(resetLoaded, "mobile").paddingTop, 12);
+  assert.equal(resetLoaded.hideMobile, true);
+  assert.equal(resetLoaded.paddingTopMobile, undefined);
+});
+
+test("widget style versions and appearance survive storage, copy and undo snapshots without migrating old styles", () => {
+  const original = workspace();
+  const storage = memoryStorage();
+  const repository = createWorkspaceRepository(storage);
+  repository.load();
+  const document = structuredClone(original.pages[0].data);
+  document.content[0].props.style = {
+    styleVersion: 2,
+    gap: 37,
+    responsive: { mobile: { gap: 29, direction: "Vertical" } },
+  };
+  document.content[0].props.content.push({
+    type: "Menu",
+    props: {
+      id: "neutral-menu",
+      name: "Navigation",
+      style: { styleVersion: 2, fontSize: 18 },
+      theme: { gap: 36, popupBackground: "#FFFFFF" },
+      items: [],
+      layout: "horizontal",
+    },
+  });
+  const changed = updateDocument(original, "page:home", document);
+  repository.save(changed);
+  const saved = createWorkspaceRepository(storage).load().workspace;
+  assert.deepEqual(saved.pages[0].data, document);
+  assert.deepEqual(saved.parts, original.parts);
+  assert.deepEqual(original.pages[0].data.content[0].props.style, {});
+  const copy = clonePageData(saved.pages[0].data, "neutral-copy");
+  copy.content[0].props.content.at(-1).props.theme.gap = 12;
+  assert.equal(saved.pages[0].data.content[0].props.content.at(-1).props.theme.gap, 36);
+  const undone = updateDocument(saved, "page:home", original.pages[0].data);
+  assert.deepEqual(undone.pages[0].data, original.pages[0].data);
+  assert.deepEqual(updateDocument(undone, "page:home", document).pages[0].data, document);
+});
+
+test("optional Button icons/hover and signup visibility roundtrip, detach on copy and restore with document history snapshots", () => {
+  const original = workspace();
+  const before = structuredClone(original);
+  const storage = memoryStorage();
+  const repository = createWorkspaceRepository(storage);
+  repository.load();
+  const document = structuredClone(original.pages[0].data);
+  document.content[0].props.content.push(
+    {
+      type: "Button",
+      props: {
+        id: "styled-button",
+        name: "Join us",
+        style: { styleVersion: 2, label: "Join us", background: "#FFFFFF", color: "#913B35" },
+        icon: "arrow-up-right",
+        iconStyle: { position: "after", size: 24, gap: 0, colorMode: "custom", color: "#913B35" },
+        hover: { enabled: true, background: "#913B35", color: "#FFFFFF", duration: 0 },
+      },
+    },
+    {
+      type: "SubscribeForm",
+      props: {
+        id: "plain-signup",
+        name: "Signup",
+        style: {},
+        placeholder: "Your email",
+        label: "Subscribe",
+        compact: true,
+        showIcon: false,
+        hover: { enabled: true, color: "#913B35" },
+      },
+    },
+    {
+      type: "Button",
+      props: { id: "old-button", name: "Old button", style: { label: "Read more →" } },
+    },
+    {
+      type: "SubscribeForm",
+      props: {
+        id: "old-signup",
+        name: "Old signup",
+        style: {},
+        placeholder: "Email",
+        label: "Subscribe",
+        compact: true,
+      },
+    },
+  );
+  const updated = updateDocument(original, "page:home", document);
+  repository.save(updated);
+  const loaded = createWorkspaceRepository(storage).load().workspace;
+  assert.deepEqual(loaded.pages[0].data, document);
+  const children = loaded.pages[0].data.content[0].props.content;
+  assert.equal(children.at(-2).props.icon, undefined);
+  assert.equal(children.at(-2).props.style.label, "Read more →");
+  assert.equal(children.at(-1).props.showIcon, undefined);
+  const copy = clonePageData(loaded.pages[0].data, "button-copy");
+  const copied = copy.content[0].props.content;
+  copied.at(-4).props.iconStyle.color = "#000000";
+  copied.at(-4).props.hover.background = "#000000";
+  copied.at(-3).props.showIcon = true;
+  assert.equal(children.at(-4).props.iconStyle.color, "#913B35");
+  assert.equal(children.at(-4).props.hover.background, "#913B35");
+  assert.equal(children.at(-3).props.showIcon, false);
+  const undone = updateDocument(loaded, "page:home", original.pages[0].data);
+  assert.deepEqual(undone.pages[0].data, original.pages[0].data);
+  assert.deepEqual(updateDocument(undone, "page:home", document).pages[0].data, document);
+  assert.deepEqual(original, before);
+  assert.deepEqual(loaded.parts, original.parts);
+});
+
+test("page header/footer switches preserve legacy references, placement and device-specific styles", () => {
+  const original = data();
+  original.content.unshift({
+    type: "SitePart",
+    props: {
+      id: "header-ref",
+      name: "My header placement",
+      part: "header",
+      style: { marginTop: 17, hideTablet: true, widthMode: "Fill" },
+    },
+  });
+  original.content.at(-1).props.style = { marginTop: -192, marginTopMobile: -72 };
+  const before = structuredClone(original);
+  assert.equal(pageShowsSitePart(original, "header"), true);
+  assert.equal(pageShowsSitePart(original, "footer"), true);
+  assert.deepEqual(pageSitePartAttributes(original.root.props), {
+    "data-page-header-hidden": undefined,
+    "data-page-footer-hidden": undefined,
+  });
+  const hiddenHeader = setPageSitePartVisibility(original, "header", false);
+  const hiddenBoth = setPageSitePartVisibility(hiddenHeader, "footer", false);
+  assert.equal(pageShowsSitePart(hiddenHeader, "header"), false);
+  assert.equal(pageShowsSitePart(hiddenHeader, "footer"), true);
+  assert.equal(pageShowsSitePart(hiddenBoth, "footer"), false);
+  assert.equal(hiddenBoth.content, original.content);
+  assert.deepEqual(pageSitePartAttributes(hiddenBoth.root.props), {
+    "data-page-header-hidden": true,
+    "data-page-footer-hidden": true,
+  });
+  const restored = setPageSitePartVisibility(
+    setPageSitePartVisibility(hiddenBoth, "header", true),
+    "footer",
+    true,
+  );
+  assert.equal(pageShowsSitePart(restored, "header"), true);
+  assert.equal(pageShowsSitePart(restored, "footer"), true);
+  assert.deepEqual(restored.content, before.content);
+  assert.deepEqual(original, before);
+});
+
+test("standalone pages add missing linked parts once, with unique IDs and unchanged body/metadata", () => {
+  const original = data();
+  original.content.pop();
+  original.root.props.fullHeight = true;
+  original.content[0].props.id = "SitePart-fixed";
+  const before = structuredClone(original);
+  assert.equal(pageShowsSitePart(original, "header"), false);
+  assert.equal(pageShowsSitePart(original, "footer"), false);
+  const withHeader = setPageSitePartVisibility(original, "header", true, () => "fixed");
+  const withBoth = setPageSitePartVisibility(withHeader, "footer", true, () => "fixed");
+  assert.equal(withBoth.content[0].props.id, "SitePart-fixed-2");
+  assert.equal(withBoth.content.at(-1).props.id, "SitePart-fixed-3");
+  assert.equal(withBoth.content[0].props.part, "header");
+  assert.equal(withBoth.content.at(-1).props.part, "footer");
+  for (const reference of [withBoth.content[0], withBoth.content.at(-1)]) {
+    const rendered = boxStyle(reference.props.style);
+    assert.equal(rendered.width, "100%");
+    assert.equal(rendered.height, "auto");
+    assert.equal(rendered.opacity, 1);
+    assert.equal(rendered.fontSize, "24px");
+    assert.equal(rendered.backgroundColor, "transparent");
+  }
+  assert.deepEqual(withBoth.content.slice(1, -1), original.content);
+  assert.equal(withBoth.root.props.fullHeight, true);
+  assert.equal(validDocument(withBoth), true);
+  assert.equal(setPageSitePartVisibility(withBoth, "header", true), withBoth);
+  assert.equal(setPageSitePartVisibility(withBoth, "footer", true), withBoth);
+  assert.deepEqual(original, before);
+  const sharedDocument = { ...original, root: { props: { partOnly: true } } };
+  assert.equal(setPageSitePartVisibility(sharedDocument, "header", true), sharedDocument);
+});
+
+test("page switches recognize nested and legacy-zone references instead of adding duplicates", () => {
+  const original = data();
+  const footer = original.content.pop();
+  original.content[0].props.content.push(footer);
+  original.zones = {
+    "hero:legacy": [
+      { type: "SitePart", props: { id: "zone-header", part: "header", style: { marginTop: 9 } } },
+    ],
+  };
+  const before = structuredClone(original);
+  assert.equal(pageShowsSitePart(original, "header"), true);
+  assert.equal(pageShowsSitePart(original, "footer"), true);
+  const shown = setPageSitePartVisibility(original, "header", true, () => {
+    throw new Error("An existing reference should retain its ID");
+  });
+  assert.equal(shown.content, original.content);
+  assert.equal(shown.zones, original.zones);
+  assert.equal(validDocument(shown), true);
+  assert.deepEqual(original, before);
+});
+
+test("page visibility persists and copies independently; history snapshots restore references and shared designs", () => {
+  const original = workspace();
+  original.pages.push({ id: "about", name: "About", path: "/about", data: data() });
+  const before = structuredClone(original);
+  const repository = createWorkspaceRepository(memoryStorage());
+  repository.load();
+  repository.save(original);
+  assert.deepEqual(repository.load().workspace, before);
+  const document = setPageSitePartVisibility(
+    setPageSitePartVisibility(original.pages[0].data, "header", true, () => "new-header"),
+    "footer",
+    false,
+  );
+  const changed = updateDocument(original, "page:home", document);
+  repository.save(changed);
+  const saved = repository.load().workspace;
+  assert.equal(pageShowsSitePart(saved.pages[0].data, "header"), true);
+  assert.equal(pageShowsSitePart(saved.pages[0].data, "footer"), false);
+  assert.deepEqual(saved.parts, before.parts);
+  assert.deepEqual(saved.pages[1], before.pages[1]);
+  assert.deepEqual(saved.newsletter, before.newsletter);
+  const copy = clonePageData(saved.pages[0].data, "visibility-copy");
+  assert.equal(copy.root.props.showFooter, false);
+  copy.root.props.showFooter = true;
+  assert.equal(saved.pages[0].data.root.props.showFooter, false);
+  const undone = updateDocument(saved, "page:home", before.pages[0].data);
+  assert.deepEqual(undone, before);
+  const redone = updateDocument(undone, "page:home", document);
+  assert.deepEqual(redone, saved);
+  assert.deepEqual(original, before);
+  assert.equal(validDocument({ ...document, root: { props: { showHeader: "false" } } }), false);
+  assert.equal(validDocument({ ...document, root: { props: { showFooter: 0 } } }), false);
+});
+
+function logoipsumNodes(document) {
+  const nodes = [];
+  const visit = (items) => {
+    for (const item of items) {
+      nodes.push(item);
+      if (Array.isArray(item.props.content)) visit(item.props.content);
+    }
+  };
+  visit(document.content);
+  return nodes;
+}
+
+test("Logoipsum is a valid native-block template with linked global parts and independent customer copies", () => {
+  const before = structuredClone(logoipsumTemplate);
+  const registry = createTemplateRegistry([logoipsumTemplate]);
+  const master = registry.get("logoipsum");
+  assert.equal(master.pages.length, 1);
+  assert.equal(master.pages[0].path, "/");
+  assert.equal(master.pages[0].data.content[0].props.part, "header");
+  assert.equal(master.pages[0].data.content.at(-1).props.part, "footer");
+  assert.ok(master.layouts.some((item) => item.id === "blank"));
+  assert.ok(master.sections.some((item) => item.id === "hero"));
+  assert.equal(JSON.stringify(master).includes("cloudline"), false);
+  for (const document of [
+    master.pages[0].data,
+    master.parts.header,
+    master.parts.footer,
+    master.articleTemplate,
+  ]) {
+    assert.equal(validDocument(document), true);
+    for (const node of logoipsumNodes(document))
+      assert.doesNotThrow(() => boxStyle(node.props.style));
+  }
+  const first = createWebsiteCopy(master, workspace().newsletter, "logoipsum-a");
+  const second = createWebsiteCopy(master, workspace().newsletter, "logoipsum-b");
+  assert.equal(validWorkspace(first), true);
+  assert.equal(validWorkspace(second), true);
+  assert.notEqual(first.parts.header.content[0].props.id, second.parts.header.content[0].props.id);
+  const menu = logoipsumNodes(first.parts.header).find((item) => item.type === "Menu");
+  assert.equal(menu.props.items[0].pageId, first.pages[0].id);
+  first.parts.header.content[0].props.style.paddingLeft = 72;
+  first.parts.footer.content[0].props.style.background = "#123456";
+  assert.equal(second.parts.header.content[0].props.style.paddingLeft, 40);
+  assert.equal(master.parts.footer.content[0].props.style.background, "#351211");
+  assert.deepEqual(logoipsumTemplate, before);
+});
+
+test("Logoipsum exposes real editable artwork, responsive layout and text-only signup buttons", () => {
+  const hero = logoipsumTemplate.pages[0].data.content[1];
+  const title = logoipsumNodes({ content: [hero] }).find((item) => item.type === "Heading");
+  assert.equal(hero.props.style.backgroundImage, "/templates/logoipsum/hero/architecture.png");
+  assert.equal(resolveResponsiveStyle(hero.props.style, "mobile").paddingLeft, 24);
+  assert.equal(resolveResponsiveStyle(title.props.style, "mobile").fontSize, 43);
+  assert.equal(title.props.text, "Better ideas.\nMeaningful\nexperiences.");
+  const header = logoipsumTemplate.parts.header.content[0];
+  assert.equal(resolveResponsiveStyle(header.props.style, "mobile").direction, "Horizontal");
+  const footerNodes = logoipsumNodes(logoipsumTemplate.parts.footer);
+  assert.equal(footerNodes.filter((item) => item.type === "Image").length, 3);
+  assert.equal(footerNodes.filter((item) => item.type === "Logo").length, 4);
+  const signups = [...logoipsumNodes({ content: [hero] }), ...footerNodes].filter(
+    (item) => item.type === "SubscribeForm",
+  );
+  assert.equal(signups.length, 2);
+  assert.ok(
+    signups.every((item) => item.props.showIcon === false && item.props.label === "Subscribe"),
+  );
+  assert.ok(footerNodes.some((item) => item.props.anchor === "subscribe"));
+  for (const asset of logoipsumTemplate.assets) {
+    const content = readLogoipsumAsset(new URL(`../../../public${asset.src}`, import.meta.url));
+    assert.ok(content.length > 0);
+    if (asset.src.endsWith(".png")) {
+      assert.equal(content.subarray(1, 4).toString(), "PNG");
+      assert.ok(content.readUInt32BE(16) > 100 && content.readUInt32BE(20) > 100);
+    } else {
+      assert.match(content.toString(), /<svg/);
+      assert.doesNotMatch(content.toString(), /<script|<foreignObject|javascript:/i);
+    }
+  }
+});
+
+test("Logoipsum creation, edits and browser persistence leave the previous website and template unchanged", () => {
+  const current = workspace();
+  const before = structuredClone(current);
+  const registry = createTemplateRegistry([logoipsumTemplate]);
+  const copy = createWebsiteCopy(registry.get("logoipsum"), current.newsletter, "logoipsum-saved");
+  const storage = memoryStorage();
+  const repository = createWorkspaceRepository(storage);
+  repository.load();
+  repository.save(copy);
+  const loaded = repository.load().workspace;
+  assert.equal(loaded.templateId, "logoipsum");
+  assert.equal(loaded.templateVersion, 1);
+  const hidden = setPageSitePartVisibility(loaded.pages[0].data, "footer", false);
+  const edited = updateDocument(loaded, pageView(loaded.pages[0].id), hidden);
+  repository.save(edited);
+  assert.equal(repository.load().workspace.pages[0].data.root.props.showFooter, false);
+  const undo = updateDocument(edited, pageView(loaded.pages[0].id), loaded.pages[0].data);
+  assert.deepEqual(undo, loaded);
+  assert.deepEqual(current, before);
+  assert.equal(registry.get("logoipsum").pages[0].data.root.props.showFooter, undefined);
 });

@@ -12,6 +12,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import type { Overrides } from "@puckeditor/core";
+import { CanvasDragOverlay } from "./editor-drag";
 import type { SectionLocation, SectionTarget } from "@/puck/website/section-library";
 import styles from "./section-library.module.css";
 
@@ -32,6 +33,8 @@ function SectionOverlay({
   children,
   hover,
   componentId,
+  isSelected,
+  componentType,
 }: {
   children: ReactNode;
   hover: boolean;
@@ -47,7 +50,15 @@ function SectionOverlay({
     setHovered(componentId);
     return () => setHovered((previous) => (previous === componentId ? null : previous));
   }, [entry, hover, componentId, setHovered]);
-  return <>{children}</>;
+  return (
+    <CanvasDragOverlay
+      componentId={componentId}
+      componentType={componentType}
+      isSelected={isSelected}
+    >
+      {children}
+    </CanvasDragOverlay>
+  );
 }
 
 // Puck only mounts an overlay while its own bounds are visible. Keep the selected

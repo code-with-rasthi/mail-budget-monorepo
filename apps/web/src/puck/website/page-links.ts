@@ -1,5 +1,13 @@
 import { safeWebsiteLink } from "./queries.ts";
 type Page = { id: string; path: string };
+export function templatePagePath(
+  id: "home" | "newsletter",
+  pages: (Page & { templatePageId?: string })[] = [],
+) {
+  const page =
+    pages.find((item) => item.templatePageId === id) ?? pages.find((item) => item.id === id);
+  return page ? safeWebsiteLink(page.path) : id === "home" ? "/" : "/newsletter";
+}
 export function resolvePageLink(href: string, pageId: string | undefined, pages: Page[] = []) {
   const page = pageId ? pages.find((item) => item.id === pageId) : undefined;
   if (!page) return pageId ? "#" : safeWebsiteLink(href);

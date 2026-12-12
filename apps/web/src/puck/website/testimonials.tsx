@@ -1,4 +1,5 @@
 "use client";
+import { InspectorFields } from "@/components/editor/responsive-inspector";
 /* eslint-disable @next/next/no-img-element */
 import type { ComponentProps, CSSProperties } from "react";
 import type { Config, Fields } from "@puckeditor/core";
@@ -258,15 +259,7 @@ export const testimonialComponents: Pick<
         },
       },
     },
-    renderFields: ({ fields }) => (
-      <>
-        {Object.entries(fields)
-          .filter(([key]) => !["name", "style"].includes(key))
-          .map(([key, node]) => (
-            <div key={key}>{node}</div>
-          ))}
-      </>
-    ),
+    renderFields: ({ fields }) => <InspectorFields fields={fields} />,
     defaultProps: {
       name: "Testimonials",
       style: websiteStyle("Testimonials"),

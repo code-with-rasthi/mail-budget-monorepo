@@ -1,6 +1,7 @@
 import type { ComponentData, Data } from "@puckeditor/core";
 import type { BlockStyle } from "@/components/editor/mock-data";
 import { websiteConfig } from "../../config";
+import { cloudlineBlockDefaults } from "./block-defaults";
 import {
   websiteStyle,
   defaultCarousel,
@@ -41,9 +42,10 @@ function b(
     type,
     props: {
       ...structuredClone(websiteConfig.components[type].defaultProps),
+      ...structuredClone(cloudlineBlockDefaults[type] ?? {}),
       id,
       name,
-      style: websiteStyle(type, style),
+      style: websiteStyle(type, { ...style, styleVersion: 1 }),
       ...props,
     },
   };

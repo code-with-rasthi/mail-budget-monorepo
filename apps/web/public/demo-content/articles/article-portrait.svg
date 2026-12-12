@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000" viewBox="0 0 800 1000" role="img" aria-labelledby="title desc">
+  <title id="title">Demo article image: portrait</title>
+  <desc id="desc">A clearly labelled placeholder illustration for testing publication templates.</desc>
+  <rect width="800" height="1000" fill="#EAE7F2"/>
+  <rect x="32" y="60" width="736" height="880" rx="20" fill="none" stroke="#7F7198" stroke-opacity=".35" stroke-width="2" stroke-dasharray="9 9"/>
+  <g transform="translate(332 292)" fill="none" stroke="#7F7198" stroke-width="7" stroke-linejoin="round">
+    <rect width="136" height="106.08" rx="10"/>
+    <circle cx="38.080000000000005" cy="32.64" r="9.520000000000001"/>
+    <path d="M 3 84.32 L 54.400000000000006 43.52 L 88.4 73.44 L 111.52 54.400000000000006 L 133 76.16000000000001"/>
+  </g>
+  <g fill="#7F7198" text-anchor="middle" font-family="Arial,sans-serif">
+    <text x="400" y="590" font-size="28" font-weight="700" letter-spacing="3">DEMO ARTICLE IMAGE</text>
+    <text x="400" y="650" font-size="20" letter-spacing="2">PORTRAIT PLACEHOLDER</text>
+    <text x="400" y="830" font-size="16">Sample content · 800 × 1000</text>
+  </g>
+</svg>

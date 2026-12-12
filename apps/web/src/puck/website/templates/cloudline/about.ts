@@ -11,7 +11,7 @@ const block = (
   style: Partial<BlockStyle> = {},
 ): ComponentData => ({
   type,
-  props: { id, name, style: websiteStyle(type, style), ...props },
+  props: { id, name, style: websiteStyle(type, { ...style, styleVersion: 1 }), ...props },
 });
 const title = (id: string, text: string, level: "h1" | "h2", style: Partial<BlockStyle> = {}) =>
   block(

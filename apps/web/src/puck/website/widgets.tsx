@@ -1,9 +1,28 @@
 "use client";
 /* Images are user-editable URLs and bundled SVG/PNG assets. */
 /* eslint-disable @next/next/no-img-element */
-import { useEffect, useReducer, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import type { PuckContext } from "@puckeditor/core";
 import type { BlockStyle } from "@/components/editor/mock-data";
+import {
+  usesLegacyWidgetStyles,
+  menuThemeVariables,
+  subscribeThemeVariables,
+  resolveSubscribeLayout,
+  type MenuTheme,
+  type SubscribeTheme,
+  type SubscribeLayout,
+} from "./widget-style";
+import { responsivePresentation } from "./responsive-presentation";
+import { safeClasses } from "../shared/responsive-style";
 import { hasPhonePadding, paddingStyles } from "../shared/padding";
 import { hasPhoneMargin, marginStyles } from "../shared/margin";
 import { useWebsiteEnvironment } from "./environment";
@@ -29,6 +48,13 @@ import {
 import styles from "./website-blocks.module.css";
 import { backgroundImageVariables } from "./background";
 import { responsiveLayoutVariables } from "../shared/responsive-layout";
+import { isDemoArticle } from "../../content/demo/articles";
+import { WebArticleBody } from "../../content/web-body";
+import {
+  buttonHoverPresentation,
+  subscribeButtonPresentation,
+  type ButtonHoverStyle,
+} from "./button-style";
 
 export function BlockFrame({
   id,
@@ -38,6 +64,8 @@ export function BlockFrame({
   puck,
   children,
   className = "",
+  buttonHover,
+  sitePart,
 }: {
   id: string;
   name: string;
@@ -46,11 +74,29 @@ export function BlockFrame({
   puck: PuckContext;
   children: ReactNode;
   className?: string;
+  buttonHover?: Partial<ButtonHoverStyle>;
+  sitePart?: "header" | "footer";
 }) {
   const env = useWebsiteEnvironment();
   const ref = useRef<HTMLDivElement>(null);
+  // Inline Puck blocks need this root ref. Keep it stable across editor updates:
+  // a fresh callback detaches/re-registers the draggable during a drag.
+  const dragRef = puck.dragRef;
+  const attach = useCallback(
+    (node: HTMLDivElement | null) => {
+      ref.current = node;
+      dragRef?.(node);
+    },
+    [dragRef],
+  );
   const [visible, setVisible] = useState(false);
   const editing = puck.isEditing || env.editing;
+  const responsive = responsivePresentation(style);
+  const hover = buttonHoverPresentation(buttonHover);
+  const hasBackgroundImage =
+    style.backgroundType === "image" ||
+    style.responsive?.tablet?.backgroundType === "image" ||
+    style.responsive?.mobile?.backgroundType === "image";
   useEffect(() => {
     if (editing || !style.animation || style.animation === "none") return;
     const element = ref.current;
@@ -69,20 +115,23 @@ export function BlockFrame({
   }, [editing, style.animation]);
   return (
     <div
-      ref={(node) => {
-        ref.current = node;
-        puck.dragRef?.(node);
-      }}
+      ref={attach}
       id={`${env.idPrefix || ""}${anchor || id}`}
       data-website-anchor={anchor || id}
       data-budgetly-block-id={id}
+      data-site-part={sitePart}
+      data-widget-legacy={usesLegacyWidgetStyles(style) || undefined}
       aria-label={name}
+      {...responsive.attributes}
+      {...hover.attributes}
+      data-desktop-hidden={style.hideDesktop || undefined}
+      data-tablet-hidden={style.hideTablet || undefined}
       data-position={
         style.backgroundType === "image" && style.position === "static"
           ? "relative"
           : style.position || "relative"
       }
-      data-background-image={style.backgroundType === "image" || undefined}
+      data-background-image={hasBackgroundImage || undefined}
       data-phone-min-height={style.minHeightMobile !== undefined || undefined}
       data-phone-width={style.widthModeMobile || undefined}
       data-phone-max-width={
@@ -142,10 +191,12 @@ export function BlockFrame({
           }
         }
       }}
-      className={`${styles.block} ${className}`}
+      className={`${styles.block} ${className} ${safeClasses(style.cssClass)}`}
       style={
         {
           ...boxStyle(style),
+          ...responsive.variables,
+          ...hover.variables,
           ...backgroundImageVariables(style),
           ...responsiveLayoutVariables(style),
           ...(style.backgroundType === "image" && style.position === "static"
@@ -171,11 +222,17 @@ export function BlockFrame({
         } as CSSProperties
       }
     >
-      {style.backgroundType === "image" && (
-        <span aria-hidden="true" className={styles.backgroundMedia} />
+      {hasBackgroundImage && (
+        <span
+          aria-hidden="true"
+          className={styles.backgroundMedia}
+          style={style.backgroundType !== "image" ? { display: "none" } : undefined}
+        />
       )}
       {children}
-      {style.overlayOpacity > 0 && (
+      {(style.overlayOpacity > 0 ||
+        Number(style.responsive?.tablet?.overlayOpacity) > 0 ||
+        Number(style.responsive?.mobile?.overlayOpacity) > 0) && (
         <span
           aria-hidden
           className={styles.overlay}
@@ -193,14 +250,24 @@ export function BlockFrame({
 export function MenuWidget({
   items,
   layout,
+  theme,
+  legacy = false,
 }: {
+  theme?: Partial<MenuTheme>;
+  legacy?: boolean;
   items: { label: string; href: string; pageId?: string }[];
   layout: "horizontal" | "vertical";
 }) {
   const { editing, pages, pagePath = "/" } = useWebsiteEnvironment();
   const [open, setOpen] = useState(false);
   return (
-    <nav className={styles.menu} data-layout={layout} aria-label="Publication navigation">
+    <nav
+      className={styles.menu}
+      data-layout={layout}
+      data-legacy={legacy || undefined}
+      style={menuThemeVariables(theme, legacy) as CSSProperties}
+      aria-label="Publication navigation"
+    >
       {layout === "horizontal" && (
         <button
           className={styles.menuToggle}
@@ -243,16 +310,34 @@ export function SubscribeWidget({
   label,
   compact,
   icon,
+  showIcon,
+  hover,
+  theme,
+  layout,
+  legacy = false,
 }: {
+  theme?: Partial<SubscribeTheme>;
+  layout?: SubscribeLayout;
+  legacy?: boolean;
   placeholder: string;
   label: string;
   compact: boolean;
   icon?: string;
+  showIcon?: boolean;
+  hover?: Partial<ButtonHoverStyle>;
 }) {
   const { editing } = useWebsiteEnvironment();
   const [message, setMessage] = useState("");
+  const button = subscribeButtonPresentation(compact, showIcon, label);
+  const interaction = buttonHoverPresentation(hover);
   return (
-    <div className={styles.subscribe} data-compact={compact || undefined}>
+    <div
+      className={styles.subscribe}
+      data-compact={button.compact || undefined}
+      data-legacy={legacy || undefined}
+      data-form-layout={resolveSubscribeLayout(layout, legacy, button.compact)}
+      style={subscribeThemeVariables(theme, button.compact, legacy) as CSSProperties}
+    >
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -267,15 +352,22 @@ export function SubscribeWidget({
           placeholder={placeholder}
           readOnly={editing}
         />
-        <button type="submit" aria-label={compact ? "Subscribe" : undefined}>
-          {!compact && label}
-          <span aria-hidden>
-            {icon && /^(https?:\/\/|\/(?!\/))/i.test(icon) ? (
-              <img src={icon} alt="" width={20} height={20} />
-            ) : (
-              "→"
-            )}
-          </span>
+        <button
+          type="submit"
+          aria-label={button.ariaLabel}
+          {...interaction.attributes}
+          style={interaction.variables as CSSProperties}
+        >
+          {button.label}
+          {button.showIcon && (
+            <span aria-hidden className={styles.subscribeIcon}>
+              {icon && /^(https?:\/\/|\/(?!\/))/i.test(icon) ? (
+                <img src={icon} alt="" width={20} height={20} />
+              ) : (
+                "→"
+              )}
+            </span>
+          )}
         </button>
       </form>
       {message && (
@@ -351,6 +443,7 @@ export function PostCard({
 }) {
   const env = useWebsiteEnvironment();
   const { editing } = env;
+  const demo = isDemoArticle(post);
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -360,17 +453,23 @@ export function PostCard({
         style={{ "--card-radius": `${radius}px` } as CSSProperties}
       >
         <a
-          href={safeWebsiteLink(env.articleHref?.(post) ?? post.href)}
+          href={safeWebsiteLink(demo ? post.href : (env.articleHref?.(post) ?? post.href))}
           onClick={(event) => {
             if (event.defaultPrevented) return;
-            if (!editing && env.articleHref) return;
+            if (!editing && env.articleHref && !demo) return;
+            if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
             if (!editing) setOpen(true);
           }}
         >
           {variant === "archive" ? (
             <div className={styles.archiveImage}>
-              <img loading="lazy" src={post.image} alt={post.title} className={styles.postImage} />
+              <img
+                loading="lazy"
+                src={post.image}
+                alt={demo ? post.imageAlt : post.title}
+                className={styles.postImage}
+              />
               {showCategory && post.category && (
                 <span className={styles.categoryBadge} data-category={post.category}>
                   {post.category}
@@ -378,7 +477,12 @@ export function PostCard({
               )}
             </div>
           ) : (
-            <img loading="lazy" src={post.image} alt={post.title} className={styles.postImage} />
+            <img
+              loading="lazy"
+              src={post.image}
+              alt={demo ? post.imageAlt : post.title}
+              className={styles.postImage}
+            />
           )}
           <div className={styles.postBody}>
             {showMeta && variant === "compact" && (
@@ -392,7 +496,9 @@ export function PostCard({
                 {variant === "archive"
                   ? `${dateLabel(post.publishedAt)} · ${post.readingMinutes} min read · ${post.author}`
                   : variant === "compact"
-                    ? "Parveen Jaffery +1"
+                    ? demo
+                      ? post.author
+                      : "Parveen Jaffery +1"
                     : `By: ${post.author}　 ${dateLabel(post.publishedAt)}`}
               </p>
             )}
@@ -402,15 +508,27 @@ export function PostCard({
       {open && (
         <Modal title={post.title} onClose={() => setOpen(false)}>
           <div className={styles.articlePreview}>
-            <img src={post.image} alt={post.title} />
+            <img src={post.image} alt={demo ? post.imageAlt : post.title} />
             <p>
               {dateLabel(post.publishedAt)} · {post.readingMinutes} min read
             </p>
             <h2>{post.title}</h2>
-            <p>
-              Sample article for the Cloudline template. Published article content will come from
-              your publication when the backend is connected.
-            </p>
+            {demo ? (
+              <>
+                <p>Demo article · Fictional sample content</p>
+                <p>{post.subtitle}</p>
+                <p>{post.excerpt}</p>
+                <p>By {post.author}</p>
+                <p>Categories: {post.categories.map((item) => item.name).join(", ")}</p>
+                <p>Tags: {post.tags.map((item) => item.name).join(", ")}</p>
+                <WebArticleBody data={post.body} />
+              </>
+            ) : (
+              <p>
+                Sample article for the Cloudline template. Published article content will come from
+                your publication when the backend is connected.
+              </p>
+            )}
           </div>
         </Modal>
       )}

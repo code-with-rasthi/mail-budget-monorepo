@@ -10,6 +10,14 @@ pnpm workspaces and Turborepo; Next.js, TypeScript, React, Tailwind, and Puck in
 
 ## Current editor
 
+**Logoipsum** is registered alongside Cloudline, starting with its global header, architectural signup hero and combined burgundy subscription/footer. Preview at `/templates/logoipsum`; create a customer copy from **Editor → Templates → Default templates → Logoipsum**. Original logo/photos and white social/brand variants live under `public/templates/logoipsum`. The design uses existing editable Puck elements and per-device styles. Only Home is provided in this milestone; remaining Home sections, finished inner pages and the final article design follow. See [Logoipsum usage](logoipsum.md).
+
+Page settings includes **Show header** and **Show footer** switches under Header and footer. Hiding retains that page's linked part and its placement; showing a missing part inserts a new shared reference. Other pages and shared designs are unchanged. Device visibility still applies. Changes save with the page and use Puck Undo/Redo; standalone pages keep their original appearance until explicitly changed.
+
+Website Buttons include ten built-in SVG icons, before/after placement, size/gap/colour and optional hover controls. SubscribeForm has a show/hide icon toggle with a labelled fallback for compact forms. Saved blocks retain their existing defaults until edited. These website-only fields use Puck history and browser-local persistence; see [Button controls](button-controls.md).
+
+Shared fictional articles are available to every website design through Posts/Carousel → Content source → Shared demo articles. The factory under `content/demo/articles.ts` and local `public/demo-content` assets are separate from customer drafts and the existing Cloudline fixtures. See [Demo content](demo-content.md) for fields, selection and integration boundaries.
+
 The first website template is **Cloudline**, using **Your Publication** placeholder branding. Default previews include Home, About, Services, archive and article pages at `/templates/cloudline/**`. About has four editable placeholder team cards in a configurable 4/2/1 grid. Services adds reusable process steps, configurable demo forms, formatted text and isolated Custom HTML, with a separate local HTML test draft. See [Cloudline usage](cloudline.md) and [Services guide](services.md).
 
 `/editor` has editable Cloudline website starter pages, custom page creation and shared header/footer documents. Its Newsletter mode and `/content` open the same themed newsletter workspace with Blank, Default templates and My templates, using the existing shell styles/components and Puck's public composition API.
@@ -21,6 +29,8 @@ The first website template is **Cloudline**, using **Your Publication** placehol
 - Newsletter: subject/preview text, separate left/right slots, HTML preview, source view, and download.
 
 The versioned workspace saves pages, settings, shared parts, the legacy newsletter design, article layout and selected website document to localStorage. `/content` separately saves shared body documents, article metadata, per-post email layout snapshots, template drafts/saved versions and published local snapshots. Posts and templates are independent copies. Undo/redo histories stay in memory per document and restart on refresh. Server template management, customer uploads, production public routing/publishing, slash commands and email delivery remain later milestones.
+
+Subscription widgets offer Automatic, Inline and Stacked form layouts. Automatic stacks new full forms when their available width is at most 320px; legacy and compact forms remain inline unless explicitly changed. New shared-width containers are bounded by their parent. Article cover fit uses the same Cover/Contain/Original mapping as Image, and article breadcrumb destinations resolve owned pages via `templatePageId` before legacy IDs. See [status](status.md) for completed blank-page/device/history checks and remaining live widget-preview QA.
 
 ## State and source structure
 
@@ -70,3 +80,31 @@ See [Cloudline](cloudline.md) for the concrete block registry, editor/preview be
 ## Customer publication dashboard
 
 The customer workspace begins at `/dashboard`; every management destination is under `/dashboard/*`. It has its own scoped layout, CSS module, typed sample records and in-memory provider. The home page remains unchanged. Dashboard records do not enter the existing editors’ saved libraries. See [dashboard routes and backend integration boundaries](dashboard.md).
+
+## Website template registry and local copies
+
+The editor reads website designs from `apps/web/src/puck/website/templates/registry.ts`. Cloudline is the first registered design. Its `cloudline/template.ts` supplies default pages, blank/starter layouts, shared parts, article layout, section metadata/thumbnails, assets and block insertion defaults. Generic renderers and editor panels do not import Cloudline's design data. Shared neutral insertion assets live under `public/editor/assets`.
+
+To add another design, create its documents/assets and a `WebsiteTemplate` definition in its own template folder, then add it to the registry. Provide a blank layout, exactly one home page, unique page/preset IDs and a positive version. Template aliases support old names without turning them into publication identities. The registry validates and freezes detached source definitions; mutations never enter the customer document.
+
+Use **Editor → Templates → Default templates → Create website copy**. Enter a website name. The current website is archived under **Your websites**, and a fresh copy opens with independent pages, Puck IDs, header/footer and article layout. The copy stores `templateId`, `templateVersion` and `instanceId`; default pages retain `templatePageId` for stable starter-layout/menu bindings after URL changes. Explicit anchor names remain intact and page/implicit-anchor/legacy-zone references are rebound. Reusing a preset or adding a page always copies its data.
+
+**Your websites → Open …** restores an archived local website with its edits. The active document keeps the existing workspace key, backup, recovery and concurrent-tab checks. Inactive copies use `budgetly:website-copies:v1`. Saving the current copy happens before activation; storage/quota/conflict failures keep it active. Undo/Redo remains per document in memory; opening another website starts a new history and clears the old editor session cache. Posts, newsletter libraries, subscribers and publication identity are not duplicated by this website action.
+
+Existing unversioned Cloudline/Flywill drafts continue through their bounded compatibility migrations. Versioned website copies are pinned to their source version and do not receive design replacements when a default changes. Unknown/removed template IDs retain their saved documents and use neutral insertion defaults rather than being relabelled or reset to Cloudline. No API or database dependency was added. The dashboard's demo template records remain separate; publication ownership and server persistence are the future adapter boundary.
+
+## Website responsive editing
+
+The website inspector uses Content, Style and Advanced tabs. Image sources/uploads/alt text, copy and links are shared content. Common visual styles live in Style; CSS ID/classes, per-device visibility, positioning and motion live in Advanced. Widget-specific fields are grouped by purpose and retain their native Puck validation.
+
+Desktop/tablet/mobile canvas widths are 1200/768/375 CSS pixels. Fit zoom scales the artboard without changing its responsive breakpoint. The compact device dropdowns in style groups and spacing controls share the canvas selection. The website preview also exposes all three devices. Existing breakpoints stay at 850px and 620px.
+
+Desktop values remain in `props.style`. Optional `style.responsive.tablet` and `.mobile` contain only overridden properties, with inheritance from desktop to tablet to mobile. `.desktop` records explicitly authored base styles so old automatic phone sizing does not override a new desktop edit. The flat desktop values are authoritative. Reset removes an override, rather than copying the current inherited value. Reset device removes its visual overrides; content and visibility remain unchanged. Legacy `*Mobile`/`columnsTablet` settings are read without rewriting old drafts, and are cleared when that group is reset. Untouched templates retain their automatic grid/stacking behavior. Presentation-only footer clearance is derived per device, not saved into the template.
+
+Visibility flags (`hideDesktop`, `hideTablet`, `hideMobile`) are independent. Hidden blocks remain accessible in Layers. CSS classes accept space-separated class tokens; CSS ID is a compact single-line Advanced field. Uploaded raster images are stored as data URLs in the local draft, limited to 1 MB per file; visible quota/save errors remain applicable. An API-backed asset picker is still future integration. Responsive settings travel with the Puck document through autosave, independent website copies and undo/redo. Device selection/tab/zoom are UI state and do not add history entries. Newsletter/email styling is unchanged.
+
+### Neutral widget styling
+
+New website elements use `style.styleVersion: 2`. Their authored image dimensions, button typography/padding and container gaps no longer inherit Cloudline's forced mobile reductions. New horizontal rows stack on mobile unless their direction has been explicitly authored for a device. Menu and Subscribe form expose widget-owned appearance fields in Style (link states, popup colours/radius/spacing, input/submit colours, sizes and radii). These internal appearance fields are shared across devices; the block's common styles remain responsive.
+
+Missing `styleVersion`, or version 1, keeps compatibility styling at render time without changing a saved draft. Cloudline's existing source sections explicitly retain version 1. New elements inserted into an existing website still receive version 2. Keep future template choices in authored data rather than adding global widget CSS overrides.

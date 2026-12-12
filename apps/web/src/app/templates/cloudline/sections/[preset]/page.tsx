@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { sectionCatalog } from "@/puck/website/section-library";
+import { cloudlineSectionCatalog as sectionCatalog } from "@/puck/website/templates/cloudline/section-catalog";
 import { SectionPresetPreview } from "@/puck/website/templates/cloudline/section-preview";
 
 export const metadata = {

@@ -2,7 +2,6 @@
 import { createContext, useContext } from "react";
 import type { Data } from "@puckeditor/core";
 import type { Article } from "./queries";
-import { demoArticles } from "./templates/cloudline/data";
 import type { ArticleDocument, AuthorProfile } from "../../content/model";
 export type SiteParts = { header: Data; footer: Data };
 export type WebsiteEnvironment = {
@@ -20,14 +19,14 @@ export type WebsiteEnvironment = {
   renderingPart?: boolean;
   idPrefix?: string;
   onEditPart?: (part: "header" | "footer") => void;
-  pages?: { id: string; name: string; path: string }[];
+  pages?: { id: string; name: string; path: string; templatePageId?: string }[];
   onNavigate?: (href: string) => boolean;
   newTabHref?: (href: string) => string;
   beforeNewTab?: () => void;
 };
 export const WebsiteEnvironmentContext = createContext<WebsiteEnvironment>({
-  articles: demoArticles,
-  publicationId: "flywill",
+  articles: [],
+  publicationId: "publication",
   editing: false,
 });
 export const useWebsiteEnvironment = () => useContext(WebsiteEnvironmentContext);

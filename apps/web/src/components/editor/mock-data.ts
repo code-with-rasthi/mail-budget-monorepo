@@ -228,7 +228,8 @@ export const ELEMENT_OPTIONS: {
   { kind: "footer", name: "Footer", description: "The details at the end" },
 ];
 
-export type BlockStyle = import("@/puck/shared/responsive-layout").ResponsiveLayout &
+export type BlockStyle = import("@/puck/shared/responsive-style").ResponsiveStyle &
+  import("@/puck/shared/responsive-layout").ResponsiveLayout &
   import("@/puck/shared/padding").PaddingStyle &
   import("@/puck/shared/margin").MarginStyle & {
     width: number;

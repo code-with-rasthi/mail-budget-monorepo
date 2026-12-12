@@ -1,8 +1,254 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { BUTTON_ICONS, normalizeButtonIcon } from "./button-icons.ts";
+import {
+  normalizeButtonIconStyle,
+  buttonIconVariables,
+  normalizeButtonHover,
+  buttonHoverPresentation,
+  subscribeButtonPresentation,
+} from "./button-style.ts";
+
+test("website Buttons provide ten stable built-in icons and preserve absent/unknown icons as None", () => {
+  assert.equal(BUTTON_ICONS.length, 10);
+  assert.equal(new Set(BUTTON_ICONS.map((icon) => icon.id)).size, 10);
+  for (const icon of BUTTON_ICONS) {
+    assert.equal(normalizeButtonIcon(icon.id), icon.id);
+    assert.ok(icon.label && icon.paths.length);
+    assert.ok(icon.paths.every((path) => /^[MmLlHhVvZz0-9.,\s-]+$/.test(path)));
+  }
+  for (const value of [undefined, null, "none", "unknown", "<svg onload=alert(1)>", {}])
+    assert.equal(normalizeButtonIcon(value), "none");
+});
+
+test("Button icon styling supports order, size, zero spacing and inherited/custom colour safely", () => {
+  assert.deepEqual(buttonIconVariables(), {
+    "--button-icon-size": "20px",
+    "--button-icon-gap": "8px",
+    "--button-icon-color": "currentColor",
+  });
+  const value = { position: "after", size: 32, gap: 0, colorMode: "custom", color: "#913B35" };
+  const before = structuredClone(value);
+  assert.equal(normalizeButtonIconStyle(value).position, "after");
+  assert.equal(buttonIconVariables(value)["--button-icon-size"], "32px");
+  assert.equal(buttonIconVariables(value)["--button-icon-gap"], "0px");
+  assert.equal(buttonIconVariables(value)["--button-icon-color"], "#913B35");
+  const invalid = normalizeButtonIconStyle({
+    size: Infinity,
+    gap: -20,
+    colorMode: "custom",
+    color: "red;position:fixed",
+    position: "absolute",
+  });
+  assert.equal(invalid.size, 20);
+  assert.equal(invalid.gap, 0);
+  assert.equal(invalid.position, "before");
+  assert.equal(invalid.color, "#FFFFFF");
+  assert.equal(normalizeButtonIconStyle({ size: 500 }).size, 64);
+  assert.deepEqual(value, before);
+});
+
+test("hover styling is opt-in and emits only authored state overrides without rewriting normal styles", () => {
+  assert.deepEqual(buttonHoverPresentation(), { variables: {}, attributes: {} });
+  const disabled = { enabled: false, background: "#913B35", duration: 0 };
+  const before = structuredClone(disabled);
+  assert.deepEqual(buttonHoverPresentation(disabled), { variables: {}, attributes: {} });
+  assert.deepEqual(disabled, before);
+  const enabled = {
+    ...disabled,
+    enabled: true,
+    color: "#FFFFFF",
+    borderColor: "#913B35",
+    iconColor: "#FFE6D8",
+    shadow: "Soft",
+  };
+  const output = buttonHoverPresentation(enabled);
+  assert.equal(output.variables["--button-hover-duration"], "0ms");
+  assert.equal(output.variables["--button-hover-background"], "#913B35");
+  assert.equal(output.variables["--button-hover-color"], "#FFFFFF");
+  assert.equal(output.variables["--button-hover-border-color"], "#913B35");
+  assert.equal(output.variables["--button-hover-icon-color"], "#FFE6D8");
+  assert.match(output.attributes["data-button-hover"], /icon-color/);
+  assert.equal(output.variables["--button-hover-shadow"], "0 3px 12px #1520380d");
+  const one = buttonHoverPresentation({ enabled: true, color: "#112233" });
+  assert.equal(one.attributes["data-button-hover"], "color");
+  assert.equal(one.variables["--button-hover-background"], undefined);
+  assert.equal(
+    buttonHoverPresentation({ enabled: true, background: "transparent", shadow: "None" }).variables[
+      "--button-hover-background"
+    ],
+    "transparent",
+  );
+});
+
+test("hover presentation rejects unsupported CSS and bounds transitions", () => {
+  const input = {
+    enabled: true,
+    background: "url(javascript:alert(1))",
+    color: "red;position:fixed",
+    borderColor: "#123456",
+    iconColor: "var(--private)",
+    shadow: "toString",
+    duration: Infinity,
+  };
+  const before = structuredClone(input);
+  const normal = normalizeButtonHover(input);
+  assert.equal(normal.duration, 180);
+  assert.equal(normal.background, undefined);
+  assert.equal(normal.color, undefined);
+  assert.equal(normal.shadow, undefined);
+  assert.equal(buttonHoverPresentation(input).attributes["data-button-hover"], "border-color");
+  assert.equal(normalizeButtonHover({ duration: 9000 }).duration, 2000);
+  assert.deepEqual(input, before);
+});
+
+test("signup icon visibility defaults to legacy rendering and never leaves compact submit buttons empty", () => {
+  assert.deepEqual(subscribeButtonPresentation(true, undefined, "Subscribe"), {
+    compact: true,
+    showIcon: true,
+    label: "",
+    ariaLabel: "Subscribe",
+  });
+  assert.deepEqual(subscribeButtonPresentation(false, undefined, "Join free"), {
+    compact: false,
+    showIcon: true,
+    label: "Join free",
+    ariaLabel: "Join free",
+  });
+  assert.deepEqual(subscribeButtonPresentation(true, false, "Join free"), {
+    compact: false,
+    showIcon: false,
+    label: "Join free",
+    ariaLabel: "Join free",
+  });
+  assert.equal(subscribeButtonPresentation(true, false, "").label, "Subscribe");
+  assert.equal(subscribeButtonPresentation(false, undefined, "").label, "");
+  assert.equal(subscribeButtonPresentation(false, false, "").ariaLabel, "Subscribe");
+});
 import { backgroundImageVariables, safeBackgroundImage } from "./background.ts";
 import { responsiveLayoutVariables } from "../shared/responsive-layout.ts";
-import { resolvePageLink, draftPreviewHref } from "./page-links.ts";
+import {
+  resolveResponsiveStyle,
+  changeResponsiveStyle,
+  resetResponsiveStyle,
+  hasResponsiveOverride,
+  RESPONSIVE_GROUPS,
+  safeClasses,
+} from "../shared/responsive-style.ts";
+
+test("website responsive styles inherit desktop to tablet to mobile, preserving explicit zero and false", () => {
+  const source = {
+    fontSize: 40,
+    padding: 20,
+    opacity: 100,
+    clip: true,
+    responsive: {
+      tablet: { fontSize: 28, paddingTop: 0, clip: false },
+      mobile: { fontSize: 18 },
+    },
+  };
+  const original = structuredClone(source);
+  assert.equal(resolveResponsiveStyle(source, "desktop"), source);
+  assert.equal(resolveResponsiveStyle(source, "tablet").paddingTop, 0);
+  assert.equal(resolveResponsiveStyle(source, "mobile").paddingTop, 0);
+  assert.equal(resolveResponsiveStyle(source, "mobile").clip, false);
+  assert.equal(resolveResponsiveStyle(source, "mobile").fontSize, 18);
+  assert.equal(resolveResponsiveStyle(source, "desktop").fontSize, 40);
+  assert.deepEqual(source, original);
+});
+test("responsive edits retain desktop fields and unrelated devices; reset falls back to the inherited value", () => {
+  let source = {
+    fontSize: 40,
+    responsive: {
+      tablet: { fontSize: 28, color: "#000000" },
+      mobile: { fontSize: 18 },
+    },
+  };
+  source = {
+    ...source,
+    ...changeResponsiveStyle(source, "tablet", { fontSize: 24 }),
+  };
+  assert.equal(source.fontSize, 40);
+  assert.equal(source.responsive.mobile.fontSize, 18);
+  assert.equal(resolveResponsiveStyle(source, "tablet").fontSize, 24);
+  source = {
+    ...source,
+    ...resetResponsiveStyle(source, "mobile", RESPONSIVE_GROUPS.Typography),
+  };
+  assert.equal(resolveResponsiveStyle(source, "mobile").fontSize, 24);
+  assert.equal(hasResponsiveOverride(source, "mobile", RESPONSIVE_GROUPS.Typography), false);
+  source = {
+    ...source,
+    ...resetResponsiveStyle(source, "tablet", ["fontSize"]),
+  };
+  assert.equal(resolveResponsiveStyle(source, "mobile").fontSize, 40);
+  assert.equal(source.responsive.tablet.color, "#000000");
+});
+test("legacy phone settings win over inherited tablet settings and reset removes legacy values too", () => {
+  const source = {
+    padding: 24,
+    paddingTopMobile: 0,
+    paddingUnitMobile: "rem",
+    widthMode: "Fixed",
+    width: 200,
+    widthModeMobile: "Fill",
+    backgroundImage: "/desktop.png",
+    backgroundImageMobile: "/phone.png",
+    backgroundMobileMode: "custom",
+    responsive: {
+      tablet: { paddingTop: 12, width: 400, backgroundImage: "/tablet.png" },
+    },
+  };
+  const mobile = resolveResponsiveStyle(source, "mobile");
+  assert.equal(mobile.paddingTop, 0);
+  assert.equal(mobile.paddingUnit, "rem");
+  assert.equal(mobile.widthMode, "Fill");
+  assert.equal(mobile.backgroundImage, "/phone.png");
+  const reset = {
+    ...source,
+    ...resetResponsiveStyle(source, "mobile", [
+      ...RESPONSIVE_GROUPS.Padding,
+      ...RESPONSIVE_GROUPS.Background,
+    ]),
+  };
+  const saved = JSON.parse(JSON.stringify(reset));
+  assert.equal(resolveResponsiveStyle(saved, "mobile").paddingTop, 12);
+  assert.equal(resolveResponsiveStyle(saved, "mobile").backgroundImage, "/tablet.png");
+  assert.equal(source.paddingTopMobile, 0);
+});
+test("legacy automatic grid/stacking stays intact until explicitly edited; explicit desktop styles cascade", () => {
+  const old = { direction: "Horizontal", columns: 4 };
+  assert.equal(resolveResponsiveStyle(old, "tablet").columns, 2);
+  assert.equal(resolveResponsiveStyle(old, "mobile").columns, 1);
+  assert.equal(resolveResponsiveStyle(old, "mobile").direction, "Vertical");
+  const edited = {
+    ...old,
+    ...changeResponsiveStyle(old, "desktop", {
+      direction: "Horizontal",
+      columns: 3,
+    }),
+  };
+  assert.equal(resolveResponsiveStyle(edited, "tablet").columns, 3);
+  assert.equal(resolveResponsiveStyle(edited, "mobile").columns, 3);
+  assert.equal(resolveResponsiveStyle(edited, "mobile").direction, "Horizontal");
+  assert.equal(resolveResponsiveStyle(old, "desktop").columns, 4);
+});
+test("content/identity and per-device visibility stay global while visual properties become overrides", () => {
+  const source = { padding: 24 };
+  const patch = changeResponsiveStyle(source, "mobile", {
+    paddingTop: 0,
+    label: "Read more",
+    cssClass: "cta",
+    hideTablet: true,
+  });
+  assert.equal(patch.label, "Read more");
+  assert.equal(patch.cssClass, "cta");
+  assert.equal(patch.hideTablet, true);
+  assert.equal(patch.responsive.mobile.paddingTop, 0);
+  assert.equal(patch.responsive.mobile.hideTablet, undefined);
+  assert.equal(safeClasses('hero featured-card <script> x"bad 123bad'), "hero featured-card");
+});
+import { resolvePageLink, draftPreviewHref, templatePagePath } from "./page-links.ts";
 import {
   validTestimonials,
   normalizeTestimonialTheme,
@@ -56,9 +302,10 @@ test("responsive background images inherit desktop, support a phone override/rem
   ])
     assert.equal(safeBackgroundImage(url), "");
   assert.equal(
-    backgroundImageVariables({ ...style, backgroundImage: "javascript:alert(1)" })[
-      "--background-image"
-    ],
+    backgroundImageVariables({
+      ...style,
+      backgroundImage: "javascript:alert(1)",
+    })["--background-image"],
     "none",
   );
   assert.deepEqual(backgroundImageVariables({ backgroundType: "solid" }), {});
@@ -275,7 +522,10 @@ test("custom HTML uses a fixed restrictive policy before authored markup and bou
   );
 });
 test("new builder blocks roundtrip as website documents and are excluded from email schemas", () => {
-  const block = (type, id, props) => ({ type, props: { id, name: id, style: {}, ...props } });
+  const block = (type, id, props) => ({
+    type,
+    props: { id, name: id, style: {}, ...props },
+  });
   const document = {
     root: { props: {} },
     content: [
@@ -285,7 +535,10 @@ test("new builder blocks roundtrip as website documents and are excluded from em
         theme: defaultFormTheme,
         submitLabel: "Send",
       }),
-      block("ProcessSteps", "steps", { steps: defaultProcessSteps, options: defaultProcess }),
+      block("ProcessSteps", "steps", {
+        steps: defaultProcessSteps,
+        options: defaultProcess,
+      }),
       block("CustomHtml", "html", {
         html: "<p>Test</p>",
         css: "p{color:blue}",
@@ -318,14 +571,22 @@ test("responsive grids support independent desktop, tablet and mobile counts saf
     "--grid-columns-tablet": 2,
     "--grid-columns-mobile": 1,
   });
-  assert.deepEqual(gridColumns({ columns: 3 }), { desktop: 3, tablet: 2, mobile: 1 });
+  assert.deepEqual(gridColumns({ columns: 3 }), {
+    desktop: 3,
+    tablet: 2,
+    mobile: 1,
+  });
   assert.deepEqual(gridColumns({ columns: 2, columnsTablet: 1, columnsMobile: 2 }), {
     desktop: 2,
     tablet: 1,
     mobile: 2,
   });
   assert.deepEqual(
-    gridColumns({ columns: Infinity, columnsTablet: -8, columnsMobile: "4;display:none" }),
+    gridColumns({
+      columns: Infinity,
+      columnsTablet: -8,
+      columnsMobile: "4;display:none",
+    }),
     { desktop: 2, tablet: 1, mobile: 1 },
   );
   assert.equal(gridColumns({ columns: 999 }).desktop, 4);
@@ -583,7 +844,12 @@ test("shared footer clearance adds pixels to rem and percentage padding without 
 });
 
 test("legacy Cloudline margins retain negative overlap, phone spacing and automatic horizontal centering", () => {
-  const style = { marginTop: -192, marginTopMobile: -72, marginBottom: 24, outerGutter: true };
+  const style = {
+    marginTop: -192,
+    marginTopMobile: -72,
+    marginBottom: 24,
+    outerGutter: true,
+  };
   const before = structuredClone(style);
   assert.deepEqual(marginStyles(style), {
     marginTop: "-192px",
@@ -619,27 +885,39 @@ test("margin sides accept explicit zero, negative values, decimals and relative 
   assert.equal(marginStyles(percentage).marginTop, "-1.25%");
   assert.equal(marginStyles(percentage).marginRight, "0%");
   assert.equal(
-    marginStyles({ marginUnit: "px;position:absolute", marginTop: NaN, marginLeft: Infinity })
-      .marginTop,
+    marginStyles({
+      marginUnit: "px;position:absolute",
+      marginTop: NaN,
+      marginLeft: Infinity,
+    }).marginTop,
     "0px",
   );
   assert.equal(
-    marginStyles({ marginUnit: "px;position:absolute", marginTop: NaN, marginLeft: Infinity })
-      .marginLeft,
+    marginStyles({
+      marginUnit: "px;position:absolute",
+      marginTop: NaN,
+      marginLeft: Infinity,
+    }).marginLeft,
     "0px",
   );
 });
 
 test("linked margin edits update every side and unlinked edits leave the other sides unchanged", () => {
   const style = { marginTop: -192, marginTopMobile: -72, align: "center" };
-  const linked = { ...style, ...changeMargin(style, "Top", -12, "desktop", true) };
+  const linked = {
+    ...style,
+    ...changeMargin(style, "Top", -12, "desktop", true),
+  };
   assert.deepEqual(marginStyles(linked), {
     marginTop: "-12px",
     marginRight: "-12px",
     marginBottom: "-12px",
     marginLeft: "-12px",
   });
-  const unlinked = { ...linked, ...changeMargin(linked, "Right", 0, "desktop", false) };
+  const unlinked = {
+    ...linked,
+    ...changeMargin(linked, "Right", 0, "desktop", false),
+  };
   assert.deepEqual(marginStyles(unlinked), {
     marginTop: "-12px",
     marginRight: "0px",
@@ -664,10 +942,19 @@ test("changing margin units preserves auto alignment and untouched legacy phone 
 test("phone margins override all four sides independently and reset to desktop without changing saved desktop styles", () => {
   const style = { marginUnit: "rem", marginTop: -1.5, align: "center" };
   const phoneUnit = { ...style, ...changeMarginUnit(style, "%", "phone") };
-  const top = { ...phoneUnit, ...changeMargin(phoneUnit, "Top", -2, "phone", false) };
+  const top = {
+    ...phoneUnit,
+    ...changeMargin(phoneUnit, "Top", -2, "phone", false),
+  };
   const right = { ...top, ...changeMargin(top, "Right", 3, "phone", false) };
-  const bottom = { ...right, ...changeMargin(right, "Bottom", 4, "phone", false) };
-  const phone = { ...bottom, ...changeMargin(bottom, "Left", 0, "phone", false) };
+  const bottom = {
+    ...right,
+    ...changeMargin(right, "Bottom", 4, "phone", false),
+  };
+  const phone = {
+    ...bottom,
+    ...changeMargin(bottom, "Left", 0, "phone", false),
+  };
   assert.deepEqual(marginStyles(phone, "phone"), {
     marginTop: "-2%",
     marginRight: "3%",
@@ -688,7 +975,12 @@ test("phone margins override all four sides independently and reset to desktop w
 test("relative-unit footer margins reserve matching clearance and leave shared source data untouched", () => {
   const footer = {
     root: { props: {} },
-    content: [{ type: "Section", props: { id: "footer", style: { padding: 20 }, content: [] } }],
+    content: [
+      {
+        type: "Section",
+        props: { id: "footer", style: { padding: 20 }, content: [] },
+      },
+    ],
   };
   const before = structuredClone(footer);
   const placement = {
@@ -705,7 +997,10 @@ test("relative-unit footer margins reserve matching clearance and leave shared s
   );
   assert.equal(overlapLength(marginTopOverlap(placement, "desktop"), 24), "calc(2.5rem + 24px)");
   assert.equal(overlapLength(marginTopOverlap(placement, "phone"), 24), "calc(3% + 24px)");
-  const noPhoneOverlap = layoutSharedFooter(footer, { ...placement, marginTopMobile: 0 });
+  const noPhoneOverlap = layoutSharedFooter(footer, {
+    ...placement,
+    marginTopMobile: 0,
+  });
   assert.equal(paddingStyles(noPhoneOverlap.content[0].props.style, "phone").paddingTop, "20px");
   assert.deepEqual(footer, before);
 });
@@ -912,7 +1207,11 @@ const insertionFixture = () => ({
     }),
     {
       type: "SitePart",
-      props: { id: "footer", part: "footer", style: { marginTop: -192, marginTopMobile: -72 } },
+      props: {
+        id: "footer",
+        part: "footer",
+        style: { marginTop: -192, marginTopMobile: -72 },
+      },
     },
   ],
 });
@@ -926,7 +1225,10 @@ test("section insertion targets a sibling inside its existing parent and preserv
   const originalPreset = structuredClone(section);
   let sequence = 0;
   const result = insertSections(data, [section], { afterId: "latest" }, () => String(++sequence));
-  assert.deepEqual(result.selector, { zone: "flywill-white-panel:content", index: 1 });
+  assert.deepEqual(result.selector, {
+    zone: "flywill-white-panel:content",
+    index: 1,
+  });
   assert.deepEqual(
     result.data.content[2].props.content.map((item) => item.props.id),
     ["latest", result.id, "featured"],
@@ -969,7 +1271,10 @@ test("section destinations follow stable IDs after reordering and reject stale o
   const data = insertionFixture();
   data.content[2].props.content.reverse();
   const result = insertSections(data, [sectionNode("new")], { afterId: "latest" }, () => "copy");
-  assert.deepEqual(result.selector, { zone: "flywill-white-panel:content", index: 2 });
+  assert.deepEqual(result.selector, {
+    zone: "flywill-white-panel:content",
+    index: 2,
+  });
   for (const id of ["missing", "header", "footer"])
     assert.throws(
       () => insertSections(data, [sectionNode("new")], { afterId: id }),
@@ -977,7 +1282,10 @@ test("section destinations follow stable IDs after reordering and reject stale o
     );
   assert.throws(() => insertSections(data, [], { end: true }), /Choose a section/);
   assert.throws(
-    () => insertSections(data, [{ type: "Text", props: { id: "text" } }], { end: true }),
+    () =>
+      insertSections(data, [{ type: "Text", props: { id: "text" } }], {
+        end: true,
+      }),
     /Choose a section/,
   );
 });
@@ -1032,7 +1340,10 @@ test("email inspectors expose only settings supported by the email renderer", ()
   const emailTypes = Object.keys(inspectorProfiles).filter((type) => type.startsWith("Email"));
   assert.equal(emailTypes.length, 8);
   for (const type of emailTypes) {
-    const controls = inspectorControls(type, { position: "absolute", animation: "fade-left" });
+    const controls = inspectorControls(type, {
+      position: "absolute",
+      animation: "fade-left",
+    });
     for (const key of ["margin", "height", "position", "motion", "effects", "surface", "imageFit"])
       assert.equal(controls.has(key), false, `${type}: ${key}`);
     assert.equal(controls.has("padding"), true);
@@ -1088,7 +1399,10 @@ test("conditional inspector controls retain values across mode changes and saved
     assert.equal(hidden.has(key), false, key);
   assert.deepEqual(saved, before);
   assert.deepEqual(inspectorControls("Container", JSON.parse(JSON.stringify(saved))), on);
-  const legacy = inspectorControls("Heading", { contentWidth: true, outerGutter: true });
+  const legacy = inspectorControls("Heading", {
+    contentWidth: true,
+    outerGutter: true,
+  });
   assert.equal(legacy.has("width"), false);
   assert.equal(legacy.has("maxWidth"), false);
   assert.equal(legacy.has("sharedWidth"), true);
@@ -1096,6 +1410,9 @@ test("conditional inspector controls retain values across mode changes and saved
 });
 
 test("carousel fields follow the source and active behaviour without mutating saved settings", () => {
+  assert.equal(carouselFieldVisible("dataSource", "posts"), true);
+  assert.equal(carouselFieldVisible("dataSource", "videos"), false);
+  assert.equal(carouselFieldVisible("dataSource", "custom"), false);
   const settings = {
     autoplay: false,
     interval: 9000,
@@ -1114,9 +1431,21 @@ test("carousel fields follow the source and active behaviour without mutating sa
       [expected],
     );
   assert.equal(carouselSettingVisible("interval", "videos", settings), false);
-  assert.equal(carouselSettingVisible("interval", "videos", { ...settings, autoplay: true }), true);
+  assert.equal(
+    carouselSettingVisible("interval", "videos", {
+      ...settings,
+      autoplay: true,
+    }),
+    true,
+  );
   assert.equal(carouselSettingVisible("visible", "posts", settings), false);
-  assert.equal(carouselSettingVisible("visible", "posts", { ...settings, layout: "equal" }), true);
+  assert.equal(
+    carouselSettingVisible("visible", "posts", {
+      ...settings,
+      layout: "equal",
+    }),
+    true,
+  );
   assert.equal(carouselSettingVisible("visible", "custom", settings), true);
   assert.equal(carouselSettingVisible("layout", "custom", settings), false);
   assert.equal(carouselSettingVisible("cardRadius", "custom", settings), false);
@@ -1148,10 +1477,26 @@ test("archive rows alternate two and three cards without duplicating or reorderi
 test("archive categories filter published query results before display pagination", () => {
   const posts = [
     ...placeholderArticles,
-    { ...placeholderArticles[0], id: "private", publicationId: "another", category: "Private" },
-    { ...placeholderArticles[0], id: "draft", status: "draft", category: "Draft" },
+    {
+      ...placeholderArticles[0],
+      id: "private",
+      publicationId: "another",
+      category: "Private",
+    },
+    {
+      ...placeholderArticles[0],
+      id: "draft",
+      status: "draft",
+      category: "Draft",
+    },
   ];
-  const query = { source: "latest", count: 24, order: "newest", category: "", ids: [] };
+  const query = {
+    source: "latest",
+    count: 24,
+    order: "newest",
+    category: "",
+    ids: [],
+  };
   const available = queryArticles(posts, query, "flywill");
   const first = archivePage(available, "", 10);
   assert.equal(first.shown, 10);
@@ -1246,8 +1591,15 @@ test("legacy archive search defaults do not replace an explicitly disabled setti
     placeholder: "Search articles…",
   });
   assert.equal(legacy.showSearch, undefined);
-  const saved = { ...legacy, showSearch: false, searchPlaceholder: "Find a story" };
-  assert.deepEqual(archiveSearchOptions(saved), { enabled: false, placeholder: "Find a story" });
+  const saved = {
+    ...legacy,
+    showSearch: false,
+    searchPlaceholder: "Find a story",
+  };
+  assert.deepEqual(archiveSearchOptions(saved), {
+    enabled: false,
+    placeholder: "Find a story",
+  });
   assert.equal(archiveSearchOptions({ searchPlaceholder: "" }).placeholder, "");
   assert.deepEqual(saved, {
     initialCount: 5,
@@ -1320,11 +1672,19 @@ test("default preview preparation copies the template and only rewrites navigati
       },
       {
         type: "Button",
-        props: { id: "all", style: { url: "/newsletter", label: "View all articles" } },
+        props: {
+          id: "all",
+          style: { url: "/newsletter", label: "View all articles" },
+        },
       },
       {
         type: "Posts",
-        props: { id: "posts", style: {}, query: { count: 10 }, archive: { initialCount: 10 } },
+        props: {
+          id: "posts",
+          style: {},
+          query: { count: 10 },
+          archive: { initialCount: 10 },
+        },
       },
     ],
   };
@@ -1359,10 +1719,338 @@ test("default preview preparation copies the template and only rewrites navigati
   const authored = [
     {
       type: "Menu",
-      props: { id: "custom", items: [{ label: "Newsletter", href: "https://custom.example.com" }] },
+      props: {
+        id: "custom",
+        items: [{ label: "Newsletter", href: "https://custom.example.com" }],
+      },
     },
   ];
   bindDefaultNavigation(authored);
   assert.equal(authored[0].props.items[0].href, "https://custom.example.com");
   assert.equal(authored[0].props.items[0].pageId, undefined);
+});
+
+test("shared footer clearance follows independently authored tablet/mobile margins and leaves the source untouched", () => {
+  const footer = {
+    root: { props: {} },
+    content: [
+      {
+        type: "Section",
+        props: { id: "footer", style: { paddingTop: 24 }, content: [] },
+      },
+    ],
+  };
+  const before = structuredClone(footer);
+  const placement = {
+    marginTop: -64,
+    responsive: { tablet: { marginTop: -32 }, mobile: { marginTop: 0 } },
+  };
+  const resolved = layoutSharedFooter(footer, placement);
+  assert.deepEqual(resolved.content[0].props.style.paddingTopOverlap, {
+    value: 64,
+    unit: "px",
+  });
+  assert.deepEqual(resolved.content[0].props.style.paddingTopTabletOverlap, {
+    value: 32,
+    unit: "px",
+  });
+  assert.deepEqual(resolved.content[0].props.style.paddingTopMobileOverlap, {
+    value: 0,
+    unit: "px",
+  });
+  assert.deepEqual(footer, before);
+});
+
+import { responsivePresentation } from "./responsive-presentation.ts";
+import { boxStyle } from "./box-style.ts";
+import { defaultBlockStyle } from "../../components/editor/mock-data.ts";
+const responsiveFixture = () => ({
+  ...defaultBlockStyle({ id: "test", name: "Test", kind: "section" }),
+  padding: 24,
+  fontSize: 40,
+  direction: "Vertical",
+  columns: 4,
+});
+
+test("new shared-width containers fit inside padded parents without changing legacy drafts", () => {
+  const legacy = { ...responsiveFixture(), contentWidth: true };
+  const modern = {
+    ...legacy,
+    styleVersion: 2,
+    responsive: { mobile: { padding: 16 } },
+  };
+  const before = structuredClone(modern);
+  assert.equal(
+    boxStyle(legacy).width,
+    "calc(100cqw - clamp(var(--site-gutter, 24px), 8cqw, 100px) * 2)",
+  );
+  assert.equal(
+    boxStyle(modern).width,
+    "min(100%, calc(100cqw - clamp(var(--site-gutter, 24px), 8cqw, 100px) * 2))",
+  );
+  for (const device of ["desktop", "tablet", "mobile"])
+    assert.match(boxStyle(resolveResponsiveStyle(modern, device)).width, /^min\(100%, calc\(/);
+  assert.equal(
+    boxStyle({ ...modern, contentWidth: false, widthMode: "Fixed", width: 240 }).width,
+    "min(100%, 240px)",
+  );
+  assert.deepEqual(modern, before);
+});
+test("responsive presentation emits nothing for untouched legacy styles", () => {
+  assert.deepEqual(
+    responsivePresentation({
+      ...responsiveFixture(),
+      paddingTopMobile: 0,
+      columnsTablet: 2,
+    }),
+    { variables: {}, attributes: {} },
+  );
+});
+test("responsive presentation resolves tablet/mobile CSS with zero spacing and typography", () => {
+  const source = {
+    ...responsiveFixture(),
+    responsive: {
+      tablet: { paddingTop: 0, fontSize: 28, letterSpacing: 0 },
+      mobile: { fontSize: 18 },
+    },
+  };
+  const result = responsivePresentation(source);
+  assert.equal(result.variables["--rt-padding-top"], "0px");
+  assert.equal(result.variables["--rm-padding-top"], "0px");
+  assert.equal(result.variables["--rt-font-size"], "28px");
+  assert.equal(result.variables["--rm-font-size"], "18px");
+  assert.match(result.attributes["data-responsive-mobile"], /font-size/);
+});
+test("editing unrelated responsive properties preserves mixed legacy spacing units", () => {
+  const source = {
+    ...responsiveFixture(),
+    paddingUnit: "rem",
+    paddingTop: 3,
+    paddingBottom: 2,
+    paddingBottomMobile: 8,
+    paddingUnitMobile: "px",
+    responsive: { tablet: { fontSize: 28 } },
+  };
+  const result = responsivePresentation(source);
+  assert.equal(result.variables["--rm-padding-top"], undefined);
+  assert.equal(result.variables["--rm-padding-bottom"], undefined);
+  const changed = {
+    ...source,
+    ...changeResponsiveStyle(source, "desktop", { paddingTop: 4 }),
+  };
+  const next = responsivePresentation(changed);
+  assert.equal(next.variables["--rm-padding-top"], "4rem");
+  assert.equal(next.variables["--rm-padding-bottom"], "8px");
+});
+test("background images, removal, column layout and safe image sources render per device", () => {
+  const source = {
+    ...responsiveFixture(),
+    backgroundType: "image",
+    backgroundImage: "/desktop.svg",
+    responsive: {
+      tablet: {
+        backgroundImage: "/tablet.svg",
+        direction: "Horizontal",
+        columns: 2,
+      },
+      mobile: { backgroundImage: "", direction: "Grid", columns: 1 },
+    },
+  };
+  const result = responsivePresentation(source);
+  assert.equal(result.variables["--rt-media-image"], 'url("/tablet.svg")');
+  assert.equal(result.variables["--rm-media-image"], "none");
+  assert.equal(result.variables["--rt-slot-direction"], "row");
+  assert.equal(result.variables["--rm-slot-display"], "grid");
+  assert.equal(result.variables["--rm-slot-columns"], "repeat(1,minmax(0,1fr))");
+  const unsafe = responsivePresentation({
+    ...source,
+    responsive: { mobile: { backgroundImage: "javascript:alert(1)" } },
+  });
+  assert.equal(unsafe.variables["--rm-media-image"], "none");
+});
+
+test("legacy phone width keeps its own default width and removes the desktop maximum after tablet edits", () => {
+  const fixed = {
+    ...responsiveFixture(),
+    width: 800,
+    maxWidth: 500,
+    widthModeMobile: "Fixed",
+    responsive: { tablet: { widthMode: "Fill" } },
+  };
+  const result = responsivePresentation(fixed);
+  assert.equal(result.variables["--rm-width"], "min(100%, 320px)");
+  assert.equal(result.variables["--rm-max-width"], "none");
+  const phone = responsivePresentation({
+    ...fixed,
+    widthModeMobile: "Fill",
+    widthMobile: 200,
+  });
+  assert.equal(phone.variables["--rm-width"], "100%");
+});
+
+test("switching only the responsive direction to Grid emits a real column layout", () => {
+  const source = {
+    ...responsiveFixture(),
+    responsive: { tablet: { direction: "Grid" } },
+  };
+  const result = responsivePresentation(source);
+  assert.match(result.attributes["data-responsive-tablet"], /slot-columns/);
+  assert.equal(result.variables["--rt-slot-columns"], "repeat(2,minmax(0,1fr))");
+  assert.equal(result.variables["--rm-slot-display"], "grid");
+  assert.equal(result.variables["--rm-slot-columns"], "repeat(1,minmax(0,1fr))");
+});
+
+import {
+  usesLegacyWidgetStyles,
+  menuThemeVariables,
+  subscribeThemeVariables,
+  normalizeMenuTheme,
+  normalizeSubscribeTheme,
+  resolveSubscribeLayout,
+  imageObjectFit,
+} from "./widget-style.ts";
+
+test("position controls preserve CSS zero offsets, empty values and responsive inheritance", () => {
+  const legacy = {
+    ...responsiveFixture(),
+    position: "absolute",
+    top: "0",
+    right: "0px",
+    bottom: "auto",
+    left: "",
+  };
+  const before = structuredClone(legacy);
+  assert.equal(boxStyle(legacy).top, "0");
+  assert.equal(boxStyle(legacy).right, "0px");
+  assert.equal(boxStyle(legacy).bottom, "auto");
+  assert.equal(boxStyle(legacy).left, undefined);
+  assert.equal(boxStyle({ ...legacy, styleVersion: 2 }).top, "0");
+  assert.equal(boxStyle({ ...legacy, top: "-12px" }).top, "-12px");
+  const responsive = responsivePresentation({
+    ...legacy,
+    responsive: { tablet: { top: "0px", left: "0px" }, mobile: { right: "0px", bottom: "0px" } },
+  });
+  assert.equal(responsive.variables["--rt-top"], "0px");
+  assert.equal(responsive.variables["--rm-left"], "0px");
+  assert.equal(responsive.variables["--rm-right"], "0px");
+  assert.equal(responsive.variables["--rm-bottom"], "0px");
+  assert.deepEqual(legacy, before);
+});
+
+test("article and image fit choices share the same responsive behavior", () => {
+  assert.equal(imageObjectFit("Original"), "none");
+  assert.equal(imageObjectFit("Contain"), "contain");
+  assert.equal(imageObjectFit("Cover"), "cover");
+  assert.equal(imageObjectFit(undefined), "cover");
+  const source = {
+    ...responsiveFixture(),
+    fit: "Cover",
+    responsive: { tablet: { fit: "Contain" }, mobile: { fit: "Original" } },
+  };
+  const result = responsivePresentation(source);
+  assert.equal(result.variables["--rt-image-fit"], "contain");
+  assert.equal(result.variables["--rm-image-fit"], "none");
+});
+
+test("article breadcrumbs follow owned template pages and customized URLs", () => {
+  const pages = [
+    { id: "owned-home", templatePageId: "home", path: "/" },
+    { id: "owned-archive", templatePageId: "newsletter", path: "/stories" },
+    { id: "newsletter", path: "/legacy-stories" },
+  ];
+  const before = structuredClone(pages);
+  assert.equal(templatePagePath("home", pages), "/");
+  assert.equal(templatePagePath("newsletter", pages), "/stories");
+  assert.equal(
+    templatePagePath("newsletter", [{ id: "newsletter", path: "/archive" }]),
+    "/archive",
+  );
+  assert.equal(templatePagePath("newsletter"), "/newsletter");
+  assert.equal(templatePagePath("home"), "/");
+  assert.equal(
+    templatePagePath("newsletter", [{ id: "newsletter", path: "javascript:alert(1)" }]),
+    "#",
+  );
+  assert.deepEqual(pages, before);
+});
+test("subscription layouts adapt new forms while preserving old and compact inline forms", () => {
+  assert.equal(resolveSubscribeLayout(undefined), "auto");
+  assert.equal(resolveSubscribeLayout("auto", true), "inline");
+  assert.equal(resolveSubscribeLayout(undefined, true), "inline");
+  assert.equal(resolveSubscribeLayout("auto", false, true), "inline");
+  assert.equal(resolveSubscribeLayout("stacked", true), "stacked");
+  assert.equal(resolveSubscribeLayout("inline"), "inline");
+  assert.equal(resolveSubscribeLayout("invalid"), "auto");
+});
+test("old widget styles retain compatibility without rewriting their saved data", () => {
+  const old = { fontSize: 24, responsive: { mobile: { fontSize: 18 } } };
+  const before = structuredClone(old);
+  assert.equal(usesLegacyWidgetStyles(old), true);
+  assert.equal(usesLegacyWidgetStyles({ ...old, styleVersion: 1 }), true);
+  assert.equal(usesLegacyWidgetStyles({ ...old, styleVersion: 2 }), false);
+  assert.deepEqual(old, before);
+  assert.deepEqual(menuThemeVariables(undefined, true), {});
+  assert.deepEqual(subscribeThemeVariables({}, false, true), {});
+});
+test("new rows stack naturally on mobile and keep their configured gap and child sizing", () => {
+  const source = {
+    ...responsiveFixture(),
+    styleVersion: 2,
+    direction: "Horizontal",
+    gap: 37,
+  };
+  const before = structuredClone(source);
+  const result = responsivePresentation(source);
+  assert.equal(result.variables["--rm-slot-direction"], "column");
+  assert.equal(result.variables["--rm-slot-child-flex"], "0 0 auto");
+  assert.equal(result.variables["--rm-slot-gap"], undefined);
+  assert.equal(result.variables["--rm-max-width"], undefined);
+  assert.deepEqual(source, before);
+  const authored = {
+    ...source,
+    responsive: { mobile: { direction: "Horizontal", gap: 29 } },
+  };
+  const overrides = responsivePresentation(authored);
+  assert.equal(overrides.variables["--rm-slot-direction"], "row");
+  assert.equal(overrides.variables["--rm-slot-gap"], "29px");
+});
+test("new menu/form appearance is configurable and legacy widgets only apply explicitly authored fields", () => {
+  assert.equal(menuThemeVariables({ gap: 36, hoverColor: "#115533" })["--menu-gap"], "36px");
+  assert.equal(menuThemeVariables({ gap: 0 }, true)["--menu-gap"], "0px");
+  assert.equal(menuThemeVariables({ gap: 0 }, true)["--menu-popup-radius"], undefined);
+  const variables = subscribeThemeVariables({
+    buttonBackground: "#114488",
+    buttonRadius: 6,
+    inputSize: 18,
+    buttonSize: 16,
+  });
+  assert.equal(variables["--subscribe-button-background"], "#114488");
+  assert.equal(variables["--subscribe-button-radius"], "6px");
+  assert.equal(variables["--subscribe-input-size"], "18px");
+  assert.equal(subscribeThemeVariables({}, true)["--subscribe-input-size"], "12px");
+  assert.deepEqual(subscribeThemeVariables({ buttonRadius: 0 }, false, true), {
+    "--subscribe-button-radius": "0px",
+  });
+});
+test("widget appearance normalizes invalid colours/lengths and rejects CSS injection", () => {
+  const menu = normalizeMenuTheme({
+    gap: Infinity,
+    popupRadius: -100,
+    hoverColor: "red;position:fixed",
+    popupBackground: "url(javascript:alert(1))",
+  });
+  assert.equal(menu.gap, 20);
+  assert.equal(menu.popupRadius, 0);
+  assert.equal(menu.hoverColor, "#2370D5");
+  assert.equal(menu.popupBackground, "#EEF7FF");
+  const form = normalizeSubscribeTheme({
+    radius: 10000,
+    inputSize: 2,
+    buttonSize: NaN,
+    buttonColor: "#123456",
+  });
+  assert.equal(form.radius, 200);
+  assert.equal(form.inputSize, 8);
+  assert.equal(form.buttonSize, 14);
+  assert.equal(form.buttonColor, "#123456");
 });

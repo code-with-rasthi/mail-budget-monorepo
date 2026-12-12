@@ -17,7 +17,10 @@ const block = (
   name: string,
   props: Record<string, unknown> = {},
   style: Partial<BlockStyle> = {},
-): ComponentData => ({ type, props: { id, name, style: websiteStyle(type, style), ...props } });
+): ComponentData => ({
+  type,
+  props: { id, name, style: websiteStyle(type, { ...style, styleVersion: 1 }), ...props },
+});
 const heading = (id: string, text: string, style: Partial<BlockStyle> = {}, level = "h2") =>
   block(
     "Heading",

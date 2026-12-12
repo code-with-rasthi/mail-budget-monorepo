@@ -1,13 +1,32 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Puck, createUsePuck, type ComponentData, type Config } from "@puckeditor/core";
-import { websiteConfig, WEBSITE_BLOCKS } from "@/puck/website/config";
-import { cloudlinePresets } from "@/puck/website/templates/cloudline/document";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
+import {
+  Puck,
+  createUsePuck,
+  type ComponentData,
+  type Config,
+} from "@puckeditor/core";
+import {
+  websiteConfigWithDefaults,
+  WEBSITE_BLOCKS,
+} from "@/puck/website/config";
+import { websiteTemplates } from "@/puck/website/templates/registry";
+import {
+  rebindTemplatePageLinks,
+  templatePageTargets,
+} from "@/puck/website/templates/template-model";
+import { WebsiteTemplateContext } from "./website-template-context";
+import type { WebsiteCopySummary } from "./website-copies";
 import {
   insertSections,
-  sectionCatalog,
   sectionLocations,
   type SectionTarget,
 } from "@/puck/website/section-library";
@@ -17,7 +36,10 @@ import {
   sectionEditorOverrides,
 } from "./section-inserter";
 import { SectionLibrary } from "./section-library";
-import { WebsiteEnvironmentContext, type SiteParts } from "@/puck/website/environment";
+import {
+  WebsiteEnvironmentContext,
+  type SiteParts,
+} from "@/puck/website/environment";
 import { cloneWebsiteBlocks } from "@/puck/website/document-utils";
 import { WebsitePreview } from "./website-preview";
 import { newsletterConfig, NEWSLETTER_BLOCKS } from "@/puck/newsletter/config";
@@ -25,13 +47,41 @@ import { EMAIL_COLUMN_TYPES, renderNewsletter } from "@/puck/newsletter/render";
 import type { NewsletterData } from "@/puck/newsletter/model";
 import { EditorIcon } from "./editor-icon";
 import { EditorSidebar, NavigationRail } from "./editor-sidebar";
+import { EditorDragProvider } from "./editor-drag";
+import {
+  WEBSITE_WIDTHS,
+  type WebsiteDevice,
+} from "@/puck/shared/responsive-style";
+import {
+  deviceIcon,
+  deviceLabel,
+  type InspectorTab,
+} from "./responsive-inspector";
 import { StyleInspector } from "./style-inspector";
 import { PageSettingsInspector } from "./page-settings-inspector";
+import {
+  pageShowsSitePart,
+  setPageSitePartVisibility,
+} from "@/puck/website/page-site-parts";
 import type { WebsiteRoot } from "@/puck/website/model";
 import { EmailPreview, downloadEmailHtml } from "./email-preview";
-import { captureEditorSession, editorLayers, editorSlotContent } from "./editor-document";
-import type { EditorBlockOption, EditorSession, EditorTemplate } from "./editor-model";
-import type { BlockStyle, EditorMode, EditorTab, MockLayer, MockPage } from "./mock-data";
+import {
+  captureEditorSession,
+  editorLayers,
+  editorSlotContent,
+} from "./editor-document";
+import type {
+  EditorBlockOption,
+  EditorSession,
+  EditorTemplate,
+} from "./editor-model";
+import type {
+  BlockStyle,
+  EditorMode,
+  EditorTab,
+  MockLayer,
+  MockPage,
+} from "./mock-data";
 import { EditorLoading } from "./editor-loading";
 import { PageDialog, type PageAction, type PageValues } from "./page-dialog";
 import { defaultPageLayouts } from "./workspace-defaults";
@@ -51,6 +101,7 @@ import {
   flushWorkspace,
   downloadDraft,
   restartWorkspace,
+  selectWebsiteCopy,
 } from "./workspace-store";
 import styles from "./editor-shell.module.css";
 import { useContentLibrary } from "@/content/store";
@@ -67,8 +118,8 @@ const websiteBlocks: EditorBlockOption[] = WEBSITE_BLOCKS.map((block) => ({
 }));
 const templates: Record<EditorMode, EditorTemplate> = {
   website: {
-    id: "cloudline",
-    name: "Cloudline",
+    id: "saved-website",
+    name: "Saved website",
     tone: "blue",
     description: "A home for your publication",
   },
@@ -90,8 +141,9 @@ export function EditorShell() {
       <main className={styles.recoveryScreen}>
         <h1>Your saved draft needs recovery</h1>
         <p>
-          The local draft could not be read. Download the saved data before starting a new draft.
-          The original will also be kept as a recovery copy in this browser.
+          The local draft could not be read. Download the saved data before
+          starting a new draft. The original will also be kept as a recovery
+          copy in this browser.
         </p>
         <button type="button" onClick={() => downloadDraft(state.recoveryRaw)}>
           Download saved data
@@ -116,14 +168,16 @@ export function EditorShell() {
                 target === "article-template" ||
                 current.pages.some((page) => pageView(page.id) === target)
                   ? target
-                  : "page:home",
+                  : pageView(
+                      current.pages.find((page) => page.path === "/")!.id,
+                    ),
             }),
             true,
           );
         }}
       />
     );
-  const documentKey = `${workspace.templateRevision ?? 0}:${view}`;
+  const documentKey = `${workspace.instanceId ?? "legacy"}:${workspace.templateRevision ?? 0}:${view}`;
   const mode = view === "newsletter" ? "newsletter" : "website";
   const transition = (next: string, session: EditorSession) => {
     setSessions((previous) => ({ ...previous, [documentKey]: session }));
@@ -148,6 +202,16 @@ export function EditorShell() {
       mode={mode}
       websiteTarget={view}
       workspace={workspace}
+      savedCopies={state.copies}
+      onWebsiteChoice={(selection, session) => {
+        changeWorkspace(
+          (current) => updateDocument(current, view, session.data),
+          true,
+        );
+        selectWebsiteCopy(selection);
+        setSessions({});
+        lastWebsite.current = "page:home";
+      }}
       saveLabel={state.status}
       saveError={state.error}
       recoveryRaw={state.recoveryRaw}
@@ -172,7 +236,8 @@ export function EditorShell() {
         setSessions((previous) => ({ ...previous, [documentKey]: session }));
         changeWorkspace((current) => {
           const saved = updateDocument(current, view, session.data);
-          if (action === "rename") return renamePage(saved, id!, values.name, values.path);
+          if (action === "rename")
+            return renamePage(saved, id!, values.name, values.path);
           if (action === "delete") {
             const next = deletePage(saved, id!);
             return next;
@@ -181,7 +246,9 @@ export function EditorShell() {
           const source =
             action === "duplicate"
               ? saved.pages.find((page) => page.id === id)?.data
-              : defaultPageLayouts().find((layout) => layout.id === values.layout)?.data;
+              : defaultPageLayouts(saved.templateId, saved.pages).find(
+                  (layout) => layout.id === values.layout,
+                )?.data;
           if (!source) throw new Error("Choose a starting layout.");
           const data = clonePageData(source, newId);
           data.root.props = { ...data.root.props, title: values.name.trim() };
@@ -203,23 +270,44 @@ function DocumentEditor({
 }: React.ComponentProps<typeof EditorInterface> & { session: EditorSession }) {
   // Keep the Puck seed stable while autosaving. Switching pages restores that page's UI/history.
   const [seed] = useState(session);
-  const config: Config = props.mode === "website" ? websiteConfig : newsletterConfig;
+  const design = websiteTemplates.get(props.workspace.templateId);
+  const pageReferences = JSON.stringify(
+    templatePageTargets(design, props.workspace.pages),
+  );
+  const config: Config = useMemo(
+    () =>
+      props.mode === "website"
+        ? websiteConfigWithDefaults(
+            rebindTemplatePageLinks(
+              design?.blockDefaults ?? {},
+              JSON.parse(pageReferences),
+            ),
+          )
+        : newsletterConfig,
+    [props.mode, design, pageReferences],
+  );
   return (
-    <Puck
-      config={config}
-      data={seed.data}
-      initialHistory={seed.history}
-      ui={seed.ui}
-      onChange={(data) =>
-        changeWorkspace((current) => updateDocument(current, props.websiteTarget, data))
-      }
-      iframe={{ enabled: false }}
-      dnd={{ enableDragHandle: true }}
-      overrides={sectionEditorOverrides}
-      height="100dvh"
-    >
-      <EditorInterface {...props} />
-    </Puck>
+    <WebsiteTemplateContext.Provider value={design}>
+      <Puck
+        config={config}
+        data={seed.data}
+        initialHistory={seed.history}
+        ui={seed.ui}
+        onChange={(data) =>
+          changeWorkspace((current) =>
+            updateDocument(current, props.websiteTarget, data),
+          )
+        }
+        iframe={{ enabled: false }}
+        dnd={{ enableDragHandle: false, behavior: "static" }}
+        overrides={sectionEditorOverrides}
+        height="100dvh"
+      >
+        <EditorDragProvider>
+          <EditorInterface {...props} />
+        </EditorDragProvider>
+      </Puck>
+    </WebsiteTemplateContext.Provider>
   );
 }
 
@@ -233,8 +321,15 @@ function EditorInterface({
   saveError,
   recoveryRaw,
   onPageCommit,
+  savedCopies,
+  onWebsiteChoice,
 }: {
   mode: EditorMode;
+  savedCopies: WebsiteCopySummary[];
+  onWebsiteChoice: (
+    selection: { templateId: string; name: string } | { copyId: string },
+    session: EditorSession,
+  ) => void;
   websiteTarget: string;
   workspace: Workspace;
   saveLabel: string;
@@ -250,11 +345,20 @@ function EditorInterface({
   onMode: (mode: EditorMode, session: EditorSession) => void;
 }) {
   const api = useEditorPuck((state) => state);
-  const { appState, selectedItem, dispatch, getSelectorForId, getItemById, history } = api;
+  const {
+    appState,
+    selectedItem,
+    dispatch,
+    getSelectorForId,
+    getItemById,
+    history,
+  } = api;
   const [tab, setTab] = useState<EditorTab>("pages");
   const [panelOpen, setPanelOpen] = useState(true);
-  const [device, setDevice] = useState<"desktop" | "phone">("desktop");
-  const [zoom, setZoom] = useState("100%");
+  const [device, setDevice] = useState<WebsiteDevice | "phone">("desktop");
+  const [zoom, setZoom] = useState(mode === "newsletter" ? "100%" : "Fit");
+  const [fitZoom, setFitZoom] = useState(1);
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("content");
   const [columnTarget, setColumnTarget] = useState<"left" | "right">("left");
   const [previewOpen, setPreviewOpen] = useState(false);
   const [sectionLibrary, setSectionLibrary] = useState<{
@@ -265,20 +369,66 @@ function EditorInterface({
   const [lockedSection, setLockedSection] = useState<string | null>(null);
   const canvas = useRef<HTMLDivElement>(null);
   const canvasViewport = useRef<HTMLDivElement>(null);
-  const sections = useMemo(() => sectionLocations(appState.data), [appState.data]);
+  const sections = useMemo(
+    () => sectionLocations(appState.data),
+    [appState.data],
+  );
   const pendingSelection = useRef<{
     selector: { zone: string; index: number } | null;
   } | null>(null);
   const email = mode === "newsletter";
+  const websiteDevice = device === "phone" ? "mobile" : device;
+  const canvasZoom =
+    zoom === "Fit" ? (email ? 1 : fitZoom) : Number.parseInt(zoom) / 100;
+  useEffect(() => {
+    if (email) return;
+    const viewport = canvasViewport.current;
+    if (!viewport) return;
+    let frame = 0;
+    const measure = (width: number) => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        // Leave a pixel of clearance and round down, so browser zoom/subpixel
+        // rounding cannot create a horizontal scrollbar at the fitted edge.
+        const next = Math.min(
+          1,
+          Math.max(
+            0.1,
+            Math.floor(((width - 1) / WEBSITE_WIDTHS[websiteDevice]) * 1000) /
+              1000,
+          ),
+        );
+        setFitZoom((current) => (current === next ? current : next));
+      });
+    };
+    const padding = getComputedStyle(viewport);
+    measure(
+      viewport.clientWidth -
+        parseFloat(padding.paddingLeft) -
+        parseFloat(padding.paddingRight),
+    );
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) measure(entry.contentRect.width);
+    });
+    observer.observe(viewport);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [email, websiteDevice]);
   const contentState = useContentLibrary();
   const contentLibrary = contentState?.library ?? defaultContentLibrary;
-  const [sampleArticleId, setSampleArticleId] = useState(contentLibrary.records[0].id);
+  const [sampleArticleId, setSampleArticleId] = useState(
+    contentLibrary.records[0].id,
+  );
   const sampleArticle = (
     contentLibrary.records.find((record) => record.id === sampleArticleId) ??
     contentLibrary.records[0]
   ).draft;
   const siteParts: SiteParts = workspace.parts;
-  const activePage = workspace.pages.find((item) => pageView(item.id) === websiteTarget);
+  const activePage = workspace.pages.find(
+    (item) => pageView(item.id) === websiteTarget,
+  );
   const documentNames: Record<string, string> = Object.fromEntries([
     ...workspace.pages.map((item) => [pageView(item.id), item.name]),
     ["part:header", "Global header"],
@@ -290,7 +440,12 @@ function EditorInterface({
     id?: string;
   } | null>(null);
   const blocks = email ? NEWSLETTER_BLOCKS : websiteBlocks;
-  const template = templates[mode];
+  const design = websiteTemplates.get(workspace.templateId);
+  const template = email
+    ? templates.newsletter
+    : (design ?? { ...templates.website, id: workspace.templateId });
+  const presets = design?.presets ?? [],
+    sectionCatalog = design?.sections ?? [];
   const page: MockPage = {
     id: email ? "newsletter-template" : (activePage?.id ?? websiteTarget),
     name: email ? "Newsletter template" : documentNames[websiteTarget],
@@ -312,8 +467,12 @@ function EditorInterface({
       }
     : null;
   const selectedStyle = selectedItem?.props.style as BlockStyle | undefined;
-  const selector = selectedItem ? getSelectorForId(selectedItem.props.id) : undefined;
-  const siblings = selector ? editorSlotContent(appState.data, selector.zone, getItemById) : [];
+  const selector = selectedItem
+    ? getSelectorForId(selectedItem.props.id)
+    : undefined;
+  const siblings = selector
+    ? editorSlotContent(appState.data, selector.zone, getItemById)
+    : [];
   // Select only after Puck has committed and indexed the structural edit.
 
   useEffect(() => {
@@ -326,12 +485,16 @@ function EditorInterface({
       recordHistory: true,
     });
     const target = pending.selector
-      ? editorSlotContent(appState.data, pending.selector.zone, getItemById)[pending.selector.index]
+      ? editorSlotContent(appState.data, pending.selector.zone, getItemById)[
+          pending.selector.index
+        ]
       : undefined;
     if (target)
       requestAnimationFrame(() =>
         document
-          .querySelector<HTMLElement>(`[data-budgetly-block-id="${CSS.escape(target.props.id)}"]`)
+          .querySelector<HTMLElement>(
+            `[data-budgetly-block-id="${CSS.escape(target.props.id)}"]`,
+          )
           ?.scrollIntoView({ block: "nearest", inline: "nearest" }),
       );
   }, [appState.data, dispatch, getItemById]);
@@ -357,7 +520,9 @@ function EditorInterface({
         recordHistory: false,
       });
     document
-      .querySelector<HTMLElement>(`[data-budgetly-block-id="${CSS.escape(layer.id)}"]`)
+      .querySelector<HTMLElement>(
+        `[data-budgetly-block-id="${CSS.escape(layer.id)}"]`,
+      )
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
   function replaceProps(patch: Record<string, unknown>) {
@@ -378,10 +543,15 @@ function EditorInterface({
       ? { zone: selector.zone, index: selector.index + 1 }
       : { zone: "root:default-zone", index: appState.data.content.length };
     const slots =
-      selectedItem?.type === "Carousel" && selectedItem.props.source !== "custom"
+      selectedItem?.type === "Carousel" &&
+      selectedItem.props.source !== "custom"
         ? []
         : (selectedOption?.slots ?? []);
-    if (selectedItem && slots.length && (!email || EMAIL_COLUMN_TYPES.includes(type))) {
+    if (
+      selectedItem &&
+      slots.length &&
+      (!email || EMAIL_COLUMN_TYPES.includes(type))
+    ) {
       const slot = email ? columnTarget : slots[0];
       destination = {
         zone: `${selectedItem.props.id}:${slot}`,
@@ -393,7 +563,9 @@ function EditorInterface({
       /:(left|right)$/.test(selector.zone) &&
       !EMAIL_COLUMN_TYPES.includes(type)
     ) {
-      const parent = getSelectorForId(selector.zone.slice(0, selector.zone.lastIndexOf(":")));
+      const parent = getSelectorForId(
+        selector.zone.slice(0, selector.zone.lastIndexOf(":")),
+      );
       if (parent) destination = { zone: parent.zone, index: parent.index + 1 };
     }
     pendingSelection.current = { selector: destination };
@@ -405,7 +577,7 @@ function EditorInterface({
     });
   }
   function insertPreset(presetId: string) {
-    const preset = cloudlinePresets.find((item) => item.id === presetId);
+    const preset = presets.find((item) => item.id === presetId);
     if (!preset) return;
     const copies = cloneWebsiteBlocks(preset.blocks);
     const footerIndex = appState.data.content.findIndex(
@@ -420,7 +592,11 @@ function EditorInterface({
       type: "setData",
       data: (previous) => ({
         ...previous,
-        content: [...previous.content.slice(0, start), ...copies, ...previous.content.slice(start)],
+        content: [
+          ...previous.content.slice(0, start),
+          ...copies,
+          ...previous.content.slice(start),
+        ],
       }),
     });
     setTab("pages");
@@ -433,7 +609,7 @@ function EditorInterface({
     if (!sectionLibrary || email || !activePage)
       throw new Error("Open a website page to add a section.");
     const preset = sectionCatalog.some((item) => item.id === id)
-      ? cloudlinePresets.find((item) => item.id === id)
+      ? presets.find((item) => item.id === id)
       : undefined;
     const blocks: ComponentData[] =
       id === "empty"
@@ -441,12 +617,12 @@ function EditorInterface({
             {
               type: "Section",
               props: {
-                ...structuredClone(websiteConfig.components.Section.defaultProps),
+                ...structuredClone(api.config.components.Section.defaultProps),
                 id: "empty-section",
                 name: "Empty section",
                 content: [],
                 style: {
-                  ...websiteConfig.components.Section.defaultProps?.style,
+                  ...api.config.components.Section.defaultProps?.style,
                   minHeight: 180,
                   padding: 32,
                 },
@@ -515,7 +691,8 @@ function EditorInterface({
           pagePath: activePage?.path ?? "/",
           parts: siteParts,
           pages: workspace.pages,
-          onEditPart: (part) => onTarget(`part:${part}`, captureEditorSession(api)),
+          onEditPart: (part) =>
+            onTarget(`part:${part}`, captureEditorSession(api)),
         }}
       >
         <SectionInsertionContext.Provider
@@ -527,7 +704,8 @@ function EditorInterface({
                   viewport: canvasViewport,
                   open: openSectionLibrary,
                   selected:
-                    selectedItem && sections.some((item) => item.id === selectedItem.props.id)
+                    selectedItem &&
+                    sections.some((item) => item.id === selectedItem.props.id)
                       ? selectedItem.props.id
                       : null,
                   hovered: hoveredSection,
@@ -539,7 +717,9 @@ function EditorInterface({
               : null
           }
         >
-          <div className={`${styles.shell} ${!panelOpen ? styles.panelCollapsed : ""}`}>
+          <div
+            className={`${styles.shell} ${!panelOpen ? styles.panelCollapsed : ""}`}
+          >
             <Link
               href="/"
               className={styles.homeButton}
@@ -551,10 +731,13 @@ function EditorInterface({
             <header className={styles.header}>
               <div className={styles.templatePicker}>
                 <select
-                  aria-label={email ? "Newsletter template" : "Website template"}
+                  aria-label={
+                    email ? "Newsletter template" : "Website template"
+                  }
                   value={email ? template.id : websiteTarget}
                   onChange={(event) =>
-                    !email && onTarget(event.target.value, captureEditorSession(api))
+                    !email &&
+                    onTarget(event.target.value, captureEditorSession(api))
                   }
                 >
                   {email ? (
@@ -572,7 +755,9 @@ function EditorInterface({
               <button
                 type="button"
                 className={`${styles.panelToggle} ${!panelOpen ? styles.panelToggleClosed : ""}`}
-                aria-label={panelOpen ? "Collapse side panel" : "Expand side panel"}
+                aria-label={
+                  panelOpen ? "Collapse side panel" : "Expand side panel"
+                }
                 aria-expanded={panelOpen}
                 aria-controls="editor-side-panel"
                 onClick={() => setPanelOpen(!panelOpen)}
@@ -630,25 +815,52 @@ function EditorInterface({
                 page={page}
                 selectedId={selected?.id ?? ""}
                 template={template}
+                onCreateWebsite={
+                  !email
+                    ? (templateId, name) =>
+                        onWebsiteChoice(
+                          { templateId, name },
+                          captureEditorSession(api),
+                        )
+                    : undefined
+                }
+                onOpenWebsite={
+                  !email
+                    ? (copyId) =>
+                        onWebsiteChoice({ copyId }, captureEditorSession(api))
+                    : undefined
+                }
+                savedCopies={savedCopies}
+                currentWebsiteId={workspace.instanceId}
+                currentWebsiteName={workspace.websiteName}
                 blocks={blocks}
                 websiteTools={
                   !email ? (
                     <div className={styles.websiteTools}>
                       <button
                         type="button"
-                        onClick={() => onTarget("part:header", captureEditorSession(api))}
+                        onClick={() =>
+                          onTarget("part:header", captureEditorSession(api))
+                        }
                       >
                         Edit global header
                       </button>
                       <button
                         type="button"
-                        onClick={() => onTarget("part:footer", captureEditorSession(api))}
+                        onClick={() =>
+                          onTarget("part:footer", captureEditorSession(api))
+                        }
                       >
                         Edit global footer
                       </button>
                       <button
                         type="button"
-                        onClick={() => onTarget("article-template", captureEditorSession(api))}
+                        onClick={() =>
+                          onTarget(
+                            "article-template",
+                            captureEditorSession(api),
+                          )
+                        }
                       >
                         Edit article template
                       </button>
@@ -668,7 +880,9 @@ function EditorInterface({
                           dispatch({
                             type: "set",
                             state: {
-                              data: articleEmailTemplate(appState.data as NewsletterData),
+                              data: articleEmailTemplate(
+                                appState.data as NewsletterData,
+                              ),
                               ui: { ...appState.ui, itemSelector: null },
                             },
                             recordHistory: true,
@@ -689,7 +903,10 @@ function EditorInterface({
                   !email && activePage
                     ? (initial) =>
                         openSectionLibrary(
-                          selectedItem && sections.some((item) => item.id === selectedItem.props.id)
+                          selectedItem &&
+                            sections.some(
+                              (item) => item.id === selectedItem.props.id,
+                            )
                             ? { afterId: selectedItem.props.id }
                             : { end: true },
                           initial,
@@ -703,8 +920,14 @@ function EditorInterface({
                 }
                 onLayer={selectLayer}
                 pages={!email ? workspace.pages : undefined}
-                onAddPage={!email ? () => setPageDialog({ action: "create" }) : undefined}
-                onPageAction={!email ? (action, id) => setPageDialog({ action, id }) : undefined}
+                onAddPage={
+                  !email ? () => setPageDialog({ action: "create" }) : undefined
+                }
+                onPageAction={
+                  !email
+                    ? (action, id) => setPageDialog({ action, id })
+                    : undefined
+                }
                 onPage={
                   !email
                     ? (id) => {
@@ -727,8 +950,12 @@ function EditorInterface({
                 details={
                   email
                     ? {
-                        subject: String(appState.data.root.props?.subject ?? ""),
-                        preheader: String(appState.data.root.props?.preheader ?? ""),
+                        subject: String(
+                          appState.data.root.props?.subject ?? "",
+                        ),
+                        preheader: String(
+                          appState.data.root.props?.preheader ?? "",
+                        ),
                       }
                     : undefined
                 }
@@ -755,7 +982,8 @@ function EditorInterface({
                   <button
                     type="button"
                     onClick={() => {
-                      if (recoveryRaw) changeWorkspace((current) => ({ ...current }), true);
+                      if (recoveryRaw)
+                        changeWorkspace((current) => ({ ...current }), true);
                       else flushWorkspace();
                     }}
                   >
@@ -765,7 +993,10 @@ function EditorInterface({
                     Download draft
                   </button>
                   {recoveryRaw && (
-                    <button type="button" onClick={() => downloadDraft(recoveryRaw)}>
+                    <button
+                      type="button"
+                      onClick={() => downloadDraft(recoveryRaw)}
+                    >
                       Download original
                     </button>
                   )}
@@ -799,42 +1030,70 @@ function EditorInterface({
                       ↷
                     </button>
                   </div>
-                  <div className={styles.deviceSwitch} aria-label="Canvas device">
-                    <button
-                      type="button"
-                      aria-label="Desktop canvas"
-                      aria-pressed={device === "desktop"}
-                      onClick={() => setDevice("desktop")}
-                      title="Desktop"
-                    >
-                      <EditorIcon name="desktop" size={15} />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Phone canvas"
-                      aria-pressed={device === "phone"}
-                      onClick={() => setDevice("phone")}
-                      title="Phone"
-                    >
-                      <EditorIcon name="phone" size={14} />
-                    </button>
+                  <div
+                    className={styles.deviceSwitch}
+                    role="group"
+                    aria-label="Canvas device"
+                  >
+                    {(email
+                      ? (["desktop", "mobile"] as const)
+                      : (["desktop", "tablet", "mobile"] as const)
+                    ).map((item) => (
+                      <button
+                        type="button"
+                        key={item}
+                        aria-label={`${email && item === "mobile" ? "Phone" : deviceLabel(item)} canvas`}
+                        aria-pressed={websiteDevice === item}
+                        title={`${deviceLabel(item)} - ${WEBSITE_WIDTHS[item]}px`}
+                        onClick={() =>
+                          setDevice(email && item === "mobile" ? "phone" : item)
+                        }
+                      >
+                        <EditorIcon name={deviceIcon(item)} size={15} />
+                      </button>
+                    ))}
                   </div>
+                  {!email && (
+                    <span className={styles.canvasWidth}>
+                      {WEBSITE_WIDTHS[websiteDevice]} px
+                    </span>
+                  )}
                 </div>
               </div>
-              <div ref={canvasViewport} className={styles.liveCanvasArea}>
+              <div
+                ref={canvasViewport}
+                className={styles.liveCanvasArea}
+                data-budgetly-canvas-scroll
+                data-website-viewport={!email || undefined}
+              >
                 <div
                   ref={canvas}
+                  data-budgetly-canvas
+                  data-website-device={!email ? websiteDevice : undefined}
                   className={`${styles.liveCanvas} ${!email && (websiteTarget === "part:header" || websiteTarget === "part:footer") ? styles.partArtboard : ""} ${email ? styles.newsletterArtboard : ""} ${device === "phone" ? styles.phoneArtboard : ""}`}
-                  style={{ zoom: Number.parseInt(zoom) / 100 }}
+                  style={
+                    {
+                      zoom: canvasZoom,
+                      "--budgetly-overlay-zoom": 1 / canvasZoom,
+                    } as CSSProperties
+                  }
                 >
                   <Puck.Preview />
                   {!email &&
                     activePage &&
-                    appState.data.content.every((item) => item.type === "SitePart") && (
+                    appState.data.content.every(
+                      (item) => item.type === "SitePart",
+                    ) && (
                       <div className={styles.emptyPageSections}>
                         <strong>Start building this page</strong>
-                        <p>Add an empty section or choose a Cloudline design.</p>
-                        <button type="button" onClick={() => openSectionLibrary({ end: true })}>
+                        <p>
+                          Add an empty section or choose a{" "}
+                          {design?.name ?? "website"} design.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => openSectionLibrary({ end: true })}
+                        >
                           ＋ Add first section
                         </button>
                       </div>
@@ -855,6 +1114,8 @@ function EditorInterface({
                     value={zoom}
                     onChange={(event) => setZoom(event.target.value)}
                   >
+                    {!email && <option>Fit</option>}
+                    {!email && <option>50%</option>}
                     <option>75%</option>
                     <option>100%</option>
                     <option>125%</option>
@@ -869,23 +1130,40 @@ function EditorInterface({
                 live
                 saveLabel={saveLabel}
                 email={email}
+                responsiveDevice={
+                  !email ? { device: websiteDevice, setDevice } : undefined
+                }
+                activeTab={inspectorTab}
+                onTabChange={setInspectorTab}
                 block={selected}
                 blockType={selectedItem!.type}
                 value={selectedStyle}
-                onChange={(patch) => replaceProps({ style: { ...selectedStyle, ...patch } })}
+                onChange={(patch) =>
+                  replaceProps({ style: { ...selectedStyle, ...patch } })
+                }
                 content={{
                   name: selected.name,
+                  anchor:
+                    typeof selectedItem?.props.anchor === "string"
+                      ? selectedItem.props.anchor
+                      : "",
                   ...("text" in selectedItem!.props
                     ? { text: String(selectedItem!.props.text) }
                     : {}),
-                  ...("src" in selectedItem!.props ? { src: String(selectedItem!.props.src) } : {}),
+                  ...("src" in selectedItem!.props
+                    ? { src: String(selectedItem!.props.src) }
+                    : {}),
                   ...("level" in selectedItem!.props
                     ? { level: String(selectedItem!.props.level) }
                     : {}),
                   ...("unsubscribeLabel" in selectedItem!.props
                     ? {
-                        unsubscribeLabel: String(selectedItem!.props.unsubscribeLabel),
-                        unsubscribeUrl: String(selectedItem!.props.unsubscribeUrl),
+                        unsubscribeLabel: String(
+                          selectedItem!.props.unsubscribeLabel,
+                        ),
+                        unsubscribeUrl: String(
+                          selectedItem!.props.unsubscribeUrl,
+                        ),
                       }
                     : {}),
                 }}
@@ -899,15 +1177,22 @@ function EditorInterface({
                   !email ? (
                     <>
                       {selectedItem?.type === "SitePart" && (
-                        <div className={styles.websiteTools} style={{ gridTemplateColumns: "1fr" }}>
+                        <div
+                          className={styles.websiteTools}
+                          style={{ gridTemplateColumns: "1fr" }}
+                        >
                           <p className={styles.fieldHint}>
-                            These settings control placement on this page. Edit the global{" "}
-                            {selectedItem.props.part} for its appearance and sticky behaviour.
+                            These settings control placement on this page. Edit
+                            the global {selectedItem.props.part} for its
+                            appearance and sticky behaviour.
                           </p>
                           <button
                             type="button"
                             onClick={() =>
-                              onTarget(`part:${selectedItem.props.part}`, captureEditorSession(api))
+                              onTarget(
+                                `part:${selectedItem.props.part}`,
+                                captureEditorSession(api),
+                              )
                             }
                           >
                             Edit global {selectedItem.props.part}
@@ -921,7 +1206,10 @@ function EditorInterface({
                   ) : undefined
                 }
                 actions={
-                  <div className={styles.blockActions} aria-label="Selected block actions">
+                  <div
+                    className={styles.blockActions}
+                    aria-label="Selected block actions"
+                  >
                     <button
                       type="button"
                       onClick={() => moveBlock(-1)}
@@ -934,13 +1222,19 @@ function EditorInterface({
                     <button
                       type="button"
                       onClick={() => moveBlock(1)}
-                      disabled={!selector || selector.index === siblings.length - 1}
+                      disabled={
+                        !selector || selector.index === siblings.length - 1
+                      }
                       title="Move down"
                       aria-label="Move block down"
                     >
                       ↓
                     </button>
-                    <button type="button" onClick={duplicateBlock} aria-label="Duplicate block">
+                    <button
+                      type="button"
+                      onClick={duplicateBlock}
+                      aria-label="Duplicate block"
+                    >
                       Duplicate
                     </button>
                     <button
@@ -959,9 +1253,26 @@ function EditorInterface({
                 pageName={page.name}
                 saveLabel={saveLabel}
                 pagePath={activePage?.path}
+                sitePartVisibility={
+                  activePage
+                    ? {
+                        header: pageShowsSitePart(appState.data, "header"),
+                        footer: pageShowsSitePart(appState.data, "footer"),
+                      }
+                    : undefined
+                }
+                onSitePartChange={(part, show) => {
+                  if (!activePage) return;
+                  dispatch({
+                    type: "setData",
+                    data: (previous) => setPageSitePartVisibility(previous, part, show),
+                    recordHistory: true,
+                  });
+                }}
                 onEditDetails={
                   activePage
-                    ? () => setPageDialog({ action: "rename", id: activePage.id })
+                    ? () =>
+                        setPageDialog({ action: "rename", id: activePage.id })
                     : undefined
                 }
                 value={appState.data.root.props as Partial<WebsiteRoot>}
@@ -976,11 +1287,17 @@ function EditorInterface({
                 }
               />
             ) : (
-              <aside className={styles.inspector} aria-label="Styling inspector">
+              <aside
+                className={styles.inspector}
+                aria-label="Styling inspector"
+              >
                 <div className={styles.inspectorEmpty}>
                   <EditorIcon name="elements" size={25} />
                   <h2>Make it yours</h2>
-                  <p>Select a block on the canvas or in Layers to edit its content and style.</p>
+                  <p>
+                    Select a block on the canvas or in Layers to edit its
+                    content and style.
+                  </p>
                   <button type="button" onClick={() => selectTab("elements")}>
                     Add a block <EditorIcon name="plus" size={13} />
                   </button>
@@ -993,10 +1310,18 @@ function EditorInterface({
               action={pageDialog.action}
               page={workspace.pages.find((item) => item.id === pageDialog.id)}
               pages={workspace.pages}
-              layouts={defaultPageLayouts()}
+              layouts={defaultPageLayouts(
+                workspace.templateId,
+                workspace.pages,
+              )}
               onClose={() => setPageDialog(null)}
               onCommit={(values) =>
-                onPageCommit(pageDialog.action, pageDialog.id, values, captureEditorSession(api))
+                onPageCommit(
+                  pageDialog.action,
+                  pageDialog.id,
+                  values,
+                  captureEditorSession(api),
+                )
               }
             />
           )}
@@ -1007,9 +1332,13 @@ function EditorInterface({
               pages={workspace.pages}
               activePageId={activePage?.id}
               articleTemplate={
-                websiteTarget === "article-template" ? appState.data : workspace.articleTemplate
+                websiteTarget === "article-template"
+                  ? appState.data
+                  : workspace.articleTemplate
               }
-              article={websiteTarget === "article-template" ? sampleArticle : undefined}
+              article={
+                websiteTarget === "article-template" ? sampleArticle : undefined
+              }
               onClose={() => setPreviewOpen(false)}
             />
           )}

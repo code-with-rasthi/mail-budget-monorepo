@@ -1,0 +1,134 @@
+"use client";
+import { createContext, useContext, type ReactNode } from "react";
+import type { BlockStyle } from "./mock-data";
+import { EditorIcon } from "./editor-icon";
+import {
+  RESPONSIVE_GROUPS,
+  hasResponsiveOverride,
+  resetResponsiveStyle,
+  type ResponsiveGroup,
+  type WebsiteDevice,
+} from "@/puck/shared/responsive-style";
+import styles from "./editor-shell.module.css";
+
+export type InspectorTab = "content" | "style" | "advanced";
+export const ResponsiveInspectorContext = createContext<{
+  enabled: boolean;
+  device: WebsiteDevice;
+  setDevice: (device: WebsiteDevice) => void;
+  tab: InspectorTab;
+  raw?: BlockStyle;
+  write?: (patch: Partial<BlockStyle>) => void;
+}>({ enabled: false, device: "desktop", setDevice: () => {}, tab: "content" });
+export const useResponsiveInspector = () => useContext(ResponsiveInspectorContext);
+export const deviceLabel = (device: WebsiteDevice) =>
+  device.charAt(0).toUpperCase() + device.slice(1);
+export const deviceIcon = (device: WebsiteDevice) => (device === "mobile" ? "phone" : device);
+
+export function DeviceDropdown({ label = "Style device" }: { label?: string }) {
+  const { device, setDevice } = useResponsiveInspector();
+  return (
+    <label
+      className={styles.responsiveDevice}
+      title="Changes the canvas and all responsive controls"
+    >
+      <EditorIcon name={deviceIcon(device)} size={13} />
+      <select
+        aria-label={label}
+        value={device}
+        onChange={(e) => setDevice(e.target.value as WebsiteDevice)}
+      >
+        <option value="desktop">Desktop</option>
+        <option value="tablet">Tablet</option>
+        <option value="mobile">Mobile</option>
+      </select>
+      <EditorIcon name="chevron" size={10} />
+    </label>
+  );
+}
+
+export function DeviceSettingsBar() {
+  const { enabled, device, raw, write } = useResponsiveInspector();
+  if (!enabled || !raw || !write) return null;
+  const keys = [...new Set(Object.values(RESPONSIVE_GROUPS).flat())];
+  const own = hasResponsiveOverride(raw, device, keys);
+  return (
+    <div className={styles.deviceSettingsBar}>
+      <DeviceDropdown label="Editing device" />
+      {device !== "desktop" && (
+        <button
+          type="button"
+          className={styles.resetResponsive}
+          disabled={!own}
+          title="Reset all style overrides for this device. Content and visibility stay unchanged."
+          aria-label={`Reset all ${device} styles`}
+          onClick={() => write(resetResponsiveStyle(raw, device, keys))}
+        >
+          ↺ Reset device
+        </button>
+      )}
+    </div>
+  );
+}
+export function ResponsiveGroupControl({ group }: { group: ResponsiveGroup }) {
+  const { enabled, device, raw, write } = useResponsiveInspector();
+  if (!enabled || !raw || !write) return null;
+  const own = hasResponsiveOverride(raw, device, RESPONSIVE_GROUPS[group]);
+  return (
+    <div className={styles.responsiveGroup}>
+      <DeviceDropdown label={`${group} device`} />
+      {device !== "desktop" && (
+        <button
+          type="button"
+          className={styles.resetResponsive}
+          disabled={!own}
+          aria-label={`Reset ${device} ${group.toLowerCase()}`}
+          title="Remove overrides and inherit"
+          onClick={() => write(resetResponsiveStyle(raw, device, RESPONSIVE_GROUPS[group]))}
+        >
+          ↺ Reset
+        </button>
+      )}
+      <small>
+        {device === "desktop"
+          ? "Base styles"
+          : own
+            ? "Custom styles"
+            : `Inherits ${device === "tablet" ? "desktop" : "tablet / desktop"}`}
+      </small>
+    </div>
+  );
+}
+
+// Widget-specific fields keep their native Puck editing/validation, grouped by purpose.
+const visual = new Set([
+  "theme",
+  "settings",
+  "layout",
+  "options",
+  "accentColor",
+  "cardRadius",
+  "avatarSize",
+  "frameHeight",
+  "mobileHeight",
+  "compact",
+  "iconStyle",
+  "hover",
+]);
+export function InspectorFields({ fields }: { fields: Partial<Record<string, ReactNode>> }) {
+  const { enabled, tab } = useResponsiveInspector();
+  return (
+    <>
+      {Object.entries(fields)
+        .filter(([key]) => {
+          if (["name", "style", "anchor", "cssClass", "text", "src", "level"].includes(key))
+            return false;
+          if (!enabled) return true;
+          return tab === (visual.has(key) ? "style" : "content");
+        })
+        .map(([key, field]) => (
+          <div key={key}>{field}</div>
+        ))}
+    </>
+  );
+}

@@ -1,10 +1,10 @@
-import type { CSSProperties } from "react";
+import type { MenuTheme, SubscribeTheme, SubscribeLayout } from "./widget-style";
 import type { Slot, RichText } from "@puckeditor/core";
 import { defaultBlockStyle, type BlockStyle, type BlockKind } from "@/components/editor/mock-data";
 import type { PostQuery } from "./queries";
-import { backgroundStyle } from "./background";
-import { paddingStyles } from "../shared/padding";
-import { marginStyles } from "../shared/margin";
+import type { ArticleDataSource } from "./article-source";
+import type { ButtonIconName } from "./button-icons";
+import type { ButtonIconStyle, ButtonHoverStyle } from "./button-style";
 import type { ArchiveSettings } from "./archive";
 import type { FormField, FormTheme, ProcessOptions, ProcessStep } from "./builder-model";
 import type { Testimonial, TestimonialTheme } from "./testimonials-model";
@@ -57,28 +57,40 @@ export type WebsiteProps = {
   Text: SharedProps & { text: RichText };
   Image: SharedProps & { src: string };
   Logo: SharedProps & { src: string; href: string };
-  Button: SharedProps & { pageId?: string; newTab?: boolean };
+  Button: SharedProps & {
+    pageId?: string;
+    newTab?: boolean;
+    icon?: ButtonIconName;
+    iconStyle?: Partial<ButtonIconStyle>;
+    hover?: Partial<ButtonHoverStyle>;
+  };
   Columns: SharedProps & { content: Slot };
   Menu: SharedProps & {
+    theme?: Partial<MenuTheme>;
     items: { label: string; href: string; pageId?: string }[];
     layout: "horizontal" | "vertical";
   };
   SubscribeForm: SharedProps & {
+    theme?: Partial<SubscribeTheme>;
+    layout?: SubscribeLayout;
     placeholder: string;
     label: string;
     compact: boolean;
     icon?: string;
+    showIcon?: boolean;
+    hover?: Partial<ButtonHoverStyle>;
   };
   Posts: SharedProps & {
     query: PostQuery;
     layout: "lead-list" | "grid" | "list" | "alternating";
-    dataSource?: "publication" | "placeholder";
+    dataSource?: ArticleDataSource;
     archive?: ArchiveSettings;
     showMeta: boolean;
     cardRadius: number;
   };
   Carousel: SharedProps & {
     source: "posts" | "videos" | "custom";
+    dataSource?: ArticleDataSource;
     query: PostQuery;
     videos: VideoItem[];
     content: Slot;
@@ -95,6 +107,8 @@ export type WebsiteRoot = {
   contentWidth: number;
   gutter: number;
   background: string;
+  showHeader?: boolean;
+  showFooter?: boolean;
   partOnly?: boolean;
   fullHeight?: boolean;
 };
@@ -326,6 +340,7 @@ export function websiteStyle(type: WebsiteBlockType, patch: Partial<BlockStyle> 
   const kind = WEBSITE_BLOCKS.find((block) => block.type === type)!.kind;
   return {
     ...defaultBlockStyle({ id: "", name: type, kind }),
+    styleVersion: 2,
     widthMode: "Fill",
     heightMode: "Hug",
     color: "#071C4D",
@@ -336,71 +351,4 @@ export function websiteStyle(type: WebsiteBlockType, patch: Partial<BlockStyle> 
     ...patch,
   };
 }
-export function boxStyle(value: BlockStyle): CSSProperties {
-  const weights: Record<string, number> = {
-    Regular: 400,
-    Medium: 500,
-    Semibold: 600,
-    Bold: 700,
-  };
-  const shadows: Record<string, string> = {
-    None: "none",
-    Soft: "0 3px 12px #1520380d",
-    Medium: "0 8px 25px #1520381c",
-    Strong: "0 12px 35px #15203830",
-  };
-  return {
-    width: value.contentWidth
-      ? "calc(100cqw - clamp(var(--site-gutter, 24px), 8cqw, 100px) * 2)"
-      : value.outerGutter
-        ? "calc(100% - var(--site-gutter, 24px) * 2)"
-        : value.widthMode === "Fill"
-          ? "100%"
-          : value.widthMode === "Hug"
-            ? "fit-content"
-            : `min(100%, ${value.width}px)`,
-    maxWidth: value.contentWidth ? "var(--site-content-width, 1120px)" : value.maxWidth || "100%",
-    height:
-      value.heightMode === "Fill" ? "100%" : value.heightMode === "Hug" ? "auto" : value.height,
-    minHeight: value.minHeight,
-    ...paddingStyles(value),
-    boxSizing: "border-box",
-    position: value.position || "relative",
-    top: value.top || undefined,
-    right: value.right || undefined,
-    bottom: value.bottom || undefined,
-    left: value.left || undefined,
-    zIndex: value.zIndex,
-    ...marginStyles(value),
-    color: value.color,
-    ...backgroundStyle(value),
-    backdropFilter: value.blur ? `blur(${value.blur}px)` : undefined,
-    fontFamily:
-      value.font === "Geist" || value.font === "Inter"
-        ? "var(--font-geist-sans), Arial, sans-serif"
-        : value.font,
-    fontWeight: weights[value.weight],
-    fontSize: value.fluidText
-      ? `clamp(${Math.min(value.minFontSize || 24, value.fontSize)}px, ${value.fontSize / 12.8}cqw, ${value.fontSize}px)`
-      : `${value.fontSize}${value.fontUnit.toLowerCase()}`,
-    letterSpacing: value.letterSpacing,
-    lineHeight: value.lineHeight,
-    textAlign: value.align as CSSProperties["textAlign"],
-    border: `${value.borderWidth}px solid ${value.borderColor}`,
-    borderTopLeftRadius: value.radiusTopLeft ?? value.radius,
-    borderTopRightRadius: value.radiusTopRight ?? value.radius,
-    borderBottomLeftRadius: value.radiusBottomLeft ?? value.radius,
-    borderBottomRightRadius: value.radiusBottomRight ?? value.radius,
-    boxShadow: shadows[value.shadow],
-    opacity: value.opacity / 100,
-    display: "flex",
-    flexDirection: "column",
-    justifyContent:
-      value.verticalAlign === "middle"
-        ? "center"
-        : value.verticalAlign === "bottom"
-          ? "flex-end"
-          : "flex-start",
-    overflow: value.clip ? "clip" : undefined,
-  };
-}
+export { boxStyle } from "./box-style";
