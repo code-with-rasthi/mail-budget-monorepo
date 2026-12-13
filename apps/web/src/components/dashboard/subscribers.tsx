@@ -4,19 +4,8 @@ import { useDashboard } from "@/dashboard/store";
 import { demoDate, formatDate, initials, makeId, type Subscriber } from "@/dashboard/model";
 import { previewSubscriberImport, sampleImport } from "@/dashboard/operations";
 import { Icon } from "./icon";
-import {
-  Badge,
-  Button,
-  DemoNote,
-  Empty,
-  Field,
-  Modal,
-  PageIntro,
-  Pagination,
-  Panel,
-  Search,
-  Tabs,
-} from "./ui";
+import { Metrics } from "./overview";
+import { Badge, Button, DemoNote, Empty, Field, Modal, Pagination, Panel, Tabs } from "./ui";
 import s from "./dashboard.module.css";
 function SubscriberForm({ subscriber, onClose }: { subscriber?: Subscriber; onClose: () => void }) {
   const { publication, subscribers, setState, notify, record } = useDashboard();
@@ -199,127 +188,70 @@ function SubscriberImport({ onClose }: { onClose: () => void }) {
     </Modal>
   );
 }
+function exportCsv(rows: Subscriber[], name: string) {
+  const cell = (v: string) => (/[",\n]/.test(v) ? '"' + v.replaceAll('"', '""') + '"' : v);
+  const lines = [
+    ["Name", "Email", "Plan", "Status", "Source", "Joined"],
+    ...rows.map((r) => [r.name, r.email, r.plan, r.status, r.source, r.joined]),
+  ].map((r) => r.map(cell).join(","));
+  const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name.toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-subscribers.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
 export function SubscribersScreen() {
   const { subscribers, publication, setState, notify } = useDashboard();
-  const [query, setQuery] = useState("");
-  const [tab, setTab] = useState("All");
-  const [sort, setSort] = useState("default");
   const [plan, setPlan] = useState("All");
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<Subscriber | "new" | null>(null);
   const [viewing, setViewing] = useState<Subscriber | null>(null);
   const [importing, setImporting] = useState(false);
   const [removing, setRemoving] = useState<Subscriber | null>(null);
-  const filtered = subscribers.filter(
-    (s) =>
-      (tab === "All" || s.status === tab) &&
-      (plan === "All" || s.plan === plan) &&
-      (s.name + " " + s.email).toLowerCase().includes(query.trim().toLowerCase()),
-  );
-  if (sort === "name") filtered.sort((a, b) => a.name.localeCompare(b.name));
-  if (sort === "joined") filtered.sort((a, b) => b.joined.localeCompare(a.joined));
+  const filtered = subscribers.filter((s) => plan === "All" || s.plan === plan);
   const currentPage = Math.min(page, Math.max(1, Math.ceil(filtered.length / 8)));
   return (
     <>
-      <PageIntro description="Get to know the people on the other side of your stories.">
-        <Button onClick={() => setImporting(true)}>
-          <Icon name="upload" size={14} />
-          Import sample data
-        </Button>
-        <Button variant="primary" onClick={() => setEditing("new")}>
-          <Icon name="plus" size={14} />
-          Add subscriber
-        </Button>
-      </PageIntro>
-      <div className={s.summaryCards}>
-        {[
-          { label: "Total subscribers", value: subscribers.length, icon: "users" },
-          {
-            label: "Active subscribers",
-            value: subscribers.filter((s) => s.status === "Subscribed").length,
-            icon: "check",
-          },
-          {
-            label: "Paid subscribers",
-            value: subscribers.filter((s) => s.plan === "Paid" && s.status === "Subscribed").length,
-            icon: "star",
-          },
-        ].map((m) => (
-          <Panel className={s.summaryCard} key={m.label}>
-            <div>
-              <p>{m.label}</p>
-              <strong>{m.value.toLocaleString("en-US")}</strong>
-            </div>
-            <span className={s.softIcon}>
-              <Icon name={m.icon} />
-            </span>
-          </Panel>
-        ))}
-      </div>
-      <div className={s.toolbar}>
-        <Tabs
-          items={["All", "Subscribed", "Pending", "Unsubscribed"].map((v) => ({
-            label: v === "All" ? "All subscribers" : v,
-            value: v,
-          }))}
-          value={tab}
-          onChange={(v) => {
-            setTab(v);
-            setPage(1);
-          }}
-        />
-        <Search
-          value={query}
-          onChange={(v) => {
-            setQuery(v);
-            setPage(1);
-          }}
-          placeholder="Search name or email"
-        />
-      </div>
-      <div className={s.actions} style={{ marginBottom: 16 }}>
-        <select
-          className={s.select}
-          aria-label="Filter subscriber plan"
-          value={plan}
-          onChange={(e) => {
-            setPlan(e.target.value);
-            setPage(1);
-          }}
-        >
-          <option value="All">All plans</option>
-          <option>Free</option>
-          <option>Paid</option>
-        </select>
-        <select
-          className={s.select}
-          aria-label="Sort subscribers"
-          value={sort}
-          onChange={(e) => {
-            setSort(e.target.value);
-            setPage(1);
-          }}
-        >
-          <option value="default">Default order</option>
-          <option value="name">Name: A–Z</option>
-          <option value="joined">Newest subscribers</option>
-        </select>
-      </div>
+      <Metrics trends />
       <Panel>
+        <div className={s.panelToolbar}>
+          <Tabs
+            items={["All", "Free", "Paid"].map((v) => ({ label: v, value: v }))}
+            value={plan}
+            onChange={(v) => {
+              setPlan(v);
+              setPage(1);
+            }}
+          />
+          <div className={s.actions}>
+            <Button onClick={() => setImporting(true)}>Import CSV</Button>
+            <Button
+              onClick={() => {
+                exportCsv(filtered, publication.name);
+                notify(filtered.length.toLocaleString("en-US") + " sample subscribers exported.");
+              }}
+            >
+              Export
+            </Button>
+            <Button variant="soft" onClick={() => setEditing("new")}>
+              <Icon name="plus" size={16} />
+              Add Subscriber
+            </Button>
+          </div>
+        </div>
         {filtered.length ? (
           <>
             <div className={s.tableScroll}>
-              <table className={s.table}>
+              <table className={s.table + " " + s.compactRows}>
                 <thead>
                   <tr>
-                    <th>Subscriber</th>
-                    <th>Status</th>
-                    <th>Plan</th>
-                    <th>Joined</th>
-                    <th>Source</th>
-                    <th>
-                      <span className={s.srOnly}>Actions</span>
-                    </th>
+                    <th scope="col">Subscriber</th>
+                    <th scope="col">Plan</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Source</th>
+                    <th scope="col">Joined</th>
+                    <th scope="col">Opens (30D)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -336,47 +268,39 @@ export function SubscribersScreen() {
                           </span>
                         </button>
                       </td>
+                      <td>{reader.plan}</td>
                       <td>
                         <Badge status={reader.status} />
                       </td>
-                      <td>
-                        <Badge status={reader.plan} />
-                      </td>
-                      <td>{formatDate(reader.joined)}</td>
                       <td>{reader.source}</td>
+                      <td>{formatDate(reader.joined)}</td>
                       <td>
-                        <button className={s.tableAction} onClick={() => setEditing(reader)}>
-                          Edit
-                        </button>
+                        {reader.recentOpens
+                          ? reader.recentOpens.opened + "/" + reader.recentOpens.sent
+                          : "—"}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <Pagination page={currentPage} total={filtered.length} size={8} onChange={setPage} />
+            {filtered.length > 8 && (
+              <Pagination page={currentPage} total={filtered.length} size={8} onChange={setPage} />
+            )}
           </>
         ) : (
           <Empty
-            title="No subscribers found"
-            description="Try another name or email, or clear your filters."
+            title={
+              plan === "All" ? "No subscribers yet" : "No " + plan.toLowerCase() + " subscribers"
+            }
+            description="Add a reader or import a CSV to grow this audience."
           >
-            <Button
-              onClick={() => {
-                setQuery("");
-                setTab("All");
-                setPlan("All");
-              }}
-            >
-              Clear filters
+            <Button variant="primary" onClick={() => setEditing("new")}>
+              Add Subscriber
             </Button>
           </Empty>
         )}
       </Panel>
-      <DemoNote>
-        All addresses are sample data. Adding, editing and importing readers changes this demo
-        session only.
-      </DemoNote>
       {editing && (
         <SubscriberForm
           subscriber={editing === "new" ? undefined : editing}

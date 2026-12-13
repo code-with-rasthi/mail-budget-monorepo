@@ -5,6 +5,7 @@ import type {
   Subscriber,
   Asset,
   DashboardTemplate,
+  WebsiteSettings,
 } from "./model";
 export const defaultPublication: Publication = {
   id: "your-publication",
@@ -55,6 +56,21 @@ const templates: DashboardTemplate[] = [
     kind: "Web",
     style: "cloud",
     description: "A bright home for your next big idea.",
+    preview: { image: "/templates/cloudline/previews/hero.webp", href: "/templates/cloudline" },
+    collection: "Editorial",
+    tags: ["Newsletter", "Blog"],
+  },
+  {
+    id: "modern",
+    publicationId: null,
+    name: "Modern",
+    kind: "Web",
+    style: "studio",
+    description:
+      "A bright, engaging hero section, a grid showcasing the latest posts, and a simple newsletter sign-up form.",
+    preview: { image: "/templates/logoipsum/previews/hero.svg", href: "/templates/logoipsum" },
+    collection: "Editorial",
+    tags: ["Newsletter"],
   },
   {
     id: "fieldnotes",
@@ -63,6 +79,8 @@ const templates: DashboardTemplate[] = [
     kind: "Blog",
     style: "editorial",
     description: "A thoughtful, editorial reading experience.",
+    collection: "Editorial",
+    tags: ["Blog", "Personal"],
   },
   {
     id: "studio",
@@ -71,6 +89,8 @@ const templates: DashboardTemplate[] = [
     kind: "Web",
     style: "studio",
     description: "Bold stories. A lasting impression.",
+    collection: "Loud & Clear",
+    tags: ["Personal", "Blog"],
   },
   {
     id: "weekly-letter",
@@ -154,6 +174,7 @@ function subscribers(publicationId: string, count: number): Subscriber[] {
       "-" +
       String(Math.min(1 + (i % 28), i % 12 === 11 ? 9 : 28)).padStart(2, "0"),
     source: ["Website form", "Sample import", "Newsletter referral"][i % 3],
+    recentOpens: { opened: i >= count - 8 ? i % 4 : 12 - (i % 5), sent: 12 },
   }));
 }
 const assets: Asset[] = [
@@ -173,6 +194,37 @@ const assets: Asset[] = [
   alt: name,
   date: "2026-12-02",
 }));
+export function createWebsiteSettings(
+  publicationId: string,
+  title: string,
+  description: string,
+): WebsiteSettings {
+  const links = (place: string, items: [string, string][]) =>
+    items.map(([label, href], i) => ({
+      id: publicationId + "-" + place + "-" + i,
+      label,
+      href,
+      visible: true,
+    }));
+  return {
+    header: links("header", [
+      ["Home", "/"],
+      ["Archive", "/newsletter"],
+      ["About", "/about"],
+      ["Subscribe", "/subscribe"],
+    ]),
+    footer: links("footer", [
+      ["Contact", "/contact"],
+      ["Privacy Policy", "/privacy"],
+      ["Terms and Conditions", "/terms"],
+      ["Advertise", "/advertise"],
+    ]),
+    siteTitle: title,
+    metaDescription: description,
+    lastPublished: null,
+    unpublishedChanges: 0,
+  };
+}
 export function createDashboardState(): DashboardState {
   return {
     selectedId: defaultPublication.id,
@@ -248,6 +300,18 @@ export function createDashboardState(): DashboardState {
     ],
     selectedWeb: { "your-publication": "cloudline", "studio-notes": "cloudline" },
     selectedEmail: { "your-publication": "weekly-letter", "studio-notes": "weekly-letter" },
+    websites: {
+      [defaultPublication.id]: createWebsiteSettings(
+        defaultPublication.id,
+        defaultPublication.name,
+        defaultPublication.description,
+      ),
+      "studio-notes": createWebsiteSettings(
+        "studio-notes",
+        "Studio Notes",
+        "A journal of work, ideas and the creative process.",
+      ),
+    },
   };
 }
 
