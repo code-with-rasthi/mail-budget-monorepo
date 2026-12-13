@@ -4,20 +4,7 @@ import { useState } from "react";
 import { useDashboard } from "@/dashboard/store";
 import { demoDate, formatDate, makeId, type Post, type PostStatus } from "@/dashboard/model";
 import { Icon } from "./icon";
-import {
-  Badge,
-  Button,
-  ChannelIcons,
-  DemoNote,
-  Empty,
-  Field,
-  Modal,
-  PageIntro,
-  Pagination,
-  Panel,
-  Search,
-  Tabs,
-} from "./ui";
+import { Badge, Button, ChannelIcons, Empty, Field, Modal, Pagination, Panel, Tabs } from "./ui";
 import s from "./dashboard.module.css";
 export function PostComposer({ post, onClose }: { post?: Post; onClose: () => void }) {
   const { publication, setState, notify, record } = useDashboard();
@@ -152,17 +139,12 @@ export function PostComposer({ post, onClose }: { post?: Post; onClose: () => vo
 export function PostsScreen() {
   const { posts, publication, setState, notify, record } = useDashboard();
   const [tab, setTab] = useState("All");
-  const [query, setQuery] = useState("");
   const [sort, setSort] = useState("default");
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<Post | "new" | null>(null);
   const [viewing, setViewing] = useState<Post | null>(null);
   const [removing, setRemoving] = useState<Post | null>(null);
-  const filtered = posts.filter(
-    (p) =>
-      (tab === "All" || p.status === tab) &&
-      (p.title + " " + p.excerpt).toLowerCase().includes(query.toLowerCase().trim()),
-  );
+  const filtered = posts.filter((p) => tab === "All" || p.status === tab);
   if (sort === "title") filtered.sort((a, b) => a.title.localeCompare(b.title));
   if (sort === "date") filtered.sort((a, b) => b.date.localeCompare(a.date));
   if (sort === "opens") filtered.sort((a, b) => (b.opens ?? -1) - (a.opens ?? -1));
@@ -199,12 +181,6 @@ export function PostsScreen() {
   }
   return (
     <>
-      <PageIntro description="Your stories, from the first idea to the next edition.">
-        <Button variant="primary" onClick={() => setEditing("new")}>
-          <Icon name="plus" size={15} />
-          New Post
-        </Button>
-      </PageIntro>
       <div className={s.toolbar}>
         <Tabs
           value={tab}
@@ -218,30 +194,6 @@ export function PostsScreen() {
             count: posts.filter((p) => v === "All" || p.status === v).length,
           }))}
         />
-        <div className={s.actions}>
-          <Search
-            value={query}
-            onChange={(v) => {
-              setQuery(v);
-              setPage(1);
-            }}
-            placeholder="Search posts"
-          />
-          <select
-            className={s.select}
-            aria-label="Sort posts"
-            value={sort}
-            onChange={(e) => {
-              setSort(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="default">Default order</option>
-            <option value="date">Date: newest first</option>
-            <option value="title">Title: A–Z</option>
-            <option value="opens">Highest open rate</option>
-          </select>
-        </div>
       </div>
       <Panel>
         {filtered.length ? (
@@ -253,7 +205,7 @@ export function PostsScreen() {
                     <th scope="col" aria-sort={sort === "title" ? "ascending" : "none"}>
                       <button onClick={() => setSort("title")}>
                         Title
-                        <Icon name="down" size={10} />
+                        {sort === "title" && <Icon name="down" size={12} />}
                       </button>
                     </th>
                     <th scope="col">Status</th>
@@ -262,13 +214,13 @@ export function PostsScreen() {
                     <th scope="col" aria-sort={sort === "date" ? "descending" : "none"}>
                       <button onClick={() => setSort("date")}>
                         Date
-                        <Icon name="down" size={10} />
+                        {sort === "date" && <Icon name="down" size={12} />}
                       </button>
                     </th>
                     <th scope="col" aria-sort={sort === "opens" ? "descending" : "none"}>
                       <button onClick={() => setSort("opens")}>
                         Opens
-                        <Icon name="down" size={10} />
+                        {sort === "opens" && <Icon name="down" size={12} />}
                       </button>
                     </th>
                     <th scope="col">
@@ -298,60 +250,42 @@ export function PostsScreen() {
                         <ChannelIcons channels={p.channels} />
                       </td>
                       <td>
+                        {p.status === "Draft" ? "Edited " : ""}
                         {formatDate(p.date)}
-                        {p.status === "Scheduled" && <small> · 7:30 am</small>}
+                        {p.status === "Scheduled" && ", 7:30"}
                       </td>
                       <td>{p.opens === null ? "—" : p.opens.toFixed(1) + "%"}</td>
                       <td>
-                        <div className={s.actions}>
-                          <button className={s.tableAction} onClick={() => setEditing(p)}>
-                            Edit
-                          </button>
-                          <details className={s.rowMenu}>
-                            <summary aria-label={"Actions for " + p.title}>
-                              <Icon name="more" size={17} />
-                            </summary>
-                            <div>
-                              <button onClick={() => setViewing(p)}>View details</button>
-                              <button onClick={() => duplicate(p)}>Duplicate as draft</button>
-                              <button onClick={() => setRemoving(p)}>Remove demo post</button>
-                            </div>
-                          </details>
-                        </div>
+                        <button
+                          className={s.editButton}
+                          aria-label={"Edit " + p.title}
+                          title="Edit details"
+                          onClick={() => setEditing(p)}
+                        >
+                          <Icon name="edit" size={16} />
+                        </button>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <Pagination page={currentPage} total={filtered.length} size={6} onChange={setPage} />
+            {filtered.length > 6 && (
+              <Pagination page={currentPage} total={filtered.length} size={6} onChange={setPage} />
+            )}
           </>
         ) : (
           <Empty
-            title={query ? "No posts match your search" : "A blank page, a fresh start"}
-            description={
-              query
-                ? "Try another title or adjust your status filter."
-                : "Create a demo post to start shaping your next edition."
-            }
+            title="A blank page, a fresh start"
+            description="Create a demo post to start shaping your next edition."
           >
-            <Button
-              onClick={() => {
-                setQuery("");
-                setTab("All");
-              }}
-            >
-              Reset filters
-            </Button>
+            <Button onClick={() => setTab("All")}>Reset filters</Button>
             <Button variant="primary" onClick={() => setEditing("new")}>
               Create post
             </Button>
           </Empty>
         )}
       </Panel>
-      <DemoNote>
-        These are sample posts. The existing content editor has its own saved library.
-      </DemoNote>
       {editing && (
         <PostComposer
           key={editing === "new" ? "new" : editing.id}
@@ -397,6 +331,23 @@ export function PostsScreen() {
               }}
             >
               Edit demo details
+            </Button>
+            <Button
+              onClick={() => {
+                duplicate(viewing);
+                setViewing(null);
+              }}
+            >
+              Duplicate as draft
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                setRemoving(viewing);
+                setViewing(null);
+              }}
+            >
+              Remove
             </Button>
             <Link className={s.button + " " + s.primary} href="/content">
               Open content editor

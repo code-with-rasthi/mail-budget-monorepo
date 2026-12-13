@@ -32,6 +32,8 @@ export interface Subscriber {
   plan: "Free" | "Paid";
   joined: string;
   source: string;
+  /** Emails opened out of emails sent in the last 30 days; missing until any are sent. */
+  recentOpens?: { opened: number; sent: number };
 }
 export interface Asset {
   id: string;
@@ -50,6 +52,12 @@ export interface DashboardTemplate {
   kind: "Web" | "Newsletter" | "Blog";
   style: "cloud" | "editorial" | "studio" | "letter";
   description: string;
+  /** A real screenshot and full preview page, when the template has been built. */
+  preview?: { image: string; href: string };
+  /** The row it appears in on the Web Templates page. */
+  collection?: "Editorial" | "Loud & Clear" | "Personal";
+  /** The kinds of publication it suits, used by the Web Templates filter. */
+  tags?: ("Newsletter" | "Personal" | "Blog")[];
 }
 export interface Domain {
   id: string;
@@ -70,6 +78,21 @@ export interface Activity {
   text: string;
   time: string;
 }
+export interface NavLink {
+  id: string;
+  label: string;
+  href: string;
+  visible: boolean;
+}
+export interface WebsiteSettings {
+  header: NavLink[];
+  footer: NavLink[];
+  siteTitle: string;
+  metaDescription: string;
+  /** Display time of the last demo publish; null until published once. */
+  lastPublished: string | null;
+  unpublishedChanges: number;
+}
 export interface DashboardState {
   selectedId: string;
   publications: Publication[];
@@ -82,6 +105,7 @@ export interface DashboardState {
   activity: Activity[];
   selectedWeb: Record<string, string>;
   selectedEmail: Record<string, string>;
+  websites: Record<string, WebsiteSettings>;
 }
 export const demoDate = "2026-12-09";
 export function formatDate(value: string) {

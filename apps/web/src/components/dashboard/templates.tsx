@@ -26,12 +26,13 @@ export function TemplateVisual({
       }
       data-large={large}
     >
-      {template.style === "cloud" ? (
+      {template.preview ? (
         <Image
           width={1200}
           height={800}
-          src="/templates/cloudline/previews/hero.webp"
-          alt="Cloudline website: blue sky, cloud illustrations and a newsletter signup"
+          src={template.preview.image}
+          alt={template.name + " website preview"}
+          unoptimized={template.preview.image.endsWith(".svg")}
         />
       ) : template.style === "letter" || template.kind === "Newsletter" ? (
         <div className={s.letterPaper}>
@@ -155,7 +156,7 @@ export function TemplatePreview({
   onSelect?: () => void;
 }) {
   const website = template.kind !== "Newsletter";
-  const supported = template.id === "cloudline";
+  const supported = !!template.preview;
   return (
     <Modal title={template.name + " preview"} onClose={onClose} wide>
       <TemplateVisual template={template} large />
@@ -164,13 +165,14 @@ export function TemplatePreview({
       </p>
       <div className={s.info} style={{ marginTop: 16 }}>
         {website && supported
-          ? "Cloudline has a full default website preview. The editor opens its existing independent workspace."
+          ? template.name +
+            " has a full website preview. The editor opens its existing independent workspace."
           : "This is a dashboard concept preview. Selecting it updates your demo preference; an editable version is not connected yet."}
       </div>
       <div className={s.previewActions}>
         {supported && (
           <Link
-            href="/templates/cloudline"
+            href={template.preview!.href}
             target="_blank"
             className={s.button + " " + s.secondary}
           >
@@ -297,6 +299,142 @@ export function TemplatesScreen({ kind }: { kind: "Web" | "Newsletter" }) {
           template={preview}
           onClose={() => setPreview(null)}
           onSelect={() => select(preview)}
+        />
+      )}
+    </>
+  );
+}
+
+const COLLECTIONS = ["Editorial", "Loud & Clear", "Personal"] as const;
+function GalleryCard({
+  template,
+  inUse,
+  onPreview,
+  onUse,
+}: {
+  template: DashboardTemplate;
+  inUse: boolean;
+  onPreview: () => void;
+  onUse: () => void;
+}) {
+  return (
+    <article className={s.galleryCard} aria-label={template.name}>
+      <TemplateVisual template={template} />
+      {inUse && <Badge status="Published">In Use</Badge>}
+      <div className={s.galleryActions}>
+        <Button variant="primary" onClick={onUse} disabled={inUse}>
+          {inUse ? "In Use" : "Use Template"}
+        </Button>
+        <Button onClick={onPreview}>Preview</Button>
+      </div>
+    </article>
+  );
+}
+export function WebTemplatesScreen() {
+  const { publication, state, setState, templates, notify, record } = useDashboard();
+  const [tag, setTag] = useState("All");
+  const [explore, setExplore] = useState<string | null>(null);
+  const [preview, setPreview] = useState<DashboardTemplate | null>(null);
+  const web = templates.filter((t) => t.kind !== "Newsletter");
+  const current = web.find((t) => t.id === state.selectedWeb[publication.id]) ?? web[0];
+  const shown = web.filter(
+    (t) => tag === "All" || t.tags?.includes(tag as NonNullable<DashboardTemplate["tags"]>[number]),
+  );
+  function use(t: DashboardTemplate) {
+    setState((st) => ({ ...st, selectedWeb: { ...st.selectedWeb, [publication.id]: t.id } }));
+    notify(t.name + " is now your website template in this demo.");
+    record("Selected " + t.name + " as the demo website design.");
+    setPreview(null);
+  }
+  function openPreview(t: DashboardTemplate) {
+    if (t.preview) window.open(t.preview.href, "_blank", "noopener");
+    else setPreview(t);
+  }
+  const rows = COLLECTIONS.map((name) => ({
+    name,
+    items: shown.filter((t) => (t.collection ?? "Editorial") === name),
+  })).filter((row) => row.items.length && (!explore || row.name === explore));
+  return (
+    <>
+      <div className={s.toolbar + " " + s.largeTabs}>
+        <Tabs
+          items={["All", "Newsletter", "Personal", "Blog"].map((v) => ({ value: v, label: v }))}
+          value={tag}
+          onChange={(v) => {
+            setTag(v);
+            setExplore(null);
+          }}
+        />
+      </div>
+      {current && !explore && (
+        <div className={s.featuredTemplate}>
+          <button
+            type="button"
+            className={s.featuredVisual}
+            aria-label={"Preview " + current.name}
+            onClick={() => openPreview(current)}
+          >
+            <TemplateVisual template={current} large />
+          </button>
+          <section className={s.featuredInfo}>
+            <Badge status="Published">In Use</Badge>
+            <h2>{current.name}</h2>
+            <p>{current.description}</p>
+            <div className={s.featuredActions}>
+              <Link href="/editor" className={s.button + " " + s.primary}>
+                Customise
+              </Link>
+              <Button onClick={() => openPreview(current)}>Preview</Button>
+            </div>
+          </section>
+        </div>
+      )}
+      {explore && (
+        <button className={s.textLink} onClick={() => setExplore(null)}>
+          <Icon name="arrow" size={13} />
+          Back to all templates
+        </button>
+      )}
+      {rows.map((row) => {
+        const limit = explore ? row.items.length : 3;
+        return (
+          <section className={s.galleryRow} key={row.name}>
+            <div className={s.sectionHeader}>
+              <h2>{row.name}</h2>
+              {!explore && row.items.length > limit && (
+                <button className={s.textLink} onClick={() => setExplore(row.name)}>
+                  Explore all
+                  <Icon name="arrow" size={13} />
+                </button>
+              )}
+            </div>
+            <div className={s.galleryGrid}>
+              {row.items.slice(0, limit).map((t) => (
+                <GalleryCard
+                  key={t.id}
+                  template={t}
+                  inUse={t.id === current?.id}
+                  onPreview={() => openPreview(t)}
+                  onUse={() => use(t)}
+                />
+              ))}
+            </div>
+          </section>
+        );
+      })}
+      {!rows.length && (
+        <Empty
+          title={"No " + tag.toLowerCase() + " templates yet"}
+          description="More designs are on the way. Browse all templates in the meantime."
+        >
+          <Button onClick={() => setTag("All")}>Show all templates</Button>
+        </Empty>
+      )}
+      {preview && (
+        <TemplatePreview
+          template={preview}
+          onClose={() => setPreview(null)}
+          onSelect={() => use(preview)}
         />
       )}
     </>

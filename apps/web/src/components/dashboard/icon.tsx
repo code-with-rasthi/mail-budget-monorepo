@@ -84,6 +84,22 @@ const paths: Record<string, ReactNode> = {
     </>
   ),
   check: <path d="m5 12 4 4L19 6" />,
+  checkbox: (
+    <>
+      <rect x="4" y="4" width="16" height="16" rx="4" />
+      <path d="m8.5 12 2.5 2.5 4.5-5" />
+    </>
+  ),
+  edit: <path d="M4 20h4L19 9l-4-4L4 16zm9-13 4 4" />,
+  home: <path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z" />,
+  eyeOff: (
+    <>
+      <path d="M3 3l18 18M10.6 6.1A9.8 9.8 0 0 1 12 6c5.5 0 9 6 9 6a15 15 0 0 1-2.6 3.3M6.6 7.6C4.2 9.2 3 12 3 12s3.5 6 9 6a8.6 8.6 0 0 0 4.4-1.2" />
+      <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+    </>
+  ),
+  updown: <path d="m8 9 4-4 4 4M8 15l4 4 4-4" />,
+  sidebar: <path d="M5 4v16m14-8H9m4-4-4 4 4 4" />,
   upload: (
     <>
       <path d="M12 16V3m-5 5 5-5 5 5M4 16v5h16v-5" />

@@ -7,7 +7,53 @@ import { Icon } from "./icon";
 import { Badge, Panel, Tabs } from "./ui";
 import { TemplateCard, TemplatePreview } from "./templates";
 import s from "./dashboard.module.css";
-export function Metrics() {
+/** "Vs Mar 23 - Apr 22, 2026": the 30 days before the current 30-day period. */
+function previousPeriod(today = new Date()) {
+  const day = 24 * 60 * 60 * 1000;
+  const end = new Date(today.getTime() - 30 * day);
+  const start = new Date(end.getTime() - 30 * day);
+  const short = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return `Vs ${short(start)} - ${short(end)}, ${end.getFullYear()}`;
+}
+// Each value holds for a stretch, then slopes to the next, like the design's plateaus.
+function plateauPath(values: number[], top: number, W: number, H: number) {
+  const slot = W / values.length;
+  const y = (v: number) => H - (v / top) * H;
+  const points = values.flatMap((v, i) => [
+    [i * slot + slot * 0.15, y(v)],
+    [(i + 1) * slot - slot * 0.15, y(v)],
+  ]);
+  points[0][0] = 0;
+  points[points.length - 1][0] = W;
+  const line = points
+    .map(([px, py], i) => `${i ? "L" : "M"}${px.toFixed(1)} ${py.toFixed(1)}`)
+    .join(" ");
+  return { line, area: `${line} L${W} ${H} L0 ${H} Z` };
+}
+// Sample trend shapes for the metric cards; real history comes with the analytics API.
+const TRENDS = [
+  [3, 6, 6, 3, 1, 6, 5, 7, 7, 6, 6, 3, 2],
+  [3, 6, 6, 3, 1, 6, 5, 7, 7, 6, 6, 3, 2],
+  [3, 6, 6, 3, 1, 6, 5, 7, 7, 6, 6, 3, 2],
+  [5, 7, 7, 4, 2, 7, 6, 8, 8, 7, 7, 4, 3],
+];
+function Sparkline({ values, tone, id }: { values: number[]; tone: "up" | "down"; id: string }) {
+  const { line, area } = plateauPath(values, Math.max(...values) + 1, 200, 50);
+  const color = tone === "up" ? "#3cc768" : "#f26b3a";
+  return (
+    <svg className={s.sparkline} viewBox="0 0 200 50" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={color} stopOpacity="0.16" />
+          <stop offset="1" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={area} fill={`url(#${id})`} />
+      <path d={line} fill="none" stroke={color} strokeWidth="2" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+export function Metrics({ trends = false }: { trends?: boolean }) {
   const { subscribers, posts, analytics } = useDashboard();
   const rates = posts
     .filter((p) => p.status === "Published" && p.opens !== null)
@@ -35,65 +81,65 @@ export function Metrics() {
       change: analytics.clickRate ? "+0.8 pts" : "0 pts",
     },
   ];
+  const range = previousPeriod();
   return (
     <div className={s.metrics}>
-      {metrics.map((m) => (
+      {metrics.map((m, i) => (
         <Panel className={s.metric} key={m.label}>
           <p className={s.metricLabel}>{m.label}</p>
           <div className={s.metricValue}>
             {m.value}
-            <span>↗ {m.change}</span>
+            <span>{m.change}</span>
           </div>
-          <p className={s.metricFoot}>vs previous period · Sample analytics</p>
+          <p className={s.metricFoot}>{range}</p>
+          {trends && (
+            <Sparkline values={TRENDS[i]} tone={i === 3 ? "down" : "up"} id={"spark" + i} />
+          )}
         </Panel>
       ))}
     </div>
   );
 }
+/** Rounds the axis maximum up to a whole number of steps (e.g. 530 → 600 in steps of 100). */
+function axis(max: number) {
+  const raw = Math.max(max, 1) / 6;
+  const magnitude = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * magnitude).find((m) => m >= raw)!;
+  return { step, top: Math.ceil(max / step) * step || step * 6 };
+}
+const PERIODS = {
+  "30d": { scale: 0.1, days: 30 },
+  "90d": { scale: 0.3, days: 90 },
+  "12m": { scale: 1, days: 365 },
+} as const;
+type Period = keyof typeof PERIODS;
 function GrowthChart() {
   const { analytics } = useDashboard();
-  const [period, setPeriod] = useState("12m");
-  const [active, setActive] = useState(6);
-  const monthLabels = [
-    "Jan",
-    "Feb",
-    "Mar",
-    "Apr",
-    "May",
-    "Jun",
-    "Jul",
-    "Aug",
-    "Sep",
-    "Oct",
-    "Nov",
-    "Dec",
-  ];
-  const labels =
+  const [period, setPeriod] = useState<Period>("30d");
+  const [active, setActive] = useState<number | null>(null);
+  const values = analytics.growth.map((n) => Math.round(n * PERIODS[period].scale));
+  const n = values.length;
+  // One date per point, ending today, spread over the period.
+  const dates = values.map((_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - Math.round(((n - 1 - i) * PERIODS[period].days) / Math.max(n - 1, 1)));
+    return d;
+  });
+  const label = (d: Date) =>
     period === "12m"
-      ? monthLabels
-      : period === "90d"
-        ? ["Sep 9", "16", "23", "30", "Oct 7", "14", "21", "28", "Nov 4", "11", "18", "25"]
-        : ["Nov 9", "12", "15", "18", "21", "24", "27", "30", "Dec 3", "5", "7", "9"];
-  const values = analytics.growth.map((n) =>
-    Math.round(n * (period === "12m" ? 1 : period === "90d" ? 0.3 : 0.1)),
-  );
-  const max = Math.max(...values, 1);
+      ? d.toLocaleDateString("en-US", { month: "short" })
+      : d.toLocaleDateString("en-US", { month: "short", day: "2-digit" });
+  const { step, top } = axis(Math.max(...values));
+  const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => top - i * step);
+  const W = 1000;
+  const H = 100;
+  const { line, area } = plateauPath(values, top, W, H);
+  const y = (v: number) => H - (v / top) * H;
+  const shown = values.map((_, i) => i).filter((i) => i % 3 === 1);
   return (
     <Panel className={s.growthPanel}>
       <div className={s.chartHeader}>
-        <div>
-          <h2>Subscriber Growth</h2>
-          <div className={s.chartLegend}>
-            <span>
-              <i />
-              This Period
-            </span>
-            <span>
-              <i />
-              Previous Period
-            </span>
-          </div>
-        </div>
+        <h2>Subscriber Growth</h2>
         <Tabs
           items={[
             { label: "30d", value: "30d" },
@@ -101,55 +147,76 @@ function GrowthChart() {
             { label: "12m", value: "12m" },
           ]}
           value={period}
-          onChange={setPeriod}
+          onChange={(v) => setPeriod(v as Period)}
         />
       </div>
       <div className={s.chart}>
-        <div className={s.chartGrid} aria-hidden="true">
-          {[
-            { at: 15, label: String(max) },
-            { at: 39.5, label: String(Math.round(max / 2)) },
-            { at: 64, label: "0" },
-            { at: 88.5, label: "Prev." },
-          ].map((tick) => (
-            <span key={tick.at} style={{ top: tick.at + "%" }}>
-              <em>{tick.label}</em>
-            </span>
+        <div className={s.chartTicks} aria-hidden="true">
+          {ticks.map((t) => (
+            <span key={t}>{t}</span>
           ))}
         </div>
-        <div className={s.bars}>
-          {values.map((v, i) => (
-            <div className={s.barColumn} key={i}>
+        <div className={s.chartPlot}>
+          <div className={s.chartGrid} aria-hidden="true">
+            {ticks.map((t) => (
+              <i key={t} />
+            ))}
+          </div>
+          <svg
+            className={s.chartSvg}
+            viewBox={`0 0 ${W} ${H}`}
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id="growthFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stopColor="#f26b3a" stopOpacity="0.18" />
+                <stop offset="1" stopColor="#f26b3a" stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            <path d={area} fill="url(#growthFill)" />
+            <path
+              d={line}
+              fill="none"
+              stroke="#f26b3a"
+              strokeWidth="3"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+            />
+          </svg>
+          <div className={s.chartHits}>
+            {values.map((v, i) => (
               <button
                 type="button"
-                aria-label={
-                  labels[i] +
-                  ": " +
-                  v +
-                  " new subscribers; " +
-                  Math.round(v * 0.7) +
-                  " previous period"
-                }
+                key={i}
+                aria-label={`${label(dates[i])}: ${v} new subscribers`}
                 onFocus={() => setActive(i)}
+                onBlur={() => setActive(null)}
                 onMouseEnter={() => setActive(i)}
-                onClick={() => setActive(i)}
+                onMouseLeave={() => setActive(null)}
               >
-                <span className={s.barCurrent} style={{ height: (v / max) * 49 + "%" }} />
-                <span className={s.barPrevious} style={{ height: (v / max) * 34.3 + "%" }} />
+                {active === i && (
+                  <>
+                    <i className={s.chartDot} style={{ top: `${(y(v) / H) * 100}%` }} />
+                    <span className={s.chartTooltip} style={{ top: `${(y(v) / H) * 100}%` }}>
+                      <strong>
+                        {dates[i].toLocaleDateString("en-US", {
+                          month: "short",
+                          day: "numeric",
+                          year: "numeric",
+                        })}
+                      </strong>
+                      +{v} subscribers
+                    </span>
+                  </>
+                )}
               </button>
-              <small>{labels[i]}</small>
-              {active === i && (
-                <div className={s.chartTooltip}>
-                  <strong>{period === "12m" ? monthLabels[i] + " 2026" : labels[i]}</strong>
-                  <p>
-                    New readers <span>+{v}</span>
-                  </p>
-                  <p>
-                    Previous <span>+{Math.round(v * 0.7)}</span>
-                  </p>
-                </div>
-              )}
-            </div>
+            ))}
+          </div>
+        </div>
+        <div className={s.chartLabels} aria-hidden="true">
+          {values.map((_, i) => (
+            <span key={i}>{shown.includes(i) ? label(dates[i]) : ""}</span>
           ))}
         </div>
       </div>
@@ -158,39 +225,33 @@ function GrowthChart() {
 }
 export function OverviewScreen() {
   const { publication, templates, posts, domains, activity } = useDashboard();
-  const [category, setCategory] = useState("All");
   const [preview, setPreview] = useState<DashboardTemplate | null>(null);
-  const cards = templates
-    .filter(
-      (t) =>
-        !t.publicationId && (category === "All" ? t.kind !== "Newsletter" : t.kind === category),
-    )
-    .slice(0, 3);
+  const cards = templates.filter((t) => !t.publicationId && t.kind !== "Newsletter").slice(0, 3);
   const setup = [
     {
       title: "Create Your Publication",
-      subtitle: "Set up your newsletter’s identity",
+      subtitle: "Set Up Your Newsletter Identity.",
       icon: "check",
       done: true,
       href: "/dashboard/settings",
     },
     {
       title: "Pick A Website Template",
-      subtitle: "Choose a design for your website",
+      subtitle: "Choose A Design For Your Website.",
       icon: "check",
       done: true,
       href: "/dashboard/web-templates",
     },
     {
       title: "Connect Your Domain",
-      subtitle: "Personalize your website address",
+      subtitle: "Personalize Your Website Address",
       icon: "globe",
       done: domains.some((d) => d.status === "Demo verified"),
       href: "/dashboard/domains",
     },
     {
       title: "Import Subscribers",
-      subtitle: "Add your first audience members",
+      subtitle: "Add Your Existing Audience",
       icon: "users",
       done: activity.some((a) => a.text.startsWith("Imported ")),
       href: "/dashboard/subscribers",
@@ -202,19 +263,25 @@ export function OverviewScreen() {
       <div className={s.overviewGrid}>
         <GrowthChart />
         <Panel className={s.setupPanel}>
-          <h2>Get set up</h2>
-          <p>Complete Your Publication Setup</p>
+          <div className={s.setupHead}>
+            <h2>Get set up</h2>
+            <p>Complete Your Publication Setup</p>
+          </div>
           <div className={s.setupList}>
             {setup.map((item) => (
               <Link href={item.href} className={s.setupItem} key={item.title}>
                 <span className={s.setupIcon} data-done={item.done}>
-                  <Icon name={item.done ? "check" : item.icon} size={17} />
+                  <Icon name={item.done ? "checkbox" : item.icon} size={20} />
                 </span>
                 <div>
                   <strong>{item.title}</strong>
                   <small>{item.subtitle}</small>
                 </div>
-                <Icon name="chevron" size={13} />
+                {!item.done && (
+                  <span className={s.setupGo}>
+                    <Icon name="chevron" size={14} />
+                  </span>
+                )}
               </Link>
             ))}
           </div>
@@ -227,13 +294,6 @@ export function OverviewScreen() {
             Explore all
             <Icon name="arrow" size={13} />
           </Link>
-        </div>
-        <div className={s.accentTabs}>
-          <Tabs
-            items={["All", "Newsletter", "Blog", "Web"].map((v) => ({ value: v, label: v }))}
-            value={category}
-            onChange={setCategory}
-          />
         </div>
         <div className={s.templateGrid}>
           {cards.map((t) => (

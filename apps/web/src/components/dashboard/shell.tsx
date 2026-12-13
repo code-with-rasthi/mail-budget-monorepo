@@ -11,10 +11,9 @@ export const navigation = [
   {
     group: "Main",
     links: [
-      { label: "Dashboards", href: "/dashboard", icon: "grid" },
+      { label: "Dashboard", href: "/dashboard", icon: "grid" },
       { label: "Posts", href: "/dashboard/posts", icon: "posts" },
       { label: "Subscribers", href: "/dashboard/subscribers", icon: "users" },
-      { label: "Media", href: "/dashboard/media", icon: "image" },
     ],
   },
   {
@@ -68,9 +67,12 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     return (
       <>
         <div className={s.brand}>
-          <Link href="/dashboard" aria-label="Budgetly dashboard">
-            <span className={s.brandMark}>b</span>
-            <strong>Budgetly</strong>
+          <Link href="/dashboard" aria-label="Mail Budget dashboard">
+            <svg className={s.brandMark} viewBox="0 0 26 22" aria-hidden="true">
+              <path d="M1.2 19.6 8.4 2.2A2.4 2.4 0 0 1 12.8 4l-7.2 17.4a2.4 2.4 0 0 1-4.4-1.8Z" />
+              <path d="M24.8 19.6 17.6 2.2A2.4 2.4 0 0 0 13.2 4l7.2 17.4a2.4 2.4 0 0 0 4.4-1.8Z" />
+            </svg>
+            <strong>Mail Budget</strong>
           </Link>
           <Button
             variant="ghost"
@@ -79,20 +81,9 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             }
             onClick={() => (mobileView ? mobile.current?.close() : setCollapsed(!collapsed))}
           >
-            <Icon name={mobileView ? "close" : "collapse"} size={17} />
+            <Icon name={mobileView ? "close" : "sidebar"} size={17} />
           </Button>
         </div>
-        <button
-          type="button"
-          className={s.newPost}
-          onClick={() => {
-            mobile.current?.close();
-            setNewPost(true);
-          }}
-        >
-          <Icon name="plus" size={17} />
-          <span>New Post</span>
-        </button>
         <nav aria-label={mobileView ? "Mobile dashboard" : "Dashboard"}>
           {navigation.map((group) => (
             <div className={s.navGroup} key={group.group}>
@@ -112,14 +103,31 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             </div>
           ))}
         </nav>
+        <button
+          type="button"
+          className={s.newPost}
+          onClick={() => {
+            mobile.current?.close();
+            setNewPost(true);
+          }}
+        >
+          <Icon name="plus" size={17} />
+          <span>New Post</span>
+        </button>
         <div className={s.publicationSwitch}>
-          <span className={s.publicationAvatar} style={{ background: publication.color }}>
-            {publication.logo.slice(0, 2)}
+          <span className={s.publicationAvatar} aria-hidden="true">
+            {publication.name.charAt(0).toUpperCase()}
           </span>
+          <span className={s.publicationName} aria-hidden="true">
+            <strong>{publication.name}</strong>
+            <small>Switch Publications</small>
+          </span>
+          <Icon name="updown" size={16} />
+          {/* The native select covers the whole card, so it stays keyboard and screen-reader friendly. */}
           <label>
-            <span className={s.srOnly}>Selected publication</span>
+            <span className={s.srOnly}>Switch publication</span>
             <select
-              aria-label="Selected publication"
+              aria-label="Switch publication"
               value={state.selectedId}
               onChange={(e) => {
                 setState((st) => ({ ...st, selectedId: e.target.value }));
@@ -135,7 +143,6 @@ export function DashboardShell({ children }: { children: ReactNode }) {
                 </option>
               ))}
             </select>
-            <small>Publication workspace</small>
           </label>
         </div>
       </>
@@ -180,7 +187,6 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             <button className={s.headerSearch} type="button" onClick={() => setSearchOpen(true)}>
               <Icon name="search" size={17} />
               <span>Search projects, templates and more</span>
-              <kbd>Ctrl K</kbd>
             </button>
             <Button
               variant="secondary"
@@ -188,8 +194,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
               aria-label="View workspace updates"
               onClick={() => setUpdates(true)}
             >
-              <Icon name="bell" size={17} />
-              <i />
+              <Icon name="bell" size={20} />
             </Button>
             <Link
               className={s.profileAvatar}

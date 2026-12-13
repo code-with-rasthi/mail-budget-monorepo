@@ -8,7 +8,7 @@ export function Button({
   className = "",
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: "primary" | "secondary" | "danger" | "ghost";
+  variant?: "primary" | "secondary" | "danger" | "ghost" | "soft";
 }) {
   return (
     <button type="button" className={s.button + " " + s[variant] + " " + className} {...props}>
@@ -88,7 +88,7 @@ export function Tabs({
           onClick={() => onChange(item.value)}
         >
           {item.label}
-          {item.count !== undefined && <span>{item.count.toLocaleString("en-US")}</span>}
+          {item.count !== undefined && <span> ({item.count.toLocaleString("en-US")})</span>}
         </button>
       ))}
     </div>
