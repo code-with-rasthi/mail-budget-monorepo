@@ -41,6 +41,8 @@ export type InspectorControl =
   | "effects"
   | "overlay"
   | "background"
+  | "responsiveLayout"
+  | "backgroundImage"
   | "border"
   | "radius";
 
@@ -69,9 +71,10 @@ const emailBox = ["horizontalAlign", "padding", "background", "border", "radius"
 
 /** Only controls consumed by each renderer belong here. Hidden values stay in the document. */
 export const inspectorProfiles = {
-  Section: [...websiteBox, ...layout],
-  Container: [...websiteBox, ...layout, "gridSpan"],
+  Section: [...websiteBox, ...layout, "responsiveLayout", "backgroundImage"],
+  Container: [...websiteBox, ...layout, "gridSpan", "responsiveLayout", "backgroundImage"],
   ProcessSteps: [...websiteBox, "typography"],
+  Testimonials: [...websiteBox],
   Form: [...websiteBox],
   CustomHtml: [...websiteBox],
   RichText: [...websiteBox, "typography", "fluidText"],
@@ -145,7 +148,7 @@ export function inspectorControls(type: string, style: Partial<BlockStyle>) {
 
 /** Puck resolves these fields without deleting settings when their controls disappear. */
 export function carouselFieldVisible(key: string, source: string) {
-  return key === "query"
+  return key === "query" || key === "dataSource"
     ? source === "posts"
     : key === "videos"
       ? source === "videos"

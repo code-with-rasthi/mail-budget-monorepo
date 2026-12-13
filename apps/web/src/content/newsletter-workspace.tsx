@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Puck, createUsePuck, type Config, type Data } from "@puckeditor/core";
+import { EditorDragProvider, editorDragOverrides } from "@/components/editor/editor-drag";
 import "@puckeditor/core/puck.css";
 import { bodyConfig, BODY_BLOCKS } from "./config";
 import type { ArticleDocument, BodyData, NewsletterDesign, SavedNewsletterTemplate } from "./model";
@@ -35,7 +36,8 @@ import { EditorLoading } from "../components/editor/editor-loading";
 import type { NewsletterData } from "../puck/newsletter/model";
 import { newsletterConfig, NEWSLETTER_BLOCKS } from "../puck/newsletter/config";
 import { EMAIL_COLUMN_TYPES } from "../puck/newsletter/render";
-import { cloudlineArticle } from "../puck/website/templates/cloudline/article";
+import { websiteTemplates } from "../puck/website/templates/registry";
+import { fallbackArticleLayout } from "../puck/website/defaults";
 import {
   NavigationRail,
   LayerTree,
@@ -64,11 +66,13 @@ function NewsletterDocument({
   config,
   onChange,
   children,
+  writable,
 }: {
   session: EditorSession;
   config: Config;
   onChange: (data: Data) => void;
   children: React.ReactNode;
+  writable: boolean;
 }) {
   const [seed] = useState(session);
   return (
@@ -79,10 +83,16 @@ function NewsletterDocument({
       ui={seed.ui ?? { itemSelector: null, itemExpanded: {} }}
       onChange={onChange}
       iframe={{ enabled: false }}
-      dnd={{ enableDragHandle: true }}
+      dnd={{ enableDragHandle: false, behavior: "static" }}
+      overrides={editorDragOverrides}
+      permissions={
+        writable
+          ? undefined
+          : { drag: false, insert: false, edit: false, delete: false, duplicate: false }
+      }
       height="100dvh"
     >
-      {children}
+      <EditorDragProvider disabled={!writable}>{children}</EditorDragProvider>
     </Puck>
   );
 }
@@ -293,6 +303,7 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
     <>
       <NewsletterDocument
         key={documentKey}
+        writable={state.writable}
         config={(pane === "body" ? bodyConfig : newsletterConfig) as Config}
         session={
           sessions[documentKey] ?? {
@@ -418,8 +429,16 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
       )}
       {preview?.kind === "web" && (
         <WebsitePreview
-          data={workspace.articleTemplate ?? cloudlineArticle}
-          articleTemplate={workspace.articleTemplate ?? cloudlineArticle}
+          data={
+            workspace.articleTemplate ??
+            websiteTemplates.get(workspace.templateId)?.articleTemplate ??
+            fallbackArticleLayout
+          }
+          articleTemplate={
+            workspace.articleTemplate ??
+            websiteTemplates.get(workspace.templateId)?.articleTemplate ??
+            fallbackArticleLayout
+          }
           article={preview.article}
           parts={workspace.parts}
           pages={workspace.pages}
@@ -908,8 +927,9 @@ function NewsletterInterface(props: InterfaceProps) {
                 </div>
               </div>
             </div>
-            <div className={shell.liveCanvasArea}>
+            <div className={shell.liveCanvasArea} data-budgetly-canvas-scroll>
               <div
+                data-budgetly-canvas
                 className={`${shell.liveCanvas} ${shell.newsletterArtboard} ${phone ? shell.phoneArtboard : ""}`}
                 style={{ zoom: Number.parseInt(zoom) / 100 }}
               >

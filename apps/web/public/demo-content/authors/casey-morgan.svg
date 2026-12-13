@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160" role="img" aria-labelledby="title desc">
+  <title id="title">Casey Morgan: demo author avatar</title>
+  <desc id="desc">An initials placeholder for a fictional demo author.</desc>
+  <rect width="160" height="160" rx="80" fill="#E5EDF4"/>
+  <circle cx="80" cy="80" r="68" fill="none" stroke="#577D9F" stroke-opacity=".25" stroke-width="2"/>
+  <text x="80" y="94" text-anchor="middle" font-family="Arial,sans-serif" font-size="46" font-weight="700" fill="#577D9F">CM</text>
+</svg>

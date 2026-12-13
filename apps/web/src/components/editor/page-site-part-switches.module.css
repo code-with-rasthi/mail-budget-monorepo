@@ -1,0 +1,80 @@
+.group {
+  min-width: 0;
+  margin: 0 0 4px;
+  padding: 8px 0 4px;
+  border: 0;
+  border-bottom: 1px solid #edf0f5;
+}
+.group legend {
+  padding: 0;
+  color: #58647c;
+  font-size: 11px;
+  font-weight: 600;
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  color: #58647c;
+  cursor: pointer;
+  font-size: 12px;
+}
+.switch {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 34px;
+  height: 20px;
+}
+.switch input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.track {
+  width: 100%;
+  border: 1px solid #c4ccda;
+  border-radius: 99px;
+  background: #d8dee8;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+.track::after {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px #15203826;
+  content: "";
+  transition: transform 120ms ease;
+}
+.switch input:checked + .track {
+  border-color: #ef765b;
+  background: #ef765b;
+}
+.switch input:checked + .track::after {
+  transform: translateX(14px);
+}
+.switch input:focus-visible + .track {
+  outline: 2px solid #2674d2;
+  outline-offset: 3px;
+}
+.group p {
+  margin-top: 8px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .track,
+  .track::after {
+    transition: none;
+  }
+}

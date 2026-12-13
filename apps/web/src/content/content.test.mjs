@@ -1,5 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createDemoArticleDataset, DEMO_PUBLICATION_ID, isDemoArticle } from "./demo/articles.ts";
+import { articlesForSource } from "../puck/website/article-source.ts";
+import { queryArticles } from "../puck/website/queries.ts";
 import { upgradeContentBranding } from "../puck/website/templates/cloudline/branding.ts";
 
 test("Cloudline content migration preserves author references and custom content while moving bundled assets", () => {
@@ -37,6 +41,159 @@ import {
 import { articleShareLinks } from "./article-links.ts";
 import { upgradeArticleLayout } from "./article-layout.ts";
 import { defaultBodyStyle, CONTENT_KEY } from "./model.ts";
+
+test("shared demo articles provide complete, varied and template-independent content", () => {
+  const dataset = createDemoArticleDataset();
+  assert.equal(dataset.publicationId, DEMO_PUBLICATION_ID);
+  assert.equal(dataset.articles.length, 20);
+  assert.equal(dataset.authors.length, 4);
+  assert.equal(dataset.categories.length, 6);
+  assert.equal(dataset.tags.length, 8);
+  assert.equal(new Set(dataset.articles.map((post) => post.id)).size, 20);
+  assert.equal(new Set(dataset.articles.map((post) => post.slug)).size, 20);
+  assert.equal(new Set(dataset.articles.map((post) => post.excerpt)).size, 20);
+  assert.equal(new Set(dataset.articles.map((post) => post.imageWidth / post.imageHeight)).size, 4);
+  assert.ok(dataset.articles.some((post) => post.authors.length > 1));
+  assert.ok(dataset.articles.some((post) => post.categories.length > 1));
+  assert.ok(dataset.articles.some((post) => post.title.length > 100));
+  assert.ok(dataset.articles.some((post) => post.title.length < 20));
+  assert.equal(dataset.articles.filter((post) => post.status === "draft").length, 2);
+  for (const post of dataset.articles) {
+    assert.ok(isDemoArticle(post));
+    assert.equal(post.publicationId, DEMO_PUBLICATION_ID);
+    for (const field of [
+      "title",
+      "subtitle",
+      "excerpt",
+      "emailSubject",
+      "emailPreheader",
+      "imageAlt",
+    ])
+      assert.ok(post[field].trim());
+    assert.ok(Number.isFinite(Date.parse(post.publishedAt)));
+    assert.ok(Date.parse(post.updatedAt) >= Date.parse(post.publishedAt));
+    assert.ok(post.readingMinutes > 0);
+    assert.equal(post.category, post.categories[0].name);
+    assert.ok(post.tags.every((tag) => dataset.tags.some((item) => item.id === tag.id)));
+    assert.ok(
+      post.categories.every((category) =>
+        dataset.categories.some((item) => item.id === category.id),
+      ),
+    );
+    assert.deepEqual(
+      post.authorIds,
+      post.authors.map((author) => author.id),
+    );
+    assert.ok(
+      post.authors.every(
+        (author) => author.avatarUrl && author.bio && author.publicationId === DEMO_PUBLICATION_ID,
+      ),
+    );
+    assert.ok(validBody(post.body));
+    assert.equal(renderBody(post.body, "web").issues.length, 0);
+    assert.match(post.image, /^\/demo-content\/articles\//);
+    assert.match(post.href, /^#demo-shared-demo-/);
+  }
+  assert.doesNotMatch(JSON.stringify(dataset), /cloudline|flywill/i);
+  assert.equal(isDemoArticle(article()), false);
+});
+
+test("demo datasets and nested metadata detach between templates and publication scopes", () => {
+  const one = createDemoArticleDataset("publication-one");
+  const before = structuredClone(one);
+  const two = createDemoArticleDataset("publication-two");
+  two.articles[0].title = "Changed title";
+  two.articles[0].authors[0].displayName = "Changed author";
+  two.articles[0].categories[0].name = "Changed category";
+  two.articles[0].tags[0].name = "Changed tag";
+  two.articles[0].body.content[0].props.html = "Changed body";
+  assert.deepEqual(one, before);
+  assert.notEqual(two.authors[0].displayName, "Changed author");
+  assert.notEqual(two.categories[0].name, "Changed category");
+  assert.notEqual(two.tags[0].name, "Changed tag");
+  assert.deepEqual(createDemoArticleDataset("publication-one"), before);
+  for (const post of two.articles) {
+    assert.equal(post.publicationId, "publication-two");
+    assert.ok(post.authors.every((author) => author.publicationId === "publication-two"));
+    assert.ok(
+      [...post.tags, ...post.categories].every((item) => item.publicationId === "publication-two"),
+    );
+  }
+});
+
+test("shared demo queries enforce publication and status, featured/category filters and manual order", () => {
+  const { articles } = createDemoArticleDataset("preview-publication");
+  const query = { source: "latest", count: 24, order: "newest", category: "", ids: [] };
+  assert.equal(queryArticles(articles, query, "preview-publication").length, 18);
+  assert.equal(queryArticles(articles, query, "another-publication").length, 0);
+  assert.ok(
+    queryArticles(articles, { ...query, source: "featured" }, "preview-publication").every(
+      (post) => post.featured,
+    ),
+  );
+  assert.equal(
+    queryArticles(articles, { ...query, source: "featured" }, "preview-publication").length,
+    6,
+  );
+  assert.ok(
+    queryArticles(articles, { ...query, category: "Design" }, "preview-publication").every(
+      (post) => post.category === "Design",
+    ),
+  );
+  const manual = queryArticles(
+    articles,
+    { ...query, source: "manual", ids: [articles[4].id, articles[0].id, articles[18].id] },
+    "preview-publication",
+  );
+  assert.deepEqual(
+    manual.map((post) => post.id),
+    [articles[4].id, articles[0].id],
+  );
+  assert.ok(manual[0].excerpt && manual[0].tags.length && manual[0].authors.length);
+});
+
+test("shared demo sources are opt-in and leave existing article records and saved drafts unchanged", () => {
+  const original = publishArticle(library(), "one");
+  original.records[0].draft.title = "My existing unsent draft";
+  const before = structuredClone(original);
+  const memory = new Map([[CONTENT_KEY, JSON.stringify(original)]]);
+  const storage = {
+    getItem: (key) => memory.get(key) ?? null,
+    setItem: (key, value) => memory.set(key, value),
+  };
+  const savedBytes = storage.getItem(CONTENT_KEY);
+  const loaded = createContentRepository(storage).load();
+  const environment = {
+    articles: publishedArticles(loaded, false),
+    placeholderArticles: [],
+    publicationId: "flywill",
+  };
+  assert.equal(articlesForSource(undefined, environment), environment.articles);
+  assert.equal(articlesForSource("publication", environment), environment.articles);
+  assert.equal(articlesForSource("placeholder", environment), environment.placeholderArticles);
+  const demo = articlesForSource("demo", environment);
+  assert.equal(demo.length, 20);
+  assert.ok(demo.every((post) => post.publicationId === environment.publicationId));
+  assert.equal(storage.getItem(CONTENT_KEY), savedBytes);
+  assert.deepEqual(createContentRepository(storage).load(), before);
+  assert.deepEqual(original, before);
+});
+
+test("all shared demo covers and author avatars are bundled local SVG placeholders", () => {
+  const dataset = createDemoArticleDataset();
+  for (const post of dataset.articles) {
+    const svg = readFileSync(new URL(`../../public${post.image}`, import.meta.url), "utf8");
+    assert.ok(svg.includes(`width="${post.imageWidth}"`));
+    assert.ok(svg.includes(`height="${post.imageHeight}"`));
+    assert.match(svg, /DEMO ARTICLE IMAGE/);
+    assert.doesNotMatch(svg, /<script|https?:\/\/(?!www\.w3\.org)/);
+  }
+  for (const author of dataset.authors) {
+    const svg = readFileSync(new URL(`../../public${author.avatarUrl}`, import.meta.url), "utf8");
+    assert.ok(svg.includes(author.displayName));
+    assert.match(svg, /fictional demo author/);
+  }
+});
 import { contentUrl, normalizedBodyStyle, renderBody, renderRichText } from "./render.ts";
 import {
   createContentRepository,

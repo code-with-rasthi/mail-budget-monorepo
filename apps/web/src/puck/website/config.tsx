@@ -1,4 +1,21 @@
 "use client";
+import {
+  usesLegacyWidgetStyles,
+  imageObjectFit,
+  type MenuTheme,
+  type SubscribeTheme,
+} from "./widget-style";
+import { WidgetThemeControl } from "@/components/editor/widget-theme-control";
+import {
+  ButtonIconPicker,
+  ButtonIconStyleControl,
+  ButtonHoverControl,
+  SignupIconToggle,
+} from "@/components/editor/button-controls";
+import { normalizeButtonIcon } from "./button-icons";
+import { ButtonContent } from "./button-icon";
+import type { ButtonHoverStyle } from "./button-style";
+import { InspectorFields } from "@/components/editor/responsive-inspector";
 /* eslint-disable @next/next/no-img-element */
 import type { CSSProperties, ReactNode } from "react";
 import { Render, type Config, type Fields } from "@puckeditor/core";
@@ -12,24 +29,33 @@ import {
   type WebsiteRoot,
 } from "./model";
 import { queryArticles, safeWebsiteLink, type PostQuery } from "./queries";
-import { defaultMenu, demoVideos } from "./templates/cloudline/data";
-import { cloudlineAssets } from "./templates/cloudline/assets";
+import {
+  defaultWebsiteMenu as defaultMenu,
+  defaultWebsiteVideos as demoVideos,
+  websiteAssets,
+} from "./defaults";
 import type { BlockStyle } from "@/components/editor/mock-data";
 import { footerOverlapInsets, layoutSharedFooter } from "./site-part-layout";
 import { overlapLength } from "../shared/margin";
 import { carouselFieldVisible, carouselSettingVisible } from "../shared/inspector-controls";
 import { defaultArchive, archiveSearchOptions } from "./archive";
-import { placeholderArticles } from "./placeholder-articles";
+import { articleDataSourceOptions, articlesForSource } from "./article-source";
 import styles from "./website-blocks.module.css";
 import { ArticleWidget } from "../../content/website-blocks";
 import { gridColumnStyles } from "../shared/grid";
 import articleStyles from "../../content/article-header.module.css";
 import { builderComponents } from "./builder-config";
+import { testimonialComponents } from "./testimonials";
+import { WebsiteLink } from "./website-link";
+import { pageSitePartAttributes } from "./page-site-parts";
 export { WEBSITE_BLOCKS, websiteStyle } from "./model";
 export type { WebsiteProps, WebsiteBlockType } from "./model";
 export const safeLink = safeWebsiteLink;
 export function safeImage(url: string) {
-  return /^(https?:\/\/|\/(?!\/))/i.test(url) ? url : "/editor/landscape.svg";
+  return /^(https?:\/\/|\/(?!\/))/i.test(url) ||
+    /^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/=]+$/i.test(url)
+    ? url
+    : "/editor/landscape.svg";
 }
 
 const common = {
@@ -41,6 +67,15 @@ const boolOptions = [
   { label: "Enabled", value: true },
   { label: "Disabled", value: false },
 ];
+const buttonHoverField = (
+  allowIconColour = true,
+): Fields<{ hover?: Partial<ButtonHoverStyle> }>["hover"] => ({
+  type: "custom",
+  label: "Hover styling",
+  render: ({ value, onChange }) => (
+    <ButtonHoverControl value={value} onChange={onChange} allowIconColour={allowIconColour} />
+  ),
+});
 const queryField: Fields<{ query: PostQuery }>["query"] = {
   type: "custom",
   label: "Article query",
@@ -126,13 +161,7 @@ const queryField: Fields<{ query: PostQuery }>["query"] = {
   ),
 };
 const renderExtra = ({ fields }: { fields: Partial<Record<string, ReactNode>> }) => (
-  <>
-    {Object.entries(fields)
-      .filter(([key]) => !["name", "style", "text", "src", "level"].includes(key))
-      .map(([key, field]) => (
-        <div key={key}>{field}</div>
-      ))}
-  </>
+  <InspectorFields fields={fields} />
 );
 const slotFields = { ...common, content: { type: "slot" } } as const;
 
@@ -180,7 +209,10 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       },
       gutter: { type: "number", label: "Outer gutter", min: 0, max: 100 },
       background: { type: "text", label: "Page background" },
+      showHeader: { type: "custom", render: () => <></> },
+      showFooter: { type: "custom", render: () => <></> },
       partOnly: { type: "custom", render: () => <></> },
+      fullHeight: { type: "custom", render: () => <></> },
     },
     defaultProps: {
       title: "Your Publication",
@@ -189,17 +221,29 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       background: "#118DEE",
       partOnly: false,
     },
-    render: ({ children, contentWidth = 1120, gutter = 24, background = "#118DEE", partOnly }) =>
+    render: ({
+      children,
+      contentWidth = 1120,
+      gutter = 24,
+      background = "#118DEE",
+      partOnly,
+      fullHeight,
+      showHeader,
+      showFooter,
+    }) =>
       partOnly ? (
         <>{children}</>
       ) : (
         <div
           className={styles.page}
+          {...pageSitePartAttributes({ showHeader, showFooter })}
+          data-full-height={fullHeight || undefined}
           style={
             {
               "--site-content-width": `${contentWidth}px`,
               "--site-gutter": `${gutter}px`,
               background,
+              ...(fullHeight ? { minHeight: "100svh", display: "grid", paddingTop: 0 } : {}),
             } as CSSProperties
           }
         >
@@ -209,6 +253,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
   },
   components: {
     ...builderComponents,
+    ...testimonialComponents,
     ArticleBreadcrumbs: {
       label: "Article breadcrumbs",
       fields: {
@@ -310,7 +355,10 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       renderFields: renderExtra,
       defaultProps: {
         name: "Article sharing",
-        style: websiteStyle("ArticleShare", { widthMode: "Hug", align: "right" }),
+        style: websiteStyle("ArticleShare", {
+          widthMode: "Hug",
+          align: "right",
+        }),
         showX: true,
         showLinkedIn: true,
         showFacebook: true,
@@ -330,6 +378,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         <BlockFrame {...props}>
           <Content
             className={articleStyles.byline}
+            data-responsive-slot
             style={{
               position: "static",
               width: "100%",
@@ -404,13 +453,17 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           <Content
             className={styles.slot}
             data-direction={props.style.direction}
+            data-content-alignment={props.style.contentAlign}
+            data-phone-content-alignment={
+              props.style.contentAlignMobile || props.style.contentAlign
+            }
             minEmptyHeight={80}
             style={{
               position: "static",
               display: props.style.direction === "Grid" ? "grid" : "flex",
               ...gridColumnStyles(props.style),
               flexDirection: props.style.direction === "Horizontal" ? "row" : "column",
-              alignItems: props.style.direction === "Horizontal" ? "center" : undefined,
+              alignItems: "var(--slot-align, stretch)",
               gap: props.style.gap,
             }}
           />
@@ -432,13 +485,17 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           <Content
             className={styles.slot}
             data-direction={props.style.direction}
+            data-content-alignment={props.style.contentAlign}
+            data-phone-content-alignment={
+              props.style.contentAlignMobile || props.style.contentAlign
+            }
             minEmptyHeight={70}
             style={{
               position: "static",
               display: props.style.direction === "Grid" ? "grid" : "flex",
               ...gridColumnStyles(props.style),
               flexDirection: props.style.direction === "Horizontal" ? "row" : "column",
-              alignItems: props.style.direction === "Horizontal" ? "center" : undefined,
+              alignItems: "var(--slot-align, stretch)",
               gap: props.style.gap,
             }}
           />
@@ -510,12 +567,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
             src={safeImage(src)}
             alt={props.style.alt}
             style={{
-              objectFit:
-                props.style.fit === "Contain"
-                  ? "contain"
-                  : props.style.fit === "Original"
-                    ? "none"
-                    : "cover",
+              objectFit: imageObjectFit(props.style.fit),
               borderRadius: "inherit",
               flex: props.style.heightMode !== "Hug" ? 1 : undefined,
               minHeight: 0,
@@ -535,7 +587,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       renderFields: renderExtra,
       defaultProps: {
         name: "Logo",
-        src: cloudlineAssets.logo,
+        src: websiteAssets.logo,
         href: "#home",
         style: websiteStyle("Logo", {
           widthMode: "Fixed",
@@ -561,10 +613,46 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
     Button: {
       label: "Button",
       inline: true,
-      fields: common,
+      fields: {
+        ...common,
+        icon: {
+          type: "custom",
+          label: "Button icon",
+          render: ({ value, onChange }) => <ButtonIconPicker value={value} onChange={onChange} />,
+        },
+        iconStyle: {
+          type: "custom",
+          label: "Icon styling",
+          render: ({ value, onChange }) => (
+            <ButtonIconStyleControl value={value} onChange={onChange} />
+          ),
+        },
+        hover: buttonHoverField(),
+        pageId: {
+          type: "custom",
+          label: "Link to a page",
+          render: ({ value, onChange }) => <PageLinkField value={value} onChange={onChange} />,
+        },
+        newTab: {
+          type: "radio",
+          label: "Open in new tab",
+          options: boolOptions,
+        },
+      },
       renderFields: renderExtra,
+      resolveFields: ({ props }, { fields }) => {
+        const hasIcon = normalizeButtonIcon(props.icon) !== "none";
+        return {
+          ...Object.fromEntries(
+            Object.entries(fields).filter(([key]) => key !== "iconStyle" || hasIcon),
+          ),
+          hover: buttonHoverField(hasIcon),
+        } as typeof fields;
+      },
       defaultProps: {
         name: "Button",
+        pageId: "",
+        newTab: false,
         style: websiteStyle("Button", {
           widthMode: "Hug",
           padding: 12,
@@ -573,19 +661,26 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           radius: 99,
           color: "#FFFFFF",
           background: "#2370D5",
-          label: "Explore the latest →",
+          label: "Explore the latest",
           url: "#latest",
         }),
       },
-      render: (props) => (
-        <BlockFrame {...props}>
-          <a
+      render: ({ icon, iconStyle, hover, ...props }) => (
+        <BlockFrame {...props} buttonHover={hover} className={styles.buttonFrame}>
+          <WebsiteLink
             className={styles.button}
-            href={safeLink(props.style.url)}
-            onClick={props.puck.isEditing ? (event) => event.preventDefault() : undefined}
+            href={props.style.url}
+            pageId={props.pageId}
+            newTab={props.newTab}
+            editing={props.puck.isEditing}
+            ariaLabel={
+              props.style.label === "↗" || !props.style.label?.trim()
+                ? `${props.name}${props.newTab ? " (opens in a new tab)" : ""}`
+                : undefined
+            }
           >
-            {props.style.label}
-          </a>
+            <ButtonContent label={props.style.label} icon={icon} iconStyle={iconStyle} />
+          </WebsiteLink>
         </BlockFrame>
       ),
     },
@@ -620,6 +715,17 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       inline: true,
       fields: {
         ...common,
+        theme: {
+          type: "custom",
+          label: "Menu appearance",
+          render: ({ value, onChange }) => (
+            <WidgetThemeControl
+              kind="menu"
+              value={value}
+              onChange={(next) => onChange(next as Partial<MenuTheme>)}
+            />
+          ),
+        },
         layout: {
           type: "select",
           options: [
@@ -646,12 +752,18 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       defaultProps: {
         name: "Menu",
         layout: "horizontal",
+        theme: {},
         items: defaultMenu,
-        style: websiteStyle("Menu", { fontSize: 12, color: "#566B82" }),
+        style: websiteStyle("Menu", { fontSize: 14, color: "#566B82" }),
       },
-      render: ({ items, layout, ...props }) => (
+      render: ({ items, layout, theme, ...props }) => (
         <BlockFrame {...props}>
-          <MenuWidget items={items} layout={layout} />
+          <MenuWidget
+            items={items}
+            layout={layout}
+            theme={theme}
+            legacy={usesLegacyWidgetStyles(props.style)}
+          />
         </BlockFrame>
       ),
     },
@@ -660,33 +772,79 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       inline: true,
       fields: {
         ...common,
+        layout: {
+          type: "select",
+          label: "Form layout",
+          options: [
+            { label: "Automatic", value: "auto" },
+            { label: "Inline", value: "inline" },
+            { label: "Stacked", value: "stacked" },
+          ],
+        },
+        theme: {
+          type: "custom",
+          label: "Form appearance",
+          render: ({ value, onChange }) => (
+            <WidgetThemeControl
+              kind="subscribe"
+              value={value}
+              onChange={(next) => onChange(next as Partial<SubscribeTheme>)}
+            />
+          ),
+        },
         placeholder: { type: "text" },
         label: { type: "text", label: "Submit label" },
         compact: { type: "radio", options: boolOptions },
         icon: { type: "text", label: "Arrow icon URL" },
+        showIcon: {
+          type: "custom",
+          label: "Submit icon",
+          render: ({ value, onChange }) => <SignupIconToggle value={value} onChange={onChange} />,
+        },
+        hover: buttonHoverField(false),
       },
       renderFields: renderExtra,
       resolveFields: ({ props }, { fields }) => {
-        if (!props.compact) return fields;
-        return Object.fromEntries(
-          Object.entries(fields).filter(([key]) => key !== "label"),
-        ) as typeof fields;
+        return {
+          ...Object.fromEntries(
+            Object.entries(fields).filter(
+              ([key]) =>
+                (key !== "label" || !props.compact || props.showIcon === false) &&
+                (key !== "icon" || props.showIcon !== false),
+            ),
+          ),
+          hover: buttonHoverField(
+            props.showIcon !== false && !/^(https?:\/\/|\/(?!\/))/i.test(props.icon ?? ""),
+          ),
+        } as typeof fields;
       },
       defaultProps: {
         name: "Subscribe form",
+        layout: "auto",
         placeholder: "Email address",
         label: "Subscribe",
         compact: false,
-        icon: cloudlineAssets.arrow,
+        theme: {},
+        icon: websiteAssets.arrow,
         style: websiteStyle("SubscribeForm", {
           widthMode: "Fixed",
           width: 460,
           align: "center",
         }),
       },
-      render: ({ placeholder, label, compact, icon, ...props }) => (
+      render: ({ placeholder, label, compact, icon, showIcon, hover, theme, layout, ...props }) => (
         <BlockFrame {...props}>
-          <SubscribeWidget placeholder={placeholder} label={label} compact={compact} icon={icon} />
+          <SubscribeWidget
+            placeholder={placeholder}
+            label={label}
+            compact={compact}
+            icon={icon}
+            showIcon={showIcon}
+            hover={hover}
+            theme={theme}
+            layout={layout}
+            legacy={usesLegacyWidgetStyles(props.style)}
+          />
         </BlockFrame>
       ),
     },
@@ -698,10 +856,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         dataSource: {
           type: "select",
           label: "Content source",
-          options: [
-            { label: "Publication articles", value: "publication" },
-            { label: "Dummy articles (placeholder)", value: "placeholder" },
-          ],
+          options: articleDataSourceOptions,
         },
         query: queryField,
         layout: {
@@ -847,6 +1002,11 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
             { label: "Custom slides", value: "custom" },
           ],
         },
+        dataSource: {
+          type: "select",
+          label: "Content source",
+          options: articleDataSourceOptions,
+        },
         query: queryField,
         videos: {
           type: "array",
@@ -926,9 +1086,15 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         content: [],
         style: websiteStyle("Carousel"),
       },
-      render: ({ source, query, videos, settings, content: Content, ...props }) => (
+      render: ({ source, dataSource, query, videos, settings, content: Content, ...props }) => (
         <BlockFrame {...props}>
-          <QueriedCarousel source={source} query={query} videos={videos} settings={settings}>
+          <QueriedCarousel
+            source={source}
+            dataSource={dataSource}
+            query={query}
+            videos={videos}
+            settings={settings}
+          >
             <Content className={styles.customTrack} minEmptyHeight={100} />
           </QueriedCarousel>
         </BlockFrame>
@@ -968,7 +1134,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           },
           defaultItemProps: {
             label: "Social profile",
-            icon: cloudlineAssets.instagram,
+            icon: websiteAssets.instagram,
             href: "#footer",
           },
           getItemSummary: (item) => item.label,
@@ -980,17 +1146,17 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         items: [
           {
             label: "Instagram",
-            icon: cloudlineAssets.instagram,
+            icon: websiteAssets.instagram,
             href: "https://www.instagram.com/",
           },
           {
             label: "LinkedIn",
-            icon: cloudlineAssets.linkedin,
+            icon: websiteAssets.linkedin,
             href: "https://www.linkedin.com/",
           },
           {
             label: "Facebook",
-            icon: cloudlineAssets.facebook,
+            icon: websiteAssets.facebook,
             href: "https://www.facebook.com/",
           },
         ],
@@ -1081,35 +1247,30 @@ function QueriedPosts({
   return (
     <PostsWidget
       key={JSON.stringify([query, layout, dataSource, settings])}
-      posts={queryArticles(
-        dataSource === "placeholder"
-          ? (env.placeholderArticles ?? placeholderArticles)
-          : env.articles,
-        query,
-        env.publicationId,
-      )}
+      posts={queryArticles(articlesForSource(dataSource, env), query, env.publicationId)}
       layout={layout}
       showMeta={showMeta}
       radius={cardRadius}
       archive={settings}
-      placeholder={dataSource === "placeholder"}
+      placeholder={dataSource === "placeholder" || dataSource === "demo"}
     />
   );
 }
 function QueriedCarousel({
   query,
   source,
+  dataSource,
   videos,
   settings,
   children,
-}: Pick<WebsiteProps["Carousel"], "query" | "source" | "videos" | "settings"> & {
+}: Pick<WebsiteProps["Carousel"], "query" | "source" | "dataSource" | "videos" | "settings"> & {
   children: ReactNode;
 }) {
   const env = useWebsiteEnvironment();
   return (
     <CarouselWidget
       source={source}
-      posts={queryArticles(env.articles, query, env.publicationId)}
+      posts={queryArticles(articlesForSource(dataSource, env), query, env.publicationId)}
       videos={videos}
       settings={settings}
     >
@@ -1125,11 +1286,17 @@ function SitePartBlock({
 }) {
   const env = useWebsiteEnvironment();
   const headerStyle = part === "header" ? env.parts?.header.content[0]?.props.style : undefined;
+  // Old page references can contain only placement overrides, rather than a full style object.
+  const placement = {
+    ...websiteStyle("SitePart"),
+    styleVersion: props.style.styleVersion,
+    ...props.style,
+  };
   return (
     <BlockFrame
       {...props}
       style={{
-        ...props.style,
+        ...placement,
         ...(headerStyle?.position === "sticky"
           ? {
               position: "sticky",
@@ -1139,8 +1306,45 @@ function SitePartBlock({
           : {}),
       }}
       className={styles.sitePart}
+      sitePart={part}
     >
-      <SharedPart part={part} placement={props.style} />
+      <SharedPart part={part} placement={placement} />
     </BlockFrame>
   );
+}
+
+/** Build insertion defaults for the active design without mutating the shared
+ * component registry or another website's defaults. */
+export function websiteConfigWithDefaults(
+  defaults: Record<string, Record<string, unknown>> = {},
+): Config {
+  return {
+    ...websiteConfig,
+    components: Object.fromEntries(
+      Object.entries(websiteConfig.components).map(([type, component]) => {
+        const override = defaults[type];
+        if (!override) return [type, component];
+        const base = structuredClone(component.defaultProps ?? {}) as Record<string, unknown>;
+        const props = structuredClone(override);
+        return [
+          type,
+          {
+            ...component,
+            defaultProps: {
+              ...base,
+              ...props,
+              ...(props.style
+                ? {
+                    style: {
+                      ...(base.style as object),
+                      ...(props.style as object),
+                    },
+                  }
+                : {}),
+            },
+          },
+        ];
+      }),
+    ),
+  };
 }

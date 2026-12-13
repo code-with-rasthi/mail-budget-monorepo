@@ -8,7 +8,7 @@ const block = (
 ) =>
   ({
     type,
-    props: { id, name: id, style: websiteStyle(type, style), ...extra },
+    props: { id, name: id, style: websiteStyle(type, { ...style, styleVersion: 1 }), ...extra },
   }) as ComponentData;
 /** One article layout, independent of article records and customer copies. */
 export const legacyCloudlineArticle: Data<

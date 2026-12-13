@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start -p 3000",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --test src/puck/newsletter/render.test.mjs src/puck/website/website.test.mjs src/components/editor/workspace.test.mjs src/content/content.test.mjs"
+    "test": "node --experimental-strip-types --test src/puck/newsletter/render.test.mjs src/puck/website/website.test.mjs src/components/editor/workspace.test.mjs src/content/content.test.mjs src/dashboard/operations.test.mjs"
   },
   "dependencies": {
     "@puckeditor/core": "^0.24.2",

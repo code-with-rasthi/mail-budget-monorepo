@@ -1,0 +1,58 @@
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border: 0;
+  padding: 0;
+  margin: 12px 0;
+  min-width: 0;
+  font: inherit;
+  color: #64718b;
+}
+.fields legend {
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+.fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.fields input,
+.fields select {
+  width: 100%;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid #e0e4ec;
+  border-radius: 5px;
+  background: #f6f6f8;
+  font: inherit;
+  color: #344665;
+}
+.fields small {
+  font-size: 11px;
+  line-height: 1.6;
+  color: #8490a5;
+}
+.fields button {
+  font: inherit;
+  border: 1px solid #ece4df;
+  border-radius: 5px;
+  padding: 7px 9px;
+  background: #fff5ef;
+  color: #9c604b;
+  cursor: pointer;
+}
+.devices {
+  display: flex;
+  gap: 5px;
+}
+.devices button[aria-pressed="true"] {
+  background: #ffeae1;
+  color: #dc6946;
+}
+.fields :is(input, select, button):focus-visible {
+  outline: 2px solid #f98059;
+  outline-offset: 2px;
+}

@@ -219,6 +219,10 @@
   scrollbar-width: thin;
   scrollbar-color: #cdd0d7 transparent;
 }
+.liveCanvasArea[data-website-viewport] {
+  /* Fit zoom must not change when page height toggles the vertical scrollbar. */
+  scrollbar-gutter: stable;
+}
 .liveCanvas {
   position: relative;
   width: 100%;
@@ -287,6 +291,73 @@
   --puck-slot-border-width: 0px;
   --puck-slot-color-bg: transparent;
   --puck-slot-component-color-overlay: transparent;
+}
+
+/* Only eligible slots receive Puck's target class. Keep the insertion line
+   visible on light and dark authored backgrounds, including nested containers. */
+.liveCanvas :global([data-puck-entry][data-puck-dragging]) {
+  --puck-slot-border-width: 2px;
+  --puck-slot-color-border: #2775e8;
+  --puck-slot-color-bg: rgb(39 117 232 / 10%);
+  --puck-slot-component-color-placeholder: #1468e4;
+}
+
+.layerDragHandle {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  touch-action: none;
+  flex: 0 0 16px;
+  color: #8b96af;
+  cursor: grab;
+  user-select: none;
+  text-align: center;
+}
+.layerDragHandle:active {
+  cursor: grabbing;
+}
+.layerDragging {
+  opacity: 0.45;
+}
+.layerDropBefore::before,
+.layerDropAfter::after {
+  content: "";
+  position: absolute;
+  inset-inline: 2px;
+  height: 3px;
+  background: #2775e8;
+  pointer-events: none;
+  z-index: 2;
+}
+.layerDropBefore::before {
+  top: -1px;
+}
+.layerDropAfter::after {
+  bottom: -1px;
+}
+.layerDropInside,
+.layerRow.layerDropInside {
+  outline: 2px solid #2775e8;
+  outline-offset: -2px;
+  background: #eaf3ff;
+}
+.layerDropSlot {
+  padding: 7px 9px;
+  margin: 4px 0;
+  border: 1px dashed #c5d2e6;
+  border-radius: 4px;
+  color: #71839d;
+  font-size: 10px;
+}
+.elementCard[aria-disabled="true"],
+.textCard[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+.elementCard:focus-visible,
+.textCard:focus-visible {
+  outline: 2px solid #2775e8;
+  outline-offset: 2px;
 }
 .phoneArtboard {
   width: 375px;
@@ -713,6 +784,7 @@
   padding: 3px 0 5px;
 }
 .layerRow {
+  position: relative;
   display: flex;
   align-items: center;
   min-height: 31px;
@@ -912,6 +984,9 @@
   gap: 8px;
 }
 .elementCard {
+  touch-action: none;
+  width: 100%;
+  cursor: grab;
   min-height: 76px;
   display: flex;
   align-items: center;
@@ -940,6 +1015,8 @@
   color: var(--accent);
 }
 .textCard {
+  touch-action: none;
+  cursor: grab;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -2074,4 +2151,222 @@
 }
 .recoveryScreen button {
   margin: 10px 10px 0 0;
+}
+.dragFeedback {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 100000;
+}
+.dragGhost {
+  position: absolute;
+  padding: 8px 14px;
+  background: #173b66;
+  border-radius: 6px;
+  color: white;
+  font:
+    13px Arial,
+    sans-serif;
+  box-shadow: 0 4px 20px #0003;
+}
+.canvasDropTarget {
+  position: absolute;
+  border: 2px solid #2775e8;
+  background: rgb(39 117 232 / 10%);
+  border-radius: 3px;
+}
+.canvasDropLine {
+  position: absolute;
+  background: #1468e4;
+  box-shadow: 0 0 0 1px white;
+}
+.canvasDragHandle {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  left: 0;
+  top: -30px;
+  z-index: 5;
+  width: 30px;
+  height: 28px;
+  border: 0;
+  border-radius: 5px;
+  background: #173b66;
+  color: white;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+.dragAnnouncement {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.shell .canvasDragHandle {
+  color: white;
+}
+:global(body[data-budgetly-dragging])
+  .liveCanvas
+  :global([data-puck-overlay-portal]) {
+  pointer-events: none !important;
+}
+
+/* Website preview widths remain real CSS pixels while Fit/zoom scales the artboard. */
+.liveCanvas[data-website-device="desktop"] {
+  width: 1200px;
+  max-width: none;
+}
+.liveCanvas[data-website-device="tablet"] {
+  width: 768px;
+  max-width: none;
+}
+.liveCanvas[data-website-device="mobile"] {
+  width: 375px;
+  max-width: none;
+}
+.canvasWidth {
+  font-size: 11px;
+  color: #7f899c;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.inspectorTabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-bottom: 1px solid #e8ebf0;
+  flex-shrink: 0;
+  padding: 0 12px;
+  gap: 4px;
+}
+.inspectorTabs button {
+  padding: 14px 5px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #7c879e;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.inspectorTabs button[aria-selected="true"] {
+  border-bottom-color: #ff704e;
+  color: #d95433;
+}
+.inspectorTabs button:hover {
+  background: #fff7f4;
+}
+.responsiveGroup {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.responsiveGroup small {
+  flex-basis: 100%;
+  color: #8a96a9;
+  font-size: 10px;
+}
+.responsiveDevice {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #718198;
+  flex-shrink: 0;
+}
+.responsiveDevice select {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  padding: 3px 0;
+  max-width: 75px;
+  outline-offset: 3px;
+}
+.resetResponsive {
+  margin-left: auto;
+  border: 0;
+  border-radius: 4px;
+  background: #f4f6fa;
+  color: #566b88;
+  font-size: 10px;
+  padding: 4px 7px;
+  cursor: pointer;
+}
+.resetResponsive:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.paddingInputs input[data-inherited] {
+  color: #8090a6;
+  background: #fafbfd;
+}
+.imageChooser {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.imageChooser > img {
+  width: 100%;
+  max-height: 140px;
+  object-fit: contain;
+  border-radius: 6px;
+  background: #f5f7fa;
+  border: 1px solid #e4e9ef;
+}
+.uploadImage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  border: 1px solid #e2e7ee;
+  border-radius: 6px;
+  color: #536c8c;
+  background: #fff;
+  cursor: pointer;
+  padding: 9px;
+  font-size: 12px;
+}
+.uploadImage:focus-within {
+  outline: 2px solid #2775e8;
+  outline-offset: 2px;
+}
+.uploadImage input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  cursor: pointer;
+}
+.imageChooser select {
+  width: 100%;
+  border: 1px solid #e2e7ee;
+  padding: 8px;
+  border-radius: 5px;
+  color: #536c8c;
+  background: #f7f8fb;
+  font-size: 12px;
+}
+
+.deviceSettingsBar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  background: #fafbfd;
+  border-bottom: 1px solid #edf0f4;
+  flex-shrink: 0;
+}
+
+/* Non-iframe Puck overlays are measured with getBoundingClientRect: their
+   dimensions/offsets are already in visual pixels. Cancel the canvas zoom on
+   the overlay only, so selection borders and tools are not scaled twice.
+   Inline editable content and the website itself keep the authored zoom. */
+.liveCanvas[data-website-device] :global([data-puck-overlay]) {
+  zoom: var(--budgetly-overlay-zoom, 1);
 }

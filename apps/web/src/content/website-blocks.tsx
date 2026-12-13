@@ -2,6 +2,8 @@
 /* eslint-disable @next/next/no-img-element */
 import { useSyncExternalStore, type ComponentProps } from "react";
 import { BlockFrame } from "../puck/website/widgets";
+import { imageObjectFit } from "../puck/website/widget-style";
+import { templatePagePath } from "../puck/website/page-links";
 import { useWebsiteEnvironment } from "../puck/website/environment";
 import { defaultContentLibrary } from "./fixtures";
 import { contentUrl } from "./render";
@@ -74,15 +76,13 @@ export function ArticleWidget({
         <nav aria-label="Article breadcrumbs">
           <ol className={styles.breadcrumbs}>
             <li>
-              <a href={env.pages?.find((p) => p.id === "home")?.path ?? "/"}>
+              <a href={templatePagePath("home", env.pages)}>
                 {env.publicationName ?? "Your Publication"}
               </a>
               <span aria-hidden="true">/</span>
             </li>
             <li>
-              <a href={env.pages?.find((p) => p.id === "newsletter")?.path ?? "/newsletter"}>
-                Newsletter
-              </a>
+              <a href={templatePagePath("newsletter", env.pages)}>Newsletter</a>
               {((showCategory && article.category) || showTitle) && (
                 <span aria-hidden="true">/</span>
               )}
@@ -160,13 +160,14 @@ export function ArticleWidget({
       )}
       {kind === "cover" && contentUrl(article.image, { web: true, image: true }) && (
         <img
+          data-responsive-image
           src={contentUrl(article.image, { web: true, image: true })!}
           alt={article.title}
           style={{
             display: "block",
             width: "100%",
             height: props.style.heightMode === "Fixed" ? "100%" : "auto",
-            objectFit: props.style.fit === "Contain" ? "contain" : "cover",
+            objectFit: imageObjectFit(props.style.fit),
             borderRadius: "inherit",
           }}
         />
