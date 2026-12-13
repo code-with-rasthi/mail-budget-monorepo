@@ -1,3 +1,5 @@
+import { useResponsiveInspector } from "./responsive-inspector";
+import { ResponsiveSpacingControl } from "./responsive-spacing-control";
 import { useState } from "react";
 import {
   PADDING_SIDES,
@@ -78,7 +80,21 @@ function SpacingValue({
   );
 }
 
-export function SpacingControl({
+export function SpacingControl(props: {
+  kind: "padding" | "margin";
+  value: BlockStyle;
+  onChange: (patch: Partial<BlockStyle>) => void;
+  email?: boolean;
+}) {
+  const { enabled } = useResponsiveInspector();
+  return enabled && !props.email ? (
+    <ResponsiveSpacingControl {...props} />
+  ) : (
+    <LegacySpacingControl {...props} />
+  );
+}
+
+function LegacySpacingControl({
   kind,
   value,
   onChange,

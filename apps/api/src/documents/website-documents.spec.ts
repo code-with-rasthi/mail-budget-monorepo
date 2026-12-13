@@ -94,6 +94,47 @@ describe('website documents', () => {
     ).toEqual(['content.0.props.fields']);
   });
 
+  it('applies the editor’s testimonial limits and checks their images', () => {
+    const item = {
+      quote: 'Great.',
+      name: 'Ada',
+      role: 'Editor',
+      image: '',
+      logo: '',
+    };
+    const block = (items: unknown[]) =>
+      doc([
+        {
+          type: 'Testimonials',
+          props: { id: 't', style, items, theme: {}, settings: {} },
+        },
+      ]);
+    expect(
+      paths(
+        block([
+          item,
+          { ...item, image: '/a.png', logo: 'https://x.example/l.png' },
+        ]),
+      ),
+    ).toEqual([]);
+    expect(
+      paths(
+        block([
+          { ...item, image: 'javascript:alert(1)' },
+          { ...item, logo: 'data:image/png;base64,AAAA' },
+          { ...item, quote: 'x'.repeat(5001) },
+        ]),
+      ),
+    ).toEqual([
+      'content.0.props.items.0.image',
+      'content.0.props.items.1.logo',
+      'content.0.props.items.2',
+    ]);
+    expect(paths(block(Array.from({ length: 31 }, () => item)))).toEqual([
+      'content.0.props.items',
+    ]);
+  });
+
   it('requires a content slot on container blocks', () => {
     expect(
       paths(doc([{ type: 'Container', props: { id: 'c', style } }])),

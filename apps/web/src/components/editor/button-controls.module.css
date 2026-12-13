@@ -1,0 +1,84 @@
+.control {
+  display: grid;
+  gap: 12px;
+  color: #52637d;
+  font-size: 12px;
+}
+.control small {
+  color: #8995aa;
+  font-size: 11px;
+  line-height: 1.55;
+}
+.iconGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.iconChoice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 64px;
+  padding: 8px 4px;
+  border: 1px solid #e1e5ee;
+  border-radius: 7px;
+  background: #fff;
+  color: #52637d;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+}
+.iconChoice:hover {
+  border-color: #a6b9d5;
+  background: #f7f9fc;
+}
+.iconChoice[aria-pressed="true"] {
+  border-color: #ff795e;
+  background: #fff2ed;
+  color: #cc4a30;
+}
+.none {
+  grid-column: 1 / -1;
+  min-height: 34px;
+}
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #52637d;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.toggle input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: #ef765b;
+}
+.override {
+  display: grid;
+  gap: 10px;
+  border-top: 1px solid #edf0f5;
+  padding-top: 12px;
+}
+.reset {
+  justify-self: start;
+  border: 0;
+  border-radius: 4px;
+  background: #f4f6fa;
+  color: #657795;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.iconChoice:focus-visible,
+.reset:focus-visible,
+.toggle input:focus-visible {
+  outline: 2px solid #2674d2;
+  outline-offset: 2px;
+}

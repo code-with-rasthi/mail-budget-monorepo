@@ -1,7 +1,10 @@
 import { useState, type ReactNode } from "react";
-import { cloudlinePresets } from "@/puck/website/templates/cloudline/document";
-import { sectionCatalog } from "@/puck/website/section-library";
-import { cloudlineAssets } from "@/puck/website/templates/cloudline/assets";
+import { DraggableElement, LayerEndTarget, useLayerDrag } from "./editor-drag";
+import { websiteTemplates } from "@/puck/website/templates/registry";
+import { useWebsiteTemplate } from "./website-template-context";
+import { WebsiteTemplateDialog } from "./website-template-dialog";
+import type { WebsiteTemplate } from "@/puck/website/templates/template-model";
+import type { WebsiteCopySummary } from "./website-copies";
 import { EditorIcon, type IconName } from "./editor-icon";
 import type { EditorBlockOption, EditorTemplate } from "./editor-model";
 import type { EmailDetails } from "@/puck/newsletter/model";
@@ -86,17 +89,35 @@ export function LayerTree({
   expandedItems: Record<string, boolean>;
   onExpand: (id: string, open: boolean) => void;
 }) {
+  const drag = useLayerDrag();
   return (
     <ul className={styles.layerTree}>
       {layers.map((layer) => {
         const open = expandedItems[layer.id] ?? false;
-        const children = !!layer.children?.length;
+        const slots = drag?.slots(layer.id) ?? [];
+        const children = !!layer.children?.length || !!slots.length;
+        const indicator = drag?.target?.startsWith(`${layer.id}:`)
+          ? drag.target.slice(layer.id.length + 1)
+          : null;
         return (
           <li key={layer.id}>
             <div
-              className={`${styles.layerRow} ${selectedId === layer.id ? styles.layerSelected : ""} ${open && children ? styles.layerOpen : ""}`}
+              className={`${styles.layerRow} ${selectedId === layer.id ? styles.layerSelected : ""} ${open && children ? styles.layerOpen : ""} ${indicator === "before" ? styles.layerDropBefore : indicator === "after" ? styles.layerDropAfter : indicator === "inside" ? styles.layerDropInside : ""} ${drag?.source === layer.id ? styles.layerDragging : ""}`}
               style={{ paddingLeft: 9 + depth * 17 }}
+              data-layer-id={layer.id}
             >
+              {drag && !drag.disabled && (
+                <button
+                  type="button"
+                  className={styles.layerDragHandle}
+                  disabled={!drag.canDrag(layer.id)}
+                  title={`Drag ${layer.name}`}
+                  aria-label={`Drag ${layer.name}`}
+                  onPointerDownCapture={(event) => drag.begin(event, { id: layer.id }, layer.name)}
+                >
+                  ⠿
+                </button>
+              )}
               <button
                 type="button"
                 className={styles.layerSelect}
@@ -122,19 +143,51 @@ export function LayerTree({
                 </button>
               )}
             </div>
-            {children && open && (
-              <LayerTree
-                layers={layer.children!}
-                selectedId={selectedId}
-                onSelect={onSelect}
-                depth={depth + 1}
-                expandedItems={expandedItems}
-                onExpand={onExpand}
-              />
-            )}
+            {children &&
+              open &&
+              (slots.length ? (
+                slots.map((slot) => (
+                  <div key={slot.key}>
+                    {drag && (slots.length > 1 || !slot.ids.length) && (
+                      <div
+                        className={`${styles.layerDropSlot} ${drag.target === `${layer.id}:slot:${slot.key}` ? styles.layerDropInside : ""}`}
+                        style={{ marginLeft: 15 + (depth + 1) * 17 }}
+                        data-layer-zone={`${layer.id}:${slot.key}`}
+                        data-layer-index={slot.ids.length}
+                        data-layer-target={`${layer.id}:slot:${slot.key}`}
+                      >
+                        {slot.label}
+                        {!slot.ids.length ? " (empty)" : ""}
+                      </div>
+                    )}
+                    <LayerTree
+                      layers={(layer.children ?? []).filter((child) => slot.ids.includes(child.id))}
+                      selectedId={selectedId}
+                      onSelect={onSelect}
+                      depth={depth + 1}
+                      expandedItems={expandedItems}
+                      onExpand={onExpand}
+                    />
+                  </div>
+                ))
+              ) : (
+                <LayerTree
+                  layers={layer.children!}
+                  selectedId={selectedId}
+                  onSelect={onSelect}
+                  depth={depth + 1}
+                  expandedItems={expandedItems}
+                  onExpand={onExpand}
+                />
+              ))}
           </li>
         );
       })}
+      {depth === 0 && (
+        <li>
+          <LayerEndTarget />
+        </li>
+      )}
     </ul>
   );
 }
@@ -312,11 +365,26 @@ function TemplatesPanel({
   template,
   onPreset,
   onSectionLibrary,
+  onCreateWebsite,
+  onOpenWebsite,
+  savedCopies,
+  currentWebsiteId,
+  currentWebsiteName,
 }: {
+  onCreateWebsite?: (id: string, name: string) => void;
+  onOpenWebsite?: (id: string) => void;
+  savedCopies?: WebsiteCopySummary[];
+  currentWebsiteId?: string;
+  currentWebsiteName?: string;
   template: EditorTemplate;
   onPreset?: (id: string) => void;
   onSectionLibrary?: (initial?: string) => void;
 }) {
+  const design = useWebsiteTemplate();
+  const sectionCatalog = design?.sections ?? [],
+    presets = design?.presets ?? [];
+  const [choice, setChoice] = useState<WebsiteTemplate | null>(null),
+    [error, setError] = useState("");
   return (
     <div className={styles.libraryPanel}>
       <div className={styles.libraryHeading}>
@@ -341,6 +409,61 @@ function TemplatesPanel({
           <EditorIcon name="check" size={14} />
         </div>
       </div>
+      {onCreateWebsite && (
+        <>
+          <h3>Your websites</h3>
+          <p className={styles.libraryNote}>Editing: {currentWebsiteName ?? template.name}</p>
+          {(savedCopies ?? [])
+            .filter((copy) => copy.id !== currentWebsiteId)
+            .map((copy) => (
+              <button
+                type="button"
+                className={styles.openSectionLibrary}
+                key={copy.id}
+                onClick={() => {
+                  try {
+                    onOpenWebsite?.(copy.id);
+                  } catch (failure) {
+                    setError(
+                      failure instanceof Error
+                        ? failure.message
+                        : "The website could not be opened.",
+                    );
+                  }
+                }}
+              >
+                Open {copy.name}
+              </button>
+            ))}
+          {error && <p role="alert">{error}</p>}
+          <h3>Default templates</h3>
+          {websiteTemplates.list().map((item) => (
+            <div className={styles.templateCard} key={item.id}>
+              <div className={styles.templateCaption}>
+                <span>
+                  <strong>{item.name}</strong>
+                  <small>{item.description}</small>
+                </span>
+              </div>
+              <div className={styles.presetList}>
+                <a href={item.previewHref} target="_blank" rel="noopener noreferrer">
+                  Preview template ↗
+                </a>
+                <button type="button" onClick={() => setChoice(item)}>
+                  Create website copy
+                </button>
+              </div>
+            </div>
+          ))}
+          {choice && (
+            <WebsiteTemplateDialog
+              template={choice}
+              onClose={() => setChoice(null)}
+              onCreate={(name) => onCreateWebsite(choice.id, name)}
+            />
+          )}
+        </>
+      )}
       <p className={styles.libraryNote}>
         {onPreset
           ? "Insert a reusable section below. Each insertion is an independent copy."
@@ -367,7 +490,7 @@ function TemplatesPanel({
       ) : (
         onPreset && (
           <div className={styles.presetList}>
-            {cloudlinePresets.map((preset) => (
+            {presets.map((preset) => (
               <button type="button" key={preset.id} onClick={() => onPreset(preset.id)}>
                 + {preset.name}
               </button>
@@ -407,29 +530,30 @@ export function ElementsPanel({
         value={search}
         onChange={(event) => setSearch(event.target.value)}
       />
-      <div className={styles.elementGrid}>
-        {items.map((item) => (
-          <button
-            type="button"
-            key={item.type}
-            aria-label={`Add ${item.name}`}
-            className={styles.elementCard}
-            title={item.description}
-            onClick={() => onInsert(item.type)}
-          >
-            <span>
-              <EditorIcon name={item.kind} size={24} />
-            </span>
-            <strong>{item.name}</strong>
-          </button>
-        ))}
+      <div>
+        <div className={styles.elementGrid}>
+          {items.map((item) => (
+            <DraggableElement
+              type={item.type}
+              key={item.type}
+              label={item.name}
+              className={styles.elementCard}
+              onInsert={onInsert}
+            >
+              <span>
+                <EditorIcon name={item.kind} size={24} />
+              </span>
+              <strong>{item.name}</strong>
+            </DraggableElement>
+          ))}
+        </div>
       </div>
       {!items.length && <p className={styles.libraryNote}>No elements found.</p>}
       <p className={styles.libraryNote}>
         {note ??
           (newsletter
             ? "Select Two columns and choose Left or Right in the inspector to add to that column. Headers, footers, and new column layouts stay outside columns."
-            : "Click to add inside the selected container, or after the selected block.")}
+            : "Drag onto the canvas. Click to add inside the selected container, or after the selected block.")}
       </p>
     </div>
   );
@@ -447,22 +571,24 @@ export function TextsPanel({
         <h2>Texts</h2>
         <p>Find the right words. Make them yours.</p>
       </div>
-      {blocks
-        .filter((block) => block.kind === "text")
-        .map((item, index) => (
-          <button
-            type="button"
-            key={item.type}
-            className={styles.textCard}
-            aria-label={`Add ${item.name}`}
-            onClick={() => onInsert(item.type)}
-          >
-            <span className={index === 0 ? styles.sampleheading : styles.sampleparagraph}>
-              {item.name}
-            </span>
-            <small>{item.description}</small>
-          </button>
-        ))}
+      <div>
+        {blocks
+          .filter((block) => block.kind === "text")
+          .map((item, index) => (
+            <DraggableElement
+              type={item.type}
+              key={item.type}
+              className={styles.textCard}
+              label={item.name}
+              onInsert={onInsert}
+            >
+              <span className={index === 0 ? styles.sampleheading : styles.sampleparagraph}>
+                {item.name}
+              </span>
+              <small>{item.description}</small>
+            </DraggableElement>
+          ))}
+      </div>
       <p className={styles.libraryNote}>Edit text on the canvas or in the inspector.</p>
     </div>
   );
@@ -474,22 +600,23 @@ export function UploadsPanel({
   website: boolean;
   onAsset?: (src: string) => void;
 }) {
+  const design = useWebsiteTemplate();
   return (
     <div className={styles.libraryPanel}>
       <div className={styles.libraryHeading}>
         <h2>Uploads</h2>
         <p>
           {website
-            ? "Cloudline template assets. Select an Image or Logo to replace its source."
+            ? `${design?.name ?? "Website"} template assets. Select an Image or Logo to replace its source.`
             : "A home for your favorite visuals."}
         </p>
       </div>
       {website && (
         <div className={styles.assetGrid}>
-          {Object.entries(cloudlineAssets).map(([name, src]) => (
+          {(design?.assets ?? []).map(({ id, name, src }) => (
             <button
               type="button"
-              key={name}
+              key={id}
               disabled={!onAsset}
               onClick={() => onAsset?.(src)}
               title={onAsset ? `Use ${name}` : "Select an Image or Logo first"}
@@ -536,7 +663,17 @@ export function EditorSidebar({
   pages,
   onAddPage,
   onPageAction,
+  onCreateWebsite,
+  onOpenWebsite,
+  savedCopies,
+  currentWebsiteId,
+  currentWebsiteName,
 }: {
+  onCreateWebsite?: (id: string, name: string) => void;
+  onOpenWebsite?: (id: string) => void;
+  savedCopies?: WebsiteCopySummary[];
+  currentWebsiteId?: string;
+  currentWebsiteName?: string;
   websiteTools?: ReactNode;
   onPreset?: (id: string) => void;
   onSectionLibrary?: (initial?: string) => void;
@@ -583,6 +720,11 @@ export function EditorSidebar({
       ) : tab === "templates" ? (
         <TemplatesPanel
           template={template}
+          onCreateWebsite={onCreateWebsite}
+          onOpenWebsite={onOpenWebsite}
+          savedCopies={savedCopies}
+          currentWebsiteId={currentWebsiteId}
+          currentWebsiteName={currentWebsiteName}
           onPreset={onPreset}
           onSectionLibrary={onSectionLibrary}
         />

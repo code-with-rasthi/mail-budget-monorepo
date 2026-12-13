@@ -66,6 +66,18 @@ describe('Imports (e2e)', () => {
 
   const clone = <T>(v: T): T => structuredClone(v);
 
+  /** Older browser data still has the local "Services HTML test" page. */
+  const withQaPage = (ws: unknown) => {
+    const copy = clone(ws) as { pages: Record<string, unknown>[] };
+    copy.pages.push({
+      ...copy.pages[0],
+      id: 'qa',
+      name: 'Services HTML test',
+      path: '/services-html-test',
+    });
+    return copy;
+  };
+
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideGuard(ThrottlerGuard)
@@ -125,14 +137,14 @@ describe('Imports (e2e)', () => {
     it('a dry run reports everything and saves nothing', async () => {
       const res = await as(ada)
         .post(`${pub.base}/imports`, {
-          source: { workspace, library },
+          source: { workspace: withQaPage(workspace), library },
           options: { dryRun: true },
         })
         .expect(200);
       expect(res.body).toMatchObject({
         importId: null,
         dryRun: true,
-        website: { status: 'imported', pages: 6 },
+        website: { status: 'imported', pages: 8 },
         posts: {
           created: realPosts,
           published: 0,
@@ -176,6 +188,8 @@ describe('Imports (e2e)', () => {
         '/about',
         '/newsletter',
         '/services',
+        '/advertise',
+        '/sponsor',
         '/contact',
         '/privacy',
       ]);

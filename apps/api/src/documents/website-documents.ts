@@ -136,6 +136,34 @@ const processSteps = (p: Props, r: Report) => {
   check.object(p, 'options', r);
 };
 
+/** Mirrors validTestimonials in apps/web/src/puck/website/testimonials-model.ts. */
+const testimonials = (p: Props, r: Report) => {
+  const items = p.items;
+  if (!Array.isArray(items) || items.length > 30)
+    return r('items', 'Use at most 30 testimonials');
+  items.forEach((item, i) => {
+    const ok =
+      isObject(item) &&
+      typeof item.quote === 'string' &&
+      item.quote.length <= 5000 &&
+      ['name', 'role'].every(
+        (k) => typeof item[k] === 'string' && (item[k] as string).length <= 200,
+      ) &&
+      ['image', 'logo'].every((k) => typeof item[k] === 'string');
+    if (!ok)
+      return r(
+        `items.${i}`,
+        'Each testimonial needs a quote (up to 5,000 characters), name, role, image and logo',
+      );
+    // image is checked by safeUrls; logo isn't one of its keys.
+    const logo = (item as Props).logo as string;
+    if (logo.length > 2048 || !isSafeUrl(logo, { image: true }))
+      r(`items.${i}.logo`, 'Use an http(s) or site-relative image URL');
+  });
+  check.object(p, 'theme', r);
+  check.object(p, 'settings', r);
+};
+
 const RICH_TEXT_MAX = 100_000;
 
 /**
@@ -179,6 +207,7 @@ export const WEBSITE_SPEC: DocumentSpec = {
     SitePart: {
       check: block((p, r) => check.oneOf(p, 'part', r, ['header', 'footer'])),
     },
+    Testimonials: { check: block(testimonials) },
     ProcessSteps: { check: block(processSteps) },
     Form: {
       check: block((p, r) => {

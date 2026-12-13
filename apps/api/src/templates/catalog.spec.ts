@@ -24,6 +24,7 @@ import {
 
 type EditorDefault = NewsletterDesign & { id: string; description: string };
 type Workspace = {
+  instanceId?: string;
   pages: { id: string; name: string; path: string; data: PuckDocument }[];
   parts: { header: PuckDocument; footer: PuckDocument };
   articleTemplate: PuckDocument;
@@ -43,7 +44,14 @@ const { createDefaultWorkspace } = await editorModule<{
 const QA_PAGES = new Set(['/services-html-test']);
 
 function cloudline(): WebsiteContent {
-  const ws = createDefaultWorkspace();
+  // The editor prefixes page and block ids with a random per-copy instanceId;
+  // the catalog needs the same ids on every run.
+  const fresh = createDefaultWorkspace();
+  const ws = fresh.instanceId
+    ? (JSON.parse(
+        JSON.stringify(fresh).replaceAll(`${fresh.instanceId}-`, 'cloudline-'),
+      ) as Workspace)
+    : fresh;
   return {
     pages: ws.pages
       .filter((p) => !QA_PAGES.has(p.path))
@@ -82,7 +90,7 @@ const fromEditor: Unversioned[] = [
     kind: 'WEB' as const,
     name: 'Cloudline',
     description:
-      'A publication site with home, about, services, newsletter archive, contact and privacy pages.',
+      'A publication site with home, about, services, advertise, sponsor, newsletter archive, contact and privacy pages.',
     website: cloudline(),
   },
 ];

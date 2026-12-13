@@ -1,14 +1,9 @@
 /* Preset thumbnails are bundled assets, intentionally loaded without an image optimizer. */
 /* eslint-disable @next/next/no-img-element */
 import { useEffect, useRef, useState } from "react";
-import { sectionCatalog } from "@/puck/website/section-library";
+import { useWebsiteTemplate } from "./website-template-context";
 import styles from "./section-library.module.css";
 
-const categories = [
-  "All sections",
-  "Layouts",
-  ...new Set(sectionCatalog.map((item) => item.category)),
-];
 export function SectionLibrary({
   location,
   initial,
@@ -20,6 +15,13 @@ export function SectionLibrary({
   onClose: () => void;
   onApply: (id: string) => void;
 }) {
+  const design = useWebsiteTemplate();
+  const sectionCatalog = design?.sections ?? [];
+  const categories = [
+    "All sections",
+    "Layouts",
+    ...new Set(sectionCatalog.map((item) => item.category)),
+  ];
   const dialog = useRef<HTMLDialogElement>(null);
   const [category, setCategory] = useState("All sections");
   const [search, setSearch] = useState("");
@@ -105,7 +107,7 @@ export function SectionLibrary({
             <div className={styles.libraryIntro}>
               <div>
                 <h3>Start with a section</h3>
-                <p>Choose a blank section or an editable Cloudline design.</p>
+                <p>Choose a blank section or an editable {design?.name ?? "website"} design.</p>
               </div>
               <input
                 aria-label="Search sections"

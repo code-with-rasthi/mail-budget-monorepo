@@ -1,3 +1,4 @@
+import { validTestimonials } from "./testimonials-model.ts";
 export type ProcessStep = {
   title: string;
   description: string;
@@ -275,6 +276,14 @@ export function customHtmlDocument(html: string, css: string) {
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src https: http: data:; font-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"><style>html{color-scheme:light}body{margin:0;font-family:Arial,sans-serif;color:#102b50}*{box-sizing:border-box}${css.slice(0, 30000)}</style></head><body>${html.slice(0, 100000)}</body></html>`;
 }
 export function validBuilderProps(type: string, props: Record<string, unknown>): boolean {
+  if (type === "Button")
+    return (
+      (props.pageId === undefined ||
+        (typeof props.pageId === "string" && props.pageId.length <= 200)) &&
+      (props.newTab === undefined || typeof props.newTab === "boolean")
+    );
+  if (type === "Testimonials")
+    return validTestimonials(props.items) && object(props.theme) && object(props.settings);
   if (type === "ProcessSteps") return validProcessSteps(props.steps) && object(props.options);
   if (type === "Form")
     return (

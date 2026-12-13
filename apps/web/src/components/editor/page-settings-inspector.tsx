@@ -1,8 +1,10 @@
 "use client";
 
 import type { WebsiteRoot } from "@/puck/website/model";
+import type { WebsiteSitePart } from "@/puck/website/page-site-parts";
 import { EditorIcon } from "./editor-icon";
 import styles from "./editor-shell.module.css";
+import switchStyles from "./page-site-part-switches.module.css";
 
 export function PageSettingsInspector({
   pageName,
@@ -11,6 +13,8 @@ export function PageSettingsInspector({
   saveLabel,
   pagePath,
   onEditDetails,
+  sitePartVisibility,
+  onSitePartChange,
 }: {
   pageName: string;
   saveLabel: string;
@@ -18,6 +22,8 @@ export function PageSettingsInspector({
   onEditDetails?: () => void;
   value: Partial<WebsiteRoot>;
   onChange: (patch: Partial<WebsiteRoot>) => void;
+  sitePartVisibility?: Record<WebsiteSitePart, boolean>;
+  onSitePartChange?: (part: WebsiteSitePart, show: boolean) => void;
 }) {
   const background = value.background ?? "#FFFFFF";
   return (
@@ -44,6 +50,30 @@ export function PageSettingsInspector({
                 Edit page details
               </button>
             </div>
+          )}
+          {sitePartVisibility && onSitePartChange && (
+            <fieldset className={switchStyles.group}>
+              <legend>Header and footer</legend>
+              {(["header", "footer"] as const).map((part) => (
+                <label key={part} className={switchStyles.row}>
+                  <span>Show {part}</span>
+                  <span className={switchStyles.switch}>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      aria-label={`Show ${part}`}
+                      aria-describedby="page-parts-hint"
+                      checked={sitePartVisibility[part]}
+                      onChange={(event) => onSitePartChange(part, event.target.checked)}
+                    />
+                    <span aria-hidden="true" className={switchStyles.track} />
+                  </span>
+                </label>
+              ))}
+              <p id="page-parts-hint" className={styles.pageSettingsHint}>
+                Applies only to this page. Device visibility in Advanced still applies.
+              </p>
+            </fieldset>
           )}
           {!value.partOnly && (
             <>

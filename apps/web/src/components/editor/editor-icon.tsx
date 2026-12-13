@@ -22,6 +22,7 @@ export type IconName =
   | "globe"
   | "mail"
   | "desktop"
+  | "tablet"
   | "phone"
   | "check"
   | "arrow"
@@ -38,6 +39,12 @@ export type IconName =
   | "divider";
 
 const paths: Record<IconName, ReactNode> = {
+  tablet: (
+    <>
+      <rect x="5" y="2" width="14" height="20" rx="2" />
+      <path d="M10 19h4" />
+    </>
+  ),
   link: (
     <>
       <path d="m10 13 4-4m-6 6-1 1a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0m2 2 1-1a3.5 3.5 0 0 1 5 5l-4 4a3.5 3.5 0 0 1-5 0" />
