@@ -133,11 +133,14 @@ describe('Website (e2e)', () => {
   });
 
   it('applying Cloudline copies its pages and parts (without the QA page)', async () => {
+    const catalog = await as(ada)
+      .get(`/v1/templates/${cloudlineId}`)
+      .expect(200);
     const res = await as(ada)
       .post(`${base}/website/apply-template`, { templateId: cloudlineId })
       .expect(200);
     expect(res.body).toMatchObject({
-      template: { catalogKey: 'cloudline', version: 1 },
+      template: { catalogKey: 'cloudline', version: catalog.body.version },
       published: null,
       hasUnpublishedChanges: true,
     });
@@ -147,6 +150,8 @@ describe('Website (e2e)', () => {
       '/about',
       '/newsletter',
       '/services',
+      '/advertise',
+      '/sponsor',
       '/contact',
       '/privacy',
     ]);
