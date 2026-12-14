@@ -1,69 +1,87 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useDashboard } from "@/dashboard/store";
-import { createWebsiteSettings } from "@/dashboard/data";
-import { makeId, type NavLink, type WebsiteSettings } from "@/dashboard/model";
+import {
+  findMenus,
+  linkDestination,
+  menuTitle,
+  normalizeHref,
+  setMenuItems,
+  type MenuItem,
+  type SiteMenu,
+} from "@/dashboard/site-docs";
+import {
+  canEditWebsite,
+  catalogCard,
+  templatePagePaths,
+  useWebsiteOverview,
+  type WebsiteOverview,
+  type WebsitePageSummary,
+  type WebsitePart,
+} from "@/dashboard/website-api";
+import { api, type ApiError } from "@/lib/api";
+import { SITE_DOMAIN } from "@/lib/publication";
 import { Icon } from "./icon";
-import { Badge, Button, Field, Modal, Panel } from "./ui";
+import { Badge, Button, Empty, Field, Modal, Panel } from "./ui";
 import { TemplateVisual } from "./templates";
 import s from "./dashboard.module.css";
 
-const sitePages = ["Home", "Newsletters", "About", "Subscribe"];
 type Place = "header" | "footer";
-
-function useWebsite() {
-  const { state, setState, publication } = useDashboard();
-  const site =
-    state.websites[publication.id] ??
-    createWebsiteSettings(publication.id, publication.name, publication.description);
-  // Every edit counts as one change waiting to be published.
-  function update(change: (site: WebsiteSettings) => Partial<WebsiteSettings>) {
-    setState((st) => {
-      const current =
-        st.websites[publication.id] ??
-        createWebsiteSettings(publication.id, publication.name, publication.description);
-      return {
-        ...st,
-        websites: {
-          ...st.websites,
-          [publication.id]: {
-            ...current,
-            ...change(current),
-            unpublishedChanges: current.unpublishedChanges + 1,
-          },
-        },
-      };
-    });
-  }
-  return { site, update };
+interface Editing {
+  menu: number;
+  /** Index of the link in its menu; undefined when adding one. */
+  item?: number;
 }
 
-function LinkForm({ place, link, onClose }: { place: Place; link?: NavLink; onClose: () => void }) {
-  const { update } = useWebsite();
-  const { notify } = useDashboard();
-  const [error, setError] = useState("");
+function formatWhen(iso: string) {
+  return new Date(iso).toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function LinkForm({
+  place,
+  menus,
+  editing,
+  saving,
+  error,
+  onSave,
+  onRemove,
+  onClose,
+}: {
+  place: Place;
+  menus: SiteMenu[];
+  editing: Editing;
+  saving: boolean;
+  error: string;
+  onSave: (menu: number, item: MenuItem) => void;
+  onRemove: () => void;
+  onClose: () => void;
+}) {
+  const link = editing.item === undefined ? undefined : menus[editing.menu].items[editing.item];
+  const [problem, setProblem] = useState("");
   function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
     const label = String(data.get("label")).trim();
-    const raw = String(data.get("href")).trim();
-    if (!label) return setError("Give this link a name.");
-    if (!raw) return setError("Add a destination, such as /about or https://example.com.");
-    const href = /^(https?:\/\/|mailto:|\/)/.test(raw) ? raw : "/" + raw;
-    update((site) => ({
-      [place]: link
-        ? site[place].map((l) => (l.id === link.id ? { ...l, label, href } : l))
-        : [...site[place], { id: makeId("link"), label, href, visible: true }],
-    }));
-    notify("Link saved. Publish your changes to update the demo website.");
-    onClose();
-  }
-  function remove() {
-    if (!link) return;
-    update((site) => ({ [place]: site[place].filter((l) => l.id !== link.id) }));
-    notify("Link removed. Publish your changes to update the demo website.");
-    onClose();
+    const raw = String(data.get("href") ?? "").trim();
+    if (!label) return setProblem("Give this link a name.");
+    if (!raw && !link?.pageId)
+      return setProblem("Add a destination, such as /about or https://example.com.");
+    setProblem("");
+    const menu = data.has("menu") ? Number(data.get("menu")) : editing.menu;
+    // A changed destination replaces the template page link with a plain href.
+    const keepsPage = link?.pageId && raw === "";
+    const item: MenuItem = keepsPage
+      ? { ...link!, label }
+      : { ...(link ?? {}), label, href: normalizeHref(raw), pageId: undefined };
+    if (!keepsPage) delete item.pageId;
+    onSave(menu, item);
   }
   return (
     <Modal
@@ -71,37 +89,115 @@ function LinkForm({ place, link, onClose }: { place: Place; link?: NavLink; onCl
       onClose={onClose}
     >
       <form onSubmit={save}>
-        <Field label="Link name">
-          <input name="label" defaultValue={link?.label} maxLength={40} placeholder="About" />
-        </Field>
-        <Field label="Destination">
-          <input name="href" defaultValue={link?.href} maxLength={300} placeholder="/about" />
-        </Field>
-        {error && (
-          <p role="alert" className={s.error}>
-            {error}
-          </p>
-        )}
-        <div className={s.formActions}>
-          {link && (
-            <Button variant="danger" onClick={remove}>
-              Remove link
-            </Button>
+        <fieldset className={s.plainFieldset} disabled={saving}>
+          <Field label="Link name">
+            <input name="label" defaultValue={link?.label} maxLength={40} placeholder="About" />
+          </Field>
+          <Field
+            label="Destination"
+            hint={
+              link?.pageId
+                ? "Leave empty to keep linking to the page it points to now."
+                : "A page such as /about, a section such as #latest, or a full web address."
+            }
+          >
+            <input
+              name="href"
+              defaultValue={link?.pageId ? "" : link?.href}
+              maxLength={300}
+              placeholder={link?.pageId ? "Linked page" : "/about"}
+            />
+          </Field>
+          {editing.item === undefined && menus.length > 1 && (
+            <Field label="Column">
+              <select name="menu" defaultValue={editing.menu}>
+                {menus.map((m) => (
+                  <option key={m.index} value={m.index}>
+                    {menuTitle(m.name)}
+                  </option>
+                ))}
+              </select>
+            </Field>
           )}
-          <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary">
-            Save link
-          </Button>
-        </div>
+          {(problem || error) && (
+            <p role="alert" className={s.error}>
+              {problem || error}
+            </p>
+          )}
+          <div className={s.formActions}>
+            {link && (
+              <Button variant="danger" onClick={onRemove}>
+                Remove link
+              </Button>
+            )}
+            <Button onClick={onClose}>Cancel</Button>
+            <Button type="submit" variant="primary">
+              {saving ? "Saving…" : "Save link"}
+            </Button>
+          </div>
+        </fieldset>
       </form>
     </Modal>
   );
 }
 
-function Navigation({ place, links }: { place: Place; links: NavLink[] }) {
-  const { update } = useWebsite();
-  const [editing, setEditing] = useState<NavLink | "new" | null>(null);
+function Navigation({
+  place,
+  publicationId,
+  pagePaths,
+  canEdit,
+  onChanged,
+}: {
+  place: Place;
+  publicationId: string;
+  pagePaths: Record<string, string>;
+  canEdit: boolean;
+  onChanged: () => void;
+}) {
+  const { notify } = useDashboard();
+  const [part, setPart] = useState<WebsitePart | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const url = "/publications/" + publicationId + "/website/parts/" + place;
+
+  useEffect(() => {
+    let active = true;
+    api<WebsitePart>(url)
+      .then((p) => active && setPart(p))
+      .catch((err: ApiError) => active && setLoadError(err.message));
+    return () => {
+      active = false;
+    };
+  }, [url]);
+
+  const menus = part ? findMenus(part.data) : [];
   const title = place === "header" ? "Header Navigation" : "Footer Navigation";
+
+  async function save(next: SiteMenu["items"], menu: number, message: string) {
+    if (!part) return;
+    setSaving(true);
+    setError("");
+    try {
+      const saved = await api<WebsitePart>(url, {
+        method: "PUT",
+        body: { version: part.version, data: setMenuItems(part.data, menu, next) },
+      });
+      setPart(saved);
+      onChanged();
+      notify(message);
+      setEditing(null);
+    } catch (err) {
+      const e = err as ApiError;
+      setError(e.message);
+      // Someone else saved first: show their version so the next try starts from it.
+      if (e.code === "version_conflict") api<WebsitePart>(url).then(setPart, () => {});
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <Panel className={s.navPanel}>
       <table className={s.navTable}>
@@ -110,51 +206,66 @@ function Navigation({ place, links }: { place: Place; links: NavLink[] }) {
             <th scope="col">{title}</th>
             <th scope="col">Destination</th>
             <th scope="col">
-              <button className={s.addLink} onClick={() => setEditing("new")}>
-                <Icon name="plus" size={14} />
-                Add Link
-              </button>
+              {canEdit && menus.length > 0 && (
+                <button className={s.addLink} onClick={() => setEditing({ menu: 0 })}>
+                  <Icon name="plus" size={14} />
+                  Add Link
+                </button>
+              )}
             </th>
           </tr>
         </thead>
         <tbody>
-          {links.map((link) => (
-            <tr key={link.id} data-hidden={!link.visible}>
-              <td>{link.label}</td>
-              <td>{link.href}</td>
-              <td>
-                <div className={s.navActions}>
-                  <button
-                    className={s.editButton}
-                    aria-pressed={link.visible}
-                    aria-label={(link.visible ? "Hide " : "Show ") + link.label + " in " + place}
-                    title={link.visible ? "Shown in menu. Click to hide" : "Hidden. Click to show"}
-                    onClick={() =>
-                      update((site) => ({
-                        [place]: site[place].map((l) =>
-                          l.id === link.id ? { ...l, visible: !l.visible } : l,
-                        ),
-                      }))
-                    }
-                  >
-                    <Icon name={link.visible ? "eye" : "eyeOff"} size={16} />
-                  </button>
-                  <button
-                    className={s.editButton}
-                    aria-label={"Edit " + link.label}
-                    title="Edit link"
-                    onClick={() => setEditing(link)}
-                  >
-                    <Icon name="edit" size={16} />
-                  </button>
-                </div>
-              </td>
-            </tr>
-          ))}
-          {!links.length && (
+          {menus.map((menu) => [
+            menus.length > 1 && (
+              <tr key={"group-" + menu.index} className={s.navGroup}>
+                <th scope="rowgroup" colSpan={3}>
+                  {menuTitle(menu.name)}
+                </th>
+              </tr>
+            ),
+            ...menu.items.map((link, i) => (
+              <tr key={menu.index + "-" + i}>
+                <td>{link.label}</td>
+                <td>{linkDestination(link, pagePaths)}</td>
+                <td>
+                  {canEdit && (
+                    <div className={s.navActions}>
+                      <button
+                        className={s.editButton}
+                        aria-label={"Edit " + link.label}
+                        title="Edit link"
+                        onClick={() => {
+                          setError("");
+                          setEditing({ menu: menu.index, item: i });
+                        }}
+                      >
+                        <Icon name="edit" size={16} />
+                      </button>
+                    </div>
+                  )}
+                </td>
+              </tr>
+            )),
+            !menu.items.length && (
+              <tr key={"empty-" + menu.index}>
+                <td colSpan={3} className={s.muted}>
+                  No links yet.
+                </td>
+              </tr>
+            ),
+          ])}
+          {!part && (
             <tr>
               <td colSpan={3} className={s.muted}>
-                No links yet.
+                {loadError || "Loading links…"}
+              </td>
+            </tr>
+          )}
+          {part && !menus.length && (
+            <tr>
+              <td colSpan={3} className={s.muted}>
+                This design’s {place} has no menu. Add one in the website editor.
               </td>
             </tr>
           )}
@@ -163,63 +274,182 @@ function Navigation({ place, links }: { place: Place; links: NavLink[] }) {
       {editing && (
         <LinkForm
           place={place}
-          link={editing === "new" ? undefined : editing}
+          menus={menus}
+          editing={editing}
+          saving={saving}
+          error={error}
           onClose={() => setEditing(null)}
+          onSave={(menu, item) => {
+            const items =
+              editing.item === undefined
+                ? [...menus[menu].items, item]
+                : menus[menu].items.map((l, i) => (i === editing.item ? item : l));
+            void save(items, menu, "Link saved. Publish to update your live website.");
+          }}
+          onRemove={() =>
+            void save(
+              menus[editing.menu].items.filter((_, i) => i !== editing.item),
+              editing.menu,
+              "Link removed. Publish to update your live website.",
+            )
+          }
         />
       )}
     </Panel>
   );
 }
 
-export function WebsiteScreen() {
-  const { state, setState, publication, templates, domains, notify, record } = useDashboard();
-  const { site, update } = useWebsite();
-  const selected =
-    templates.find((t) => t.id === state.selectedWeb[publication.id]) ??
-    templates.find((t) => t.id === "cloudline")!;
-  const address = domains[0]?.name ?? publication.slug + ".mailbudget.example";
-  function publish() {
-    const time = new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-    setState((st) => ({
-      ...st,
-      websites: {
-        ...st.websites,
-        [publication.id]: { ...site, lastPublished: "Today, " + time, unpublishedChanges: 0 },
-      },
-    }));
-    record("Published website changes in the demo.");
-    notify("Changes marked as published in this demo. Website hosting is not connected yet.");
+function SearchSettings({
+  home,
+  publicationId,
+  canEdit,
+  onSaved,
+}: {
+  home: WebsitePageSummary;
+  publicationId: string;
+  canEdit: boolean;
+  onSaved: (page: WebsitePageSummary) => void;
+}) {
+  const { notify } = useDashboard();
+  const [error, setError] = useState("");
+  async function save(field: "seoTitle" | "seoDescription", value: string) {
+    const v = value.trim() || null;
+    if (v === home[field]) return;
+    setError("");
+    try {
+      const page = await api<WebsitePageSummary>(
+        "/publications/" + publicationId + "/website/pages/" + home.id,
+        { method: "PATCH", body: { version: home.version, [field]: v } },
+      );
+      onSaved(page);
+      notify("Saved. Publish to update your live website.");
+    } catch (err) {
+      setError((err as ApiError).message);
+    }
   }
-  function saveField(field: "siteTitle" | "metaDescription", value: string) {
-    const v = value.trim();
-    if (v === site[field]) return;
-    update(() => ({ [field]: v }));
+  return (
+    <Panel className={s.seoPanel}>
+      <h2>Search &amp; Sharing</h2>
+      <p>Control how your website appears in search results and social media.</p>
+      <div className={s.seoFields}>
+        <Field label="Site Title">
+          <input
+            key={home.id + "-title-" + home.version}
+            defaultValue={home.seoTitle ?? ""}
+            placeholder={home.title}
+            maxLength={70}
+            disabled={!canEdit}
+            onBlur={(e) => save("seoTitle", e.target.value)}
+          />
+        </Field>
+        <Field label="Meta Description">
+          <input
+            key={home.id + "-description-" + home.version}
+            defaultValue={home.seoDescription ?? ""}
+            placeholder="A sentence about your publication"
+            maxLength={160}
+            disabled={!canEdit}
+            onBlur={(e) => save("seoDescription", e.target.value)}
+          />
+        </Field>
+      </div>
+      {error && (
+        <p className={s.error} role="alert">
+          {error}
+        </p>
+      )}
+    </Panel>
+  );
+}
+
+function Website({
+  site,
+  onUpdate,
+}: {
+  site: WebsiteOverview;
+  onUpdate: (next: WebsiteOverview) => void;
+}) {
+  const { publication, templates, notify, record } = useDashboard();
+  const canEdit = canEditWebsite(publication);
+  const [pagePaths, setPagePaths] = useState<Record<string, string>>({});
+  const [publishing, setPublishing] = useState(false);
+  const templateId = site.template?.id;
+  const samples = templates.filter((t) => t.kind !== "Newsletter" && t.publicationId === null);
+  const design = site.template
+    ? catalogCard({ ...site.template, description: null }, samples)
+    : null;
+  // Custom domains are still sample data, so the real subdomain is shown.
+  const address = publication.slug + "." + SITE_DOMAIN;
+  const home = site.pages.find((p) => p.type === "HOME") ?? site.pages.find((p) => p.path === "/");
+
+  useEffect(() => {
+    if (!templateId) return;
+    let active = true;
+    templatePagePaths(templateId)
+      .then((paths) => active && setPagePaths(paths))
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [templateId]);
+
+  // Each saved draft change moves the website one revision ahead of what's live.
+  const changed = () =>
+    onUpdate({ ...site, revision: site.revision + 1, hasUnpublishedChanges: true });
+
+  async function publish() {
+    setPublishing(true);
+    try {
+      await api("/publications/" + publication.id + "/website/publish", {
+        method: "POST",
+        body: { revision: site.revision },
+      });
+      onUpdate(await api<WebsiteOverview>("/publications/" + publication.id + "/website"));
+      record("Published the website.");
+      notify("Website published.");
+    } catch (err) {
+      const e = err as ApiError;
+      notify(e.message);
+      if (e.code === "version_conflict")
+        api<WebsiteOverview>("/publications/" + publication.id + "/website").then(
+          onUpdate,
+          () => {},
+        );
+    } finally {
+      setPublishing(false);
+    }
   }
+
   return (
     <>
       <div className={s.websiteTop}>
         <Panel className={s.sitePreview}>
-          <Link
-            href={selected.id === "cloudline" ? "/templates/cloudline" : "/dashboard/web-templates"}
-            target={selected.id === "cloudline" ? "_blank" : undefined}
-            aria-label={"Preview the " + selected.name + " website"}
-          >
-            <TemplateVisual template={selected} />
-          </Link>
+          {design && (
+            <Link
+              href={design.preview?.href ?? "/dashboard/web-templates"}
+              target={design.preview ? "_blank" : undefined}
+              aria-label={"Preview the " + design.name + " design"}
+            >
+              <TemplateVisual template={design} />
+            </Link>
+          )}
         </Panel>
         <Panel className={s.sitePages}>
           <h2>Your Pages</h2>
           <ul>
-            {sitePages.map((page) => (
-              <li key={page}>
+            {site.pages.map((page) => (
+              <li key={page.id}>
                 <span className={s.sitePageIcon}>
-                  <Icon name={page === "Home" ? "home" : "posts"} size={18} />
+                  <Icon name={page.type === "HOME" ? "home" : "posts"} size={18} />
                 </span>
-                <strong>{page}</strong>
+                <strong>
+                  {page.title}
+                  <small className={s.muted}> {page.path}</small>
+                </strong>
                 <Link
                   href="/editor"
                   className={s.editButton}
-                  aria-label={"Edit the " + page + " page"}
+                  aria-label={"Edit the " + page.title + " page"}
                   title="Edit in the website editor"
                 >
                   <Icon name="edit" size={16} />
@@ -229,7 +459,7 @@ export function WebsiteScreen() {
           </ul>
         </Panel>
         <Panel className={s.publishCard}>
-          {site.lastPublished ? (
+          {site.published ? (
             <Badge status="Published" />
           ) : (
             <Badge status="Draft">Not published</Badge>
@@ -238,57 +468,89 @@ export function WebsiteScreen() {
           <dl>
             <div>
               <dt>Template</dt>
-              <dd>{selected.name}</dd>
+              <dd>{site.template?.name ?? "None"}</dd>
             </div>
             <div>
               <dt>Last Published</dt>
-              <dd>{site.lastPublished ?? "Never"}</dd>
+              <dd>{site.published ? formatWhen(site.published.publishedAt) : "Never"}</dd>
             </div>
             <div>
               <dt>Unpublished Changes</dt>
-              <dd>{String(site.unpublishedChanges).padStart(2, "0")}</dd>
+              <dd>{site.hasUnpublishedChanges ? "Waiting to publish" : "None"}</dd>
             </div>
           </dl>
           <div className={s.publishActions}>
-            <Button
-              variant="primary"
-              onClick={publish}
-              disabled={!!site.lastPublished && !site.unpublishedChanges}
-            >
-              Publish Changes
-            </Button>
+            {canEdit && (
+              <Button
+                variant="primary"
+                onClick={publish}
+                disabled={publishing || !site.hasUnpublishedChanges}
+              >
+                {publishing ? "Publishing…" : "Publish Changes"}
+              </Button>
+            )}
             <Link href="/dashboard/domains" className={s.button + " " + s.secondary}>
               Domain Settings
             </Link>
           </div>
         </Panel>
       </div>
+      {!canEdit && (
+        <p className={s.info}>
+          Only owners, admins and editors can change and publish the website.
+        </p>
+      )}
       <div className={s.navGrid}>
-        <Navigation place="header" links={site.header} />
-        <Navigation place="footer" links={site.footer} />
+        {(["header", "footer"] as const).map((place) => (
+          <Navigation
+            key={place + "-" + site.template?.id}
+            place={place}
+            publicationId={publication.id}
+            pagePaths={pagePaths}
+            canEdit={canEdit}
+            onChanged={changed}
+          />
+        ))}
       </div>
-      <Panel className={s.seoPanel}>
-        <h2>Search &amp; Sharing</h2>
-        <p>Control how your website appears in search results and social media.</p>
-        <div className={s.seoFields}>
-          <Field label="Site Title">
-            <input
-              key={publication.id + "-title"}
-              defaultValue={site.siteTitle}
-              maxLength={70}
-              onBlur={(e) => saveField("siteTitle", e.target.value)}
-            />
-          </Field>
-          <Field label="Meta Description">
-            <input
-              key={publication.id + "-description"}
-              defaultValue={site.metaDescription}
-              maxLength={160}
-              onBlur={(e) => saveField("metaDescription", e.target.value)}
-            />
-          </Field>
-        </div>
-      </Panel>
+      {home && (
+        <SearchSettings
+          home={home}
+          publicationId={publication.id}
+          canEdit={canEdit}
+          onSaved={(page) =>
+            onUpdate({
+              ...site,
+              revision: site.revision + 1,
+              hasUnpublishedChanges: true,
+              pages: site.pages.map((p) => (p.id === page.id ? { ...p, ...page } : p)),
+            })
+          }
+        />
+      )}
     </>
   );
+}
+
+export function WebsiteScreen() {
+  const { publication } = useDashboard();
+  const { load, set, reload } = useWebsiteOverview(publication.id);
+  if (load.state === "loading") return <p className={s.pageStatus}>Loading your website…</p>;
+  if (load.state === "error")
+    return (
+      <Empty title="Your website couldn't be loaded" description={load.message}>
+        <Button onClick={reload}>Try again</Button>
+      </Empty>
+    );
+  if (!load.value)
+    return (
+      <Empty
+        title="Your website isn't set up yet"
+        description="Pick a design to create your website's pages, header and footer. You can change everything afterwards."
+      >
+        <Link href="/dashboard/web-templates" className={s.button + " " + s.primary}>
+          Choose a design
+        </Link>
+      </Empty>
+    );
+  return <Website key={publication.id} site={load.value} onUpdate={set} />;
 }

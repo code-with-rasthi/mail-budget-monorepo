@@ -1,0 +1,116 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, ApiError } from "@/lib/api";
+import type { DashboardTemplate, Publication } from "./model";
+
+export interface WebsitePageSummary {
+  id: string;
+  type: "HOME" | "PAGE" | string;
+  path: string;
+  title: string;
+  version: number;
+  position: number;
+  seoTitle: string | null;
+  seoDescription: string | null;
+  updatedAt: string;
+}
+export interface WebsiteOverview {
+  id: string;
+  revision: number;
+  template: { id: string; catalogKey: string | null; name: string; version: number | null } | null;
+  published: { number: number; sourceRevision: number; publishedAt: string } | null;
+  hasUnpublishedChanges: boolean;
+  pages: WebsitePageSummary[];
+  parts: { part: "header" | "footer" | "article-layout"; version: number; updatedAt: string }[];
+}
+export interface WebsitePart {
+  part: string;
+  version: number;
+  data: unknown;
+}
+export interface CatalogTemplate {
+  id: string;
+  catalogKey: string | null;
+  name: string;
+  description: string | null;
+  thumbnailUrl: string | null;
+}
+
+type Load<T> =
+  { state: "loading" } | { state: "ready"; value: T } | { state: "error"; message: string };
+
+/**
+ * The publication's website as the API has it. `value` is null when the
+ * publication has no website yet (no template applied).
+ */
+export function useWebsiteOverview(publicationId: string) {
+  const [load, setLoad] = useState<Load<WebsiteOverview | null>>({ state: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    api<WebsiteOverview>("/publications/" + publicationId + "/website")
+      .then((value) => active && setLoad({ state: "ready", value }))
+      .catch((err: ApiError) => {
+        if (!active) return;
+        if (err.code === "website_not_found") setLoad({ state: "ready", value: null });
+        else setLoad({ state: "error", message: err.message });
+      });
+    return () => {
+      active = false;
+    };
+  }, [publicationId, attempt]);
+  const reload = useCallback(() => setAttempt((n) => n + 1), []);
+  const set = useCallback(
+    (value: WebsiteOverview | null) => setLoad({ state: "ready", value }),
+    [],
+  );
+  return { load, reload, set };
+}
+
+/** Website designs in the catalog. */
+export function useWebCatalog() {
+  const [load, setLoad] = useState<Load<CatalogTemplate[]>>({ state: "loading" });
+  useEffect(() => {
+    let active = true;
+    api<{ items: CatalogTemplate[] }>("/templates?kind=website")
+      .then((r) => active && setLoad({ state: "ready", value: r.items }))
+      .catch((err: ApiError) => active && setLoad({ state: "error", message: err.message }));
+    return () => {
+      active = false;
+    };
+  }, []);
+  return load;
+}
+
+/** A catalog template in the dashboard's card shape, reusing the bundled preview when there is one. */
+export function catalogCard(
+  template: Pick<CatalogTemplate, "id" | "catalogKey" | "name" | "description"> & {
+    thumbnailUrl?: string | null;
+  },
+  samples: DashboardTemplate[],
+): DashboardTemplate {
+  const sample = samples.find((t) => t.id === template.catalogKey);
+  return {
+    ...(sample ?? { kind: "Web", style: "cloud", publicationId: null, collection: "Editorial" }),
+    id: template.id,
+    name: template.name,
+    description: template.description ?? sample?.description ?? "",
+    preview:
+      sample?.preview ??
+      (template.thumbnailUrl
+        ? { image: template.thumbnailUrl, href: template.thumbnailUrl }
+        : undefined),
+  } as DashboardTemplate;
+}
+
+/** Whether the signed-in person may change the website. */
+export function canEditWebsite(publication: Publication) {
+  return publication.permissions ? publication.permissions.includes("website.edit") : true;
+}
+
+/** Catalog page keys ("cloudline-about") → page paths ("/about"), for showing where menu links go. */
+export async function templatePagePaths(templateId: string): Promise<Record<string, string>> {
+  const t = await api<{ website?: { pages: { key: string; path: string }[] } }>(
+    "/templates/" + templateId,
+  );
+  return Object.fromEntries((t.website?.pages ?? []).map((p) => [p.key, p.path]));
+}

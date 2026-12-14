@@ -3,6 +3,14 @@ import Link from "next/link";
 import Image from "next/image";
 import { useState } from "react";
 import { useDashboard } from "@/dashboard/store";
+import {
+  canEditWebsite,
+  catalogCard,
+  useWebCatalog,
+  useWebsiteOverview,
+  type WebsiteOverview,
+} from "@/dashboard/website-api";
+import { api, type ApiError } from "@/lib/api";
 import { makeId, type DashboardTemplate } from "@/dashboard/model";
 import { Icon } from "./icon";
 import { Button, Badge, Modal, Search, Tabs, Empty, PageIntro, DemoNote } from "./ui";
@@ -150,10 +158,13 @@ export function TemplatePreview({
   template,
   onClose,
   onSelect,
+  live = false,
 }: {
   template: DashboardTemplate;
   onClose: () => void;
   onSelect?: () => void;
+  /** A real catalog design (applied through the API) rather than a demo preference. */
+  live?: boolean;
 }) {
   const website = template.kind !== "Newsletter";
   const supported = !!template.preview;
@@ -164,10 +175,12 @@ export function TemplatePreview({
         {template.description}
       </p>
       <div className={s.info} style={{ marginTop: 16 }}>
-        {website && supported
-          ? template.name +
-            " has a full website preview. The editor opens its existing independent workspace."
-          : "This is a dashboard concept preview. Selecting it updates your demo preference; an editable version is not connected yet."}
+        {live
+          ? "Using this design creates your website's pages, header and footer from it."
+          : website && supported
+            ? template.name +
+              " has a full website preview. The editor opens its existing independent workspace."
+            : "This is a dashboard concept preview. Selecting it updates your demo preference; an editable version is not connected yet."}
       </div>
       <div className={s.previewActions}>
         {supported && (
@@ -188,11 +201,11 @@ export function TemplatePreview({
         )}
         {onSelect && (
           <Button variant="primary" onClick={onSelect}>
-            Select for demo
+            {live ? "Use this design" : "Select for demo"}
           </Button>
         )}
       </div>
-      <DemoNote />
+      {!live && <DemoNote />}
     </Modal>
   );
 }
@@ -309,21 +322,36 @@ const COLLECTIONS = ["Editorial", "Loud & Clear", "Personal"] as const;
 function GalleryCard({
   template,
   inUse,
+  available,
+  canUse,
+  busy,
   onPreview,
   onUse,
 }: {
   template: DashboardTemplate;
   inUse: boolean;
+  available: boolean;
+  canUse: boolean;
+  busy: boolean;
   onPreview: () => void;
   onUse: () => void;
 }) {
   return (
     <article className={s.galleryCard} aria-label={template.name}>
       <TemplateVisual template={template} />
-      {inUse && <Badge status="Published">In Use</Badge>}
+      {inUse ? (
+        <Badge status="Published">In Use</Badge>
+      ) : (
+        !available && <Badge status="Draft">Coming soon</Badge>
+      )}
       <div className={s.galleryActions}>
-        <Button variant="primary" onClick={onUse} disabled={inUse}>
-          {inUse ? "In Use" : "Use Template"}
+        <Button
+          variant="primary"
+          onClick={onUse}
+          disabled={inUse || !available || !canUse || busy}
+          title={!available ? "This design isn't ready yet" : undefined}
+        >
+          {inUse ? "In Use" : busy ? "Applying…" : available ? "Use Template" : "Coming soon"}
         </Button>
         <Button onClick={onPreview}>Preview</Button>
       </div>
@@ -331,20 +359,75 @@ function GalleryCard({
   );
 }
 export function WebTemplatesScreen() {
-  const { publication, state, setState, templates, notify, record } = useDashboard();
+  const { publication, templates, notify, record } = useDashboard();
+  const catalog = useWebCatalog();
+  const { load: site, set: setSite } = useWebsiteOverview(publication.id);
+  const canUse = canEditWebsite(publication);
   const [tag, setTag] = useState("All");
   const [explore, setExplore] = useState<string | null>(null);
   const [preview, setPreview] = useState<DashboardTemplate | null>(null);
-  const web = templates.filter((t) => t.kind !== "Newsletter");
-  const current = web.find((t) => t.id === state.selectedWeb[publication.id]) ?? web[0];
+  const [replacing, setReplacing] = useState<DashboardTemplate | null>(null);
+  const [applying, setApplying] = useState<string | null>(null);
+  const [error, setError] = useState("");
+
+  if (catalog.state === "loading" || site.state === "loading")
+    return <p className={s.pageStatus}>Loading designs…</p>;
+  if (catalog.state === "error" || site.state === "error")
+    return (
+      <Empty
+        title="Designs couldn't be loaded"
+        description={
+          catalog.state === "error" ? catalog.message : (site as { message: string }).message
+        }
+      >
+        <Button onClick={() => window.location.reload()}>Try again</Button>
+      </Empty>
+    );
+
+  const website = site.value;
+  const samples = templates.filter((t) => t.kind !== "Newsletter" && t.publicationId === null);
+  const real = catalog.value.map((t) => catalogCard(t, samples));
+  const realKeys = new Set(catalog.value.map((t) => t.catalogKey));
+  // Designs shown in the dashboard that the server can't apply yet.
+  const upcoming = samples.filter((t) => !realKeys.has(t.id));
+  const available = new Set(real.map((t) => t.id));
+  const web = [...real, ...upcoming];
+  const current = website?.template
+    ? (real.find((t) => t.id === website.template!.id) ??
+      catalogCard({ ...website.template, description: null }, samples))
+    : null;
+  const featured = current ?? real[0];
   const shown = web.filter(
     (t) => tag === "All" || t.tags?.includes(tag as NonNullable<DashboardTemplate["tags"]>[number]),
   );
+
+  async function apply(t: DashboardTemplate, replace: boolean) {
+    setApplying(t.id);
+    setError("");
+    try {
+      const next = await api<WebsiteOverview>(
+        "/publications/" + publication.id + "/website/apply-template",
+        { method: "POST", body: { templateId: t.id, replace } },
+      );
+      setSite(next);
+      notify(
+        replace
+          ? t.name + " applied. Your live site changes when you publish."
+          : t.name + " is now your website design.",
+      );
+      record("Applied the " + t.name + " website design.");
+      setReplacing(null);
+      setPreview(null);
+    } catch (err) {
+      setError((err as ApiError).message);
+    } finally {
+      setApplying(null);
+    }
+  }
   function use(t: DashboardTemplate) {
-    setState((st) => ({ ...st, selectedWeb: { ...st.selectedWeb, [publication.id]: t.id } }));
-    notify(t.name + " is now your website template in this demo.");
-    record("Selected " + t.name + " as the demo website design.");
-    setPreview(null);
+    // Replacing a website's pages needs a clear yes first.
+    if (website?.pages.length) setReplacing(t);
+    else void apply(t, false);
   }
   function openPreview(t: DashboardTemplate) {
     if (t.preview) window.open(t.preview.href, "_blank", "noopener");
@@ -366,25 +449,51 @@ export function WebTemplatesScreen() {
           }}
         />
       </div>
-      {current && !explore && (
+      {error && (
+        <p className={s.error} role="alert">
+          {error}
+        </p>
+      )}
+      {!canUse && (
+        <p className={s.info}>Only owners, admins and editors can change the website design.</p>
+      )}
+      {featured && !explore && (
         <div className={s.featuredTemplate}>
           <button
             type="button"
             className={s.featuredVisual}
-            aria-label={"Preview " + current.name}
-            onClick={() => openPreview(current)}
+            aria-label={"Preview " + featured.name}
+            onClick={() => openPreview(featured)}
           >
-            <TemplateVisual template={current} large />
+            <TemplateVisual template={featured} large />
           </button>
           <section className={s.featuredInfo}>
-            <Badge status="Published">In Use</Badge>
-            <h2>{current.name}</h2>
-            <p>{current.description}</p>
+            {current ? (
+              <Badge status="Published">In Use</Badge>
+            ) : (
+              <Badge status="Draft">No design yet</Badge>
+            )}
+            <h2>{featured.name}</h2>
+            <p>
+              {current
+                ? featured.description
+                : "Your website starts from a design. Pick one to create its pages, header and footer. You can change everything afterwards."}
+            </p>
             <div className={s.featuredActions}>
-              <Link href="/editor" className={s.button + " " + s.primary}>
-                Customise
-              </Link>
-              <Button onClick={() => openPreview(current)}>Preview</Button>
+              {current ? (
+                <Link href="/editor" className={s.button + " " + s.primary}>
+                  Customise
+                </Link>
+              ) : (
+                <Button
+                  variant="primary"
+                  onClick={() => use(featured)}
+                  disabled={!canUse || !!applying}
+                >
+                  {applying === featured.id ? "Applying…" : "Use " + featured.name}
+                </Button>
+              )}
+              <Button onClick={() => openPreview(featured)}>Preview</Button>
             </div>
           </section>
         </div>
@@ -414,6 +523,9 @@ export function WebTemplatesScreen() {
                   key={t.id}
                   template={t}
                   inUse={t.id === current?.id}
+                  available={available.has(t.id)}
+                  canUse={canUse}
+                  busy={applying === t.id}
                   onPreview={() => openPreview(t)}
                   onUse={() => use(t)}
                 />
@@ -434,8 +546,26 @@ export function WebTemplatesScreen() {
         <TemplatePreview
           template={preview}
           onClose={() => setPreview(null)}
-          onSelect={() => use(preview)}
+          onSelect={available.has(preview.id) && canUse ? () => use(preview) : undefined}
+          live={available.has(preview.id)}
         />
+      )}
+      {replacing && (
+        <Modal title={"Switch to " + replacing.name + "?"} onClose={() => setReplacing(null)}>
+          <p className={s.muted}>
+            Your website’s pages, header and footer will be replaced with {replacing.name}’s. Edits
+            you made to them are lost. Your live site keeps showing the current design until you
+            publish.
+          </p>
+          <div className={s.formActions}>
+            <Button onClick={() => setReplacing(null)} disabled={!!applying}>
+              Cancel
+            </Button>
+            <Button variant="danger" onClick={() => apply(replacing, true)} disabled={!!applying}>
+              {applying ? "Applying…" : "Replace pages"}
+            </Button>
+          </div>
+        </Modal>
       )}
     </>
   );
