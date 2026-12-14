@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CLOUDINARY_URL_PATTERN } from '../assets/cloudinary.js';
 
 // Empty strings in .env count as "not set", so a provider can be left blank to disable it.
 const optional = z.preprocess(
@@ -28,6 +29,19 @@ export const envSchema = z.object({
   // Google sign-in is enabled only when both its id and secret are set.
   GOOGLE_CLIENT_ID: optional,
   GOOGLE_CLIENT_SECRET: optional,
+
+  // Media storage, from the Cloudinary console: cloudinary://<api_key>:<api_secret>@<cloud_name>.
+  // Uploads are turned off while it is unset.
+  CLOUDINARY_URL: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z
+      .string()
+      .regex(
+        CLOUDINARY_URL_PATTERN,
+        'CLOUDINARY_URL must look like cloudinary://<api_key>:<api_secret>@<cloud_name>',
+      )
+      .optional(),
+  ),
 });
 
 export type Env = z.infer<typeof envSchema>;

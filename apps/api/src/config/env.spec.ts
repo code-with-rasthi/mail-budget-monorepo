@@ -43,4 +43,17 @@ describe('validateEnv', () => {
       validateEnv({ ...base, GOOGLE_CLIENT_ID: '' }).GOOGLE_CLIENT_ID,
     ).toBeUndefined();
   });
+
+  it('accepts a cloudinary:// URL and rejects anything else', () => {
+    expect(
+      validateEnv({ ...base, CLOUDINARY_URL: 'cloudinary://k:s@cloud' })
+        .CLOUDINARY_URL,
+    ).toBe('cloudinary://k:s@cloud');
+    expect(validateEnv({ ...base, CLOUDINARY_URL: '' }).CLOUDINARY_URL).toBe(
+      undefined,
+    );
+    expect(() =>
+      validateEnv({ ...base, CLOUDINARY_URL: 'https://cloud' }),
+    ).toThrow(/CLOUDINARY_URL/);
+  });
 });
