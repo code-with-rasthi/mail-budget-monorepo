@@ -98,6 +98,7 @@ const paths: Record<string, ReactNode> = {
       <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
     </>
   ),
+  logout: <path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10" />,
   updown: <path d="m8 9 4-4 4 4M8 15l4 4 4-4" />,
   sidebar: <path d="M5 4v16m14-8H9m4-4-4 4 4 4" />,
   upload: (

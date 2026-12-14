@@ -1,7 +1,8 @@
 "use client";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { api, ApiError, safeNext, type Me, type MePublication } from "@/lib/api";
+import { imageProblem, uploadImage } from "@/lib/upload";
 import { AuthHeading, FormAlert, Loading, SubmitButton, TextField } from "./shell";
 import s from "./auth.module.css";
 
@@ -17,20 +18,8 @@ const CATEGORIES = [
   "Personal",
   "Other",
 ];
-const STEPS = ["Your publication", "Website address", "Website design"];
+const STEPS = ["Your publication", "Website address", "Logo"];
 
-// Screenshots bundled with the web app, for catalog designs that have no thumbnail yet.
-const LOCAL_PREVIEWS: Record<string, string> = {
-  cloudline: "/templates/cloudline/previews/hero.webp",
-  logoipsum: "/templates/logoipsum/previews/hero.svg",
-};
-interface CatalogTemplate {
-  id: string;
-  catalogKey: string | null;
-  name: string;
-  description: string | null;
-  thumbnailUrl: string | null;
-}
 type Availability =
   { state: "idle" | "checking" } | { state: "done"; available: boolean; reason?: string };
 
@@ -69,7 +58,7 @@ export function Onboarding() {
       .then((user) => {
         if (!active) return;
         if (user.publications.some((p) => p.onboardingCompletedAt)) return router.replace(next);
-        // A publication made earlier but not finished: pick up at the design step.
+        // A publication made earlier but not finished: pick up at the logo step.
         const unfinished = user.publications.find((p) => !p.onboardingCompletedAt);
         if (unfinished) {
           setPublication(unfinished);
@@ -135,7 +124,7 @@ export function Onboarding() {
         />
       )}
       {step === 2 && publication && (
-        <DesignStep publication={publication} onDone={() => router.replace(next)} />
+        <LogoStep publication={publication} onDone={() => router.replace(next)} />
       )}
     </>
   );
@@ -346,38 +335,45 @@ function AddressStep({
   );
 }
 
-function DesignStep({ publication, onDone }: { publication: MePublication; onDone: () => void }) {
-  const [templates, setTemplates] = useState<CatalogTemplate[] | null>(null);
-  const [chosen, setChosen] = useState<string | null>(null);
+function LogoStep({ publication, onDone }: { publication: MePublication; onDone: () => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(publication.logoUrl ?? null);
+  const [dragging, setDragging] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<"finish" | "skip" | null>(null);
 
+  // Local previews are object URLs; free each one when it is replaced or the step closes.
   useEffect(() => {
-    api<{ items: CatalogTemplate[] }>("/templates?kind=website")
-      .then((r) => {
-        setTemplates(r.items);
-        setChosen(r.items[0]?.id ?? null);
-      })
-      .catch(() => setTemplates([]));
-  }, []);
+    if (!preview?.startsWith("blob:")) return;
+    return () => URL.revokeObjectURL(preview);
+  }, [preview]);
 
-  async function finish(useTemplate: boolean) {
-    setBusy(useTemplate ? "finish" : "skip");
+  function choose(chosen: File | undefined) {
+    if (!chosen) return;
+    const problem = imageProblem(chosen);
+    setError(problem ?? "");
+    if (problem) return;
+    setFile(chosen);
+    setPreview(URL.createObjectURL(chosen));
+  }
+
+  function clear() {
+    setFile(null);
+    setPreview(null);
     setError("");
-    const base = "/publications/" + publication.id;
+    if (input.current) input.current.value = "";
+  }
+
+  async function finish(withLogo: boolean) {
+    setBusy(withLogo ? "finish" : "skip");
+    setError("");
     try {
-      if (useTemplate && chosen) {
-        try {
-          await api(base + "/website/apply-template", {
-            method: "POST",
-            body: { templateId: chosen },
-          });
-        } catch (err) {
-          // The website already has pages (from an earlier try): keep them.
-          if ((err as ApiError).status !== 409) throw err;
-        }
-      }
-      await api(base, { method: "PATCH", body: { onboardingCompleted: true } });
+      const body: { onboardingCompleted: true; logoAssetId?: string } = {
+        onboardingCompleted: true,
+      };
+      if (withLogo && file) body.logoAssetId = (await uploadImage(publication.id, file)).id;
+      await api("/publications/" + publication.id, { method: "PATCH", body });
       onDone();
     } catch (err) {
       setError((err as ApiError).message);
@@ -387,40 +383,62 @@ function DesignStep({ publication, onDone }: { publication: MePublication; onDon
 
   return (
     <>
-      <AuthHeading title="Pick a look for your website">
-        Start {publication.name} with a design. You can customise every page afterwards.
+      <AuthHeading title="Add your publication logo">
+        It appears on {publication.name}&apos;s website and emails. You can change it later in
+        Settings.
       </AuthHeading>
       {error && <FormAlert>{error}</FormAlert>}
-      {templates === null ? (
-        <Loading label="Loading designs…" />
-      ) : templates.length ? (
-        <div className={s.templateChoices} role="radiogroup" aria-label="Website design">
-          {templates.map((t) => (
+      <div
+        className={s.logoDrop}
+        data-dragging={dragging || undefined}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          choose(e.dataTransfer.files[0]);
+        }}
+      >
+        <span className={s.logoPreview}>
+          {preview ? (
+            // Previews are local blob: URLs or Cloudinary URLs, which next/image would need configuring for.
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={preview} alt={publication.name + " logo"} />
+          ) : (
+            <i aria-hidden="true">{publication.name.slice(0, 1).toUpperCase()}</i>
+          )}
+        </span>
+        <div className={s.logoText}>
+          <strong>{file ? file.name : preview ? "Current logo" : "Drop an image here"}</strong>
+          <small>PNG, JPG, WebP or GIF, up to 5 MB. A square image works best.</small>
+          <div className={s.logoButtons}>
             <button
               type="button"
-              key={t.id}
-              role="radio"
-              aria-checked={chosen === t.id}
-              className={s.templateChoice}
-              onClick={() => setChosen(t.id)}
+              className={s.secondaryButton}
+              onClick={() => input.current?.click()}
+              disabled={!!busy}
             >
-              <span className={s.templateThumb}>
-                {(t.thumbnailUrl ?? LOCAL_PREVIEWS[t.catalogKey ?? ""]) ? (
-                  // Catalog thumbnails can live on any host, so a plain img is used here.
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={t.thumbnailUrl ?? LOCAL_PREVIEWS[t.catalogKey ?? ""]} alt="" />
-                ) : (
-                  <i>{t.name.slice(0, 1)}</i>
-                )}
-              </span>
-              <strong>{t.name}</strong>
-              {t.description && <small>{t.description}</small>}
+              {preview ? "Choose another" : "Choose image"}
             </button>
-          ))}
+            {file && (
+              <button type="button" className={s.textButton} onClick={clear} disabled={!!busy}>
+                Remove
+              </button>
+            )}
+          </div>
         </div>
-      ) : (
-        <p className={s.muted}>No designs are available right now. You can choose one later.</p>
-      )}
+        <input
+          ref={input}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          hidden
+          aria-label="Publication logo"
+          onChange={(e) => choose(e.target.files?.[0])}
+        />
+      </div>
       <div className={s.stepActions}>
         <button
           type="button"
@@ -434,11 +452,11 @@ function DesignStep({ publication, onDone }: { publication: MePublication; onDon
           type="button"
           className={s.primaryButton}
           onClick={() => finish(true)}
-          disabled={!!busy || !chosen}
+          disabled={!!busy || !file}
           aria-busy={busy === "finish"}
         >
           {busy === "finish" && <span className={s.spinner} aria-hidden="true" />}
-          {busy === "finish" ? "Setting up…" : "Finish setup"}
+          {busy === "finish" ? "Uploading…" : "Finish setup"}
         </button>
       </div>
     </>

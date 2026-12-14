@@ -78,6 +78,7 @@ export interface MePublication {
   id: string;
   name: string;
   slug: string;
+  logoUrl: string | null;
   onboardingCompletedAt: string | null;
   role: string;
 }

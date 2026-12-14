@@ -16,6 +16,7 @@ const PUBLICATION_SELECT = {
   slug: true,
   description: true,
   logoAssetId: true,
+  logo: { select: { storageKey: true } },
   brandColor: true,
   category: true,
   language: true,
@@ -31,8 +32,17 @@ type PublicationRow = Prisma.PublicationGetPayload<{
 }>;
 
 /** The publication as the API returns it, with the caller's role and what it lets them do. */
-function view(publication: PublicationRow, role: MemberRole) {
-  return { ...publication, role, permissions: permissionsFor(role) };
+function view(
+  { logo, ...publication }: PublicationRow,
+  role: MemberRole,
+  urlFor: (storageKey: string) => string | null,
+) {
+  return {
+    ...publication,
+    logoUrl: logo ? urlFor(logo.storageKey) : null,
+    role,
+    permissions: permissionsFor(role),
+  };
 }
 
 function slugTaken() {
@@ -51,6 +61,10 @@ export class PublicationsService {
     private readonly assets: AssetsService,
   ) {}
 
+  private view(publication: PublicationRow, role: MemberRole) {
+    return view(publication, role, (key) => this.assets.urlFor(key));
+  }
+
   /** Publications the user is an active member of. */
   async listForUser(userId: string) {
     const memberships = await this.prisma.publicationMember.findMany({
@@ -58,7 +72,7 @@ export class PublicationsService {
       select: { role: true, publication: { select: PUBLICATION_SELECT } },
       orderBy: { createdAt: 'asc' },
     });
-    return memberships.map((m) => view(m.publication, m.role));
+    return memberships.map((m) => this.view(m.publication, m.role));
   }
 
   async get(publicationId: string, role: MemberRole) {
@@ -66,7 +80,7 @@ export class PublicationsService {
       where: { id: publicationId },
       select: PUBLICATION_SELECT,
     });
-    return view(publication, role);
+    return this.view(publication, role);
   }
 
   async slugAvailability(slug: string) {
@@ -124,7 +138,7 @@ export class PublicationsService {
           },
           select: PUBLICATION_SELECT,
         });
-        return view(publication, 'OWNER');
+        return this.view(publication, 'OWNER');
       } catch (err) {
         if (!isUniqueViolation(err)) throw err;
         if (input.slug || attempt >= 2) throw slugTaken();
@@ -160,7 +174,7 @@ export class PublicationsService {
         },
         select: PUBLICATION_SELECT,
       });
-      return view(publication, role);
+      return this.view(publication, role);
     } catch (err) {
       if (isUniqueViolation(err)) throw slugTaken();
       throw err;

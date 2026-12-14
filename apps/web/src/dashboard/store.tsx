@@ -2,12 +2,13 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useState,
   type ReactNode,
   type Dispatch,
   type SetStateAction,
 } from "react";
-import { createDashboardState, sampleAnalytics } from "./data";
+import { createDashboardState, type SampleSeed } from "./data";
 import { makeId, type DashboardState } from "./model";
 interface DashboardContextValue {
   state: DashboardState;
@@ -18,8 +19,25 @@ interface DashboardContextValue {
   record: (text: string) => void;
 }
 const DashboardContext = createContext<DashboardContextValue | null>(null);
-export function DashboardProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState(createDashboardState);
+const SELECTED_KEY = "mb:selected-publication";
+export function DashboardProvider({
+  children,
+  seeds,
+}: {
+  children: ReactNode;
+  seeds?: SampleSeed[];
+}) {
+  const [state, setState] = useState(() => {
+    const initial = createDashboardState(seeds);
+    // Reopen the publication picked last time, if it still belongs to this account.
+    const saved = typeof window === "undefined" ? null : localStorage.getItem(SELECTED_KEY);
+    return saved && initial.publications.some((p) => p.id === saved)
+      ? { ...initial, selectedId: saved }
+      : initial;
+  });
+  useEffect(() => {
+    localStorage.setItem(SELECTED_KEY, state.selectedId);
+  }, [state.selectedId]);
   const [message, setMessage] = useState("");
   function record(text: string) {
     setState((s) => ({
@@ -53,7 +71,7 @@ export function useDashboard() {
   return {
     ...context,
     publication,
-    analytics: sampleAnalytics[publication.id] ?? {
+    analytics: state.analytics[publication.id] ?? {
       visitors: 0,
       clickRate: 0,
       subscriberChange: "0%",

@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import type { LoginInput, SignUpInput } from './auth.schemas.js';
 import type { OAuthProfile, ProviderName } from './oauth-providers.js';
 import { DUMMY_HASH, hashPassword, verifyPassword } from './password.js';
+import { AssetsService } from '../assets/assets.service.js';
 import { REFRESH_TOKEN_TTL_MS, TokenService } from './token.service.js';
 
 export interface ClientInfo {
@@ -30,6 +31,7 @@ export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tokens: TokenService,
+    private readonly assets: AssetsService,
   ) {}
 
   /**
@@ -251,6 +253,7 @@ export class AuthService {
                 name: true,
                 slug: true,
                 logoAssetId: true,
+                logo: { select: { storageKey: true } },
                 onboardingCompletedAt: true,
               },
             },
@@ -266,10 +269,14 @@ export class AuthService {
       emailVerified: emailVerifiedAt !== null,
       hasPassword: passwordHash !== null,
       providers: accounts.map((a) => a.provider.toLowerCase()),
-      publications: memberships.map((m) => ({
-        ...m.publication,
-        role: m.role,
-      })),
+      publications: memberships.map(({ publication, role }) => {
+        const { logo, ...rest } = publication;
+        return {
+          ...rest,
+          logoUrl: logo ? this.assets.urlFor(logo.storageKey) : null,
+          role,
+        };
+      }),
     };
   }
 }

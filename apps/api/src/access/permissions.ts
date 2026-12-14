@@ -23,6 +23,7 @@ const MATRIX = {
   'subscribers.manage': ['OWNER', 'ADMIN'],
   'analytics.read': ['OWNER', 'ADMIN', 'EDITOR'],
   'domains.manage': ['OWNER', 'ADMIN'],
+  'assets.upload': ['OWNER', 'ADMIN', 'EDITOR', 'WRITER'], // logos, covers, avatars
 } as const satisfies Record<string, readonly MemberRole[]>;
 
 export type Permission = keyof typeof MATRIX;

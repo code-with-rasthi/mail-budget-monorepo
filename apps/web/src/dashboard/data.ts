@@ -6,6 +6,8 @@ import type {
   Asset,
   DashboardTemplate,
   WebsiteSettings,
+  Member,
+  Analytics,
 } from "./model";
 export const defaultPublication: Publication = {
   id: "your-publication",
@@ -177,23 +179,25 @@ function subscribers(publicationId: string, count: number): Subscriber[] {
     recentOpens: { opened: i >= count - 8 ? i % 4 : 12 - (i % 5), sent: 12 },
   }));
 }
-const assets: Asset[] = [
-  ["Clouds at daybreak", "decorations/clouds-left.png", "1.2 MB"],
-  ["The next chapter", "articles/ambient-computing.png", "840 KB"],
-  ["Notes on innovation", "articles/anthropic-claude.png", "620 KB"],
-  ["A world of ideas", "articles/ai-security.png", "780 KB"],
-  ["Editorial landscape", "articles/microsoft-campus.png", "920 KB"],
-  ["Our publication mark", "brand/logo.svg", "4 KB"],
-].map(([name, file, size], i) => ({
-  id: "your-publication-asset-" + i,
-  publicationId: "your-publication",
-  name,
-  url: "/templates/cloudline/" + file,
-  kind: "Image",
-  size,
-  alt: name,
-  date: "2026-12-02",
-}));
+function assets(publicationId: string): Asset[] {
+  return [
+    ["Clouds at daybreak", "decorations/clouds-left.png", "1.2 MB"],
+    ["The next chapter", "articles/ambient-computing.png", "840 KB"],
+    ["Notes on innovation", "articles/anthropic-claude.png", "620 KB"],
+    ["A world of ideas", "articles/ai-security.png", "780 KB"],
+    ["Editorial landscape", "articles/microsoft-campus.png", "920 KB"],
+    ["Our publication mark", "brand/logo.svg", "4 KB"],
+  ].map(([name, file, size], i) => ({
+    id: publicationId + "-asset-" + i,
+    publicationId,
+    name,
+    url: "/templates/cloudline/" + file,
+    kind: "Image",
+    size,
+    alt: name,
+    date: "2026-12-02",
+  }));
+}
 export function createWebsiteSettings(
   publicationId: string,
   title: string,
@@ -225,106 +229,106 @@ export function createWebsiteSettings(
     unpublishedChanges: 0,
   };
 }
-export function createDashboardState(): DashboardState {
-  return {
-    selectedId: defaultPublication.id,
-    publications: [
-      { ...defaultPublication },
-      {
-        ...defaultPublication,
-        id: "studio-notes",
-        name: "Studio Notes",
-        slug: "studio-notes",
-        logo: "SN",
-        color: "#75886e",
-        description: "A journal of work, ideas and the creative process.",
-      },
-    ],
-    posts: [...posts(defaultPublication.id, false), ...posts("studio-notes", true)],
-    subscribers: [
-      ...subscribers(defaultPublication.id, 12480),
-      ...subscribers("studio-notes", 240),
-    ],
-    assets,
-    templates: templates.map((t) => ({ ...t })),
-    domains: [
-      {
-        id: "domain-1",
-        publicationId: defaultPublication.id,
-        name: "journal.example.com",
-        status: "Pending",
-      },
-    ],
-    members: [
-      {
-        id: "owner-1",
-        publicationId: defaultPublication.id,
-        name: "Alex Morgan",
-        email: "alex@example.com",
-        role: "Owner",
-      },
-      {
-        id: "member-2",
-        publicationId: defaultPublication.id,
-        name: "Sam Taylor",
-        email: "sam@example.com",
-        role: "Editor",
-      },
-      {
-        id: "owner-2",
-        publicationId: "studio-notes",
-        name: "Alex Morgan",
-        email: "alex@example.com",
-        role: "Owner",
-      },
-    ],
-    activity: [
-      {
-        id: "activity-1",
-        publicationId: defaultPublication.id,
-        text: "Three stories that matter today was published in the sample library.",
-        time: "Dec 2",
-      },
-      {
-        id: "activity-2",
-        publicationId: defaultPublication.id,
-        text: "The Weekend Edit was added to your templates.",
-        time: "Dec 1",
-      },
-      {
-        id: "activity-3",
-        publicationId: defaultPublication.id,
-        text: "Your editorial team is ready to collaborate.",
-        time: "Nov 28",
-      },
-    ],
-    selectedWeb: { "your-publication": "cloudline", "studio-notes": "cloudline" },
-    selectedEmail: { "your-publication": "weekly-letter", "studio-notes": "weekly-letter" },
-    websites: {
-      [defaultPublication.id]: createWebsiteSettings(
-        defaultPublication.id,
-        defaultPublication.name,
-        defaultPublication.description,
-      ),
-      "studio-notes": createWebsiteSettings(
-        "studio-notes",
-        "Studio Notes",
-        "A journal of work, ideas and the creative process.",
-      ),
+/** A publication to fill with sample content. "full" is the rich demo set, "small" a lighter one. */
+export interface SampleSeed {
+  publication: Publication;
+  size: "full" | "small";
+  owner: { name: string; email: string; role: Member["role"] };
+}
+
+const DEMO_SEEDS: SampleSeed[] = [
+  {
+    publication: { ...defaultPublication },
+    size: "full",
+    owner: { name: "Alex Morgan", email: "alex@example.com", role: "Owner" },
+  },
+  {
+    publication: {
+      ...defaultPublication,
+      id: "studio-notes",
+      name: "Studio Notes",
+      slug: "studio-notes",
+      logo: "SN",
+      color: "#75886e",
+      description: "A journal of work, ideas and the creative process.",
     },
+    size: "small",
+    owner: { name: "Alex Morgan", email: "alex@example.com", role: "Owner" },
+  },
+];
+
+/**
+ * Sample workspace state. With no seeds it is the standalone demo; the
+ * dashboard passes the signed-in account's publications instead, so the
+ * sample content sits under their real names until each screen uses the API.
+ */
+export function createDashboardState(seeds: SampleSeed[] = DEMO_SEEDS): DashboardState {
+  const full = seeds.filter((seed) => seed.size === "full");
+  return {
+    selectedId: seeds[0]?.publication.id ?? "",
+    publications: seeds.map((seed) => ({ ...seed.publication })),
+    posts: seeds.flatMap((seed) => posts(seed.publication.id, seed.size === "small")),
+    subscribers: seeds.flatMap((seed) =>
+      subscribers(seed.publication.id, seed.size === "full" ? 12480 : 240),
+    ),
+    assets: full.flatMap((seed) => assets(seed.publication.id)),
+    templates: templates.map((t) =>
+      t.publicationId ? { ...t, publicationId: seeds[0]?.publication.id ?? null } : { ...t },
+    ),
+    domains: full.map((seed, i) => ({
+      id: "domain-" + (i + 1),
+      publicationId: seed.publication.id,
+      name: "journal.example.com",
+      status: "Pending",
+    })),
+    members: seeds.flatMap((seed, i) => [
+      { id: "owner-" + (i + 1), publicationId: seed.publication.id, ...seed.owner },
+      ...(seed.size === "full"
+        ? [
+            {
+              id: "member-" + (i + 1),
+              publicationId: seed.publication.id,
+              name: "Sam Taylor",
+              email: "sam@example.com",
+              role: "Editor" as const,
+            },
+          ]
+        : []),
+    ]),
+    activity: full.flatMap((seed) =>
+      [
+        ["Three stories that matter today was published in the sample library.", "Dec 2"],
+        ["The Weekend Edit was added to your templates.", "Dec 1"],
+        ["Your editorial team is ready to collaborate.", "Nov 28"],
+      ].map(([text, time], i) => ({
+        id: seed.publication.id + "-activity-" + (i + 1),
+        publicationId: seed.publication.id,
+        text,
+        time,
+      })),
+    ),
+    selectedWeb: Object.fromEntries(seeds.map((seed) => [seed.publication.id, "cloudline"])),
+    selectedEmail: Object.fromEntries(seeds.map((seed) => [seed.publication.id, "weekly-letter"])),
+    websites: Object.fromEntries(
+      seeds.map((seed) => [
+        seed.publication.id,
+        createWebsiteSettings(
+          seed.publication.id,
+          seed.publication.name,
+          seed.publication.description,
+        ),
+      ]),
+    ),
+    analytics: Object.fromEntries(
+      seeds.map((seed) => [
+        seed.publication.id,
+        sampleAnalytics[seed.size === "full" ? "your-publication" : "studio-notes"],
+      ]),
+    ),
   };
 }
 
-export const sampleAnalytics: Record<
-  string,
-  {
-    visitors: number;
-    clickRate: number;
-    subscriberChange: string;
-    visitorChange: string;
-    growth: number[];
-  }
-> = {
+export const sampleAnalytics: Record<string, Analytics> = {
   "your-publication": {
     visitors: 24860,
     clickRate: 6.1,
