@@ -2,38 +2,15 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { api, ApiError, safeNext, type Me, type MePublication } from "@/lib/api";
+import { CATEGORIES, SITE_DOMAIN, slugify } from "@/lib/publication";
 import { imageProblem, uploadImage } from "@/lib/upload";
 import { AuthHeading, FormAlert, Loading, SubmitButton, TextField } from "./shell";
 import s from "./auth.module.css";
 
-/** Root domain shown after a publication's subdomain. Hosting is configured later. */
-const SITE_DOMAIN = process.env.NEXT_PUBLIC_SITE_DOMAIN ?? "mailbudget.app";
-const CATEGORIES = [
-  "Technology",
-  "Business",
-  "Culture",
-  "Lifestyle",
-  "Education",
-  "Health",
-  "Personal",
-  "Other",
-];
 const STEPS = ["Your publication", "Website address", "Logo"];
 
 type Availability =
   { state: "idle" | "checking" } | { state: "done"; available: boolean; reason?: string };
-
-/** "Café Weekly!" → "cafe-weekly", trimmed to the API's 40-character limit. */
-export function slugify(name: string) {
-  return name
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40)
-    .replace(/-+$/, "");
-}
 
 const SLUG_MESSAGES: Record<string, string> = {
   invalid: "Use 3–40 lowercase letters, numbers and single hyphens.",

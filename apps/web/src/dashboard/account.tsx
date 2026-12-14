@@ -2,17 +2,22 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, type Me } from "@/lib/api";
+import type { ApiPublication } from "@/lib/publication";
 import { defaultPublication, type SampleSeed } from "./data";
-import { initials, type Member } from "./model";
+import { initials, type Member, type Publication } from "./model";
 
 interface AccountContextValue {
   me: Me;
+  /** The account's finished publications, with full details. */
+  publications: ApiPublication[];
   logout: () => Promise<void>;
 }
 const AccountContext = createContext<AccountContextValue | null>(null);
 
 type Status =
-  { state: "loading" } | { state: "ready"; me: Me } | { state: "error"; message: string };
+  | { state: "loading" }
+  | { state: "ready"; me: Me; publications: ApiPublication[] }
+  | { state: "error"; message: string };
 
 /**
  * Gate for the dashboard: only signed-in people who finished onboarding get
@@ -35,12 +40,13 @@ export function AccountProvider({
 
   useEffect(() => {
     let active = true;
-    api<Me>("/auth/me")
-      .then((me) => {
+    Promise.all([api<Me>("/auth/me"), api<{ items: ApiPublication[] }>("/publications")])
+      .then(([me, { items }]) => {
         if (!active) return;
-        if (!me.publications.some((p) => p.onboardingCompletedAt))
+        const publications = items.filter((p) => p.onboardingCompletedAt);
+        if (!publications.length)
           return router.replace("/onboarding?next=" + encodeURIComponent(here));
-        setStatus({ state: "ready", me });
+        setStatus({ state: "ready", me, publications });
       })
       .catch((err: ApiError) => {
         if (!active) return;
@@ -71,7 +77,9 @@ export function AccountProvider({
     }
   }
   return (
-    <AccountContext.Provider value={{ me: status.me, logout }}>{children}</AccountContext.Provider>
+    <AccountContext.Provider value={{ me: status.me, publications: status.publications, logout }}>
+      {children}
+    </AccountContext.Provider>
   );
 }
 
@@ -82,30 +90,57 @@ export function useAccount() {
 }
 
 const ROLES: Record<string, Member["role"]> = { OWNER: "Owner", WRITER: "Writer" };
+const ROLE_LABELS: Record<string, NonNullable<Publication["role"]>> = {
+  OWNER: "Owner",
+  ADMIN: "Admin",
+  EDITOR: "Editor",
+  WRITER: "Writer",
+};
+
+/** The sample team only knows Owner, Editor and Writer. */
+export function memberRole(apiRole: string): Member["role"] {
+  return ROLES[apiRole.toUpperCase()] ?? "Editor";
+}
+
+/**
+ * A publication from the API in the dashboard's shape. Sender and reply-to
+ * stay local until email sending is connected.
+ */
+export function toPublication(
+  p: ApiPublication,
+  me: Pick<Me, "email">,
+  current?: Publication,
+): Publication {
+  return {
+    ...defaultPublication,
+    ...current,
+    id: p.id,
+    name: p.name,
+    slug: p.slug,
+    description: p.description ?? "",
+    color: p.brandColor,
+    logo: initials(p.name),
+    logoUrl: p.logoUrl ?? undefined,
+    category: p.category,
+    permissions: p.permissions,
+    role: ROLE_LABELS[p.role.toUpperCase()] ?? "Editor",
+    sender: current?.sender ?? p.name,
+    replyTo: current?.replyTo ?? me.email,
+  };
+}
 
 /** The account's finished publications, as seeds for the sample workspace. */
-export function seedsFor(me: Me): SampleSeed[] {
-  return me.publications
-    .filter((p) => p.onboardingCompletedAt)
-    .map((p, i) => ({
-      publication: {
-        ...defaultPublication,
-        id: p.id,
-        name: p.name,
-        slug: p.slug,
-        logo: initials(p.name),
-        logoUrl: p.logoUrl ?? undefined,
-        description: "",
-        sender: p.name,
-        replyTo: me.email,
-      },
-      size: i === 0 ? "full" : "small",
-      owner: {
-        name: me.name ?? me.email,
-        email: me.email,
-        role: ROLES[p.role.toUpperCase()] ?? "Editor",
-      },
-    }));
+export function seedsFor(me: Me, publications: ApiPublication[]): SampleSeed[] {
+  return publications.map((p, i) => ({
+    publication: toPublication(p, me),
+    size: i === 0 ? "full" : "small",
+    owner: { name: me.name ?? me.email, email: me.email, role: memberRole(p.role) },
+  }));
+}
+
+/** Whether the signed-in person may change a publication's details. */
+export function canEditPublication(p: Publication) {
+  return p.permissions ? p.permissions.includes("publication.update") : true;
 }
 
 export function accountInitials(me: Me) {
