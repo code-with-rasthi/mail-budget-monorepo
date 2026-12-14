@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useDashboard } from "@/dashboard/store";
+import { accountInitials, useAccount } from "@/dashboard/account";
 import { PostComposer } from "./posts";
 import { Icon } from "./icon";
 import { Button, Modal, Search } from "./ui";
@@ -116,7 +117,13 @@ export function DashboardShell({ children }: { children: ReactNode }) {
         </button>
         <div className={s.publicationSwitch}>
           <span className={s.publicationAvatar} aria-hidden="true">
-            {publication.name.charAt(0).toUpperCase()}
+            {publication.logoUrl ? (
+              // Cloudinary URLs; next/image would need the host configured.
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={publication.logoUrl} alt="" />
+            ) : (
+              publication.name.charAt(0).toUpperCase()
+            )}
           </span>
           <span className={s.publicationName} aria-hidden="true">
             <strong>{publication.name}</strong>
@@ -196,13 +203,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             >
               <Icon name="bell" size={20} />
             </Button>
-            <Link
-              className={s.profileAvatar}
-              href="/dashboard/settings"
-              aria-label="Your profile and publication settings"
-            >
-              AM
-            </Link>
+            <AccountMenu />
           </div>
         </header>
         <main id="dashboard-content" className={s.content} tabIndex={-1}>
@@ -211,7 +212,8 @@ export function DashboardShell({ children }: { children: ReactNode }) {
         <footer className={s.footer}>
           <span>Made for your next chapter.</span>
           <span>
-            <i /> Demo workspace · No changes sent to a server
+            <i /> Sample content · Posts, subscribers and stats are examples until each screen is
+            connected
           </span>
         </footer>
       </div>
@@ -262,6 +264,74 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             You’re exploring sample data. All dashboard changes reset when you refresh.
           </p>
         </Modal>
+      )}
+    </div>
+  );
+}
+
+function AccountMenu() {
+  const { me, logout } = useAccount();
+  const [open, setOpen] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    function close(event: MouseEvent | KeyboardEvent) {
+      if (
+        event instanceof KeyboardEvent
+          ? event.key === "Escape"
+          : !box.current?.contains(event.target as Node)
+      )
+        setOpen(false);
+    }
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
+  return (
+    <div className={s.accountMenu} ref={box}>
+      <button
+        type="button"
+        className={s.profileAvatar}
+        aria-label={"Account menu for " + (me.name ?? me.email)}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        onClick={() => setOpen((v) => !v)}
+      >
+        {me.avatarUrl ? (
+          // Profile pictures come from the sign-in provider's own host.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={me.avatarUrl} alt="" referrerPolicy="no-referrer" />
+        ) : (
+          accountInitials(me)
+        )}
+      </button>
+      {open && (
+        <div className={s.accountPopover} role="menu">
+          <div className={s.accountWho}>
+            <strong>{me.name ?? "Your account"}</strong>
+            <small>{me.email}</small>
+          </div>
+          <Link href="/dashboard/settings" role="menuitem" onClick={() => setOpen(false)}>
+            <Icon name="settings" size={16} />
+            Settings
+          </Link>
+          <button
+            type="button"
+            role="menuitem"
+            disabled={leaving}
+            onClick={() => {
+              setLeaving(true);
+              void logout();
+            }}
+          >
+            <Icon name="logout" size={16} />
+            {leaving ? "Logging out…" : "Log out"}
+          </button>
+        </div>
       )}
     </div>
   );

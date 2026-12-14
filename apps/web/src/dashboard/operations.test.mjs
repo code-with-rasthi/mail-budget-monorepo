@@ -83,3 +83,26 @@ test("fixtures have unique IDs and valid publication/template relationships", ()
   assert.equal(state.subscribers.filter((s) => s.publicationId === "studio-notes").length, 240);
   assert.ok(state.subscribers.every((s) => s.joined <= "2026-12-09"));
 });
+
+test("a signed-in account's publications get the sample workspace under their own ids", () => {
+  const base = createDashboardState().publications[0];
+  const seeds = ["pub-a", "pub-b"].map((id, i) => ({
+    publication: { ...base, id, name: "Pub " + id, slug: id },
+    size: i === 0 ? "full" : "small",
+    owner: { name: "Writer", email: "writer@example.com", role: "Owner" },
+  }));
+  const state = createDashboardState(seeds);
+  assert.equal(state.selectedId, "pub-a");
+  assert.deepEqual(
+    state.publications.map((p) => p.id),
+    ["pub-a", "pub-b"],
+  );
+  const ids = new Set(["pub-a", "pub-b"]);
+  for (const list of [state.posts, state.subscribers, state.assets, state.domains, state.members])
+    for (const item of list) assert.ok(ids.has(item.publicationId), "no demo ids left behind");
+  assert.equal(state.subscribers.filter((s) => s.publicationId === "pub-a").length, 12480);
+  assert.equal(state.subscribers.filter((s) => s.publicationId === "pub-b").length, 240);
+  assert.equal(state.analytics["pub-a"].visitors, 24860);
+  assert.ok(state.websites["pub-b"] && state.selectedWeb["pub-b"]);
+  assert.ok(state.templates.every((t) => t.publicationId === null || ids.has(t.publicationId)));
+});
