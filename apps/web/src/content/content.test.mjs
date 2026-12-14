@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { postChanges, remotePostTarget, toArticle } from "./remote-post.ts";
+import { postChanges, remotePostTarget, templateOps, toArticle } from "./remote-post.ts";
 import { createDemoArticleDataset, DEMO_PUBLICATION_ID, isDemoArticle } from "./demo/articles.ts";
 import { articlesForSource } from "../puck/website/article-source.ts";
 import { queryArticles } from "../puck/website/queries.ts";
@@ -899,7 +899,55 @@ test("API posts map to editor articles, and saving sends only the fields that ch
   assert.deepEqual(remotePostTarget("?publication=" + id + "&post=" + id), {
     publicationId: id,
     postId: id,
+    templateId: null,
   });
   assert.equal(remotePostTarget("?publication=" + id), null);
   assert.equal(remotePostTarget("?publication=x&post=" + id), null);
+});
+
+test("email template edits become draft, save and discard calls for the API", () => {
+  const doc = (text) => ({
+    root: { props: {} },
+    content: [{ type: "EmailFooter", props: { id: "f", text } }],
+  });
+  const base = { id: "t1", name: "Weekly", body: doc("b"), email: doc("e") };
+  const saved = [
+    base,
+    {
+      id: "t2",
+      name: "Other",
+      body: doc("b"),
+      email: doc("e"),
+      draft: { name: "Other", body: doc("x"), email: doc("e") },
+    },
+  ];
+  // Untouched templates send nothing.
+  assert.deepEqual(templateOps(saved, saved), []);
+  const draft = { name: "Weekly", body: doc("new"), email: doc("e") };
+  assert.deepEqual(templateOps(saved, [{ ...base, draft }, saved[1]]), [
+    { type: "draft", id: "t1", design: draft },
+  ]);
+  // "Save template" changes the saved design; a dropped draft is discarded.
+  const now = [
+    { id: "t1", ...draft },
+    { ...saved[1], draft: undefined },
+  ];
+  assert.deepEqual(templateOps(saved, now), [
+    { type: "save", id: "t1", design: draft },
+    { type: "discard", id: "t2" },
+  ]);
+  // Templates the API doesn't have yet are created separately, not here.
+  assert.deepEqual(templateOps(saved, [...saved, { id: "local", ...draft }]), []);
+  assert.deepEqual(
+    remotePostTarget(
+      "?publication=" +
+        "01a2743d-052d-774a-bf74-f3abe0b567a2" +
+        "&template=01a2743d-052d-774a-bf74-f3abe0b567a3",
+    ),
+    {
+      publicationId: "01a2743d-052d-774a-bf74-f3abe0b567a2",
+      postId: null,
+      templateId: "01a2743d-052d-774a-bf74-f3abe0b567a3",
+    },
+  );
 });

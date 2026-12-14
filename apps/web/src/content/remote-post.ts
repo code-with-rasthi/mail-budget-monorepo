@@ -1,5 +1,11 @@
 import type { NewsletterData } from "../puck/newsletter/model";
-import type { ArticleDocument, AuthorProfile, BodyData } from "./model";
+import type {
+  ArticleDocument,
+  AuthorProfile,
+  BodyData,
+  NewsletterDesign,
+  SavedNewsletterTemplate,
+} from "./model";
 
 /**
  * Mapping between a post in the API and the editor's ArticleDocument.
@@ -10,13 +16,23 @@ export const LOCAL_PUBLICATION = "flywill";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** `/content?publication=<uuid>&post=<uuid>` opens that post from the API. */
-export function remotePostTarget(search: string): { publicationId: string; postId: string } | null {
+/**
+ * `/content?publication=<uuid>&post=<uuid>` opens that post from the API;
+ * `&template=<uuid>` instead opens one of the publication's email templates.
+ */
+export function remotePostTarget(
+  search: string,
+): { publicationId: string; postId: string | null; templateId: string | null } | null {
   const params = new URLSearchParams(search);
   const publicationId = params.get("publication");
-  const postId = params.get("post");
-  return publicationId && postId && UUID.test(publicationId) && UUID.test(postId)
-    ? { publicationId, postId }
+  const id = (key: string) => {
+    const value = params.get(key);
+    return value && UUID.test(value) ? value : null;
+  };
+  const postId = id("post");
+  const templateId = postId ? null : id("template");
+  return publicationId && UUID.test(publicationId) && (postId || templateId)
+    ? { publicationId, postId, templateId }
     : null;
 }
 
@@ -123,4 +139,63 @@ export function postChanges(
   if (!same(saved.authorIds ?? [], ids) && ids.every((id) => known.has(id)))
     changes.authorIds = ids;
   return changes;
+}
+
+/** A publication template as GET /publications/:id/templates/:templateId returns it. */
+export interface ApiTemplate {
+  id: string;
+  name: string;
+  description: string | null;
+  revision: number;
+  version: number;
+  hasUnsavedChanges: boolean;
+  updatedAt: string;
+  saved?: NewsletterDesign;
+  draft?: NewsletterDesign | null;
+}
+
+export function toSavedTemplate(template: ApiTemplate): SavedNewsletterTemplate {
+  const saved = template.saved!;
+  return {
+    id: template.id,
+    name: saved.name,
+    body: saved.body,
+    email: saved.email,
+    ...(template.draft ? { draft: template.draft } : {}),
+  };
+}
+
+export type TemplateOp =
+  /** "Save template": the saved design changed, so store it as the draft and save a version. */
+  | { type: "save"; id: string; design: NewsletterDesign }
+  | { type: "draft"; id: string; design: NewsletterDesign }
+  | { type: "discard"; id: string };
+
+const design = (t: NewsletterDesign): NewsletterDesign => ({
+  name: t.name,
+  body: t.body,
+  email: t.email,
+});
+
+/**
+ * What to send so the API's templates match the editor's. Only templates the
+ * API already has are compared: new ones are created when they're named, and
+ * the editor never deletes one.
+ */
+export function templateOps(
+  saved: readonly SavedNewsletterTemplate[],
+  current: readonly SavedNewsletterTemplate[],
+): TemplateOp[] {
+  const ops: TemplateOp[] = [];
+  for (const now of current) {
+    const before = saved.find((t) => t.id === now.id);
+    if (!before || before === now) continue;
+    if (!same(design(before), design(now))) {
+      ops.push({ type: "save", id: now.id, design: design(now) });
+      if (now.draft) ops.push({ type: "draft", id: now.id, design: now.draft });
+    } else if (now.draft && !same(before.draft, now.draft))
+      ops.push({ type: "draft", id: now.id, design: now.draft });
+    else if (!now.draft && before.draft) ops.push({ type: "discard", id: now.id });
+  }
+  return ops;
 }
