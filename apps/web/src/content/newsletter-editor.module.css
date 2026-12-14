@@ -107,6 +107,34 @@
   background: #f6f6f8;
   color: #465571;
 }
+.channels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.channels legend {
+  width: 100%;
+  margin-bottom: 7px;
+}
+.details .channels label {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  color: #465571;
+}
+.details .channels input {
+  width: auto;
+  accent-color: #dc7656;
+}
+.channels small {
+  width: 100%;
+  font-size: 10px;
+  line-height: 1.6;
+  color: #959cad;
+}
 .details textarea {
   resize: vertical;
   min-height: 65px;

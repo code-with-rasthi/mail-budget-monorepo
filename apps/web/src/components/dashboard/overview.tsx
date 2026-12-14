@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useDashboard } from "@/dashboard/store";
+import { postEditorHref, usePosts } from "@/dashboard/posts-api";
 import type { DashboardTemplate } from "@/dashboard/model";
 import { Icon } from "./icon";
 import { Badge, Panel, Tabs } from "./ui";
@@ -223,8 +224,24 @@ function GrowthChart() {
     </Panel>
   );
 }
+/** The three most recently edited posts, from the API. */
+function RecentPosts({ publicationId }: { publicationId: string }) {
+  const { load } = usePosts(publicationId);
+  if (load.state === "loading") return <p className={s.muted}>Loading posts…</p>;
+  if (load.state === "error") return <p className={s.muted}>{load.message}</p>;
+  if (!load.rows.length) return <p className={s.muted}>Your first story starts in Posts.</p>;
+  return load.rows.slice(0, 3).map((p) => (
+    <a href={postEditorHref(publicationId, p.id)} className={s.recentPost} key={p.id}>
+      <div>
+        <strong>{p.title}</strong>
+        <small>{p.note || p.post.byline || "Live"}</small>
+      </div>
+      <Badge status={p.status} />
+    </a>
+  ));
+}
 export function OverviewScreen() {
-  const { publication, templates, posts, domains, activity } = useDashboard();
+  const { publication, templates, domains, activity } = useDashboard();
   const [preview, setPreview] = useState<DashboardTemplate | null>(null);
   const cards = templates.filter((t) => !t.publicationId && t.kind !== "Newsletter").slice(0, 3);
   const setup = [
@@ -310,21 +327,7 @@ export function OverviewScreen() {
               <Icon name="arrow" size={13} />
             </Link>
           </div>
-          {posts.length ? (
-            posts.slice(0, 3).map((p) => (
-              <Link href="/dashboard/posts" className={s.recentPost} key={p.id}>
-                <div>
-                  <strong>{p.title}</strong>
-                  <small>
-                    {publication.name} · {p.audience}
-                  </small>
-                </div>
-                <Badge status={p.status} />
-              </Link>
-            ))
-          ) : (
-            <p className={s.muted}>Your first story starts in Posts.</p>
-          )}
+          <RecentPosts publicationId={publication.id} />
         </Panel>
         <Panel className={s.panelPadded}>
           <div className={s.sectionHeader}>

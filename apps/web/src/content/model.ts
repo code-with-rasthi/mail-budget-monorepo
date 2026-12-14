@@ -43,6 +43,9 @@ export type ArticleDocument = Article & {
   emailTemplate?: NewsletterData;
   templateId?: string;
   templateName?: string;
+  /** Where the post goes when published (API posts only; local drafts leave these out). */
+  publishOnWeb?: boolean;
+  sendEmail?: boolean;
 };
 export type ArticleRecord = {
   id: string;

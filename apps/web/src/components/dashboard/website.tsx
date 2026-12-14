@@ -393,6 +393,11 @@ function Website({
     };
   }, [templateId]);
 
+  // Menu links name a template page key, or (once saved from the editor) this website's page id.
+  const linkPaths = {
+    ...pagePaths,
+    ...Object.fromEntries(site.pages.map((p) => [p.id, p.path])),
+  };
   // Each saved draft change moves the website one revision ahead of what's live.
   const changed = () =>
     onUpdate({ ...site, revision: site.revision + 1, hasUnpublishedChanges: true });
@@ -446,14 +451,15 @@ function Website({
                   {page.title}
                   <small className={s.muted}> {page.path}</small>
                 </strong>
-                <Link
-                  href="/editor"
+                {/* A full page load: the editor keeps its state per load. */}
+                <a
+                  href={"/editor?publication=" + publication.id + "&page=" + page.id}
                   className={s.editButton}
                   aria-label={"Edit the " + page.title + " page"}
                   title="Edit in the website editor"
                 >
                   <Icon name="edit" size={16} />
-                </Link>
+                </a>
               </li>
             ))}
           </ul>
@@ -506,7 +512,7 @@ function Website({
             key={place + "-" + site.template?.id}
             place={place}
             publicationId={publication.id}
-            pagePaths={pagePaths}
+            pagePaths={linkPaths}
             canEdit={canEdit}
             onChanged={changed}
           />

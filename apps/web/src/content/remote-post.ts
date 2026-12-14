@@ -1,0 +1,126 @@
+import type { NewsletterData } from "../puck/newsletter/model";
+import type { ArticleDocument, AuthorProfile, BodyData } from "./model";
+
+/**
+ * Mapping between a post in the API and the editor's ArticleDocument.
+ * The editor's local checks expect one publication key on articles and author
+ * profiles, so API posts use it too; the real publication id lives in the store.
+ */
+export const LOCAL_PUBLICATION = "flywill";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** `/content?publication=<uuid>&post=<uuid>` opens that post from the API. */
+export function remotePostTarget(search: string): { publicationId: string; postId: string } | null {
+  const params = new URLSearchParams(search);
+  const publicationId = params.get("publication");
+  const postId = params.get("post");
+  return publicationId && postId && UUID.test(publicationId) && UUID.test(postId)
+    ? { publicationId, postId }
+    : null;
+}
+
+export interface ApiAuthor {
+  id: string;
+  displayName: string;
+  bio: string | null;
+  userId?: string | null;
+  status?: string;
+  /** From GET /authors: whether the signed-in person may put this author on a post. */
+  assignable?: boolean;
+}
+
+/** A post as GET /publications/:id/posts/:postId returns it. */
+export interface ApiFullPost {
+  id: string;
+  version: number;
+  status: "DRAFT" | "SCHEDULED" | "PUBLISHED" | "ARCHIVED";
+  title: string;
+  slug: string;
+  excerpt: string;
+  coverUrl: string | null;
+  body: BodyData;
+  emailSubject: string;
+  emailPreheader: string;
+  emailLayout: NewsletterData | null;
+  featured: boolean;
+  readingMinutes: number | null;
+  sendEmail: boolean;
+  publishOnWeb: boolean;
+  reviewRequestedAt: string | null;
+  publishedAt: string | null;
+  updatedAt: string;
+  byline: string;
+  authorIds: string[];
+  authors: ApiAuthor[];
+  categories: { id: string; name: string }[];
+  published: { versionId: string; sourceVersion: number; lastPublishedAt: string } | null;
+}
+
+export function toAuthorProfile(author: ApiAuthor): AuthorProfile {
+  return {
+    id: author.id,
+    publicationId: LOCAL_PUBLICATION,
+    displayName: author.displayName,
+    avatarUrl: "",
+    bio: author.bio ?? "",
+    ...(author.userId ? { userId: author.userId } : {}),
+  };
+}
+
+export function toArticle(post: ApiFullPost): ArticleDocument {
+  const live = post.status === "PUBLISHED";
+  return {
+    id: post.id,
+    publicationId: LOCAL_PUBLICATION,
+    title: post.title,
+    slug: post.slug,
+    excerpt: post.excerpt,
+    image: post.coverUrl ?? "",
+    href: "/articles/" + post.slug,
+    publishedAt: post.publishedAt ?? post.updatedAt,
+    author: post.byline,
+    authorIds: post.authorIds,
+    authors: post.authors.map(toAuthorProfile),
+    readingMinutes: post.readingMinutes ?? 3,
+    category: post.categories[0]?.name ?? "",
+    featured: post.featured,
+    status: live ? "published" : "draft",
+    emailSubject: post.emailSubject,
+    emailPreheader: post.emailPreheader,
+    body: post.body,
+    ...(post.emailLayout ? { emailTemplate: post.emailLayout } : {}),
+    publishOnWeb: post.publishOnWeb,
+    sendEmail: post.sendEmail,
+  };
+}
+
+const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The PATCH fields that differ between the last saved article and the
+ * current one. Category and publication date are set by the API, not here.
+ * Authors are sent only if every one exists in the API (`known`).
+ */
+export function postChanges(
+  saved: ArticleDocument,
+  current: ArticleDocument,
+  known: ReadonlySet<string>,
+): Record<string, unknown> {
+  const changes: Record<string, unknown> = {};
+  const text = ["title", "slug", "excerpt", "emailSubject", "emailPreheader"] as const;
+  for (const key of text) if (saved[key] !== current[key]) changes[key] = current[key];
+  if (saved.image !== current.image) changes.coverUrl = current.image.trim() || null;
+  if (saved.featured !== current.featured) changes.featured = current.featured;
+  if (saved.readingMinutes !== current.readingMinutes)
+    changes.readingMinutes = current.readingMinutes;
+  if (saved.publishOnWeb !== current.publishOnWeb) changes.publishOnWeb = current.publishOnWeb;
+  if (saved.sendEmail !== current.sendEmail) changes.sendEmail = current.sendEmail;
+  if (!same(saved.body, current.body)) changes.body = current.body;
+  if (!same(saved.emailTemplate ?? null, current.emailTemplate ?? null))
+    changes.emailLayout = current.emailTemplate ?? null;
+  const ids = current.authorIds ?? [];
+  if (!same(saved.authorIds ?? [], ids) && ids.every((id) => known.has(id)))
+    changes.authorIds = ids;
+  return changes;
+}

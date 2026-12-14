@@ -1,125 +1,115 @@
 "use client";
-import Link from "next/link";
 import { useState } from "react";
 import { useDashboard } from "@/dashboard/store";
-import { demoDate, formatDate, makeId, type Post, type PostStatus } from "@/dashboard/model";
+import type { ApiError } from "@/lib/api";
+import {
+  createPost,
+  deletePost,
+  postEditorHref,
+  publishPost,
+  requestReview,
+  toPostRow,
+  unpublishPost,
+  updatePost,
+  usePosts,
+  type PostRow,
+} from "@/dashboard/posts-api";
 import { Icon } from "./icon";
 import { Badge, Button, ChannelIcons, Empty, Field, Modal, Pagination, Panel, Tabs } from "./ui";
 import s from "./dashboard.module.css";
-export function PostComposer({ post, onClose }: { post?: Post; onClose: () => void }) {
-  const { publication, setState, notify, record } = useDashboard();
-  const [status, setStatus] = useState<PostStatus>(post?.status ?? "Draft");
+
+const PAGE_SIZE = 6;
+
+export function formatPostDate(iso: string) {
+  return new Date(iso).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+/** Website and Email checkboxes; a post always goes out on at least one of them. */
+function ChannelChoice({
+  web,
+  email,
+  disabled,
+  onChange,
+}: {
+  web: boolean;
+  email: boolean;
+  disabled?: boolean;
+  onChange: (next: { publishOnWeb: boolean; sendEmail: boolean }) => void;
+}) {
+  return (
+    <fieldset>
+      <legend className={s.muted}>Where this post goes</legend>
+      <div className={s.actions} style={{ marginTop: 8 }}>
+        <label className={s.checkLabel}>
+          <input
+            type="checkbox"
+            checked={web}
+            disabled={disabled || (web && !email)}
+            onChange={(e) => onChange({ publishOnWeb: e.target.checked, sendEmail: email })}
+          />
+          Website
+        </label>
+        <label className={s.checkLabel}>
+          <input
+            type="checkbox"
+            checked={email}
+            disabled={disabled || (email && !web)}
+            onChange={(e) => onChange({ publishOnWeb: web, sendEmail: e.target.checked })}
+          />
+          Email
+        </label>
+      </div>
+    </fieldset>
+  );
+}
+
+/** "New Post": creates a draft in the API, then opens it in the editor. */
+export function PostComposer({ onClose }: { onClose: () => void }) {
+  const { publication } = useDashboard();
+  const [channels, setChannels] = useState({ publishOnWeb: true, sendEmail: true });
   const [error, setError] = useState("");
-  function save(e: React.FormEvent<HTMLFormElement>) {
+  const [saving, setSaving] = useState(false);
+  async function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     const title = String(form.get("title") ?? "").trim();
     const excerpt = String(form.get("excerpt") ?? "").trim();
-    const date = String(form.get("date") ?? demoDate);
-    const channels = form.getAll("channels") as ("web" | "email")[];
-    if (!title) return setError("Give your post a title before saving.");
-    if (status === "Scheduled" && date <= demoDate)
-      return setError("Choose a sample schedule date after December 9, 2026.");
-    if (status !== "Draft" && !channels.length)
-      return setError("Choose at least one channel for this sample status.");
-    const updated: Post = {
-      id: post?.id ?? makeId("post"),
-      publicationId: publication.id,
-      title,
-      excerpt,
-      status,
-      audience: form.get("audience") as Post["audience"],
-      date,
-      opens: post?.opens ?? null,
-      channels,
-    };
-    setState((st) => ({
-      ...st,
-      posts: post
-        ? st.posts.map((p) =>
-            p.id === post.id && p.publicationId === publication.id ? updated : p,
-          )
-        : [updated, ...st.posts],
-    }));
-    record((post ? "Updated" : "Created") + " the demo post “" + title + "”.");
-    notify("Post saved in this demo. Nothing was published or sent.");
-    onClose();
+    if (!title) return setError("Give your post a title.");
+    setSaving(true);
+    setError("");
+    try {
+      const post = await createPost(publication.id, { title, excerpt, ...channels });
+      window.location.assign(postEditorHref(publication.id, post.id));
+    } catch (err) {
+      setError((err as ApiError).message);
+      setSaving(false);
+    }
   }
   return (
-    <Modal title={post ? "Edit post details" : "Create a new post"} onClose={onClose}>
+    <Modal title="Create a new post" onClose={onClose}>
       <form onSubmit={save}>
         <Field label="Post title">
-          <input
-            name="title"
-            required
-            maxLength={160}
-            defaultValue={post?.title}
-            placeholder="A story worth sharing"
-          />
+          <input name="title" required maxLength={200} placeholder="A story worth sharing" />
         </Field>
         <Field label="Excerpt">
           <textarea
             name="excerpt"
-            maxLength={500}
-            defaultValue={post?.excerpt}
+            maxLength={1000}
             placeholder="Give readers a reason to open your story…"
           />
         </Field>
-        <div className={s.fieldRow}>
-          <Field label="Demo status">
-            <select
-              name="status"
-              value={status}
-              onChange={(e) => setStatus(e.target.value as PostStatus)}
-            >
-              {["Draft", "Scheduled", "Published"].map((v) => (
-                <option key={v}>{v}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Audience">
-            <select name="audience" defaultValue={post?.audience ?? "Everyone"}>
-              {["Everyone", "Paid only", "Free + paid preview"].map((v) => (
-                <option key={v}>{v}</option>
-              ))}
-            </select>
-          </Field>
-        </div>
-        <Field label={status === "Scheduled" ? "Sample schedule date" : "Date"}>
-          <input
-            type="date"
-            name="date"
-            required
-            min={status === "Scheduled" ? "2026-12-10" : undefined}
-            defaultValue={post?.date ?? (status === "Scheduled" ? "2026-12-10" : demoDate)}
-          />
-        </Field>
-        <fieldset>
-          <legend className={s.muted}>Channels</legend>
-          <div className={s.actions} style={{ marginTop: 8 }}>
-            <label className={s.checkLabel}>
-              <input
-                type="checkbox"
-                name="channels"
-                value="web"
-                defaultChecked={post?.channels.includes("web") ?? true}
-              />
-              Website
-            </label>
-            <label className={s.checkLabel}>
-              <input
-                type="checkbox"
-                name="channels"
-                value="email"
-                defaultChecked={post?.channels.includes("email") ?? true}
-              />
-              Email
-            </label>
-          </div>
-        </fieldset>
+        <ChannelChoice
+          web={channels.publishOnWeb}
+          email={channels.sendEmail}
+          onChange={setChannels}
+        />
         <p className={s.info}>
-          This form edits sample metadata only. Published and Scheduled are demo statuses; no
-          website publication, email or scheduled job is created.
+          The post starts as a draft and opens in the editor. You can change where it goes until you
+          publish.
         </p>
         {error && (
           <p className={s.error} role="alert">
@@ -128,57 +118,71 @@ export function PostComposer({ post, onClose }: { post?: Post; onClose: () => vo
         )}
         <div className={s.formActions}>
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary">
-            Save demo post
+          <Button type="submit" variant="primary" disabled={saving}>
+            {saving ? "Creating…" : "Create and write"}
           </Button>
         </div>
       </form>
     </Modal>
   );
 }
+
 export function PostsScreen() {
-  const { posts, publication, setState, notify, record } = useDashboard();
+  const { publication, notify } = useDashboard();
+  const { load, reload } = usePosts(publication.id);
   const [tab, setTab] = useState("All");
   const [sort, setSort] = useState("default");
   const [page, setPage] = useState(1);
-  const [editing, setEditing] = useState<Post | "new" | null>(null);
-  const [viewing, setViewing] = useState<Post | null>(null);
-  const [removing, setRemoving] = useState<Post | null>(null);
-  const filtered = posts.filter((p) => tab === "All" || p.status === tab);
+  const [creating, setCreating] = useState(false);
+  const [viewingId, setViewingId] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<PostRow | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  // Rows changed in this session, so the list updates without a reload (null = deleted).
+  const [changed, setChanged] = useState<Record<string, PostRow | null>>({});
+  const canPublish = publication.permissions?.includes("posts.publish") ?? true;
+
+  if (load.state === "loading") return <p className={s.pageStatus}>Loading your posts…</p>;
+  if (load.state === "error")
+    return (
+      <Panel>
+        <Empty title="Your posts couldn’t be loaded" description={load.message}>
+          <Button onClick={reload}>Try again</Button>
+        </Empty>
+      </Panel>
+    );
+
+  const rows = load.rows
+    .map((row) => (row.id in changed ? changed[row.id] : row))
+    .filter((row): row is PostRow => !!row);
+  const filtered = rows.filter((p) => tab === "All" || p.status === tab);
   if (sort === "title") filtered.sort((a, b) => a.title.localeCompare(b.title));
   if (sort === "date") filtered.sort((a, b) => b.date.localeCompare(a.date));
-  if (sort === "opens") filtered.sort((a, b) => (b.opens ?? -1) - (a.opens ?? -1));
-  const currentPage = Math.min(page, Math.max(1, Math.ceil(filtered.length / 6)));
-  function duplicate(post: Post) {
-    setState((st) => ({
-      ...st,
-      posts: [
-        {
-          ...post,
-          id: makeId("post"),
-          title: post.title + " (copy)",
-          status: "Draft",
-          opens: null,
-          channels: [],
-          date: demoDate,
-        },
-        ...st.posts,
-      ],
-    }));
-    setTab("Draft");
-    setPage(1);
-    notify("An independent draft copy was added to this demo.");
+  const currentPage = Math.min(page, Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)));
+  const viewing = rows.find((row) => row.id === viewingId);
+  const pub = publication.id;
+
+  async function run(action: () => Promise<PostRow | null>, done: string) {
+    setBusy(true);
+    setError("");
+    try {
+      const row = await action();
+      if (row) setChanged((c) => ({ ...c, [row.id]: row }));
+      notify(done);
+      return true;
+    } catch (err) {
+      const e = err as ApiError;
+      setError(
+        e.code === "version_conflict"
+          ? "This post changed since the list loaded. Reload the page and try again."
+          : e.message,
+      );
+      return false;
+    } finally {
+      setBusy(false);
+    }
   }
-  function remove() {
-    if (!removing) return;
-    setState((st) => ({
-      ...st,
-      posts: st.posts.filter((p) => p.id !== removing.id || p.publicationId !== publication.id),
-    }));
-    record("Removed the demo post “" + removing.title + "”.");
-    setRemoving(null);
-    notify("Post removed from this demo.");
-  }
+
   return (
     <>
       <div className={s.toolbar}>
@@ -191,7 +195,7 @@ export function PostsScreen() {
           items={["All", "Published", "Scheduled", "Draft"].map((v) => ({
             value: v,
             label: v === "All" ? "All Posts" : v === "Draft" ? "Drafts" : v,
-            count: posts.filter((p) => v === "All" || p.status === v).length,
+            count: rows.filter((p) => v === "All" || p.status === v).length,
           }))}
         />
       </div>
@@ -209,18 +213,11 @@ export function PostsScreen() {
                       </button>
                     </th>
                     <th scope="col">Status</th>
-                    <th scope="col">Audience</th>
-                    <th scope="col">Sent to</th>
+                    <th scope="col">Goes to</th>
                     <th scope="col" aria-sort={sort === "date" ? "descending" : "none"}>
                       <button onClick={() => setSort("date")}>
                         Date
                         {sort === "date" && <Icon name="down" size={12} />}
-                      </button>
-                    </th>
-                    <th scope="col" aria-sort={sort === "opens" ? "descending" : "none"}>
-                      <button onClick={() => setSort("opens")}>
-                        Opens
-                        {sort === "opens" && <Icon name="down" size={12} />}
                       </button>
                     </th>
                     <th scope="col">
@@ -229,140 +226,197 @@ export function PostsScreen() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.slice((currentPage - 1) * 6, currentPage * 6).map((p) => (
-                    <tr key={p.id}>
-                      <td>
-                        <div className={s.tableTitle + " " + s.postTitle} data-status={p.status}>
-                          <button onClick={() => setViewing(p)}>{p.title}</button>
-                          <small>
-                            {p.status === "Draft"
-                              ? "Not sent"
-                              : "Issue #" +
-                                String(posts.length - posts.indexOf(p)).padStart(2, "0")}
-                          </small>
-                        </div>
-                      </td>
-                      <td>
-                        <Badge status={p.status} />
-                      </td>
-                      <td>{p.audience}</td>
-                      <td>
-                        <ChannelIcons channels={p.channels} />
-                      </td>
-                      <td>
-                        {p.status === "Draft" ? "Edited " : ""}
-                        {formatDate(p.date)}
-                        {p.status === "Scheduled" && ", 7:30"}
-                      </td>
-                      <td>{p.opens === null ? "—" : p.opens.toFixed(1) + "%"}</td>
-                      <td>
-                        <button
-                          className={s.editButton}
-                          aria-label={"Edit " + p.title}
-                          title="Edit details"
-                          onClick={() => setEditing(p)}
-                        >
-                          <Icon name="edit" size={16} />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                  {filtered
+                    .slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+                    .map((p) => (
+                      <tr key={p.id}>
+                        <td>
+                          <div className={s.tableTitle + " " + s.postTitle} data-status={p.status}>
+                            <button
+                              onClick={() => {
+                                setError("");
+                                setViewingId(p.id);
+                              }}
+                            >
+                              {p.title}
+                            </button>
+                            <small>{p.note || p.post.byline || "Live"}</small>
+                          </div>
+                        </td>
+                        <td>
+                          <Badge status={p.status} />
+                        </td>
+                        <td>
+                          <ChannelIcons channels={p.channels} />
+                        </td>
+                        <td>
+                          {p.status === "Published" ? "" : "Edited "}
+                          {formatPostDate(p.date)}
+                        </td>
+                        <td>
+                          <a
+                            className={s.editButton}
+                            aria-label={"Edit " + p.title}
+                            title="Open in the editor"
+                            href={postEditorHref(pub, p.id)}
+                          >
+                            <Icon name="edit" size={16} />
+                          </a>
+                        </td>
+                      </tr>
+                    ))}
                 </tbody>
               </table>
             </div>
-            {filtered.length > 6 && (
-              <Pagination page={currentPage} total={filtered.length} size={6} onChange={setPage} />
+            {filtered.length > PAGE_SIZE && (
+              <Pagination
+                page={currentPage}
+                total={filtered.length}
+                size={PAGE_SIZE}
+                onChange={setPage}
+              />
             )}
           </>
         ) : (
           <Empty
             title="A blank page, a fresh start"
-            description="Create a demo post to start shaping your next edition."
+            description={
+              rows.length
+                ? "No posts match this filter."
+                : "Write your first post. You choose whether it goes to your website, your subscribers’ inboxes, or both."
+            }
           >
-            <Button onClick={() => setTab("All")}>Reset filters</Button>
-            <Button variant="primary" onClick={() => setEditing("new")}>
+            {rows.length > 0 && <Button onClick={() => setTab("All")}>Show all posts</Button>}
+            <Button variant="primary" onClick={() => setCreating(true)}>
               Create post
             </Button>
           </Empty>
         )}
       </Panel>
-      {editing && (
-        <PostComposer
-          key={editing === "new" ? "new" : editing.id}
-          post={editing === "new" ? undefined : editing}
-          onClose={() => setEditing(null)}
-        />
-      )}
+      {creating && <PostComposer onClose={() => setCreating(false)} />}
       {viewing && (
-        <Modal title="Post details" onClose={() => setViewing(null)}>
+        <Modal title="Post details" onClose={() => setViewingId(null)}>
           <Badge status={viewing.status} />
+          {viewing.note && <span className={s.muted}> {viewing.note}</span>}
           <h2 className={s.detailTitle}>{viewing.title}</h2>
-          <p className={s.muted}>{publication.name}</p>
+          <p className={s.muted}>{viewing.post.byline || publication.name}</p>
           <dl className={s.detailMeta}>
             <div>
-              <dt>Audience</dt>
-              <dd>{viewing.audience}</dd>
+              <dt>{viewing.status === "Published" ? "Published" : "Last edited"}</dt>
+              <dd>{formatPostDate(viewing.date)}</dd>
             </div>
             <div>
-              <dt>Date</dt>
-              <dd>{formatDate(viewing.date)}, 2026</dd>
-            </div>
-            <div>
-              <dt>Channels</dt>
-              <dd>
-                <ChannelIcons channels={viewing.channels} />
-              </dd>
-            </div>
-            <div>
-              <dt>Open rate</dt>
-              <dd>{viewing.opens === null ? "No data yet" : viewing.opens + "%"}</dd>
+              <dt>Address</dt>
+              <dd>/articles/{viewing.post.slug}</dd>
             </div>
           </dl>
+          <ChannelChoice
+            web={viewing.post.publishOnWeb}
+            email={viewing.post.sendEmail}
+            disabled={busy}
+            onChange={(next) =>
+              run(
+                async () => toPostRow(await updatePost(pub, viewing.post, next)),
+                "Saved where this post goes.",
+              )
+            }
+          />
+          {viewing.post.sendEmail && (
+            <p className={s.info}>
+              Email sending isn’t connected yet, so publishing doesn’t email subscribers for now.
+            </p>
+          )}
           <p className={s.detailBody}>{viewing.excerpt || "No excerpt added yet."}</p>
-          <p className={s.info}>
-            This is a dashboard sample. It has no connected content-editor document. Opening the
-            editor takes you to your existing independent library.
-          </p>
+          {error && (
+            <p className={s.error} role="alert">
+              {error}
+            </p>
+          )}
           <div className={s.previewActions}>
-            <Button
-              onClick={() => {
-                setEditing(viewing);
-                setViewing(null);
-              }}
-            >
-              Edit demo details
-            </Button>
-            <Button
-              onClick={() => {
-                duplicate(viewing);
-                setViewing(null);
-              }}
-            >
-              Duplicate as draft
-            </Button>
+            {canPublish && (viewing.status !== "Published" || viewing.note) && (
+              <Button
+                disabled={busy}
+                onClick={() =>
+                  run(
+                    async () => toPostRow(await publishPost(pub, viewing.post)),
+                    "“" + viewing.title + "” is published.",
+                  )
+                }
+              >
+                {viewing.status === "Published" ? "Publish changes" : "Publish"}
+              </Button>
+            )}
+            {canPublish && viewing.status === "Published" && (
+              <Button
+                disabled={busy}
+                onClick={() =>
+                  run(
+                    async () => toPostRow(await unpublishPost(pub, viewing.post)),
+                    "“" + viewing.title + "” is unpublished.",
+                  )
+                }
+              >
+                Unpublish
+              </Button>
+            )}
+            {!canPublish && viewing.status !== "Published" && !viewing.post.reviewRequestedAt && (
+              <Button
+                disabled={busy}
+                onClick={() =>
+                  run(
+                    async () => toPostRow(await requestReview(pub, viewing.post)),
+                    "Sent to an editor for review.",
+                  )
+                }
+              >
+                Send for review
+              </Button>
+            )}
             <Button
               variant="danger"
+              disabled={busy}
               onClick={() => {
+                setError("");
                 setRemoving(viewing);
-                setViewing(null);
+                setViewingId(null);
               }}
             >
-              Remove
+              Delete
             </Button>
-            <Link className={s.button + " " + s.primary} href="/content">
-              Open content editor
-              <Icon name="external" size={14} />
-            </Link>
+            <a className={s.button + " " + s.primary} href={postEditorHref(pub, viewing.id)}>
+              Open in editor
+              <Icon name="edit" size={14} />
+            </a>
           </div>
         </Modal>
       )}
       {removing && (
-        <Modal title="Remove demo post?" onClose={() => setRemoving(null)}>
-          <p className={s.muted}>“{removing.title}” will be removed from this dashboard session.</p>
+        <Modal title="Delete this post?" onClose={() => setRemoving(null)}>
+          <p className={s.muted}>
+            “{removing.title}” will be removed from your posts
+            {removing.status === "Published" ? " and from your website" : ""}.
+          </p>
+          {error && (
+            <p className={s.error} role="alert">
+              {error}
+            </p>
+          )}
           <div className={s.formActions}>
             <Button onClick={() => setRemoving(null)}>Keep post</Button>
-            <Button variant="danger" onClick={remove}>
-              Remove post
+            <Button
+              variant="danger"
+              disabled={busy}
+              onClick={async () => {
+                const id = removing.id;
+                const ok = await run(async () => {
+                  await deletePost(pub, removing.post);
+                  setChanged((c) => ({ ...c, [id]: null }));
+                  return null;
+                }, "Post deleted.");
+                if (ok) setRemoving(null);
+              }}
+            >
+              Delete post
             </Button>
           </div>
         </Modal>
