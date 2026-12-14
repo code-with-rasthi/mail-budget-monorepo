@@ -211,16 +211,25 @@ export function Field({
   label,
   children,
   hint,
+  error,
 }: {
   label: string;
   children: ReactNode;
   hint?: string;
+  /** Shown instead of the hint, in red. */
+  error?: string;
 }) {
   return (
     <label className={s.field}>
       <span>{label}</span>
       {children}
-      {hint && <small>{hint}</small>}
+      {error ? (
+        <small className={s.fieldError} role="alert">
+          {error}
+        </small>
+      ) : (
+        hint && <small>{hint}</small>
+      )}
     </label>
   );
 }

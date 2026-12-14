@@ -31,9 +31,9 @@ export function DashboardWorkspace({ children }: { children: ReactNode }) {
 }
 
 function Workspace({ children }: { children: ReactNode }) {
-  const { me } = useAccount();
+  const { me, publications } = useAccount();
   return (
-    <DashboardProvider key={me.id} seeds={seedsFor(me)}>
+    <DashboardProvider key={me.id} seeds={seedsFor(me, publications)}>
       <DashboardShell>{children}</DashboardShell>
     </DashboardProvider>
   );

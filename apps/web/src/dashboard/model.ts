@@ -11,6 +11,11 @@ export interface Publication {
   logo: string;
   /** Uploaded logo image, when the publication has one. */
   logoUrl?: string;
+  category?: string | null;
+  /** What the signed-in person may do here, from the API. Absent for sample publications. */
+  permissions?: string[];
+  /** The signed-in person's role here. */
+  role?: "Owner" | "Admin" | "Editor" | "Writer";
   notifications: boolean;
   weeklyReport: boolean;
 }

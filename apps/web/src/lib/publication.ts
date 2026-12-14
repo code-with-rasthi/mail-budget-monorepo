@@ -1,0 +1,42 @@
+/** Root domain shown after a publication's subdomain. Hosting is configured later. */
+export const SITE_DOMAIN = process.env.NEXT_PUBLIC_SITE_DOMAIN ?? "mailbudget.app";
+
+export const CATEGORIES = [
+  "Technology",
+  "Business",
+  "Culture",
+  "Lifestyle",
+  "Education",
+  "Health",
+  "Personal",
+  "Other",
+];
+
+/** A publication as GET /publications and PATCH /publications/:id return it. */
+export interface ApiPublication {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  logoAssetId: string | null;
+  logoUrl: string | null;
+  brandColor: string;
+  category: string | null;
+  language: string;
+  timezone: string;
+  onboardingCompletedAt: string | null;
+  role: string;
+  permissions: string[];
+}
+
+/** "Café Weekly!" → "cafe-weekly", trimmed to the API's 40-character limit. */
+export function slugify(name: string) {
+  return name
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+    .replace(/-+$/, "");
+}

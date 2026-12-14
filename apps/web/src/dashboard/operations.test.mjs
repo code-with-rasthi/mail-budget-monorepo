@@ -106,3 +106,11 @@ test("a signed-in account's publications get the sample workspace under their ow
   assert.ok(state.websites["pub-b"] && state.selectedWeb["pub-b"]);
   assert.ok(state.templates.every((t) => t.publicationId === null || ids.has(t.publicationId)));
 });
+
+test("publication addresses are made from names the way the API accepts them", async () => {
+  const { slugify } = await import("../lib/publication.ts");
+  assert.equal(slugify("Café Weekly!"), "cafe-weekly");
+  assert.equal(slugify("  The -- Big   Story  "), "the-big-story");
+  assert.equal(slugify("x".repeat(39) + " tail").length <= 40, true);
+  assert.match(slugify("a".repeat(39) + " b"), /^[a-z0-9]+(-[a-z0-9]+)*$/);
+});
