@@ -81,8 +81,8 @@ export function PageDialog({
         <h2 id="page-dialog-title">{title}</h2>
         {deleting ? (
           <p>
-            Delete “{page?.name}” ({page?.path}) and its content from this local draft? The shared
-            header and footer will remain.
+            Delete “{page?.name}” ({page?.path}) and its content? The shared header and footer will
+            remain.
           </p>
         ) : (
           <>
@@ -117,7 +117,7 @@ export function PageDialog({
             <p className={styles.pageSettingsHint}>
               {page?.path === "/" && action === "rename"
                 ? "The home page always opens at /."
-                : "A unique path on your website, such as /about-us. Publishing comes later."}
+                : "A unique path on your website, such as /about-us."}
             </p>
             {action === "create" && (
               <label>

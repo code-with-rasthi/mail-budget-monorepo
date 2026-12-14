@@ -1954,3 +1954,56 @@ test("Logoipsum creation, edits and browser persistence leave the previous websi
   assert.deepEqual(current, before);
   assert.equal(registry.get("logoipsum").pages[0].data.root.props.showFooter, undefined);
 });
+
+test("syncing to the API sends only what changed, in a safe order", async () => {
+  const { planSync, applyOp, renamePageId } = await import("./remote-sync.ts");
+  const doc = (title) => ({ root: { props: { title } }, content: [] });
+  const header = {
+    root: { props: {} },
+    content: [{ type: "Menu", props: { items: [{ label: "About", pageId: "local-1" }] } }],
+  };
+  const saved = {
+    schemaVersion: 1,
+    templateId: "cloudline",
+    pages: [
+      { id: "home", name: "Home", path: "/", data: doc("Home") },
+      { id: "about", name: "About", path: "/about", data: doc("About") },
+      { id: "old", name: "Old", path: "/old", data: doc("Old") },
+    ],
+    parts: { header: doc("h"), footer: doc("f") },
+    articleTemplate: doc("a"),
+    newsletter: doc("n"),
+    activeView: "page:home",
+  };
+  assert.deepEqual(planSync(saved, saved), [], "nothing changed, nothing sent");
+
+  const edited = {
+    ...saved,
+    pages: [
+      saved.pages[0],
+      { ...saved.pages[1], name: "About us", data: doc("About us") },
+      { id: "local-1", name: "Team", path: "/team", data: doc("Team") },
+    ],
+    parts: { ...saved.parts, header },
+  };
+  const ops = planSync(saved, edited);
+  assert.deepEqual(
+    ops.map((op) => op.kind),
+    ["delete", "update", "create", "part"],
+  );
+  assert.deepEqual(Object.keys(ops[1].changes), ["title", "data"]);
+  assert.equal(ops[3].part, "header");
+
+  // Replaying the results converges: nothing left to send.
+  let next = saved;
+  for (const op of ops) next = applyOp(next, op, op.kind === "create" ? "server-9" : undefined);
+  const live = renamePageId(edited, "local-1", "server-9");
+  assert.equal(live.parts.header.content[0].props.items[0].pageId, "server-9");
+  assert.equal(live.pages[0].data, saved.pages[0].data, "untouched pages keep their documents");
+  const rest = planSync({ ...next, parts: { ...next.parts, header: live.parts.header } }, live);
+  assert.deepEqual(rest, []);
+
+  // Moving a page sends the order.
+  const moved = { ...saved, pages: [saved.pages[0], saved.pages[2], saved.pages[1]] };
+  assert.deepEqual(planSync(saved, moved), [{ kind: "order", ids: ["home", "old", "about"] }]);
+});

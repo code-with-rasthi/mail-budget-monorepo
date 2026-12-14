@@ -12,7 +12,16 @@ import { publishArticle, updateArticleDraft } from "./library";
 import { saveAuthorProfile, upgradeAuthors, withArticleAuthors } from "./authors";
 import { AuthorPicker } from "./author-picker";
 import type { AuthorProfile } from "./model";
-import { changeContent, useContentLibrary } from "./store";
+import {
+  changeContent,
+  createRemotePost,
+  flushRemotePost,
+  publishRemotePost,
+  saveRemoteAuthor,
+  useContentLibrary,
+  type RemotePost,
+} from "./store";
+import { postEditorHref } from "@/dashboard/posts-api";
 import { articleEmailTemplate } from "./email-template";
 import {
   createPostFromTemplate,
@@ -134,7 +143,29 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
       /* The repository reports storage failures without discarding the draft. */
     }
   }, [workspace, state?.writable, state?.library.templates]);
-  if (!state || !workspaceState) return <EditorLoading />;
+  if (!state || !workspaceState || state.blocked === "loading") return <EditorLoading />;
+  if (state.blocked)
+    return (
+      <main className={shell.recoveryScreen}>
+        <h1>
+          {state.blocked === "missing"
+            ? "This post isn’t available"
+            : "The post couldn’t be opened"}
+        </h1>
+        <p>
+          {state.blocked === "missing"
+            ? "It may have been deleted, or you don’t have access to it."
+            : state.error}
+        </p>
+        {state.blocked === "error" && (
+          <button type="button" onClick={() => window.location.reload()}>
+            Try again
+          </button>
+        )}
+        <Link href="/dashboard/posts">Back to your posts</Link>
+      </main>
+    );
+  const remote = state.remote;
   if (!workspace)
     return (
       <main className={shell.recoveryScreen}>
@@ -214,6 +245,13 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
     setSessions((current) => ({ ...current, [documentKey]: session }));
   }
   function start(design: NewsletterDesign, id?: string) {
+    if (remote) {
+      setMessage("");
+      createRemotePost(design)
+        .then((postId) => window.location.assign(postEditorHref(remote.publicationId, postId)))
+        .catch((error: Error) => setMessage(error.message));
+      return;
+    }
     act(() => {
       const record = newArticleRecord(crypto.randomUUID(), new Date().toISOString().slice(0, 10));
       record.draft.title = "Untitled newsletter";
@@ -270,6 +308,19 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
       if (template) {
         changeContent((current) => saveNewsletterTemplate(current, template.id, value));
         setMessage("Template saved. Existing posts keep their own copies.");
+      } else if (remote) {
+        publishRemotePost()
+          .then((result) =>
+            setMessage(
+              result === "review"
+                ? "Sent to an editor for review."
+                : "Post published." +
+                    (article.sendEmail
+                      ? " Email sending isn’t connected yet, so no email was sent."
+                      : ""),
+            ),
+          )
+          .catch((error: Error) => setMessage(error.message));
       } else {
         changeContent((current) => publishArticle(current, record.id, window.location.origin));
         setMessage(
@@ -279,6 +330,13 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
     });
   }
   function openWebsite() {
+    if (remote) {
+      void flushRemotePost().finally(() =>
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load: the editors keep their state per page load
+        window.location.assign("/editor?publication=" + remote.publicationId),
+      );
+      return;
+    }
     if (onWebsite) {
       onWebsite();
       return;
@@ -330,9 +388,12 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
           article={article}
           authors={library.authors ?? []}
           onSaveAuthor={(profile) =>
-            changeContent((current) => saveAuthorProfile(current, profile))
+            remote
+              ? void saveRemoteAuthor(profile).catch((error: Error) => setMessage(error.message))
+              : changeContent((current) => saveAuthorProfile(current, profile))
           }
           template={template}
+          remote={remote}
           recordPublished={!!record.published}
           publishedSlug={record.published?.slug}
           records={library.records.map((item) => ({
@@ -456,6 +517,8 @@ type InterfaceProps = {
   authors: AuthorProfile[];
   onSaveAuthor: (profile: AuthorProfile) => void;
   template?: SavedNewsletterTemplate;
+  /** Set when the post comes from the API. */
+  remote?: RemotePost;
   recordPublished: boolean;
   publishedSlug?: string;
   records: { id: string; name: string; published: boolean }[];
@@ -653,7 +716,17 @@ function NewsletterInterface(props: InterfaceProps) {
         <div
           className={`${shell.shell} ${styles.newsletterShell} ${!panelOpen ? shell.panelCollapsed : ""}`}
         >
-          <Link href="/" className={shell.homeButton} aria-label="Back to Budgetly">
+          <Link
+            href={props.remote ? "/dashboard/posts" : "/"}
+            className={shell.homeButton}
+            aria-label={props.remote ? "Back to your posts" : "Back to Budgetly"}
+            onClick={(event) => {
+              if (!props.remote) return;
+              event.preventDefault();
+              // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load: the editors keep their state per page load
+              void flushRemotePost().finally(() => window.location.assign("/dashboard/posts"));
+            }}
+          >
             <EditorIcon name="home" size={18} />
           </Link>
           <header className={shell.header}>
@@ -712,14 +785,28 @@ function NewsletterInterface(props: InterfaceProps) {
             </button>
             <button
               className={shell.publishButton}
-              disabled={!props.writable}
+              disabled={
+                !props.writable ||
+                (!props.template &&
+                  !!props.remote &&
+                  !props.remote.canPublish &&
+                  props.remote.inReview)
+              }
               onClick={() => props.onPrimary(current)}
             >
               {props.template
                 ? "Save template"
-                : props.recordPublished
-                  ? "Update locally"
-                  : "Publish locally"}
+                : props.remote
+                  ? !props.remote.canPublish
+                    ? props.remote.inReview
+                      ? "In review"
+                      : "Send for review"
+                    : props.remote.live
+                      ? "Publish changes"
+                      : "Publish"
+                  : props.recordPublished
+                    ? "Update locally"
+                    : "Publish locally"}
             </button>
           </div>
           <NavigationRail
@@ -1100,14 +1187,49 @@ function NewsletterDetails(props: InterfaceProps) {
             }
             onSave={props.onSaveAuthor}
           />
-          <label>
-            Category
-            <input
-              value={article.category}
-              disabled={!props.writable}
-              onChange={(event) => props.onArticle({ category: event.target.value })}
-            />
-          </label>
+          {props.remote ? (
+            <fieldset className={styles.channels}>
+              <legend>Where this post goes</legend>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={article.publishOnWeb ?? true}
+                  disabled={
+                    !props.writable ||
+                    (article.publishOnWeb !== false && article.sendEmail === false)
+                  }
+                  onChange={(event) => props.onArticle({ publishOnWeb: event.target.checked })}
+                />
+                Website
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={article.sendEmail ?? true}
+                  disabled={
+                    !props.writable ||
+                    (article.sendEmail !== false && article.publishOnWeb === false)
+                  }
+                  onChange={(event) => props.onArticle({ sendEmail: event.target.checked })}
+                />
+                Email
+              </label>
+              {article.sendEmail !== false && (
+                <small>
+                  Email sending isn’t connected yet, so publishing won’t email subscribers for now.
+                </small>
+              )}
+            </fieldset>
+          ) : (
+            <label>
+              Category
+              <input
+                value={article.category}
+                disabled={!props.writable}
+                onChange={(event) => props.onArticle({ category: event.target.value })}
+              />
+            </label>
+          )}
           <label>
             Cover image URL
             <input
@@ -1124,15 +1246,17 @@ function NewsletterDetails(props: InterfaceProps) {
               onChange={(event) => props.onArticle({ excerpt: event.target.value })}
             />
           </label>
-          <label>
-            Publication date
-            <input
-              type="date"
-              value={article.publishedAt.slice(0, 10)}
-              disabled={!props.writable}
-              onChange={(event) => props.onArticle({ publishedAt: event.target.value })}
-            />
-          </label>
+          {!props.remote && (
+            <label>
+              Publication date
+              <input
+                type="date"
+                value={article.publishedAt.slice(0, 10)}
+                disabled={!props.writable}
+                onChange={(event) => props.onArticle({ publishedAt: event.target.value })}
+              />
+            </label>
+          )}
           <label>
             Reading time (minutes)
             <input
@@ -1148,7 +1272,7 @@ function NewsletterDetails(props: InterfaceProps) {
               }
             />
           </label>
-          {props.publishedSlug && (
+          {props.publishedSlug && !props.remote && (
             <Link href={`/articles/${props.publishedSlug}`}>Open published article ↗</Link>
           )}
         </>
@@ -1160,7 +1284,9 @@ function NewsletterDetails(props: InterfaceProps) {
       <button onClick={() => props.onPreview("email", props.design)}>Preview email</button>
       <button onClick={props.onDownload}>Download draft</button>
       <p>
-        Drafts save on this browser. Publishing and delivery will use the backend when connected.
+        {props.remote
+          ? "Changes save to your publication as you type. My templates stay on this browser."
+          : "Drafts save on this browser. Publishing and delivery will use the backend when connected."}
       </p>
     </div>
   );

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { postChanges, remotePostTarget, toArticle } from "./remote-post.ts";
 import { createDemoArticleDataset, DEMO_PUBLICATION_ID, isDemoArticle } from "./demo/articles.ts";
 import { articlesForSource } from "../puck/website/article-source.ts";
 import { queryArticles } from "../puck/website/queries.ts";
@@ -844,4 +845,61 @@ test("invalid saved content is retained and never replaced automatically", () =>
   assert.equal(storage.getItem(CONTENT_KEY), "{broken");
   storage.setItem(CONTENT_KEY, JSON.stringify({ version: 99, records: [] }));
   assert.throws(() => repo.load(), /recovery/);
+});
+
+test("API posts map to editor articles, and saving sends only the fields that changed", () => {
+  const id = "01a2743d-052d-774a-bf74-f3abe0b567a2";
+  const post = {
+    id,
+    version: 3,
+    status: "DRAFT",
+    title: "Hello",
+    slug: "hello",
+    excerpt: "",
+    coverUrl: null,
+    body: { root: { props: {} }, content: [] },
+    emailSubject: "",
+    emailPreheader: "",
+    emailLayout: null,
+    featured: false,
+    readingMinutes: null,
+    sendEmail: false,
+    publishOnWeb: true,
+    reviewRequestedAt: null,
+    publishedAt: null,
+    updatedAt: "2026-12-14T10:00:00.000Z",
+    byline: "Ada",
+    authorIds: ["a1"],
+    authors: [{ id: "a1", displayName: "Ada", bio: null }],
+    categories: [],
+    published: null,
+  };
+  const saved = toArticle(post);
+  assert.equal(saved.image, "");
+  assert.equal(saved.readingMinutes, 3);
+  assert.equal(saved.status, "draft");
+  assert.deepEqual(postChanges(saved, structuredClone(saved), new Set(["a1"])), {});
+
+  const edited = {
+    ...saved,
+    title: "Hello again",
+    image: "  ",
+    sendEmail: true,
+    body: { root: { props: {} }, content: [{ type: "BodyDivider", props: { id: "d" } }] },
+    authorIds: ["a1", "local-author"],
+  };
+  // The unknown local author isn't sent, so the API never sees an id it doesn't have.
+  assert.deepEqual(postChanges(saved, edited, new Set(["a1"])), {
+    title: "Hello again",
+    coverUrl: null,
+    sendEmail: true,
+    body: edited.body,
+  });
+
+  assert.deepEqual(remotePostTarget("?publication=" + id + "&post=" + id), {
+    publicationId: id,
+    postId: id,
+  });
+  assert.equal(remotePostTarget("?publication=" + id), null);
+  assert.equal(remotePostTarget("?publication=x&post=" + id), null);
 });

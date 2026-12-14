@@ -102,7 +102,12 @@ import {
   downloadDraft,
   restartWorkspace,
   selectWebsiteCopy,
+  publishRemote,
+  leaveEditor,
+  type RemoteInfo,
 } from "./workspace-store";
+import { EditorMediaContext, type EditorMedia } from "./editor-media";
+import { uploadImage, MAX_IMAGE_BYTES } from "@/lib/upload";
 import styles from "./editor-shell.module.css";
 import { useContentLibrary } from "@/content/store";
 import { defaultContentLibrary } from "@/content/fixtures";
@@ -135,7 +140,30 @@ export function EditorShell() {
   const state = useWorkspace();
   const [sessions, setSessions] = useState<Record<string, EditorSession>>({});
   const lastWebsite = useRef("page:home");
-  if (!state) return <EditorLoading />;
+  if (!state || state.blocked === "loading") return <EditorLoading />;
+  if (state.blocked)
+    return (
+      <main className={styles.recoveryScreen}>
+        <h1>
+          {state.blocked === "missing"
+            ? "This publication has no website yet"
+            : "The website couldn't be opened"}
+        </h1>
+        <p>
+          {state.blocked === "missing"
+            ? "Choose a design first. It creates your website's pages, header and footer, which you can then edit here."
+            : (state.error ?? "Please try again.")}
+        </p>
+        {state.blocked === "missing" ? (
+          <Link href="/dashboard/web-templates">Choose a design</Link>
+        ) : (
+          <button type="button" onClick={() => window.location.reload()}>
+            Try again
+          </button>
+        )}
+        <Link href="/dashboard/website">Back to the dashboard</Link>
+      </main>
+    );
   if (!state.workspace)
     return (
       <main className={styles.recoveryScreen}>
@@ -177,6 +205,7 @@ export function EditorShell() {
         }}
       />
     );
+  const remote = state.remote;
   const documentKey = `${workspace.instanceId ?? "legacy"}:${workspace.templateRevision ?? 0}:${view}`;
   const mode = view === "newsletter" ? "newsletter" : "website";
   const transition = (next: string, session: EditorSession) => {
@@ -190,9 +219,10 @@ export function EditorShell() {
       true,
     );
   };
-  return (
+  const editor = (
     <DocumentEditor
       key={documentKey}
+      remote={remote}
       session={
         sessions[documentKey] ?? {
           data: documentFor(workspace, view),
@@ -262,6 +292,23 @@ export function EditorShell() {
       }}
     />
   );
+  return remote ? <RemoteMedia remote={remote}>{editor}</RemoteMedia> : editor;
+}
+
+/** In API mode, images uploaded in the editor are stored in Cloudinary with the publication. */
+function RemoteMedia({ remote, children }: { remote: RemoteInfo; children: React.ReactNode }) {
+  const media = useMemo<EditorMedia>(
+    () => ({
+      maxBytes: MAX_IMAGE_BYTES,
+      upload: async (file) => {
+        const asset = await uploadImage(remote.publicationId, file);
+        if (!asset.url) throw new Error("Image uploads aren't available right now.");
+        return asset.url;
+      },
+    }),
+    [remote.publicationId],
+  );
+  return <EditorMediaContext.Provider value={media}>{children}</EditorMediaContext.Provider>;
 }
 
 function DocumentEditor({
@@ -323,7 +370,9 @@ function EditorInterface({
   onPageCommit,
   savedCopies,
   onWebsiteChoice,
+  remote,
 }: {
+  remote?: RemoteInfo;
   mode: EditorMode;
   savedCopies: WebsiteCopySummary[];
   onWebsiteChoice: (
@@ -669,6 +718,18 @@ function EditorInterface({
     pendingSelection.current = { selector: null };
     dispatch({ type: "remove", zone: selector.zone, index: selector.index });
   }
+  const [publishing, setPublishing] = useState(false);
+  async function publish() {
+    if (!remote) return;
+    setPublishing(true);
+    try {
+      await publishRemote();
+    } catch {
+      /* The save notice shows why it didn't publish. */
+    } finally {
+      setPublishing(false);
+    }
+  }
   function exportEmail() {
     const result = renderNewsletter(appState.data as NewsletterData, {
       article: sampleArticle,
@@ -721,10 +782,15 @@ function EditorInterface({
             className={`${styles.shell} ${!panelOpen ? styles.panelCollapsed : ""}`}
           >
             <Link
-              href="/"
+              href={remote ? "/dashboard/website" : "/"}
               className={styles.homeButton}
-              aria-label="Back to Budgetly"
-              title="Back to Budgetly"
+              aria-label={remote ? "Back to the dashboard" : "Back to Budgetly"}
+              title={remote ? "Back to the dashboard" : "Back to Budgetly"}
+              onClick={(event) => {
+                if (!remote) return flushWorkspace();
+                event.preventDefault();
+                void leaveEditor("/dashboard/website");
+              }}
             >
               <EditorIcon name="home" size={18} />
             </Link>
@@ -788,15 +854,17 @@ function EditorInterface({
               <button
                 type="button"
                 className={styles.publishButton}
-                disabled={!email}
+                disabled={(!email && !remote) || publishing}
                 title={
                   email
                     ? "Download this newsletter as HTML"
-                    : "Publishing will be connected in a later step"
+                    : remote
+                      ? "Save and publish your website"
+                      : "Publishing is available when you open the editor from your dashboard"
                 }
-                onClick={exportEmail}
+                onClick={email ? exportEmail : publish}
               >
-                {email ? "Export HTML" : "Publish"}
+                {email ? "Export HTML" : publishing ? "Publishing…" : "Publish"}
               </button>
             </div>
             <NavigationRail
@@ -816,7 +884,7 @@ function EditorInterface({
                 selectedId={selected?.id ?? ""}
                 template={template}
                 onCreateWebsite={
-                  !email
+                  !email && !remote
                     ? (templateId, name) =>
                         onWebsiteChoice(
                           { templateId, name },
@@ -825,7 +893,7 @@ function EditorInterface({
                     : undefined
                 }
                 onOpenWebsite={
-                  !email
+                  !email && !remote
                     ? (copyId) =>
                         onWebsiteChoice({ copyId }, captureEditorSession(api))
                     : undefined
@@ -864,7 +932,14 @@ function EditorInterface({
                       >
                         Edit article template
                       </button>
-                      <Link href="/content" onClick={flushWorkspace}>
+                      <Link
+                        href={remote ? "/dashboard/posts" : "/content"}
+                        onClick={(event) => {
+                          if (!remote) return flushWorkspace();
+                          event.preventDefault();
+                          void leaveEditor("/dashboard/posts");
+                        }}
+                      >
                         Write articles ↗
                       </Link>
                     </div>
@@ -891,7 +966,14 @@ function EditorInterface({
                       >
                         Use shared body
                       </button>
-                      <Link href="/content" onClick={flushWorkspace}>
+                      <Link
+                        href={remote ? "/dashboard/posts" : "/content"}
+                        onClick={(event) => {
+                          if (!remote) return flushWorkspace();
+                          event.preventDefault();
+                          void leaveEditor("/dashboard/posts");
+                        }}
+                      >
                         Write articles ↗
                       </Link>
                     </div>
@@ -989,6 +1071,11 @@ function EditorInterface({
                   >
                     Retry save
                   </button>
+                  {remote && (
+                    <button type="button" onClick={() => window.location.reload()}>
+                      Reload editor
+                    </button>
+                  )}
                   <button type="button" onClick={() => downloadDraft()}>
                     Download draft
                   </button>

@@ -481,9 +481,12 @@ export function WebTemplatesScreen() {
             </p>
             <div className={s.featuredActions}>
               {current ? (
-                <Link href="/editor" className={s.button + " " + s.primary}>
+                <a
+                  href={"/editor?publication=" + publication.id}
+                  className={s.button + " " + s.primary}
+                >
                   Customise
-                </Link>
+                </a>
               ) : (
                 <Button
                   variant="primary"

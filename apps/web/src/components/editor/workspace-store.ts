@@ -11,12 +11,26 @@ import {
   type WebsiteCopySummary,
 } from "./website-copies";
 import { createWorkspaceRepository, LEGACY_KEY, type Workspace } from "./workspace-model";
+import { api, type ApiError } from "@/lib/api";
+import { applyOp, planSync, renamePageId, type SyncOp } from "./remote-sync";
+import {
+  loadRemoteWorkspace,
+  remoteTarget,
+  saveNewsletter,
+  websiteUrl,
+  type RemoteVersions,
+} from "./remote-workspace";
 
+/** Set when the editor works on a publication's website through the API. */
+export type RemoteInfo = { publicationId: string };
 type Snapshot = {
   workspace: Workspace | null;
   status: string;
   error?: string;
   recoveryRaw?: string;
+  remote?: RemoteInfo;
+  /** API mode only: why the website can't be opened. */
+  blocked?: "loading" | "missing" | "error";
 };
 let snapshot: Snapshot | null = null;
 let repository: ReturnType<typeof createWorkspaceRepository> | undefined;
@@ -25,12 +39,30 @@ let dirty = false;
 let recovery = false;
 let savedCopies: WebsiteCopySummary[] = [];
 const listeners = new Set<() => void>();
+let remote: {
+  publicationId: string;
+  saved: Workspace;
+  versions: RemoteVersions;
+  running: Promise<void> | null;
+  again: boolean;
+} | null = null;
 function emit(next: Snapshot) {
   snapshot = next;
   listeners.forEach((listener) => listener());
 }
 function initialize() {
   if (snapshot) return snapshot;
+  const target = remoteTarget();
+  if (target) {
+    snapshot = {
+      workspace: null,
+      status: "Loading website…",
+      remote: { publicationId: target.publicationId },
+      blocked: "loading",
+    };
+    void openRemote(target.publicationId, target.pageId);
+    return snapshot;
+  }
   try {
     try {
       savedCopies = createWebsiteCopiesRepository(window.localStorage).list();
@@ -80,8 +112,186 @@ function initialize() {
     });
   }
 }
+async function openRemote(publicationId: string, pageId?: string) {
+  const info = { publicationId };
+  const loaded = await loadRemoteWorkspace(publicationId, pageId);
+  if (loaded.state === "signed-out") {
+    const here = window.location.pathname + window.location.search;
+    window.location.replace("/login?next=" + encodeURIComponent(here));
+    return;
+  }
+  if (loaded.state !== "ready")
+    return emit({
+      workspace: null,
+      remote: info,
+      blocked: loaded.state,
+      status: loaded.state === "missing" ? "No website yet" : "Not loaded",
+      error: loaded.state === "error" ? loaded.message : undefined,
+    });
+  remote = {
+    publicationId,
+    saved: loaded.workspace,
+    versions: loaded.versions,
+    running: null,
+    again: false,
+  };
+  dirty = false;
+  emit({ workspace: loaded.workspace, status: "All changes saved", remote: info });
+}
+
+function conflictMessage(err: ApiError) {
+  return err.code === "version_conflict"
+    ? "Someone else changed this website while you were editing. Reload the editor to get the latest version; your unsaved changes here will be lost."
+    : err.message;
+}
+
+async function runOp(op: SyncOp): Promise<string | undefined> {
+  const r = remote!;
+  const base = websiteUrl(r.publicationId);
+  switch (op.kind) {
+    case "delete":
+      await api(base + "/pages/" + op.id, { method: "DELETE" });
+      delete r.versions.pages[op.id];
+      return;
+    case "update": {
+      const page = await api<{ version: number }>(base + "/pages/" + op.id, {
+        method: "PATCH",
+        body: { version: r.versions.pages[op.id], ...op.changes },
+      });
+      r.versions.pages[op.id] = page.version;
+      return;
+    }
+    case "create": {
+      const page = await api<{ id: string; version: number }>(base + "/pages", {
+        method: "POST",
+        body: { title: op.title, path: op.path, data: op.data },
+      });
+      r.versions.pages[page.id] = page.version;
+      return page.id;
+    }
+    case "order":
+      await api(base + "/pages/order", { method: "PUT", body: { pageIds: op.ids } });
+      return;
+    case "part": {
+      const part = await api<{ version: number }>(base + "/parts/" + op.part, {
+        method: "PUT",
+        body: { version: r.versions.parts[op.part], data: op.data },
+      });
+      r.versions.parts[op.part] = part.version;
+      return;
+    }
+  }
+}
+
+/** Sends the edits made since the last save. Only one save runs at a time; later edits follow it. */
+function syncRemote(): Promise<void> {
+  if (!remote) return Promise.resolve();
+  if (remote.running) {
+    remote.again = true;
+    return remote.running;
+  }
+  const r = remote;
+  r.running = (async () => {
+    do {
+      r.again = false;
+      const current = snapshot?.workspace;
+      if (!current) break;
+      if (current.newsletter !== r.saved.newsletter) {
+        try {
+          saveNewsletter(r.publicationId, current.newsletter);
+        } catch {
+          /* The newsletter draft is best effort in this browser. */
+        }
+        r.saved = { ...r.saved, newsletter: current.newsletter };
+      }
+      const ops = planSync(r.saved, current);
+      if (!ops.length) {
+        dirty = false;
+        emit({ ...snapshot!, status: "All changes saved", error: undefined });
+        break;
+      }
+      emit({ ...snapshot!, status: "Saving…", error: undefined });
+      const created: Record<string, string> = {};
+      try {
+        for (const op of ops) {
+          // New pages created earlier in this run already have their server ids.
+          const sent =
+            op.kind === "order" ? { ...op, ids: op.ids.map((id) => created[id] ?? id) } : op;
+          const id = await runOp(sent);
+          if (op.kind === "create" && id) created[op.localId] = id;
+          r.saved = applyOp(r.saved, sent, id);
+        }
+      } catch (err) {
+        dirty = true;
+        renameCreated(created);
+        emit({
+          ...snapshot!,
+          status: "Not saved",
+          error: conflictMessage(err as ApiError),
+        });
+        break;
+      }
+      renameCreated(created);
+      dirty = r.again || planSync(r.saved, snapshot!.workspace!).length > 0;
+      emit({ ...snapshot!, status: dirty ? "Saving…" : "All changes saved", error: undefined });
+      if (dirty) r.again = true;
+    } while (r.again);
+    r.running = null;
+  })();
+  return r.running;
+}
+
+/** Gives locally created pages the ids the server assigned, in both the live and saved copies. */
+function renameCreated(created: Record<string, string>) {
+  if (!remote || !snapshot?.workspace) return;
+  let live = snapshot.workspace;
+  for (const [from, to] of Object.entries(created)) {
+    live = renamePageId(live, from, to);
+    // The saved copy already has the new id; only its links need the same rename.
+    remote.saved = renamePageId(remote.saved, from, to);
+  }
+  if (live !== snapshot.workspace) emit({ ...snapshot, workspace: live });
+}
+
+/** Saves everything, then publishes the website as it is now. */
+export async function publishRemote(): Promise<void> {
+  if (!remote) return;
+  if (timer) clearTimeout(timer);
+  await syncRemote();
+  if (snapshot?.error) throw new Error(snapshot.error);
+  const base = websiteUrl(remote.publicationId);
+  emit({ ...snapshot!, status: "Publishing…" });
+  try {
+    const { revision } = await api<{ revision: number }>(base);
+    await api(base + "/publish", { method: "POST", body: { revision } });
+    emit({ ...snapshot!, status: "Published", error: undefined });
+  } catch (err) {
+    emit({ ...snapshot!, status: "Not published", error: (err as ApiError).message });
+    throw err;
+  }
+}
+
 export function flushWorkspace() {
   if (timer) clearTimeout(timer);
+  if (remote) {
+    void syncRemote();
+    return;
+  }
+  saveLocalNow();
+}
+
+/**
+ * Saves pending changes, then loads `href` as a fresh page. The editors keep
+ * their state per page load, so leaving API mode must not reuse it.
+ */
+export async function leaveEditor(href: string) {
+  if (timer) clearTimeout(timer);
+  if (remote) await syncRemote();
+  else saveLocalNow();
+  window.location.assign(href);
+}
+
+function saveLocalNow() {
   if (!dirty || !snapshot?.workspace) return;
   try {
     if (!repository) repository = createWorkspaceRepository(window.localStorage);
@@ -109,7 +319,7 @@ export function changeWorkspace(update: (workspace: Workspace) => Workspace, imm
   emit({ ...current, workspace, status: "Saving…", error: undefined });
   if (timer) clearTimeout(timer);
   if (immediate) flushWorkspace();
-  else timer = setTimeout(flushWorkspace, 350);
+  else timer = setTimeout(flushWorkspace, remote ? 800 : 350);
 }
 export function restartWorkspace() {
   recovery = true;
@@ -159,11 +369,17 @@ function subscribe(listener: () => void) {
   const onHidden = () => {
     if (document.visibilityState === "hidden") flushWorkspace();
   };
+  // Server saves can't finish while the page unloads, so ask before leaving with unsaved edits.
+  const onLeave = (event: BeforeUnloadEvent) => {
+    if (remote && (dirty || remote.running)) event.preventDefault();
+  };
+  window.addEventListener("beforeunload", onLeave);
   window.addEventListener("pagehide", flushWorkspace);
   document.addEventListener("visibilitychange", onHidden);
   if (dirty) queueMicrotask(flushWorkspace);
   return () => {
     listeners.delete(listener);
+    window.removeEventListener("beforeunload", onLeave);
     window.removeEventListener("pagehide", flushWorkspace);
     document.removeEventListener("visibilitychange", onHidden);
   };
