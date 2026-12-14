@@ -11,9 +11,9 @@ import {
   type WebsiteOverview,
 } from "@/dashboard/website-api";
 import { api, type ApiError } from "@/lib/api";
-import { makeId, type DashboardTemplate } from "@/dashboard/model";
+import type { DashboardTemplate } from "@/dashboard/model";
 import { Icon } from "./icon";
-import { Button, Badge, Modal, Search, Tabs, Empty, PageIntro, DemoNote } from "./ui";
+import { Button, Badge, Modal, Tabs, Empty, DemoNote } from "./ui";
 import s from "./dashboard.module.css";
 export function TemplateVisual({
   template,
@@ -209,115 +209,6 @@ export function TemplatePreview({
     </Modal>
   );
 }
-export function TemplatesScreen({ kind }: { kind: "Web" | "Newsletter" }) {
-  const { publication, state, setState, templates, notify, record } = useDashboard();
-  const [tab, setTab] = useState("default");
-  const [search, setSearch] = useState("");
-  const [preview, setPreview] = useState<DashboardTemplate | null>(null);
-  const items = templates.filter(
-    (t) =>
-      (kind === "Web" ? t.kind !== "Newsletter" : t.kind === "Newsletter") &&
-      (tab === "default" ? t.publicationId === null : t.publicationId === publication.id) &&
-      t.name.toLowerCase().includes(search.toLowerCase()),
-  );
-  const selectedId = (kind === "Web" ? state.selectedWeb : state.selectedEmail)[publication.id];
-  function select(t: DashboardTemplate) {
-    setState((st) => ({
-      ...st,
-      [kind === "Web" ? "selectedWeb" : "selectedEmail"]: {
-        ...(kind === "Web" ? st.selectedWeb : st.selectedEmail),
-        [publication.id]: t.id,
-      },
-    }));
-    notify(t.name + " selected in this demo. Your editor workspace is independent.");
-    record(
-      "Selected " + t.name + " as the demo " + (kind === "Web" ? "website" : "email") + " design.",
-    );
-    setPreview(null);
-  }
-  function duplicate(t: DashboardTemplate) {
-    const copy = {
-      ...t,
-      id: makeId("template"),
-      publicationId: publication.id,
-      name: t.name + " copy",
-    };
-    setState((st) => ({ ...st, templates: [...st.templates, copy] }));
-    setTab("mine");
-    notify("Template copied to this publication’s demo collection.");
-  }
-  return (
-    <>
-      <PageIntro
-        description={
-          kind === "Web"
-            ? "A beautiful home for your stories. Find a look that feels like you."
-            : "Give every edition a familiar feel. Start with a design, make it yours."
-        }
-      >
-        <Link href={kind === "Web" ? "/editor" : "/content"} className={s.button + " " + s.primary}>
-          Open {kind === "Web" ? "website" : "newsletter"} editor
-          <Icon name="external" size={14} />
-        </Link>
-      </PageIntro>
-      <div className={s.toolbar}>
-        <Tabs
-          items={[
-            { value: "default", label: "Default templates" },
-            { value: "mine", label: "My templates" },
-          ]}
-          value={tab}
-          onChange={setTab}
-        />
-        <Search value={search} onChange={setSearch} placeholder="Search templates" />
-      </div>
-      {items.length ? (
-        <div className={s.templateGrid}>
-          {items.map((t) => (
-            <TemplateCard
-              key={t.id}
-              template={t}
-              selected={selectedId === t.id}
-              onPreview={() => setPreview(t)}
-              onSelect={() => select(t)}
-              onDuplicate={() => duplicate(t)}
-            />
-          ))}
-        </div>
-      ) : (
-        <Empty
-          title={search ? "No matching templates" : "Your collection starts here"}
-          description={
-            search
-              ? "Try a different name or switch collections."
-              : "Duplicate a default template to add an independent demo copy to your collection."
-          }
-        >
-          <Button
-            onClick={() => {
-              setSearch("");
-              setTab("default");
-            }}
-          >
-            Browse default templates
-          </Button>
-        </Empty>
-      )}
-      <DemoNote>
-        Template selections and copies stay in this dashboard. Existing editor templates and saved
-        documents remain separate.
-      </DemoNote>
-      {preview && (
-        <TemplatePreview
-          template={preview}
-          onClose={() => setPreview(null)}
-          onSelect={() => select(preview)}
-        />
-      )}
-    </>
-  );
-}
-
 const COLLECTIONS = ["Editorial", "Loud & Clear", "Personal"] as const;
 function GalleryCard({
   template,

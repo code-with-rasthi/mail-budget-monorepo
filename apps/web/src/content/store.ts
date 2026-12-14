@@ -7,6 +7,8 @@ import {
   type ArticleDocument,
   type AuthorProfile,
   type ContentLibrary,
+  type NewsletterDesign,
+  type SavedNewsletterTemplate,
 } from "./model";
 import { createContentLibrary } from "./fixtures";
 import { createContentRepository } from "./library";
@@ -14,16 +16,24 @@ import { upgradeContentBranding } from "../puck/website/templates/cloudline/bran
 import {
   postChanges,
   remotePostTarget,
+  templateOps,
   toArticle,
   toAuthorProfile,
+  toSavedTemplate,
   type ApiAuthor,
   type ApiFullPost,
+  type ApiTemplate,
 } from "./remote-post";
 
-/** Set when the editor works on a post from the API (`/content?publication=…&post=…`). */
+/**
+ * Set when the editor works with the API: on a post (`/content?publication=…&post=…`)
+ * or on an email template (`…&template=…`). Email templates always come from the API then.
+ */
 export type RemotePost = {
   publicationId: string;
-  postId: string;
+  /** Null when only an email template is open. */
+  postId: string | null;
+  canEditTemplates: boolean;
   /** Editors and above publish; writers send posts for review. */
   canPublish: boolean;
   live: boolean;
@@ -47,7 +57,11 @@ const listeners = new Set<() => void>();
 // API mode: the draft as last saved, and the version the next save is based on.
 let remote: {
   publicationId: string;
-  postId: string;
+  postId: string | null;
+  templateId: string | null;
+  /** Email templates as the API last saved them, and the revision each next save is based on. */
+  savedTemplates: SavedNewsletterTemplate[];
+  revisions: Map<string, number>;
   saved: ArticleDocument | null;
   version: number;
   /** Author profile ids that exist in the API. */
@@ -63,14 +77,23 @@ function initialize() {
   if (snapshot) return snapshot;
   const target = remotePostTarget(window.location.search);
   if (target) {
-    remote = { ...target, saved: null, version: 0, known: new Set(), running: null, again: false };
+    remote = {
+      ...target,
+      saved: null,
+      version: 0,
+      known: new Set(),
+      running: null,
+      again: false,
+      savedTemplates: [],
+      revisions: new Map(),
+    };
     window.addEventListener("beforeunload", (event) => {
       if (remote?.timer || remote?.running) event.preventDefault();
     });
     void openRemote();
     return (snapshot = {
       library: createContentLibrary(),
-      status: "Loading post…",
+      status: "Loading…",
       writable: false,
       blocked: "loading",
     });
@@ -129,13 +152,13 @@ export function changeContent(update: (library: ContentLibrary) => ContentLibrar
   const library = update(current.library);
   if (library === current.library) return;
   if (remote) {
-    // Newsletter templates aren't stored by the API yet, so they stay in this browser.
-    if (library.templates !== current.library.templates) saveLocalTemplates(library);
-    const dirty = library.records[0]?.draft !== current.library.records[0]?.draft;
+    const dirty =
+      (!!remote.postId && library.records[0]?.draft !== current.library.records[0]?.draft) ||
+      library.templates !== current.library.templates;
     emit({ ...current, library, status: dirty ? "Saving…" : current.status });
     if (dirty) {
       clearTimeout(remote.timer);
-      remote.timer = setTimeout(() => void syncPost(), SAVE_DELAY);
+      remote.timer = setTimeout(() => void syncRemote(), SAVE_DELAY);
     }
     return;
   }
@@ -157,69 +180,76 @@ export function changeContent(update: (library: ContentLibrary) => ContentLibrar
   }
 }
 
-function localRepository() {
-  repository ??= createContentRepository(window.localStorage);
-  return repository;
-}
-function loadLocal(): ContentLibrary {
-  try {
-    return localRepository().load() ?? createContentLibrary();
-  } catch {
-    return createContentLibrary();
-  }
-}
-function saveLocalTemplates(library: ContentLibrary) {
-  try {
-    localRepository().save({ ...loadLocal(), templates: library.templates });
-  } catch {
-    /* Templates are a convenience here; the post itself saves to the API. */
-  }
-}
-
-const remoteInfo = (post: ApiFullPost, canPublish: boolean): RemotePost => ({
+const remoteInfo = (
+  post: ApiFullPost | null,
+  permissions: Pick<RemotePost, "canPublish" | "canEditTemplates">,
+): RemotePost => ({
   publicationId: remote!.publicationId,
   postId: remote!.postId,
-  canPublish,
-  live: post.status === "PUBLISHED",
+  ...permissions,
+  live: post?.status === "PUBLISHED",
   changesNotLive:
-    post.status === "PUBLISHED" &&
+    post?.status === "PUBLISHED" &&
     !!post.published &&
     post.published.sourceVersion !== post.version,
-  inReview: !!post.reviewRequestedAt && post.status !== "PUBLISHED",
+  inReview: !!post?.reviewRequestedAt && post.status !== "PUBLISHED",
 });
+const templatesUrl = () => "/publications/" + remote!.publicationId + "/templates";
+
+async function loadTemplates() {
+  const list = await api<{ items: ApiTemplate[] }>(templatesUrl());
+  return Promise.all(list.items.map((t) => api<ApiTemplate>(templatesUrl() + "/" + t.id)));
+}
 
 async function openRemote() {
   const { publicationId } = remote!;
   try {
-    const [post, authors, publication] = await Promise.all([
-      api<ApiFullPost>(postUrl()),
+    const [post, authors, publication, templates] = await Promise.all([
+      remote!.postId ? api<ApiFullPost>(postUrl()) : null,
       api<{ items: ApiAuthor[] }>("/publications/" + publicationId + "/authors"),
       api<ApiPublication>("/publications/" + publicationId),
+      loadTemplates(),
     ]);
-    const article = toArticle(post);
+    const { templateId } = remote!;
+    if (templateId && !templates.some((t) => t.id === templateId))
+      throw Object.assign(new Error("Template not found"), { status: 404 });
     const profiles = new Map<string, AuthorProfile>();
-    for (const a of [...post.authors, ...authors.items.filter((a) => a.assignable !== false)])
+    for (const a of [
+      ...(post?.authors ?? []),
+      ...authors.items.filter((a) => a.assignable !== false),
+    ])
       profiles.set(a.id, toAuthorProfile(a));
-    remote!.known = new Set([...authors.items.map((a) => a.id), ...post.authorIds]);
-    remote!.saved = article;
-    remote!.version = post.version;
+    remote!.known = new Set([...authors.items.map((a) => a.id), ...(post?.authorIds ?? [])]);
+    remote!.savedTemplates = templates.map(toSavedTemplate);
+    for (const t of templates) remote!.revisions.set(t.id, t.revision);
+    // With only a template open, a sample story fills the preview; it is never saved.
+    const sample = createContentLibrary().records[0];
+    let record = sample;
+    if (post) {
+      const article = toArticle(post);
+      remote!.saved = article;
+      remote!.version = post.version;
+      record = {
+        id: post.id,
+        draft: article,
+        ...(post.published ? { published: article } : {}),
+        placeholder: false,
+      };
+    }
     emit({
       library: {
-        ...loadLocal(),
+        version: 1,
         authors: [...profiles.values()],
-        records: [
-          {
-            id: post.id,
-            draft: article,
-            ...(post.published ? { published: article } : {}),
-            placeholder: false,
-          },
-        ],
-        activeNewsletter: "post:" + post.id,
+        records: [record],
+        templates: remote!.savedTemplates,
+        activeNewsletter: post ? "post:" + post.id : "template:" + templateId,
       },
       status: "All changes saved",
       writable: true,
-      remote: remoteInfo(post, publication.permissions.includes("posts.publish")),
+      remote: remoteInfo(post, {
+        canPublish: publication.permissions.includes("posts.publish"),
+        canEditTemplates: publication.permissions.includes("templates.edit"),
+      }),
     });
   } catch (err) {
     const e = err as ApiError;
@@ -237,8 +267,23 @@ async function openRemote() {
   }
 }
 
-/** Sends the draft's changes to the API; one save at a time, repeating while edits arrive. */
-function syncPost(): Promise<void> {
+/** Sends a template change; returns the template's new revision. */
+async function sendTemplate(op: ReturnType<typeof templateOps>[number], revision: number) {
+  const url = templatesUrl() + "/" + op.id;
+  const putDraft = (design: NewsletterDesign, rev: number) =>
+    api<ApiTemplate>(url + "/draft", { method: "PUT", body: { revision: rev, ...design } });
+  if (op.type === "discard")
+    return (await api<ApiTemplate>(url + "/draft", { method: "DELETE", body: { revision } }))
+      .revision;
+  const drafted = await putDraft(op.design, revision);
+  if (op.type === "draft") return drafted.revision;
+  return (
+    await api<ApiTemplate>(url + "/save", { method: "POST", body: { revision: drafted.revision } })
+  ).revision;
+}
+
+/** Sends the open post's and the templates' changes to the API; one save at a time. */
+function syncRemote(): Promise<void> {
   if (!remote) return Promise.resolve();
   clearTimeout(remote.timer);
   remote.timer = undefined;
@@ -250,24 +295,33 @@ function syncPost(): Promise<void> {
   r.running = (async () => {
     do {
       r.again = false;
-      const draft = snapshot!.library.records[0].draft;
-      const changes = postChanges(r.saved!, draft, r.known);
-      if (!Object.keys(changes).length) {
-        emit({ ...snapshot!, status: "All changes saved", error: undefined });
-        continue;
-      }
+      const library = snapshot!.library;
+      let what = "post";
       try {
-        const post = await api<ApiFullPost>(postUrl(), {
-          method: "PATCH",
-          body: { version: r.version, ...changes },
-        });
-        r.version = post.version;
-        r.saved = draft;
+        if (r.postId) {
+          const draft = library.records[0].draft;
+          const changes = postChanges(r.saved!, draft, r.known);
+          if (Object.keys(changes).length) {
+            const post = await api<ApiFullPost>(postUrl(), {
+              method: "PATCH",
+              body: { version: r.version, ...changes },
+            });
+            r.version = post.version;
+            r.saved = draft;
+            emit({ ...snapshot!, remote: remoteInfo(post, snapshot!.remote!) });
+          }
+        }
+        const templates = library.templates ?? [];
+        what = "template";
+        for (const op of templateOps(r.savedTemplates, templates)) {
+          r.revisions.set(op.id, await sendTemplate(op, r.revisions.get(op.id)!));
+          const sent = templates.find((t) => t.id === op.id)!;
+          r.savedTemplates = r.savedTemplates.map((t) => (t.id === op.id ? sent : t));
+        }
         emit({
           ...snapshot!,
           status: r.again || r.timer ? "Saving…" : "All changes saved",
           error: undefined,
-          remote: remoteInfo(post, snapshot!.remote!.canPublish),
         });
       } catch (err) {
         const e = err as ApiError;
@@ -277,7 +331,9 @@ function syncPost(): Promise<void> {
           status: "Not saved",
           writable: !conflict,
           error: conflict
-            ? "Someone else saved this post while you were editing. Reload the editor to get the latest version; your unsaved changes here will be lost."
+            ? "Someone else saved this " +
+              what +
+              " while you were editing. Reload the editor to get the latest version; your unsaved changes here will be lost."
             : (e.fieldErrors[0]?.message ?? e.message),
         });
         return;
@@ -291,12 +347,12 @@ function syncPost(): Promise<void> {
 
 /** Saves any pending edits now, e.g. before leaving the editor. */
 export function flushRemotePost() {
-  return syncPost();
+  return syncRemote();
 }
 
 /** Publishes the saved draft, or sends it for review when the person can't publish. */
 export async function publishRemotePost(): Promise<"published" | "review"> {
-  await syncPost();
+  await syncRemote();
   if (snapshot!.error) throw new Error(snapshot!.error);
   const canPublish = snapshot!.remote!.canPublish;
   const post = await api<ApiFullPost>(postUrl() + (canPublish ? "/publish" : "/request-review"), {
@@ -312,18 +368,44 @@ export async function publishRemotePost(): Promise<"published" | "review"> {
       ? { ...library, records: [{ ...record, published: record.draft }] }
       : library,
     status: canPublish ? "Published" : "Sent for review",
-    remote: remoteInfo(post, canPublish),
+    remote: remoteInfo(post, snapshot!.remote!),
   });
   return canPublish ? "published" : "review";
 }
 
 /** Creates a new API post from a newsletter design and returns its id. */
-export async function createRemotePost(design: { body: unknown; email: unknown }) {
+export async function createRemotePost(
+  design: { body: unknown; email: unknown },
+  templateId?: string,
+) {
   const post = await api<ApiFullPost>("/publications/" + remote!.publicationId + "/posts", {
     method: "POST",
-    body: { title: "Untitled post", body: design.body, emailLayout: design.email },
+    body: {
+      title: "Untitled post",
+      body: design.body,
+      emailLayout: design.email,
+      // Remember which of the publication's templates the post started from.
+      ...(templateId && remote!.revisions.has(templateId) && { emailTemplateId: templateId }),
+    },
   });
   return post.id;
+}
+
+/** Saves a design as a new email template of the publication and returns its id. */
+export async function createRemoteTemplate(design: NewsletterDesign) {
+  const created = await api<ApiTemplate>(templatesUrl(), {
+    method: "POST",
+    body: { name: design.name.trim(), body: design.body, email: design.email },
+  });
+  const template = toSavedTemplate(created);
+  const r = remote!;
+  r.revisions.set(template.id, created.revision);
+  r.savedTemplates = [...r.savedTemplates, template];
+  changeContent((library) => ({
+    ...library,
+    templates: [...(library.templates ?? []), template],
+  }));
+  return template.id;
 }
 
 /** Saves an author profile to the API and makes it available in the picker. */

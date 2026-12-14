@@ -15,6 +15,7 @@ import type { AuthorProfile } from "./model";
 import {
   changeContent,
   createRemotePost,
+  createRemoteTemplate,
   flushRemotePost,
   publishRemotePost,
   saveRemoteAuthor,
@@ -69,6 +70,9 @@ import styles from "./newsletter-editor.module.css";
 type Selection = { kind: "post" | "template"; id: string };
 type Pane = "body" | "email";
 const useNewsletterPuck = createUsePuck();
+/** Where the editor's home button goes in API mode. */
+const backHref = (remote: RemotePost) =>
+  remote.postId ? "/dashboard/posts" : "/dashboard/email-templates";
 const selectionKey = (selection: Selection) => `${selection.kind}:${selection.id}`;
 function NewsletterDocument({
   session,
@@ -144,13 +148,14 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
     }
   }, [workspace, state?.writable, state?.library.templates]);
   if (!state || !workspaceState || state.blocked === "loading") return <EditorLoading />;
+  const templateOnly = new URLSearchParams(window.location.search).has("template");
   if (state.blocked)
     return (
       <main className={shell.recoveryScreen}>
         <h1>
           {state.blocked === "missing"
-            ? "This post isn’t available"
-            : "The post couldn’t be opened"}
+            ? `This ${templateOnly ? "template" : "post"} isn’t available`
+            : `The ${templateOnly ? "template" : "post"} couldn’t be opened`}
         </h1>
         <p>
           {state.blocked === "missing"
@@ -162,7 +167,9 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
             Try again
           </button>
         )}
-        <Link href="/dashboard/posts">Back to your posts</Link>
+        <Link href={templateOnly ? "/dashboard/email-templates" : "/dashboard/posts"}>
+          {templateOnly ? "Back to your email templates" : "Back to your posts"}
+        </Link>
       </main>
     );
   const remote = state.remote;
@@ -247,7 +254,7 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
   function start(design: NewsletterDesign, id?: string) {
     if (remote) {
       setMessage("");
-      createRemotePost(design)
+      createRemotePost(design, id)
         .then((postId) => window.location.assign(postEditorHref(remote.publicationId, postId)))
         .catch((error: Error) => setMessage(error.message));
       return;
@@ -308,6 +315,8 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
       if (template) {
         changeContent((current) => saveNewsletterTemplate(current, template.id, value));
         setMessage("Template saved. Existing posts keep their own copies.");
+      } else if (remote && !remote.postId) {
+        setMessage("Open a post from your Posts list to publish it.");
       } else if (remote) {
         publishRemotePost()
           .then((result) =>
@@ -396,7 +405,7 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
           remote={remote}
           recordPublished={!!record.published}
           publishedSlug={record.published?.slug}
-          records={library.records.map((item) => ({
+          records={(remote && !remote.postId ? [] : library.records).map((item) => ({
             id: item.id,
             name: item.draft.title,
             published: !!item.published,
@@ -468,8 +477,20 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
           initialName={nameDialog.design.name}
           onClose={() => setNameDialog(null)}
           onSave={(name) => {
-            const id = crypto.randomUUID();
             const value = { ...nameDialog.design, name };
+            if (remote) {
+              createRemoteTemplate(value)
+                .then((id) => {
+                  changeContent((current) => ({ ...current, activeNewsletter: `template:${id}` }));
+                  setSelection({ kind: "template", id });
+                  setPane("body");
+                  setNameDialog(null);
+                  setMessage("Saved to My templates.");
+                })
+                .catch((error: Error) => setMessage(error.message));
+              return;
+            }
+            const id = crypto.randomUUID();
             changeContent((current) => ({
               ...saveNewsletterTemplate(current, id, value),
               activeNewsletter: `template:${id}`,
@@ -717,14 +738,20 @@ function NewsletterInterface(props: InterfaceProps) {
           className={`${shell.shell} ${styles.newsletterShell} ${!panelOpen ? shell.panelCollapsed : ""}`}
         >
           <Link
-            href={props.remote ? "/dashboard/posts" : "/"}
+            href={props.remote ? backHref(props.remote) : "/"}
             className={shell.homeButton}
-            aria-label={props.remote ? "Back to your posts" : "Back to Budgetly"}
+            aria-label={
+              props.remote
+                ? props.remote.postId
+                  ? "Back to your posts"
+                  : "Back to your email templates"
+                : "Back to Budgetly"
+            }
             onClick={(event) => {
-              if (!props.remote) return;
+              const remote = props.remote;
+              if (!remote) return;
               event.preventDefault();
-              // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load: the editors keep their state per page load
-              void flushRemotePost().finally(() => window.location.assign("/dashboard/posts"));
+              void flushRemotePost().finally(() => window.location.assign(backHref(remote)));
             }}
           >
             <EditorIcon name="home" size={18} />
@@ -1285,7 +1312,7 @@ function NewsletterDetails(props: InterfaceProps) {
       <button onClick={props.onDownload}>Download draft</button>
       <p>
         {props.remote
-          ? "Changes save to your publication as you type. My templates stay on this browser."
+          ? "Changes save to your publication as you type."
           : "Drafts save on this browser. Publishing and delivery will use the backend when connected."}
       </p>
     </div>
