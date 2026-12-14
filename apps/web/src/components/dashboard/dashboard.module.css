@@ -3179,3 +3179,16 @@
 .field [aria-invalid="true"] {
   border-color: #e0763f;
 }
+.navGroup th {
+  padding-top: 14px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted, #8a8f98);
+  text-align: left;
+}
+.sitePages strong small {
+  font-weight: 400;
+  margin-left: 6px;
+}

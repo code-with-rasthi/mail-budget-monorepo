@@ -114,3 +114,57 @@ test("publication addresses are made from names the way the API accepts them", a
   assert.equal(slugify("x".repeat(39) + " tail").length <= 40, true);
   assert.match(slugify("a".repeat(39) + " b"), /^[a-z0-9]+(-[a-z0-9]+)*$/);
 });
+
+test("website menus are found in header and footer documents and edited without touching the rest", async () => {
+  const { findMenus, setMenuItems, linkDestination, menuTitle, normalizeHref } =
+    await import("./site-docs.ts");
+  const doc = {
+    root: { props: { title: "Global footer" } },
+    content: [
+      {
+        type: "Section",
+        props: {
+          name: "Footer",
+          content: [
+            {
+              type: "Menu",
+              props: {
+                name: "EXPLORE links",
+                items: [{ label: "Latest", href: "#latest", pageId: "c-home" }],
+              },
+            },
+            { type: "Text", props: { text: "hi" } },
+            {
+              type: "Menu",
+              props: {
+                name: "COMPANY links",
+                items: [{ label: "About", href: "", pageId: "c-about" }],
+              },
+            },
+          ],
+        },
+      },
+    ],
+  };
+  const menus = findMenus(doc);
+  assert.deepEqual(
+    menus.map((m) => [m.index, menuTitle(m.name), m.items.length]),
+    [
+      [0, "Explore", 1],
+      [1, "Company", 1],
+    ],
+  );
+  const paths = { "c-home": "/", "c-about": "/about" };
+  assert.equal(linkDestination(menus[0].items[0], paths), "/#latest");
+  assert.equal(linkDestination(menus[1].items[0], paths), "/about");
+  assert.equal(linkDestination({ label: "X", href: "https://x.test" }, paths), "https://x.test");
+
+  const next = setMenuItems(doc, 1, [{ label: "Team", href: "/team" }]);
+  assert.deepEqual(findMenus(next)[1].items, [{ label: "Team", href: "/team" }]);
+  assert.equal(findMenus(doc)[1].items[0].label, "About", "original document unchanged");
+  assert.equal(next.content[0].props.content[1].props.text, "hi");
+
+  assert.equal(normalizeHref("about"), "/about");
+  assert.equal(normalizeHref(" https://x.test "), "https://x.test");
+  assert.equal(normalizeHref("#top"), "#top");
+});
