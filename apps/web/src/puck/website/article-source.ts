@@ -12,9 +12,15 @@ export const articleDataSourceOptions = [
 /** Absence retains the publication source used by every existing carousel/draft. */
 export function articlesForSource(
   source: ArticleDataSource | undefined,
-  environment: { articles: Article[]; placeholderArticles?: Article[]; publicationId: string },
+  environment: {
+    articles: Article[];
+    placeholderArticles?: Article[];
+    demoArticles?: Article[];
+    publicationId: string;
+  },
 ): Article[] {
-  if (source === "demo") return createDemoArticleDataset(environment.publicationId).articles;
+  if (source === "demo")
+    return environment.demoArticles ?? createDemoArticleDataset(environment.publicationId).articles;
   if (source === "placeholder") return environment.placeholderArticles ?? placeholderArticles;
   return environment.articles;
 }

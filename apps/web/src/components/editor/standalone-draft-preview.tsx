@@ -9,6 +9,7 @@ import { createWorkspaceRepository, WORKSPACE_KEY } from "./workspace-model";
 import { useContentLibrary } from "@/content/store";
 import { defaultContentLibrary } from "@/content/fixtures";
 import { publishedArticles } from "@/content/library";
+import { logoipsumDemoArticleHref, logoipsumLocalDemoArticles } from "@/puck/website/templates/logoipsum/article-preview";
 
 const subscribe = (callback: () => void) => {
   window.addEventListener("storage", callback);
@@ -68,6 +69,8 @@ export function StandaloneDraftPreview() {
         articles: publishedArticles(library, false),
         placeholderArticles: publishedArticles(library, true),
         authorProfiles: library.authors,
+        demoArticleHref: workspace.templateId === "logoipsum" ? logoipsumDemoArticleHref : undefined,
+        demoArticles: workspace.templateId === "logoipsum" ? logoipsumLocalDemoArticles : undefined,
         publicationId: "flywill",
         editing: false,
         pages: workspace.pages,

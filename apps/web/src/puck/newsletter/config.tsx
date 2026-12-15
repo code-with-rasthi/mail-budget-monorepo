@@ -3,6 +3,7 @@ import type { Config } from "@puckeditor/core";
 import type { BlockStyle } from "@/components/editor/mock-data";
 import type { EditorBlockOption } from "@/components/editor/editor-model";
 import { paddingStyles } from "../shared/padding";
+import { borderWidthCss } from "../shared/border";
 import type { NewsletterProps, EmailDetails } from "./model";
 import {
   DEFAULT_EMAIL_IMAGE,
@@ -15,6 +16,7 @@ import {
 } from "./render";
 import styles from "./newsletter-blocks.module.css";
 import { EmailArticleCanvas } from "../../content/email-context";
+import { contentUrl } from "../../content/render";
 
 export const NEWSLETTER_BLOCKS: EditorBlockOption[] = [
   {
@@ -82,7 +84,9 @@ function textStyle(s: BlockStyle): CSSProperties {
 function surface(s: BlockStyle): CSSProperties {
   return {
     background: s.background,
-    border: `${s.borderWidth}px solid ${s.borderColor}`,
+    borderStyle: "solid",
+    borderWidth: borderWidthCss(s),
+    borderColor: s.borderColor,
     borderRadius: s.radius,
   };
 }
@@ -207,7 +211,7 @@ export const newsletterConfig: Config<NewsletterProps, EmailDetails> = {
       },
       render: ({ id, name, src, style }) => {
         const s = normalizedEmailStyle(style);
-        const url = emailUrl(src, { image: true });
+        const url = contentUrl(src, { image: true, web: true });
         return (
           <Frame id={id} name={name} value={s}>
             {url ? (
@@ -227,7 +231,7 @@ export const newsletterConfig: Config<NewsletterProps, EmailDetails> = {
                 />
               </>
             ) : (
-              <div className={styles.missingImage}>Choose an absolute image URL</div>
+              <div className={styles.missingImage}>Choose an image URL</div>
             )}
           </Frame>
         );

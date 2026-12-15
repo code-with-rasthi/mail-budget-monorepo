@@ -2,6 +2,7 @@
 import { createContext, useContext } from "react";
 import type { Data } from "@puckeditor/core";
 import type { Article } from "./queries";
+import type { DemoArticle } from "../../content/demo/articles";
 import type { ArticleDocument, AuthorProfile } from "../../content/model";
 export type SiteParts = { header: Data; footer: Data };
 export type WebsiteEnvironment = {
@@ -11,7 +12,9 @@ export type WebsiteEnvironment = {
   publicationName?: string;
   publicationUrl?: string;
   articleHref?: (post: Article) => string;
+  demoArticleHref?: (post: DemoArticle) => string;
   placeholderArticles?: Article[];
+  demoArticles?: Article[];
   publicationId: string;
   editing: boolean;
   pagePath?: string;

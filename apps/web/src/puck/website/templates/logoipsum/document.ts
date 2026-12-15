@@ -1,4 +1,15 @@
 import { logoipsumAssets as a } from "./assets.ts";
+import { logoipsumHighlights } from "./highlights.ts";
+import { logoipsumGoodReads } from "./good-reads.ts";
+import { logoipsumCuriosity } from "./curiosity.ts";
+import { logoipsumAboutSections } from "./about.ts";
+import { logoipsumTeam, logoipsumTeamPortraits } from "./team.ts";
+import { logoipsumBeliefs, logoipsumBeliefsCss } from "./beliefs.ts";
+import { logoipsumFeaturedNews } from "./featured-news.ts";
+import { logoipsumNewsletterPage } from "./newsletter-archive.ts";
+import { logoipsumContactPage } from "./contact.ts";
+import { logoipsumPrivacyPage } from "./privacy.ts";
+import { logoipsumAdvertisePage } from "./advertise.ts";
 import {
   block as b,
   container,
@@ -14,10 +25,10 @@ import type { BlockStyle } from "../../../../components/editor/mock-data";
 
 export const logoipsumMenu = [
   { label: "Home", href: "/", pageId: "home" },
-  { label: "Advertise", href: "/advertise" },
-  { label: "Newsletter", href: "/newsletter" },
-  { label: "About", href: "/about" },
-  { label: "Contact", href: "/contact" },
+  { label: "Advertise", href: logoipsumAdvertisePage.path, pageId: logoipsumAdvertisePage.id },
+  { label: "Newsletter", href: logoipsumNewsletterPage.path, pageId: logoipsumNewsletterPage.id },
+  { label: "About", href: "/about", pageId: "about" },
+  { label: "Contact", href: logoipsumContactPage.path, pageId: logoipsumContactPage.id },
 ];
 const menuTheme = {
   activeColor: "#102A3A",
@@ -181,13 +192,14 @@ export const logoipsumHero: ComponentData = section(
         color: "#FFFFFF",
         fontSize: 12,
         label: "Explore Articles",
-        url: "/newsletter",
+        url: logoipsumNewsletterPage.path,
         responsive: {
           tablet: { top: "42px", left: "32px" },
           mobile: { top: "40px", left: "24px", fontSize: 11 },
         },
       },
       {
+        pageId: logoipsumNewsletterPage.id,
         icon: "none",
         hover: {
           enabled: true,
@@ -529,13 +541,13 @@ export const logoipsumFooter: TemplateDocument = {
               [
                 footerMenu("logoipsum-footer-quick-links", "Quick links", [
                   { label: "Home", href: "/", pageId: "home" },
-                  { label: "About us", href: "/about" },
+                  { label: "About us", href: "/about", pageId: "about" },
                   { label: "Services", href: "/services" },
-                  { label: "Our team", href: "/about#team" },
-                  { label: "Contact", href: "/contact" },
+                  { label: "Our team", href: "#team", pageId: "about" },
+                  { label: "Contact", href: logoipsumContactPage.path, pageId: logoipsumContactPage.id },
                 ]),
                 footerMenu("logoipsum-footer-legal", "Legal", [
-                  { label: "Privacy policy", href: "/privacy" },
+                  { label: "Privacy policy", href: logoipsumPrivacyPage.path, pageId: logoipsumPrivacyPage.id },
                   { label: "Terms & conditions", href: "/terms" },
                 ]),
                 container(
@@ -670,50 +682,40 @@ export const logoipsumHome: TemplateDocument = {
   content: [
     sitePart("header", "logoipsum-home-header"),
     logoipsumHero,
+    logoipsumHighlights,
+    logoipsumGoodReads,
+    logoipsumCuriosity,
+    logoipsumFeaturedNews,
     sitePart("footer", "logoipsum-home-footer", {
       marginTop: 96,
       responsive: { mobile: { marginTop: 64 } },
     }),
   ],
 };
-export const logoipsumBlank: TemplateDocument = {
-  root: { props: pageRoot("Blank page") },
-  content: [
-    sitePart("header", "logoipsum-blank-header"),
-    section("logoipsum-blank-content", "Your content", [], { minHeight: 350, padding: 32 }),
-    sitePart("footer", "logoipsum-blank-footer"),
-  ],
-};
-// A neutral article foundation required by the registry; its final design is a later milestone.
-export const logoipsumArticle: TemplateDocument = {
-  root: { props: pageRoot("Article") },
-  content: [
-    sitePart("header", "logoipsum-article-header"),
-    section(
-      "logoipsum-article-content",
-      "Article content",
-      [
-        b("ArticleTitle", "logoipsum-article-title", "Article title", {
-          fontSize: 48,
-          weight: "Medium",
-          lineHeight: 1.1,
-          responsive: { mobile: { fontSize: 32 } },
-        }),
-        b("ArticleExcerpt", "logoipsum-article-excerpt", "Article excerpt", {
-          color: "#6A7588",
-          fontSize: 18,
-        }),
-        b(
-          "ArticleAuthors",
-          "logoipsum-article-authors",
-          "Article authors",
-          {},
-          { showImages: true, showDate: true, showReadingTime: true, avatarSize: 32 },
-        ),
-        b("ArticleBody", "logoipsum-article-body", "Article body"),
-      ],
-      { maxWidth: 800, align: "center", padding: 32, gap: 28 },
-    ),
-    sitePart("footer", "logoipsum-article-footer"),
-  ],
+function blankPage(id: string, title: string): TemplateDocument {
+  return {
+    root: { props: pageRoot(title) },
+    content: [
+      sitePart("header", `logoipsum-${id}-header`),
+      section(`logoipsum-${id}-content`, "Your content", [], { minHeight: 350, padding: 32 }),
+      sitePart("footer", `logoipsum-${id}-footer`),
+    ],
+  };
+}
+export const logoipsumBlank = blankPage("blank", "Blank page");
+export const logoipsumAboutPage = {
+  id: "about",
+  name: "About",
+  path: "/about",
+  data: {
+    root: { props: { ...pageRoot("About"), customCss: logoipsumBeliefsCss } },
+    content: [
+      sitePart("header", "logoipsum-about-header"),
+      ...logoipsumAboutSections,
+      logoipsumBeliefs,
+      logoipsumTeam,
+      logoipsumTeamPortraits,
+      sitePart("footer", "logoipsum-about-footer"),
+    ],
+  } satisfies TemplateDocument,
 };

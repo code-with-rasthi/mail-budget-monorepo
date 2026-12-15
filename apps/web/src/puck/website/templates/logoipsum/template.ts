@@ -1,25 +1,39 @@
 import type { WebsiteTemplate } from "../template-model";
 import { logoipsumAssets } from "./assets.ts";
+import { logoipsumAboutRevision, logoipsumTemplateVersion } from "./draft-update.ts";
+import { logoipsumNewsletterPage } from "./newsletter-archive.ts";
+import { logoipsumContactPage } from "./contact.ts";
+import { logoipsumPrivacyPage } from "./privacy.ts";
+import { logoipsumAdvertisePage } from "./advertise.ts";
+import { logoipsumArticle } from "./article.ts";
 import {
   logoipsumHome,
   logoipsumBlank,
+  logoipsumAboutPage,
   logoipsumHeader,
   logoipsumFooter,
   logoipsumHero,
-  logoipsumArticle,
   logoipsumMenu,
   logoipsumSignupTheme,
 } from "./document.ts";
 
 export const logoipsumTemplate: WebsiteTemplate = {
   id: "logoipsum",
-  version: 1,
+  version: logoipsumTemplateVersion,
+  workspaceDefaults: { logoipsumAboutRevision },
   name: "Logoipsum",
   tone: "sand",
   description:
-    "An editorial design with a cinematic hero and warm burgundy footer. Home foundation; more sections to follow.",
+    "An editorial design with a cinematic hero, a newsletter archive, and a warm burgundy footer.",
   previewHref: "/templates/logoipsum",
-  pages: [{ id: "home", name: "Logoipsum Home", path: "/", data: logoipsumHome }],
+  pages: [
+    { id: "home", name: "Logoipsum Home", path: "/", data: logoipsumHome },
+    logoipsumAboutPage,
+    logoipsumNewsletterPage,
+    logoipsumContactPage,
+    logoipsumPrivacyPage,
+    logoipsumAdvertisePage,
+  ],
   layouts: [
     { id: "blank", name: "Blank page", data: logoipsumBlank },
     { id: "home", name: "Logoipsum Home", data: logoipsumHome },

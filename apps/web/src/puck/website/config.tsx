@@ -43,11 +43,13 @@ import { articleDataSourceOptions, articlesForSource } from "./article-source";
 import styles from "./website-blocks.module.css";
 import { ArticleWidget } from "../../content/website-blocks";
 import { gridColumnStyles } from "../shared/grid";
+import { layoutAlignment } from "../shared/responsive-layout";
+import { resolveResponsiveStyle, WEBSITE_DEVICES } from "../shared/responsive-style";
 import articleStyles from "../../content/article-header.module.css";
 import { builderComponents } from "./builder-config";
 import { testimonialComponents } from "./testimonials";
 import { WebsiteLink } from "./website-link";
-import { pageSitePartAttributes } from "./page-site-parts";
+import { WebsitePageFrame } from "./page-frame";
 export { WEBSITE_BLOCKS, websiteStyle } from "./model";
 export type { WebsiteProps, WebsiteBlockType } from "./model";
 export const safeLink = safeWebsiteLink;
@@ -94,6 +96,7 @@ const queryField: Fields<{ query: PostQuery }>["query"] = {
         >
           <option value="latest">Latest articles</option>
           <option value="featured">Featured articles</option>
+          <option value="related">Related to the current article</option>
           <option value="manual">Manual selection</option>
         </select>
       </label>
@@ -129,14 +132,16 @@ const queryField: Fields<{ query: PostQuery }>["query"] = {
           </select>
         </label>
       )}
-      <label>
-        Category
-        <input
-          placeholder="All categories"
-          value={value.category}
-          onChange={(event) => onChange({ ...value, category: event.target.value })}
-        />
-      </label>
+      {value.source !== "related" && (
+        <label>
+          Category
+          <input
+            placeholder="All categories"
+            value={value.category}
+            onChange={(event) => onChange({ ...value, category: event.target.value })}
+          />
+        </label>
+      )}
       {value.source === "manual" && (
         <label>
           Article IDs (comma separated)
@@ -154,9 +159,9 @@ const queryField: Fields<{ query: PostQuery }>["query"] = {
           />
         </label>
       )}
-      <small>
-        Choose latest or featured articles, or enter article IDs for a manual selection.
-      </small>
+      {value.source === "related" && (
+        <small>Shows articles in the same category first, then fills with other articles.</small>
+      )}
     </div>
   ),
 };
@@ -197,6 +202,38 @@ function SharedPart({ part, placement }: { part: "header" | "footer"; placement:
     </>
   );
 }
+function renderLayout(minEmptyHeight: number): Config<WebsiteProps>["components"]["Section"]["render"] {
+  return function LayoutBlock({ content: Content, ...props }) {
+    const { style } = props;
+    const horizontalAlignment = WEBSITE_DEVICES.filter((device) =>
+      layoutAlignment(resolveResponsiveStyle(style, device)).alignsHorizontally,
+    ).join(" ");
+    return (
+      <BlockFrame {...props}>
+        <Content
+          className={styles.slot}
+          data-direction={style.direction}
+          data-content-alignment={style.contentAlign}
+          data-phone-content-alignment={style.contentAlignMobile || style.contentAlign}
+          data-horizontal-alignment={horizontalAlignment || undefined}
+          minEmptyHeight={minEmptyHeight}
+          style={{
+            position: "static",
+            display: style.direction === "Grid" ? "grid" : "flex",
+            ...gridColumnStyles(style),
+            flexDirection: style.direction === "Horizontal" ? "row" : "column",
+            alignItems: "var(--slot-align, stretch)",
+            justifyItems: "var(--slot-justify-items, normal)",
+            justifyContent: "var(--slot-justify-content, normal)",
+            flexGrow: "var(--slot-grow, 0)",
+            gap: style.gap,
+          }}
+        />
+      </BlockFrame>
+    );
+  };
+}
+
 export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
   root: {
     fields: {
@@ -213,6 +250,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       showFooter: { type: "custom", render: () => <></> },
       partOnly: { type: "custom", render: () => <></> },
       fullHeight: { type: "custom", render: () => <></> },
+      customCss: { type: "custom", render: () => <></> },
     },
     defaultProps: {
       title: "Your Publication",
@@ -221,35 +259,8 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       background: "#118DEE",
       partOnly: false,
     },
-    render: ({
-      children,
-      contentWidth = 1120,
-      gutter = 24,
-      background = "#118DEE",
-      partOnly,
-      fullHeight,
-      showHeader,
-      showFooter,
-    }) =>
-      partOnly ? (
-        <>{children}</>
-      ) : (
-        <div
-          className={styles.page}
-          {...pageSitePartAttributes({ showHeader, showFooter })}
-          data-full-height={fullHeight || undefined}
-          style={
-            {
-              "--site-content-width": `${contentWidth}px`,
-              "--site-gutter": `${gutter}px`,
-              background,
-              ...(fullHeight ? { minHeight: "100svh", display: "grid", paddingTop: 0 } : {}),
-            } as CSSProperties
-          }
-        >
-          {children}
-        </div>
-      ),
+    render: ({ children, partOnly, ...props }) =>
+      partOnly ? <>{children}</> : <WebsitePageFrame {...props}>{children}</WebsitePageFrame>,
   },
   components: {
     ...builderComponents,
@@ -448,27 +459,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         style: websiteStyle("Section", { padding: 32, gap: 18 }),
         content: [],
       },
-      render: ({ content: Content, ...props }) => (
-        <BlockFrame {...props}>
-          <Content
-            className={styles.slot}
-            data-direction={props.style.direction}
-            data-content-alignment={props.style.contentAlign}
-            data-phone-content-alignment={
-              props.style.contentAlignMobile || props.style.contentAlign
-            }
-            minEmptyHeight={80}
-            style={{
-              position: "static",
-              display: props.style.direction === "Grid" ? "grid" : "flex",
-              ...gridColumnStyles(props.style),
-              flexDirection: props.style.direction === "Horizontal" ? "row" : "column",
-              alignItems: "var(--slot-align, stretch)",
-              gap: props.style.gap,
-            }}
-          />
-        </BlockFrame>
-      ),
+      render: renderLayout(80),
     },
     Container: {
       label: "Container",
@@ -480,27 +471,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         style: websiteStyle("Container", { contentWidth: true, gap: 18 }),
         content: [],
       },
-      render: ({ content: Content, ...props }) => (
-        <BlockFrame {...props}>
-          <Content
-            className={styles.slot}
-            data-direction={props.style.direction}
-            data-content-alignment={props.style.contentAlign}
-            data-phone-content-alignment={
-              props.style.contentAlignMobile || props.style.contentAlign
-            }
-            minEmptyHeight={70}
-            style={{
-              position: "static",
-              display: props.style.direction === "Grid" ? "grid" : "flex",
-              ...gridColumnStyles(props.style),
-              flexDirection: props.style.direction === "Horizontal" ? "row" : "column",
-              alignItems: "var(--slot-align, stretch)",
-              gap: props.style.gap,
-            }}
-          />
-        </BlockFrame>
-      ),
+      render: renderLayout(70),
     },
     Heading: {
       label: "Heading",
@@ -1046,6 +1017,14 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
               max: 2000,
             },
             loop: { type: "radio", options: boolOptions },
+            infinite: { type: "radio", label: "Infinite", options: boolOptions },
+            slidesToMove: {
+              type: "number",
+              label: "Slides to move",
+              min: 1,
+              step: 1,
+              placeholder: "1",
+            },
             visible: { type: "number", label: "Desktop cards", min: 1, max: 5 },
             mobileVisible: {
               type: "number",
@@ -1055,11 +1034,29 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
             },
             gap: { type: "number", min: 0, max: 80 },
             cardRadius: { type: "number", min: 0, max: 80 },
+            startingSlide: { type: "number", label: "Starting slide", min: 1 },
+            slideAlignment: {
+              type: "select",
+              label: "Slide alignment",
+              options: [
+                { label: "Top", value: "top" },
+                { label: "Center", value: "center" },
+                { label: "Bottom", value: "bottom" },
+              ],
+            },
             arrows: { type: "radio", options: boolOptions },
+            arrowPlacement: {
+              type: "select",
+              label: "Arrow placement",
+              options: [
+                { label: "Split above slides", value: "split" },
+                { label: "Top right", value: "top-right" },
+              ],
+            },
             dots: { type: "radio", options: boolOptions },
           },
         },
-        content: { type: "slot", allow: ["Slide"] },
+        content: { type: "slot", allow: ["Container", "Slide"] },
       },
       renderFields: renderExtra,
       resolveFields: ({ props }, { fields }) => {
@@ -1082,7 +1079,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         source: "posts",
         query: { ...defaultQuery, source: "featured", count: 6 },
         videos: demoVideos,
-        settings: defaultCarousel,
+        settings: { ...defaultCarousel, startingSlide: 1, slideAlignment: "top", arrowPlacement: "split" },
         content: [],
         style: websiteStyle("Carousel"),
       },
@@ -1094,6 +1091,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
             query={query}
             videos={videos}
             settings={settings}
+            name={props.name}
           >
             <Content className={styles.customTrack} minEmptyHeight={100} />
           </QueriedCarousel>
@@ -1247,7 +1245,7 @@ function QueriedPosts({
   return (
     <PostsWidget
       key={JSON.stringify([query, layout, dataSource, settings])}
-      posts={queryArticles(articlesForSource(dataSource, env), query, env.publicationId)}
+      posts={queryArticles(articlesForSource(dataSource, env), query, env.publicationId, env.article)}
       layout={layout}
       showMeta={showMeta}
       radius={cardRadius}
@@ -1262,17 +1260,19 @@ function QueriedCarousel({
   dataSource,
   videos,
   settings,
+  name,
   children,
-}: Pick<WebsiteProps["Carousel"], "query" | "source" | "dataSource" | "videos" | "settings"> & {
+}: Pick<WebsiteProps["Carousel"], "query" | "source" | "dataSource" | "videos" | "settings" | "name"> & {
   children: ReactNode;
 }) {
   const env = useWebsiteEnvironment();
   return (
     <CarouselWidget
       source={source}
-      posts={queryArticles(articlesForSource(dataSource, env), query, env.publicationId)}
+      posts={queryArticles(articlesForSource(dataSource, env), query, env.publicationId, env.article)}
       videos={videos}
       settings={settings}
+      name={name}
     >
       {children}
     </CarouselWidget>

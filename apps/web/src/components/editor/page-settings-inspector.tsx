@@ -1,8 +1,11 @@
 "use client";
 
+import { useId, useState } from "react";
+import { MAX_PAGE_CSS_LENGTH, pageCssError } from "@/puck/website/page-custom-css";
 import type { WebsiteRoot } from "@/puck/website/model";
 import type { WebsiteSitePart } from "@/puck/website/page-site-parts";
 import { EditorIcon } from "./editor-icon";
+import { Disclosure } from "./style-inspector";
 import styles from "./editor-shell.module.css";
 import switchStyles from "./page-site-part-switches.module.css";
 
@@ -15,6 +18,7 @@ export function PageSettingsInspector({
   onEditDetails,
   sitePartVisibility,
   onSitePartChange,
+  onApplyCss,
 }: {
   pageName: string;
   saveLabel: string;
@@ -24,6 +28,7 @@ export function PageSettingsInspector({
   onChange: (patch: Partial<WebsiteRoot>) => void;
   sitePartVisibility?: Record<WebsiteSitePart, boolean>;
   onSitePartChange?: (part: WebsiteSitePart, show: boolean) => void;
+  onApplyCss?: (css: string) => void;
 }) {
   const background = value.background ?? "#FFFFFF";
   return (
@@ -142,6 +147,15 @@ export function PageSettingsInspector({
               onChange={(event) => onChange({ title: event.target.value })}
             />
           </label>
+          {onApplyCss && !value.partOnly && (
+            <Disclosure title="Advanced">
+              <PageCustomCssField
+                key={JSON.stringify([pagePath, value.customCss])}
+                value={value.customCss ?? ""}
+                onApply={onApplyCss}
+              />
+            </Disclosure>
+          )}
           <p className={styles.pageSettingsHint}>
             {value.partOnly
               ? "Select a header or footer block to edit its background and style."
@@ -154,5 +168,50 @@ export function PageSettingsInspector({
         {saveLabel}
       </div>
     </aside>
+  );
+}
+
+function PageCustomCssField({ value, onApply }: { value: string; onApply: (css: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  const [error, setError] = useState<string>();
+  const hint = useId();
+
+  function apply() {
+    const feedback = pageCssError(draft);
+    setError(feedback);
+    if (!feedback) onApply(draft);
+  }
+
+  return (
+    <div className={styles.pageCssField}>
+      <label className={styles.pageSettingsField}>
+        Custom CSS
+        <textarea
+          value={draft}
+          maxLength={MAX_PAGE_CSS_LENGTH}
+          rows={9}
+          spellCheck={false}
+          autoCapitalize="off"
+          aria-describedby={hint}
+          aria-invalid={error ? true : undefined}
+          placeholder=".my-section { letter-spacing: 0.02em; }"
+          onChange={(event) => {
+            setDraft(event.target.value);
+            setError(undefined);
+          }}
+        />
+      </label>
+      <p id={hint} className={styles.pageSettingsHint}>
+        Target classes from Advanced → Attributes. Use @container for canvas widths.
+      </p>
+      {error && (
+        <p role="alert" className={styles.pageCssError}>
+          {error}
+        </p>
+      )}
+      <button type="button" onClick={apply} disabled={draft === value}>
+        Apply CSS
+      </button>
+    </div>
   );
 }
