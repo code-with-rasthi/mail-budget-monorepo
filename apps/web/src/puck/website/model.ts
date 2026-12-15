@@ -1,6 +1,6 @@
 import type { MenuTheme, SubscribeTheme, SubscribeLayout } from "./widget-style";
 import type { Slot, RichText } from "@puckeditor/core";
-import { defaultBlockStyle, type BlockStyle, type BlockKind } from "@/components/editor/mock-data";
+import { defaultBlockStyle, type BlockStyle, type BlockKind } from "../../components/editor/mock-data.ts";
 import type { PostQuery } from "./queries";
 import type { ArticleDataSource } from "./article-source";
 import type { ButtonIconName } from "./button-icons";
@@ -111,6 +111,7 @@ export type WebsiteRoot = {
   showFooter?: boolean;
   partOnly?: boolean;
   fullHeight?: boolean;
+  customCss?: string;
 };
 export type WebsiteBlockType = keyof WebsiteProps;
 export type VideoItem = {
@@ -132,6 +133,11 @@ export type CarouselSettings = {
   cardRadius: number;
   arrows: boolean;
   dots: boolean;
+  infinite?: boolean;
+  startingSlide?: number;
+  slidesToMove?: number;
+  slideAlignment?: "top" | "center" | "bottom";
+  arrowPlacement?: "split" | "top-right";
 };
 export const defaultQuery: PostQuery = {
   source: "latest",
@@ -146,6 +152,8 @@ export const defaultCarousel: CarouselSettings = {
   interval: 5000,
   transition: 400,
   loop: true,
+  infinite: false,
+  slidesToMove: 1,
   visible: 3,
   mobileVisible: 1,
   gap: 22,
@@ -351,4 +359,4 @@ export function websiteStyle(type: WebsiteBlockType, patch: Partial<BlockStyle> 
     ...patch,
   };
 }
-export { boxStyle } from "./box-style";
+export { boxStyle } from "./box-style.ts";

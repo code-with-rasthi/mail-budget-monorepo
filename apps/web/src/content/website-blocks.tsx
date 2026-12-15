@@ -11,6 +11,7 @@ import { WebArticleBody } from "./web-body";
 import { withArticleAuthors } from "./authors";
 import { AuthorAvatar } from "./author-avatar";
 import { articleShareLinks } from "./article-links";
+import { isDemoArticle } from "./demo/articles";
 import styles from "./article-header.module.css";
 const subscribeOrigin = () => () => {};
 const browserOrigin = () => window.location.origin;
@@ -130,7 +131,8 @@ export function ArticleWidget({
       {kind === "share" && (
         <nav aria-label="Share article" className={styles.shares}>
           {articleShareLinks(
-            env.articleHref?.(article) ?? `/articles/${article.slug}`,
+            (isDemoArticle(article) ? env.demoArticleHref?.(article) : undefined) ??
+              env.articleHref?.(article) ?? `/articles/${article.slug}`,
             env.publicationUrl ?? origin,
             article.title,
           )
@@ -166,7 +168,7 @@ export function ArticleWidget({
           style={{
             display: "block",
             width: "100%",
-            height: props.style.heightMode === "Fixed" ? "100%" : "auto",
+            height: ["Fixed", "Fill"].includes(props.style.heightMode) ? "100%" : "auto",
             objectFit: imageObjectFit(props.style.fit),
             borderRadius: "inherit",
           }}

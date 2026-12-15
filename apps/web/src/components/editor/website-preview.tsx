@@ -17,6 +17,15 @@ import type { WebsitePage } from "./workspace-model";
 import styles from "./editor-shell.module.css";
 import { draftPreviewHref } from "@/puck/website/page-links";
 import { flushWorkspace } from "./workspace-store";
+import { isDemoArticle } from "@/content/demo/articles";
+import {
+  findLogoipsumDemoArticle,
+  logoipsumArticlePreviewPath,
+  logoipsumDemoArticleHref,
+  logoipsumDemoArticles,
+  logoipsumLocalDemoArticles,
+  logoipsumPreviewPublicationId,
+} from "@/puck/website/templates/logoipsum/article-preview";
 
 export function WebsitePreview({
   data,
@@ -39,6 +48,7 @@ export function WebsitePreview({
   const [device, setDevice] = useState<WebsiteDevice>("desktop");
   const scroll = useRef<HTMLDivElement>(null);
   const design = useWebsiteTemplate();
+  const hasDemoPages = design?.id === "logoipsum";
   const contentState = useContentLibrary();
   const library = contentState?.library ?? defaultContentLibrary;
   const [location, setLocation] = useState({
@@ -46,14 +56,21 @@ export function WebsitePreview({
     hash: "",
     visit: 0,
     slug: article?.slug ?? "",
+    demo: false,
   });
   const [notice, setNotice] = useState("");
   const currentPage = pages.find((page) => page.id === location.id);
   const currentArticle = location.slug
-    ? article?.slug === location.slug
-      ? article
-      : findArticle(library, location.slug, !!article)
+    ? location.demo
+      ? findLogoipsumDemoArticle(location.slug)
+      : article?.slug === location.slug
+        ? article
+        : findArticle(library, location.slug, !!article)
     : undefined;
+  const currentDemo = currentArticle && isDemoArticle(currentArticle) ? currentArticle : undefined;
+  const currentArticlePath = currentDemo
+    ? logoipsumDemoArticleHref(currentDemo)
+    : currentArticle ? `/articles/${currentArticle.slug}` : undefined;
   const currentData: Data = currentArticle
     ? (articleTemplate ?? design?.articleTemplate ?? fallbackArticleLayout)
     : !location.id || location.id === activePageId
@@ -62,9 +79,12 @@ export function WebsitePreview({
   function navigate(href: string) {
     if (!href.startsWith("/") || href.startsWith("//")) return false;
     const url = new URL(href, window.location.origin);
-    const articleSlug = url.pathname.match(/^\/articles\/([a-z0-9-]+)\/?$/)?.[1];
+    const demoSlug = hasDemoPages && url.pathname.startsWith(logoipsumArticlePreviewPath)
+      ? url.pathname.slice(logoipsumArticlePreviewPath.length)
+      : undefined;
+    const articleSlug = demoSlug ?? url.pathname.match(/^\/articles\/([a-z0-9-]+)\/?$/)?.[1];
     if (articleSlug) {
-      if (!findArticle(library, articleSlug)) {
+      if (demoSlug ? !findLogoipsumDemoArticle(demoSlug) : !findArticle(library, articleSlug)) {
         setNotice("This article has not been published locally yet.");
         return true;
       }
@@ -74,6 +94,7 @@ export function WebsitePreview({
         hash: "",
         visit: previous.visit + 1,
         slug: articleSlug,
+        demo: Boolean(demoSlug),
       }));
       return true;
     }
@@ -92,6 +113,7 @@ export function WebsitePreview({
       hash: url.hash.slice(1),
       visit: previous.visit + 1,
       slug: "",
+      demo: false,
     }));
     return true;
   }
@@ -137,7 +159,7 @@ export function WebsitePreview({
           <h2>Website preview</h2>
           <p>
             {currentArticle
-              ? `${currentArticle.title} · /articles/${currentArticle.slug}`
+              ? `${currentArticle.title} · ${currentArticlePath}`
               : currentPage
                 ? `${currentPage.name} · ${currentPage.path}`
                 : String(currentData.root.props?.title || "Your Publication")}
@@ -146,18 +168,20 @@ export function WebsitePreview({
         <div className={styles.previewHeaderActions}>
           <select
             aria-label="Preview page"
-            value={currentArticle ? `article:${currentArticle.id}` : location.id}
+            value={currentDemo ? `demo:${currentDemo.slug}` : currentArticle ? `article:${currentArticle.id}` : location.id}
             onChange={(event) => {
               setNotice("");
               const selected = event.target.value;
               const next = selected.startsWith("article:")
                 ? library.records.find((record) => record.id === selected.slice(8))
                 : undefined;
+              const demoSlug = selected.startsWith("demo:") ? selected.slice(5) : "";
               setLocation({
-                id: next ? "" : selected,
+                id: next || demoSlug ? "" : selected,
                 hash: "",
                 visit: location.visit + 1,
-                slug: next ? ((article ? next.draft : next.published)?.slug ?? "") : "",
+                slug: demoSlug || (next ? ((article ? next.draft : next.published)?.slug ?? "") : ""),
+                demo: Boolean(demoSlug),
               });
             }}
           >
@@ -176,6 +200,13 @@ export function WebsitePreview({
                   </option>
                 ))}
             </optgroup>
+            {hasDemoPages && (
+              <optgroup label="Demo articles">
+                {logoipsumDemoArticles.map((item) => (
+                  <option key={item.id} value={`demo:${item.slug}`}>{item.title}</option>
+                ))}
+              </optgroup>
+            )}
           </select>
           {(["desktop", "tablet", "mobile"] as const).map((item) => (
             <button
@@ -211,17 +242,18 @@ export function WebsitePreview({
         >
           <WebsiteEnvironmentContext.Provider
             value={{
-              articles: publishedArticles(library, false),
+              articles: currentDemo ? logoipsumDemoArticles : publishedArticles(library, false),
+              demoArticles: currentDemo ? logoipsumDemoArticles : hasDemoPages ? logoipsumLocalDemoArticles : undefined,
               placeholderArticles: publishedArticles(library, true),
               article: currentArticle,
               authorProfiles: library.authors,
               articleHref: (post) =>
                 `/articles/${library.records.find((record) => record.id === post.id)?.published?.slug ?? post.id}`,
-              publicationId: "flywill",
+              demoArticleHref: hasDemoPages ? logoipsumDemoArticleHref : undefined,
+              publicationId: currentDemo ? logoipsumPreviewPublicationId : "flywill",
+              publicationName: hasDemoPages ? design.name : undefined,
               editing: false,
-              pagePath: currentArticle
-                ? `/articles/${currentArticle.slug}`
-                : (currentPage?.path ?? "/"),
+              pagePath: currentArticlePath ?? currentPage?.path ?? "/",
               parts,
               pages,
               newTabHref: (href) => draftPreviewHref(href, pages),

@@ -12,7 +12,7 @@ export type Article = {
   status: "published" | "draft";
 };
 export type PostQuery = {
-  source: "latest" | "featured" | "manual";
+  source: "latest" | "featured" | "manual" | "related";
   count: number;
   order: "newest" | "oldest";
   category: string;
@@ -23,22 +23,27 @@ export function queryArticles(
   articles: Article[],
   query: PostQuery,
   publicationId: string,
+  currentArticle?: Pick<Article, "id" | "category">,
 ): Article[] {
+  const related = query.source === "related";
+  const currentCategory = related ? currentArticle?.category : undefined;
   const available = articles.filter(
     (post) =>
       post.publicationId === publicationId &&
       post.status === "published" &&
       (query.source !== "featured" || post.featured) &&
-      (!query.category || post.category === query.category),
+      (related ? post.id !== currentArticle?.id : !query.category || post.category === query.category),
   );
   const ordered =
     query.source === "manual"
       ? [...new Set(query.ids)].flatMap((id) => available.filter((post) => post.id === id))
-      : [...available].sort(
-          (a, b) =>
-            (query.order === "oldest" ? 1 : -1) *
-            (Date.parse(a.publishedAt) - Date.parse(b.publishedAt)),
-        );
+      : available.sort((a, b) => {
+          const relevance = currentCategory
+            ? Number(b.category === currentCategory) - Number(a.category === currentCategory)
+            : 0;
+          return relevance || (query.order === "oldest" ? 1 : -1) *
+            (Date.parse(a.publishedAt) - Date.parse(b.publishedAt));
+        });
   return ordered.slice(0, Math.max(0, Math.min(24, Math.floor(query.count) || 0)));
 }
 export function safeWebsiteLink(url: string) {
@@ -80,6 +85,23 @@ export function carouselIndex(
   return loop
     ? (((current + delta) % length) + length) % length
     : Math.max(0, Math.min(length - 1, current + delta));
+}
+
+export function carouselMoveCount(requested: number | undefined, stops: number) {
+  const count = typeof requested === "number" && Number.isFinite(requested) ? Math.trunc(requested) : 1;
+  return Math.max(1, Math.min(count, stops - 1));
+}
+
+export function carouselCenteredOrder(count: number, center: number) {
+  const preceding = Math.floor((count - 1) / 2);
+  return Array.from({ length: count }, (_, order) =>
+    carouselIndex(center, order - preceding, count, true),
+  );
+}
+
+export function carouselStartIndex(startingSlide: number | undefined, count: number) {
+  const first = Math.trunc(startingSlide ?? 1);
+  return carouselIndex(0, Number.isFinite(first) ? first - 1 : 0, count, false);
 }
 
 export function carouselWindow(length: number, visible: number, index: number, loop: boolean) {

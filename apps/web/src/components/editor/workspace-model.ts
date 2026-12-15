@@ -1,5 +1,6 @@
 import type { Data } from "@puckeditor/core";
 import { validBuilderProps } from "../../puck/website/builder-model.ts";
+import { MAX_PAGE_CSS_LENGTH } from "../../puck/website/page-custom-css.ts";
 
 export type WebsitePage = {
   id: string;
@@ -17,6 +18,7 @@ export type Workspace = {
   brandingRevision?: 1;
   servicesRevision?: 1 | 2;
   advertiseRevision?: 1;
+  logoipsumAboutRevision?: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   templateRevision?: number;
   pages: WebsitePage[];
   parts: { header: Data; footer: Data };
@@ -26,6 +28,7 @@ export type Workspace = {
 };
 export const WORKSPACE_KEY = "budgetly:workspace:flywill:v1";
 export const LEGACY_KEY = "budgetly:editor-fixtures:v1";
+export const MAX_WEBSITE_PAGES = 200;
 export const pageView = (id: string) => `page:${id}`;
 export function documentFor(workspace: Workspace, view: string): Data {
   if (view === "article-template" && workspace.articleTemplate) return workspace.articleTemplate;
@@ -156,7 +159,7 @@ export function clonePageData(source: Data, prefix: string): Data {
   return data;
 }
 export function addPage(workspace: Workspace, page: WebsitePage) {
-  if (workspace.pages.length >= 200)
+  if (workspace.pages.length >= MAX_WEBSITE_PAGES)
     throw new Error("This local workspace supports up to 200 pages.");
   const error = validatePage(workspace.pages, page.name, page.path);
   if (error) throw new Error(error);
@@ -251,13 +254,19 @@ export function validDocument(value: unknown, email = false): value is Data {
   )
     return false;
   const rootProps = value.root.props;
-  if (
-    !email &&
-    ["showHeader", "showFooter"].some(
-      (key) => rootProps[key] !== undefined && typeof rootProps[key] !== "boolean",
+  if (!email) {
+    if (
+      ["showHeader", "showFooter"].some(
+        (key) => rootProps[key] !== undefined && typeof rootProps[key] !== "boolean",
+      )
     )
-  )
-    return false;
+      return false;
+    if (
+      rootProps.customCss !== undefined &&
+      (typeof rootProps.customCss !== "string" || rootProps.customCss.length > MAX_PAGE_CSS_LENGTH)
+    )
+      return false;
+  }
   const ids = new Set<string>();
   const validBlocks = (items: unknown[], depth = 0): boolean =>
     depth < 40 &&
@@ -341,11 +350,12 @@ export function validWorkspace(value: unknown): value is Workspace {
     (value.brandingRevision !== undefined && value.brandingRevision !== 1) ||
     (value.servicesRevision !== undefined && ![1, 2].includes(value.servicesRevision as number)) ||
     (value.advertiseRevision !== undefined && value.advertiseRevision !== 1) ||
+    (value.logoipsumAboutRevision !== undefined && ![1, 2, 3, 4, 5, 6, 7].includes(value.logoipsumAboutRevision as number)) ||
     (value.templateRevision !== undefined &&
       (!Number.isInteger(value.templateRevision) || Number(value.templateRevision) < 0)) ||
     !Array.isArray(value.pages) ||
     !value.pages.length ||
-    value.pages.length > 200 ||
+    value.pages.length > MAX_WEBSITE_PAGES ||
     !isRecord(value.parts)
   )
     return false;

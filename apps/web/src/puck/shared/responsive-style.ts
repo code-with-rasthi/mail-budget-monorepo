@@ -1,3 +1,5 @@
+import { BORDER_WIDTH_FIELDS } from "./border.ts";
+
 /** Website-only overrides. Desktop remains the original style object for old drafts/email. */
 export type WebsiteDevice = "desktop" | "tablet" | "mobile";
 export const WEBSITE_DEVICES = ["desktop", "tablet", "mobile"] as const;
@@ -28,6 +30,9 @@ export const RESPONSIVE_GROUPS = {
     "columnSpan",
     "rowSpan",
     "contentAlign",
+    "alignItems",
+    "justifyItems",
+    "justifyContent",
     "verticalAlign",
     "align",
   ],
@@ -71,6 +76,7 @@ export const RESPONSIVE_GROUPS = {
     "backgroundRepeat",
     "borderColor",
     "borderWidth",
+    ...BORDER_WIDTH_FIELDS.map(([, key]) => key),
     "radius",
   ],
 } as const;
@@ -121,6 +127,13 @@ export function deviceOverrides(
         ...style.responsive?.[device],
       };
 }
+function clearInheritedBorderWidths(style: object, own: Record<string, StyleValue>) {
+  if (own.borderWidth === undefined) return;
+  for (const [, key] of BORDER_WIDTH_FIELDS) {
+    if (own[key] === undefined) delete record(style)[key];
+  }
+}
+
 export function resolveResponsiveStyle<T extends ResponsiveStyle>(
   style: T,
   device: WebsiteDevice,
@@ -129,6 +142,7 @@ export function resolveResponsiveStyle<T extends ResponsiveStyle>(
   const root = record(style);
   const tablet = deviceOverrides(style, "tablet");
   const result = { ...style, ...tablet } as T;
+  clearInheritedBorderWidths(result, tablet);
   if (
     root.columns !== undefined &&
     tablet.columns === undefined &&
@@ -146,7 +160,9 @@ export function resolveResponsiveStyle<T extends ResponsiveStyle>(
       Object.assign(result, { direction: "Vertical" });
     if (tablet.columns === undefined && style.responsive?.desktop?.columns === undefined)
       Object.assign(result, { columns: 1 });
-    Object.assign(result, legacyMobile(style), style.responsive?.mobile);
+    const mobile = deviceOverrides(style, "mobile");
+    Object.assign(result, mobile);
+    clearInheritedBorderWidths(result, mobile);
     if (root.paddingTopMobileInset !== undefined)
       Object.assign(result, { paddingTopInset: root.paddingTopMobileInset });
     if (root.paddingTopMobileOverlap !== undefined)

@@ -2,10 +2,14 @@ import type { CSSProperties } from "react";
 import type { BlockStyle } from "@/components/editor/mock-data";
 import { paddingStyles } from "../shared/padding.ts";
 import { marginStyles } from "../shared/margin.ts";
+import { BORDER_WIDTH_FIELDS } from "../shared/border.ts";
 import { usesLegacyWidgetStyles, imageObjectFit } from "./widget-style.ts";
 import { boxStyle } from "./box-style.ts";
 import { backgroundImageVariables, getBackgroundType } from "./background.ts";
 import { deviceOverrides, resolveResponsiveStyle } from "../shared/responsive-style.ts";
+import { layoutAlignment } from "../shared/responsive-layout.ts";
+
+const slotAlignmentEffects = ["slot-align", "slot-justify-items", "slot-justify-content", "slot-grow"];
 
 // Only authored overrides emit CSS. Old templates keep their automatic mobile layout.
 const effects: Record<string, string[]> = {
@@ -47,8 +51,8 @@ const effects: Record<string, string[]> = {
   backgroundSize: ["media"],
   backgroundPosition: ["media"],
   backgroundRepeat: ["media"],
-  borderColor: ["border"],
-  borderWidth: ["border"],
+  borderColor: ["border-color"],
+  borderWidth: ["border-width"],
   radius: [
     "border-top-left-radius",
     "border-top-right-radius",
@@ -58,10 +62,13 @@ const effects: Record<string, string[]> = {
   blur: ["backdrop-filter"],
   opacity: ["opacity"],
   shadow: ["box-shadow"],
-  direction: ["slot-display", "slot-direction", "slot-child-flex", "slot-columns", "slot-align"],
+  direction: ["slot-display", "slot-direction", "slot-child-flex", "slot-columns", ...slotAlignmentEffects],
   gap: ["slot-gap"],
   columns: ["slot-columns"],
   contentAlign: ["slot-align"],
+  alignItems: ["slot-align", "slot-grow"],
+  justifyItems: ["slot-justify-items", "slot-grow"],
+  justifyContent: ["slot-justify-content", "slot-grow"],
   columnSpan: ["grid-column"],
   rowSpan: ["grid-row"],
   fit: ["image-fit"],
@@ -72,13 +79,14 @@ for (const side of ["Top", "Right", "Bottom", "Left"]) {
   effects[`padding${side}`] = [`padding-${side.toLowerCase()}`];
   effects[`margin${side}`] = [`margin-${side.toLowerCase()}`];
 }
+for (const [, key] of BORDER_WIDTH_FIELDS) effects[key] = ["border-width"];
 for (const corner of ["TopLeft", "TopRight", "BottomLeft", "BottomRight"])
   effects[`radius${corner}`] = [
     `border-${corner.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase()}-radius`,
   ];
 const camel = (property: string) =>
   property.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase());
-const unitless = new Set(["opacity", "line-height", "font-weight", "z-index", "flex"]);
+const unitless = new Set(["opacity", "line-height", "font-weight", "z-index", "flex", "slot-grow"]);
 
 export function responsivePresentation(style: BlockStyle) {
   const variables: Record<string, string | number> = {};
@@ -112,6 +120,7 @@ export function responsivePresentation(style: BlockStyle) {
     if (!affected.size) continue;
     const resolved = resolveResponsiveStyle(style, device);
     const css = boxStyle(resolved);
+    const alignment = layoutAlignment(resolved);
     if (
       affected.has("media") &&
       getBackgroundType(resolved) === "image" &&
@@ -130,9 +139,10 @@ export function responsivePresentation(style: BlockStyle) {
       "slot-child-flex": resolved.direction === "Horizontal" ? "1 1 0" : "0 0 auto",
       "slot-gap": `${resolved.gap}px`,
       "slot-columns": `repeat(${Math.max(1, Math.min(4, resolved.columns || 1))},minmax(0,1fr))`,
-      "slot-align": { left: "flex-start", center: "center", right: "flex-end", stretch: "stretch" }[
-        resolved.contentAlign || (resolved.direction === "Horizontal" ? "center" : "stretch")
-      ],
+      "slot-align": alignment.alignItems,
+      "slot-justify-items": alignment.justifyItems,
+      "slot-justify-content": alignment.justifyContent,
+      "slot-grow": alignment.grow,
       "grid-column": `span ${resolved.columnSpan ?? 1}`,
       "grid-row": `span ${resolved.rowSpan ?? 1}`,
       "image-flex": resolved.heightMode === "Hug" ? "0 1 auto" : "1 1 0",

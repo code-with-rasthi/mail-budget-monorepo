@@ -1,16 +1,23 @@
 import type { BlockStyle } from "./mock-data";
 import { BACKGROUND_POSITIONS } from "../../puck/website/background";
+import {
+  CONTENT_JUSTIFICATIONS,
+  ITEM_ALIGNMENTS,
+  layoutAlignment,
+} from "../../puck/shared/responsive-layout";
 import styles from "./responsive-controls.module.css";
 type Props = { value: BlockStyle; onChange: (patch: Partial<BlockStyle>) => void };
 function Choice({
   label,
   value,
   choices,
+  labels,
   change,
 }: {
   label: string;
   value: string;
-  choices: string[];
+  choices: readonly string[];
+  labels?: Partial<Record<string, string>>;
   change: (value: string) => void;
 }) {
   return (
@@ -19,24 +26,51 @@ function Choice({
       <select aria-label={label} value={value} onChange={(e) => change(e.target.value)}>
         {choices.map((item) => (
           <option key={item} value={item}>
-            {item}
+            {labels?.[item] ?? item}
           </option>
         ))}
       </select>
     </label>
   );
 }
+const horizontalLabels = { start: "Left", center: "Center", end: "Right", stretch: "Stretch" };
+const verticalLabels = { start: "Top", center: "Center", end: "Bottom", stretch: "Stretch" };
+const distributionLabels = {
+  "space-between": "Space between",
+  "space-around": "Space around",
+  "space-evenly": "Space evenly",
+};
+
 export function ResponsiveLayoutControls({ value, onChange }: Props) {
+  const grid = value.direction === "Grid";
+  const row = value.direction === "Horizontal";
+  const { alignItems, justifyItems, justifyContent } = layoutAlignment(value);
   return (
     <div className={styles.fields}>
       <Choice
-        label="Content alignment"
-        value={value.contentAlign || (value.direction === "Horizontal" ? "center" : "stretch")}
-        choices={["left", "center", "right", "stretch"]}
-        change={(contentAlign) =>
-          onChange({ contentAlign: contentAlign as BlockStyle["contentAlign"] })
-        }
+        label="Align items"
+        value={alignItems.replace("flex-", "")}
+        choices={ITEM_ALIGNMENTS}
+        labels={row || grid ? verticalLabels : horizontalLabels}
+        change={(next) => onChange({ alignItems: next as BlockStyle["alignItems"] })}
       />
+      {grid ? (
+        <Choice
+          label="Justify items"
+          value={justifyItems === "normal" ? "stretch" : justifyItems}
+          choices={ITEM_ALIGNMENTS}
+          labels={horizontalLabels}
+          change={(next) => onChange({ justifyItems: next as BlockStyle["justifyItems"] })}
+        />
+      ) : (
+        <Choice
+          label="Justify content"
+          value={justifyContent === "normal" ? "start" : justifyContent}
+          choices={CONTENT_JUSTIFICATIONS}
+          labels={{ ...(row ? horizontalLabels : verticalLabels), ...distributionLabels }}
+          change={(next) => onChange({ justifyContent: next as BlockStyle["justifyContent"] })}
+        />
+      )}
     </div>
   );
 }

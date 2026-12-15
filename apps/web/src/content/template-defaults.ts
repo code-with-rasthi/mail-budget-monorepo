@@ -2,6 +2,7 @@ import { initialNewsletter } from "../puck/newsletter/document";
 import { newsletterBody } from "./templates";
 import { articleEmailTemplate } from "./email-template";
 import type { NewsletterDesign } from "./model";
+import { logoipsumNewsletterTemplate } from "./logoipsum-newsletter";
 
 export const defaultNewsletterTemplates: (NewsletterDesign & {
   id: string;
@@ -14,4 +15,5 @@ export const defaultNewsletterTemplates: (NewsletterDesign & {
     body: newsletterBody(initialNewsletter),
     email: articleEmailTemplate(initialNewsletter),
   },
+  logoipsumNewsletterTemplate,
 ];

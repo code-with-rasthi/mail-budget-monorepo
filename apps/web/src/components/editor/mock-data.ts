@@ -251,6 +251,10 @@ export type BlockStyle = import("@/puck/shared/responsive-style").ResponsiveStyl
     background: string;
     borderColor: string;
     borderWidth: number;
+    borderTopWidth?: number;
+    borderRightWidth?: number;
+    borderBottomWidth?: number;
+    borderLeftWidth?: number;
     radius: number;
     opacity: number;
     shadow: string;

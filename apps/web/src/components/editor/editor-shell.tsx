@@ -20,6 +20,12 @@ import {
 } from "@/puck/website/config";
 import { websiteTemplates } from "@/puck/website/templates/registry";
 import {
+  needsLogoipsumAboutUpdate,
+  needsLogoipsumHomeUpdate,
+  updateLogoipsumAboutDraft,
+  updateLogoipsumDraft,
+} from "@/puck/website/templates/logoipsum/draft-update";
+import {
   rebindTemplatePageLinks,
   templatePageTargets,
 } from "@/puck/website/templates/template-model";
@@ -41,6 +47,7 @@ import {
   type SiteParts,
 } from "@/puck/website/environment";
 import { cloneWebsiteBlocks } from "@/puck/website/document-utils";
+import { logoipsumLocalDemoArticles } from "@/puck/website/templates/logoipsum/article-preview";
 import { WebsitePreview } from "./website-preview";
 import { newsletterConfig, NEWSLETTER_BLOCKS } from "@/puck/newsletter/config";
 import { EMAIL_COLUMN_TYPES, renderNewsletter } from "@/puck/newsletter/render";
@@ -48,6 +55,7 @@ import type { NewsletterData } from "@/puck/newsletter/model";
 import { EditorIcon } from "./editor-icon";
 import { EditorSidebar, NavigationRail } from "./editor-sidebar";
 import { EditorDragProvider } from "./editor-drag";
+import { planElementDrop } from "./layer-drop";
 import {
   WEBSITE_WIDTHS,
   type WebsiteDevice,
@@ -429,6 +437,33 @@ function EditorInterface({
   const activePage = workspace.pages.find(
     (item) => pageView(item.id) === websiteTarget,
   );
+  const needsTemplateUpdate =
+    needsLogoipsumHomeUpdate(workspace, websiteTarget) ||
+    needsLogoipsumAboutUpdate(workspace, websiteTarget);
+  const templateUpdateApplied = useRef(false);
+  const websiteInstance = workspace.instanceId;
+  useEffect(() => {
+    if (!needsTemplateUpdate || templateUpdateApplied.current) return;
+
+    let next = appState.data;
+    changeWorkspace((current) => {
+      if (current.instanceId !== websiteInstance || current.activeView !== websiteTarget)
+        return current;
+      const updated = needsLogoipsumAboutUpdate(current, websiteTarget)
+        ? updateLogoipsumAboutDraft(current, websiteTarget, appState.data)
+        : updateLogoipsumDraft(current, websiteTarget, appState.data);
+      if (updated !== current) {
+        templateUpdateApplied.current = true;
+        next = documentFor(updated, websiteTarget);
+      }
+      return updated;
+    });
+
+    // Workspace revisions stay outside the document history so undo never reapplies an update.
+    if (next !== appState.data)
+      dispatch({ type: "setData", data: next, recordHistory: true });
+  }, [appState.data, dispatch, needsTemplateUpdate, websiteInstance, websiteTarget]);
+
   const documentNames: Record<string, string> = Object.fromEntries([
     ...workspace.pages.map((item) => [pageView(item.id), item.name]),
     ["part:header", "Global header"],
@@ -568,13 +603,10 @@ function EditorInterface({
       );
       if (parent) destination = { zone: parent.zone, index: parent.index + 1 };
     }
+    const action = planElementDrop(appState.data, api.config, type, destination.zone, destination.index);
+    if (!action) return;
     pendingSelection.current = { selector: destination };
-    dispatch({
-      type: "insert",
-      componentType: type,
-      destinationZone: destination.zone,
-      destinationIndex: destination.index,
-    });
+    dispatch(action);
   }
   function insertPreset(presetId: string) {
     const preset = presets.find((item) => item.id === presetId);
@@ -683,6 +715,7 @@ function EditorInterface({
       <WebsiteEnvironmentContext.Provider
         value={{
           articles: publishedArticles(contentLibrary, false),
+          demoArticles: workspace.templateId === "logoipsum" ? logoipsumLocalDemoArticles : undefined,
           placeholderArticles: publishedArticles(contentLibrary, true),
           article: sampleArticle,
           authorProfiles: contentLibrary.authors,
@@ -1276,6 +1309,22 @@ function EditorInterface({
                     : undefined
                 }
                 value={appState.data.root.props as Partial<WebsiteRoot>}
+                onApplyCss={
+                  activePage
+                    ? (customCss) =>
+                        dispatch({
+                          type: "setData",
+                          data: (previous) => ({
+                            ...previous,
+                            root: {
+                              ...previous.root,
+                              props: { ...previous.root.props, customCss },
+                            },
+                          }),
+                          recordHistory: true,
+                        })
+                    : undefined
+                }
                 onChange={(patch) =>
                   dispatch({
                     type: "replaceRoot",

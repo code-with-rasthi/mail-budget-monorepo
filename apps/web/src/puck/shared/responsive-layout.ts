@@ -1,6 +1,19 @@
 import type { BlockStyle } from "../../components/editor/mock-data";
 
+export const ITEM_ALIGNMENTS = ["start", "center", "end", "stretch"] as const;
+export const CONTENT_JUSTIFICATIONS = [
+  "start",
+  "center",
+  "end",
+  "space-between",
+  "space-around",
+  "space-evenly",
+] as const;
+
 export type ResponsiveLayout = {
+  alignItems?: (typeof ITEM_ALIGNMENTS)[number];
+  justifyItems?: (typeof ITEM_ALIGNMENTS)[number];
+  justifyContent?: (typeof CONTENT_JUSTIFICATIONS)[number];
   contentAlign?: "left" | "center" | "right" | "stretch";
   contentAlignMobile?: "left" | "center" | "right" | "stretch";
   verticalAlignMobile?: "top" | "middle" | "bottom";
@@ -27,6 +40,24 @@ const bounded = (value: number | undefined, max = 4000) =>
     ? Math.max(0, Math.min(max, value))
     : undefined;
 
+export function layoutAlignment(style: Partial<BlockStyle>) {
+  const grid = style.direction === "Grid";
+  const horizontal = style.direction === "Horizontal";
+  const alignItems = ITEM_ALIGNMENTS.find((item) => item === style.alignItems);
+  const justifyItems = grid ? ITEM_ALIGNMENTS.find((item) => item === style.justifyItems) : undefined;
+  const justifyContent = grid
+    ? undefined
+    : CONTENT_JUSTIFICATIONS.find((item) => item === style.justifyContent);
+
+  return {
+    alignItems: alignItems ?? align(style.contentAlign, horizontal ? "center" : "stretch"),
+    justifyItems: justifyItems ?? "normal",
+    justifyContent: justifyContent ?? "normal",
+    grow: alignItems || justifyItems || justifyContent ? 1 : 0,
+    alignsHorizontally: Boolean(grid ? justifyItems : horizontal ? justifyContent : alignItems),
+  };
+}
+
 /** Opt-in variables preserve existing documents, including explicit zero phone overrides. */
 export function responsiveLayoutVariables(
   style: Partial<BlockStyle>,
@@ -35,14 +66,20 @@ export function responsiveLayoutVariables(
   const direction = style.direction || "Vertical";
   const phoneDirection =
     style.directionMobile || (direction === "Horizontal" ? "Vertical" : direction);
-  result["--slot-align"] = align(
-    style.contentAlign,
-    direction === "Horizontal" ? "center" : "stretch",
-  );
-  result["--slot-phone-align"] = align(
-    style.contentAlignMobile || style.contentAlign,
-    phoneDirection === "Horizontal" ? "center" : "stretch",
-  );
+  const alignment = layoutAlignment(style);
+  const phone = layoutAlignment({
+    ...style,
+    direction: phoneDirection,
+    contentAlign: style.contentAlignMobile || style.contentAlign,
+  });
+  result["--slot-align"] = alignment.alignItems;
+  result["--slot-justify-items"] = alignment.justifyItems;
+  result["--slot-justify-content"] = alignment.justifyContent;
+  result["--slot-grow"] = alignment.grow;
+  result["--slot-phone-align"] = phone.alignItems;
+  result["--slot-phone-justify-items"] = phone.justifyItems;
+  result["--slot-phone-justify-content"] = phone.justifyContent;
+  result["--slot-phone-grow"] = phone.grow;
   if (style.directionMobile) {
     result["--phone-slot-display"] = phoneDirection === "Grid" ? "grid" : "flex";
     result["--phone-slot-direction"] = phoneDirection === "Horizontal" ? "row" : "column";

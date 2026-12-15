@@ -5,6 +5,8 @@ import { createDemoArticleDataset, DEMO_PUBLICATION_ID, isDemoArticle } from "./
 import { articlesForSource } from "../puck/website/article-source.ts";
 import { queryArticles } from "../puck/website/queries.ts";
 import { upgradeContentBranding } from "../puck/website/templates/cloudline/branding.ts";
+import { logoipsumNewsletterTemplate } from "./logoipsum-newsletter.ts";
+import { logoipsumSampleIssue } from "../puck/website/templates/logoipsum/article-preview.ts";
 
 test("Cloudline content migration preserves author references and custom content while moving bundled assets", () => {
   const source = upgradeAuthors(library());
@@ -517,6 +519,38 @@ test("blank and template starts create independent post bodies and email layouts
   );
   assert.equal(original.records.length, 1);
 });
+test("Logoipsum's sample issue renders the same five editable images in email and on the web", () => {
+  const template = logoipsumNewsletterTemplate;
+  const issue = logoipsumSampleIssue;
+  assert.ok(issue);
+  assert.equal(issue.body, template.body);
+  assert.equal(issue.emailTemplate, template.email);
+  const origin = "https://publication.example";
+  const email = renderNewsletter(template.email, { article: issue, baseUrl: origin });
+  const web = renderBody(issue.body, "web");
+  assert.deepEqual(email.issues, []);
+  assert.deepEqual(web.issues, []);
+  assert.ok(email.html.includes(origin + "/templates/logoipsum/brand/logo-email.png"));
+  assert.ok(email.html.includes("{{unsubscribe_url}}"));
+  assert.ok(email.html.includes("background-color:#612624"));
+  const images = issue.body.content.filter((block) => block.type === "BodyImage");
+  assert.equal(images.length, 5);
+  for (const { props } of images) {
+    assert.ok(web.html.includes(`src="${props.src}"`));
+    assert.ok(email.html.includes(`src="${origin}${props.src}"`));
+  }
+
+  const record = newRecord("logoipsum-copy");
+  const started = createPostFromTemplate(library(), record, template, "default:" + template.id);
+  assert.equal(started.records.length, 2);
+  const draft = started.records[1].draft;
+  assert.equal(draft.templateName, template.name);
+  draft.body.content[0].props.html = "<p>My edited opening</p>";
+  assert.ok(renderBody(draft.body, "web").html.includes("My edited opening"));
+  assert.ok(renderNewsletter(draft.emailTemplate, { article: draft, baseUrl: origin }).html.includes("My edited opening"));
+  assert.ok(!template.body.content[0].props.html.includes("My edited opening"));
+});
+
 test("template drafts remain separate from saved starters until explicitly saved", () => {
   const saved = saveNewsletterTemplate(library(), "saved", design());
   const draft = {

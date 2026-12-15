@@ -515,6 +515,7 @@ export function ElementsPanel({
 }) {
   const [search, setSearch] = useState("");
   const items = blocks.filter((item) =>
+    item.type !== "Slide" &&
     `${item.name} ${item.description}`.toLowerCase().includes(search.toLowerCase()),
   );
   return (

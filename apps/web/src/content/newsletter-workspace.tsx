@@ -38,6 +38,8 @@ import { newsletterConfig, NEWSLETTER_BLOCKS } from "../puck/newsletter/config";
 import { EMAIL_COLUMN_TYPES } from "../puck/newsletter/render";
 import { websiteTemplates } from "../puck/website/templates/registry";
 import { fallbackArticleLayout } from "../puck/website/defaults";
+import { logoipsumSampleIssue } from "../puck/website/templates/logoipsum/article-preview";
+import { logoipsumNewsletterTemplate } from "./logoipsum-newsletter";
 import {
   NavigationRail,
   LayerTree,
@@ -252,6 +254,20 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
       email: value.email,
     });
   }
+  function previewTemplate(value: NewsletterDesign, id: string) {
+    const sample = id === logoipsumNewsletterTemplate.id ? logoipsumSampleIssue : undefined;
+    setPreview({
+      kind: "email",
+      article: sample ?? {
+        ...article,
+        title: value.name,
+        emailSubject: value.name,
+        body: value.body,
+      },
+      email: value.email,
+    });
+  }
+
   function download() {
     const url = URL.createObjectURL(
       new Blob([JSON.stringify(library, null, 2)], {
@@ -353,18 +369,7 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
           onUse={start}
           onEdit={edit}
           onPreview={openPreview}
-          onTemplatePreview={(value) =>
-            setPreview({
-              kind: "email",
-              article: {
-                ...article,
-                title: value.name,
-                emailSubject: value.name,
-                body: value.body,
-              },
-              email: value.email,
-            })
-          }
+          onTemplatePreview={previewTemplate}
           onSaveAs={(value) =>
             setNameDialog({
               design: {
@@ -388,18 +393,7 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
           onUse={start}
           onEdit={edit}
           onClose={() => setStartOpen(false)}
-          onPreview={(value) =>
-            setPreview({
-              kind: "email",
-              article: {
-                ...article,
-                title: value.name,
-                emailSubject: value.name,
-                body: value.body,
-              },
-              email: value.email,
-            })
-          }
+          onPreview={previewTemplate}
         />
       )}
       {nameDialog && (
@@ -472,7 +466,7 @@ type InterfaceProps = {
   onUse: (design: NewsletterDesign, id?: string) => void;
   onEdit: (template: SavedNewsletterTemplate) => void;
   onPreview: (kind: "web" | "email", design: NewsletterDesign) => void;
-  onTemplatePreview: (design: NewsletterDesign) => void;
+  onTemplatePreview: (design: NewsletterDesign, id: string) => void;
   onSaveAs: (design: NewsletterDesign) => void;
   onPrimary: (design: NewsletterDesign) => void;
   onDownload: () => void;

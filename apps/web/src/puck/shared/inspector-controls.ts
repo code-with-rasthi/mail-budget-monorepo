@@ -158,7 +158,13 @@ export function carouselFieldVisible(key: string, source: string) {
 }
 export function carouselSettingVisible(key: string, source: string, settings: CarouselSettings) {
   if (key === "interval") return settings.autoplay;
-  if (source === "custom" && ["layout", "cardRadius"].includes(key)) return false;
-  if (key === "visible" && source !== "custom" && settings.layout === "center") return false;
+  const centeredCustom = source === "custom" && settings.layout === "center";
+  if (key === "infinite") return centeredCustom;
+  if (key === "loop") return !centeredCustom || !settings.infinite;
+  if (key === "startingSlide") return source === "custom";
+  if (key === "arrowPlacement") return settings.arrows;
+  if (key === "cardRadius" && source === "custom") return false;
+  if (settings.layout === "center" && key === "visible") return false;
+  if (settings.layout === "center" && source === "custom" && key === "mobileVisible") return false;
   return true;
 }

@@ -414,6 +414,7 @@ import {
   customHtmlDocument,
 } from "./builder-model.ts";
 import { validDocument } from "../../components/editor/workspace-model.ts";
+import { MAX_PAGE_CSS_LENGTH, pageCssError, scopedPageCss } from "./page-custom-css.ts";
 
 test("inquiry validation checks required fields, email, URL, select choices and consent independently", () => {
   const fields = [
@@ -593,6 +594,31 @@ test("responsive grids support independent desktop, tablet and mobile counts saf
   assert.deepEqual(style, { columns: 4, columnsTablet: 2, columnsMobile: 1 });
 });
 
+test("Custom CSS is bounded and can only emit validated page-scoped rules", () => {
+  const rules = ".card, .callout::before { color: #123; } @media (hover: hover) { .card:hover { color: white; } }";
+  assert.equal(pageCssError(rules), undefined);
+  const scoped = scopedPageCss(rules, "website-one");
+  assert.ok(scoped.startsWith('@scope ([data-page-css-scope="website-one"])'));
+  assert.ok(scoped.includes(rules));
+  assert.notEqual(scoped, scopedPageCss(rules, "website-two"));
+  for (const css of [
+    "}",
+    "color: red;",
+    "<style>.card{color:red}</style>",
+    '@import "external.css";',
+    '.card { background: url("https://example.com/image.png"); }',
+    '/*# sourceMappingURL=external.map */ .card { color: red; }',
+    "x".repeat(MAX_PAGE_CSS_LENGTH + 1),
+  ]) {
+    assert.ok(pageCssError(css));
+    assert.equal(scopedPageCss(css, "website-one"), "");
+  }
+  const home = { root: { props: {} }, content: [] };
+  assert.equal(validDocument(home), true);
+  assert.equal(validDocument({ ...home, root: { props: { customCss: rules } } }), true);
+  assert.equal(validDocument({ ...home, root: { props: { customCss: 123 } } }), false);
+});
+
 test("inserting a section after the About hero clears only adjacency-dependent panel overlap", () => {
   const source = insertionFixture();
   source.content[2].props.id = "about-white-panel";
@@ -616,7 +642,10 @@ import {
   queryArticles,
   youtubeId,
   safeWebsiteLink,
+  carouselCenteredOrder,
   carouselIndex,
+  carouselMoveCount,
+  carouselStartIndex,
   carouselWindow,
   isCurrentPageLink,
 } from "./queries.ts";
@@ -1154,6 +1183,24 @@ test("YouTube IDs only come from supported YouTube hosts and valid IDs", () => {
   ])
     assert.equal(youtubeId(url), null);
 });
+test("related articles exclude the current story and prefer its category over newer results", () => {
+  const article = (id, category, date, extra = {}) => ({
+    id, category, publishedAt: date, publicationId: "publication", status: "published", ...extra,
+  });
+  const current = article("current", "Ideas", "2026-12-12");
+  const same = article("same", "Ideas", "2026-12-10");
+  const recent = article("recent", "Culture", "2026-12-13");
+  const other = article("other", "Design", "2026-12-11");
+  const available = [
+    current, same, recent, other,
+    article("draft", "Ideas", "2026-12-14", { status: "draft" }),
+    article("elsewhere", "Ideas", "2026-12-14", { publicationId: "elsewhere" }),
+  ];
+  const related = { source: "related", order: "newest", category: "", ids: [], count: 3 };
+  assert.deepEqual(queryArticles(available, related, "publication", current), [same, recent, other]);
+  assert.deepEqual(queryArticles(available, related, "publication"), [recent, current, other]);
+});
+
 test("links reject executable and protocol-relative URLs", () => {
   assert.equal(safeWebsiteLink("javascript:alert(1)"), "#");
   assert.equal(safeWebsiteLink("//evil.test"), "#");
@@ -1164,11 +1211,30 @@ test("carousel advances, wraps and respects finite boundaries", () => {
   assert.equal(carouselWindow(3, 3, 2, false).stops, 1);
   assert.deepEqual(carouselWindow(5, 3, 4, true).order, [4, 0, 1, 2, 3]);
   assert.equal(carouselWindow(1, 3, 0, true).count, 1);
+  assert.equal(carouselStartIndex(undefined, 5), 0);
+  assert.equal(carouselStartIndex(3, 5), 2);
+  assert.equal(carouselStartIndex(10, 5), 4);
+  assert.equal(carouselStartIndex(3, 0), 0);
   assert.equal(carouselIndex(2, 1, 3, true), 0);
   assert.equal(carouselIndex(0, -1, 3, true), 2);
   assert.equal(carouselIndex(2, 1, 3, false), 2);
   assert.equal(carouselIndex(0, -1, 3, false), 0);
   assert.equal(carouselIndex(0, 1, 0, true), 0);
+});
+test("carousel arrow movement defaults to one and stays within the available stops", () => {
+  assert.equal(carouselMoveCount(undefined, 5), 1);
+  assert.equal(carouselMoveCount(0, 5), 1);
+  assert.equal(carouselMoveCount(2.9, 5), 2);
+  assert.equal(carouselMoveCount(5, 5), 4);
+  assert.equal(carouselMoveCount(3, 1), 1);
+  assert.equal(carouselIndex(4, carouselMoveCount(2, 5), 5, true), 1);
+  assert.equal(carouselIndex(4, carouselMoveCount(2, 5), 5, false), 4);
+});
+test("infinite centered carousels keep the previous and next cards on either side", () => {
+  assert.deepEqual(carouselCenteredOrder(5, 0), [3, 4, 0, 1, 2]);
+  assert.deepEqual(carouselCenteredOrder(5, 4), [2, 3, 4, 0, 1]);
+  assert.deepEqual(carouselCenteredOrder(4, 3), [2, 3, 0, 1]);
+  assert.deepEqual(carouselCenteredOrder(3, 0), [2, 0, 1]);
 });
 test("section copies get independent nested IDs/anchors while preserving content and queries", () => {
   const original = [
@@ -1446,8 +1512,16 @@ test("carousel fields follow the source and active behaviour without mutating sa
     }),
     true,
   );
-  assert.equal(carouselSettingVisible("visible", "custom", settings), true);
-  assert.equal(carouselSettingVisible("layout", "custom", settings), false);
+  assert.equal(carouselSettingVisible("visible", "custom", settings), false);
+  assert.equal(carouselSettingVisible("layout", "custom", settings), true);
+  assert.equal(carouselSettingVisible("infinite", "custom", settings), true);
+  assert.equal(carouselSettingVisible("infinite", "posts", settings), false);
+  assert.equal(carouselSettingVisible("infinite", "custom", { ...settings, layout: "equal" }), false);
+  assert.equal(carouselSettingVisible("loop", "custom", settings), true);
+  assert.equal(carouselSettingVisible("loop", "custom", { ...settings, infinite: true }), false);
+  assert.equal(carouselSettingVisible("startingSlide", "custom", settings), true);
+  assert.equal(carouselSettingVisible("startingSlide", "posts", settings), false);
+  assert.equal(carouselSettingVisible("arrowPlacement", "custom", { ...settings, arrows: true }), true);
   assert.equal(carouselSettingVisible("cardRadius", "custom", settings), false);
   assert.deepEqual(settings, before);
 });
@@ -1806,6 +1880,26 @@ test("responsive presentation emits nothing for untouched legacy styles", () => 
     { variables: {}, attributes: {} },
   );
 });
+test("per-side borders preserve legacy widths and participate in responsive inheritance", () => {
+  const base = {
+    ...responsiveFixture(),
+    borderWidth: 3,
+    borderTopWidth: 0,
+    borderRightWidth: 1,
+    responsive: {
+      tablet: { borderWidth: 2, borderLeftWidth: 0 },
+      mobile: { borderBottomWidth: 0, borderColor: "#112233" },
+    },
+  };
+  assert.equal(boxStyle({ ...responsiveFixture(), borderWidth: 3 }).borderWidth, "3px");
+  assert.equal(boxStyle(base).borderWidth, "0px 1px 3px 3px");
+  const { variables, attributes } = responsivePresentation(base);
+  assert.equal(variables["--rt-border-width"], "2px 2px 2px 0px");
+  assert.equal(variables["--rm-border-width"], "2px 2px 0px 0px");
+  assert.equal(variables["--rm-border-color"], "#112233");
+  assert.match(attributes["data-responsive-mobile"], /border-width/);
+});
+
 test("responsive presentation resolves tablet/mobile CSS with zero spacing and typography", () => {
   const source = {
     ...responsiveFixture(),
@@ -1886,6 +1980,33 @@ test("legacy phone width keeps its own default width and removes the desktop max
     widthMobile: 200,
   });
   assert.equal(phone.variables["--rm-width"], "100%");
+});
+
+test("flex distributes content and grid aligns items independently across devices", () => {
+  const style = {
+    ...responsiveFixture(),
+    direction: "Vertical",
+    alignItems: "start",
+    justifyContent: "space-between",
+    responsive: {
+      tablet: { direction: "Grid", justifyItems: "center", alignItems: "end" },
+      mobile: { direction: "Vertical", justifyContent: "space-evenly" },
+    },
+  };
+  const base = responsiveLayoutVariables(style);
+  assert.equal(base["--slot-justify-content"], "space-between");
+  assert.equal(base["--slot-grow"], 1);
+  assert.equal(base["--slot-align"], "start");
+  const { variables } = responsivePresentation(style);
+  assert.equal(variables["--rt-slot-align"], "end");
+  assert.equal(variables["--rt-slot-justify-items"], "center");
+  assert.equal(variables["--rt-slot-justify-content"], "normal");
+  assert.equal(variables["--rt-slot-grow"], 1);
+  assert.equal(variables["--rm-slot-justify-items"], "normal");
+  assert.equal(variables["--rm-slot-justify-content"], "space-evenly");
+  const legacy = responsiveLayoutVariables({ direction: "Horizontal", contentAlign: "right" });
+  assert.equal(legacy["--slot-align"], "flex-end");
+  assert.equal(legacy["--slot-grow"], 0);
 });
 
 test("switching only the responsive direction to Grid emits a real column layout", () => {
