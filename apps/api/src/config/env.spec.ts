@@ -12,8 +12,18 @@ describe('validateEnv', () => {
       PORT: 4000,
       WEB_ORIGIN: 'http://localhost:3000',
       API_URL: 'http://localhost:4000',
+      SITE_DOMAIN: 'mailbudget.app',
       ...base,
     });
+  });
+
+  it('normalizes SITE_DOMAIN and rejects URLs', () => {
+    expect(
+      validateEnv({ ...base, SITE_DOMAIN: ' Example.COM ' }).SITE_DOMAIN,
+    ).toBe('example.com');
+    expect(() =>
+      validateEnv({ ...base, SITE_DOMAIN: 'https://example.com' }),
+    ).toThrow(/SITE_DOMAIN/);
   });
 
   it('coerces PORT from a string', () => {

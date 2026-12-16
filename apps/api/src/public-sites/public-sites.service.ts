@@ -1,0 +1,242 @@
+import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { apiError } from '../common/errors.js';
+import type { Env } from '../config/env.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { normalizeHost, parseSiteHost } from './host.js';
+import { rebindPageIds, templatePageIds } from './page-links.js';
+
+// A web post as readers see it: only what its published version holds.
+const POST_SUMMARY = {
+  id: true,
+  publishedAt: true,
+  publishedVersion: {
+    select: {
+      title: true,
+      slug: true,
+      excerpt: true,
+      coverUrl: true,
+      featured: true,
+      readingMinutes: true,
+      authors: true,
+      categories: true,
+      seoTitle: true,
+      seoDescription: true,
+    },
+  },
+} as const;
+
+type PostRow = {
+  id: string;
+  publishedAt: Date | null;
+  publishedVersion: {
+    title: string;
+    slug: string;
+    excerpt: string;
+    coverUrl: string | null;
+    featured: boolean;
+    readingMinutes: number | null;
+    authors: unknown;
+    categories: unknown;
+    seoTitle: string | null;
+    seoDescription: string | null;
+    body?: unknown;
+  } | null;
+};
+
+type Byline = { id: string; displayName: string; bio?: string | null };
+type CategoryRef = { id: string; name: string; slug: string };
+
+const list = <T>(value: unknown): T[] =>
+  Array.isArray(value) ? (value as T[]) : [];
+
+function toPublicPost(row: PostRow) {
+  const v = row.publishedVersion!;
+  return {
+    id: row.id,
+    slug: v.slug,
+    title: v.title,
+    excerpt: v.excerpt,
+    coverUrl: v.coverUrl,
+    publishedAt: row.publishedAt,
+    featured: v.featured,
+    readingMinutes: v.readingMinutes,
+    seoTitle: v.seoTitle,
+    seoDescription: v.seoDescription,
+    // Public bylines only: no user ids or emails leave this endpoint.
+    authors: list<Byline>(v.authors).map((a) => ({
+      id: a.id,
+      displayName: a.displayName,
+      bio: a.bio ?? '',
+    })),
+    categories: list<CategoryRef>(v.categories).map((c) => ({
+      id: c.id,
+      name: c.name,
+      slug: c.slug,
+    })),
+    ...(v.body !== undefined ? { body: v.body } : {}),
+  };
+}
+
+/**
+ * Serves published websites to readers. The request's host decides the
+ * publication: <slug>.<SITE_DOMAIN>, or a verified custom website domain.
+ * Only published data is returned: never drafts, members or settings.
+ */
+@Injectable()
+export class PublicSitesService {
+  private readonly roots: string[];
+
+  constructor(
+    private readonly prisma: PrismaService,
+    config: ConfigService<Env, true>,
+  ) {
+    const root = config.get('SITE_DOMAIN', { infer: true });
+    const production = config.get('NODE_ENV', { infer: true }) === 'production';
+    this.roots = production ? [root] : [root, 'localhost'];
+  }
+
+  /** The publication a host serves, or a 404 that doesn't say why. */
+  private async resolve(rawHost: string) {
+    const host = parseSiteHost(rawHost, this.roots);
+    const notFound = () =>
+      apiError(404, 'site_not_found', 'No site is published at this address');
+    if (!host) throw notFound();
+
+    const publication =
+      host.kind === 'subdomain'
+        ? await this.prisma.publication.findFirst({
+            where: { slug: host.slug, deletedAt: null },
+            select: { id: true, name: true, slug: true, description: true },
+          })
+        : await this.prisma.domain
+            .findFirst({
+              where: {
+                hostname: host.hostname,
+                purpose: 'WEBSITE',
+                status: 'VERIFIED',
+              },
+              select: {
+                publication: {
+                  select: {
+                    id: true,
+                    name: true,
+                    slug: true,
+                    description: true,
+                    deletedAt: true,
+                  },
+                },
+              },
+            })
+            .then((d) =>
+              d && !d.publication.deletedAt
+                ? {
+                    id: d.publication.id,
+                    name: d.publication.name,
+                    slug: d.publication.slug,
+                    description: d.publication.description,
+                  }
+                : null,
+            );
+    if (!publication) throw notFound();
+
+    // Once a writer's own domain is verified, the free subdomain sends readers there.
+    let redirectTo: string | null = null;
+    if (host.kind === 'subdomain') {
+      const own = await this.prisma.domain.findFirst({
+        where: {
+          publicationId: publication.id,
+          purpose: 'WEBSITE',
+          status: 'VERIFIED',
+        },
+        orderBy: { verifiedAt: 'asc' },
+        select: { hostname: true },
+      });
+      redirectTo = own?.hostname ?? null;
+    }
+    return { publication, host: normalizeHost(rawHost)!, redirectTo };
+  }
+
+  private livePosts(publicationId: string) {
+    return {
+      publicationId,
+      deletedAt: null,
+      status: 'PUBLISHED' as const,
+      publishOnWeb: true,
+      publishedVersionId: { not: null },
+    };
+  }
+
+  /** The published website and its web posts, newest first. */
+  async site(rawHost: string) {
+    const { publication, host, redirectTo } = await this.resolve(rawHost);
+    const website = await this.prisma.website.findUnique({
+      where: { publicationId: publication.id },
+      select: {
+        publishedAt: true,
+        // Its pages' keys are what menu links copied from the template point at.
+        templateVersion: { select: { content: true } },
+        publishedVersion: {
+          select: { number: true, snapshot: true, createdAt: true },
+        },
+      },
+    });
+    if (!website?.publishedVersion)
+      throw apiError(
+        404,
+        'site_not_published',
+        'This site has not been published yet',
+        undefined,
+        {
+          publication: { name: publication.name },
+        },
+      );
+
+    const posts = await this.prisma.post.findMany({
+      where: this.livePosts(publication.id),
+      select: POST_SUMMARY,
+      orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+      take: 100,
+    });
+    const snapshot = website.publishedVersion.snapshot as {
+      pages?: { id: string; path: string }[];
+    } & Record<string, unknown>;
+    const ids = templatePageIds(
+      website.templateVersion?.content,
+      snapshot.pages ?? [],
+    );
+    return {
+      publication,
+      host,
+      redirectTo,
+      website: {
+        version: website.publishedVersion.number,
+        updatedAt: website.publishedVersion.createdAt,
+        // Menu links to template pages now name this site's pages.
+        ...rebindPageIds(snapshot, ids),
+      },
+      posts: posts.map(toPublicPost),
+    };
+  }
+
+  /** One published web post by its slug, with its body. */
+  async post(rawHost: string, slug: string) {
+    const { publication } = await this.resolve(rawHost);
+    const row = await this.prisma.post.findFirst({
+      where: { ...this.livePosts(publication.id), publishedVersion: { slug } },
+      select: {
+        ...POST_SUMMARY,
+        publishedVersion: {
+          select: { ...POST_SUMMARY.publishedVersion.select, body: true },
+        },
+      },
+    });
+    if (!row)
+      throw apiError(
+        404,
+        'post_not_found',
+        'No published post has this address',
+      );
+    return toPublicPost(row);
+  }
+}
