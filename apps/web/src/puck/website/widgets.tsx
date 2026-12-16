@@ -9,9 +9,11 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type FormEvent,
   type ReactNode,
 } from "react";
 import type { PuckContext } from "@puckeditor/core";
+import { API_URL } from "@/lib/api";
 import type { BlockStyle } from "@/components/editor/mock-data";
 import {
   usesLegacyWidgetStyles,
@@ -27,7 +29,8 @@ import { safeClasses } from "../shared/responsive-style";
 import { hasPhonePadding, paddingStyles } from "../shared/padding";
 import { hasPhoneMargin, marginStyles } from "../shared/margin";
 import { useWebsiteEnvironment } from "./environment";
-import { boxStyle, type CarouselSettings, type VideoItem } from "./model";
+import { resolvePageLink } from "./page-links";
+import { boxStyle, websiteStyle, type CarouselSettings, type VideoItem } from "./model";
 import {
   carouselCenteredOrder,
   carouselIndex,
@@ -64,7 +67,7 @@ export function BlockFrame({
   id,
   name,
   anchor,
-  style,
+  style: authoredStyle,
   puck,
   children,
   className = "",
@@ -81,6 +84,10 @@ export function BlockFrame({
   buttonHover?: Partial<ButtonHoverStyle>;
   sitePart?: "header" | "footer";
 }) {
+  // Starter documents may store only the settings they override.
+  const style = typeof authoredStyle.fontUnit === "string"
+    ? authoredStyle
+    : websiteStyle("Section", { ...authoredStyle, styleVersion: authoredStyle.styleVersion });
   const env = useWebsiteEnvironment();
   const ref = useRef<HTMLDivElement>(null);
   // Inline Puck blocks need this root ref. Keep it stable across editor updates:
@@ -262,7 +269,7 @@ export function MenuWidget({
   items: { label: string; href: string; pageId?: string }[];
   layout: "horizontal" | "vertical";
 }) {
-  const { editing, pages, pagePath = "/" } = useWebsiteEnvironment();
+  const { editing, pages, pagePath = "/", published, resolveHref } = useWebsiteEnvironment();
   const [open, setOpen] = useState(false);
   return (
     <nav
@@ -285,16 +292,11 @@ export function MenuWidget({
       )}
       <div className={styles.menuLinks} data-open={open || undefined}>
         {items.map((item, index) => {
-          const href = safeWebsiteLink(
-            item.pageId
-              ? (pages?.find((page) => page.id === item.pageId)?.path ?? "#") +
-                  (item.href.startsWith("#") ? item.href : "")
-              : item.href,
-          );
+          const href = resolvePageLink(item.href, item.pageId, pages, published);
           return (
             <a
               key={index}
-              href={href}
+              href={resolveHref?.(href) ?? href}
               aria-current={isCurrentPageLink(href, pagePath) ? "page" : undefined}
               onClick={(event) => {
                 if (editing) event.preventDefault();
@@ -330,10 +332,52 @@ export function SubscribeWidget({
   showIcon?: boolean;
   hover?: Partial<ButtonHoverStyle>;
 }) {
-  const { editing } = useWebsiteEnvironment();
+  const { editing, publicationSlug } = useWebsiteEnvironment();
   const [message, setMessage] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const button = subscribeButtonPresentation(compact, showIcon, label);
   const interaction = buttonHoverPresentation(hover);
+
+  async function subscribe(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (editing || submitting) return;
+    if (!publicationSlug) {
+      setMessage("Demo only — no subscription was saved.");
+      return;
+    }
+
+    const form = event.currentTarget;
+    const email = new FormData(form).get("email");
+    setSubmitting(true);
+    setMessage("Subscribing…");
+    try {
+      const response = await fetch(
+        API_URL + "/v1/public/sites/" + encodeURIComponent(publicationSlug) + "/subscribe",
+        {
+          method: "POST",
+          credentials: "omit",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email }),
+        },
+      );
+
+      if (response.status === 400) {
+        setMessage("Enter a valid email address and try again.");
+      } else if (response.status === 429) {
+        setMessage("Too many attempts. Wait a minute and try again.");
+      } else if (response.ok) {
+        form.reset();
+        setMessage("Thanks for signing up.");
+      } else {
+        setMessage("We couldn’t save your signup. Please try again.");
+      }
+    } catch {
+      setMessage("We couldn’t connect. Check your connection and try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
     <div
       className={styles.subscribe}
@@ -342,23 +386,21 @@ export function SubscribeWidget({
       data-form-layout={resolveSubscribeLayout(layout, legacy, button.compact)}
       style={subscribeThemeVariables(theme, button.compact, legacy) as CSSProperties}
     >
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!editing) setMessage("Demo only — no subscription was saved.");
-        }}
-      >
+      <form onSubmit={subscribe} aria-busy={submitting}>
         <input
           aria-label="Email address"
           name="email"
           type="email"
           required
           placeholder={placeholder}
-          readOnly={editing}
+          readOnly={editing || submitting}
+          maxLength={254}
+          autoComplete="email"
         />
         <button
           type="submit"
           aria-label={button.ariaLabel}
+          disabled={submitting}
           {...interaction.attributes}
           style={interaction.variables as CSSProperties}
         >
@@ -469,26 +511,28 @@ export function PostCard({
         >
           {variant === "archive" ? (
             <div className={styles.archiveImage}>
-              <img
-                loading="lazy"
-                src={post.image}
-                alt={demo ? post.imageAlt : post.title}
-                className={styles.postImage}
-              />
+              {post.image && (
+                <img
+                  loading="lazy"
+                  src={post.image}
+                  alt={demo ? post.imageAlt : post.title}
+                  className={styles.postImage}
+                />
+              )}
               {showCategory && post.category && (
                 <span className={styles.categoryBadge} data-category={post.category}>
                   {post.category}
                 </span>
               )}
             </div>
-          ) : (
+          ) : post.image ? (
             <img
               loading="lazy"
               src={post.image}
               alt={demo ? post.imageAlt : post.title}
               className={styles.postImage}
             />
-          )}
+          ) : null}
           <div className={styles.postBody}>
             {showMeta && variant === "compact" && (
               <p className={styles.postMeta}>

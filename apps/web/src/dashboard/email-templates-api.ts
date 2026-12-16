@@ -1,0 +1,22 @@
+import { api } from "@/lib/api";
+
+export interface EmailTemplateSummary {
+  id: string;
+  catalogKey?: string | null;
+  name: string;
+  description: string | null;
+  version?: number;
+  hasUnsavedChanges?: boolean;
+  updatedAt?: string;
+}
+
+export const publicationTemplatesUrl = (publicationId: string) =>
+  "/publications/" + publicationId + "/templates";
+
+export async function listEmailTemplates(publicationId: string) {
+  const [catalog, mine] = await Promise.all([
+    api<{ items: EmailTemplateSummary[] }>("/templates?kind=email"),
+    api<{ items: EmailTemplateSummary[] }>(publicationTemplatesUrl(publicationId)),
+  ]);
+  return { catalog: catalog.items, mine: mine.items };
+}

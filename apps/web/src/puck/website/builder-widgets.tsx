@@ -94,7 +94,7 @@ export function FormWidget({
   theme: FormTheme;
   submitLabel: string;
 }) {
-  const { editing } = useWebsiteEnvironment();
+  const { editing, published } = useWebsiteEnvironment();
   const [values, setValues] = useState<Record<string, string | boolean>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState("");
@@ -147,7 +147,9 @@ export function FormWidget({
             return;
           }
           setMessage(
-            "Demo only — your request was validated, but it was not sent or saved. Backend delivery will be connected later.",
+            published
+              ? "Online inquiries aren’t available yet."
+              : "Demo only — your request was validated, but it was not sent or saved. Backend delivery will be connected later.",
           );
         }}
       >
@@ -269,6 +271,7 @@ export function RichTextWidget({
   accentColor,
   ...props
 }: Frame & { html: unknown; accentColor: string }) {
+  const { resolveHref } = useWebsiteEnvironment();
   return (
     <BlockFrame {...props}>
       <div
@@ -276,7 +279,7 @@ export function RichTextWidget({
         style={{ "--text-accent": safeHex(accentColor, "#2370D5") } as CSSProperties}
       >
         {typeof html === "string" ? (
-          <div dangerouslySetInnerHTML={{ __html: renderRichText(html) }} />
+          <div dangerouslySetInnerHTML={{ __html: renderRichText(html, { resolveHref }) }} />
         ) : (
           (html as React.ReactNode)
         )}

@@ -163,26 +163,7 @@ export const TEMPLATE_OPTIONS: Record<
   EditorMode,
   { id: string; name: string; tone: string; description: string }[]
 > = {
-  website: [
-    {
-      id: "default",
-      name: "Website Template Name",
-      tone: "blue",
-      description: "A clean home for your publication",
-    },
-    {
-      id: "editorial",
-      name: "Editorial",
-      tone: "sand",
-      description: "Thoughtful type and generous space",
-    },
-    {
-      id: "studio",
-      name: "Studio",
-      tone: "lavender",
-      description: "A little more color and character",
-    },
-  ],
+  website: [],
   newsletter: [
     {
       id: "minimal",

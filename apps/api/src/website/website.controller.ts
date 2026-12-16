@@ -40,6 +40,12 @@ export class WebsiteController {
     return this.website.overview(m.publicationId);
   }
 
+  @Post()
+  @RequirePermission('website.edit')
+  createBlank(@CurrentMembership() m: Membership) {
+    return this.website.createBlank(m);
+  }
+
   @Post('apply-template')
   @RequirePermission('website.edit')
   @HttpCode(200)

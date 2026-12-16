@@ -7,7 +7,6 @@ import type {
   DashboardTemplate,
   WebsiteSettings,
   Member,
-  Analytics,
 } from "./model";
 export const defaultPublication: Publication = {
   id: "your-publication",
@@ -63,36 +62,15 @@ const templates: DashboardTemplate[] = [
     tags: ["Newsletter", "Blog"],
   },
   {
-    id: "modern",
+    id: "logoipsum",
     publicationId: null,
-    name: "Modern",
+    name: "Logoipsum",
     kind: "Web",
     style: "studio",
-    description:
-      "A bright, engaging hero section, a grid showcasing the latest posts, and a simple newsletter sign-up form.",
+    description: "An editorial website with a cinematic hero and a warm burgundy footer.",
     preview: { image: "/templates/logoipsum/previews/hero.svg", href: "/templates/logoipsum" },
     collection: "Editorial",
     tags: ["Newsletter"],
-  },
-  {
-    id: "fieldnotes",
-    publicationId: null,
-    name: "Fieldnotes",
-    kind: "Blog",
-    style: "editorial",
-    description: "A thoughtful, editorial reading experience.",
-    collection: "Editorial",
-    tags: ["Blog", "Personal"],
-  },
-  {
-    id: "studio",
-    publicationId: null,
-    name: "Studio",
-    kind: "Web",
-    style: "studio",
-    description: "Bold stories. A lasting impression.",
-    collection: "Loud & Clear",
-    tags: ["Personal", "Blog"],
   },
   {
     id: "weekly-letter",
@@ -267,7 +245,9 @@ export function createDashboardState(seeds: SampleSeed[] = DEMO_SEEDS): Dashboar
   return {
     selectedId: seeds[0]?.publication.id ?? "",
     publications: seeds.map((seed) => ({ ...seed.publication })),
-    posts: seeds.flatMap((seed) => posts(seed.publication.id, seed.size === "small")),
+    posts: seeds === DEMO_SEEDS
+      ? seeds.flatMap((seed) => posts(seed.publication.id, seed.size === "small"))
+      : [],
     subscribers: seeds.flatMap((seed) =>
       subscribers(seed.publication.id, seed.size === "full" ? 12480 : 240),
     ),
@@ -319,28 +299,5 @@ export function createDashboardState(seeds: SampleSeed[] = DEMO_SEEDS): Dashboar
         ),
       ]),
     ),
-    analytics: Object.fromEntries(
-      seeds.map((seed) => [
-        seed.publication.id,
-        sampleAnalytics[seed.size === "full" ? "your-publication" : "studio-notes"],
-      ]),
-    ),
   };
 }
-
-export const sampleAnalytics: Record<string, Analytics> = {
-  "your-publication": {
-    visitors: 24860,
-    clickRate: 6.1,
-    subscriberChange: "+3.2%",
-    visitorChange: "+12.4%",
-    growth: [280, 370, 460, 390, 300, 380, 460, 510, 530, 370, 450, 430],
-  },
-  "studio-notes": {
-    visitors: 1840,
-    clickRate: 4.8,
-    subscriberChange: "+2.8%",
-    visitorChange: "+8.6%",
-    growth: [80, 100, 120, 160, 130, 190, 210, 180, 230, 220, 260, 240],
-  },
-};

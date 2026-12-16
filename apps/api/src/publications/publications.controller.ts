@@ -3,9 +3,11 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import {
@@ -19,8 +21,10 @@ import {
   createPublicationSchema,
   slugQuerySchema,
   updatePublicationSchema,
+  welcomeEmailSchema,
   type CreatePublicationInput,
   type UpdatePublicationInput,
+  type WelcomeEmailInput,
 } from './publications.schemas.js';
 import { PublicationsService } from './publications.service.js';
 
@@ -61,6 +65,22 @@ export class PublicationsController {
     @Body({ schema: updatePublicationSchema }) body: UpdatePublicationInput,
   ) {
     return this.publications.update(m.publicationId, m.role, body);
+  }
+
+  @Get(':publicationId/welcome-email')
+  @Header('Cache-Control', 'private, no-store')
+  @RequirePermission('publication.update')
+  getWelcomeEmail(@CurrentMembership() m: Membership) {
+    return this.publications.getWelcomeEmail(m.publicationId);
+  }
+
+  @Put(':publicationId/welcome-email')
+  @RequirePermission('publication.update')
+  saveWelcomeEmail(
+    @CurrentMembership() m: Membership,
+    @Body({ schema: welcomeEmailSchema }) body: WelcomeEmailInput,
+  ) {
+    return this.publications.saveWelcomeEmail(m.publicationId, body);
   }
 
   @Delete(':publicationId')

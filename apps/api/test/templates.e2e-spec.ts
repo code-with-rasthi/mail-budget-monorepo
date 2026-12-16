@@ -110,7 +110,9 @@ describe('Templates (e2e)', () => {
       const keys = res.body.items.map(
         (t: { catalogKey: string }) => t.catalogKey,
       );
-      expect(keys).toEqual(expect.arrayContaining(['blank', 'weekly-letter']));
+      expect(keys).toEqual(
+        expect.arrayContaining(['blank', 'weekly-letter', 'logoipsum-newsletter']),
+      );
       expect(res.body.items[0]).not.toHaveProperty('design');
       expect(res.body.items[0].allowedBlockTypes.email).toContain(
         'EmailArticleBody',
@@ -123,6 +125,25 @@ describe('Templates (e2e)', () => {
       expect(
         one.body.design.email.content.map((b: { type: string }) => b.type),
       ).toContain('EmailFooter');
+    });
+
+    it('creates a post with its own copy of the Logoipsum newsletter', async () => {
+      const { body } = await as(dee).get('/v1/templates?kind=email').expect(200);
+      const logoipsum = body.items.find(
+        (t: { catalogKey: string }) => t.catalogKey === 'logoipsum-newsletter',
+      );
+      const design = await as(dee)
+        .get(`/v1/templates/${logoipsum.id}`)
+        .expect(200);
+      const post = await as(dee)
+        .post(`${base}/posts`, {
+          title: 'Logoipsum issue',
+          emailTemplateId: logoipsum.id,
+        })
+        .expect(201);
+      expect(post.body.body).toEqual(design.body.design.body);
+      expect(post.body.emailLayout).toEqual(design.body.design.email);
+      expect(post.body.emailTemplateVersionId).not.toBeNull();
     });
 
     it('needs sign-in', async () => {

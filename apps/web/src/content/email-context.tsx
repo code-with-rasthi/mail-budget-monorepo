@@ -1,10 +1,10 @@
 "use client";
 import { createContext, useContext } from "react";
 import type { ArticleDocument } from "./model";
-import { defaultContentLibrary } from "./fixtures";
+import { articlePreviewRecord } from "./fixtures";
 import { WebArticleBody } from "./web-body";
 export const EmailArticleContext = createContext<ArticleDocument>(
-  defaultContentLibrary.records[0].draft,
+  articlePreviewRecord.draft,
 );
 export function EmailArticleCanvas({
   showTitle,

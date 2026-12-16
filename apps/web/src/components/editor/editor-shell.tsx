@@ -47,7 +47,6 @@ import {
   type SiteParts,
 } from "@/puck/website/environment";
 import { cloneWebsiteBlocks } from "@/puck/website/document-utils";
-import { logoipsumLocalDemoArticles } from "@/puck/website/templates/logoipsum/article-preview";
 import { WebsitePreview } from "./website-preview";
 import { newsletterConfig, NEWSLETTER_BLOCKS } from "@/puck/newsletter/config";
 import { EMAIL_COLUMN_TYPES, renderNewsletter } from "@/puck/newsletter/render";
@@ -118,11 +117,13 @@ import { EditorMediaContext, type EditorMedia } from "./editor-media";
 import { uploadImage, MAX_IMAGE_BYTES } from "@/lib/upload";
 import styles from "./editor-shell.module.css";
 import { useContentLibrary } from "@/content/store";
-import { defaultContentLibrary } from "@/content/fixtures";
+import { articlePreviewRecord, emptyContentLibrary } from "@/content/fixtures";
+import { usePosts, websiteArticles } from "@/dashboard/posts-api";
 import { publishedArticles } from "@/content/library";
 import { articleEmailTemplate } from "@/content/email-template";
 import { EmailArticleContext } from "@/content/email-context";
 import { ContentEditor } from "@/content/editor";
+import { localDraftsHref, localNewsletterHref, publicationPostsHref, publicationWebsiteHref } from "@/lib/editor-routes";
 
 const useEditorPuck = createUsePuck();
 const websiteBlocks: EditorBlockOption[] = WEBSITE_BLOCKS.map((block) => ({
@@ -152,24 +153,13 @@ export function EditorShell() {
   if (state.blocked)
     return (
       <main className={styles.recoveryScreen}>
-        <h1>
-          {state.blocked === "missing"
-            ? "This publication has no website yet"
-            : "The website couldn't be opened"}
-        </h1>
-        <p>
-          {state.blocked === "missing"
-            ? "Choose a design first. It creates your website's pages, header and footer, which you can then edit here."
-            : (state.error ?? "Please try again.")}
-        </p>
-        {state.blocked === "missing" ? (
-          <Link href="/dashboard/web-templates">Choose a design</Link>
-        ) : (
-          <button type="button" onClick={() => window.location.reload()}>
-            Try again
-          </button>
-        )}
+        <h1>The website couldn’t be opened</h1>
+        <p>{state.error ?? "Please try again."}</p>
+        <button type="button" onClick={() => window.location.reload()}>
+          Try again
+        </button>
         <Link href="/dashboard/website">Back to the dashboard</Link>
+        <a href={localDraftsHref}>Local drafts</a>
       </main>
     );
   if (!state.workspace)
@@ -256,6 +246,11 @@ export function EditorShell() {
       onTarget={transition}
       onMode={(next, session) => {
         if (next === mode) return;
+        if (next === "newsletter" && remote) {
+          changeWorkspace((current) => updateDocument(current, view, session.data), true);
+          void leaveEditor(publicationPostsHref(remote.publicationId));
+          return;
+        }
         const target = lastWebsite.current;
         const validTarget =
           target.startsWith("part:") ||
@@ -474,21 +469,27 @@ function EditorInterface({
     };
   }, [email, websiteDevice]);
   const contentState = useContentLibrary();
-  const contentLibrary = contentState?.library ?? defaultContentLibrary;
-  const [sampleArticleId, setSampleArticleId] = useState(
-    contentLibrary.records[0].id,
-  );
-  const sampleArticle = (
+  const contentLibrary = contentState?.library ?? emptyContentLibrary;
+  const { load: publicationPosts } = usePosts(remote?.publicationId);
+  const remoteArticles = remote
+    ? { publicationId: remote.publicationId, articles: publicationPosts.state === "ready"
+        ? websiteArticles(publicationPosts.rows, remote.publicationId) : [] }
+    : undefined;
+  const [sampleArticleId, setSampleArticleId] = useState(contentLibrary.records[0]?.id);
+  const sampleArticle = remote ? articlePreviewRecord.draft : (
     contentLibrary.records.find((record) => record.id === sampleArticleId) ??
-    contentLibrary.records[0]
+    contentLibrary.records[0] ?? articlePreviewRecord
   ).draft;
   const siteParts: SiteParts = workspace.parts;
   const activePage = workspace.pages.find(
     (item) => pageView(item.id) === websiteTarget,
   );
-  const needsTemplateUpdate =
+  // Catalog templates are copied on the server. The browser-only upgrades must
+  // not run against owned API pages or compare independent catalog revisions.
+  const needsTemplateUpdate = !remote && (
     needsLogoipsumHomeUpdate(workspace, websiteTarget) ||
-    needsLogoipsumAboutUpdate(workspace, websiteTarget);
+    needsLogoipsumAboutUpdate(workspace, websiteTarget)
+  );
   const templateUpdateApplied = useRef(false);
   const websiteInstance = workspace.instanceId;
   useEffect(() => {
@@ -775,12 +776,10 @@ function EditorInterface({
     <EmailArticleContext.Provider value={sampleArticle}>
       <WebsiteEnvironmentContext.Provider
         value={{
-          articles: publishedArticles(contentLibrary, false),
-          demoArticles: workspace.templateId === "logoipsum" ? logoipsumLocalDemoArticles : undefined,
-          placeholderArticles: publishedArticles(contentLibrary, true),
+          articles: remoteArticles?.articles ?? publishedArticles(contentLibrary),
           article: sampleArticle,
-          authorProfiles: contentLibrary.authors,
-          publicationId: "flywill",
+          authorProfiles: remote ? undefined : contentLibrary.authors,
+          publicationId: remoteArticles?.publicationId ?? "flywill",
           editing: !email,
           pagePath: activePage?.path ?? "/",
           parts: siteParts,
@@ -815,14 +814,14 @@ function EditorInterface({
             className={`${styles.shell} ${!panelOpen ? styles.panelCollapsed : ""}`}
           >
             <Link
-              href={remote ? "/dashboard/website" : "/"}
+              href={remote ? publicationWebsiteHref(remote.publicationId) : "/"}
               className={styles.homeButton}
               aria-label={remote ? "Back to the dashboard" : "Back to Budgetly"}
               title={remote ? "Back to the dashboard" : "Back to Budgetly"}
               onClick={(event) => {
                 if (!remote) return flushWorkspace();
                 event.preventDefault();
-                void leaveEditor("/dashboard/website");
+                void leaveEditor(publicationWebsiteHref(remote.publicationId));
               }}
             >
               <EditorIcon name="home" size={18} />
@@ -966,11 +965,11 @@ function EditorInterface({
                         Edit article template
                       </button>
                       <Link
-                        href={remote ? "/dashboard/posts" : "/content"}
+                        href={remote ? publicationPostsHref(remote.publicationId) : localNewsletterHref}
                         onClick={(event) => {
                           if (!remote) return flushWorkspace();
                           event.preventDefault();
-                          void leaveEditor("/dashboard/posts");
+                          void leaveEditor(publicationPostsHref(remote.publicationId));
                         }}
                       >
                         Write articles ↗
@@ -1000,11 +999,11 @@ function EditorInterface({
                         Use shared body
                       </button>
                       <Link
-                        href={remote ? "/dashboard/posts" : "/content"}
+                        href={remote ? publicationPostsHref(remote.publicationId) : localNewsletterHref}
                         onClick={(event) => {
                           if (!remote) return flushWorkspace();
                           event.preventDefault();
-                          void leaveEditor("/dashboard/posts");
+                          void leaveEditor(publicationPostsHref(remote.publicationId));
                         }}
                       >
                         Write articles ↗
@@ -1475,6 +1474,7 @@ function EditorInterface({
               article={
                 websiteTarget === "article-template" ? sampleArticle : undefined
               }
+              publicationPosts={remoteArticles}
               onClose={() => setPreviewOpen(false)}
             />
           )}

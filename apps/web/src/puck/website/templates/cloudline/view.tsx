@@ -5,6 +5,7 @@ import { Render } from "@puckeditor/core";
 import { websiteConfig } from "../../config";
 import { WebsiteEnvironmentContext } from "../../environment";
 import { demoArticles } from "./data";
+import { placeholderArticles } from "../../placeholder-articles";
 import {
   cloudlineWebsite,
   cloudlineArchive,
@@ -19,7 +20,7 @@ import {
 } from "./navigation";
 import styles from "./view.module.css";
 import { cloudlineArticle } from "./article";
-import { defaultContentLibrary } from "../../../../content/fixtures";
+import { cloudlinePreviewLibrary } from "../../../../content/fixtures";
 import { findArticle } from "../../../../content/library";
 import { cloudlineServices } from "./services";
 import { cloudlineAdvertise, cloudlineSponsor } from "./advertise";
@@ -84,8 +85,9 @@ export function CloudlineView({
       <WebsiteEnvironmentContext.Provider
         value={{
           articles: demoArticles,
-          article: page === "article" ? findArticle(defaultContentLibrary, articleSlug) : undefined,
-          authorProfiles: defaultContentLibrary.authors,
+          placeholderArticles,
+          article: page === "article" ? findArticle(cloudlinePreviewLibrary, articleSlug) : undefined,
+          authorProfiles: cloudlinePreviewLibrary.authors,
           articleHref: (post) => `/templates/cloudline/articles/${post.id}`,
           publicationId: "flywill",
           editing: false,

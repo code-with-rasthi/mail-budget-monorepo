@@ -1,0 +1,489 @@
+{
+  "key": "logoipsum-newsletter",
+  "kind": "EMAIL",
+  "name": "Logoipsum Newsletter",
+  "description": "An editorial newsletter with a Logoipsum masthead and burgundy accents.",
+  "design": {
+    "name": "Logoipsum Newsletter",
+    "body": {
+      "root": {
+        "props": {}
+      },
+      "content": [
+        {
+          "type": "BodyText",
+          "props": {
+            "id": "logoipsum-issue-intro",
+            "name": "Issue introduction",
+            "style": {
+              "color": "#263542",
+              "background": "#FFFFFF",
+              "fontSize": 18,
+              "lineHeight": 1.7,
+              "padding": 8,
+              "gap": 24,
+              "radius": 8,
+              "align": "left"
+            },
+            "html": "<p>Some discoveries start with looking again. In this issue we revisit familiar places, routines, and conversations to see what a different point of view can reveal.</p>"
+          }
+        },
+        {
+          "type": "BodyHeading",
+          "props": {
+            "id": "logoipsum-issue-architecture-title",
+            "name": "Looking beyond the familiar heading",
+            "level": "h2",
+            "html": "Looking beyond the familiar",
+            "style": {
+              "color": "#612624",
+              "background": "#FFFFFF",
+              "fontSize": 24,
+              "lineHeight": 1.7,
+              "padding": 8,
+              "gap": 24,
+              "radius": 8,
+              "align": "left"
+            }
+          }
+        },
+        {
+          "type": "BodyImage",
+          "props": {
+            "id": "logoipsum-issue-architecture-image",
+            "name": "Looking beyond the familiar image",
+            "src": "/templates/logoipsum/newsletter/sample/architecture-perspectives.png",
+            "alt": "A blue tower at dusk beside a street-level view of glass buildings",
+            "style": {
+              "color": "#263542",
+              "background": "#FFFFFF",
+              "fontSize": 16,
+              "lineHeight": 1.7,
+              "padding": 0,
+              "gap": 24,
+              "radius": 5,
+              "align": "left"
+            }
+          }
+        },
+        {
+          "type": "BodyText",
+          "props": {
+            "id": "logoipsum-issue-architecture-text",
+            "name": "Looking beyond the familiar copy",
+            "html": "<p>The same building can feel completely different from the pavement and from across the city. Try looking at a familiar place from a different distance before deciding what makes it memorable.</p>",
+            "style": {
+              "color": "#263542",
+              "background": "#FFFFFF",
+              "fontSize": 16,
+              "lineHeight": 1.7,
+              "padding": 8,
+              "gap": 24,
+              "radius": 8,
+              "align": "left"
+            }
+          }
+        },
+        {
+          "type": "BodyHeading",
+          "props": {
+            "id": "logoipsum-issue-workplace-title",
+            "name": "The power of a different perspective heading",
+            "level": "h2",
+            "html": "The power of a different perspective",
+            "style": {
+              "color": "#612624",
+              "background": "#FFFFFF",
+              "fontSize": 24,
+              "lineHeight": 1.7,
+              "padding": 8,
+              "gap": 24,
+              "radius": 8,
+              "align": "left"
+            }
+          }
+        },
+        {
+          "type": "BodyImage",
+          "props": {
+            "id": "logoipsum-issue-workplace-image",
+            "name": "The power of a different perspective image",
+            "src": "/templates/logoipsum/newsletter/sample/workplace-perspectives.png",
+            "alt": "Colleagues at work, hands on a laptop, and silhouettes behind office windows",
+            "style": {
+              "color": "#263542",
+              "background": "#FFFFFF",
+              "fontSize": 16,
+              "lineHeight": 1.7,
+              "padding": 0,
+              "gap": 24,
+              "radius": 5,
+              "align": "left"
+            }
+          }
+        },
+        {
+          "type": "BodyText",
+          "props": {
+            "id": "logoipsum-issue-workplace-text",
+            "name": "The power of a different perspective copy",
+            "html": "<p>At work, a question from someone outside the room can uncover an assumption the rest of us share. Ask how they would describe the problem in their own words.</p>",
+            "style": {
+              "color": "#263542",
+              "background": "#FFFFFF",
+              "fontSize": 16,
+              "lineHeight": 1.7,
+              "padding": 8,
+              "gap": 24,
+              "radius": 8,
+              "align": "left"
+            }
+          }
+        },
+        {
+          "type": "BodyHeading",
+          "props": {
+            "id": "logoipsum-issue-sunset-title",
+            "name": "Finding room for the ordinary heading",
+            "level": "h2",
+            "html": "Finding room for the ordinary",
+            "style": {
+              "color": "#612624",
+              "background": "#FFFFFF",
+              "fontSize": 24,
+              "lineHeight": 1.7,
+              "padding": 8,
+              "gap": 24,
+              "radius": 8,
+              "align": "left"
+            }
+          }
+        },
+        {
+          "type": "BodyImage",
+          "props": {
+            "id": "logoipsum-issue-sunset-image",
+            "name": "Finding room for the ordinary image",
+            "src": "/templates/logoipsum/newsletter/sample/sunset-celebration.png",
+            "alt": "Two people celebrating together at sunset",
+            "style": {
+              "color": "#263542",
+              "background": "#FFFFFF",
+              "fontSize": 16,
+              "lineHeight": 1.7,
+              "padding": 0,
+              "gap": 24,
+              "radius": 5,
+              "align": "left"
+            }
+          }
+        },
+        {
+          "type": "BodyText",
+          "props": {
+            "id": "logoipsum-issue-sunset-text",
+            "name": "Finding room for the ordinary copy",
+            "html": "<p>A moment with a friend can tell us more about a day than anything we crossed off a list. Give yourself time to notice the moments you would like to remember.</p>",
+            "style": {
+              "color": "#263542",
+              "background": "#FFFFFF",
+              "fontSize": 16,
+              "lineHeight": 1.7,
+              "padding": 8,
+              "gap": 24,
+              "radius": 8,
+              "align": "left"
+            }
+          }
+        },
+        {
+          "type": "BodyHeading",
+          "props": {
+            "id": "logoipsum-issue-outdoors-title",
+            "name": "Staying curious and looking closer heading",
+            "level": "h2",
+            "html": "Staying curious and looking closer",
+            "style": {
+              "color": "#612624",
+              "background": "#FFFFFF",
+              "fontSize": 24,
+              "lineHeight": 1.7,
+              "padding": 8,
+              "gap": 24,
+              "radius": 8,
+              "align": "left"
+            }
+          }
+        },
+        {
+          "type": "BodyImage",
+          "props": {
+            "id": "logoipsum-issue-outdoors-image",
+            "name": "Staying curious and looking closer image",
+            "src": "/templates/logoipsum/newsletter/sample/outdoor-discoveries.png",
+            "alt": "A person examining a flower and a group pausing on a mountain trail",
+            "style": {
+              "color": "#263542",
+              "background": "#FFFFFF",
+              "fontSize": 16,
+              "lineHeight": 1.7,
+              "padding": 0,
+              "gap": 24,
+              "radius": 5,
+              "align": "left"
+            }
+          }
+        },
+        {
+          "type": "BodyText",
+          "props": {
+            "id": "logoipsum-issue-outdoors-text",
+            "name": "Staying curious and looking closer copy",
+            "html": "<p>On a walk, spend five minutes looking for details you would usually pass. Pay attention to the small things at your feet as well as the view ahead.</p>",
+            "style": {
+              "color": "#263542",
+              "background": "#FFFFFF",
+              "fontSize": 16,
+              "lineHeight": 1.7,
+              "padding": 8,
+              "gap": 24,
+              "radius": 8,
+              "align": "left"
+            }
+          }
+        },
+        {
+          "type": "BodyHeading",
+          "props": {
+            "id": "logoipsum-issue-railway-title",
+            "name": "A new way forward heading",
+            "level": "h2",
+            "html": "A new way forward",
+            "style": {
+              "color": "#612624",
+              "background": "#FFFFFF",
+              "fontSize": 24,
+              "lineHeight": 1.7,
+              "padding": 8,
+              "gap": 24,
+              "radius": 8,
+              "align": "left"
+            }
+          }
+        },
+        {
+          "type": "BodyImage",
+          "props": {
+            "id": "logoipsum-issue-railway-image",
+            "name": "A new way forward image",
+            "src": "/templates/logoipsum/newsletter/sample/railway-at-sunrise.png",
+            "alt": "Railway tracks leading into sunlit mist",
+            "style": {
+              "color": "#263542",
+              "background": "#FFFFFF",
+              "fontSize": 16,
+              "lineHeight": 1.7,
+              "padding": 0,
+              "gap": 24,
+              "radius": 5,
+              "align": "left"
+            }
+          }
+        },
+        {
+          "type": "BodyText",
+          "props": {
+            "id": "logoipsum-issue-railway-text",
+            "name": "A new way forward copy",
+            "html": "<p>This week, choose one familiar route, task, or conversation. Change one detail and see what you learn about the things you thought you knew.</p>",
+            "style": {
+              "color": "#263542",
+              "background": "#FFFFFF",
+              "fontSize": 16,
+              "lineHeight": 1.7,
+              "padding": 8,
+              "gap": 24,
+              "radius": 8,
+              "align": "left"
+            }
+          }
+        }
+      ]
+    },
+    "email": {
+      "root": {
+        "props": {
+          "subject": "The art of seeing things differently",
+          "preheader": "Five familiar scenes and what we notice when we look again."
+        }
+      },
+      "content": [
+        {
+          "type": "EmailImage",
+          "props": {
+            "id": "logoipsum-email-masthead",
+            "name": "Logoipsum masthead",
+            "src": "/templates/logoipsum/brand/logo-email.png",
+            "style": {
+              "width": 142,
+              "height": 220,
+              "widthMode": "Fixed",
+              "heightMode": "Hug",
+              "align": "center",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 24,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#29334A",
+              "fontSize": 16,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "#F8F0ED",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "Logoipsum",
+              "columns": 2,
+              "paddingTop": 31,
+              "paddingBottom": 28
+            }
+          }
+        },
+        {
+          "type": "EmailDivider",
+          "props": {
+            "id": "logoipsum-email-divider",
+            "name": "Burgundy rule",
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "left",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 0,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#29334A",
+              "fontSize": 16,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "#F8F0ED",
+              "borderColor": "#612624",
+              "borderWidth": 2,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2
+            }
+          }
+        },
+        {
+          "type": "EmailArticleBody",
+          "props": {
+            "id": "logoipsum-email-body",
+            "name": "Newsletter body",
+            "showTitle": true,
+            "showMeta": true,
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "left",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 24,
+              "font": "Georgia",
+              "weight": "Regular",
+              "color": "#612624",
+              "fontSize": 16,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "#FFFFFF",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2,
+              "paddingTop": 38,
+              "paddingBottom": 34,
+              "paddingLeft": 28,
+              "paddingRight": 28
+            }
+          }
+        },
+        {
+          "type": "EmailFooter",
+          "props": {
+            "id": "logoipsum-email-footer",
+            "name": "Logoipsum footer",
+            "text": "Logoipsum · Fresh ideas. Thoughtful stories.\nThanks for reading.",
+            "unsubscribeLabel": "Unsubscribe",
+            "unsubscribeUrl": "{{unsubscribe_url}}",
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "center",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 32,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#F8F0ED",
+              "fontSize": 13,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "#612624",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2
+            }
+          }
+        }
+      ]
+    }
+  },
+  "version": 1
+}

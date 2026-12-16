@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { localDraftsHref } from "@/lib/editor-routes";
 
 export default function Home() {
   return (
@@ -7,6 +8,7 @@ export default function Home() {
       <Link className="underline" href="/editor">
         Open the editor interface
       </Link>
+      <a className="underline" href={localDraftsHref}>Local drafts</a>
       <Link className="underline" href="/content">
         Write articles and preview email/web content
       </Link>

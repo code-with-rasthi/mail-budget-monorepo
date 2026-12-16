@@ -1,395 +1,213 @@
 "use client";
-import { useState } from "react";
+
+import { useEffect, useState } from "react";
+import { initials, type Publication } from "@/dashboard/model";
 import { useDashboard } from "@/dashboard/store";
-import { demoDate, formatDate, initials, makeId, type Subscriber } from "@/dashboard/model";
-import { previewSubscriberImport, sampleImport } from "@/dashboard/operations";
-import { Icon } from "./icon";
-import { Metrics } from "./overview";
-import { Badge, Button, DemoNote, Empty, Field, Modal, Pagination, Panel, Tabs } from "./ui";
+import { listSubscribers, type PublicationSubscriber as Subscriber } from "@/dashboard/subscribers-api";
+import { Badge, Button, Empty, Modal, Pagination, Panel, Tabs } from "./ui";
 import s from "./dashboard.module.css";
-function SubscriberForm({ subscriber, onClose }: { subscriber?: Subscriber; onClose: () => void }) {
-  const { publication, subscribers, setState, notify, record } = useDashboard();
-  const [error, setError] = useState("");
-  function save(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const data = new FormData(e.currentTarget);
-    const name = String(data.get("name")).trim();
-    const email = String(data.get("email")).trim().toLowerCase();
-    if (!name) return setError("Please enter the reader’s name.");
-    if (subscribers.some((s) => s.id !== subscriber?.id && s.email.toLowerCase() === email))
-      return setError("This email already belongs to a subscriber in this publication.");
-    const updated: Subscriber = {
-      id: subscriber?.id ?? makeId("subscriber"),
-      publicationId: publication.id,
-      name,
-      email,
-      status: data.get("status") as Subscriber["status"],
-      plan: data.get("plan") as Subscriber["plan"],
-      joined: subscriber?.joined ?? demoDate,
-      source: subscriber?.source ?? "Added in demo",
-    };
-    setState((st) => ({
-      ...st,
-      subscribers: subscriber
-        ? st.subscribers.map((s) =>
-            s.id === subscriber.id && s.publicationId === publication.id ? updated : s,
-          )
-        : [updated, ...st.subscribers],
-    }));
-    notify("Subscriber " + (subscriber ? "updated" : "added") + " in this demo.");
-    record((subscriber ? "Updated " : "Added ") + name + " in the demo audience.");
-    onClose();
-  }
-  return (
-    <Modal title={subscriber ? "Edit subscriber" : "Add a subscriber"} onClose={onClose}>
-      <form onSubmit={save}>
-        <Field label="Full name">
-          <input
-            name="name"
-            defaultValue={subscriber?.name}
-            required
-            maxLength={100}
-            placeholder="Jamie Lee"
-          />
-        </Field>
-        <Field label="Email address">
-          <input
-            type="email"
-            name="email"
-            defaultValue={subscriber?.email}
-            required
-            maxLength={200}
-            placeholder="jamie@example.com"
-          />
-        </Field>
-        <div className={s.fieldRow}>
-          <Field label="Status">
-            <select name="status" defaultValue={subscriber?.status ?? "Subscribed"}>
-              {["Subscribed", "Pending", "Unsubscribed"].map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Plan">
-            <select name="plan" defaultValue={subscriber?.plan ?? "Free"}>
-              <option>Free</option>
-              <option>Paid</option>
-            </select>
-          </Field>
-        </div>
-        {!subscriber && (
-          <label className={s.checkLabel}>
-            <input type="checkbox" required />I have permission to add this reader to the sample
-            audience.
-          </label>
-        )}
-        {error && (
-          <p role="alert" className={s.error}>
-            {error}
-          </p>
-        )}
-        <DemoNote>No confirmation or welcome email will be sent.</DemoNote>
-        <div className={s.formActions}>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary">
-            Save subscriber
-          </Button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-function SubscriberImport({ onClose }: { onClose: () => void }) {
-  const { subscribers, publication, setState, notify, record } = useDashboard();
-  const rows = previewSubscriberImport(sampleImport, subscribers);
-  const ready = rows.filter((r) => r.result === "Ready");
-  const [confirmed, setConfirmed] = useState(false);
-  function commit() {
-    if (!confirmed || !ready.length) return;
-    const added: Subscriber[] = ready.map((r) => ({
-      id: makeId("subscriber"),
-      publicationId: publication.id,
-      name: r.name,
-      email: r.email,
-      status: "Subscribed",
-      plan: "Free",
-      joined: demoDate,
-      source: "Sample import",
-    }));
-    setState((st) => ({ ...st, subscribers: [...added, ...st.subscribers] }));
-    record("Imported " + added.length + " sample subscribers.");
-    notify(added.length + " sample subscribers imported. Duplicate and invalid rows were skipped.");
-    onClose();
-  }
-  return (
-    <Modal title="Preview a subscriber import" onClose={onClose} wide>
-      <p className={s.muted}>
-        Review this sample CSV before adding readers to {publication.name}. Duplicates and invalid
-        addresses are skipped.
-      </p>
-      <div className={s.importPreview}>
-        <Panel>
-          <div className={s.tableScroll}>
-            <table className={s.table}>
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Email</th>
-                  <th>Validation</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row, i) => (
-                  <tr key={i}>
-                    <td>{row.name}</td>
-                    <td>{row.email}</td>
-                    <td>
-                      <Badge
-                        status={
-                          row.result === "Ready"
-                            ? "Subscribed"
-                            : row.result === "Invalid"
-                              ? "Unsubscribed"
-                              : "Pending"
-                        }
-                      >
-                        {row.result}
-                      </Badge>
-                      <small style={{ display: "block", marginTop: 4 }}>{row.reason}</small>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Panel>
-      </div>
-      <p className={s.info} style={{ marginTop: 18 }}>
-        {ready.length} ready · {rows.filter((r) => r.result === "Duplicate").length} duplicates ·{" "}
-        {rows.filter((r) => r.result === "Invalid").length} invalid
-      </p>
-      <label className={s.checkLabel} style={{ marginTop: 18 }}>
-        <input
-          type="checkbox"
-          checked={confirmed}
-          onChange={(e) => setConfirmed(e.target.checked)}
-        />
-        I confirm this sample import has permission to subscribe these readers.
-      </label>
-      <div className={s.formActions}>
-        <Button onClick={onClose}>Cancel</Button>
-        <Button variant="primary" disabled={!confirmed || !ready.length} onClick={commit}>
-          Import {ready.length} sample readers
-        </Button>
-      </div>
-      <DemoNote>
-        This is a sample-data preview. CSV upload and background processing need a backend.
-      </DemoNote>
-    </Modal>
-  );
-}
-function exportCsv(rows: Subscriber[], name: string) {
-  const cell = (v: string) => (/[",\n]/.test(v) ? '"' + v.replaceAll('"', '""') + '"' : v);
-  const lines = [
+
+const pageSize = 8;
+const statusLabels = {
+  ACTIVE: "Active",
+  UNSUBSCRIBED: "Unsubscribed",
+  BOUNCED: "Bounced",
+  COMPLAINED: "Complained",
+};
+const sourceLabels = {
+  WEBSITE: "Website",
+  IMPORT: "Import",
+  MANUAL: "Manual",
+  API: "API",
+  REFERRAL: "Referral",
+};
+const tierLabels = { FREE: "Free", PAID: "Paid" };
+const plans = [
+  { label: "All", value: "" },
+  { label: "Free", value: "FREE" },
+  { label: "Paid", value: "PAID" },
+];
+const joinedDate = new Intl.DateTimeFormat("en-US", {
+  month: "short", day: "numeric", year: "numeric",
+});
+
+function downloadSubscribers(rows: Subscriber[], slug: string) {
+  const cell = (value: string) => {
+    const safe = /^[\t\r\n]|^\s*[=+@-]/.test(value) ? "'" + value : value;
+    return '"' + safe.replaceAll('"', '""') + '"';
+  };
+  const csvRows = [
     ["Name", "Email", "Plan", "Status", "Source", "Joined"],
-    ...rows.map((r) => [r.name, r.email, r.plan, r.status, r.source, r.joined]),
-  ].map((r) => r.map(cell).join(","));
-  const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name.toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-subscribers.csv";
-  a.click();
+    ...rows.map((reader) => [
+      reader.name ?? "", reader.email, tierLabels[reader.tier], statusLabels[reader.status],
+      sourceLabels[reader.source], reader.subscribedAt,
+    ]),
+  ];
+  const csv = csvRows.map((row) => row.map(cell).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = slug + "-subscribers.csv";
+  link.click();
   URL.revokeObjectURL(url);
 }
-export function SubscribersScreen() {
-  const { subscribers, publication, setState, notify } = useDashboard();
-  const [plan, setPlan] = useState("All");
-  const [page, setPage] = useState(1);
-  const [editing, setEditing] = useState<Subscriber | "new" | null>(null);
-  const [viewing, setViewing] = useState<Subscriber | null>(null);
-  const [importing, setImporting] = useState(false);
-  const [removing, setRemoving] = useState<Subscriber | null>(null);
-  const filtered = subscribers.filter((s) => plan === "All" || s.plan === plan);
-  const currentPage = Math.min(page, Math.max(1, Math.ceil(filtered.length / 8)));
+
+function SubscriberDetails({ reader, onClose }: { reader: Subscriber; onClose: () => void }) {
+  return (
+    <Modal title="Subscriber details" onClose={onClose}>
+      <div className={s.contact}>
+        <span className={s.avatar}>{initials(reader.name || reader.email)}</span>
+        <div>
+          <h2>{reader.name || reader.email}</h2>
+          {reader.name && <p className={s.muted}>{reader.email}</p>}
+        </div>
+      </div>
+      <dl className={s.detailMeta}>
+        <div><dt>Status</dt><dd><Badge status={statusLabels[reader.status]} /></dd></div>
+        <div><dt>Plan</dt><dd>{tierLabels[reader.tier]}</dd></div>
+        <div><dt>Source</dt><dd>{sourceLabels[reader.source]}</dd></div>
+        <div><dt>Joined</dt><dd>{joinedDate.format(new Date(reader.subscribedAt))}</dd></div>
+      </dl>
+      <div className={s.formActions}><Button onClick={onClose}>Close</Button></div>
+    </Modal>
+  );
+}
+
+function SubscriberRows({
+  publicationId, tier, page, onPageChange, onView,
+}: {
+  publicationId: string;
+  tier?: Subscriber["tier"];
+  page: number;
+  onPageChange: (page: number) => void;
+  onView: (reader: Subscriber) => void;
+}) {
+  const [result, setResult] = useState<{ items: Subscriber[]; total: number }>();
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    listSubscribers(publicationId, { tier, limit: pageSize, offset: (page - 1) * pageSize })
+      .then((data) => { if (active) setResult(data); })
+      .catch((err: Error) => { if (active) setError(err.message); });
+    return () => { active = false; };
+  }, [publicationId, tier, page]);
+
+  if (error) return <Empty title="Subscribers couldn’t be loaded" description={error} />;
+  if (!result) return <p className={s.pageStatus} role="status">Loading subscribers…</p>;
+  if (!result.total) return (
+    <Empty
+      title={tier ? "No " + tierLabels[tier].toLowerCase() + " subscribers yet" : "No subscribers yet"}
+      description="Readers who sign up on your published website will appear here."
+    />
+  );
+
   return (
     <>
-      <Metrics trends />
-      <Panel>
-        <div className={s.panelToolbar}>
-          <Tabs
-            items={["All", "Free", "Paid"].map((v) => ({ label: v, value: v }))}
-            value={plan}
-            onChange={(v) => {
-              setPlan(v);
-              setPage(1);
-            }}
-          />
-          <div className={s.actions}>
-            <Button onClick={() => setImporting(true)}>Import CSV</Button>
-            <Button
-              onClick={() => {
-                exportCsv(filtered, publication.name);
-                notify(filtered.length.toLocaleString("en-US") + " sample subscribers exported.");
-              }}
-            >
-              Export
-            </Button>
-            <Button variant="soft" onClick={() => setEditing("new")}>
-              <Icon name="plus" size={16} />
-              Add Subscriber
-            </Button>
-          </div>
-        </div>
-        {filtered.length ? (
-          <>
-            <div className={s.tableScroll}>
-              <table className={s.table + " " + s.compactRows}>
-                <thead>
-                  <tr>
-                    <th scope="col">Subscriber</th>
-                    <th scope="col">Plan</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Source</th>
-                    <th scope="col">Joined</th>
-                    <th scope="col">Opens (30D)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.slice((currentPage - 1) * 8, currentPage * 8).map((reader) => (
-                    <tr key={reader.id}>
-                      <td>
-                        <button className={s.contactButton} onClick={() => setViewing(reader)}>
-                          <span className={s.contact}>
-                            <span className={s.avatar}>{initials(reader.name)}</span>
-                            <span>
-                              <strong>{reader.name}</strong>
-                              <small>{reader.email}</small>
-                            </span>
-                          </span>
-                        </button>
-                      </td>
-                      <td>{reader.plan}</td>
-                      <td>
-                        <Badge status={reader.status} />
-                      </td>
-                      <td>{reader.source}</td>
-                      <td>{formatDate(reader.joined)}</td>
-                      <td>
-                        {reader.recentOpens
-                          ? reader.recentOpens.opened + "/" + reader.recentOpens.sent
-                          : "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {filtered.length > 8 && (
-              <Pagination page={currentPage} total={filtered.length} size={8} onChange={setPage} />
-            )}
-          </>
-        ) : (
-          <Empty
-            title={
-              plan === "All" ? "No subscribers yet" : "No " + plan.toLowerCase() + " subscribers"
-            }
-            description="Add a reader or import a CSV to grow this audience."
-          >
-            <Button variant="primary" onClick={() => setEditing("new")}>
-              Add Subscriber
-            </Button>
-          </Empty>
-        )}
-      </Panel>
-      {editing && (
-        <SubscriberForm
-          subscriber={editing === "new" ? undefined : editing}
-          onClose={() => setEditing(null)}
-        />
-      )}
-      {importing && <SubscriberImport onClose={() => setImporting(false)} />}
-      {viewing && (
-        <Modal title="Subscriber details" onClose={() => setViewing(null)}>
-          <div className={s.contact}>
-            <span className={s.avatar} style={{ width: 48, height: 48 }}>
-              {initials(viewing.name)}
-            </span>
-            <div>
-              <h2>{viewing.name}</h2>
-              <p className={s.muted}>{viewing.email}</p>
-            </div>
-          </div>
-          <dl className={s.detailMeta}>
-            <div>
-              <dt>Status</dt>
-              <dd>
-                <Badge status={viewing.status} />
-              </dd>
-            </div>
-            <div>
-              <dt>Plan</dt>
-              <dd>{viewing.plan}</dd>
-            </div>
-            <div>
-              <dt>Joined</dt>
-              <dd>{formatDate(viewing.joined)}, 2026</dd>
-            </div>
-            <div>
-              <dt>Source</dt>
-              <dd>{viewing.source}</dd>
-            </div>
-          </dl>
-          <p className={s.info}>
-            This reader belongs to {publication.name}. Individual email activity and consent history
-            will become available with backend integration.
-          </p>
-          <div className={s.previewActions}>
-            <Button
-              variant="danger"
-              onClick={() => {
-                setRemoving(viewing);
-                setViewing(null);
-              }}
-            >
-              Remove from demo
-            </Button>
-            <Button
-              variant="primary"
-              onClick={() => {
-                setEditing(viewing);
-                setViewing(null);
-              }}
-            >
-              Edit subscriber
-            </Button>
-          </div>
-        </Modal>
-      )}
-      {removing && (
-        <Modal title="Remove sample subscriber?" onClose={() => setRemoving(null)}>
-          <p className={s.muted}>
-            {removing.name} will be removed from this demo audience. No email is sent.
-          </p>
-          <div className={s.formActions}>
-            <Button onClick={() => setRemoving(null)}>Cancel</Button>
-            <Button
-              variant="danger"
-              onClick={() => {
-                setState((st) => ({
-                  ...st,
-                  subscribers: st.subscribers.filter(
-                    (r) => r.id !== removing.id || r.publicationId !== publication.id,
-                  ),
-                }));
-                setRemoving(null);
-                notify("Subscriber removed from this demo.");
-              }}
-            >
-              Remove subscriber
-            </Button>
-          </div>
-        </Modal>
+      <div className={s.tableScroll}>
+        <table className={s.table + " " + s.compactRows}>
+          <thead>
+            <tr>
+              <th scope="col">Subscriber</th>
+              <th scope="col">Plan</th>
+              <th scope="col">Status</th>
+              <th scope="col">Source</th>
+              <th scope="col">Joined</th>
+            </tr>
+          </thead>
+          <tbody>
+            {result.items.map((reader) => (
+              <tr key={reader.id}>
+                <td>
+                  <button className={s.contactButton} onClick={() => onView(reader)}>
+                    <span className={s.contact}>
+                      <span className={s.avatar} aria-hidden>{initials(reader.name || reader.email)}</span>
+                      <span>
+                        <strong>{reader.name || reader.email}</strong>
+                        {reader.name && <small>{reader.email}</small>}
+                      </span>
+                    </span>
+                  </button>
+                </td>
+                <td>{tierLabels[reader.tier]}</td>
+                <td><Badge status={statusLabels[reader.status]} /></td>
+                <td>{sourceLabels[reader.source]}</td>
+                <td>{joinedDate.format(new Date(reader.subscribedAt))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {result.total > pageSize && (
+        <Pagination page={page} total={result.total} size={pageSize} onChange={onPageChange} />
       )}
     </>
   );
+}
+
+function PublicationSubscribers({ publication }: { publication: Publication }) {
+  const { notify } = useDashboard();
+  const [tier, setTier] = useState<Subscriber["tier"]>();
+  const [page, setPage] = useState(1);
+  const [attempt, setAttempt] = useState(0);
+  const [viewing, setViewing] = useState<Subscriber>();
+  const [exporting, setExporting] = useState(false);
+
+  async function exportSubscribers() {
+    setExporting(true);
+    try {
+      const rows: Subscriber[] = [];
+      while (true) {
+        const { total, items } = await listSubscribers(publication.id, {
+          tier, offset: rows.length, limit: 100,
+        });
+        rows.push(...items);
+        if (!items.length || rows.length >= total) break;
+      }
+      downloadSubscribers(rows, publication.slug);
+      notify(rows.length.toLocaleString("en-US") + " subscribers exported.");
+    } catch {
+      notify("Couldn’t export subscribers. Please try again.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  return (
+    <Panel>
+      <div className={s.panelToolbar}>
+        <Tabs
+          items={plans}
+          value={tier ?? ""}
+          onChange={(value) => {
+            setTier(value === "FREE" || value === "PAID" ? value : undefined);
+            setPage(1);
+          }}
+        />
+        <div className={s.actions}>
+          <Button onClick={() => { setPage(1); setAttempt((value) => value + 1); }}>Refresh</Button>
+          <Button onClick={exportSubscribers} disabled={exporting}>
+            {exporting ? "Exporting…" : "Export"}
+          </Button>
+        </div>
+      </div>
+      <SubscriberRows
+        key={JSON.stringify([tier, page, attempt])}
+        publicationId={publication.id}
+        tier={tier}
+        page={page}
+        onPageChange={setPage}
+        onView={setViewing}
+      />
+      {viewing && <SubscriberDetails reader={viewing} onClose={() => setViewing(undefined)} />}
+    </Panel>
+  );
+}
+
+export function SubscribersScreen() {
+  const { publication } = useDashboard();
+  if (publication.permissions && !publication.permissions.includes("subscribers.manage")) {
+    return <Empty title="Subscribers are restricted" description="Ask a publication owner or admin for access." />;
+  }
+  return <PublicationSubscribers key={publication.id} publication={publication} />;
 }

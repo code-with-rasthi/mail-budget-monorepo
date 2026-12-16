@@ -3,6 +3,7 @@ import type { Data } from "@puckeditor/core";
 import { initialNewsletter } from "@/puck/newsletter/document";
 import { websiteTemplates, DEFAULT_WEBSITE_TEMPLATE } from "@/puck/website/templates/registry";
 import { api, ApiError } from "@/lib/api";
+import { isEditorId } from "@/lib/editor-routes";
 import { rebindPageIds, type PartKey } from "./remote-sync";
 import { blankWebsitePage } from "./workspace-defaults";
 import { pageView, type Workspace } from "./workspace-model";
@@ -39,17 +40,15 @@ export type RemoteLoad =
   | { state: "signed-out" }
   | { state: "error"; message: string };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /** `/editor?publication=<id>&page=<id>` edits that publication's website through the API. */
 export function remoteTarget(): { publicationId: string; pageId?: string } | null {
   // The post editor (/content) also takes ?publication=; it keeps the local website for previews.
   if (typeof window === "undefined" || window.location.pathname !== "/editor") return null;
   const params = new URLSearchParams(window.location.search);
   const publicationId = params.get("publication");
-  if (!publicationId || !UUID.test(publicationId)) return null;
+  if (params.get("local") === "1" || !isEditorId(publicationId)) return null;
   const page = params.get("page");
-  return { publicationId, pageId: page && UUID.test(page) ? page : undefined };
+  return { publicationId, pageId: isEditorId(page) ? page : undefined };
 }
 
 export const websiteUrl = (publicationId: string) => "/publications/" + publicationId + "/website";
@@ -82,7 +81,7 @@ export async function loadRemoteWorkspace(
       api<Part>(base + "/parts/footer"),
       api<Part>(base + "/parts/article-layout"),
     ]);
-    const templateId = overview.template?.catalogKey ?? DEFAULT_WEBSITE_TEMPLATE;
+    const templateId = overview.template ? overview.template.catalogKey ?? DEFAULT_WEBSITE_TEMPLATE : "blank";
     const design = websiteTemplates.get(templateId);
     // Template page keys (in menu links) → this website's page ids, matched by URL.
     const keys: Record<string, string> = {};

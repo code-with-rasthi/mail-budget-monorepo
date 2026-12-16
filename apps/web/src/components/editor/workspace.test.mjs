@@ -2430,7 +2430,7 @@ test("Logoipsum updates default team portraits in saved drafts and preserves cus
   const carousel = logoipsumNodes(about.data).find((block) => block.props.name === "Team carousel");
   const portraits = logoipsumNodes({ content: [carousel] }).filter((block) => block.type === "Image");
   const filenames = portraits.map((block) => block.props.src.split("/").at(-1));
-  assert.deepEqual(filenames, [
+  assert.deepEqual(filenames.map(decodeURIComponent), [
     "image 44.png",
     "portrait-cheerful-handsome-man-plaid-shirt-looking-camera-smiling-grey-wall 1.png",
     "beautifull-caucasian-woman-with-curly-hair-smiles-isolated 1.png",

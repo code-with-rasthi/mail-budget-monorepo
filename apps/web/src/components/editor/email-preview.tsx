@@ -6,7 +6,7 @@ import { renderNewsletter } from "@/puck/newsletter/render";
 import { EditorIcon } from "./editor-icon";
 import styles from "./editor-shell.module.css";
 import type { ArticleDocument } from "@/content/model";
-import { defaultContentLibrary } from "@/content/fixtures";
+import { articlePreviewRecord } from "@/content/fixtures";
 import { useContentLibrary } from "@/content/store";
 
 export function downloadEmailHtml(html: string) {
@@ -36,8 +36,8 @@ export function EmailPreview({
   const [tab, setTab] = useState<"preview" | "html">("preview");
   const [device, setDevice] = useState<"desktop" | "phone">("desktop");
   const contentState = useContentLibrary();
-  const records = (contentState?.library ?? defaultContentLibrary).records;
-  const selectedArticle = article ?? records[0].draft;
+  const records = contentState?.library.records ?? [];
+  const selectedArticle = article ?? records[0]?.draft ?? articlePreviewRecord.draft;
   const baseUrl = typeof window === "undefined" ? undefined : window.location.origin;
   const result = useMemo(
     () => renderNewsletter(data, { article: selectedArticle, baseUrl }),
@@ -74,7 +74,7 @@ export function EmailPreview({
           </p>
         </div>
         <div className={styles.previewHeaderActions}>
-          {shared && onArticleChange && (
+          {shared && onArticleChange && records.length > 0 && (
             <select
               aria-label="Preview article"
               value={selectedArticle.id}

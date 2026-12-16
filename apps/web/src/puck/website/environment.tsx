@@ -17,6 +17,9 @@ export type WebsiteEnvironment = {
   demoArticles?: Article[];
   publicationId: string;
   editing: boolean;
+  published?: boolean;
+  publicationSlug?: string;
+  resolveHref?: (href: string) => string;
   pagePath?: string;
   parts?: SiteParts;
   renderingPart?: boolean;

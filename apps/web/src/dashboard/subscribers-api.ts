@@ -1,0 +1,36 @@
+import { api } from "@/lib/api";
+
+export type SubscriberPeriod = "30d" | "90d" | "12m";
+export type SignupBucket = { start: string; end: string; count: number };
+export type SubscriberSummary = {
+  active: number;
+  total: number;
+  growth: Record<SubscriberPeriod, SignupBucket[]>;
+};
+
+export function getSubscriberSummary(publicationId: string) {
+  return api<SubscriberSummary>(
+    "/publications/" + encodeURIComponent(publicationId) + "/subscribers/summary",
+  );
+}
+
+export interface PublicationSubscriber {
+  id: string;
+  name: string | null;
+  email: string;
+  status: "ACTIVE" | "UNSUBSCRIBED" | "BOUNCED" | "COMPLAINED";
+  tier: "FREE" | "PAID";
+  source: "WEBSITE" | "IMPORT" | "MANUAL" | "API" | "REFERRAL";
+  subscribedAt: string;
+}
+
+export function listSubscribers(
+  publicationId: string,
+  { limit, offset, tier }: { limit: number; offset: number; tier?: PublicationSubscriber["tier"] },
+) {
+  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  if (tier) params.set("tier", tier);
+  return api<{ items: PublicationSubscriber[]; total: number }>(
+    "/publications/" + encodeURIComponent(publicationId) + "/subscribers?" + params,
+  );
+}

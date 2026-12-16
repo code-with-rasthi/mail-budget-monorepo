@@ -100,13 +100,6 @@ export interface WebsiteSettings {
   lastPublished: string | null;
   unpublishedChanges: number;
 }
-export interface Analytics {
-  visitors: number;
-  clickRate: number;
-  subscriberChange: string;
-  visitorChange: string;
-  growth: number[];
-}
 export interface DashboardState {
   selectedId: string;
   publications: Publication[];
@@ -120,8 +113,6 @@ export interface DashboardState {
   selectedWeb: Record<string, string>;
   selectedEmail: Record<string, string>;
   websites: Record<string, WebsiteSettings>;
-  /** Sample statistics per publication, until analytics come from the API. */
-  analytics: Record<string, Analytics>;
 }
 export const demoDate = "2026-12-09";
 export function formatDate(value: string) {

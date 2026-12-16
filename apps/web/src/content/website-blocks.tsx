@@ -5,7 +5,7 @@ import { BlockFrame } from "../puck/website/widgets";
 import { imageObjectFit } from "../puck/website/widget-style";
 import { templatePagePath } from "../puck/website/page-links";
 import { useWebsiteEnvironment } from "../puck/website/environment";
-import { defaultContentLibrary } from "./fixtures";
+import { articlePreviewRecord } from "./fixtures";
 import { contentUrl } from "./render";
 import { WebArticleBody } from "./web-body";
 import { withArticleAuthors } from "./authors";
@@ -42,8 +42,12 @@ export function ArticleWidget({
   showFacebook?: boolean;
 }) {
   const env = useWebsiteEnvironment();
+  const pageLink = (id: "home" | "newsletter") => {
+    const href = templatePagePath(id, env.pages);
+    return env.resolveHref?.(href) ?? href;
+  };
   const origin = useSyncExternalStore(subscribeOrigin, browserOrigin, serverOrigin);
-  const source = env.article ?? (env.editing ? defaultContentLibrary.records[0].draft : undefined);
+  const source = env.article ?? (env.editing ? articlePreviewRecord.draft : undefined);
   const article = source ? withArticleAuthors(source, env.authorProfiles) : undefined;
   if (!article)
     return (
@@ -77,13 +81,13 @@ export function ArticleWidget({
         <nav aria-label="Article breadcrumbs">
           <ol className={styles.breadcrumbs}>
             <li>
-              <a href={templatePagePath("home", env.pages)}>
+              <a href={pageLink("home")}>
                 {env.publicationName ?? "Your Publication"}
               </a>
               <span aria-hidden="true">/</span>
             </li>
             <li>
-              <a href={templatePagePath("newsletter", env.pages)}>Newsletter</a>
+              <a href={pageLink("newsletter")}>Newsletter</a>
               {((showCategory && article.category) || showTitle) && (
                 <span aria-hidden="true">/</span>
               )}
@@ -174,7 +178,7 @@ export function ArticleWidget({
           }}
         />
       )}
-      {kind === "body" && <WebArticleBody data={article.body} />}
+      {kind === "body" && <WebArticleBody data={article.body} resolveHref={env.resolveHref} />}
     </BlockFrame>
   );
 }

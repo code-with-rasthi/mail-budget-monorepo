@@ -39,7 +39,7 @@ import { footerOverlapInsets, layoutSharedFooter } from "./site-part-layout";
 import { overlapLength } from "../shared/margin";
 import { carouselFieldVisible, carouselSettingVisible } from "../shared/inspector-controls";
 import { defaultArchive, archiveSearchOptions } from "./archive";
-import { articleDataSourceOptions, articlesForSource } from "./article-source";
+import { articlesForSource } from "./article-source";
 import styles from "./website-blocks.module.css";
 import { ArticleWidget } from "../../content/website-blocks";
 import { gridColumnStyles } from "../shared/grid";
@@ -568,16 +568,13 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       },
       render: ({ src, href, ...props }) => (
         <BlockFrame {...props}>
-          <a
-            href={safeLink(href)}
-            onClick={props.puck.isEditing ? (event) => event.preventDefault() : undefined}
-          >
+          <WebsiteLink href={href} editing={props.puck.isEditing}>
             <img
               className={styles.image}
               src={safeImage(src)}
               alt={props.style.alt || "Publication logo"}
             />
-          </a>
+          </WebsiteLink>
         </BlockFrame>
       ),
     },
@@ -824,11 +821,6 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       inline: true,
       fields: {
         ...common,
-        dataSource: {
-          type: "select",
-          label: "Content source",
-          options: articleDataSourceOptions,
-        },
         query: queryField,
         layout: {
           type: "select",
@@ -972,11 +964,6 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
             { label: "YouTube videos", value: "videos" },
             { label: "Custom slides", value: "custom" },
           ],
-        },
-        dataSource: {
-          type: "select",
-          label: "Content source",
-          options: articleDataSourceOptions,
         },
         query: queryField,
         videos: {
@@ -1250,7 +1237,10 @@ function QueriedPosts({
       showMeta={showMeta}
       radius={cardRadius}
       archive={settings}
-      placeholder={dataSource === "placeholder" || dataSource === "demo"}
+      placeholder={Boolean(
+        (dataSource === "placeholder" && env.placeholderArticles) ||
+        (dataSource === "demo" && env.demoArticles),
+      )}
     />
   );
 }
