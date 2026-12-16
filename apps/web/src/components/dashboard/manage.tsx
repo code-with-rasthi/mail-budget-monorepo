@@ -5,9 +5,11 @@ import { canEditPublication, toPublication, useAccount } from "@/dashboard/accou
 import { useDashboard } from "@/dashboard/store";
 import { initials, makeId, type Domain, type Member, type Publication } from "@/dashboard/model";
 import { api, type ApiError } from "@/lib/api";
+import { publicationPostsHref } from "@/lib/editor-routes";
 import { CATEGORIES, SITE_DOMAIN, slugify, type ApiPublication } from "@/lib/publication";
 import { imageProblem, uploadImage } from "@/lib/upload";
 import { Icon } from "./icon";
+import { WelcomeEmailSettings } from "./welcome-email-settings";
 import { Badge, Button, DemoNote, Empty, Field, Modal, PageIntro, Panel, Search } from "./ui";
 import s from "./dashboard.module.css";
 export function DomainsScreen() {
@@ -364,10 +366,7 @@ export function PublicationsScreen() {
                 </strong>
                 Subscribers
               </div>
-              <div>
-                <strong>{state.posts.filter((post) => post.publicationId === p.id).length}</strong>
-                Posts
-              </div>
+              <a className={s.textLink} href={publicationPostsHref(p.id)}>View posts</a>
             </div>
             <div className={s.actions}>
               <Link
@@ -809,7 +808,7 @@ function TeamSettings() {
     </Panel>
   );
 }
-function NotificationSettings() {
+function NotificationPreferences() {
   const { publication, setState, notify } = useDashboard();
   return (
     <Panel className={s.settingsPanel}>
@@ -870,6 +869,7 @@ export function SettingsScreen() {
             { value: "branding", label: "Branding", icon: "image" },
             { value: "team", label: "Team", icon: "users" },
             { value: "notifications", label: "Notifications", icon: "bell" },
+            { value: "welcome-email", label: "Welcome email", icon: "mail" },
           ].map((item) => (
             <button
               key={item.value}
@@ -888,13 +888,14 @@ export function SettingsScreen() {
           <BrandingSettings key={publication.id} />
         ) : tab === "team" ? (
           <TeamSettings />
+        ) : tab === "notifications" ? (
+          <NotificationPreferences key={publication.id} />
         ) : (
-          <NotificationSettings />
+          <WelcomeEmailSettings key={publication.id} publication={publication} />
         )}
       </div>
       <DemoNote>
-        Details and branding are saved to your account. Team and notifications are still sample
-        settings.
+        Team, publication activity, and weekly report preferences are sample settings.
       </DemoNote>
     </>
   );

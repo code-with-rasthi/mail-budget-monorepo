@@ -2,7 +2,7 @@
   "key": "cloudline",
   "kind": "WEB",
   "name": "Cloudline",
-  "description": "A publication site with home, about, services, advertise, sponsor, newsletter archive, contact and privacy pages.",
+  "description": "A bright publication website with clouds, articles and reusable sections.",
   "website": {
     "pages": [
       {
@@ -990,6 +990,8 @@
                               "interval": 5000,
                               "transition": 400,
                               "loop": true,
+                              "infinite": false,
+                              "slidesToMove": 1,
                               "visible": 3,
                               "mobileVisible": 1,
                               "gap": 24,
@@ -1284,6 +1286,8 @@
                               "interval": 5000,
                               "transition": 400,
                               "loop": true,
+                              "infinite": false,
+                              "slidesToMove": 1,
                               "visible": 3,
                               "mobileVisible": 1,
                               "gap": 24,
@@ -7810,6 +7814,8 @@
                                     "interval": 5000,
                                     "transition": 400,
                                     "loop": true,
+                                    "infinite": false,
+                                    "slidesToMove": 1,
                                     "visible": 1,
                                     "mobileVisible": 1,
                                     "gap": 22,
@@ -12255,5 +12261,5 @@
       }
     }
   },
-  "version": 2
+  "version": 3
 }

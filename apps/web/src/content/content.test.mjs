@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { postChanges, remotePostTarget, templateOps, toArticle } from "./remote-post.ts";
 import { createDemoArticleDataset, DEMO_PUBLICATION_ID, isDemoArticle } from "./demo/articles.ts";
 import { articlesForSource } from "../puck/website/article-source.ts";
+import { cloudlinePreviewLibrary, localDraftLibrary, newArticleRecord } from "./fixtures.ts";
 import { queryArticles } from "../puck/website/queries.ts";
 import { upgradeContentBranding } from "../puck/website/templates/cloudline/branding.ts";
 import { logoipsumNewsletterTemplate } from "./logoipsum-newsletter.ts";
@@ -174,12 +175,33 @@ test("shared demo sources are opt-in and leave existing article records and save
   assert.equal(articlesForSource(undefined, environment), environment.articles);
   assert.equal(articlesForSource("publication", environment), environment.articles);
   assert.equal(articlesForSource("placeholder", environment), environment.placeholderArticles);
-  const demo = articlesForSource("demo", environment);
+  assert.equal(articlesForSource("demo", environment), environment.articles);
+  const demoArticles = createDemoArticleDataset(environment.publicationId).articles;
+  const demo = articlesForSource("demo", { ...environment, demoArticles });
   assert.equal(demo.length, 20);
   assert.ok(demo.every((post) => post.publicationId === environment.publicationId));
   assert.equal(storage.getItem(CONTENT_KEY), savedBytes);
   assert.deepEqual(createContentRepository(storage).load(), before);
   assert.deepEqual(original, before);
+});
+
+test("local drafts preserve edited samples and skip untouched preview posts", () => {
+  assert.deepEqual(localDraftLibrary().records, []);
+  const stored = structuredClone(cloudlinePreviewLibrary);
+  const changed = stored.records[0];
+  changed.draft.title = "My article started from a sample";
+  const written = newArticleRecord("my-draft", "2026-12-15");
+  stored.records.push(written);
+  stored.activeNewsletter = `post:${stored.records[1].id}`;
+  const before = structuredClone(stored);
+  const loaded = localDraftLibrary(stored);
+  assert.deepEqual(loaded.records[0], changed);
+  assert.equal(loaded.records.length, 2);
+  assert.deepEqual(loaded.records[1].draft.body, written.draft.body);
+  assert.equal(loaded.records[1].draft.title, written.draft.title);
+  assert.equal(loaded.records[1].id, written.id);
+  assert.equal(loaded.activeNewsletter, undefined);
+  assert.deepEqual(stored, before);
 });
 
 test("all shared demo covers and author avatars are bundled local SVG placeholders", () => {
@@ -757,7 +779,7 @@ test("body validation protects structure, IDs, depth and library ownership", () 
   const source = library();
   source.records[0].draft.publicationId = "another-publication";
   assert.equal(validLibrary(source), false);
-  assert.equal(validLibrary({ version: 1, records: [] }), false);
+  assert.equal(validLibrary({ version: 1, records: [] }), true);
 });
 test("rich text preserves formatting and safely rebuilds text and links", () => {
   const unsafe =

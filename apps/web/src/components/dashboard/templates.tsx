@@ -4,13 +4,13 @@ import Image from "next/image";
 import { useState } from "react";
 import { useDashboard } from "@/dashboard/store";
 import {
+  applyWebsiteTemplate,
   canEditWebsite,
   catalogCard,
   useWebCatalog,
   useWebsiteOverview,
-  type WebsiteOverview,
 } from "@/dashboard/website-api";
-import { api, type ApiError } from "@/lib/api";
+import type { ApiError } from "@/lib/api";
 import type { DashboardTemplate } from "@/dashboard/model";
 import { Icon } from "./icon";
 import { Button, Badge, Modal, Tabs, Empty, DemoNote } from "./ui";
@@ -107,12 +107,14 @@ export function TemplateCard({
   selected = false,
   onSelect,
   onDuplicate,
+  selectDisabled = false,
 }: {
   template: DashboardTemplate;
   onPreview: () => void;
   selected?: boolean;
   onSelect?: () => void;
   onDuplicate?: () => void;
+  selectDisabled?: boolean;
 }) {
   return (
     <article className={s.templateCard + (selected ? " " + s.templateSelection : "")}>
@@ -137,7 +139,7 @@ export function TemplateCard({
               Selected
             </span>
           ) : (
-            <Button onClick={onSelect ?? onPreview}>
+            <Button onClick={onSelect ?? onPreview} disabled={!!onSelect && selectDisabled}>
               {onSelect ? "Use template" : "Explore template"}
               <Icon name="arrow" size={13} />
             </Button>
@@ -213,7 +215,6 @@ const COLLECTIONS = ["Editorial", "Loud & Clear", "Personal"] as const;
 function GalleryCard({
   template,
   inUse,
-  available,
   canUse,
   busy,
   onPreview,
@@ -221,7 +222,6 @@ function GalleryCard({
 }: {
   template: DashboardTemplate;
   inUse: boolean;
-  available: boolean;
   canUse: boolean;
   busy: boolean;
   onPreview: () => void;
@@ -230,19 +230,14 @@ function GalleryCard({
   return (
     <article className={s.galleryCard} aria-label={template.name}>
       <TemplateVisual template={template} />
-      {inUse ? (
-        <Badge status="Published">In Use</Badge>
-      ) : (
-        !available && <Badge status="Draft">Coming soon</Badge>
-      )}
+      {inUse && <Badge status="Published">In Use</Badge>}
       <div className={s.galleryActions}>
         <Button
           variant="primary"
           onClick={onUse}
-          disabled={inUse || !available || !canUse || busy}
-          title={!available ? "This design isn't ready yet" : undefined}
+          disabled={inUse || !canUse || busy}
         >
-          {inUse ? "In Use" : busy ? "Applying…" : available ? "Use Template" : "Coming soon"}
+          {inUse ? "In Use" : busy ? "Applying…" : "Use Template"}
         </Button>
         <Button onClick={onPreview}>Preview</Button>
       </div>
@@ -278,17 +273,12 @@ export function WebTemplatesScreen() {
   const website = site.value;
   const samples = templates.filter((t) => t.kind !== "Newsletter" && t.publicationId === null);
   const real = catalog.value.map((t) => catalogCard(t, samples));
-  const realKeys = new Set(catalog.value.map((t) => t.catalogKey));
-  // Designs shown in the dashboard that the server can't apply yet.
-  const upcoming = samples.filter((t) => !realKeys.has(t.id));
-  const available = new Set(real.map((t) => t.id));
-  const web = [...real, ...upcoming];
   const current = website?.template
     ? (real.find((t) => t.id === website.template!.id) ??
       catalogCard({ ...website.template, description: null }, samples))
     : null;
   const featured = current ?? real[0];
-  const shown = web.filter(
+  const shown = real.filter(
     (t) => tag === "All" || t.tags?.includes(tag as NonNullable<DashboardTemplate["tags"]>[number]),
   );
 
@@ -296,10 +286,7 @@ export function WebTemplatesScreen() {
     setApplying(t.id);
     setError("");
     try {
-      const next = await api<WebsiteOverview>(
-        "/publications/" + publication.id + "/website/apply-template",
-        { method: "POST", body: { templateId: t.id, replace } },
-      );
+      const next = await applyWebsiteTemplate(publication.id, t.id, replace);
       setSite(next);
       notify(
         replace
@@ -417,7 +404,6 @@ export function WebTemplatesScreen() {
                   key={t.id}
                   template={t}
                   inUse={t.id === current?.id}
-                  available={available.has(t.id)}
                   canUse={canUse}
                   busy={applying === t.id}
                   onPreview={() => openPreview(t)}
@@ -440,8 +426,8 @@ export function WebTemplatesScreen() {
         <TemplatePreview
           template={preview}
           onClose={() => setPreview(null)}
-          onSelect={available.has(preview.id) && canUse ? () => use(preview) : undefined}
-          live={available.has(preview.id)}
+          onSelect={canUse && preview.id !== current?.id ? () => use(preview) : undefined}
+          live
         />
       )}
       {replacing && (

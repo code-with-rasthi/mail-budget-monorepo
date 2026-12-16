@@ -31,7 +31,7 @@ export function LocalArticleView({ slug }: { slug: string }) {
       <main className={styles.empty}>
         <h1>Article unavailable</h1>
         <p>This article has not been published on this browser.</p>
-        <Link href="/content">Go to articles</Link>
+        <Link href="/content?local=1">Go to articles</Link>
       </main>
     );
   const page = workspace.pages.find((page) => page.id === location.pageId);
@@ -39,8 +39,8 @@ export function LocalArticleView({ slug }: { slug: string }) {
   return (
     <>
       <header className={styles.localArticle}>
-        <Link href="/content">← Write articles</Link>
-        <Link href="/editor">Edit templates</Link>
+        <Link href="/content?local=1">← Write articles</Link>
+        <Link href="/editor?local=1">Edit local templates</Link>
         <span>Local website preview · Saved on this browser</span>
       </header>
       {content.error && (
@@ -52,8 +52,7 @@ export function LocalArticleView({ slug }: { slug: string }) {
         value={{
           article,
           authorProfiles: content.library.authors,
-          articles: publishedArticles(content.library, false),
-          placeholderArticles: publishedArticles(content.library, true),
+          articles: publishedArticles(content.library),
           articleHref: (post) =>
             `/articles/${content.library.records.find((record) => record.id === post.id)?.published?.slug ?? post.id}`,
           publicationId: "flywill",

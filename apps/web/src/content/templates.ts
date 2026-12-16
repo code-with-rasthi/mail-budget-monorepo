@@ -105,7 +105,7 @@ export function upgradeNewsletterTemplates(
       {
         id: "existing-newsletter",
         name: "Existing newsletter design",
-        body: newsletterBody(source, library.records[0].draft.body),
+        body: newsletterBody(source, library.records[0]?.draft.body ?? { root: { props: {} }, content: [] }),
         email: articleEmailTemplate(source),
       },
     ],

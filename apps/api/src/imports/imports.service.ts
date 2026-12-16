@@ -48,6 +48,7 @@ interface PostFields {
     emailPreheader: string;
     emailLayout: PuckDocument | null;
     featured: boolean;
+    publishOnWeb: boolean;
     readingMinutes: number | null;
   };
 }
@@ -717,6 +718,7 @@ export class ImportsService {
           data: {
             postId: post.id,
             sourceVersion: 1,
+            audience: 'EVERYONE',
             ...live.content,
             slug,
             body: json(live.content.body),
@@ -802,6 +804,7 @@ export class ImportsService {
         emailPreheader: str(doc.emailPreheader).slice(0, 300),
         emailLayout,
         featured: doc.featured === true,
+        publishOnWeb: doc.publishOnWeb !== false,
         readingMinutes:
           Number.isInteger(minutes) &&
           (minutes as number) >= 1 &&

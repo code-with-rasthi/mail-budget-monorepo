@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import type {
   CreatePublicationInput,
   UpdatePublicationInput,
+  WelcomeEmailInput,
 } from './publications.schemas.js';
 import { RESERVED_SLUGS, slugify, slugProblem } from './slug.js';
 
@@ -26,6 +27,24 @@ const PUBLICATION_SELECT = {
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.PublicationSelect;
+
+const WELCOME_EMAIL_SELECT = {
+  welcomeEmailEnabled: true,
+  welcomeEmailSubject: true,
+  welcomeEmailBody: true,
+} satisfies Prisma.EmailSettingsSelect;
+
+type WelcomeEmailRow = Prisma.EmailSettingsGetPayload<{
+  select: typeof WELCOME_EMAIL_SELECT;
+}>;
+
+function welcomeEmailView(settings: WelcomeEmailRow | null): WelcomeEmailInput {
+  return {
+    enabled: settings?.welcomeEmailEnabled ?? false,
+    subject: settings?.welcomeEmailSubject ?? '',
+    body: settings?.welcomeEmailBody ?? '',
+  };
+}
 
 type PublicationRow = Prisma.PublicationGetPayload<{
   select: typeof PUBLICATION_SELECT;
@@ -179,6 +198,33 @@ export class PublicationsService {
       if (isUniqueViolation(err)) throw slugTaken();
       throw err;
     }
+  }
+
+  async getWelcomeEmail(publicationId: string) {
+    const settings = await this.prisma.emailSettings.findUnique({
+      where: { publicationId },
+      select: WELCOME_EMAIL_SELECT,
+    });
+    return welcomeEmailView(settings);
+  }
+
+  async saveWelcomeEmail(publicationId: string, input: WelcomeEmailInput) {
+    const { name } = await this.prisma.publication.findUniqueOrThrow({
+      where: { id: publicationId },
+      select: { name: true },
+    });
+    const values = {
+      welcomeEmailEnabled: input.enabled,
+      welcomeEmailSubject: input.subject,
+      welcomeEmailBody: input.body,
+    };
+    const settings = await this.prisma.emailSettings.upsert({
+      where: { publicationId },
+      create: { publicationId, fromName: name, ...values },
+      update: values,
+      select: WELCOME_EMAIL_SELECT,
+    });
+    return welcomeEmailView(settings);
   }
 
   /** Soft delete: content stays for recovery, the publication disappears for everyone. */

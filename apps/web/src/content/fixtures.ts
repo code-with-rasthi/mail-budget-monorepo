@@ -1,9 +1,10 @@
 import type { Article } from "../puck/website/queries";
 import type { ArticleRecord, BodyData, ContentLibrary } from "./model";
 import { defaultBodyStyle } from "./model.ts";
-import { upgradeAuthors } from "./authors";
-import { demoArticles } from "../puck/website/templates/cloudline/data";
-import { placeholderArticles, POST_PLACEHOLDER } from "../puck/website/placeholder-articles";
+import { upgradeAuthors } from "./authors.ts";
+import { upgradeContentBranding } from "../puck/website/templates/cloudline/branding.ts";
+import { demoArticles } from "../puck/website/templates/cloudline/data.ts";
+import { placeholderArticles, POST_PLACEHOLDER } from "../puck/website/placeholder-articles.ts";
 
 export function sampleBody(id: string): BodyData {
   return {
@@ -87,7 +88,7 @@ function recordFor(post: Article, placeholder: boolean): ArticleRecord {
     placeholder,
   };
 }
-export function createContentLibrary(): ContentLibrary {
+function createCloudlinePreviewLibrary(): ContentLibrary {
   return upgradeAuthors({
     version: 1,
     records: [
@@ -96,7 +97,27 @@ export function createContentLibrary(): ContentLibrary {
     ],
   });
 }
-export const defaultContentLibrary = createContentLibrary();
+export const cloudlinePreviewLibrary = createCloudlinePreviewLibrary();
+
+export function localDraftLibrary(saved?: ContentLibrary): ContentLibrary {
+  if (!saved) return { version: 1, records: [], templates: [] };
+  const originals = new Map(cloudlinePreviewLibrary.records.map((record) => [
+    record.id,
+    JSON.stringify(record),
+  ]));
+  const current = upgradeAuthors(upgradeContentBranding(saved));
+  const records = current.records.filter((record) => originals.get(record.id) !== JSON.stringify(record));
+  const active = current.activeNewsletter;
+  return {
+    ...current,
+    records,
+    activeNewsletter: active?.startsWith("post:") && !records.some((record) => `post:${record.id}` === active)
+      ? undefined
+      : active,
+  };
+}
+
+export const emptyContentLibrary = localDraftLibrary();
 export function newArticleRecord(id: string, publishedAt: string): ArticleRecord {
   return {
     id,
@@ -117,7 +138,13 @@ export function newArticleRecord(id: string, publishedAt: string): ArticleRecord
       category: "",
       featured: false,
       status: "draft",
-      body: sampleBody(id),
+      body: { root: { props: {} }, content: [] },
     },
   };
 }
+
+const preview = newArticleRecord("article-preview", "");
+export const articlePreviewRecord: ArticleRecord = {
+  ...preview,
+  draft: { ...preview.draft, title: "Article title", author: "", image: "" },
+};

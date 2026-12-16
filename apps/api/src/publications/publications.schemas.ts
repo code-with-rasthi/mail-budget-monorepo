@@ -59,6 +59,35 @@ export const updatePublicationSchema = z
   .strict();
 export type UpdatePublicationInput = z.infer<typeof updatePublicationSchema>;
 
+export const welcomeEmailSchema = z
+  .strictObject({
+    enabled: z.boolean(),
+    subject: z
+      .string()
+      .trim()
+      .max(200)
+      .refine(
+        (subject) =>
+          !['\r', '\n', '\0'].some((character) => subject.includes(character)),
+        'Enter a single-line subject',
+      ),
+    body: z
+      .string()
+      .trim()
+      .max(10_000)
+      .refine((body) => !body.includes('\0'), 'Enter a valid message'),
+  })
+  .refine(({ enabled, subject }) => !enabled || !!subject, {
+    path: ['subject'],
+    message: 'Enter a subject before enabling the welcome email',
+  })
+  .refine(({ enabled, body }) => !enabled || !!body, {
+    path: ['body'],
+    message: 'Enter a message before enabling the welcome email',
+  });
+
+export type WelcomeEmailInput = z.infer<typeof welcomeEmailSchema>;
+
 export const slugQuerySchema = z.object({
   slug: z.string().trim().toLowerCase().max(100),
 });

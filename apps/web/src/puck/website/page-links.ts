@@ -8,9 +8,14 @@ export function templatePagePath(
     pages.find((item) => item.templatePageId === id) ?? pages.find((item) => item.id === id);
   return page ? safeWebsiteLink(page.path) : id === "home" ? "/" : "/newsletter";
 }
-export function resolvePageLink(href: string, pageId: string | undefined, pages: Page[] = []) {
+export function resolvePageLink(
+  href: string,
+  pageId: string | undefined,
+  pages: Page[] = [],
+  allowFallback = false,
+) {
   const page = pageId ? pages.find((item) => item.id === pageId) : undefined;
-  if (!page) return pageId ? "#" : safeWebsiteLink(href);
+  if (!page) return pageId && !allowFallback ? "#" : safeWebsiteLink(href);
   const hash = href.includes("#") ? href.slice(href.indexOf("#")) : "";
   return safeWebsiteLink(`${page.path}${hash}`);
 }

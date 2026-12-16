@@ -2,6 +2,11 @@
 import { useEffect, useState } from "react";
 import { useDashboard } from "@/dashboard/store";
 import type { DashboardTemplate } from "@/dashboard/model";
+import {
+  listEmailTemplates,
+  publicationTemplatesUrl as templatesUrl,
+  type EmailTemplateSummary as EmailTemplate,
+} from "@/dashboard/email-templates-api";
 import { api, type ApiError } from "@/lib/api";
 import { formatPostDate } from "./posts";
 import { TemplateVisual } from "./templates";
@@ -9,22 +14,11 @@ import { Icon } from "./icon";
 import { Badge, Button, Empty, Modal, PageIntro, Search, Tabs } from "./ui";
 import s from "./dashboard.module.css";
 
-/** A newsletter design in the catalog, or one of the publication's own (GET …/templates). */
-interface EmailTemplate {
-  id: string;
-  catalogKey?: string | null;
-  name: string;
-  description: string | null;
-  version?: number;
-  hasUnsavedChanges?: boolean;
-  updatedAt?: string;
-}
 type Load =
   | { state: "loading" }
   | { state: "ready"; catalog: EmailTemplate[]; mine: EmailTemplate[] }
   | { state: "error"; message: string };
 
-const templatesUrl = (publicationId: string) => "/publications/" + publicationId + "/templates";
 const editorHref = (publicationId: string, templateId: string) =>
   "/content?publication=" + publicationId + "&template=" + templateId;
 
@@ -53,14 +47,8 @@ export function EmailTemplatesScreen() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      api<{ items: EmailTemplate[] }>("/templates?kind=email"),
-      api<{ items: EmailTemplate[] }>(templatesUrl(publication.id)),
-    ])
-      .then(
-        ([catalog, mine]) =>
-          active && setLoad({ state: "ready", catalog: catalog.items, mine: mine.items }),
-      )
+    listEmailTemplates(publication.id)
+      .then((templates) => active && setLoad({ state: "ready", ...templates }))
       .catch((err: ApiError) => active && setLoad({ state: "error", message: err.message }));
     return () => {
       active = false;

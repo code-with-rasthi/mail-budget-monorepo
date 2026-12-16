@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
+import { listEmailTemplates } from "./email-templates-api";
 import type { PostStatus } from "./model";
+import type { WebsiteOverview } from "./website-api";
+import type { Article } from "@/puck/website/queries";
 
 /** A post as GET /publications/:id/posts lists it (the body is left out). */
 export interface ApiPost {
@@ -23,6 +26,7 @@ export interface ApiPost {
   updatedAt: string;
   byline: string;
   authorIds: string[];
+  categories: { id: string; name: string }[];
   published: { versionId: string; sourceVersion: number; lastPublishedAt: string } | null;
 }
 
@@ -75,10 +79,11 @@ type Load =
   { state: "loading" } | { state: "ready"; rows: PostRow[] } | { state: "error"; message: string };
 
 /** Every post of the publication, newest edit first. */
-export function usePosts(publicationId: string) {
-  const [load, setLoad] = useState<Load>({ state: "loading" });
+export function usePosts(publicationId: string | undefined, enabled = true) {
+  const [result, setResult] = useState<{ publicationId: string; load: Load }>();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    if (!publicationId || !enabled) return;
     let active = true;
     (async () => {
       const posts: ApiPost[] = [];
@@ -94,19 +99,65 @@ export function usePosts(publicationId: string) {
       }
       return posts;
     })()
-      .then((posts) => active && setLoad({ state: "ready", rows: posts.map(toPostRow) }))
-      .catch((err: ApiError) => active && setLoad({ state: "error", message: err.message }));
+      .then((posts) => active && setResult({ publicationId, load: { state: "ready", rows: posts.map(toPostRow) } }))
+      .catch((err: ApiError) => active && setResult({ publicationId, load: { state: "error", message: err.message } }));
     return () => {
       active = false;
     };
-  }, [publicationId, attempt]);
+  }, [publicationId, enabled, attempt]);
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
+  const load: Load = enabled && result?.publicationId === publicationId
+    ? result?.load ?? { state: "loading" }
+    : { state: "loading" };
   return { load, reload };
+}
+
+export function websiteArticles(rows: PostRow[], publicationId: string): Article[] {
+  return rows.flatMap(({ post }) => {
+    if (post.status !== "PUBLISHED" || !post.publishOnWeb) return [];
+    return [{
+      id: post.id,
+      publicationId,
+      title: post.title,
+      image: post.coverUrl ?? "",
+      href: postEditorHref(publicationId, post.id),
+      publishedAt: post.publishedAt ?? post.updatedAt,
+      author: post.byline,
+      readingMinutes: post.readingMinutes ?? 3,
+      category: post.categories[0]?.name ?? "",
+      featured: post.featured,
+      status: "published",
+    }];
+  });
+}
+
+const companionEmailKeys = new Map([["logoipsum", "logoipsum-newsletter"]]);
+
+export async function newPostTemplates(publicationId: string) {
+  const [templates, website] = await Promise.all([
+    listEmailTemplates(publicationId),
+    api<WebsiteOverview>("/publications/" + publicationId + "/website").catch((err: ApiError) => {
+      if (err.code === "website_not_found") return null;
+      throw err;
+    }),
+  ]);
+  const companionKey = companionEmailKeys.get(website?.template?.catalogKey ?? "");
+  const companion = companionKey
+    ? templates.catalog.find((template) => template.catalogKey === companionKey)
+    : undefined;
+  const blank = templates.catalog.find((template) => template.catalogKey === "blank");
+  return { ...templates, companion, blank };
 }
 
 export function createPost(
   publicationId: string,
-  fields: { title: string; excerpt: string; publishOnWeb: boolean; sendEmail: boolean },
+  fields: {
+    title: string;
+    excerpt: string;
+    publishOnWeb: boolean;
+    sendEmail: boolean;
+    emailTemplateId?: string;
+  },
 ) {
   return api<ApiPost>(postsUrl(publicationId), { method: "POST", body: fields });
 }

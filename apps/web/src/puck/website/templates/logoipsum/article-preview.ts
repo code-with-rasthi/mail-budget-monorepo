@@ -20,9 +20,6 @@ export const logoipsumDemoArticles = createDemoArticleDataset(logoipsumPreviewPu
     templateName: logoipsumNewsletterTemplate.name,
   });
 export const logoipsumSampleIssue = findLogoipsumDemoArticle(sampleSlug);
-export const logoipsumLocalDemoArticles = logoipsumDemoArticles.map(
-  (article) => ({ ...article, publicationId: "flywill" }),
-);
 
 export function logoipsumDemoArticleHref(article: Pick<DemoArticle, "slug">) {
   return logoipsumArticlePreviewPath + article.slug;

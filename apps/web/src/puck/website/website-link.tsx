@@ -20,7 +20,8 @@ export function WebsiteLink({
   ariaLabel?: string;
 }) {
   const env = useWebsiteEnvironment();
-  const resolved = resolvePageLink(href, pageId, env.pages);
+  const link = resolvePageLink(href, pageId, env.pages, env.published);
+  const resolved = env.resolveHref?.(link) ?? link;
   return (
     <a
       className={className}

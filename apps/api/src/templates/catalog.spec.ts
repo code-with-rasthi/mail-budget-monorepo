@@ -36,20 +36,25 @@ const { defaultNewsletterTemplates } = await editorModule<{
 const { blankNewsletterDesign } = await editorModule<{
   blankNewsletterDesign: () => NewsletterDesign;
 }>('content/templates.ts');
-const { createDefaultWorkspace } = await editorModule<{
-  createDefaultWorkspace: () => Workspace;
+const { createTemplateWorkspace } = await editorModule<{
+  createTemplateWorkspace: (id: string) => Workspace;
 }>('components/editor/workspace-defaults.ts');
+const { websiteTemplates } = await editorModule<{
+  websiteTemplates: {
+    list: () => { id: string; name: string; description: string }[];
+  };
+}>('puck/website/templates/registry.ts');
 
 // backend.md: "Services HTML test" is a local QA page, not part of the template.
 const QA_PAGES = new Set(['/services-html-test']);
 
-function cloudline(): WebsiteContent {
+function websiteFromEditor(id: string): WebsiteContent {
   // The editor prefixes page and block ids with a random per-copy instanceId;
   // the catalog needs the same ids on every run.
-  const fresh = createDefaultWorkspace();
+  const fresh = createTemplateWorkspace(id);
   const ws = fresh.instanceId
     ? (JSON.parse(
-        JSON.stringify(fresh).replaceAll(`${fresh.instanceId}-`, 'cloudline-'),
+        JSON.stringify(fresh).replaceAll(`${fresh.instanceId}-`, `${id}-`),
       ) as Workspace)
     : fresh;
   return {
@@ -85,14 +90,13 @@ const fromEditor: Unversioned[] = [
     description: 'Just your header, the post and a footer.',
     design: blankNewsletterDesign(),
   },
-  {
-    key: 'cloudline',
+  ...websiteTemplates.list().map(({ id, name, description }) => ({
+    key: id,
     kind: 'WEB' as const,
-    name: 'Cloudline',
-    description:
-      'A publication site with home, about, services, advertise, sponsor, newsletter archive, contact and privacy pages.',
-    website: cloudline(),
-  },
+    name,
+    description,
+    website: websiteFromEditor(id),
+  })),
 ];
 
 function problems(entry: Unversioned): unknown[] {

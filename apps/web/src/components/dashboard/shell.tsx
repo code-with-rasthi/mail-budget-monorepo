@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useDashboard } from "@/dashboard/store";
+import { postEditorHref, usePosts } from "@/dashboard/posts-api";
 import { accountInitials, useAccount } from "@/dashboard/account";
 import { PostComposer } from "./posts";
 import { Icon } from "./icon";
@@ -42,11 +43,13 @@ export const navigation = [
 ];
 export function DashboardShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { publication, state, setState, message, dismiss, posts, templates } = useDashboard();
+  const { publication, state, setState, message, dismiss, templates } = useDashboard();
   const [newPost, setNewPost] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
+  const { load: postSearch } = usePosts(publication.id, searchOpen);
+  const posts = postSearch.state === "ready" ? postSearch.rows : [];
   const [updates, setUpdates] = useState(false);
   const mobile = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -159,7 +162,11 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     ...navigation
       .flatMap((g) => g.links)
       .map((l) => ({ label: l.label, type: "Page", href: l.href })),
-    ...posts.map((p) => ({ label: p.title, type: "Post", href: "/dashboard/posts" })),
+    ...posts.map((post) => ({
+      label: post.title,
+      type: "Post",
+      href: postEditorHref(publication.id, post.id),
+    })),
     ...templates.map((t) => ({
       label: t.name,
       type: "Template",
@@ -211,10 +218,6 @@ export function DashboardShell({ children }: { children: ReactNode }) {
         </main>
         <footer className={s.footer}>
           <span>Made for your next chapter.</span>
-          <span>
-            <i /> Sample content · Posts, subscribers and stats are examples until each screen is
-            connected
-          </span>
         </footer>
       </div>
       {message && (
@@ -233,6 +236,8 @@ export function DashboardShell({ children }: { children: ReactNode }) {
         <Modal title="Search your workspace" onClose={() => setSearchOpen(false)}>
           <Search value={search} onChange={setSearch} placeholder="Find a page, post or template" />
           <div className={s.searchResults}>
+            {postSearch.state === "loading" && <p role="status">Loading posts…</p>}
+            {postSearch.state === "error" && <p role="status">Posts couldn’t be loaded.</p>}
             {matches.length ? (
               matches.map((m, i) => (
                 <Link href={m.href} key={i} onClick={() => setSearchOpen(false)}>
@@ -243,9 +248,9 @@ export function DashboardShell({ children }: { children: ReactNode }) {
                   <Icon name="arrow" size={17} />
                 </Link>
               ))
-            ) : (
+            ) : postSearch.state === "ready" ? (
               <p>No matches. Try another search.</p>
-            )}
+            ) : null}
           </div>
         </Modal>
       )}

@@ -22,6 +22,17 @@ export interface WebsiteOverview {
   pages: WebsitePageSummary[];
   parts: { part: "header" | "footer" | "article-layout"; version: number; updatedAt: string }[];
 }
+export function createBlankWebsite(publicationId: string) {
+  return api<WebsiteOverview>("/publications/" + publicationId + "/website", { method: "POST" });
+}
+
+export function applyWebsiteTemplate(publicationId: string, templateId: string, replace = false) {
+  return api<WebsiteOverview>("/publications/" + publicationId + "/website/apply-template", {
+    method: "POST",
+    body: { templateId, replace },
+  });
+}
+
 export interface WebsitePart {
   part: string;
   version: number;

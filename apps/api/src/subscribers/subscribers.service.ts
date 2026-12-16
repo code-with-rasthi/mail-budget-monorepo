@@ -1,0 +1,138 @@
+import { Injectable } from '@nestjs/common';
+import { z } from 'zod';
+import { apiError } from '../common/errors.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { SLUG_PATTERN } from '../publications/slug.js';
+
+export const subscriberListSchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).max(2_147_483_647).default(0),
+  tier: z.enum(['FREE', 'PAID']).optional(),
+});
+
+const DAY_MS = 86_400_000;
+const dateKey = (timestamp: number) =>
+  new Date(timestamp).toISOString().slice(0, 10);
+
+function dayBuckets(
+  today: number,
+  days: number,
+  step: number,
+  counts: Map<string, number>,
+) {
+  const first = today - (days - 1) * DAY_MS;
+  return Array.from({ length: Math.ceil(days / step) }, (_, index) => {
+    const start = first + index * step * DAY_MS;
+    const end = Math.min(start + (step - 1) * DAY_MS, today);
+    let count = 0;
+    for (let date = start; date <= end; date += DAY_MS) {
+      count += counts.get(dateKey(date)) ?? 0;
+    }
+    return { start: dateKey(start), end: dateKey(end), count };
+  });
+}
+
+@Injectable()
+export class SubscribersService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async subscribe(slug: string, email: string) {
+    const publication =
+      SLUG_PATTERN.test(slug) &&
+      (await this.prisma.publication.findUnique({
+        where: {
+          slug,
+          deletedAt: null,
+          website: { is: { publishedVersionId: { not: null } } },
+        },
+        select: { id: true },
+      }));
+    if (!publication)
+      throw apiError(
+        404,
+        'public_page_not_found',
+        'Published website not found',
+      );
+
+    // Deduplicate in PostgreSQL so retries and concurrent submissions leave existing statuses intact.
+    await this.prisma.subscriber.createMany({
+      data: [{ publicationId: publication.id, email, source: 'WEBSITE' }],
+      skipDuplicates: true,
+    });
+  }
+
+  async summary(publicationId: string) {
+    const now = new Date();
+    const year = now.getUTCFullYear();
+    const month = now.getUTCMonth();
+    const today = Date.UTC(year, month, now.getUTCDate());
+    const firstMonth = new Date(Date.UTC(year, month - 11, 1));
+    const [byStatus, daily] = await Promise.all([
+      this.prisma.subscriber.groupBy({
+        by: ['status'],
+        where: { publicationId },
+        _count: { _all: true },
+      }),
+      this.prisma.$queryRaw<{ day: string; count: number }[]>`
+        SELECT to_char(subscribed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+               count(*)::int AS count
+        FROM subscribers
+        WHERE publication_id = ${publicationId}::uuid
+          AND subscribed_at >= ${firstMonth}
+          AND subscribed_at <= ${now}
+        GROUP BY 1
+      `,
+    ]);
+
+    const dayCounts = new Map(daily.map(({ day, count }) => [day, count]));
+    const monthCounts = new Map<string, number>();
+    for (const { day, count } of daily) {
+      const key = day.slice(0, 7);
+      monthCounts.set(key, (monthCounts.get(key) ?? 0) + count);
+    }
+    const months = Array.from({ length: 12 }, (_, index) => {
+      const start = dateKey(Date.UTC(year, month - 11 + index, 1));
+      const end = dateKey(
+        Math.min(today, Date.UTC(year, month - 10 + index, 0)),
+      );
+      return { start, end, count: monthCounts.get(start.slice(0, 7)) ?? 0 };
+    });
+
+    return {
+      active:
+        byStatus.find(({ status }) => status === 'ACTIVE')?._count._all ?? 0,
+      total: byStatus.reduce((count, group) => count + group._count._all, 0),
+      growth: {
+        '30d': dayBuckets(today, 30, 1, dayCounts),
+        '90d': dayBuckets(today, 90, 7, dayCounts),
+        '12m': months,
+      },
+    };
+  }
+
+  async list(
+    publicationId: string,
+    { limit, offset, tier }: z.infer<typeof subscriberListSchema>,
+  ) {
+    const where = { publicationId, tier };
+    const [total, items] = await this.prisma.$transaction([
+      this.prisma.subscriber.count({ where }),
+      this.prisma.subscriber.findMany({
+        where,
+        skip: offset,
+        take: limit,
+        orderBy: [{ subscribedAt: 'desc' }, { id: 'desc' }],
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          status: true,
+          tier: true,
+          source: true,
+          subscribedAt: true,
+        },
+      }),
+    ]);
+    return { items, total };
+  }
+}

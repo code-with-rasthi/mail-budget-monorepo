@@ -1,10 +1,11 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useDashboard } from "@/dashboard/store";
 import type { ApiError } from "@/lib/api";
 import {
   createPost,
   deletePost,
+  newPostTemplates,
   postEditorHref,
   publishPost,
   requestReview,
@@ -67,14 +68,40 @@ function ChannelChoice({
   );
 }
 
+type TemplateLoad =
+  | { state: "loading" }
+  | ({ state: "ready" } & Awaited<ReturnType<typeof newPostTemplates>>)
+  | { state: "error"; message: string };
+
 /** "New Post": creates a draft in the API, then opens it in the editor. */
 export function PostComposer({ onClose }: { onClose: () => void }) {
   const { publication } = useDashboard();
+  return <NewPostForm key={publication.id} publicationId={publication.id} onClose={onClose} />;
+}
+
+function NewPostForm({ publicationId, onClose }: { publicationId: string; onClose: () => void }) {
   const [channels, setChannels] = useState({ publishOnWeb: true, sendEmail: true });
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [templates, setTemplates] = useState<TemplateLoad>({ state: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const [chosenTemplate, setChosenTemplate] = useState<string | null>(null);
+  const ready = templates.state === "ready" ? templates : null;
+  const templateId = chosenTemplate ?? ready?.companion?.id ?? ready?.blank?.id ?? "";
+
+  useEffect(() => {
+    let active = true;
+    newPostTemplates(publicationId)
+      .then((result) => active && setTemplates({ state: "ready", ...result }))
+      .catch((err: ApiError) => active && setTemplates({ state: "error", message: err.message }));
+    return () => {
+      active = false;
+    };
+  }, [publicationId, attempt]);
+
   async function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (saving || templates.state === "loading") return;
     const form = new FormData(e.currentTarget);
     const title = String(form.get("title") ?? "").trim();
     const excerpt = String(form.get("excerpt") ?? "").trim();
@@ -82,8 +109,13 @@ export function PostComposer({ onClose }: { onClose: () => void }) {
     setSaving(true);
     setError("");
     try {
-      const post = await createPost(publication.id, { title, excerpt, ...channels });
-      window.location.assign(postEditorHref(publication.id, post.id));
+      const post = await createPost(publicationId, {
+        title,
+        excerpt,
+        ...channels,
+        emailTemplateId: templateId || undefined,
+      });
+      window.location.assign(postEditorHref(publicationId, post.id));
     } catch (err) {
       setError((err as ApiError).message);
       setSaving(false);
@@ -102,6 +134,53 @@ export function PostComposer({ onClose }: { onClose: () => void }) {
             placeholder="Give readers a reason to open your story…"
           />
         </Field>
+        <Field
+          label="Email template"
+          hint={ready?.companion ? ready.companion.name + " matches your website design." : undefined}
+        >
+          <select
+            value={templateId}
+            onChange={(e) => setChosenTemplate(e.target.value)}
+            disabled={saving || templates.state === "loading"}
+          >
+            {templates.state === "loading" ? (
+              <option value="">Loading templates…</option>
+            ) : (
+              <>
+                <option value={ready?.blank?.id ?? ""}>Blank</option>
+                {!!ready?.catalog.some((template) => template.catalogKey !== "blank") && (
+                  <optgroup label="Default templates">
+                    {ready.catalog.filter((template) => template.catalogKey !== "blank").map((template) => (
+                      <option key={template.id} value={template.id}>{template.name}</option>
+                    ))}
+                  </optgroup>
+                )}
+                {!!ready?.mine.length && (
+                  <optgroup label="My Templates">
+                    {ready.mine.map((template) => (
+                      <option key={template.id} value={template.id}>{template.name}</option>
+                    ))}
+                  </optgroup>
+                )}
+              </>
+            )}
+          </select>
+        </Field>
+        {templates.state === "error" && (
+          <div className={s.formActions}>
+            <p className={s.fieldError} role="alert">Email templates couldn’t be loaded. {templates.message}</p>
+            <Button
+              onClick={() => {
+                setTemplates({ state: "loading" });
+                setChosenTemplate(null);
+                setAttempt((value) => value + 1);
+              }}
+              disabled={saving}
+            >
+              Retry
+            </Button>
+          </div>
+        )}
         <ChannelChoice
           web={channels.publishOnWeb}
           email={channels.sendEmail}
@@ -118,7 +197,7 @@ export function PostComposer({ onClose }: { onClose: () => void }) {
         )}
         <div className={s.formActions}>
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" disabled={saving}>
+          <Button type="submit" variant="primary" disabled={saving || templates.state === "loading"}>
             {saving ? "Creating…" : "Create and write"}
           </Button>
         </div>

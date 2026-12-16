@@ -12,6 +12,7 @@ import {
 } from "./website-copies";
 import { createWorkspaceRepository, LEGACY_KEY, type Workspace } from "./workspace-model";
 import { api, type ApiError } from "@/lib/api";
+import { publicationWebsiteHref } from "@/lib/editor-routes";
 import { applyOp, planSync, renamePageId, type SyncOp } from "./remote-sync";
 import {
   loadRemoteWorkspace,
@@ -30,7 +31,7 @@ type Snapshot = {
   recoveryRaw?: string;
   remote?: RemoteInfo;
   /** API mode only: why the website can't be opened. */
-  blocked?: "loading" | "missing" | "error";
+  blocked?: "loading" | "error";
 };
 let snapshot: Snapshot | null = null;
 let repository: ReturnType<typeof createWorkspaceRepository> | undefined;
@@ -120,13 +121,17 @@ async function openRemote(publicationId: string, pageId?: string) {
     window.location.replace("/login?next=" + encodeURIComponent(here));
     return;
   }
-  if (loaded.state !== "ready")
+  if (loaded.state === "missing") {
+    window.location.replace(publicationWebsiteHref(publicationId));
+    return;
+  }
+  if (loaded.state === "error")
     return emit({
       workspace: null,
       remote: info,
-      blocked: loaded.state,
-      status: loaded.state === "missing" ? "No website yet" : "Not loaded",
-      error: loaded.state === "error" ? loaded.message : undefined,
+      blocked: "error",
+      status: "Not loaded",
+      error: loaded.message,
     });
   remote = {
     publicationId,

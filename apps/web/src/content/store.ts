@@ -10,7 +10,7 @@ import {
   type NewsletterDesign,
   type SavedNewsletterTemplate,
 } from "./model";
-import { createContentLibrary } from "./fixtures";
+import { articlePreviewRecord, localDraftLibrary } from "./fixtures";
 import { createContentRepository } from "./library";
 import { upgradeContentBranding } from "../puck/website/templates/cloudline/branding";
 import {
@@ -92,7 +92,7 @@ function initialize() {
     });
     void openRemote();
     return (snapshot = {
-      library: createContentLibrary(),
+      library: localDraftLibrary(),
       status: "Loading…",
       writable: false,
       blocked: "loading",
@@ -100,11 +100,11 @@ function initialize() {
   }
   try {
     repository = createContentRepository(window.localStorage);
-    const library = repository.load() ?? createContentLibrary();
+    const library = localDraftLibrary(repository.load() ?? undefined);
     return (snapshot = { library, status: "Saved on this browser", writable: true });
   } catch (error) {
     return (snapshot = {
-      library: createContentLibrary(),
+      library: localDraftLibrary(),
       status: "Articles could not be loaded",
       writable: false,
       error: error instanceof Error ? error.message : "Browser storage is unavailable.",
@@ -222,9 +222,7 @@ async function openRemote() {
     remote!.known = new Set([...authors.items.map((a) => a.id), ...(post?.authorIds ?? [])]);
     remote!.savedTemplates = templates.map(toSavedTemplate);
     for (const t of templates) remote!.revisions.set(t.id, t.revision);
-    // With only a template open, a sample story fills the preview; it is never saved.
-    const sample = createContentLibrary().records[0];
-    let record = sample;
+    let record = articlePreviewRecord;
     if (post) {
       const article = toArticle(post);
       remote!.saved = article;
