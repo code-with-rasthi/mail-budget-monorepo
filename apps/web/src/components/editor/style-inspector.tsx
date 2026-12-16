@@ -16,6 +16,7 @@ import { useState, type ReactNode } from "react";
 import { EditorIcon } from "./editor-icon";
 import { PaddingControl } from "./padding-control";
 import { SpacingControl } from "./spacing-control";
+import { BorderWidthControl } from "./border-width-control";
 import type { BlockStyle, MockLayer } from "./mock-data";
 import { EMAIL_FONTS } from "@/puck/newsletter/render";
 import { getBackgroundType } from "@/puck/website/background";
@@ -584,9 +585,6 @@ function InspectorPanel({
           </Disclosure>
         )}
         <Disclosure title="Layout" initialOpen={layout}>
-          {has("responsiveLayout") && (
-            <ResponsiveLayoutControls value={value} onChange={onChange} />
-          )}
           {has("direction") && (
             <SelectField
               label="Direction"
@@ -594,6 +592,9 @@ function InspectorPanel({
               options={["Vertical", "Horizontal", "Grid"]}
               onChange={(direction) => onChange({ direction })}
             />
+          )}
+          {has("responsiveLayout") && (
+            <ResponsiveLayoutControls value={value} onChange={onChange} />
           )}
           {has("gap") && (
             <Numeric
@@ -1041,13 +1042,7 @@ function InspectorPanel({
                   value={value.borderColor}
                   onChange={(borderColor) => onChange({ borderColor })}
                 />
-                <Numeric
-                  label="Border width"
-                  value={value.borderWidth}
-                  unit="Px"
-                  max={12}
-                  onChange={(borderWidth) => onChange({ borderWidth })}
-                />
+                <BorderWidthControl value={value} onChange={onChange} />
                 {has("radius") && (
                   <Numeric
                     label="Radius"

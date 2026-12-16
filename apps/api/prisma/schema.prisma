@@ -341,6 +341,9 @@ model EmailSettings {
   trackClicks       Boolean  @default(true) @map("track_clicks")
   showReadOnline    Boolean  @default(true) @map("show_read_online")
   paywallPreview    Boolean  @default(false) @map("paywall_preview")
+  welcomeEmailEnabled Boolean @default(false) @map("welcome_email_enabled")
+  welcomeEmailSubject String  @default("") @map("welcome_email_subject")
+  welcomeEmailBody    String  @default("") @map("welcome_email_body")
   updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   publication     Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
@@ -670,6 +673,8 @@ model PostVersion {
   readingMinutes    Int?     @map("reading_minutes")
   seoTitle          String?  @map("seo_title")
   seoDescription    String?  @map("seo_description")
+  publishOnWeb      Boolean?      @map("publish_on_web") // null for legacy snapshots with unknown visibility
+  audience          PostAudience?
   authors           Json // [{ id, displayName, bio, avatarAssetId }] in byline order
   categories        Json // [{ id, name, slug }]
   publishedById     String?  @map("published_by_id") @db.Uuid // audit only, no FK

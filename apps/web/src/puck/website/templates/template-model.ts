@@ -32,7 +32,7 @@ export type WebsiteTemplate = {
   blockDefaults: Record<string, Record<string, unknown>>;
   workspaceDefaults?: Pick<
     Workspace,
-    "brandingRevision" | "servicesRevision" | "advertiseRevision" | "templateRevision"
+    "brandingRevision" | "servicesRevision" | "advertiseRevision" | "logoipsumAboutRevision" | "templateRevision"
   >;
   upgrade?: (workspace: Workspace) => Workspace;
   importLegacy?: (legacy: unknown) => Workspace;

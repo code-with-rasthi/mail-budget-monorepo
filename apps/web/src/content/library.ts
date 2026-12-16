@@ -95,7 +95,6 @@ export function validLibrary(value: unknown): value is ContentLibrary {
     value.version !== 1 ||
     (value.brandingRevision !== undefined && value.brandingRevision !== 1) ||
     !Array.isArray(value.records) ||
-    !value.records.length ||
     value.records.length > 200
   )
     return false;

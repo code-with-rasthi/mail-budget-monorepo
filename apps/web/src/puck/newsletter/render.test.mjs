@@ -31,6 +31,20 @@ test("exports escaped content and metadata rather than interpreting it as HTML",
   assert.ok(!html.includes("<img src=x"));
 });
 
+test("exports per-side border widths and preserves the old uniform border syntax", () => {
+  const { html } = renderNewsletter(document([
+    node("EmailText", {
+      text: "Different edges",
+      style: emailStyle({ borderWidth: 2, borderTopWidth: 0, borderRightWidth: 5 }),
+    }),
+    node("EmailText", { text: "Uniform edges", style: emailStyle({ borderWidth: 2 }) }),
+    footer(),
+  ]));
+  assert.match(html, /border-top:0px solid #E6E8ED;border-right:5px solid #E6E8ED;/);
+  assert.match(html, /border-bottom:2px solid #E6E8ED;border-left:2px solid #E6E8ED;/);
+  assert.match(html, /border:2px solid #E6E8ED;/);
+});
+
 test("rejects unsafe links, relative images, and unsafe unsubscribe links", () => {
   const { html, issues } = renderNewsletter(
     document([

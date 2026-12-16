@@ -97,12 +97,16 @@ test("a signed-in account's publications get the sample workspace under their ow
     state.publications.map((p) => p.id),
     ["pub-a", "pub-b"],
   );
+  assert.deepEqual(state.posts, []);
   const ids = new Set(["pub-a", "pub-b"]);
   for (const list of [state.posts, state.subscribers, state.assets, state.domains, state.members])
     for (const item of list) assert.ok(ids.has(item.publicationId), "no demo ids left behind");
   assert.equal(state.subscribers.filter((s) => s.publicationId === "pub-a").length, 12480);
   assert.equal(state.subscribers.filter((s) => s.publicationId === "pub-b").length, 240);
-  assert.equal(state.analytics["pub-a"].visitors, 24860);
+  assert.deepEqual(
+    state.templates.filter((template) => template.kind !== "Newsletter").map((template) => template.id),
+    ["cloudline", "logoipsum"],
+  );
   assert.ok(state.websites["pub-b"] && state.selectedWeb["pub-b"]);
   assert.ok(state.templates.every((t) => t.publicationId === null || ids.has(t.publicationId)));
 });

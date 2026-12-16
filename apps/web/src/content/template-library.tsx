@@ -17,7 +17,7 @@ export function NewsletterTemplateLibrary({
   templates: SavedNewsletterTemplate[];
   onUse: (design: NewsletterDesign, id?: string) => void;
   onEdit: (template: SavedNewsletterTemplate) => void;
-  onPreview: (design: NewsletterDesign) => void;
+  onPreview: (design: NewsletterDesign, id: string) => void;
   disabled?: boolean;
   compact?: boolean;
 }) {
@@ -61,13 +61,14 @@ export function NewsletterTemplateLibrary({
             <button
               className={styles.templateThumb}
               aria-label={`Preview ${item.name}`}
-              onClick={() => onPreview(item)}
+              onClick={() => onPreview(item, item.id)}
             >
               <span
                 style={{
                   color: String(
-                    item.email.content.find((node) => node.type === "EmailHeader")?.props.style
-                      .color ?? "#FF704B",
+                    item.email.content.find((node) => node.type === "EmailHeader")?.props.style.color ??
+                    item.email.content.find((node) => node.type === "EmailArticleBody")?.props.style.color ??
+                    "#FF704B",
                   ),
                 }}
               >
@@ -118,7 +119,7 @@ export function NewsletterStartDialog({
   templates: SavedNewsletterTemplate[];
   onUse: (design: NewsletterDesign, id?: string) => void;
   onEdit: (template: SavedNewsletterTemplate) => void;
-  onPreview: (design: NewsletterDesign) => void;
+  onPreview: (design: NewsletterDesign, id: string) => void;
   onClose: () => void;
   disabled: boolean;
 }) {

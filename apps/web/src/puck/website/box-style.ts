@@ -3,6 +3,7 @@ import type { BlockStyle } from "@/components/editor/mock-data";
 import { backgroundStyle } from "./background.ts";
 import { paddingStyles } from "../shared/padding.ts";
 import { marginStyles } from "../shared/margin.ts";
+import { borderWidthCss } from "../shared/border.ts";
 import { usesLegacyWidgetStyles } from "./widget-style.ts";
 
 export function boxStyle(value: BlockStyle): CSSProperties {
@@ -58,7 +59,9 @@ export function boxStyle(value: BlockStyle): CSSProperties {
     letterSpacing: value.letterSpacing,
     lineHeight: value.lineHeight,
     textAlign: value.align as CSSProperties["textAlign"],
-    border: `${value.borderWidth}px solid ${value.borderColor}`,
+    borderStyle: "solid",
+    borderWidth: borderWidthCss(value),
+    borderColor: value.borderColor,
     borderTopLeftRadius: value.radiusTopLeft ?? value.radius,
     borderTopRightRadius: value.radiusTopRight ?? value.radius,
     borderBottomLeftRadius: value.radiusBottomLeft ?? value.radius,

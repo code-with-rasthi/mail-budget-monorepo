@@ -203,6 +203,45 @@ describe('Publications, members, invitations and authors (e2e)', () => {
       expect(res.body.onboardingCompletedAt).not.toBeNull();
     });
 
+    it('keeps welcome email settings private and scoped to the selected publication', async () => {
+      const endpoint = `/v1/publications/${pub.id}/welcome-email`;
+      const empty = { enabled: false, subject: '', body: '' };
+      const save = (user: TestUser, body: typeof empty) =>
+        request(app.getHttpServer())
+          .put(endpoint)
+          .set('Cookie', user.cookie)
+          .send(body);
+
+      expect((await as(ada).get(endpoint).expect(200)).body).toEqual(empty);
+      await request(app.getHttpServer()).get(endpoint).expect(401);
+      await as(eve).get(endpoint).expect(404);
+      await save(ada, { ...empty, enabled: true }).expect(400);
+
+      const draft = {
+        ...empty,
+        subject: 'Welcome aboard',
+        body: 'Hello!\n\nThanks for joining.',
+      };
+      expect((await save(ada, draft).expect(200)).body).toEqual(draft);
+      const enabled = { ...draft, enabled: true };
+      expect((await save(ada, enabled).expect(200)).body).toEqual(enabled);
+      expect((await as(ada).get(endpoint).expect(200)).body).toEqual(enabled);
+
+      const { body: other } = await as(ada)
+        .post('/v1/publications', { name: `${runId} Other newsletter` })
+        .expect(201);
+      expect(
+        (
+          await as(ada)
+            .get(`/v1/publications/${other.id}/welcome-email`)
+            .expect(200)
+        ).body,
+      ).toEqual(empty);
+
+      expect((await save(ada, draft).expect(200)).body).toEqual(draft);
+      expect((await as(ada).get(endpoint).expect(200)).body).toEqual(draft);
+    });
+
     it('rejects unknown fields and assets from nowhere', async () => {
       await as(ada)
         .patch(`/v1/publications/${pub.id}`, { slug: 'x', hacked: true })

@@ -164,6 +164,47 @@ describe('Public sites (e2e)', () => {
       .expect(404);
   });
 
+  it('lets site hosts call the public routes, and only the app call the rest', async () => {
+    const origin = `https://${slug}.mailbudget.app`;
+    const preflight = (path: string) =>
+      api()
+        .options(path)
+        .set('Origin', origin)
+        .set('Access-Control-Request-Method', 'POST');
+    const open = await preflight(`/v1/public/sites/${slug}/subscribe`);
+    expect(open.headers['access-control-allow-origin']).toBe(origin);
+    expect(open.headers['access-control-allow-credentials']).toBeUndefined();
+    const closed = await preflight('/v1/publications');
+    expect(closed.headers['access-control-allow-origin']).not.toBe(origin);
+  });
+
+  it('hides posts published for subscribers only', async () => {
+    const created = await as
+      .post(`${base}/posts`, { title: 'Paid only', body: body('<p>Paid</p>') })
+      .expect(201);
+    const live = await as
+      .post(`${base}/posts/${created.body.id}/publish`, {
+        version: created.body.version,
+      })
+      .expect(200);
+    const host = `${slug}.mailbudget.app`;
+    const titles = async () =>
+      (await site(host).expect(200)).body.posts.map(
+        (p: { title: string }) => p.title,
+      );
+    expect(await titles()).toContain('Paid only');
+
+    // The audience isn't editable through the API yet, so set it on the snapshot.
+    await prisma.postVersion.updateMany({
+      where: { postId: created.body.id },
+      data: { audience: 'PAID' },
+    });
+    expect(await titles()).not.toContain('Paid only');
+    await api()
+      .get(`/v1/public/sites/posts/${live.body.slug}?host=${host}`)
+      .expect(404);
+  });
+
   it('serves a verified custom domain, and sends the subdomain there', async () => {
     const hostname = `news.${runId}.example`;
     await prisma.domain.create({

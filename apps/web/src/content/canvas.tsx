@@ -4,7 +4,7 @@ import { Render } from "@puckeditor/core";
 import type { ArticleDocument } from "./model";
 import type { NewsletterData } from "../puck/newsletter/model";
 import { newsletterConfig } from "../puck/newsletter/config";
-import { normalizedEmailStyle } from "../puck/newsletter/render";
+import { emailFont, normalizedEmailStyle } from "../puck/newsletter/render";
 import { paddingStyles } from "../puck/shared/padding";
 import styles from "./newsletter-editor.module.css";
 
@@ -45,7 +45,11 @@ export function NewsletterBodyCanvas({ children }: { children: ReactNode }) {
         <Render config={fragments} data={part(before)} />
       </div>
       <div style={{ ...paddingStyles(style), background: style.background }}>
-        {settings?.showTitle !== false && <h1 className={styles.articleTitle}>{article.title}</h1>}
+        {settings?.showTitle !== false && (
+          <h1 className={styles.articleTitle} style={{ color: style.color, fontFamily: emailFont(style.font) }}>
+            {article.title}
+          </h1>
+        )}
         {settings?.showMeta !== false && (
           <p className={styles.articleMeta}>
             {article.author} · {article.readingMinutes} min read

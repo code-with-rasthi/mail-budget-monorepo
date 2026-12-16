@@ -1,21 +1,46 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useDashboard } from "@/dashboard/store";
 import { postEditorHref, usePosts } from "@/dashboard/posts-api";
 import type { DashboardTemplate } from "@/dashboard/model";
+import {
+  getSubscriberSummary,
+  type SignupBucket,
+  type SubscriberPeriod,
+  type SubscriberSummary,
+} from "@/dashboard/subscribers-api";
+import { catalogCard, useWebCatalog, useWebsiteOverview } from "@/dashboard/website-api";
+import { siteUrl } from "@/lib/publication";
 import { Icon } from "./icon";
 import { Badge, Panel, Tabs } from "./ui";
 import { TemplateCard, TemplatePreview } from "./templates";
 import s from "./dashboard.module.css";
-/** "Vs Mar 23 - Apr 22, 2026": the 30 days before the current 30-day period. */
-function previousPeriod(today = new Date()) {
-  const day = 24 * 60 * 60 * 1000;
-  const end = new Date(today.getTime() - 30 * day);
-  const start = new Date(end.getTime() - 30 * day);
-  const short = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  return `Vs ${short(start)} - ${short(end)}, ${end.getFullYear()}`;
+
+type AudienceLoad =
+  | { state: "loading" | "restricted" }
+  | { state: "error"; message: string }
+  | { state: "ready"; data: SubscriberSummary };
+
+function useAudienceSummary(publicationId: string, canReadAnalytics: boolean) {
+  const [load, setLoad] = useState<AudienceLoad>({ state: "loading" });
+  useEffect(() => {
+    if (!canReadAnalytics) return;
+    let current = true;
+    getSubscriberSummary(publicationId)
+      .then((data) => {
+        if (current) setLoad({ state: "ready", data });
+      })
+      .catch((error: Error) => {
+        if (current) setLoad({ state: "error", message: error.message });
+      });
+    return () => {
+      current = false;
+    };
+  }, [publicationId, canReadAnalytics]);
+  return canReadAnalytics ? load : ({ state: "restricted" } as const);
 }
+
 // Each value holds for a stretch, then slopes to the next, like the design's plateaus.
 function plateauPath(values: number[], top: number, W: number, H: number) {
   const slot = W / values.length;
@@ -31,126 +56,108 @@ function plateauPath(values: number[], top: number, W: number, H: number) {
     .join(" ");
   return { line, area: `${line} L${W} ${H} L0 ${H} Z` };
 }
-// Sample trend shapes for the metric cards; real history comes with the analytics API.
-const TRENDS = [
-  [3, 6, 6, 3, 1, 6, 5, 7, 7, 6, 6, 3, 2],
-  [3, 6, 6, 3, 1, 6, 5, 7, 7, 6, 6, 3, 2],
-  [3, 6, 6, 3, 1, 6, 5, 7, 7, 6, 6, 3, 2],
-  [5, 7, 7, 4, 2, 7, 6, 8, 8, 7, 7, 4, 3],
-];
-function Sparkline({ values, tone, id }: { values: number[]; tone: "up" | "down"; id: string }) {
-  const { line, area } = plateauPath(values, Math.max(...values) + 1, 200, 50);
-  const color = tone === "up" ? "#3cc768" : "#f26b3a";
-  return (
-    <svg className={s.sparkline} viewBox="0 0 200 50" preserveAspectRatio="none" aria-hidden="true">
-      <defs>
-        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor={color} stopOpacity="0.16" />
-          <stop offset="1" stopColor={color} stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <path d={area} fill={`url(#${id})`} />
-      <path d={line} fill="none" stroke={color} strokeWidth="2" vectorEffect="non-scaling-stroke" />
-    </svg>
-  );
-}
-export function Metrics({ trends = false }: { trends?: boolean }) {
-  const { subscribers, posts, analytics } = useDashboard();
-  const rates = posts
-    .filter((p) => p.status === "Published" && p.opens !== null)
-    .map((p) => p.opens!);
-  const average = rates.length ? rates.reduce((a, b) => a + b, 0) / rates.length : 0;
+function Metrics({ audience }: { audience: AudienceLoad }) {
   const metrics = [
     {
       label: "Subscribers",
-      value: subscribers.length.toLocaleString("en-US"),
-      change: analytics.subscriberChange,
+      value: audience.state === "ready" ? audience.data.active.toLocaleString("en-US") : "—",
+      description:
+        audience.state === "loading"
+          ? "Loading subscribers…"
+          : audience.state === "restricted"
+            ? "Audience analytics are restricted"
+            : audience.state === "error"
+              ? "Subscriber data unavailable"
+              : "Active subscribers",
     },
-    {
-      label: "Website Visitors",
-      value: analytics.visitors.toLocaleString("en-US"),
-      change: analytics.visitorChange,
-    },
-    {
-      label: "Average Open Rate",
-      value: average.toFixed(1) + "%",
-      change: average ? "+2.4 pts" : "0 pts",
-    },
-    {
-      label: "Average Click Rate",
-      value: analytics.clickRate.toFixed(1) + "%",
-      change: analytics.clickRate ? "+0.8 pts" : "0 pts",
-    },
+    { label: "Website Visitors", value: "—", description: "Visitor tracking pending" },
+    { label: "Average Open Rate", value: "—", description: "Email delivery pending" },
+    { label: "Average Click Rate", value: "—", description: "Email delivery pending" },
   ];
-  const range = previousPeriod();
   return (
     <div className={s.metrics}>
-      {metrics.map((m, i) => (
-        <Panel className={s.metric} key={m.label}>
-          <p className={s.metricLabel}>{m.label}</p>
-          <div className={s.metricValue}>
-            {m.value}
-            <span>{m.change}</span>
-          </div>
-          <p className={s.metricFoot}>{range}</p>
-          {trends && (
-            <Sparkline values={TRENDS[i]} tone={i === 3 ? "down" : "up"} id={"spark" + i} />
-          )}
+      {metrics.map(({ label, value, description }) => (
+        <Panel className={s.metric} key={label}>
+          <p className={s.metricLabel}>{label}</p>
+          <div className={s.metricValue}>{value}</div>
+          <p className={s.metricFoot}>{description}</p>
         </Panel>
       ))}
     </div>
   );
 }
+
 /** Rounds the axis maximum up to a whole number of steps (e.g. 530 → 600 in steps of 100). */
 function axis(max: number) {
-  const raw = Math.max(max, 1) / 6;
+  const raw = Math.max(max / 6, 1);
   const magnitude = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * magnitude).find((m) => m >= raw)!;
   return { step, top: Math.ceil(max / step) * step || step * 6 };
 }
-const PERIODS = {
-  "30d": { scale: 0.1, days: 30 },
-  "90d": { scale: 0.3, days: 90 },
-  "12m": { scale: 1, days: 365 },
-} as const;
-type Period = keyof typeof PERIODS;
-function GrowthChart() {
-  const { analytics } = useDashboard();
-  const [period, setPeriod] = useState<Period>("30d");
+const periodTabs: { value: SubscriberPeriod; label: string }[] = [
+  { value: "30d", label: "30d" },
+  { value: "90d", label: "90d" },
+  { value: "12m", label: "12m" },
+];
+const dateLabel = new Intl.DateTimeFormat("en-US", {
+  timeZone: "UTC",
+  month: "short",
+  day: "numeric",
+});
+const monthLabel = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short" });
+const fullDate = new Intl.DateTimeFormat("en-US", {
+  timeZone: "UTC",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+const asUtcDate = (day: string) => new Date(day + "T00:00:00Z");
+
+function GrowthChart({ audience }: { audience: AudienceLoad }) {
+  const [period, setPeriod] = useState<SubscriberPeriod>("30d");
+  const buckets = audience.state === "ready" ? audience.data.growth[period] : [];
+  const message =
+    audience.state === "error"
+      ? "Subscriber growth could not be loaded."
+      : audience.state === "restricted"
+        ? "Audience analytics are restricted."
+        : audience.state === "loading"
+          ? "Loading subscriber growth…"
+          : "No signups in this period.";
+
+  return (
+    <Panel className={s.growthPanel}>
+      <div className={s.chartHeader}>
+        <h2>Subscriber Growth</h2>
+        <Tabs
+          items={periodTabs}
+          value={period}
+          onChange={(value) => setPeriod(value as SubscriberPeriod)}
+        />
+      </div>
+      {buckets.some(({ count }) => count > 0) ? (
+        <GrowthPlot key={period} buckets={buckets} period={period} />
+      ) : (
+        <p className={s.chartMessage} role="status">
+          {message}
+        </p>
+      )}
+    </Panel>
+  );
+}
+
+function GrowthPlot({ buckets, period }: { buckets: SignupBucket[]; period: SubscriberPeriod }) {
   const [active, setActive] = useState<number | null>(null);
-  const values = analytics.growth.map((n) => Math.round(n * PERIODS[period].scale));
-  const n = values.length;
-  // One date per point, ending today, spread over the period.
-  const dates = values.map((_, i) => {
-    const d = new Date();
-    d.setDate(d.getDate() - Math.round(((n - 1 - i) * PERIODS[period].days) / Math.max(n - 1, 1)));
-    return d;
-  });
-  const label = (d: Date) =>
-    period === "12m"
-      ? d.toLocaleDateString("en-US", { month: "short" })
-      : d.toLocaleDateString("en-US", { month: "short", day: "2-digit" });
+  const values = buckets.map(({ count }) => count);
   const { step, top } = axis(Math.max(...values));
   const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => top - i * step);
   const W = 1000;
   const H = 100;
   const { line, area } = plateauPath(values, top, W, H);
   const y = (v: number) => H - (v / top) * H;
-  const shown = values.map((_, i) => i).filter((i) => i % 3 === 1);
+  const labelEvery = Math.ceil(buckets.length / 4);
   return (
-    <Panel className={s.growthPanel}>
-      <div className={s.chartHeader}>
-        <h2>Subscriber Growth</h2>
-        <Tabs
-          items={[
-            { label: "30d", value: "30d" },
-            { label: "90d", value: "90d" },
-            { label: "12m", value: "12m" },
-          ]}
-          value={period}
-          onChange={(v) => setPeriod(v as Period)}
-        />
-      </div>
+    <>
       <div className={s.chart}>
         <div className={s.chartTicks} aria-hidden="true">
           {ticks.map((t) => (
@@ -186,42 +193,48 @@ function GrowthChart() {
             />
           </svg>
           <div className={s.chartHits}>
-            {values.map((v, i) => (
-              <button
-                type="button"
-                key={i}
-                aria-label={`${label(dates[i])}: ${v} new subscribers`}
-                onFocus={() => setActive(i)}
-                onBlur={() => setActive(null)}
-                onMouseEnter={() => setActive(i)}
-                onMouseLeave={() => setActive(null)}
-              >
-                {active === i && (
-                  <>
-                    <i className={s.chartDot} style={{ top: `${(y(v) / H) * 100}%` }} />
-                    <span className={s.chartTooltip} style={{ top: `${(y(v) / H) * 100}%` }}>
-                      <strong>
-                        {dates[i].toLocaleDateString("en-US", {
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric",
-                        })}
-                      </strong>
-                      +{v} subscribers
-                    </span>
-                  </>
-                )}
-              </button>
-            ))}
+            {buckets.map(({ start, end, count }, i) => {
+              const startDate = asUtcDate(start);
+              const endDate = asUtcDate(end);
+              const range =
+                start === end
+                  ? fullDate.format(startDate)
+                  : fullDate.formatRange(startDate, endDate);
+              const signupLabel = count === 1 ? "1 new subscriber" : count + " new subscribers";
+              return (
+                <button
+                  type="button"
+                  key={start}
+                  aria-label={`${range}: ${signupLabel}`}
+                  onFocus={() => setActive(i)}
+                  onBlur={() => setActive(null)}
+                  onMouseEnter={() => setActive(i)}
+                  onMouseLeave={() => setActive(null)}
+                >
+                  {active === i && (
+                    <>
+                      <i className={s.chartDot} style={{ top: `${(y(count) / H) * 100}%` }} />
+                      <span className={s.chartTooltip} style={{ top: `${(y(count) / H) * 100}%` }}>
+                        <strong>{range}</strong>
+                        {signupLabel}
+                      </span>
+                    </>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
         <div className={s.chartLabels} aria-hidden="true">
-          {values.map((_, i) => (
-            <span key={i}>{shown.includes(i) ? label(dates[i]) : ""}</span>
+          {buckets.map(({ start }, i) => (
+            <span key={start}>
+              {i % labelEvery === 0 &&
+                (period === "12m" ? monthLabel : dateLabel).format(asUtcDate(start))}
+            </span>
           ))}
         </div>
       </div>
-    </Panel>
+    </>
   );
 }
 /** The three most recently edited posts, from the API. */
@@ -241,49 +254,69 @@ function RecentPosts({ publicationId }: { publicationId: string }) {
   ));
 }
 export function OverviewScreen() {
-  const { publication, templates, domains, activity } = useDashboard();
+  const { publication, templates, activity } = useDashboard();
+  const website = useWebsiteOverview(publication.id).load;
+  const catalog = useWebCatalog();
+  const audience = useAudienceSummary(
+    publication.id,
+    publication.permissions?.includes("analytics.read") ?? true,
+  );
   const [preview, setPreview] = useState<DashboardTemplate | null>(null);
-  const cards = templates.filter((t) => !t.publicationId && t.kind !== "Newsletter").slice(0, 3);
+  const site = website.state === "ready" ? website.value : null;
+  const cards =
+    catalog.state === "ready"
+      ? catalog.value.map((template) => catalogCard(template, templates)).slice(0, 3)
+      : [];
   const setup = [
     {
       title: "Create Your Publication",
-      subtitle: "Set Up Your Newsletter Identity.",
+      subtitle: "Set up your newsletter identity.",
       icon: "check",
-      done: true,
+      done: true, // The dashboard requires completed onboarding for the selected publication.
       href: "/dashboard/settings",
     },
     {
       title: "Pick A Website Template",
-      subtitle: "Choose A Design For Your Website.",
-      icon: "check",
-      done: true,
+      subtitle: site?.template?.name ?? "Choose a design for your website.",
+      icon: "template",
+      done: website.state === "ready" ? !!site?.template : null,
       href: "/dashboard/web-templates",
     },
     {
-      title: "Connect Your Domain",
-      subtitle: "Personalize Your Website Address",
+      title: "Publish Your Website",
+      subtitle: site?.published
+        ? "Your website is live."
+        : "Make your website available to readers.",
       icon: "globe",
-      done: domains.some((d) => d.status === "Demo verified"),
-      href: "/dashboard/domains",
+      done: website.state === "ready" ? !!site?.published : null,
+      href: site?.published ? siteUrl(publication.slug) : "/dashboard/website",
     },
     {
-      title: "Import Subscribers",
-      subtitle: "Add Your Existing Audience",
+      title: "Get Your First Subscriber",
+      subtitle: "Share your published site to start growing your audience.",
       icon: "users",
-      done: activity.some((a) => a.text.startsWith("Imported ")),
-      href: "/dashboard/subscribers",
+      done: audience.state === "ready" ? audience.data.total > 0 : null,
+      href:
+        publication.permissions?.includes("subscribers.manage") &&
+        audience.state === "ready" &&
+        audience.data.total > 0
+          ? "/dashboard/subscribers"
+          : "/dashboard/website",
     },
   ];
   return (
     <>
-      <Metrics />
+      <Metrics audience={audience} />
       <div className={s.overviewGrid}>
-        <GrowthChart />
+        <GrowthChart audience={audience} />
         <Panel className={s.setupPanel}>
           <div className={s.setupHead}>
             <h2>Get set up</h2>
             <p>Complete Your Publication Setup</p>
           </div>
+          {website.state === "error" && (
+            <p className={s.muted}>Website setup status could not be loaded.</p>
+          )}
           <div className={s.setupList}>
             {setup.map((item) => (
               <Link href={item.href} className={s.setupItem} key={item.title}>
@@ -294,7 +327,7 @@ export function OverviewScreen() {
                   <strong>{item.title}</strong>
                   <small>{item.subtitle}</small>
                 </div>
-                {!item.done && (
+                {item.done === false && (
                   <span className={s.setupGo}>
                     <Icon name="chevron" size={14} />
                   </span>
@@ -312,9 +345,19 @@ export function OverviewScreen() {
             <Icon name="arrow" size={13} />
           </Link>
         </div>
+        {catalog.state === "loading" && <p className={s.muted}>Loading website templates…</p>}
+        {catalog.state === "error" && <p className={s.muted}>{catalog.message}</p>}
+        {catalog.state === "ready" && !cards.length && (
+          <p className={s.muted}>No website templates are available.</p>
+        )}
         <div className={s.templateGrid}>
           {cards.map((t) => (
-            <TemplateCard key={t.id} template={t} onPreview={() => setPreview(t)} />
+            <TemplateCard
+              key={t.id}
+              template={t}
+              selected={t.id === site?.template?.id}
+              onPreview={() => setPreview(t)}
+            />
           ))}
         </div>
       </section>
@@ -351,7 +394,7 @@ export function OverviewScreen() {
           </div>
         </Panel>
       </div>
-      {preview && <TemplatePreview template={preview} onClose={() => setPreview(null)} />}
+      {preview && <TemplatePreview template={preview} onClose={() => setPreview(null)} live />}
     </>
   );
 }

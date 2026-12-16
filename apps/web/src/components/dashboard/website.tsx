@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useDashboard } from "@/dashboard/store";
+import type { DashboardTemplate } from "@/dashboard/model";
 import {
   findMenus,
   linkDestination,
@@ -12,19 +13,23 @@ import {
   type SiteMenu,
 } from "@/dashboard/site-docs";
 import {
+  applyWebsiteTemplate,
   canEditWebsite,
   catalogCard,
+  createBlankWebsite,
   templatePagePaths,
+  useWebCatalog,
   useWebsiteOverview,
   type WebsiteOverview,
   type WebsitePageSummary,
   type WebsitePart,
 } from "@/dashboard/website-api";
-import { api, type ApiError } from "@/lib/api";
-import { SITE_DOMAIN } from "@/lib/publication";
+import { api, ApiError } from "@/lib/api";
+import { publicationEditorHref } from "@/lib/editor-routes";
+import { siteUrl } from "@/lib/publication";
 import { Icon } from "./icon";
 import { Badge, Button, Empty, Field, Modal, Panel } from "./ui";
-import { TemplateVisual } from "./templates";
+import { TemplateCard, TemplatePreview, TemplateVisual } from "./templates";
 import s from "./dashboard.module.css";
 
 type Place = "header" | "footer";
@@ -379,7 +384,8 @@ function Website({
     ? catalogCard({ ...site.template, description: null }, samples)
     : null;
   // Custom domains are still sample data, so the real subdomain is shown.
-  const address = publication.slug + "." + SITE_DOMAIN;
+  const siteHref = siteUrl(publication.slug);
+  const address = new URL(siteHref).host;
   const home = site.pages.find((p) => p.type === "HOME") ?? site.pages.find((p) => p.path === "/");
 
   useEffect(() => {
@@ -429,7 +435,7 @@ function Website({
     <>
       <div className={s.websiteTop}>
         <Panel className={s.sitePreview}>
-          {design && (
+          {design ? (
             <Link
               href={design.preview?.href ?? "/dashboard/web-templates"}
               target={design.preview ? "_blank" : undefined}
@@ -437,6 +443,10 @@ function Website({
             >
               <TemplateVisual template={design} />
             </Link>
+          ) : (
+            <div className={s.templateVisual + " " + s.blankWebsiteVisual} aria-hidden="true">
+              <Icon name="globe" size={40} />
+            </div>
           )}
         </Panel>
         <Panel className={s.sitePages}>
@@ -453,7 +463,7 @@ function Website({
                 </strong>
                 {/* A full page load: the editor keeps its state per load. */}
                 <a
-                  href={"/editor?publication=" + publication.id + "&page=" + page.id}
+                  href={publicationEditorHref(publication.id, page.id)}
                   className={s.editButton}
                   aria-label={"Edit the " + page.title + " page"}
                   title="Edit in the website editor"
@@ -474,7 +484,7 @@ function Website({
           <dl>
             <div>
               <dt>Template</dt>
-              <dd>{site.template?.name ?? "None"}</dd>
+              <dd>{site.template?.name ?? "Custom website"}</dd>
             </div>
             <div>
               <dt>Last Published</dt>
@@ -494,6 +504,11 @@ function Website({
               >
                 {publishing ? "Publishing…" : "Publish Changes"}
               </Button>
+            )}
+            {site.published && (
+              <Link href={siteHref} target="_blank" rel="noopener noreferrer" className={s.button + " " + s.secondary}>
+                View live site
+              </Link>
             )}
             <Link href="/dashboard/domains" className={s.button + " " + s.secondary}>
               Domain Settings
@@ -537,6 +552,108 @@ function Website({
   );
 }
 
+function WebsiteSetup({
+  onCreated,
+  onExisting,
+}: {
+  onCreated: (site: WebsiteOverview) => void;
+  onExisting: () => void;
+}) {
+  const { publication, templates, notify, record } = useDashboard();
+  const catalog = useWebCatalog();
+  const canEdit = canEditWebsite(publication);
+  const [preview, setPreview] = useState<DashboardTemplate | null>(null);
+  const [applying, setApplying] = useState(false);
+  const [error, setError] = useState("");
+
+  async function start(template?: DashboardTemplate) {
+    if (!canEdit || applying) return;
+    setApplying(true);
+    setPreview(null);
+    setError("");
+    try {
+      if (!template) {
+        await createBlankWebsite(publication.id);
+        window.location.assign(publicationEditorHref(publication.id));
+        return;
+      }
+      const site = await applyWebsiteTemplate(publication.id, template.id);
+      onCreated(site);
+      record("Applied the " + template.name + " website design.");
+      notify(template.name + " is now your website design.");
+    } catch (problem) {
+      if (problem instanceof ApiError && problem.code === "website_exists") {
+        onExisting();
+        return;
+      }
+      setError(problem instanceof Error ? problem.message : "Your website couldn’t be created.");
+    } finally {
+      setApplying(false);
+    }
+  }
+
+  return (
+    <>
+      <Empty
+        title="Your website isn't set up yet"
+        description="Start from scratch or choose a template to create your website draft."
+      />
+      <section className={s.websiteStarter}>
+        <div className={s.sectionHeader}>
+          <h2>Create your website</h2>
+        </div>
+        {!canEdit && <p className={s.info}>Publication owners, admins and editors can create the website.</p>}
+        {catalog.state === "loading" && <p role="status" className={s.muted}>Loading website templates…</p>}
+        {catalog.state === "error" && <p role="alert" className={s.error}>{catalog.message}</p>}
+        {catalog.state === "ready" && !catalog.value.length && (
+          <p className={s.muted}>No website templates are available.</p>
+        )}
+        {error && <p role="alert" className={s.error}>{error}</p>}
+        {applying && <p role="status" className={s.muted}>Creating your website draft…</p>}
+        <div className={s.templateGrid} aria-busy={applying}>
+          <article className={s.templateCard}>
+            <div className={s.templateVisual + " " + s.blankWebsiteVisual} aria-hidden="true">
+              <Icon name="plus" size={38} />
+            </div>
+            <div className={s.templateCardInfo}>
+              <div className={s.inlineTitle}>
+                <h3>Start from scratch</h3>
+              </div>
+              <p>Build your own layout from a blank Home page.</p>
+              <div>
+                <Button onClick={() => void start()} disabled={!canEdit || applying}>
+                  Create blank website
+                  <Icon name="arrow" size={13} />
+                </Button>
+              </div>
+            </div>
+          </article>
+          {catalog.state === "ready" && catalog.value.map((entry) => {
+            const template = catalogCard(entry, templates);
+            return (
+              <TemplateCard
+                key={template.id}
+                template={template}
+                onPreview={() => setPreview(template)}
+                onSelect={canEdit ? () => void start(template) : undefined}
+                selectDisabled={applying}
+              />
+            );
+          })}
+        </div>
+      </section>
+      {preview && (
+        <TemplatePreview
+          template={preview}
+          onClose={() => setPreview(null)}
+          onSelect={canEdit && !applying ? () => void start(preview) : undefined}
+          live
+        />
+      )}
+    </>
+  );
+}
+
 export function WebsiteScreen() {
   const { publication } = useDashboard();
   const { load, set, reload } = useWebsiteOverview(publication.id);
@@ -547,16 +664,9 @@ export function WebsiteScreen() {
         <Button onClick={reload}>Try again</Button>
       </Empty>
     );
-  if (!load.value)
-    return (
-      <Empty
-        title="Your website isn't set up yet"
-        description="Pick a design to create your website's pages, header and footer. You can change everything afterwards."
-      >
-        <Link href="/dashboard/web-templates" className={s.button + " " + s.primary}>
-          Choose a design
-        </Link>
-      </Empty>
-    );
-  return <Website key={publication.id} site={load.value} onUpdate={set} />;
+  return load.value ? (
+    <Website key={publication.id} site={load.value} onUpdate={set} />
+  ) : (
+    <WebsiteSetup key={publication.id} onCreated={set} onExisting={reload} />
+  );
 }

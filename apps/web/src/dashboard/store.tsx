@@ -10,6 +10,7 @@ import {
 } from "react";
 import { createDashboardState, type SampleSeed } from "./data";
 import { makeId, type DashboardState } from "./model";
+import { readSelectedPublication, rememberSelectedPublication } from "./selected-publication";
 interface DashboardContextValue {
   state: DashboardState;
   setState: Dispatch<SetStateAction<DashboardState>>;
@@ -19,7 +20,6 @@ interface DashboardContextValue {
   record: (text: string) => void;
 }
 const DashboardContext = createContext<DashboardContextValue | null>(null);
-const SELECTED_KEY = "mb:selected-publication";
 export function DashboardProvider({
   children,
   seeds,
@@ -29,14 +29,23 @@ export function DashboardProvider({
 }) {
   const [state, setState] = useState(() => {
     const initial = createDashboardState(seeds);
-    // Reopen the publication picked last time, if it still belongs to this account.
-    const saved = typeof window === "undefined" ? null : localStorage.getItem(SELECTED_KEY);
-    return saved && initial.publications.some((p) => p.id === saved)
-      ? { ...initial, selectedId: saved }
-      : initial;
+    if (typeof window === "undefined") return initial;
+    const url = new URL(window.location.href);
+    const requested = ["/dashboard/website", "/dashboard/posts"].includes(url.pathname)
+      ? url.searchParams.get("publication")
+      : null;
+    const selected = [requested, readSelectedPublication()].find((id) =>
+      initial.publications.some((publication) => publication.id === id),
+    );
+    return selected ? { ...initial, selectedId: selected } : initial;
   });
   useEffect(() => {
-    localStorage.setItem(SELECTED_KEY, state.selectedId);
+    if (!rememberSelectedPublication(state.selectedId)) return;
+    const url = new URL(window.location.href);
+    if (["/dashboard/website", "/dashboard/posts"].includes(url.pathname) && url.searchParams.has("publication")) {
+      url.searchParams.delete("publication");
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
   }, [state.selectedId]);
   const [message, setMessage] = useState("");
   function record(text: string) {
@@ -71,14 +80,6 @@ export function useDashboard() {
   return {
     ...context,
     publication,
-    analytics: state.analytics[publication.id] ?? {
-      visitors: 0,
-      clickRate: 0,
-      subscriberChange: "0%",
-      visitorChange: "0%",
-      growth: Array(12).fill(0) as number[],
-    },
-    posts: state.posts.filter((p) => p.publicationId === publication.id),
     subscribers: state.subscribers.filter((s) => s.publicationId === publication.id),
     assets: state.assets.filter((a) => a.publicationId === publication.id),
     templates: state.templates.filter(

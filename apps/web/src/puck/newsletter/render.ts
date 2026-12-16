@@ -2,7 +2,8 @@ import type { BlockStyle } from "@/components/editor/mock-data";
 import type { NewsletterData, ExportIssue } from "./model";
 import type { ArticleDocument } from "../../content/model";
 import { withArticleAuthors } from "../../content/authors.ts";
-import { renderBody } from "../../content/render.ts";
+import { contentUrl, renderBody } from "../../content/render.ts";
+import { BORDER_WIDTH_FIELDS, borderWidths } from "../shared/border.ts";
 import {
   PADDING_SIDES,
   paddingDeclaration,
@@ -65,6 +66,7 @@ export function normalizedEmailStyle(value: Partial<BlockStyle> = {}): BlockStyl
   const unit = safePaddingUnit(s.paddingUnit);
   const maxPadding = paddingLimit(unit, true);
   const padding = paddingNumber(s.padding, Math.min(24, maxPadding), maxPadding);
+  const borderWidth = number(s.borderWidth, 0, 0, 12);
   return {
     ...s,
     paddingUnit: unit,
@@ -89,7 +91,13 @@ export function normalizedEmailStyle(value: Partial<BlockStyle> = {}): BlockStyl
     padding,
     gap: number(s.gap, 20, 0, 60),
     radius: number(s.radius, 0, 0, 40),
-    borderWidth: number(s.borderWidth, 0, 0, 12),
+    borderWidth,
+    ...Object.fromEntries(
+      BORDER_WIDTH_FIELDS.map(([, key]) => [
+        key,
+        s[key] === undefined ? undefined : number(s[key], borderWidth, 0, 12),
+      ]),
+    ),
     letterSpacing: number(s.letterSpacing, 0, -2, 8),
     lineHeight: number(s.lineHeight, 1.6, 0.8, 3),
     align: ["left", "center", "right"].includes(s.align) ? s.align : "left",
@@ -149,7 +157,13 @@ function typography(s: BlockStyle) {
   return `font-family:${emailFont(s.font)};font-size:${s.fontSize}px;font-weight:${emailWeight(s.weight)};line-height:${s.lineHeight};letter-spacing:${s.letterSpacing}px;color:${s.color};text-align:${s.align};`;
 }
 function surface(s: BlockStyle) {
-  return `background-color:${s.background};border:${s.borderWidth}px solid ${s.borderColor};border-radius:${s.radius}px;`;
+  const widths = borderWidths(s);
+  const border = Object.values(widths).every((width) => width === widths.borderTopWidth)
+    ? `border:${widths.borderTopWidth}px solid ${s.borderColor};`
+    : BORDER_WIDTH_FIELDS.map(
+        ([side, key]) => `border-${side.toLowerCase()}:${widths[key]}px solid ${s.borderColor};`,
+      ).join("");
+  return `background-color:${s.background};${border}border-radius:${s.radius}px;`;
 }
 
 function emailPadding(s: BlockStyle, available: number) {
@@ -183,12 +197,14 @@ export function renderNewsletter(
           return "";
         }
         const s = normalizedEmailStyle((p.style ?? {}) as Partial<BlockStyle>);
+        const borders = borderWidths(s);
         const innerWidth = Math.max(
           24,
           available -
             paddingPixels(s, "Left", available) -
             paddingPixels(s, "Right", available) -
-            s.borderWidth * 2,
+            borders.borderLeftWidth -
+            borders.borderRightWidth,
         );
         const cell = `${emailPadding(s, available)}${typography(s)}${surface(s)}`;
         let body = "";
@@ -206,8 +222,8 @@ export function renderNewsletter(
         } else if (node.type === "EmailText")
           body = `<p style="margin:0;${typography(s)}">${text(p.text)}</p>`;
         else if (node.type === "EmailImage") {
-          const src = emailUrl(p.src, { image: true });
-          if (!src) issue(id, `${name}: enter an absolute HTTP(S) image URL.`);
+          const src = contentUrl(p.src, { image: true, baseUrl: context.baseUrl });
+          if (!src) issue(id, `${name}: enter a valid image URL and a website address for local images.`);
           const width = Math.round(
             s.widthMode === "Fixed" ? Math.min(innerWidth, s.width) : innerWidth,
           );

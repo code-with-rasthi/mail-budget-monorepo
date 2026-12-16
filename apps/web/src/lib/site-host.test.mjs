@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { siteHostname } from "./site-host.ts";
+import { publicationSiteUrl, siteHostname } from "./site-host.ts";
 
 const root = "mailbudget.app";
 
@@ -24,4 +24,11 @@ test("publication subdomains and custom domains are sites, normalized", () => {
   assert.equal(siteHostname("Jane.MailBudget.app", root), "jane.mailbudget.app");
   assert.equal(siteHostname("jane.localhost:3000", root), "jane.localhost");
   assert.equal(siteHostname("news.janesite.com.", root), "news.janesite.com");
+});
+
+test("publication site addresses", () => {
+  assert.equal(publicationSiteUrl("jane", "mailbudget.app", false), "https://jane.mailbudget.app");
+  assert.equal(publicationSiteUrl("jane", "mailbudget.app", true), "https://jane.mailbudget.app");
+  assert.equal(publicationSiteUrl("jane", undefined, true), "http://jane.localhost:3000");
+  assert.equal(publicationSiteUrl("jane", undefined, false), "https://jane.mailbudget.app");
 });

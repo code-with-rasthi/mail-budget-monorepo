@@ -4,8 +4,11 @@ import { readFileSync } from "node:fs";
 import { postChanges, remotePostTarget, templateOps, toArticle } from "./remote-post.ts";
 import { createDemoArticleDataset, DEMO_PUBLICATION_ID, isDemoArticle } from "./demo/articles.ts";
 import { articlesForSource } from "../puck/website/article-source.ts";
+import { cloudlinePreviewLibrary, localDraftLibrary, newArticleRecord } from "./fixtures.ts";
 import { queryArticles } from "../puck/website/queries.ts";
 import { upgradeContentBranding } from "../puck/website/templates/cloudline/branding.ts";
+import { logoipsumNewsletterTemplate } from "./logoipsum-newsletter.ts";
+import { logoipsumSampleIssue } from "../puck/website/templates/logoipsum/article-preview.ts";
 
 test("Cloudline content migration preserves author references and custom content while moving bundled assets", () => {
   const source = upgradeAuthors(library());
@@ -172,12 +175,33 @@ test("shared demo sources are opt-in and leave existing article records and save
   assert.equal(articlesForSource(undefined, environment), environment.articles);
   assert.equal(articlesForSource("publication", environment), environment.articles);
   assert.equal(articlesForSource("placeholder", environment), environment.placeholderArticles);
-  const demo = articlesForSource("demo", environment);
+  assert.equal(articlesForSource("demo", environment), environment.articles);
+  const demoArticles = createDemoArticleDataset(environment.publicationId).articles;
+  const demo = articlesForSource("demo", { ...environment, demoArticles });
   assert.equal(demo.length, 20);
   assert.ok(demo.every((post) => post.publicationId === environment.publicationId));
   assert.equal(storage.getItem(CONTENT_KEY), savedBytes);
   assert.deepEqual(createContentRepository(storage).load(), before);
   assert.deepEqual(original, before);
+});
+
+test("local drafts preserve edited samples and skip untouched preview posts", () => {
+  assert.deepEqual(localDraftLibrary().records, []);
+  const stored = structuredClone(cloudlinePreviewLibrary);
+  const changed = stored.records[0];
+  changed.draft.title = "My article started from a sample";
+  const written = newArticleRecord("my-draft", "2026-12-15");
+  stored.records.push(written);
+  stored.activeNewsletter = `post:${stored.records[1].id}`;
+  const before = structuredClone(stored);
+  const loaded = localDraftLibrary(stored);
+  assert.deepEqual(loaded.records[0], changed);
+  assert.equal(loaded.records.length, 2);
+  assert.deepEqual(loaded.records[1].draft.body, written.draft.body);
+  assert.equal(loaded.records[1].draft.title, written.draft.title);
+  assert.equal(loaded.records[1].id, written.id);
+  assert.equal(loaded.activeNewsletter, undefined);
+  assert.deepEqual(stored, before);
 });
 
 test("all shared demo covers and author avatars are bundled local SVG placeholders", () => {
@@ -518,6 +542,38 @@ test("blank and template starts create independent post bodies and email layouts
   );
   assert.equal(original.records.length, 1);
 });
+test("Logoipsum's sample issue renders the same five editable images in email and on the web", () => {
+  const template = logoipsumNewsletterTemplate;
+  const issue = logoipsumSampleIssue;
+  assert.ok(issue);
+  assert.equal(issue.body, template.body);
+  assert.equal(issue.emailTemplate, template.email);
+  const origin = "https://publication.example";
+  const email = renderNewsletter(template.email, { article: issue, baseUrl: origin });
+  const web = renderBody(issue.body, "web");
+  assert.deepEqual(email.issues, []);
+  assert.deepEqual(web.issues, []);
+  assert.ok(email.html.includes(origin + "/templates/logoipsum/brand/logo-email.png"));
+  assert.ok(email.html.includes("{{unsubscribe_url}}"));
+  assert.ok(email.html.includes("background-color:#612624"));
+  const images = issue.body.content.filter((block) => block.type === "BodyImage");
+  assert.equal(images.length, 5);
+  for (const { props } of images) {
+    assert.ok(web.html.includes(`src="${props.src}"`));
+    assert.ok(email.html.includes(`src="${origin}${props.src}"`));
+  }
+
+  const record = newRecord("logoipsum-copy");
+  const started = createPostFromTemplate(library(), record, template, "default:" + template.id);
+  assert.equal(started.records.length, 2);
+  const draft = started.records[1].draft;
+  assert.equal(draft.templateName, template.name);
+  draft.body.content[0].props.html = "<p>My edited opening</p>";
+  assert.ok(renderBody(draft.body, "web").html.includes("My edited opening"));
+  assert.ok(renderNewsletter(draft.emailTemplate, { article: draft, baseUrl: origin }).html.includes("My edited opening"));
+  assert.ok(!template.body.content[0].props.html.includes("My edited opening"));
+});
+
 test("template drafts remain separate from saved starters until explicitly saved", () => {
   const saved = saveNewsletterTemplate(library(), "saved", design());
   const draft = {
@@ -723,7 +779,7 @@ test("body validation protects structure, IDs, depth and library ownership", () 
   const source = library();
   source.records[0].draft.publicationId = "another-publication";
   assert.equal(validLibrary(source), false);
-  assert.equal(validLibrary({ version: 1, records: [] }), false);
+  assert.equal(validLibrary({ version: 1, records: [] }), true);
 });
 test("rich text preserves formatting and safely rebuilds text and links", () => {
   const unsafe =

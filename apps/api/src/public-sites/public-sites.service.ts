@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { AssetsService } from '../assets/assets.service.js';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -16,6 +17,7 @@ const POST_SUMMARY = {
       slug: true,
       excerpt: true,
       coverUrl: true,
+      coverAssetId: true,
       featured: true,
       readingMinutes: true,
       authors: true,
@@ -34,6 +36,7 @@ type PostRow = {
     slug: string;
     excerpt: string;
     coverUrl: string | null;
+    coverAssetId: string | null;
     featured: boolean;
     readingMinutes: number | null;
     authors: unknown;
@@ -50,14 +53,15 @@ type CategoryRef = { id: string; name: string; slug: string };
 const list = <T>(value: unknown): T[] =>
   Array.isArray(value) ? (value as T[]) : [];
 
-function toPublicPost(row: PostRow) {
+function toPublicPost(row: PostRow, covers: Map<string, string>) {
   const v = row.publishedVersion!;
   return {
     id: row.id,
     slug: v.slug,
     title: v.title,
     excerpt: v.excerpt,
-    coverUrl: v.coverUrl,
+    // An uploaded cover wins over a pasted image URL.
+    coverUrl: (v.coverAssetId && covers.get(v.coverAssetId)) || v.coverUrl,
     publishedAt: row.publishedAt,
     featured: v.featured,
     readingMinutes: v.readingMinutes,
@@ -89,6 +93,7 @@ export class PublicSitesService {
 
   constructor(
     private readonly prisma: PrismaService,
+    private readonly assets: AssetsService,
     config: ConfigService<Env, true>,
   ) {
     const root = config.get('SITE_DOMAIN', { infer: true });
@@ -157,14 +162,46 @@ export class PublicSitesService {
     return { publication, host: normalizeHost(rawHost)!, redirectTo };
   }
 
-  private livePosts(publicationId: string) {
+  /**
+   * Published posts readers may see. Visibility comes from the published
+   * snapshot, so an unpublished edit to the draft changes nothing here.
+   */
+  private livePosts(publicationId: string, slug?: string) {
     return {
       publicationId,
       deletedAt: null,
       status: 'PUBLISHED' as const,
-      publishOnWeb: true,
-      publishedVersionId: { not: null },
+      publishedVersion: {
+        is: {
+          publishOnWeb: true,
+          audience: 'EVERYONE' as const,
+          ...(slug ? { slug } : {}),
+        },
+      },
     };
+  }
+
+  /** Delivery URLs for the posts' uploaded covers, by asset id. */
+  private async covers(publicationId: string, rows: PostRow[]) {
+    const ids = [
+      ...new Set(rows.flatMap((r) => r.publishedVersion?.coverAssetId ?? [])),
+    ];
+    if (!ids.length) return new Map<string, string>();
+    const assets = await this.prisma.asset.findMany({
+      where: {
+        publicationId,
+        id: { in: ids },
+        status: 'READY',
+        deletedAt: null,
+      },
+      select: { id: true, storageKey: true },
+    });
+    return new Map(
+      assets.flatMap(({ id, storageKey }) => {
+        const url = this.assets.urlFor(storageKey);
+        return url ? [[id, url] as const] : [];
+      }),
+    );
   }
 
   /** The published website and its web posts, newest first. */
@@ -198,6 +235,7 @@ export class PublicSitesService {
       orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
       take: 100,
     });
+    const covers = await this.covers(publication.id, posts);
     const snapshot = website.publishedVersion.snapshot as {
       pages?: { id: string; path: string }[];
     } & Record<string, unknown>;
@@ -215,7 +253,7 @@ export class PublicSitesService {
         // Menu links to template pages now name this site's pages.
         ...rebindPageIds(snapshot, ids),
       },
-      posts: posts.map(toPublicPost),
+      posts: posts.map((post) => toPublicPost(post, covers)),
     };
   }
 
@@ -223,7 +261,7 @@ export class PublicSitesService {
   async post(rawHost: string, slug: string) {
     const { publication } = await this.resolve(rawHost);
     const row = await this.prisma.post.findFirst({
-      where: { ...this.livePosts(publication.id), publishedVersion: { slug } },
+      where: this.livePosts(publication.id, slug),
       select: {
         ...POST_SUMMARY,
         publishedVersion: {
@@ -237,6 +275,6 @@ export class PublicSitesService {
         'post_not_found',
         'No published post has this address',
       );
-    return toPublicPost(row);
+    return toPublicPost(row, await this.covers(publication.id, [row]));
   }
 }

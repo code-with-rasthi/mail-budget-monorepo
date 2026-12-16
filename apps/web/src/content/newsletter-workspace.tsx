@@ -7,7 +7,7 @@ import { EditorDragProvider, editorDragOverrides } from "@/components/editor/edi
 import "@puckeditor/core/puck.css";
 import { bodyConfig, BODY_BLOCKS } from "./config";
 import type { ArticleDocument, BodyData, NewsletterDesign, SavedNewsletterTemplate } from "./model";
-import { newArticleRecord } from "./fixtures";
+import { articlePreviewRecord, newArticleRecord } from "./fixtures";
 import { publishArticle, updateArticleDraft } from "./library";
 import { saveAuthorProfile, upgradeAuthors, withArticleAuthors } from "./authors";
 import { AuthorPicker } from "./author-picker";
@@ -22,9 +22,11 @@ import {
   useContentLibrary,
   type RemotePost,
 } from "./store";
-import { postEditorHref } from "@/dashboard/posts-api";
+import { postEditorHref, usePosts, websiteArticles } from "@/dashboard/posts-api";
+import { publicationPostsHref } from "@/lib/editor-routes";
 import { articleEmailTemplate } from "./email-template";
 import {
+  blankNewsletterDesign,
   createPostFromTemplate,
   saveNewsletterTemplate,
   updateNewsletterTemplateDraft,
@@ -48,6 +50,8 @@ import { newsletterConfig, NEWSLETTER_BLOCKS } from "../puck/newsletter/config";
 import { EMAIL_COLUMN_TYPES } from "../puck/newsletter/render";
 import { websiteTemplates } from "../puck/website/templates/registry";
 import { fallbackArticleLayout } from "../puck/website/defaults";
+import { logoipsumSampleIssue } from "../puck/website/templates/logoipsum/article-preview";
+import { logoipsumNewsletterTemplate } from "./logoipsum-newsletter";
 import {
   NavigationRail,
   LayerTree,
@@ -72,7 +76,7 @@ type Pane = "body" | "email";
 const useNewsletterPuck = createUsePuck();
 /** Where the editor's home button goes in API mode. */
 const backHref = (remote: RemotePost) =>
-  remote.postId ? "/dashboard/posts" : "/dashboard/email-templates";
+  remote.postId ? publicationPostsHref(remote.publicationId) : "/dashboard/email-templates";
 const selectionKey = (selection: Selection) => `${selection.kind}:${selection.id}`;
 function NewsletterDocument({
   session,
@@ -113,6 +117,7 @@ function NewsletterDocument({
 export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
   const router = useRouter();
   const state = useContentLibrary();
+  const { load: publicationPosts } = usePosts(state?.remote?.publicationId, !!state?.remote?.postId);
   const workspaceState = useWorkspace();
   const workspace = workspaceState?.workspace;
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -178,7 +183,7 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
       <main className={shell.recoveryScreen}>
         <h1>Your saved website needs recovery</h1>
         <p>Recover it in the website editor before opening newsletter templates.</p>
-        <Link href="/editor">Open website editor</Link>
+        <Link href="/editor?local=1">Open local drafts</Link>
       </main>
     );
   const library = state.library;
@@ -191,17 +196,37 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
           kind: stored.startsWith("template:") ? ("template" as const) : ("post" as const),
           id: stored.slice(stored.indexOf(":") + 1),
         }
-      : { kind: "post" as const, id: "dummy-article-1" });
+      : saved.length && !library.records.length
+        ? { kind: "template" as const, id: saved[0].id }
+        : { kind: "post" as const, id: library.records[0]?.id ?? "" });
   const template =
     requested.kind === "template" ? saved.find((item) => item.id === requested.id) : undefined;
-  const record = library.records.find((item) => item.id === requested.id) ?? library.records[0];
+  const record = library.records.find((item) => item.id === requested.id) ?? library.records[0] ?? articlePreviewRecord;
+  const realPosts = publicationPosts.state === "ready" ? publicationPosts.rows : [];
+  const records = library.records.map((item) => ({
+    id: item.id,
+    name: item.draft.title,
+    published: !!item.published,
+  }));
+  const sidebarRecords = remote?.postId ? [
+    ...records,
+    ...realPosts.filter((row) => row.id !== remote.postId).map((row) => ({
+      id: row.id,
+      name: row.title,
+      published: row.post.status === "PUBLISHED",
+    })),
+  ] : remote ? [] : records;
+  const remotePreviewPosts = remote ? {
+    publicationId: remote.publicationId,
+    articles: websiteArticles(realPosts, remote.publicationId),
+  } : undefined;
   const currentSelection: Selection = template
     ? { kind: "template", id: template.id }
     : { kind: "post", id: record.id };
   const article = withArticleAuthors(
     template
       ? {
-          ...library.records[0].draft,
+          ...record.draft,
           title: (template.draft ?? template).name,
           emailSubject: (template.draft ?? template).name,
           emailPreheader: "Template preview",
@@ -240,6 +265,14 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
     );
   }
   function choose(next: Selection) {
+    if (remote) {
+      if (selectionKey(next) === selectionKey(currentSelection)) return;
+      const href = next.kind === "post"
+        ? postEditorHref(remote.publicationId, next.id)
+        : "/content?" + new URLSearchParams({ publication: remote.publicationId, template: next.id });
+      void flushRemotePost().then(() => window.location.assign(href));
+      return;
+    }
     changeContent((current) => ({
       ...current,
       activeNewsletter: selectionKey(next),
@@ -297,6 +330,20 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
       email: value.email,
     });
   }
+  function previewTemplate(value: NewsletterDesign, id: string) {
+    const sample = id === logoipsumNewsletterTemplate.id ? logoipsumSampleIssue : undefined;
+    setPreview({
+      kind: "email",
+      article: sample ?? {
+        ...article,
+        title: value.name,
+        emailSubject: value.name,
+        body: value.body,
+      },
+      email: value.email,
+    });
+  }
+
   function download() {
     const url = URL.createObjectURL(
       new Blob([JSON.stringify(library, null, 2)], {
@@ -355,7 +402,7 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
         current.activeView === "newsletter" ? { ...current, activeView: "page:home" } : current,
       true,
     );
-    router.push("/editor");
+    router.push("/editor?local=1");
   }
   const articlePatch = (patch: Partial<ArticleDocument>) =>
     act(() =>
@@ -366,6 +413,20 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
         }),
       ),
     );
+  if (!remote && !template && !library.records.length) {
+    return (
+      <main className={shell.recoveryScreen}>
+        <h1>Local newsletter drafts</h1>
+        <p>{state.error ?? "There are no newsletter drafts saved in this browser."}</p>
+        <button type="button" disabled={!state.writable} onClick={() => start(blankNewsletterDesign())}>
+          New local draft
+        </button>
+        {message && <p role="alert">{message}</p>}
+        <Link href="/dashboard/posts">Publication posts</Link>
+        <button type="button" onClick={openWebsite}>Local website drafts</button>
+      </main>
+    );
+  }
   return (
     <>
       <NewsletterDocument
@@ -405,11 +466,7 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
           remote={remote}
           recordPublished={!!record.published}
           publishedSlug={record.published?.slug}
-          records={(remote && !remote.postId ? [] : library.records).map((item) => ({
-            id: item.id,
-            name: item.draft.title,
-            published: !!item.published,
-          }))}
+          records={sidebarRecords}
           templates={saved}
           selected={currentSelection}
           saveLabel={state.status}
@@ -423,18 +480,7 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
           onUse={start}
           onEdit={edit}
           onPreview={openPreview}
-          onTemplatePreview={(value) =>
-            setPreview({
-              kind: "email",
-              article: {
-                ...article,
-                title: value.name,
-                emailSubject: value.name,
-                body: value.body,
-              },
-              email: value.email,
-            })
-          }
+          onTemplatePreview={previewTemplate}
           onSaveAs={(value) =>
             setNameDialog({
               design: {
@@ -458,18 +504,7 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
           onUse={start}
           onEdit={edit}
           onClose={() => setStartOpen(false)}
-          onPreview={(value) =>
-            setPreview({
-              kind: "email",
-              article: {
-                ...article,
-                title: value.name,
-                emailSubject: value.name,
-                body: value.body,
-              },
-              email: value.email,
-            })
-          }
+          onPreview={previewTemplate}
         />
       )}
       {nameDialog && (
@@ -522,6 +557,7 @@ export function ContentEditor({ onWebsite }: { onWebsite?: () => void }) {
             fallbackArticleLayout
           }
           article={preview.article}
+          publicationPosts={remotePreviewPosts}
           parts={workspace.parts}
           pages={workspace.pages}
           onClose={() => setPreview(null)}
@@ -556,7 +592,7 @@ type InterfaceProps = {
   onUse: (design: NewsletterDesign, id?: string) => void;
   onEdit: (template: SavedNewsletterTemplate) => void;
   onPreview: (kind: "web" | "email", design: NewsletterDesign) => void;
-  onTemplatePreview: (design: NewsletterDesign) => void;
+  onTemplatePreview: (design: NewsletterDesign, id: string) => void;
   onSaveAs: (design: NewsletterDesign) => void;
   onPrimary: (design: NewsletterDesign) => void;
   onDownload: () => void;

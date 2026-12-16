@@ -1523,6 +1523,12 @@
 .paddingLink {
   border-left: 0;
 }
+.borderInputs {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.borderInputs label:last-child input {
+  border-radius: 0 3px 3px 0;
+}
 .paddingInputs input::placeholder {
   color: #a2aab7;
   font-size: 9px;
@@ -1940,6 +1946,41 @@
   color: #9099aa;
   font-size: 10px;
   line-height: 1.6;
+}
+.pageCssField {
+  display: grid;
+  gap: 8px;
+}
+.pageCssField textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  padding: 8px;
+  border: 1px solid #e1e5ec;
+  border-radius: 5px;
+  background: #f6f7fa;
+  color: #35415b;
+  font: 11px/1.55 ui-monospace, monospace;
+}
+.pageCssField button {
+  justify-self: start;
+  padding: 6px 10px;
+  border: 1px solid #d9dfea;
+  border-radius: 5px;
+  background: #fff;
+  color: #35415b;
+  font-size: 11px;
+  cursor: pointer;
+}
+.pageCssField button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.pageCssError {
+  margin: 0;
+  color: #aa3734;
+  font-size: 11px;
 }
 .assetGrid {
   display: grid;

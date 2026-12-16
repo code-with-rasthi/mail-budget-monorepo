@@ -4,13 +4,16 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useReducer,
   useRef,
   useState,
   type CSSProperties,
+  type FormEvent,
   type ReactNode,
 } from "react";
 import type { PuckContext } from "@puckeditor/core";
+import { API_URL } from "@/lib/api";
 import type { BlockStyle } from "@/components/editor/mock-data";
 import {
   usesLegacyWidgetStyles,
@@ -26,9 +29,13 @@ import { safeClasses } from "../shared/responsive-style";
 import { hasPhonePadding, paddingStyles } from "../shared/padding";
 import { hasPhoneMargin, marginStyles } from "../shared/margin";
 import { useWebsiteEnvironment } from "./environment";
-import { boxStyle, type CarouselSettings, type VideoItem } from "./model";
+import { resolvePageLink } from "./page-links";
+import { boxStyle, websiteStyle, type CarouselSettings, type VideoItem } from "./model";
 import {
+  carouselCenteredOrder,
   carouselIndex,
+  carouselMoveCount,
+  carouselStartIndex,
   carouselWindow,
   safeWebsiteLink,
   isCurrentPageLink,
@@ -60,7 +67,7 @@ export function BlockFrame({
   id,
   name,
   anchor,
-  style,
+  style: authoredStyle,
   puck,
   children,
   className = "",
@@ -77,6 +84,10 @@ export function BlockFrame({
   buttonHover?: Partial<ButtonHoverStyle>;
   sitePart?: "header" | "footer";
 }) {
+  // Starter documents may store only the settings they override.
+  const style = typeof authoredStyle.fontUnit === "string"
+    ? authoredStyle
+    : websiteStyle("Section", { ...authoredStyle, styleVersion: authoredStyle.styleVersion });
   const env = useWebsiteEnvironment();
   const ref = useRef<HTMLDivElement>(null);
   // Inline Puck blocks need this root ref. Keep it stable across editor updates:
@@ -258,7 +269,7 @@ export function MenuWidget({
   items: { label: string; href: string; pageId?: string }[];
   layout: "horizontal" | "vertical";
 }) {
-  const { editing, pages, pagePath = "/" } = useWebsiteEnvironment();
+  const { editing, pages, pagePath = "/", published, resolveHref } = useWebsiteEnvironment();
   const [open, setOpen] = useState(false);
   return (
     <nav
@@ -281,16 +292,11 @@ export function MenuWidget({
       )}
       <div className={styles.menuLinks} data-open={open || undefined}>
         {items.map((item, index) => {
-          const href = safeWebsiteLink(
-            item.pageId
-              ? (pages?.find((page) => page.id === item.pageId)?.path ?? "#") +
-                  (item.href.startsWith("#") ? item.href : "")
-              : item.href,
-          );
+          const href = resolvePageLink(item.href, item.pageId, pages, published);
           return (
             <a
               key={index}
-              href={href}
+              href={resolveHref?.(href) ?? href}
               aria-current={isCurrentPageLink(href, pagePath) ? "page" : undefined}
               onClick={(event) => {
                 if (editing) event.preventDefault();
@@ -326,10 +332,52 @@ export function SubscribeWidget({
   showIcon?: boolean;
   hover?: Partial<ButtonHoverStyle>;
 }) {
-  const { editing } = useWebsiteEnvironment();
+  const { editing, publicationSlug } = useWebsiteEnvironment();
   const [message, setMessage] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const button = subscribeButtonPresentation(compact, showIcon, label);
   const interaction = buttonHoverPresentation(hover);
+
+  async function subscribe(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (editing || submitting) return;
+    if (!publicationSlug) {
+      setMessage("Demo only — no subscription was saved.");
+      return;
+    }
+
+    const form = event.currentTarget;
+    const email = new FormData(form).get("email");
+    setSubmitting(true);
+    setMessage("Subscribing…");
+    try {
+      const response = await fetch(
+        API_URL + "/v1/public/sites/" + encodeURIComponent(publicationSlug) + "/subscribe",
+        {
+          method: "POST",
+          credentials: "omit",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email }),
+        },
+      );
+
+      if (response.status === 400) {
+        setMessage("Enter a valid email address and try again.");
+      } else if (response.status === 429) {
+        setMessage("Too many attempts. Wait a minute and try again.");
+      } else if (response.ok) {
+        form.reset();
+        setMessage("Thanks for signing up.");
+      } else {
+        setMessage("We couldn’t save your signup. Please try again.");
+      }
+    } catch {
+      setMessage("We couldn’t connect. Check your connection and try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
     <div
       className={styles.subscribe}
@@ -338,23 +386,21 @@ export function SubscribeWidget({
       data-form-layout={resolveSubscribeLayout(layout, legacy, button.compact)}
       style={subscribeThemeVariables(theme, button.compact, legacy) as CSSProperties}
     >
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!editing) setMessage("Demo only — no subscription was saved.");
-        }}
-      >
+      <form onSubmit={subscribe} aria-busy={submitting}>
         <input
           aria-label="Email address"
           name="email"
           type="email"
           required
           placeholder={placeholder}
-          readOnly={editing}
+          readOnly={editing || submitting}
+          maxLength={254}
+          autoComplete="email"
         />
         <button
           type="submit"
           aria-label={button.ariaLabel}
+          disabled={submitting}
           {...interaction.attributes}
           style={interaction.variables as CSSProperties}
         >
@@ -444,6 +490,7 @@ export function PostCard({
   const env = useWebsiteEnvironment();
   const { editing } = env;
   const demo = isDemoArticle(post);
+  const articleHref = demo ? env.demoArticleHref?.(post) : env.articleHref?.(post);
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -453,10 +500,10 @@ export function PostCard({
         style={{ "--card-radius": `${radius}px` } as CSSProperties}
       >
         <a
-          href={safeWebsiteLink(demo ? post.href : (env.articleHref?.(post) ?? post.href))}
+          href={safeWebsiteLink(articleHref ?? post.href)}
           onClick={(event) => {
             if (event.defaultPrevented) return;
-            if (!editing && env.articleHref && !demo) return;
+            if (!editing && articleHref) return;
             if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
             if (!editing) setOpen(true);
@@ -464,26 +511,28 @@ export function PostCard({
         >
           {variant === "archive" ? (
             <div className={styles.archiveImage}>
-              <img
-                loading="lazy"
-                src={post.image}
-                alt={demo ? post.imageAlt : post.title}
-                className={styles.postImage}
-              />
+              {post.image && (
+                <img
+                  loading="lazy"
+                  src={post.image}
+                  alt={demo ? post.imageAlt : post.title}
+                  className={styles.postImage}
+                />
+              )}
               {showCategory && post.category && (
                 <span className={styles.categoryBadge} data-category={post.category}>
                   {post.category}
                 </span>
               )}
             </div>
-          ) : (
+          ) : post.image ? (
             <img
               loading="lazy"
               src={post.image}
               alt={demo ? post.imageAlt : post.title}
               className={styles.postImage}
             />
-          )}
+          ) : null}
           <div className={styles.postBody}>
             {showMeta && variant === "compact" && (
               <p className={styles.postMeta}>
@@ -792,14 +841,18 @@ export function VideoCard({
     </div>
   );
 }
+const slideAlignment = { top: "flex-start", center: "center", bottom: "flex-end" } as const;
+
 export function CarouselWidget({
   source,
+  name,
   posts,
   videos,
   settings,
   children,
 }: {
   source: string;
+  name?: string;
   posts: Article[];
   videos: VideoItem[];
   settings: CarouselSettings;
@@ -825,10 +878,12 @@ export function CarouselWidget({
     index,
     settings.loop,
   );
-  const move = (delta: number) => {
-    if (!editing && !playing)
-      setIndex((current) => carouselIndex(current, delta, stops, settings.loop));
+  const move = (direction: number, requestedCount = 1) => {
+    if (editing || playing) return;
+    const delta = direction * carouselMoveCount(requestedCount, stops);
+    setIndex((current) => carouselIndex(current, delta, stops, settings.loop));
   };
+  const moveByArrow = (direction: number) => move(direction, settings.slidesToMove);
   useEffect(() => {
     const element = carousel.current?.closest(`.${styles.page}`) || carousel.current;
     if (!element) return;
@@ -870,7 +925,12 @@ export function CarouselWidget({
     settings.loop,
     stops,
   ]);
-  if (source === "custom") return <CustomCarousel settings={settings}>{children}</CustomCarousel>;
+  if (source === "custom")
+    return (
+      <CustomCarousel settings={settings} label={name || "Custom slides carousel"}>
+        {children}
+      </CustomCarousel>
+    );
   if (!length)
     return <p className={styles.empty}>No carousel items. Add videos or adjust the post query.</p>;
   return (
@@ -891,11 +951,11 @@ export function CarouselWidget({
         if (event.target !== event.currentTarget) return;
         if (event.key === "ArrowRight") {
           event.preventDefault();
-          move(1);
+          moveByArrow(1);
         }
         if (event.key === "ArrowLeft") {
           event.preventDefault();
-          move(-1);
+          moveByArrow(-1);
         }
       }}
       onTouchStart={(event) => {
@@ -915,16 +975,17 @@ export function CarouselWidget({
           "--mobile-visible": Math.min(settings.mobileVisible, length),
           "--carousel-gap": `${settings.gap}px`,
           "--transition": `${settings.transition}ms`,
+          "--carousel-align": slideAlignment[settings.slideAlignment ?? "top"],
         } as CSSProperties
       }
     >
       {settings.arrows && (
-        <div className={styles.carouselControls}>
+        <div className={styles.carouselControls} data-placement={settings.arrowPlacement}>
           <button
             type="button"
             aria-label={`Previous ${source === "posts" ? "story" : "video"}`}
             disabled={playing || (!settings.loop && indexSafe === 0)}
-            onClick={() => move(-1)}
+            onClick={() => moveByArrow(-1)}
           >
             ⟵
           </button>
@@ -932,7 +993,7 @@ export function CarouselWidget({
             type="button"
             aria-label={`Next ${source === "posts" ? "story" : "video"}`}
             disabled={playing || (!settings.loop && indexSafe === stops - 1)}
-            onClick={() => move(1)}
+            onClick={() => moveByArrow(1)}
           >
             ⟶
           </button>
@@ -984,6 +1045,29 @@ export function CarouselWidget({
   );
 }
 
+function carouselSlides(track: HTMLElement) {
+  return Array.from(track.children).filter(
+    (child): child is HTMLElement =>
+      child instanceof HTMLElement &&
+      (child.hasAttribute("data-budgetly-block-id") || child.classList.contains(styles.customSlide)) &&
+      child.offsetWidth > 0,
+  );
+}
+
+function slideDistance(trackBox: DOMRect, slide: HTMLElement, center: boolean) {
+  const box = slide.getBoundingClientRect();
+  return box.left - trackBox.left + (center ? (box.width - trackBox.width) / 2 : 0);
+}
+
+function clearCarouselOrder(track: HTMLElement) {
+  if (!track.hasAttribute("data-infinite")) return;
+  track.removeAttribute("data-infinite");
+  track.style.removeProperty("--carousel-end-order");
+  for (const child of track.children) {
+    if (child instanceof HTMLElement) child.style.removeProperty("--carousel-order");
+  }
+}
+
 export function CustomCarousel({
   settings,
   children,
@@ -999,115 +1083,205 @@ export function CustomCarousel({
 }) {
   const { editing } = useWebsiteEnvironment();
   const viewport = useRef<HTMLDivElement>(null);
-  const [paused, setPaused] = useState(false);
-  const [position, setPosition] = useState({
-    index: 0,
-    count: 0,
-    atEnd: false,
-  });
+  const active = useRef<HTMLElement | null>(null);
   const animation = useRef(0);
-  function track() {
-    return viewport.current?.querySelector<HTMLElement>(`.${styles.customTrack}`);
-  }
-  function goTo(target: number) {
-    const element = track();
-    if (!element || editing) return;
+  const slideAnimations = useRef<Animation[]>([]);
+  const [paused, setPaused] = useState(false);
+  const [position, setPosition] = useState({ index: 0, count: 0, atEnd: false });
+  const centered = settings.layout === "center";
+  const infinite = centered && settings.infinite === true;
+  const loop = settings.loop || infinite;
+  const track = useCallback(
+    () => viewport.current?.querySelector<HTMLElement>(`:scope > .${styles.customTrack}`),
+    [],
+  );
+
+  const goTo = useCallback((element: HTMLElement, target: number, animate = true) => {
     cancelAnimationFrame(animation.current);
+    animation.current = 0;
     const start = element.scrollLeft;
-    const duration = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      ? 0
-      : settings.transition;
-    if (duration <= 0) {
-      element.scrollLeft = target;
+    const next = Math.min(Math.max(0, element.scrollWidth - element.clientWidth), Math.max(0, target));
+    const duration = animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? settings.transition
+      : 0;
+    if (!(duration > 0) || Math.abs(start - next) < 1) {
+      element.scrollLeft = next;
       return;
     }
     const begun = performance.now();
     const tick = (now: number) => {
       const progress = Math.min(1, (now - begun) / duration);
-      element.scrollLeft = start + (target - start) * (1 - Math.pow(1 - progress, 3));
-      if (progress < 1) animation.current = requestAnimationFrame(tick);
+      element.scrollLeft = start + (next - start) * (1 - Math.pow(1 - progress, 3));
+      animation.current = progress < 1 ? requestAnimationFrame(tick) : 0;
     };
     animation.current = requestAnimationFrame(tick);
-  }
-  function move(delta: number) {
+  }, [settings.transition]);
+
+  const selectSlide = useCallback((element: HTMLElement, slides: HTMLElement[], index: number, animate = true) => {
+    const slide = slides[index];
+    const rotate = infinite && !editing && slides.length >= 3;
+    const previous = rotate && slide && active.current !== slide && active.current &&
+      animate && settings.transition > 0 && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? slides.map((item) => item.getBoundingClientRect().left)
+      : null;
+
+    for (const running of slideAnimations.current) running.cancel();
+    slideAnimations.current = [];
+
+    if (rotate) {
+      // Keep the authored DOM order and place the neighbours around the active slide visually.
+      element.setAttribute("data-infinite", "");
+      element.style.setProperty("--carousel-end-order", String(slides.length));
+      carouselCenteredOrder(slides.length, index).forEach((slideIndex, order) => {
+        slides[slideIndex].style.setProperty("--carousel-order", String(order));
+      });
+    } else {
+      clearCarouselOrder(element);
+    }
+
+    if (centered && active.current !== slide) {
+      active.current?.removeAttribute("data-carousel-active");
+      slide?.setAttribute("data-carousel-active", "");
+      active.current = slide ?? null;
+    }
+    if (centered)
+      setPosition({ index, count: slides.length, atEnd: index >= slides.length - 1 });
+    if (!slide) return;
+    const bounds = element.getBoundingClientRect();
+    const scale = bounds.width / element.offsetWidth || 1;
+    goTo(element, element.scrollLeft + slideDistance(bounds, slide, centered) / scale, animate && !rotate);
+
+    if (previous) {
+      const maxTravel = slide.offsetWidth + settings.gap;
+      slides.forEach((item, itemIndex) => {
+        const offset = (previous[itemIndex] - item.getBoundingClientRect().left) / scale;
+        // A slide wrapping to the far side should enter there instead of crossing the centre.
+        if (Math.abs(offset) < 1 || Math.abs(offset) > maxTravel) return;
+        slideAnimations.current.push(item.animate(
+          [{ translate: `${offset}px 0` }, { translate: "0 0" }],
+          { duration: settings.transition, easing: "ease-out" },
+        ));
+      });
+    }
+  }, [centered, editing, goTo, infinite, settings.gap, settings.transition]);
+
+  const move = useCallback((direction: number, requestedCount = 1) => {
     const element = track();
-    if (!element) return;
-    const step =
-      (element.firstElementChild as HTMLElement | null)?.offsetWidth || element.clientWidth;
+    if (!element || editing) return;
+    const slides = carouselSlides(element);
+    const delta = direction * carouselMoveCount(requestedCount, slides.length);
+    if (centered) {
+      const index = active.current ? Math.max(0, slides.indexOf(active.current)) : 0;
+      selectSlide(element, slides, carouselIndex(index, delta, slides.length, loop));
+      return;
+    }
+    const step = slides[0]?.offsetWidth || element.clientWidth;
     const atEnd = element.scrollLeft >= element.scrollWidth - element.clientWidth - 3;
     const target =
-      settings.loop && delta > 0 && atEnd
+      loop && delta > 0 && atEnd
         ? 0
-        : settings.loop && delta < 0 && element.scrollLeft <= 0
+        : loop && delta < 0 && element.scrollLeft <= 0
           ? element.scrollWidth - element.clientWidth
           : element.scrollLeft + delta * (step + settings.gap);
-    goTo(Math.max(0, Math.min(element.scrollWidth - element.clientWidth, target)));
-  }
-  useEffect(() => {
-    const element = viewport.current?.querySelector<HTMLElement>(`.${styles.customTrack}`);
-    if (!element) return;
-    const update = () => {
-      const step =
-        (element.firstElementChild as HTMLElement | null)?.offsetWidth || element.clientWidth;
+    goTo(element, target);
+  }, [track, editing, centered, selectSlide, loop, settings.gap, goTo]);
+  const moveByArrow = (direction: number) => move(direction, settings.slidesToMove);
+
+  useLayoutEffect(() => {
+    const mountedTrack = track();
+    if (!mountedTrack) return;
+    const element = mountedTrack;
+    let timer = 0;
+    let width = element.clientWidth;
+    function syncEqual() {
+      const slides = carouselSlides(element);
+      const step = slides[0]?.offsetWidth || element.clientWidth;
       setPosition({
-        index: Math.round(element.scrollLeft / (step + settings.gap)),
-        count: element.children.length,
+        index: Math.max(0, Math.round(element.scrollLeft / (step + settings.gap)) || 0),
+        count: slides.length,
         atEnd: element.scrollLeft >= element.scrollWidth - element.clientWidth - 3,
       });
-    };
-    const resize = new ResizeObserver(update);
-    const mutation = new MutationObserver(update);
+    }
+    function syncCentered() {
+      const slides = carouselSlides(element);
+      const previous = active.current ? slides.indexOf(active.current) : -1;
+      selectSlide(
+        element,
+        slides,
+        previous >= 0 ? previous : carouselStartIndex(settings.startingSlide, slides.length),
+        false,
+      );
+    }
+    function onScroll() {
+      if (!centered) {
+        syncEqual();
+        return;
+      }
+      if (animation.current || editing || slideAnimations.current.some((item) => item.playState === "running"))
+        return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (animation.current || slideAnimations.current.some((item) => item.playState === "running"))
+          return;
+        const slides = carouselSlides(element);
+        const bounds = element.getBoundingClientRect();
+        const nearest = slides.reduce((best, slide, index) => {
+          const distance = Math.abs(slideDistance(bounds, slide, true));
+          return distance < best.distance ? { index, distance } : best;
+        }, { index: 0, distance: Infinity });
+        if (slides.length > 0 && (
+          slides[nearest.index] !== active.current || (infinite && nearest.distance > 1)
+        )) selectSlide(element, slides, nearest.index);
+      }, 130);
+    }
+    if (centered) syncCentered();
+    else {
+      const slides = carouselSlides(element);
+      selectSlide(element, slides, carouselStartIndex(settings.startingSlide, slides.length), false);
+      syncEqual();
+    }
+    const resize = new ResizeObserver(() => {
+      if (!centered) syncEqual();
+      else if (width !== element.clientWidth) {
+        width = element.clientWidth;
+        syncCentered();
+      }
+    });
+    const mutation = new MutationObserver(centered ? syncCentered : syncEqual);
     resize.observe(element);
     mutation.observe(element, { childList: true });
-    element.addEventListener("scroll", update);
+    element.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       resize.disconnect();
       mutation.disconnect();
-      element.removeEventListener("scroll", update);
+      element.removeEventListener("scroll", onScroll);
+      window.clearTimeout(timer);
       cancelAnimationFrame(animation.current);
+      animation.current = 0;
+      for (const running of slideAnimations.current) running.cancel();
+      slideAnimations.current = [];
+      clearCarouselOrder(element);
+      active.current?.removeAttribute("data-carousel-active");
+      active.current = null;
     };
-  }, [settings.gap]);
+  }, [centered, editing, infinite, selectSlide, settings.gap, settings.startingSlide, track]);
+
   useEffect(() => {
-    if (
-      editing ||
-      paused ||
-      !settings.autoplay ||
-      position.count < 2 ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    )
-      return;
-    const timer = window.setInterval(
-      () => {
-        const element = viewport.current?.querySelector<HTMLElement>(`.${styles.customTrack}`);
-        if (!element || document.visibilityState !== "visible") return;
-        const step =
-          ((element.firstElementChild as HTMLElement | null)?.offsetWidth || element.clientWidth) +
-          settings.gap;
-        const max = element.scrollWidth - element.clientWidth;
-        element.scrollTo({
-          left:
-            element.scrollLeft >= max - 3 && settings.loop
-              ? 0
-              : Math.min(max, element.scrollLeft + step),
-          behavior: "smooth",
-        });
-      },
-      Math.max(1000, settings.interval),
-    );
+    if (editing || paused || !settings.autoplay || position.count < 2) return;
+    const timer = window.setInterval(() => {
+      if (
+        document.visibilityState === "visible" &&
+        !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ) move(1);
+    }, Math.max(1000, settings.interval));
     return () => window.clearInterval(timer);
-  }, [
-    editing,
-    paused,
-    settings.autoplay,
-    settings.interval,
-    settings.loop,
-    settings.gap,
-    position.count,
-  ]);
+  }, [editing, paused, settings.autoplay, settings.interval, position.count, move]);
+
   return (
     <div
       ref={viewport}
       className={styles.carousel}
+      data-custom-layout={settings.layout}
       role="region"
       aria-roledescription="carousel"
       aria-label={label}
@@ -1122,7 +1296,7 @@ export function CustomCarousel({
         if (event.target !== event.currentTarget) return;
         if (["ArrowLeft", "ArrowRight"].includes(event.key)) {
           event.preventDefault();
-          move(event.key === "ArrowLeft" ? -1 : 1);
+          moveByArrow(event.key === "ArrowLeft" ? -1 : 1);
         }
       }}
       style={
@@ -1130,24 +1304,27 @@ export function CustomCarousel({
           "--visible": settings.visible,
           "--mobile-visible": settings.mobileVisible,
           "--carousel-gap": `${settings.gap}px`,
+          "--carousel-align": settings.slideAlignment
+            ? slideAlignment[settings.slideAlignment]
+            : "stretch",
         } as CSSProperties
       }
     >
       {settings.arrows && (
-        <div className={`${styles.carouselControls} ${controlsClassName}`}>
+        <div className={`${styles.carouselControls} ${controlsClassName}`} data-placement={settings.arrowPlacement}>
           <button
             type="button"
             aria-label={`Previous ${itemLabel}`}
-            disabled={!settings.loop && position.index === 0}
-            onClick={() => move(-1)}
+            disabled={position.count < 2 || (!loop && position.index === 0)}
+            onClick={() => moveByArrow(-1)}
           >
             ⟵
           </button>
           <button
             type="button"
             aria-label={`Next ${itemLabel}`}
-            disabled={!settings.loop && position.atEnd}
-            onClick={() => move(1)}
+            disabled={position.count < 2 || (!loop && position.atEnd)}
+            onClick={() => moveByArrow(1)}
           >
             ⟶
           </button>
@@ -1156,22 +1333,24 @@ export function CustomCarousel({
       {children}
       {settings.dots && (
         <div className={styles.carouselDots}>
-          {Array.from({ length: position.count }, (_, i) => (
+          {Array.from({ length: position.count }, (_, index) => (
             <button
+              key={index}
               type="button"
-              key={i}
-              aria-label={`Go to custom slide ${i + 1}`}
-              aria-current={position.index === i ? "true" : undefined}
+              aria-label={`Go to ${itemLabel} ${index + 1}`}
+              aria-current={position.index === index ? "true" : undefined}
               onClick={() => {
                 const element = track();
-                const step =
-                  ((element?.firstElementChild as HTMLElement | null)?.offsetWidth || 0) +
-                  settings.gap;
-                goTo(i * step);
+                if (element && !editing) selectSlide(element, carouselSlides(element), index);
               }}
             />
           ))}
         </div>
+      )}
+      {centered && position.count > 0 && (
+        <span className={styles.srOnly} aria-live={settings.autoplay ? "off" : "polite"}>
+          Slide {position.index + 1} of {position.count}
+        </span>
       )}
     </div>
   );

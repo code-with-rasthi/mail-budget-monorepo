@@ -5,12 +5,13 @@ import { BlockFrame } from "../puck/website/widgets";
 import { imageObjectFit } from "../puck/website/widget-style";
 import { templatePagePath } from "../puck/website/page-links";
 import { useWebsiteEnvironment } from "../puck/website/environment";
-import { defaultContentLibrary } from "./fixtures";
+import { articlePreviewRecord } from "./fixtures";
 import { contentUrl } from "./render";
 import { WebArticleBody } from "./web-body";
 import { withArticleAuthors } from "./authors";
 import { AuthorAvatar } from "./author-avatar";
 import { articleShareLinks } from "./article-links";
+import { isDemoArticle } from "./demo/articles";
 import styles from "./article-header.module.css";
 const subscribeOrigin = () => () => {};
 const browserOrigin = () => window.location.origin;
@@ -41,8 +42,12 @@ export function ArticleWidget({
   showFacebook?: boolean;
 }) {
   const env = useWebsiteEnvironment();
+  const pageLink = (id: "home" | "newsletter") => {
+    const href = templatePagePath(id, env.pages);
+    return env.resolveHref?.(href) ?? href;
+  };
   const origin = useSyncExternalStore(subscribeOrigin, browserOrigin, serverOrigin);
-  const source = env.article ?? (env.editing ? defaultContentLibrary.records[0].draft : undefined);
+  const source = env.article ?? (env.editing ? articlePreviewRecord.draft : undefined);
   const article = source ? withArticleAuthors(source, env.authorProfiles) : undefined;
   if (!article)
     return (
@@ -76,13 +81,13 @@ export function ArticleWidget({
         <nav aria-label="Article breadcrumbs">
           <ol className={styles.breadcrumbs}>
             <li>
-              <a href={templatePagePath("home", env.pages)}>
+              <a href={pageLink("home")}>
                 {env.publicationName ?? "Your Publication"}
               </a>
               <span aria-hidden="true">/</span>
             </li>
             <li>
-              <a href={templatePagePath("newsletter", env.pages)}>Newsletter</a>
+              <a href={pageLink("newsletter")}>Newsletter</a>
               {((showCategory && article.category) || showTitle) && (
                 <span aria-hidden="true">/</span>
               )}
@@ -130,7 +135,8 @@ export function ArticleWidget({
       {kind === "share" && (
         <nav aria-label="Share article" className={styles.shares}>
           {articleShareLinks(
-            env.articleHref?.(article) ?? `/articles/${article.slug}`,
+            (isDemoArticle(article) ? env.demoArticleHref?.(article) : undefined) ??
+              env.articleHref?.(article) ?? `/articles/${article.slug}`,
             env.publicationUrl ?? origin,
             article.title,
           )
@@ -166,13 +172,13 @@ export function ArticleWidget({
           style={{
             display: "block",
             width: "100%",
-            height: props.style.heightMode === "Fixed" ? "100%" : "auto",
+            height: ["Fixed", "Fill"].includes(props.style.heightMode) ? "100%" : "auto",
             objectFit: imageObjectFit(props.style.fit),
             borderRadius: "inherit",
           }}
         />
       )}
-      {kind === "body" && <WebArticleBody data={article.body} />}
+      {kind === "body" && <WebArticleBody data={article.body} resolveHref={env.resolveHref} />}
     </BlockFrame>
   );
 }

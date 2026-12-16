@@ -6,7 +6,8 @@ import { useEffect, useRef, useState } from "react";
 import { Render, type Data } from "@puckeditor/core";
 import { websiteConfig } from "@/puck/website/config";
 import { WebsiteEnvironmentContext, type SiteParts } from "@/puck/website/environment";
-import { defaultContentLibrary } from "@/content/fixtures";
+import { emptyContentLibrary } from "@/content/fixtures";
+import type { Article } from "@/puck/website/queries";
 import { findArticle, publishedArticles } from "@/content/library";
 import { useContentLibrary } from "@/content/store";
 import type { ArticleDocument } from "@/content/model";
@@ -26,6 +27,7 @@ export function WebsitePreview({
   activePageId,
   article,
   articleTemplate,
+  publicationPosts,
 }: {
   data: Data;
   parts: SiteParts;
@@ -33,6 +35,7 @@ export function WebsitePreview({
   activePageId?: string;
   article?: ArticleDocument;
   articleTemplate?: Data;
+  publicationPosts?: { publicationId: string; articles: Article[] };
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -40,7 +43,7 @@ export function WebsitePreview({
   const scroll = useRef<HTMLDivElement>(null);
   const design = useWebsiteTemplate();
   const contentState = useContentLibrary();
-  const library = contentState?.library ?? defaultContentLibrary;
+  const library = publicationPosts ? emptyContentLibrary : contentState?.library ?? emptyContentLibrary;
   const [location, setLocation] = useState({
     id: activePageId ?? "",
     hash: "",
@@ -50,10 +53,9 @@ export function WebsitePreview({
   const [notice, setNotice] = useState("");
   const currentPage = pages.find((page) => page.id === location.id);
   const currentArticle = location.slug
-    ? article?.slug === location.slug
-      ? article
-      : findArticle(library, location.slug, !!article)
+    ? article?.slug === location.slug ? article : findArticle(library, location.slug, !!article)
     : undefined;
+  const currentArticlePath = currentArticle ? `/articles/${currentArticle.slug}` : undefined;
   const currentData: Data = currentArticle
     ? (articleTemplate ?? design?.articleTemplate ?? fallbackArticleLayout)
     : !location.id || location.id === activePageId
@@ -62,6 +64,7 @@ export function WebsitePreview({
   function navigate(href: string) {
     if (!href.startsWith("/") || href.startsWith("//")) return false;
     const url = new URL(href, window.location.origin);
+    if (publicationPosts && url.pathname === "/content") return false;
     const articleSlug = url.pathname.match(/^\/articles\/([a-z0-9-]+)\/?$/)?.[1];
     if (articleSlug) {
       if (!findArticle(library, articleSlug)) {
@@ -137,7 +140,7 @@ export function WebsitePreview({
           <h2>Website preview</h2>
           <p>
             {currentArticle
-              ? `${currentArticle.title} · /articles/${currentArticle.slug}`
+              ? `${currentArticle.title} · ${currentArticlePath}`
               : currentPage
                 ? `${currentPage.name} · ${currentPage.path}`
                 : String(currentData.root.props?.title || "Your Publication")}
@@ -154,10 +157,12 @@ export function WebsitePreview({
                 ? library.records.find((record) => record.id === selected.slice(8))
                 : undefined;
               setLocation({
-                id: next ? "" : selected,
+                id: next || selected === `article:${article?.id}` ? "" : selected,
                 hash: "",
                 visit: location.visit + 1,
-                slug: next ? ((article ? next.draft : next.published)?.slug ?? "") : "",
+                slug: next
+                  ? ((article ? next.draft : next.published)?.slug ?? "")
+                  : selected === `article:${article?.id}` ? article?.slug ?? "" : "",
               });
             }}
           >
@@ -176,6 +181,9 @@ export function WebsitePreview({
                   </option>
                 ))}
             </optgroup>
+            {article && !library.records.some((record) => record.id === article.id) && (
+              <option value={`article:${article.id}`}>{article.title}</option>
+            )}
           </select>
           {(["desktop", "tablet", "mobile"] as const).map((item) => (
             <button
@@ -211,17 +219,14 @@ export function WebsitePreview({
         >
           <WebsiteEnvironmentContext.Provider
             value={{
-              articles: publishedArticles(library, false),
-              placeholderArticles: publishedArticles(library, true),
+              articles: publicationPosts?.articles ?? publishedArticles(library),
               article: currentArticle,
               authorProfiles: library.authors,
-              articleHref: (post) =>
-                `/articles/${library.records.find((record) => record.id === post.id)?.published?.slug ?? post.id}`,
-              publicationId: "flywill",
+              articleHref: (post) => publicationPosts ? post.href
+                : `/articles/${library.records.find((record) => record.id === post.id)?.published?.slug ?? post.id}`,
+              publicationId: publicationPosts?.publicationId ?? "flywill",
               editing: false,
-              pagePath: currentArticle
-                ? `/articles/${currentArticle.slug}`
-                : (currentPage?.path ?? "/"),
+              pagePath: currentArticlePath ?? currentPage?.path ?? "/",
               parts,
               pages,
               newTabHref: (href) => draftPreviewHref(href, pages),

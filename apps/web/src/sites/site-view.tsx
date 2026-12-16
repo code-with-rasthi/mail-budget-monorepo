@@ -75,6 +75,8 @@ export function SiteView({
         publicationName: site.publication.name,
         publicationUrl: `https://${site.host}`,
         editing: false,
+        published: true,
+        publicationSlug: site.publication.slug,
         pagePath,
         parts: { header: parts.header ?? EMPTY, footer: parts.footer ?? EMPTY },
         pages: pages.map((page) => ({ id: page.id, name: page.title, path: page.path })),

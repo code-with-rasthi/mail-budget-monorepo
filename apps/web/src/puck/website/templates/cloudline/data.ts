@@ -1,5 +1,5 @@
 import type { Article } from "../../queries";
-import { cloudlineAssets as a } from "./assets";
+import { cloudlineAssets as a } from "./assets.ts";
 
 export const demoArticles: Article[] = [
   {

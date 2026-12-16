@@ -7,7 +7,7 @@ import { WebsiteEnvironmentContext } from "@/puck/website/environment";
 import { draftPreviewHref } from "@/puck/website/page-links";
 import { createWorkspaceRepository, WORKSPACE_KEY } from "./workspace-model";
 import { useContentLibrary } from "@/content/store";
-import { defaultContentLibrary } from "@/content/fixtures";
+import { emptyContentLibrary } from "@/content/fixtures";
 import { publishedArticles } from "@/content/library";
 
 const subscribe = (callback: () => void) => {
@@ -32,7 +32,7 @@ export function StandaloneDraftPreview() {
     }
   }, [raw]);
   const content = useContentLibrary();
-  const library = content?.library || defaultContentLibrary;
+  const library = content?.library ?? emptyContentLibrary;
   const workspace = loaded?.workspace;
   const id = raw !== null ? new URL(window.location.href).searchParams.get("page") : null;
   const page = workspace?.pages.find((item) => item.id === id);
@@ -59,14 +59,13 @@ export function StandaloneDraftPreview() {
       <main style={{ padding: 40, fontFamily: "Arial,sans-serif" }}>
         <h1>Saved page unavailable</h1>
         <p>Save this website in the editor on the same browser, then open the page again.</p>
-        <Link href="/editor">Return to the editor</Link>
+        <Link href="/editor?local=1">Open local drafts</Link>
       </main>
     );
   return (
     <WebsiteEnvironmentContext.Provider
       value={{
-        articles: publishedArticles(library, false),
-        placeholderArticles: publishedArticles(library, true),
+        articles: publishedArticles(library),
         authorProfiles: library.authors,
         publicationId: "flywill",
         editing: false,

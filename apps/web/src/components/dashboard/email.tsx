@@ -3,22 +3,20 @@ import Link from "next/link";
 import { useState } from "react";
 import { useDashboard } from "@/dashboard/store";
 import { formatDate } from "@/dashboard/model";
+import { postEditorHref, usePosts } from "@/dashboard/posts-api";
+import { publicationPostsHref } from "@/lib/editor-routes";
 import { Icon } from "./icon";
 import { Badge, Button, DemoNote, Empty, Field, Modal, PageIntro, Panel } from "./ui";
 import { TemplateVisual } from "./templates";
 import s from "./dashboard.module.css";
 export function EmailScreen() {
-  const { state, publication, templates, posts, setState, notify } = useDashboard();
+  const { state, publication, templates, notify } = useDashboard();
+  const { load } = usePosts(publication.id);
   const [test, setTest] = useState(false);
   const selected =
     templates.find((t) => t.id === state.selectedEmail[publication.id]) ??
     templates.find((t) => t.id === "weekly-letter")!;
-  const emails = posts.filter((p) => p.channels.includes("email"));
-  const published = emails.filter((p) => p.status === "Published");
-  const average = published.filter((p) => p.opens !== null);
-  const openRate = average.length
-    ? average.reduce((sum, p) => sum + p.opens!, 0) / average.length
-    : 0;
+  const emails = load.state === "ready" ? load.rows.filter((post) => post.post.sendEmail) : [];
   return (
     <>
       <PageIntro description="Good stories deserve a place in the inbox. Plan your next edition.">
@@ -26,25 +24,20 @@ export function EmailScreen() {
           <Icon name="mail" size={14} />
           Preview a test send
         </Button>
-        <Link href="/content" className={s.button + " " + s.primary}>
-          Open newsletter editor
+        <Link href={publicationPostsHref()} className={s.button + " " + s.primary}>
+          Open publication posts
           <Icon name="external" size={14} />
         </Link>
       </PageIntro>
       <div className={s.summaryCards}>
         {[
-          { label: "Sample editions", value: published.length.toString(), icon: "mail" },
-          {
-            label: "Scheduled in demo",
-            value: emails.filter((p) => p.status === "Scheduled").length.toString(),
-            icon: "clock",
-          },
-          { label: "Average open rate", value: openRate.toFixed(1) + "%", icon: "eye" },
+          { label: "Published editions", status: "Published", icon: "mail" },
+          { label: "Scheduled editions", status: "Scheduled", icon: "clock" },
         ].map((m) => (
           <Panel className={s.summaryCard} key={m.label}>
             <div>
               <p>{m.label}</p>
-              <strong>{m.value}</strong>
+              <strong>{load.state === "ready" ? emails.filter((post) => post.status === m.status).length : "—"}</strong>
             </div>
             <span className={s.softIcon}>
               <Icon name={m.icon} />
@@ -84,39 +77,20 @@ export function EmailScreen() {
             emails.slice(0, 5).map((p) => (
               <div className={s.recentPost} key={p.id}>
                 <div>
-                  <strong>{p.title}</strong>
-                  <small>
-                    {formatDate(p.date)} · {p.audience}
-                  </small>
+                  <a className={s.textLink} href={postEditorHref(publication.id, p.id)}>{p.title}</a>
+                  <small>{formatDate(p.date)}</small>
                 </div>
                 <div className={s.actions}>
                   <Badge status={p.status} />
-                  {p.status === "Scheduled" && (
-                    <Button
-                      variant="ghost"
-                      onClick={() => {
-                        setState((st) => ({
-                          ...st,
-                          posts: st.posts.map((post) =>
-                            post.id === p.id && post.publicationId === publication.id
-                              ? { ...post, status: "Draft" }
-                              : post,
-                          ),
-                        }));
-                        notify("Demo schedule cleared. No queued send exists.");
-                      }}
-                    >
-                      Clear schedule
-                    </Button>
-                  )}
                 </div>
               </div>
             ))
+          ) : load.state === "loading" ? (
+            <p role="status">Loading editions…</p>
+          ) : load.state === "error" ? (
+            <p role="status">{load.message}</p>
           ) : (
-            <Empty
-              title="Your first edition awaits"
-              description="Start shaping a story in Posts, or open the newsletter workspace."
-            />
+            <Empty title="No editions yet" description="Create a post and choose the email channel." />
           )}
         </Panel>
         <Panel className={s.panelPadded}>
@@ -144,7 +118,7 @@ export function EmailScreen() {
         </Panel>
       </div>
       <DemoNote>
-        Email metrics and schedules are sample data. No email campaigns or deliveries are created.
+        Email delivery and open-rate tracking are pending.
       </DemoNote>
       {test && (
         <Modal title="Preview a test send" onClose={() => setTest(false)}>

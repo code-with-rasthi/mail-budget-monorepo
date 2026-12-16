@@ -70,6 +70,7 @@ const SUMMARY_SELECT = {
   seoDescription: true,
   sendEmail: true,
   publishOnWeb: true,
+  audience: true,
   reviewRequestedAt: true,
   publishedAt: true,
   createdById: true,
@@ -325,6 +326,8 @@ export class PostsService {
    */
   async publish(actor: Membership, postId: string, version: number) {
     return this.prisma.$transaction(async (tx) => {
+      // Serialize claims on published slugs within the publication.
+      await tx.$queryRaw`SELECT id FROM publications WHERE id = ${actor.publicationId}::uuid FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM posts WHERE id = ${postId}::uuid FOR UPDATE`;
       const post = await this.findFull(tx, actor.publicationId, postId);
       if (post.version !== version) throw this.conflict(post);
@@ -338,18 +341,40 @@ export class PostsService {
       if (problems.length)
         throw apiError(400, 'cannot_publish', problems[0].message, problems);
 
+      const visibility = { publishOnWeb: post.publishOnWeb, audience: post.audience };
+      if (visibility.publishOnWeb && visibility.audience === 'EVERYONE') {
+        const conflict = await tx.post.findFirst({
+          where: {
+            id: { not: postId },
+            publicationId: actor.publicationId,
+            deletedAt: null,
+            status: 'PUBLISHED',
+            publishedVersion: { is: { slug: post.slug, ...visibility } },
+          },
+          select: { id: true },
+        });
+        if (conflict)
+          throw apiError(409, 'published_slug_taken', 'A published article already uses this URL', [
+            { path: 'slug', message: 'Choose a different article URL' },
+          ]);
+      }
+
       const existing = await tx.postVersion.findUnique({
         where: {
           postId_sourceVersion: { postId, sourceVersion: post.version },
         },
-        select: { id: true },
+        select: { id: true, publishOnWeb: true, audience: true },
       });
+      // Publishing an exact legacy revision can establish its missing visibility.
+      if (existing && (existing.publishOnWeb === null || existing.audience === null))
+        await tx.postVersion.update({ where: { id: existing.id }, data: visibility });
       const snapshot =
         existing ??
         (await tx.postVersion.create({
           data: {
             postId,
             sourceVersion: post.version,
+            ...visibility,
             title: post.title,
             slug: post.slug,
             excerpt: post.excerpt,

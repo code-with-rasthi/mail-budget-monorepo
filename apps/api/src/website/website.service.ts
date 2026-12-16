@@ -5,6 +5,7 @@ import { Prisma, type WebsitePartKind } from '../generated/prisma/client.js';
 import { FormsService } from '../forms/forms.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { WebsiteContent } from '../templates/catalog.js';
+import { blankWebsiteContent } from './blank-website.js';
 import { freePath, pathFromTitle, pathProblem } from './page-paths.js';
 import {
   PART_KINDS,
@@ -62,6 +63,17 @@ const partView = ({ kind, draft, ...rest }: PartRow) => ({
 });
 
 const json = (v: unknown) => v as Prisma.InputJsonValue;
+
+function bindPublishedPageLinks(value: Prisma.JsonValue, targets: Map<string, string>): Prisma.JsonValue {
+  if (!targets.size || value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map((item) => bindPublishedPageLinks(item, targets));
+  return Object.fromEntries(Object.entries(value).map(([key, child]) => [
+    key,
+    key === 'pageId' && typeof child === 'string'
+      ? targets.get(child) ?? child
+      : bindPublishedPageLinks(child!, targets),
+  ]));
+}
 const emptyPage = (title: string) => ({
   root: { props: { title } },
   content: [],
@@ -71,7 +83,7 @@ const websiteNotFound = () =>
   apiError(
     404,
     'website_not_found',
-    'This publication has no website yet. Choose a template to start one.',
+    'This publication has no website yet. Start from scratch or choose a template.',
   );
 const pageNotFound = () => apiError(404, 'page_not_found', 'Page not found');
 const pathError = (message: string, status = 400, code = 'invalid_path') =>
@@ -138,6 +150,19 @@ export class WebsiteService {
     };
   }
 
+  async createBlank(actor: Membership) {
+    await this.prisma.$transaction((tx) =>
+      this.replaceDrafts(tx, actor, {
+        templateId: null,
+        templateVersionId: null,
+        content: blankWebsiteContent(),
+        replace: false,
+        createOnly: true,
+      }),
+    );
+    return this.overview(actor.publicationId);
+  }
+
   /**
    * Starts the website from a catalog template: copies its pages, header,
    * footer and article layout. If the website already has pages, `replace`
@@ -193,6 +218,7 @@ export class WebsiteService {
       templateVersionId: string | null;
       content: WebsiteContent;
       replace: boolean;
+      createOnly?: boolean;
     },
   ): Promise<{ websiteId: string }> {
     const { content } = input;
@@ -201,6 +227,9 @@ export class WebsiteService {
       where: { publicationId: actor.publicationId },
       select: { id: true, _count: { select: { pages: true } } },
     });
+    if (existing && input.createOnly) {
+      throw apiError(409, 'website_exists', 'This publication already has a website.');
+    }
     if (existing?._count.pages && !input.replace) {
       throw apiError(
         409,
@@ -435,6 +464,7 @@ export class WebsiteService {
           revision: true,
           publishedAt: true,
           publishedVersion: { select: { sourceRevision: true } },
+          templateVersion: { select: { content: true } },
           pages: {
             select: { ...PAGE_FULL, type: true },
             orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
@@ -461,8 +491,17 @@ export class WebsiteService {
         { id: websiteId, publicationId: actor.publicationId },
         website.pages,
       );
-      const part = (kind: WebsitePartKind) =>
-        website.parts.find((p) => p.kind === kind)?.draft ?? null;
+      const byPath = new Map(website.pages.map((page) => [page.path, page.id]));
+      const source = website.templateVersion?.content as unknown as WebsiteContent | undefined;
+      const linkTargets = new Map<string, string>();
+      for (const page of source?.pages ?? []) {
+        const id = byPath.get(page.path);
+        if (id) linkTargets.set(page.key, id);
+      }
+      const part = (kind: WebsitePartKind) => bindPublishedPageLinks(
+        website.parts.find((p) => p.kind === kind)?.draft ?? null,
+        linkTargets,
+      );
       const snapshot = {
         schemaVersion: WEBSITE_SCHEMA_VERSION,
         pages: website.pages.map((p) => ({
@@ -472,7 +511,7 @@ export class WebsiteService {
           title: p.title,
           seoTitle: p.seoTitle,
           seoDescription: p.seoDescription,
-          data: p.draft,
+          data: bindPublishedPageLinks(p.draft, linkTargets),
         })),
         parts: {
           header: part('HEADER'),

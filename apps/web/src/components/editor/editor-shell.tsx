@@ -20,6 +20,12 @@ import {
 } from "@/puck/website/config";
 import { websiteTemplates } from "@/puck/website/templates/registry";
 import {
+  needsLogoipsumAboutUpdate,
+  needsLogoipsumHomeUpdate,
+  updateLogoipsumAboutDraft,
+  updateLogoipsumDraft,
+} from "@/puck/website/templates/logoipsum/draft-update";
+import {
   rebindTemplatePageLinks,
   templatePageTargets,
 } from "@/puck/website/templates/template-model";
@@ -48,6 +54,7 @@ import type { NewsletterData } from "@/puck/newsletter/model";
 import { EditorIcon } from "./editor-icon";
 import { EditorSidebar, NavigationRail } from "./editor-sidebar";
 import { EditorDragProvider } from "./editor-drag";
+import { planElementDrop } from "./layer-drop";
 import {
   WEBSITE_WIDTHS,
   type WebsiteDevice,
@@ -110,11 +117,13 @@ import { EditorMediaContext, type EditorMedia } from "./editor-media";
 import { uploadImage, MAX_IMAGE_BYTES } from "@/lib/upload";
 import styles from "./editor-shell.module.css";
 import { useContentLibrary } from "@/content/store";
-import { defaultContentLibrary } from "@/content/fixtures";
+import { articlePreviewRecord, emptyContentLibrary } from "@/content/fixtures";
+import { usePosts, websiteArticles } from "@/dashboard/posts-api";
 import { publishedArticles } from "@/content/library";
 import { articleEmailTemplate } from "@/content/email-template";
 import { EmailArticleContext } from "@/content/email-context";
 import { ContentEditor } from "@/content/editor";
+import { localDraftsHref, localNewsletterHref, publicationPostsHref, publicationWebsiteHref } from "@/lib/editor-routes";
 
 const useEditorPuck = createUsePuck();
 const websiteBlocks: EditorBlockOption[] = WEBSITE_BLOCKS.map((block) => ({
@@ -144,24 +153,13 @@ export function EditorShell() {
   if (state.blocked)
     return (
       <main className={styles.recoveryScreen}>
-        <h1>
-          {state.blocked === "missing"
-            ? "This publication has no website yet"
-            : "The website couldn't be opened"}
-        </h1>
-        <p>
-          {state.blocked === "missing"
-            ? "Choose a design first. It creates your website's pages, header and footer, which you can then edit here."
-            : (state.error ?? "Please try again.")}
-        </p>
-        {state.blocked === "missing" ? (
-          <Link href="/dashboard/web-templates">Choose a design</Link>
-        ) : (
-          <button type="button" onClick={() => window.location.reload()}>
-            Try again
-          </button>
-        )}
+        <h1>The website couldn’t be opened</h1>
+        <p>{state.error ?? "Please try again."}</p>
+        <button type="button" onClick={() => window.location.reload()}>
+          Try again
+        </button>
         <Link href="/dashboard/website">Back to the dashboard</Link>
+        <a href={localDraftsHref}>Local drafts</a>
       </main>
     );
   if (!state.workspace)
@@ -248,6 +246,11 @@ export function EditorShell() {
       onTarget={transition}
       onMode={(next, session) => {
         if (next === mode) return;
+        if (next === "newsletter" && remote) {
+          changeWorkspace((current) => updateDocument(current, view, session.data), true);
+          void leaveEditor(publicationPostsHref(remote.publicationId));
+          return;
+        }
         const target = lastWebsite.current;
         const validTarget =
           target.startsWith("part:") ||
@@ -466,18 +469,51 @@ function EditorInterface({
     };
   }, [email, websiteDevice]);
   const contentState = useContentLibrary();
-  const contentLibrary = contentState?.library ?? defaultContentLibrary;
-  const [sampleArticleId, setSampleArticleId] = useState(
-    contentLibrary.records[0].id,
-  );
-  const sampleArticle = (
+  const contentLibrary = contentState?.library ?? emptyContentLibrary;
+  const { load: publicationPosts } = usePosts(remote?.publicationId);
+  const remoteArticles = remote
+    ? { publicationId: remote.publicationId, articles: publicationPosts.state === "ready"
+        ? websiteArticles(publicationPosts.rows, remote.publicationId) : [] }
+    : undefined;
+  const [sampleArticleId, setSampleArticleId] = useState(contentLibrary.records[0]?.id);
+  const sampleArticle = remote ? articlePreviewRecord.draft : (
     contentLibrary.records.find((record) => record.id === sampleArticleId) ??
-    contentLibrary.records[0]
+    contentLibrary.records[0] ?? articlePreviewRecord
   ).draft;
   const siteParts: SiteParts = workspace.parts;
   const activePage = workspace.pages.find(
     (item) => pageView(item.id) === websiteTarget,
   );
+  // Catalog templates are copied on the server. The browser-only upgrades must
+  // not run against owned API pages or compare independent catalog revisions.
+  const needsTemplateUpdate = !remote && (
+    needsLogoipsumHomeUpdate(workspace, websiteTarget) ||
+    needsLogoipsumAboutUpdate(workspace, websiteTarget)
+  );
+  const templateUpdateApplied = useRef(false);
+  const websiteInstance = workspace.instanceId;
+  useEffect(() => {
+    if (!needsTemplateUpdate || templateUpdateApplied.current) return;
+
+    let next = appState.data;
+    changeWorkspace((current) => {
+      if (current.instanceId !== websiteInstance || current.activeView !== websiteTarget)
+        return current;
+      const updated = needsLogoipsumAboutUpdate(current, websiteTarget)
+        ? updateLogoipsumAboutDraft(current, websiteTarget, appState.data)
+        : updateLogoipsumDraft(current, websiteTarget, appState.data);
+      if (updated !== current) {
+        templateUpdateApplied.current = true;
+        next = documentFor(updated, websiteTarget);
+      }
+      return updated;
+    });
+
+    // Workspace revisions stay outside the document history so undo never reapplies an update.
+    if (next !== appState.data)
+      dispatch({ type: "setData", data: next, recordHistory: true });
+  }, [appState.data, dispatch, needsTemplateUpdate, websiteInstance, websiteTarget]);
+
   const documentNames: Record<string, string> = Object.fromEntries([
     ...workspace.pages.map((item) => [pageView(item.id), item.name]),
     ["part:header", "Global header"],
@@ -617,13 +653,10 @@ function EditorInterface({
       );
       if (parent) destination = { zone: parent.zone, index: parent.index + 1 };
     }
+    const action = planElementDrop(appState.data, api.config, type, destination.zone, destination.index);
+    if (!action) return;
     pendingSelection.current = { selector: destination };
-    dispatch({
-      type: "insert",
-      componentType: type,
-      destinationZone: destination.zone,
-      destinationIndex: destination.index,
-    });
+    dispatch(action);
   }
   function insertPreset(presetId: string) {
     const preset = presets.find((item) => item.id === presetId);
@@ -743,11 +776,10 @@ function EditorInterface({
     <EmailArticleContext.Provider value={sampleArticle}>
       <WebsiteEnvironmentContext.Provider
         value={{
-          articles: publishedArticles(contentLibrary, false),
-          placeholderArticles: publishedArticles(contentLibrary, true),
+          articles: remoteArticles?.articles ?? publishedArticles(contentLibrary),
           article: sampleArticle,
-          authorProfiles: contentLibrary.authors,
-          publicationId: "flywill",
+          authorProfiles: remote ? undefined : contentLibrary.authors,
+          publicationId: remoteArticles?.publicationId ?? "flywill",
           editing: !email,
           pagePath: activePage?.path ?? "/",
           parts: siteParts,
@@ -782,14 +814,14 @@ function EditorInterface({
             className={`${styles.shell} ${!panelOpen ? styles.panelCollapsed : ""}`}
           >
             <Link
-              href={remote ? "/dashboard/website" : "/"}
+              href={remote ? publicationWebsiteHref(remote.publicationId) : "/"}
               className={styles.homeButton}
               aria-label={remote ? "Back to the dashboard" : "Back to Budgetly"}
               title={remote ? "Back to the dashboard" : "Back to Budgetly"}
               onClick={(event) => {
                 if (!remote) return flushWorkspace();
                 event.preventDefault();
-                void leaveEditor("/dashboard/website");
+                void leaveEditor(publicationWebsiteHref(remote.publicationId));
               }}
             >
               <EditorIcon name="home" size={18} />
@@ -933,11 +965,11 @@ function EditorInterface({
                         Edit article template
                       </button>
                       <Link
-                        href={remote ? "/dashboard/posts" : "/content"}
+                        href={remote ? publicationPostsHref(remote.publicationId) : localNewsletterHref}
                         onClick={(event) => {
                           if (!remote) return flushWorkspace();
                           event.preventDefault();
-                          void leaveEditor("/dashboard/posts");
+                          void leaveEditor(publicationPostsHref(remote.publicationId));
                         }}
                       >
                         Write articles ↗
@@ -967,11 +999,11 @@ function EditorInterface({
                         Use shared body
                       </button>
                       <Link
-                        href={remote ? "/dashboard/posts" : "/content"}
+                        href={remote ? publicationPostsHref(remote.publicationId) : localNewsletterHref}
                         onClick={(event) => {
                           if (!remote) return flushWorkspace();
                           event.preventDefault();
-                          void leaveEditor("/dashboard/posts");
+                          void leaveEditor(publicationPostsHref(remote.publicationId));
                         }}
                       >
                         Write articles ↗
@@ -1363,6 +1395,22 @@ function EditorInterface({
                     : undefined
                 }
                 value={appState.data.root.props as Partial<WebsiteRoot>}
+                onApplyCss={
+                  activePage
+                    ? (customCss) =>
+                        dispatch({
+                          type: "setData",
+                          data: (previous) => ({
+                            ...previous,
+                            root: {
+                              ...previous.root,
+                              props: { ...previous.root.props, customCss },
+                            },
+                          }),
+                          recordHistory: true,
+                        })
+                    : undefined
+                }
                 onChange={(patch) =>
                   dispatch({
                     type: "replaceRoot",
@@ -1426,6 +1474,7 @@ function EditorInterface({
               article={
                 websiteTarget === "article-template" ? sampleArticle : undefined
               }
+              publicationPosts={remoteArticles}
               onClose={() => setPreviewOpen(false)}
             />
           )}

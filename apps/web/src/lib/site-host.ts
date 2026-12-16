@@ -25,3 +25,16 @@ export function siteHostname(rawHost: string | null, rootDomain: string): string
 
 /** Internal route that renders public sites: /sites/<host>/<path>. */
 export const SITES_ROUTE = "/sites";
+
+/**
+ * A publication's public site address: https://<slug>.<root>. In development,
+ * without a site domain set, sites are served at http://<slug>.localhost:3000.
+ */
+export function publicationSiteUrl(
+  slug: string,
+  rootDomain: string | undefined,
+  development: boolean,
+): string {
+  if (!rootDomain && development) return `http://${slug}.localhost:3000`;
+  return `https://${slug}.${rootDomain ?? "mailbudget.app"}`;
+}

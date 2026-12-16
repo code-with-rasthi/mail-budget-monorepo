@@ -945,6 +945,15 @@
   min-height: 28px;
   border-radius: 6px;
 }
+.chartMessage {
+  display: grid;
+  place-items: center;
+  min-height: 218px;
+  padding: 20px;
+  color: #55555e;
+  text-align: center;
+  font-size: 13px;
+}
 .chart {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -1987,6 +1996,59 @@
   height: 18px;
   accent-color: var(--accent);
 }
+.welcomeEmailHint {
+  display: block;
+  margin-top: 5px;
+  color: #766b80;
+  font-size: 11px;
+}
+.notificationRow .welcomeEmailSwitch {
+  appearance: none;
+  flex: none;
+  display: grid;
+  align-items: center;
+  width: 40px;
+  height: 23px;
+  padding: 3px;
+  margin: 0;
+  border: 1px solid #a596ae;
+  border-radius: 999px;
+  background: #ebe6ee;
+  cursor: pointer;
+}
+.welcomeEmailSwitch::before {
+  content: "";
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px #0003;
+}
+.welcomeEmailSwitch:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.welcomeEmailSwitch:checked::before {
+  justify-self: end;
+}
+.welcomeEmailSwitch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.welcomeEmailSwitch:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+@media (forced-colors: active) {
+  .notificationRow .welcomeEmailSwitch {
+    appearance: auto;
+    width: 18px;
+    height: 18px;
+  }
+  .welcomeEmailSwitch::before {
+    content: none;
+  }
+}
 .teamRow {
   display: flex;
   align-items: center;
@@ -2558,16 +2620,6 @@
   min-height: 26px;
   padding: 4px 16px;
 }
-.metric:has(.sparkline) {
-  padding-bottom: 14px;
-}
-.sparkline {
-  display: block;
-  width: 100%;
-  height: 50px;
-  margin-top: 12px;
-}
-
 @media (max-height: 760px) and (min-width: 761px) {
   .sidebar .brand {
     margin-bottom: 16px;
@@ -2665,6 +2717,22 @@
 }
 
 /* Website screen */
+.blankWebsiteVisual {
+  display: grid;
+  place-items: center;
+  background: #f6f3f8;
+  color: #776780;
+}
+.websiteStarter {
+  width: min(100%, 1080px);
+  margin: 0 auto 32px;
+}
+.websiteStarter .templateGrid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+}
+.websiteStarter > p {
+  margin-bottom: 12px;
+}
 .websiteTop {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);

@@ -70,7 +70,7 @@ export function normalizedBodyStyle(value: Partial<BodyStyle> = {}): BodyStyle {
 /** Rebuild the small rich-text vocabulary; authored attributes/HTML never pass through. */
 export function renderRichText(
   value: unknown,
-  options: { email?: boolean; baseUrl?: string } = {},
+  options: { email?: boolean; baseUrl?: string; resolveHref?: (href: string) => string } = {},
 ) {
   const allowed = new Set([
     "p",
@@ -102,7 +102,8 @@ export function renderRichText(
           baseUrl: options.baseUrl,
           web: !options.email,
         });
-        return `<a${href ? ` href="${escapeContent(href)}"` : ""} style="color:#2370d5;text-decoration:underline;">`;
+        const link = href && (options.resolveHref?.(href) ?? href);
+        return `<a${link ? ` href="${escapeContent(link)}"` : ""} style="color:#2370d5;text-decoration:underline;">`;
       }
       const style =
         tag === "p"
@@ -120,6 +121,7 @@ export function renderBody(
   target: "web" | "email",
   baseUrl?: string,
   availableWidth = 552,
+  resolveHref?: (href: string) => string,
 ) {
   const issues: { blockId: string; message: string }[] = [];
   const email = target === "email";
@@ -143,10 +145,10 @@ export function renderBody(
         const surface = `padding:${s.padding}px;background-color:${s.background};border-radius:${s.radius}px;${typography}`;
         const inner = Math.max(24, available - s.padding * 2);
         let html = "";
-        if (node.type === "BodyText") html = renderRichText(p.html, { email, baseUrl });
+        if (node.type === "BodyText") html = renderRichText(p.html, { email, baseUrl, resolveHref });
         else if (node.type === "BodyHeading") {
           const tag = p.level === "h3" ? "h3" : "h2";
-          html = `<${tag} style="margin:0;font-size:inherit;line-height:inherit;">${renderRichText(p.html, { email, baseUrl })}</${tag}>`;
+          html = `<${tag} style="margin:0;font-size:inherit;line-height:inherit;">${renderRichText(p.html, { email, baseUrl, resolveHref })}</${tag}>`;
         } else if (node.type === "BodyImage") {
           const src = contentUrl(p.src, { image: true, web: !email, baseUrl });
           if (!src)
@@ -158,7 +160,8 @@ export function renderBody(
             ? `<img src="${escapeContent(src)}" alt="${escapeContent(p.alt)}"${email ? ` width="${Math.round(inner)}"` : ""} style="display:block;width:100%;height:auto;border-radius:${s.radius}px;" />`
             : "<p>Choose an image URL</p>";
         } else if (node.type === "BodyButton") {
-          const href = contentUrl(p.href, { web: !email, baseUrl });
+          const source = contentUrl(p.href, { web: !email, baseUrl });
+          const href = source && (resolveHref?.(source) ?? source);
           if (!href)
             issues.push({ blockId: p.id, message: `${p.name ?? "Button"}: enter a valid link.` });
           html = `<a${href ? ` href="${escapeContent(href)}"` : ""} style="display:inline-block;background-color:#2370d5;color:#ffffff;padding:12px 20px;border-radius:${s.radius}px;text-decoration:none;font-weight:600;">${escapeContent(p.label)}</a>`;
