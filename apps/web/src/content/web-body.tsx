@@ -5,8 +5,9 @@ import styles from "./content.module.css";
 export function WebArticleBody({
   data,
   resolveHref,
-}: { data: BodyData; resolveHref?: (href: string) => string }) {
-  const result = renderBody(data, "web", undefined, undefined, resolveHref);
+  target = "web",
+}: { data: BodyData; resolveHref?: (href: string) => string; target?: "web" | "email" }) {
+  const result = renderBody(data, target, undefined, undefined, resolveHref, target === "email");
   return (
     <div className={styles.body}>
       {result.issues.length > 0 && <p role="alert">Some article blocks could not be rendered.</p>}

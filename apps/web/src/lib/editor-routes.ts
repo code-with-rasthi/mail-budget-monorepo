@@ -1,7 +1,6 @@
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const localDraftsHref = "/editor?local=1";
-export const localNewsletterHref = "/content?local=1";
 
 export function publicationPostsHref(publicationId?: string) {
   return publicationId ? "/dashboard/posts?publication=" + encodeURIComponent(publicationId) : "/dashboard/posts";

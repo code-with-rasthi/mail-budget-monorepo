@@ -59,6 +59,37 @@ export const updatePublicationSchema = z
   .strict();
 export type UpdatePublicationInput = z.infer<typeof updatePublicationSchema>;
 
+const addressLine = (max: number) => z.string().trim().min(1, 'Enter an address value')
+  .max(max).refine((value) => !/[\r\n\u0000]/.test(value), 'Enter a single-line value');
+
+const mailingAddressSchema = z.strictObject({
+  street: addressLine(160),
+  city: addressLine(80),
+  region: addressLine(80),
+  postalCode: addressLine(32),
+  country: addressLine(80),
+});
+export type MailingAddress = z.infer<typeof mailingAddressSchema>;
+
+export const mailingAddressUpdateSchema = z.strictObject({
+  address: mailingAddressSchema.nullable(),
+});
+export type MailingAddressUpdate = z.infer<typeof mailingAddressUpdateSchema>;
+
+/** The email settings column stores each address part on its own line. */
+export function mailingAddressView(stored?: string | null) {
+  const lines = stored?.trim().split(/\r?\n/) ?? [];
+  const [street, city, region, postalCode, country] = lines;
+  const parsed = mailingAddressSchema.safeParse({ street, city, region, postalCode, country });
+  const address = lines.length === 5 && parsed.success ? parsed.data : null;
+  return {
+    mailingAddress: address
+      ? [address.street, `${address.city}, ${address.region} ${address.postalCode}`, address.country].join('\n')
+      : stored?.trim() || null,
+    mailingAddressFields: address,
+  };
+}
+
 export const welcomeEmailSchema = z
   .strictObject({
     enabled: z.boolean(),

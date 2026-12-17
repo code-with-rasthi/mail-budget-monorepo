@@ -24,6 +24,13 @@ export interface PublicationSubscriber {
   subscribedAt: string;
 }
 
+export function getUnsubscribeLink(publicationId: string, subscriberId: string) {
+  return api<{ url: string }>(
+    `/publications/${encodeURIComponent(publicationId)}/subscribers/${encodeURIComponent(subscriberId)}/unsubscribe-link`,
+    { method: "POST" },
+  );
+}
+
 export function listSubscribers(
   publicationId: string,
   { limit, offset, tier }: { limit: number; offset: number; tier?: PublicationSubscriber["tier"] },

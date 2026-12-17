@@ -1,10 +1,11 @@
-import { Body, Controller, HttpCode, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
 import {
   CurrentMembership,
   RequirePermission,
   type Membership,
 } from '../access/access.decorators.js';
+import { pageQuerySchema, type PageQuery } from '../common/pagination.js';
 import { AssetsService } from './assets.service.js';
 import {
   createUploadSchema,
@@ -18,6 +19,15 @@ import {
 @Controller('publications/:publicationId/assets')
 export class AssetsController {
   constructor(private readonly assets: AssetsService) {}
+
+  @Get()
+  @RequirePermission('assets.upload')
+  listImages(
+    @CurrentMembership() m: Membership,
+    @Query({ schema: pageQuerySchema }) page: PageQuery,
+  ) {
+    return this.assets.listImages(m.publicationId, page);
+  }
 
   @Post('uploads')
   @RequirePermission('assets.upload')

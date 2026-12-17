@@ -11,6 +11,7 @@ export type InspectorControl =
   | "imageFit"
   | "button"
   | "unsubscribe"
+  | "footerLogoWidth"
   | "horizontalAlign"
   | "verticalAlign"
   | "width"
@@ -107,7 +108,7 @@ export const inspectorProfiles = {
   EmailImage: [...emailBox, "width", "imageSource", "imageAlt"],
   EmailButton: [...emailBox, "width", "button", "typography"],
   EmailDivider: ["padding", "background"],
-  EmailFooter: [...emailBox, "text", "typography", "unsubscribe"],
+  EmailFooter: [...emailBox, "text", "typography", "unsubscribe", "footerLogoWidth"],
   EmailColumns: [
     "padding",
     "background",

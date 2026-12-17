@@ -10,7 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
-import { type z } from 'zod';
+import { z } from 'zod';
 import {
   CurrentMembership,
   RequirePermission,
@@ -24,6 +24,7 @@ import {
 } from './subscribers.service.js';
 
 const subscribeSchema = signUpSchema.pick({ email: true });
+const unsubscribeSchema = z.strictObject({ token: z.string().min(1).max(512) });
 
 @Controller('public/sites/:publicationSlug/subscribe')
 export class PublicSubscriptionsController {
@@ -43,9 +44,37 @@ export class PublicSubscriptionsController {
   }
 }
 
+@Controller('public/unsubscribe')
+export class PublicUnsubscribeController {
+  constructor(private readonly subscribers: SubscribersService) {}
+
+  @Post()
+  @Public()
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(204)
+  unsubscribe(
+    @Body({ schema: unsubscribeSchema }) { token }: z.infer<typeof unsubscribeSchema>,
+  ) {
+    return this.subscribers.unsubscribe(token);
+  }
+}
+
 @Controller('publications/:publicationId/subscribers')
 export class SubscribersController {
   constructor(private readonly subscribers: SubscribersService) {}
+
+  @Post(':subscriberId/unsubscribe-link')
+  @Header('Cache-Control', 'private, no-store')
+  @RequirePermission('subscribers.manage')
+  @HttpCode(200)
+  unsubscribeLink(
+    @CurrentMembership() { publicationId }: Membership,
+    @Param('subscriberId', { schema: z.uuid() }) subscriberId: string,
+  ) {
+    return this.subscribers.unsubscribeLink(publicationId, subscriberId);
+  }
 
   @Get('summary')
   @Header('Cache-Control', 'private, no-store')

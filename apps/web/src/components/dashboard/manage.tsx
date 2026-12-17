@@ -6,7 +6,7 @@ import { useDashboard } from "@/dashboard/store";
 import { initials, makeId, type Domain, type Member, type Publication } from "@/dashboard/model";
 import { api, type ApiError } from "@/lib/api";
 import { publicationPostsHref } from "@/lib/editor-routes";
-import { CATEGORIES, SITE_DOMAIN, slugify, type ApiPublication } from "@/lib/publication";
+import { CATEGORIES, SITE_DOMAIN, slugify, type ApiPublication, type MailingAddress } from "@/lib/publication";
 import { imageProblem, uploadImage } from "@/lib/upload";
 import { Icon } from "./icon";
 import { WelcomeEmailSettings } from "./welcome-email-settings";
@@ -422,6 +422,15 @@ function ReadOnlyNote({ publication }: { publication: Publication }) {
 }
 
 function GeneralSettings() {
+  return (
+    <>
+      <PublicationDetailsSettings />
+      <MailingAddressSettings />
+    </>
+  );
+}
+
+function PublicationDetailsSettings() {
   const { publication, setState, notify, record } = useDashboard();
   const apply = useApplyPublication();
   const editable = canEditPublication(publication);
@@ -542,6 +551,91 @@ function GeneralSettings() {
     </Panel>
   );
 }
+
+const addressFields = [
+  { key: "street", label: "Street address", autoComplete: "street-address", maxLength: 160 },
+  { key: "city", label: "City", autoComplete: "address-level2", maxLength: 80 },
+  { key: "region", label: "State or region", autoComplete: "address-level1", maxLength: 80 },
+  { key: "postalCode", label: "Postal code", autoComplete: "postal-code", maxLength: 32 },
+  { key: "country", label: "Country", autoComplete: "country-name", maxLength: 80 },
+] as const;
+const blankAddress: MailingAddress = { street: "", city: "", region: "", postalCode: "", country: "" };
+
+function MailingAddressSettings() {
+  const { publication, notify } = useDashboard();
+  const apply = useApplyPublication();
+  const editable = canEditPublication(publication);
+  const saved = publication.mailingAddressFields ?? blankAddress;
+  const [address, setAddress] = useState(saved);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const changed = addressFields.some(({ key }) => address[key] !== saved[key]);
+  const hasAddress = addressFields.some(({ key }) => address[key].trim());
+
+  async function save(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!changed || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await api<ApiPublication>("/publications/" + publication.id + "/mailing-address", {
+        method: "PUT",
+        body: { address: hasAddress ? address : null },
+      });
+      apply(updated);
+      setAddress(updated.mailingAddressFields ?? blankAddress);
+      notify("Mailing address saved.");
+    } catch (reason) {
+      setError(reason as ApiError);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function field({ key, label, autoComplete, maxLength }: (typeof addressFields)[number]) {
+    const message = error?.field("address." + key);
+    return (
+      <Field key={key} label={label} error={message}>
+        <input
+          name={key}
+          value={address[key]}
+          autoComplete={autoComplete}
+          required={hasAddress}
+          maxLength={maxLength}
+          aria-invalid={!!message || undefined}
+          onChange={(event) => setAddress({ ...address, [key]: event.target.value })}
+        />
+      </Field>
+    );
+  }
+
+  return (
+    <Panel className={s.settingsPanel}>
+      <h2>Mailing address</h2>
+      <p>This address appears in the footer of your publication’s emails.</p>
+      {publication.mailingAddress && !publication.mailingAddressFields && (
+        <p className={s.info}>The current mailing address is {publication.mailingAddress}</p>
+      )}
+      <form onSubmit={save}>
+        <fieldset className={s.plainFieldset} disabled={!editable || busy}>
+          {field(addressFields[0])}
+          <div className={s.fieldRow}>{addressFields.slice(1, 3).map(field)}</div>
+          <div className={s.fieldRow}>{addressFields.slice(3).map(field)}</div>
+          {error && <p className={s.error} role="alert">{error.message}</p>}
+          {editable && (
+            <div className={s.formActions}>
+              <Button type="button" disabled={!changed} onClick={() => { setAddress(saved); setError(null); }}>Cancel</Button>
+              <Button variant="primary" type="submit" disabled={!changed}>
+                {busy ? "Saving…" : "Save address"}
+              </Button>
+            </div>
+          )}
+        </fieldset>
+      </form>
+    </Panel>
+  );
+}
+
 function BrandingSettings() {
   const { publication, notify } = useDashboard();
   const apply = useApplyPublication();

@@ -1,6 +1,6 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
-import { useSyncExternalStore, type ComponentProps } from "react";
+import { createContext, useContext, useSyncExternalStore, type ComponentProps, type ReactElement } from "react";
 import { BlockFrame } from "../puck/website/widgets";
 import { imageObjectFit } from "../puck/website/widget-style";
 import { templatePagePath } from "../puck/website/page-links";
@@ -17,6 +17,17 @@ const subscribeOrigin = () => () => {};
 const browserOrigin = () => window.location.origin;
 const serverOrigin = () => "";
 type Props = Omit<ComponentProps<typeof BlockFrame>, "children">;
+
+export const WebArticleEditorMountContext = createContext<{
+  id: string;
+  mount: ReactElement;
+} | null>(null);
+
+function ArticleBody({ id, ...props }: ComponentProps<typeof WebArticleBody> & { id: string }) {
+  const editor = useContext(WebArticleEditorMountContext);
+  if (editor?.id === id) return editor.mount;
+  return <WebArticleBody {...props} />;
+}
 export function ArticleWidget({
   kind,
   showCategory = true,
@@ -178,7 +189,9 @@ export function ArticleWidget({
           }}
         />
       )}
-      {kind === "body" && <WebArticleBody data={article.body} resolveHref={env.resolveHref} />}
+      {kind === "body" && (
+        <ArticleBody id={props.id} data={article.body} resolveHref={env.resolveHref} />
+      )}
     </BlockFrame>
   );
 }

@@ -12,6 +12,14 @@ export const CATEGORIES = [
   "Other",
 ];
 
+export type MailingAddress = {
+  street: string;
+  city: string;
+  region: string;
+  postalCode: string;
+  country: string;
+};
+
 /** A publication as GET /publications and PATCH /publications/:id return it. */
 export interface ApiPublication {
   id: string;
@@ -20,6 +28,8 @@ export interface ApiPublication {
   description: string | null;
   logoAssetId: string | null;
   logoUrl: string | null;
+  mailingAddress?: string | null;
+  mailingAddressFields?: MailingAddress | null;
   brandColor: string;
   category: string | null;
   language: string;

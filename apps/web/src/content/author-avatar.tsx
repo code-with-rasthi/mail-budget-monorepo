@@ -2,19 +2,13 @@
 /* eslint-disable @next/next/no-img-element */
 import { useState, type CSSProperties } from "react";
 import type { AuthorProfile } from "./model";
-import { authorImageUrl } from "./authors";
+import { authorImageUrl, authorInitials } from "./authors";
 import styles from "./article-header.module.css";
 
 export function AuthorAvatar({ profile, size = 32 }: { profile: AuthorProfile; size?: number }) {
   const [failed, setFailed] = useState(false);
   const src = authorImageUrl(profile.avatarUrl);
-  const initials = profile.displayName
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((word) => word[0])
-    .join("")
-    .toUpperCase();
+  const initials = authorInitials(profile.displayName);
   return (
     <span
       className={styles.avatar}

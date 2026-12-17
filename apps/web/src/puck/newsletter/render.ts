@@ -1,7 +1,9 @@
 import type { BlockStyle } from "@/components/editor/mock-data";
-import type { NewsletterData, ExportIssue } from "./model";
+import type { ArticleHeaderField, NewsletterData, ExportIssue } from "./model";
 import type { ArticleDocument } from "../../content/model";
-import { withArticleAuthors } from "../../content/authors.ts";
+import { ARTICLE_HEADER_DETAILS, emailArticleHeader, emailHeaderFieldStyle, emailHeaderFields } from "./article-header.ts";
+import { EMAIL_FOOTER_BRAND, emailFooterContent, emailFooterLogoWidth, type EmailFooterPublication } from "./footer.ts";
+import { authorImageUrl, authorInitials } from "../../content/authors.ts";
 import { contentUrl, renderBody } from "../../content/render.ts";
 import { BORDER_WIDTH_FIELDS, borderWidths } from "../shared/border.ts";
 import {
@@ -174,13 +176,16 @@ function emailPadding(s: BlockStyle, available: number) {
 /** Pure renderer: consumes document data, never the editor DOM or React markup. */
 export function renderNewsletter(
   data: NewsletterData,
-  context: { article?: ArticleDocument; baseUrl?: string } = {},
+  context: { article?: ArticleDocument; baseUrl?: string; publication?: EmailFooterPublication; unsubscribeUrl?: string } = {},
 ): {
   html: string;
   issues: ExportIssue[];
 } {
   const issues: ExportIssue[] = [];
   let hasFooter = false;
+  const article = context.article;
+  const articleHeader = emailArticleHeader(data);
+  const metadata = article && emailHeaderFields(article, articleHeader.visibility, articleHeader.image);
   function issue(id: string, message: string) {
     issues.push({ blockId: id, message });
   }
@@ -207,17 +212,51 @@ export function renderNewsletter(
             borders.borderRightWidth,
         );
         const cell = `${emailPadding(s, available)}${typography(s)}${surface(s)}`;
+        const isArticleHeader = articleHeader.targetId === id;
+        const fieldStyle = (field: ArticleHeaderField) =>
+          normalizedEmailStyle(emailHeaderFieldStyle(field, s, articleHeader.styles));
+        let header = "";
+        if (metadata && isArticleHeader) {
+          const cover = contentUrl(metadata.cover?.src, { image: true, baseUrl: context.baseUrl });
+          const readOnline = contentUrl(metadata.publicHref, { baseUrl: context.baseUrl });
+          const image = fieldStyle("cover");
+          const width = Math.round(Math.min(innerWidth, image.width));
+          const margins = image.align === "left" ? "12px auto 0 0" : image.align === "right" ? "12px 0 0 auto" : "12px auto 0";
+          const avatarStyle = "display:inline-block;width:24px;height:24px;vertical-align:middle;border-radius:50%;background-color:#e8edf3;color:#35465a;text-align:center;font:600 10px/24px Arial,sans-serif;";
+          const avatars = metadata.avatars.map((profile, index) => {
+            const src = contentUrl(authorImageUrl(profile.avatarUrl), { image: true, baseUrl: context.baseUrl });
+            const style = avatarStyle + (index ? "margin-left:-5px;" : "");
+            return src
+              ? `<img src="${escapeHtml(src)}" alt="" width="24" height="24" style="${style}object-fit:cover;" />`
+              : `<span aria-hidden="true" style="${style}">${text(authorInitials(profile.displayName))}</span>`;
+          }).join("");
+          const details = ARTICLE_HEADER_DETAILS.filter((field) => metadata[field]).map((field, index) => {
+            const separator = index ? (field === "date" ? " | " : " · ") : "";
+            const pictures = field === "authors" && avatars ? `<span style="margin-right:8px;">${avatars}</span>` : "";
+            return `${separator}<span style="${typography(fieldStyle(field))}">${pictures}${text(metadata[field])}</span>`;
+          }).join("");
+          const link = fieldStyle("readOnline");
+          header = [
+            metadata.title && `<h1 style="margin:12px 0 6px;${typography(fieldStyle("title"))}">${text(metadata.title)}</h1>`,
+            metadata.subtitle && `<p style="margin:6px 0;${typography(fieldStyle("subtitle"))}">${text(metadata.subtitle)}</p>`,
+            details && `<p style="margin:6px 0;font-size:12px;">${details}</p>`,
+            cover && `<img src="${escapeHtml(cover)}" alt="${escapeHtml(metadata.cover?.alt)}" width="${width}" border="0" style="display:block;width:100%;max-width:${width}px;height:auto;border:0;border-radius:${image.radius}px;margin:${margins};" />`,
+            readOnline && `<p style="margin:6px 0;text-align:${link.align};"><a href="${escapeHtml(readOnline)}" style="${typography(link)}text-decoration:underline;">Read online</a></p>`,
+          ].filter(Boolean).join("");
+        }
         let body = "";
-        if (node.type === "EmailHeader")
-          body = `<h1 style="margin:0;${typography(s)}">${text(p.text)}</h1>`;
-        else if (node.type === "EmailArticleBody") {
-          if (!context.article)
+        if (node.type === "EmailHeader") {
+          const tag = header ? "p" : "h1";
+          const brand = !isArticleHeader || articleHeader.visibility.headerText;
+          const style = isArticleHeader ? fieldStyle("headerText") : s;
+          body = (brand ? `<${tag} style="margin:0;${typography(style)}">${text(p.text)}</${tag}>` : "") + header;
+        } else if (node.type === "EmailArticleBody") {
+          if (!article)
             issue(id, `${name}: select an article for the shared newsletter body.`);
           else {
-            const article = context.article;
             const rendered = renderBody(article.body, "email", context.baseUrl, innerWidth);
             issues.push(...rendered.issues);
-            body = `${p.showTitle !== false ? `<h1 style="margin:0 0 16px;font-family:${emailFont(s.font)};font-size:28px;line-height:1.25;color:${s.color};">${text(article.title)}</h1>` : ""}${p.showMeta !== false ? `<p style="margin:0 0 20px;font-family:${emailFont(s.font)};font-size:12px;color:#75859a;">${text(withArticleAuthors(article).author)} · ${article.readingMinutes} min read</p>` : ""}${rendered.html}`;
+            body = header + rendered.html;
           }
         } else if (node.type === "EmailText")
           body = `<p style="margin:0;${typography(s)}">${text(p.text)}</p>`;
@@ -253,9 +292,24 @@ export function renderNewsletter(
           body = `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td class="email-column email-column-left" width="50%" valign="${s.verticalAlign}" style="width:50%;vertical-align:${s.verticalAlign};padding-right:${s.gap / 2}px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">${rows(p.left, columnWidth, true)}</table></td><td class="email-column email-column-right" width="50%" valign="${s.verticalAlign}" style="width:50%;vertical-align:${s.verticalAlign};padding-left:${s.gap / 2}px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">${rows(p.right, columnWidth, true)}</table></td></tr></table>`;
         } else if (node.type === "EmailFooter") {
           hasFooter = true;
-          const unsubscribe = emailUrl(p.unsubscribeUrl, { unsubscribe: true });
+          const unsubscribe = emailUrl(context.unsubscribeUrl ?? p.unsubscribeUrl, { unsubscribe: true });
           if (!unsubscribe) issue(id, `${name}: enter an unsubscribe URL or {{unsubscribe_url}}.`);
-          body = `<p style="margin:0;${typography(s)}">${text(p.text)}</p><p style="margin:12px 0 0;${typography(s)}"><a href="${escapeHtml(unsubscribe ?? "#")}" style="color:${s.color};text-decoration:underline;">${text(p.unsubscribeLabel)}</a></p>`;
+          const footer = emailFooterContent(context.publication, String(p.text ?? ""));
+          const logo = contentUrl(footer.logoUrl, { image: true, baseUrl: context.baseUrl });
+          const logoWidth = Math.round(Math.min(innerWidth, emailFooterLogoWidth(s.footerLogoWidth)));
+          const identity = logo
+            ? `<img src="${escapeHtml(logo)}" alt="${escapeHtml(footer.name)}" width="${logoWidth}" border="0" style="display:inline-block;width:${logoWidth}px;max-width:100%;height:auto;border:0;" />`
+            : text(footer.name);
+          const label = String(p.unsubscribeLabel ?? "").trim() || "Unsubscribe";
+          const paragraph = (contents: string, margin: string) =>
+            `<p style="margin:${margin};${typography(s)}">${contents}</p>`;
+          body = [
+            identity && paragraph(identity, "0 0 8px"),
+            footer.address && paragraph(text(footer.address), "0 0 8px"),
+            footer.copy && paragraph(text(footer.copy), "0"),
+            paragraph(`<a href="${escapeHtml(unsubscribe ?? "#")}" style="color:${s.color};text-decoration:underline;">${text(label)}</a>`, "12px 0 0"),
+            paragraph(EMAIL_FOOTER_BRAND, "10px 0 0"),
+          ].filter(Boolean).join("");
         } else {
           issue(id, `${name}: unsupported email block.`);
           return "";

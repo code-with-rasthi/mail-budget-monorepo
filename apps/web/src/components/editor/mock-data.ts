@@ -226,6 +226,7 @@ export type BlockStyle = import("@/puck/shared/responsive-style").ResponsiveStyl
     weight: string;
     color: string;
     fontSize: number;
+    footerLogoWidth?: number;
     fontUnit: string;
     letterSpacing: number;
     lineHeight: number;

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { NewsletterData } from "@/puck/newsletter/model";
+import type { EmailFooterPublication } from "@/puck/newsletter/footer";
 import { renderNewsletter } from "@/puck/newsletter/render";
 import { EditorIcon } from "./editor-icon";
 import styles from "./editor-shell.module.css";
@@ -24,11 +25,13 @@ export function EmailPreview({
   data,
   onClose,
   article,
+  publication,
   onArticleChange,
 }: {
   data: NewsletterData;
   onClose: () => void;
   article?: ArticleDocument;
+  publication?: EmailFooterPublication;
   onArticleChange?: (id: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -40,8 +43,8 @@ export function EmailPreview({
   const selectedArticle = article ?? records[0]?.draft ?? articlePreviewRecord.draft;
   const baseUrl = typeof window === "undefined" ? undefined : window.location.origin;
   const result = useMemo(
-    () => renderNewsletter(data, { article: selectedArticle, baseUrl }),
-    [data, selectedArticle, baseUrl],
+    () => renderNewsletter(data, { article: selectedArticle, baseUrl, publication }),
+    [data, selectedArticle, baseUrl, publication],
   );
   const shared = data.content.some((node) => node.type === "EmailArticleBody");
   useEffect(() => {

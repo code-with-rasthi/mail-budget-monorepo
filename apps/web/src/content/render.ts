@@ -1,5 +1,6 @@
-import type { BodyData, BodyStyle } from "./model";
-import { defaultBodyStyle } from "./model.ts";
+import type { BodyData, BodyHeadingLevel, BodyStyle } from "./model";
+import { BODY_HEADING_SIZES, bodyHeadingLevel, defaultBodyStyle } from "./model.ts";
+import { youtubeId } from "../puck/website/queries.ts";
 
 export const escapeContent = (value: unknown) =>
   String(value ?? "").replace(
@@ -52,14 +53,14 @@ const bounded = (value: unknown, fallback: number, min: number, max: number) =>
   typeof value === "number" && Number.isFinite(value)
     ? Math.max(min, Math.min(max, value))
     : fallback;
-export function normalizedBodyStyle(value: Partial<BodyStyle> = {}): BodyStyle {
+export function normalizedBodyStyle(value: Partial<BodyStyle> = {}, heading?: BodyHeadingLevel): BodyStyle {
   value = value && typeof value === "object" ? value : {};
   const color = (value: unknown, fallback: string) =>
     typeof value === "string" && /^#[\da-f]{6}$/i.test(value) ? value : fallback;
   return {
     color: color(value.color, defaultBodyStyle.color),
     background: color(value.background, "#FFFFFF"),
-    fontSize: bounded(value.fontSize, 18, 10, 48),
+    fontSize: bounded(value.fontSize, heading ? BODY_HEADING_SIZES[heading] : defaultBodyStyle.fontSize, 10, 48),
     lineHeight: bounded(value.lineHeight, 1.7, 1, 3),
     padding: bounded(value.padding, 12, 0, 80),
     gap: bounded(value.gap, 24, 0, 60),
@@ -108,6 +109,8 @@ export function renderRichText(
       const style =
         tag === "p"
           ? ' style="margin:0 0 12px;"'
+          : tag === "ul" || tag === "ol"
+            ? ` style="margin:0 0 12px;padding-left:24px;list-style-type:${tag === "ul" ? "disc" : "decimal"};"`
           : tag === "blockquote"
             ? ' style="margin:12px 0;padding-left:16px;border-left:3px solid #2370d5;"'
             : "";
@@ -116,12 +119,33 @@ export function renderRichText(
     .join("");
 }
 
+export function renderBodyVideo(
+  video: { url: string; thumbnail: string; title: string },
+  target: "web" | "email",
+  radius: number,
+  width: number,
+  baseUrl?: string,
+  preview = false,
+) {
+  const id = typeof video.url === "string" && youtubeId(video.url);
+  if (!id) return null;
+  const watch = `https://www.youtube.com/watch?v=${id}`;
+  const title = escapeContent(video.title?.trim() || "YouTube video");
+  if (target === "web") {
+    return `<iframe src="https://www.youtube-nocookie.com/embed/${id}" title="${title}" loading="lazy" allow="fullscreen; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" style="display:block;width:100%;aspect-ratio:16/9;height:auto;border:0;border-radius:${radius}px;"></iframe>`;
+  }
+  const thumbnail = contentUrl(video.thumbnail, { image: true, baseUrl, web: preview })
+    ?? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+  return `<a href="${watch}" style="display:block;text-align:center;color:#2370d5;text-decoration:underline;"><img src="${escapeContent(thumbnail)}" alt="Play ${title} on YouTube"${preview ? "" : ` width="${Math.round(width)}"`} style="display:block;width:100%;height:auto;border:0;border-radius:${radius}px;" /><span style="display:inline-block;margin-top:6px;">&#9654; Watch on YouTube</span></a>`;
+}
+
 export function renderBody(
   data: BodyData,
   target: "web" | "email",
   baseUrl?: string,
   availableWidth = 552,
   resolveHref?: (href: string) => string,
+  preview = false,
 ) {
   const issues: { blockId: string; message: string }[] = [];
   const email = target === "email";
@@ -140,17 +164,18 @@ export function renderBody(
     return items
       .map((node) => {
         const p = node?.props ?? {};
-        const s = normalizedBodyStyle(p.style);
+        const heading = node.type === "BodyHeading" ? bodyHeadingLevel(p.level) : undefined;
+        const s = normalizedBodyStyle(p.style, heading);
         const typography = `font-family:Arial,sans-serif;font-size:${s.fontSize}px;line-height:${s.lineHeight};color:${s.color};text-align:${s.align};overflow-wrap:break-word;`;
         const surface = `padding:${s.padding}px;background-color:${s.background};border-radius:${s.radius}px;${typography}`;
         const inner = Math.max(24, available - s.padding * 2);
         let html = "";
-        if (node.type === "BodyText") html = renderRichText(p.html, { email, baseUrl, resolveHref });
-        else if (node.type === "BodyHeading") {
-          const tag = p.level === "h3" ? "h3" : "h2";
-          html = `<${tag} style="margin:0;font-size:inherit;line-height:inherit;">${renderRichText(p.html, { email, baseUrl, resolveHref })}</${tag}>`;
+        if (node.type === "BodyText" || node.type === "BodyList")
+          html = renderRichText(p.html, { email, baseUrl, resolveHref });
+        else if (heading) {
+          html = `<${heading} style="margin:0;font-size:inherit;line-height:inherit;">${renderRichText(p.html, { email, baseUrl, resolveHref })}</${heading}>`;
         } else if (node.type === "BodyImage") {
-          const src = contentUrl(p.src, { image: true, web: !email, baseUrl });
+          const src = contentUrl(p.src, { image: true, web: !email || preview, baseUrl });
           if (!src)
             issues.push({
               blockId: p.id,
@@ -159,8 +184,13 @@ export function renderBody(
           html = src
             ? `<img src="${escapeContent(src)}" alt="${escapeContent(p.alt)}"${email ? ` width="${Math.round(inner)}"` : ""} style="display:block;width:100%;height:auto;border-radius:${s.radius}px;" />`
             : "<p>Choose an image URL</p>";
+        } else if (node.type === "BodyVideo") {
+          const video = renderBodyVideo(p, target, s.radius, inner, baseUrl, preview);
+          if (!video)
+            issues.push({ blockId: p.id, message: `${p.name ?? "YouTube video"}: enter a valid YouTube URL.` });
+          html = video ?? "<p>Add a YouTube URL</p>";
         } else if (node.type === "BodyButton") {
-          const source = contentUrl(p.href, { web: !email, baseUrl });
+          const source = contentUrl(p.href, { web: !email || preview, baseUrl });
           const href = source && (resolveHref?.(source) ?? source);
           if (!href)
             issues.push({ blockId: p.id, message: `${p.name ?? "Button"}: enter a valid link.` });

@@ -18,6 +18,100 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.articleVisibility {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 0 14px;
+  border: 0;
+  color: #465571;
+  font-size: 12px;
+}
+.articleVisibility legend {
+  margin-bottom: 10px;
+  font-weight: 600;
+}
+.articleVisibility label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+/* Generated fields live inside a Puck block, whose markup normally ignores clicks. */
+.newsletterShell [data-email-header-field] {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.emailHeaderCopy {
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  white-space: pre-wrap;
+}
+.emailHeaderMetadata {
+  letter-spacing: 0;
+  font-weight: 400;
+  line-height: 1.4;
+}
+.emailHeaderMetadata h1 {
+  margin: 12px 0 6px;
+  font-size: 32px;
+}
+.emailSubtitle,
+.emailByline {
+  margin: 6px 0;
+}
+.emailSubtitle {
+  font-size: 16px;
+}
+.emailByline {
+  font-size: 12px;
+}
+.emailAvatars {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-right: 8px;
+}
+.emailAvatars > span + span {
+  margin-left: -5px;
+}
+.emailByline a {
+  color: inherit;
+  text-decoration: underline;
+}
+.mediaPicker {
+  display: grid;
+  gap: 6px;
+}
+.mediaPicker img {
+  width: 100%;
+  max-height: 100px;
+  object-fit: contain;
+  object-position: left;
+}
+.mediaAction {
+  width: fit-content;
+  border: 1px solid #dce5ef;
+  border-radius: 6px;
+  padding: 5px 8px;
+  cursor: pointer;
+}
+.emailCover {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 12px auto 0;
+}
+.canvasStatus {
+  margin: 0;
+  padding: 10px 16px;
+  color: #52627b;
+  font-size: 12px;
+}
+.webBodyFallback {
+  padding: 16px;
+}
 .paneSwitch {
   display: flex;
   gap: 3px;
@@ -39,29 +133,10 @@
   color: #df7453;
   box-shadow: 0 1px 4px #25334a10;
 }
-.emailPaper {
-  background: white;
-  width: 100%;
-  color: #29334a;
-  font-family: Arial, sans-serif;
-}
-.layoutPreview {
-  pointer-events: none;
-}
-.articleTitle {
-  margin: 0 0 16px;
-  font:
-    700 28px/1.25 Arial,
-    sans-serif;
-  color: #29334a;
-  overflow-wrap: anywhere;
-}
-.articleMeta {
-  margin: 0 0 20px;
-  font:
-    12px/1.6 Arial,
-    sans-serif;
-  color: #75859a;
+/* The body is mounted inside an email block, whose descendants Puck normally disables. */
+.bodyCanvas[data-editor-drag-scope="content"],
+.bodyCanvas .emptyBody button {
+  pointer-events: auto;
 }
 .emptyBody {
   text-align: center;
@@ -106,6 +181,59 @@
   border-radius: 5px;
   background: #f6f6f8;
   color: #465571;
+}
+.categoryPicker {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.categoryPicker legend {
+  margin-bottom: 8px;
+}
+.categoryPicker select {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #e5e7ed;
+  border-radius: 5px;
+  background: #f6f6f8;
+  color: #465571;
+}
+.selectedCategories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.selectedCategories li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 4px 2px 8px;
+  border-radius: 6px;
+  background: #f5f5f8;
+  overflow-wrap: anywhere;
+}
+.categoryPicker .selectedCategories button {
+  padding: 3px 6px;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  line-height: 1;
+}
+.createCategory {
+  display: grid;
+  gap: 8px;
+}
+.createCategory > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 .channels {
   display: flex;
@@ -431,4 +559,17 @@
 .newsletterShell button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.headerCopyField {
+  display: grid;
+  gap: 6px;
+  padding: 4px 12px;
+}
+.headerCopyField textarea {
+  min-height: 70px;
+  padding: 8px;
+  border: 1px solid #dfe2e8;
+  border-radius: 5px;
+  resize: vertical;
 }

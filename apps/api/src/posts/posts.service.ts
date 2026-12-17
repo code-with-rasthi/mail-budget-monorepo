@@ -5,6 +5,7 @@ import { apiError } from '../common/errors.js';
 import { decodeCursor, toPage } from '../common/pagination.js';
 import { nextFreeSlug, slugFrom } from '../common/slugs.js';
 import { EMPTY_BODY } from '../documents/post-documents.js';
+import type { PuckDocument } from '../documents/puck-document.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
@@ -32,6 +33,7 @@ const RELATIONS = {
           displayName: true,
           bio: true,
           avatarAssetId: true,
+          avatar: { select: { storageKey: true, status: true, deletedAt: true } },
           status: true,
         },
       },
@@ -90,14 +92,17 @@ const FULL_SELECT = {
 type SummaryRow = Prisma.PostGetPayload<{ select: typeof SUMMARY_SELECT }>;
 
 /** The post as the API returns it: draft fields, ordered bylines/categories and publish state. */
-function view<T extends SummaryRow>(row: T) {
+function view<T extends SummaryRow>(row: T, assets: AssetsService) {
   const {
     authors: authorRows,
     categories: categoryRows,
     publishedVersion,
     ...rest
   } = row;
-  const authors = authorRows.map((a) => a.author);
+  const authors = authorRows.map(({ author: { avatar, ...author } }) => ({
+    ...author,
+    avatarUrl: avatar?.status === 'READY' && !avatar.deletedAt ? assets.urlFor(avatar.storageKey) : null,
+  }));
   const categories = categoryRows.map((c) => c.category);
   return {
     ...rest,
@@ -178,12 +183,12 @@ export class PostsService {
       rows,
       query.limit,
       (r) => ({ updatedAt: r.updatedAt.toISOString(), id: r.id }),
-      view,
+      (row) => view(row, this.assets),
     );
   }
 
   async get(publicationId: string, postId: string) {
-    return view(await this.findFull(this.prisma, publicationId, postId));
+    return view(await this.findFull(this.prisma, publicationId, postId), this.assets);
   }
 
   /**
@@ -202,6 +207,20 @@ export class PostsService {
     const template = fields.emailTemplateId
       ? await this.templateCopy(fields.emailTemplateId)
       : null;
+    const emailLayout = fields.emailLayout !== undefined ? fields.emailLayout : template?.email;
+    const emailBody = emailLayout?.content?.find((block) => block.type === 'EmailArticleBody');
+    const layoutWithHeader = emailLayout && emailBody && emailLayout.root.props.articleHeader === undefined
+      ? {
+          ...emailLayout,
+          root: {
+            props: {
+              ...emailLayout.root.props,
+              articleHeader: { subtitle: emailBody.props.showTitle !== false, date: true, readingTime: false },
+              articleHeaderImage: emailLayout.root.props.articleHeaderImage ?? { src: '', alt: '' },
+            },
+          },
+        }
+      : emailLayout;
 
     try {
       const post = await this.prisma.post.create({
@@ -212,11 +231,7 @@ export class PostsService {
           body: (fields.body ??
             template?.body ??
             EMPTY_BODY) as unknown as Prisma.InputJsonValue,
-          emailLayout: jsonOrNull(
-            fields.emailLayout !== undefined
-              ? fields.emailLayout
-              : template?.email,
-          ),
+          emailLayout: jsonOrNull(layoutWithHeader),
           emailTemplateVersionId: template?.versionId,
           publicationId: actor.publicationId,
           createdById: actor.userId,
@@ -236,7 +251,7 @@ export class PostsService {
         },
         select: FULL_SELECT,
       });
-      return view(post);
+      return view(post, this.assets);
     } catch (err) {
       throw isUnique(err) ? slugTaken() : err;
     }
@@ -312,7 +327,7 @@ export class PostsService {
             })),
           });
         }
-        return view(await this.findFull(tx, actor.publicationId, postId));
+        return view(await this.findFull(tx, actor.publicationId, postId), this.assets);
       });
     } catch (err) {
       throw isUnique(err) ? slugTaken() : err;
@@ -411,7 +426,7 @@ export class PostsService {
           reviewRequestedAt: null,
         },
       });
-      return view(await this.findFull(tx, actor.publicationId, postId));
+      return view(await this.findFull(tx, actor.publicationId, postId), this.assets);
     });
   }
 
@@ -474,7 +489,7 @@ export class PostsService {
       'version_conflict',
       'Someone else saved this post since you opened it. Your changes were not saved.',
       undefined,
-      { currentVersion: current.version, current: view(current) },
+      { currentVersion: current.version, current: view(current, this.assets) },
     );
   }
 
@@ -564,7 +579,11 @@ export class PostsService {
       select: { id: true },
     });
     const { body, email } = t.content as { body: unknown; email: unknown };
-    return { body, email, versionId: version?.id ?? null };
+    return {
+      body,
+      email: email as PuckDocument | undefined,
+      versionId: version?.id ?? null,
+    };
   }
 
   private async defaultAuthorIds(actor: Membership): Promise<string[]> {

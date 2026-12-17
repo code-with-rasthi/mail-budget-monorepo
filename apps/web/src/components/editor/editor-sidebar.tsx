@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { DraggableElement, LayerEndTarget, useLayerDrag } from "./editor-drag";
+import { DraggableElement, EditorDragScope, LayerEndTarget, useLayerDrag } from "./editor-drag";
 import { websiteTemplates } from "@/puck/website/templates/registry";
 import { useWebsiteTemplate } from "./website-template-context";
 import { WebsiteTemplateDialog } from "./website-template-dialog";
@@ -21,17 +21,13 @@ const navigation: { id: EditorTab; label: string; icon: IconName }[] = [
   { id: "uploads", label: "Uploads", icon: "upload" },
 ];
 export function NavigationRail({
-  mode,
   tab,
   panelOpen,
   onTab,
-  onMode,
 }: {
-  mode: EditorMode;
   tab: EditorTab;
   panelOpen: boolean;
   onTab: (tab: EditorTab) => void;
-  onMode: (mode: EditorMode) => void;
 }) {
   return (
     <nav className={styles.rail} aria-label="Editor navigation">
@@ -52,20 +48,6 @@ export function NavigationRail({
         ))}
       </div>
       <div className={styles.railBottom}>
-        {(["website", "newsletter"] as const).map((item) => (
-          <button
-            type="button"
-            key={item}
-            className={`${styles.railButton} ${mode === item ? styles.railActive : ""}`}
-            aria-pressed={mode === item}
-            title={`${item === "website" ? "Website" : "Newsletter"} editor`}
-            onClick={() => onMode(item)}
-          >
-            <EditorIcon name={item === "website" ? "pages" : "templates"} />
-            <span>{item === "website" ? "Website" : "Newsletter"}</span>
-          </button>
-        ))}
-        <span className={styles.railSeparator} />
         <span className={styles.helpIcon} title="Budgetly editor">
           <EditorIcon name="help" size={16} />
         </span>
@@ -79,6 +61,7 @@ export function LayerTree({
   selectedId,
   onSelect,
   depth = 0,
+  rootDropTarget = depth === 0,
   expandedItems,
   onExpand,
 }: {
@@ -86,6 +69,7 @@ export function LayerTree({
   selectedId: string;
   onSelect: (layer: MockLayer) => void;
   depth?: number;
+  rootDropTarget?: boolean;
   expandedItems: Record<string, boolean>;
   onExpand: (id: string, open: boolean) => void;
 }) {
@@ -183,7 +167,7 @@ export function LayerTree({
           </li>
         );
       })}
-      {depth === 0 && (
+      {rootDropTarget && (
         <li>
           <LayerEndTarget />
         </li>
@@ -502,22 +486,59 @@ function TemplatesPanel({
   );
 }
 
+type ElementGroup = {
+  title: string;
+  blocks: EditorBlockOption[];
+  drag: ReturnType<typeof useLayerDrag>;
+};
+
+function ElementGroups({
+  blocks, additionalGroup, render,
+}: {
+  blocks: EditorBlockOption[];
+  additionalGroup?: ElementGroup;
+  render: (blocks: EditorBlockOption[]) => ReactNode;
+}) {
+  if (!additionalGroup) return render(blocks);
+  return (
+    <>
+      {!!blocks.length && (
+        <section aria-label="Content blocks">
+          <h3 className={styles.elementGroupHeading}>Content blocks</h3>
+          {render(blocks)}
+        </section>
+      )}
+      {!!additionalGroup.blocks.length && (
+        <section aria-label={additionalGroup.title}>
+          <h3 className={styles.elementGroupHeading}>{additionalGroup.title}</h3>
+          <EditorDragScope value={additionalGroup.drag}>
+            {render(additionalGroup.blocks)}
+          </EditorDragScope>
+        </section>
+      )}
+    </>
+  );
+}
+
 export function ElementsPanel({
   blocks,
   onInsert,
   newsletter,
   note,
+  additionalGroup,
 }: {
   blocks: EditorBlockOption[];
   onInsert: (type: string) => void;
   newsletter: boolean;
   note?: string;
+  additionalGroup?: ElementGroup;
 }) {
   const [search, setSearch] = useState("");
-  const items = blocks.filter((item) =>
+  const matches = (item: EditorBlockOption) =>
     item.type !== "Slide" &&
-    `${item.name} ${item.description}`.toLowerCase().includes(search.toLowerCase()),
-  );
+    `${item.name} ${item.description}`.toLowerCase().includes(search.toLowerCase());
+  const items = blocks.filter(matches);
+  const group = additionalGroup && { ...additionalGroup, blocks: additionalGroup.blocks.filter(matches) };
   return (
     <div className={styles.libraryPanel}>
       <div className={styles.libraryHeading}>
@@ -531,7 +552,7 @@ export function ElementsPanel({
         value={search}
         onChange={(event) => setSearch(event.target.value)}
       />
-      <div>
+      <ElementGroups blocks={items} additionalGroup={group} render={(items) => (
         <div className={styles.elementGrid}>
           {items.map((item) => (
             <DraggableElement
@@ -548,8 +569,8 @@ export function ElementsPanel({
             </DraggableElement>
           ))}
         </div>
-      </div>
-      {!items.length && <p className={styles.libraryNote}>No elements found.</p>}
+      )} />
+      {!items.length && !group?.blocks.length && <p className={styles.libraryNote}>No elements found.</p>}
       <p className={styles.libraryNote}>
         {note ??
           (newsletter
@@ -559,37 +580,44 @@ export function ElementsPanel({
     </div>
   );
 }
+
 export function TextsPanel({
   blocks,
   onInsert,
+  additionalGroup,
 }: {
   blocks: EditorBlockOption[];
   onInsert: (type: string) => void;
+  additionalGroup?: ElementGroup;
 }) {
+  const isText = (item: EditorBlockOption) => item.kind === "text";
   return (
     <div className={styles.libraryPanel}>
       <div className={styles.libraryHeading}>
         <h2>Texts</h2>
-        <p>Find the right words. Make them yours.</p>
       </div>
-      <div>
-        {blocks
-          .filter((block) => block.kind === "text")
-          .map((item, index) => (
-            <DraggableElement
-              type={item.type}
-              key={item.type}
-              className={styles.textCard}
-              label={item.name}
-              onInsert={onInsert}
-            >
-              <span className={index === 0 ? styles.sampleheading : styles.sampleparagraph}>
-                {item.name}
-              </span>
-              <small>{item.description}</small>
-            </DraggableElement>
-          ))}
-      </div>
+      <ElementGroups
+        blocks={blocks.filter(isText)}
+        additionalGroup={additionalGroup && { ...additionalGroup, blocks: additionalGroup.blocks.filter(isText) }}
+        render={(items) => (
+          <div>
+            {items.map((item, index) => (
+              <DraggableElement
+                type={item.type}
+                key={item.type}
+                className={styles.textCard}
+                label={item.name}
+                onInsert={onInsert}
+              >
+                <span className={index === 0 ? styles.sampleheading : styles.sampleparagraph}>
+                  {item.name}
+                </span>
+                <small>{item.description}</small>
+              </DraggableElement>
+            ))}
+          </div>
+        )}
+      />
       <p className={styles.libraryNote}>Edit text on the canvas or in the inspector.</p>
     </div>
   );

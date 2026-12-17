@@ -122,8 +122,7 @@ import { usePosts, websiteArticles } from "@/dashboard/posts-api";
 import { publishedArticles } from "@/content/library";
 import { articleEmailTemplate } from "@/content/email-template";
 import { EmailArticleContext } from "@/content/email-context";
-import { ContentEditor } from "@/content/editor";
-import { localDraftsHref, localNewsletterHref, publicationPostsHref, publicationWebsiteHref } from "@/lib/editor-routes";
+import { localDraftsHref, publicationWebsiteHref } from "@/lib/editor-routes";
 
 const useEditorPuck = createUsePuck();
 const websiteBlocks: EditorBlockOption[] = WEBSITE_BLOCKS.map((block) => ({
@@ -148,7 +147,6 @@ const templates: Record<EditorMode, EditorTemplate> = {
 export function EditorShell() {
   const state = useWorkspace();
   const [sessions, setSessions] = useState<Record<string, EditorSession>>({});
-  const lastWebsite = useRef("page:home");
   if (!state || state.blocked === "loading") return <EditorLoading />;
   if (state.blocked)
     return (
@@ -180,35 +178,13 @@ export function EditorShell() {
       </main>
     );
   const workspace = state.workspace;
-  const view = workspace.activeView;
-  if (view === "newsletter")
-    return (
-      <ContentEditor
-        onWebsite={() => {
-          const target = lastWebsite.current;
-          changeWorkspace(
-            (current) => ({
-              ...current,
-              activeView:
-                target.startsWith("part:") ||
-                target === "article-template" ||
-                current.pages.some((page) => pageView(page.id) === target)
-                  ? target
-                  : pageView(
-                      current.pages.find((page) => page.path === "/")!.id,
-                    ),
-            }),
-            true,
-          );
-        }}
-      />
-    );
+  const view = workspace.activeView === "newsletter"
+    ? pageView(workspace.pages.find((page) => page.path === "/")!.id)
+    : workspace.activeView;
   const remote = state.remote;
   const documentKey = `${workspace.instanceId ?? "legacy"}:${workspace.templateRevision ?? 0}:${view}`;
-  const mode = view === "newsletter" ? "newsletter" : "website";
   const transition = (next: string, session: EditorSession) => {
     setSessions((previous) => ({ ...previous, [documentKey]: session }));
-    if (mode === "website") lastWebsite.current = view;
     changeWorkspace(
       (current) => ({
         ...updateDocument(current, view, session.data),
@@ -227,7 +203,7 @@ export function EditorShell() {
           ui: { itemSelector: null, itemExpanded: {} },
         }
       }
-      mode={mode}
+      mode="website"
       websiteTarget={view}
       workspace={workspace}
       savedCopies={state.copies}
@@ -238,33 +214,11 @@ export function EditorShell() {
         );
         selectWebsiteCopy(selection);
         setSessions({});
-        lastWebsite.current = "page:home";
       }}
       saveLabel={state.status}
       saveError={state.error}
       recoveryRaw={state.recoveryRaw}
       onTarget={transition}
-      onMode={(next, session) => {
-        if (next === mode) return;
-        if (next === "newsletter" && remote) {
-          changeWorkspace((current) => updateDocument(current, view, session.data), true);
-          void leaveEditor(publicationPostsHref(remote.publicationId));
-          return;
-        }
-        const target = lastWebsite.current;
-        const validTarget =
-          target.startsWith("part:") ||
-          target === "article-template" ||
-          workspace.pages.some((page) => pageView(page.id) === target);
-        transition(
-          next === "newsletter"
-            ? "newsletter"
-            : validTarget
-              ? target
-              : pageView(workspace.pages.find((page) => page.path === "/")!.id),
-          session,
-        );
-      }}
       onPageCommit={(action, id, values, session) => {
         setSessions((previous) => ({ ...previous, [documentKey]: session }));
         changeWorkspace((current) => {
@@ -363,7 +317,6 @@ function DocumentEditor({
 
 function EditorInterface({
   mode,
-  onMode,
   websiteTarget,
   onTarget,
   workspace,
@@ -394,7 +347,6 @@ function EditorInterface({
     session: EditorSession,
   ) => void;
   onTarget: (target: string, session: EditorSession) => void;
-  onMode: (mode: EditorMode, session: EditorSession) => void;
 }) {
   const api = useEditorPuck((state) => state);
   const {
@@ -899,15 +851,7 @@ function EditorInterface({
                 {email ? "Export HTML" : publishing ? "Publishing…" : "Publish"}
               </button>
             </div>
-            <NavigationRail
-              mode={mode}
-              tab={tab}
-              panelOpen={panelOpen}
-              onTab={selectTab}
-              onMode={(next) => {
-                if (next !== mode) onMode(next, captureEditorSession(api));
-              }}
-            />
+            <NavigationRail tab={tab} panelOpen={panelOpen} onTab={selectTab} />
             {panelOpen && (
               <EditorSidebar
                 tab={tab}
@@ -964,16 +908,6 @@ function EditorInterface({
                       >
                         Edit article template
                       </button>
-                      <Link
-                        href={remote ? publicationPostsHref(remote.publicationId) : localNewsletterHref}
-                        onClick={(event) => {
-                          if (!remote) return flushWorkspace();
-                          event.preventDefault();
-                          void leaveEditor(publicationPostsHref(remote.publicationId));
-                        }}
-                      >
-                        Write articles ↗
-                      </Link>
                     </div>
                   ) : (
                     <div className={styles.websiteTools}>
@@ -998,16 +932,6 @@ function EditorInterface({
                       >
                         Use shared body
                       </button>
-                      <Link
-                        href={remote ? publicationPostsHref(remote.publicationId) : localNewsletterHref}
-                        onClick={(event) => {
-                          if (!remote) return flushWorkspace();
-                          event.preventDefault();
-                          void leaveEditor(publicationPostsHref(remote.publicationId));
-                        }}
-                      >
-                        Write articles ↗
-                      </Link>
                     </div>
                   )
                 }

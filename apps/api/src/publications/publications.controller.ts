@@ -19,10 +19,12 @@ import { CurrentUser } from '../auth/auth.decorators.js';
 import type { AuthUser } from '../auth/token.service.js';
 import {
   createPublicationSchema,
+  mailingAddressUpdateSchema,
   slugQuerySchema,
   updatePublicationSchema,
   welcomeEmailSchema,
   type CreatePublicationInput,
+  type MailingAddressUpdate,
   type UpdatePublicationInput,
   type WelcomeEmailInput,
 } from './publications.schemas.js';
@@ -65,6 +67,16 @@ export class PublicationsController {
     @Body({ schema: updatePublicationSchema }) body: UpdatePublicationInput,
   ) {
     return this.publications.update(m.publicationId, m.role, body);
+  }
+
+  @Put(':publicationId/mailing-address')
+  @Header('Cache-Control', 'private, no-store')
+  @RequirePermission('publication.update')
+  saveMailingAddress(
+    @CurrentMembership() m: Membership,
+    @Body({ schema: mailingAddressUpdateSchema }) { address }: MailingAddressUpdate,
+  ) {
+    return this.publications.saveMailingAddress(m.publicationId, m.role, address);
   }
 
   @Get(':publicationId/welcome-email')

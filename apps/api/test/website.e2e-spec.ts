@@ -521,6 +521,21 @@ describe('Website (e2e)', () => {
     await publicPage('/articles/unpublished-rename').expect(404);
   });
 
+  it('saves a publication mailing address through its existing email settings', async () => {
+    const address = { street: '18 Test Lane', city: 'Melbourne', region: 'VIC', postalCode: '3175', country: 'Australia' };
+    await as(dee).put(`${base}/mailing-address`, { address }).expect(403);
+    await as(ada).put(`${base}/mailing-address`, { address: { ...address, city: '' } }).expect(400);
+    await as(ada).put(`${base}/mailing-address`, { address }).expect(200);
+    expect((await as(ada).get(base).expect(200)).body).toMatchObject({
+      mailingAddress: '18 Test Lane\nMelbourne, VIC 3175\nAustralia',
+      mailingAddressFields: address,
+    });
+    await as(ada).put(`${base}/mailing-address`, { address: null }).expect(200);
+    expect((await as(ada).get(base).expect(200)).body).toMatchObject({
+      mailingAddress: null, mailingAddressFields: null,
+    });
+  });
+
   it('records anonymous website signups once per publication and protects the subscriber list', async () => {
     const { body: publication } = await as(ada)
       .post('/v1/publications', { name: `${runId} Signup Logoipsum` })
@@ -558,10 +573,29 @@ describe('Website (e2e)', () => {
     });
     expect((await as(ada).get(list).query({ tier: 'PAID' }).expect(200)).body.items).toEqual([]);
 
-    await prisma.subscriber.update({
-      where: { id: readers.items[0].id },
-      data: { status: 'UNSUBSCRIBED' },
-    });
+    const subscriberId = readers.items[0].id;
+    const link = `${list}/${subscriberId}/unsubscribe-link`;
+    await request(app.getHttpServer()).post(link).expect(401);
+    await as(dee).post(link).expect(404);
+    await as(ada).post(`${base}/subscribers/${subscriberId}/unsubscribe-link`).expect(404);
+    const { body: { url } } = await as(ada).post(link).expect(200);
+    const publicLink = new URL(url);
+    expect(publicLink.pathname).toBe('/unsubscribe');
+    const token = publicLink.searchParams.get('token')!;
+    const unsubscribe = (value: string) => request(app.getHttpServer())
+      .post('/v1/public/unsubscribe').send({ token: value });
+    const [header, payload, signature] = token.split('.');
+    const altered = `${signature[0] === 'A' ? 'B' : 'A'}${signature.slice(1)}`;
+    await unsubscribe(`${header}.${payload}.${altered}`).expect(404);
+    await request(app.getHttpServer()).get('/v1/public/unsubscribe').query({ token }).expect(404);
+    expect((await as(ada).get(list).expect(200)).body.items[0].status).toBe('ACTIVE');
+
+    await unsubscribe(token).expect(204);
+    const state = await prisma.subscriber.findUniqueOrThrow({ where: { id: subscriberId } });
+    expect(state).toMatchObject({ status: 'UNSUBSCRIBED', unsubscribedAt: expect.any(Date) });
+    await unsubscribe(token).expect(204);
+    const repeated = await prisma.subscriber.findUniqueOrThrow({ where: { id: subscriberId } });
+    expect(repeated.unsubscribedAt).toEqual(state.unsubscribedAt);
     await subscribe('reader@example.test').expect(204);
     expect((await as(ada).get(list).expect(200)).body.items[0].status).toBe('UNSUBSCRIBED');
 

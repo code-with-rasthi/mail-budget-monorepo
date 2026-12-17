@@ -4,10 +4,12 @@ import { permissionsFor } from '../access/permissions.js';
 import { AssetsService } from '../assets/assets.service.js';
 import { apiError } from '../common/errors.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import type {
-  CreatePublicationInput,
-  UpdatePublicationInput,
-  WelcomeEmailInput,
+import {
+  mailingAddressView,
+  type CreatePublicationInput,
+  type MailingAddress,
+  type UpdatePublicationInput,
+  type WelcomeEmailInput,
 } from './publications.schemas.js';
 import { RESERVED_SLUGS, slugify, slugProblem } from './slug.js';
 
@@ -18,6 +20,7 @@ const PUBLICATION_SELECT = {
   description: true,
   logoAssetId: true,
   logo: { select: { storageKey: true } },
+  emailSettings: { select: { mailingAddress: true } },
   brandColor: true,
   category: true,
   language: true,
@@ -52,13 +55,14 @@ type PublicationRow = Prisma.PublicationGetPayload<{
 
 /** The publication as the API returns it, with the caller's role and what it lets them do. */
 function view(
-  { logo, ...publication }: PublicationRow,
+  { logo, emailSettings, ...publication }: PublicationRow,
   role: MemberRole,
   urlFor: (storageKey: string) => string | null,
 ) {
   return {
     ...publication,
     logoUrl: logo ? urlFor(logo.storageKey) : null,
+    ...mailingAddressView(emailSettings?.mailingAddress),
     role,
     permissions: permissionsFor(role),
   };
@@ -198,6 +202,22 @@ export class PublicationsService {
       if (isUniqueViolation(err)) throw slugTaken();
       throw err;
     }
+  }
+
+  async saveMailingAddress(publicationId: string, role: MemberRole, address: MailingAddress | null) {
+    const { name } = await this.prisma.publication.findUniqueOrThrow({
+      where: { id: publicationId },
+      select: { name: true },
+    });
+    const mailingAddress = address
+      ? [address.street, address.city, address.region, address.postalCode, address.country].join('\n')
+      : null;
+    await this.prisma.emailSettings.upsert({
+      where: { publicationId },
+      create: { publicationId, fromName: name, mailingAddress },
+      update: { mailingAddress },
+    });
+    return this.get(publicationId, role);
   }
 
   async getWelcomeEmail(publicationId: string) {

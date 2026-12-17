@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { initials, type Publication } from "@/dashboard/model";
 import { useDashboard } from "@/dashboard/store";
-import { listSubscribers, type PublicationSubscriber as Subscriber } from "@/dashboard/subscribers-api";
-import { Badge, Button, Empty, Modal, Pagination, Panel, Tabs } from "./ui";
+import { getUnsubscribeLink, listSubscribers, type PublicationSubscriber as Subscriber } from "@/dashboard/subscribers-api";
+import { Badge, Button, Empty, Field, Modal, Pagination, Panel, Tabs } from "./ui";
 import s from "./dashboard.module.css";
 
 const pageSize = 8;
@@ -52,7 +52,34 @@ function downloadSubscribers(rows: Subscriber[], slug: string) {
   URL.revokeObjectURL(url);
 }
 
-function SubscriberDetails({ reader, onClose }: { reader: Subscriber; onClose: () => void }) {
+function SubscriberDetails({ reader, publicationId, onClose }: {
+  reader: Subscriber;
+  publicationId: string;
+  onClose: () => void;
+}) {
+  const { notify } = useDashboard();
+  const [busy, setBusy] = useState(false);
+  const [link, setLink] = useState("");
+  const [error, setError] = useState("");
+
+  async function copyUnsubscribeLink() {
+    setBusy(true);
+    setError("");
+    try {
+      const { url } = await getUnsubscribeLink(publicationId, reader.id);
+      try {
+        await navigator.clipboard.writeText(url);
+        notify("Unsubscribe link copied.");
+      } catch {
+        setLink(url);
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Couldn’t get the unsubscribe link.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <Modal title="Subscriber details" onClose={onClose}>
       <div className={s.contact}>
@@ -68,7 +95,12 @@ function SubscriberDetails({ reader, onClose }: { reader: Subscriber; onClose: (
         <div><dt>Source</dt><dd>{sourceLabels[reader.source]}</dd></div>
         <div><dt>Joined</dt><dd>{joinedDate.format(new Date(reader.subscribedAt))}</dd></div>
       </dl>
-      <div className={s.formActions}><Button onClick={onClose}>Close</Button></div>
+      {link && <Field label="Unsubscribe link"><input readOnly value={link} onFocus={(event) => event.target.select()} /></Field>}
+      {error && <p className={s.error} role="alert">{error}</p>}
+      <div className={s.formActions}>
+        <Button onClick={copyUnsubscribeLink} disabled={busy}>{busy ? "Getting link…" : "Copy unsubscribe link"}</Button>
+        <Button onClick={onClose}>Close</Button>
+      </div>
     </Modal>
   );
 }
@@ -199,7 +231,7 @@ function PublicationSubscribers({ publication }: { publication: Publication }) {
         onPageChange={setPage}
         onView={setViewing}
       />
-      {viewing && <SubscriberDetails reader={viewing} onClose={() => setViewing(undefined)} />}
+      {viewing && <SubscriberDetails reader={viewing} publicationId={publication.id} onClose={() => setViewing(undefined)} />}
     </Panel>
   );
 }

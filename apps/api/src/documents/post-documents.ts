@@ -20,6 +20,7 @@ const url =
   };
 
 type Check = NonNullable<BlockSpec['check']>;
+type ReportStyle = Parameters<Check>[1];
 
 /** Every editor block carries a style object; run `extra` after checking it. */
 const styled =
@@ -45,11 +46,14 @@ export const BODY_SPEC: DocumentSpec = {
         check.string(p, 'html', r, RICH_TEXT_MAX);
       },
     },
+    BodyList: {
+      check: styled((p, r) => check.string(p, 'html', r, RICH_TEXT_MAX)),
+    },
     BodyHeading: {
       check: (p, r) => {
         check.object(p, 'style', r);
         check.string(p, 'html', r, RICH_TEXT_MAX);
-        check.oneOf(p, 'level', r, ['h2', 'h3']);
+        check.oneOf(p, 'level', r, ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
       },
     },
     BodyImage: {
@@ -58,6 +62,14 @@ export const BODY_SPEC: DocumentSpec = {
         url('src', true)(p, r);
         check.string(p, 'alt', r, 1000);
       },
+    },
+    BodyVideo: {
+      check: styled((p, r) => {
+        check.string(p, 'url', r, 2048);
+        check.string(p, 'thumbnail', r, 2048);
+        if (p.thumbnail) url('thumbnail', true)(p, r);
+        check.string(p, 'title', r, 200);
+      }),
     },
     BodyButton: {
       check: (p, r) => {
@@ -89,6 +101,47 @@ export const EMAIL_LAYOUT_SPEC: DocumentSpec = {
   root: (p, r) => {
     for (const field of ['subject', 'preheader', 'title']) {
       if (p[field] !== undefined) check.string(p, field, r, 300);
+    }
+    const headerFields = [
+      'headerText', 'title', 'subtitle', 'readingTime',
+      'date', 'authors', 'cover', 'readOnline',
+    ];
+    if (p.articleHeaderImage !== undefined) {
+      check.object(p, 'articleHeaderImage', r);
+      const image = p.articleHeaderImage as Record<string, unknown> | null;
+      if (image) {
+        const report: ReportStyle = (field, message) => r('articleHeaderImage.' + field, message);
+        if (image.src === '') check.string(image, 'src', report, 2048);
+        else url('src', true)(image, report);
+        check.string(image, 'alt', report, 1000);
+      }
+    }
+    if (p.articleHeader !== undefined) {
+      check.object(p, 'articleHeader', r);
+      const header = p.articleHeader as Record<string, unknown> | null;
+      for (const field of headerFields) {
+        if (header?.[field] !== undefined)
+          check.boolean(header, field, (_field, message) => r('articleHeader.' + field, message));
+      }
+    }
+    if (p.articleHeaderStyles !== undefined) {
+      check.object(p, 'articleHeaderStyles', r);
+      const styles = p.articleHeaderStyles as Record<string, unknown> | null;
+      for (const field of headerFields) {
+        if (styles?.[field] === undefined) continue;
+        const report: ReportStyle = (property, message) =>
+          r(`articleHeaderStyles.${field}.${property}`, message);
+        check.object(styles, field, (_property, message) => r('articleHeaderStyles.' + field, message));
+        const style = styles[field] as Record<string, unknown> | null;
+        if (!style) continue;
+        for (const [name, max] of [['font', 40], ['color', 7], ['weight', 12], ['align', 8]] as const) {
+          if (style[name] !== undefined) check.string(style, name, report, max);
+        }
+        for (const name of ['fontSize', 'lineHeight', 'letterSpacing', 'width', 'radius']) {
+          if (style[name] !== undefined && !Number.isFinite(style[name]))
+            report(name, 'Use a finite number');
+        }
+      }
     }
   },
   blocks: {

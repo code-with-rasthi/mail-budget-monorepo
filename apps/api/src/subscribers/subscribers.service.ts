@@ -1,8 +1,11 @@
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { Env } from '../config/env.js';
 import { z } from 'zod';
 import { apiError } from '../common/errors.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SLUG_PATTERN } from '../publications/slug.js';
+import { UnsubscribeTokens } from './unsubscribe-tokens.js';
 
 export const subscriberListSchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -34,7 +37,11 @@ function dayBuckets(
 
 @Injectable()
 export class SubscribersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly tokens: UnsubscribeTokens,
+    private readonly config: ConfigService<Env, true>,
+  ) {}
 
   async subscribe(slug: string, email: string) {
     const publication =
@@ -58,6 +65,40 @@ export class SubscribersService {
     await this.prisma.subscriber.createMany({
       data: [{ publicationId: publication.id, email, source: 'WEBSITE' }],
       skipDuplicates: true,
+    });
+  }
+
+  async unsubscribeLink(publicationId: string, subscriberId: string) {
+    const subscriber = await this.prisma.subscriber.findUnique({
+      where: { id: subscriberId, publicationId },
+      select: { subscribedAt: true },
+    });
+    if (!subscriber) throw apiError(404, 'subscriber_not_found', 'Subscriber not found');
+    const token = await this.tokens.sign({
+      subscriberId,
+      publicationId,
+      subscribedAt: subscriber.subscribedAt,
+    });
+    const url = new URL('/unsubscribe', this.config.get('WEB_ORIGIN', { infer: true }));
+    url.searchParams.set('token', token);
+    return { url: url.href };
+  }
+
+  async unsubscribe(token: string) {
+    const claims = await this.tokens.verify(token);
+    if (!claims)
+      throw apiError(404, 'invalid_unsubscribe_link', 'This unsubscribe link is invalid');
+
+    // Scope the update to the exact subscription. Repeated confirmations are harmless.
+    await this.prisma.subscriber.updateMany({
+      where: {
+        id: claims.subscriberId,
+        publicationId: claims.publicationId,
+        subscribedAt: claims.subscribedAt,
+        status: 'ACTIVE',
+        publication: { deletedAt: null },
+      },
+      data: { status: 'UNSUBSCRIBED', unsubscribedAt: new Date() },
     });
   }
 

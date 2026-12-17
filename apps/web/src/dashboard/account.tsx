@@ -121,6 +121,8 @@ export function toPublication(
     color: p.brandColor,
     logo: initials(p.name),
     logoUrl: p.logoUrl ?? undefined,
+    mailingAddress: p.mailingAddress ?? null,
+    mailingAddressFields: p.mailingAddressFields ?? null,
     category: p.category,
     permissions: p.permissions,
     role: ROLE_LABELS[p.role.toUpperCase()] ?? "Editor",

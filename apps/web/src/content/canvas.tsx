@@ -1,65 +1,147 @@
 "use client";
-import { createContext, useContext, type ReactNode } from "react";
-import { Render } from "@puckeditor/core";
+import { createContext, memo, Suspense, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { Render, walkTree, type Data } from "@puckeditor/core";
+import { websiteConfig } from "../puck/website/config";
+import { WebArticleEditorMountContext } from "./website-blocks";
+import { WebsiteEnvironmentContext, type WebsiteEnvironment } from "../puck/website/environment";
 import type { ArticleDocument } from "./model";
-import type { NewsletterData } from "../puck/newsletter/model";
-import { newsletterConfig } from "../puck/newsletter/config";
-import { emailFont, normalizedEmailStyle } from "../puck/newsletter/render";
-import { paddingStyles } from "../puck/shared/padding";
 import styles from "./newsletter-editor.module.css";
 
-const fragments: typeof newsletterConfig = {
-  ...newsletterConfig,
-  root: {
-    ...newsletterConfig.root,
-    render: ({ children }) => <>{children}</>,
-  },
+export type WebArticleLayout = {
+  data: Data;
+  environment: WebsiteEnvironment;
+  loading: boolean;
+  warning?: string;
 };
-export const NewsletterCanvasContext = createContext<{
-  email: NewsletterData;
+
+type WebsiteFrameProps = {
   article: ArticleDocument;
+  data: Data;
+  bodyId?: string;
+  environment: WebsiteEnvironment;
+  attach: (element: HTMLDivElement | null) => void;
+};
+
+const articlePresentation = (article: ArticleDocument) =>
+  JSON.stringify({ ...article, body: undefined, emailTemplate: undefined });
+
+// The website layout only reads post metadata. Keep it mounted while the editor
+// changes the body so Puck's nested website slots don't interrupt typing.
+const WebsiteArticleFrame = memo(function WebsiteArticleFrame({
+  article, data, bodyId, environment, attach,
+}: WebsiteFrameProps) {
+  return (
+    <WebsiteEnvironmentContext.Provider value={{
+      ...environment,
+      article,
+      pagePath: "/articles/" + article.slug,
+    }}>
+      <Suspense fallback={<p className={styles.canvasStatus} role="status">Loading article layout…</p>}>
+        <WebArticleEditorMountContext.Provider value={bodyId ? { id: bodyId, mount: <div ref={attach} /> } : null}>
+          <Render config={websiteConfig} data={data} />
+        </WebArticleEditorMountContext.Provider>
+      </Suspense>
+    </WebsiteEnvironmentContext.Provider>
+  );
+}, (previous, next) =>
+  previous.data === next.data &&
+  previous.bodyId === next.bodyId &&
+  previous.environment === next.environment &&
+  previous.attach === next.attach &&
+  articlePresentation(previous.article) === articlePresentation(next.article)
+);
+
+export function useArticleBodyHost() {
+  const host = useRef<HTMLDivElement | null>(null);
+  const [target, setTarget] = useState<HTMLDivElement | null>(null);
+  const attach = useCallback((mount: HTMLDivElement | null) => {
+    if (!mount) return;
+    // Puck can recreate the layout slot. Reattach the host without remounting its editor.
+    const existing = host.current;
+    if (existing) {
+      if (existing.parentElement !== mount) mount.appendChild(existing);
+      return;
+    }
+    const node = mount.ownerDocument.createElement("div");
+    host.current = node;
+    mount.appendChild(node);
+    setTarget(node);
+  }, []);
+  return { target, attach };
+}
+
+function WebsiteBodyCanvas({
+  layout,
+  article,
+  children,
+}: { layout: WebArticleLayout; article: ArticleDocument; children: ReactNode }) {
+  const { target, attach } = useArticleBodyHost();
+  const { data, bodyId } = useMemo(() => {
+    let bodyId: string | undefined;
+    walkTree<Data>(layout.data, websiteConfig, (items) => {
+      bodyId ??= items.find((item) => item.type === "ArticleBody")?.props.id;
+    });
+    return {
+      bodyId,
+      data: {
+        ...layout.data,
+        root: { ...layout.data.root, props: { ...layout.data.root.props, showHeader: false, showFooter: false } },
+      },
+    };
+  }, [layout.data]);
+
+  if (layout.loading) return <p className={styles.canvasStatus} role="status">Loading article layout…</p>;
+
+  return (
+    <>
+      {layout.warning && <p className={styles.canvasStatus} role="status">{layout.warning}</p>}
+      <WebsiteArticleFrame
+        article={article}
+        data={data}
+        bodyId={bodyId}
+        environment={layout.environment}
+        attach={attach}
+      />
+      {/* The portal keeps the body in the editor's Puck context. Website Render provides its own read-only context. */}
+      {bodyId ? target && createPortal(children, target) : (
+        <div className={styles.webBodyFallback}>
+          <p className={styles.canvasStatus}>
+            Add an Article body block in the Website editor to show this content in the article layout.
+          </p>
+          {children}
+        </div>
+      )}
+    </>
+  );
+}
+
+export const NewsletterCanvasContext = createContext<{
+  article: ArticleDocument;
+  web?: WebArticleLayout;
+  target: "web" | "email";
+  emailBodyHost: HTMLDivElement | null;
+  onBodyPointerDown: () => void;
+  emptyBody?: ReactNode;
 } | null>(null);
+export function useNewsletterBodyTarget() {
+  const context = useContext(NewsletterCanvasContext);
+  return context?.target ?? "web";
+}
 export function NewsletterBodyCanvas({ children }: { children: ReactNode }) {
   const context = useContext(NewsletterCanvasContext);
   if (!context) return <>{children}</>;
-  const { email, article } = context;
-  const index = email.content.findIndex((node) => node.type === "EmailArticleBody");
-  const body = index < 0 ? undefined : email.content[index];
-  const settings = body?.type === "EmailArticleBody" ? body.props : undefined;
-  const before =
-    index < 0
-      ? email.content.filter((node) => node.type === "EmailHeader")
-      : email.content.slice(0, index);
-  const after =
-    index < 0
-      ? email.content.filter((node) => node.type === "EmailFooter")
-      : email.content.slice(index + 1);
-  const style = normalizedEmailStyle(settings?.style);
-  const part = (content: NewsletterData["content"]) => ({
-    root: email.root,
-    content,
-  });
-  return (
-    <div className={styles.emailPaper}>
-      <div inert className={styles.layoutPreview}>
-        <Render config={fragments} data={part(before)} />
-      </div>
-      <div style={{ ...paddingStyles(style), background: style.background }}>
-        {settings?.showTitle !== false && (
-          <h1 className={styles.articleTitle} style={{ color: style.color, fontFamily: emailFont(style.font) }}>
-            {article.title}
-          </h1>
-        )}
-        {settings?.showMeta !== false && (
-          <p className={styles.articleMeta}>
-            {article.author} · {article.readingMinutes} min read
-          </p>
-        )}
-        {children}
-      </div>
-      <div inert className={styles.layoutPreview}>
-        <Render config={fragments} data={part(after)} />
-      </div>
+  const { article, web, emailBodyHost, onBodyPointerDown, emptyBody } = context;
+  const bodyContent = (
+    <div
+      className={styles.bodyCanvas}
+      data-editor-drag-scope="content"
+      onPointerDownCapture={onBodyPointerDown}
+    >
+      {children}
+      {emptyBody}
     </div>
   );
+  if (web) return <WebsiteBodyCanvas layout={web} article={article}>{bodyContent}</WebsiteBodyCanvas>;
+  return emailBodyHost ? createPortal(bodyContent, emailBodyHost) : null;
 }

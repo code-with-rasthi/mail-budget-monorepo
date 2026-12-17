@@ -314,7 +314,23 @@
       "root": {
         "props": {
           "subject": "The art of seeing things differently",
-          "preheader": "Five familiar scenes and what we notice when we look again."
+          "preheader": "Five familiar scenes and what we notice when we look again.",
+          "articleHeader": {
+            "subtitle": true,
+            "authors": true,
+            "date": true,
+            "readingTime": false,
+            "cover": true
+          },
+          "articleHeaderImage": {
+            "src": "/templates/logoipsum/newsletter/sample/email-header-banner.jpg",
+            "alt": "Sunlight on a dark modern building"
+          },
+          "articleHeaderStyles": {
+            "cover": {
+              "radius": 6
+            }
+          }
         }
       },
       "content": [
@@ -485,5 +501,5 @@
       ]
     }
   },
-  "version": 1
+  "version": 2
 }

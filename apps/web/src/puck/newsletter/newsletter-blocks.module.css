@@ -40,6 +40,21 @@
   box-sizing: border-box;
   text-decoration: none;
 }
+.footerIdentity,
+.footerAddress {
+  margin: 0 0 8px;
+}
+.footerLogo {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+}
+.footerAddress {
+  white-space: pre-wrap;
+}
+.footerBrand {
+  margin: 10px 0 0;
+}
 .footerLink {
   margin: 12px 0 0;
   font: inherit;
