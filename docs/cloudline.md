@@ -168,7 +168,7 @@ Open the Budgetly home page and use the **Cloudline AI** template card, or visit
 - `/templates/cloudline` — default Home.
 - `/templates/cloudline/newsletter` — default Newsletter archive.
 
-The preview toolbar and publication header connect these pages. Logos return to the preview Home, View all articles opens its archive, and Academy links return to the Home section. Unfinished pages show a notice instead of navigating to a missing route. The preview toolbar also links back to Budgetly and to the existing editor; opening the editor does not replace the current draft.
+The publication header connects these pages. Logos return to the preview Home, View all articles opens its archive, and Academy links return to the Home section. Unfinished pages show a notice.
 
 These routes use the default code-defined pages and shared header/footer, independently of browser-local drafts. Review authored changes through **Editor → Preview website**. `/preview` remains the original Puck experiment. Add completed pages to the `flywillPreviewPages` registry, a route, and the default document map as their designs are finished. The route preparation makes independent copies and scopes navigation without changing the source template.
 
