@@ -1373,6 +1373,8 @@ body:has(.shell) {
   color: #4c6c9f;
 }
 .inspectorScroll {
+  /* Keep visually hidden field labels inside this scroll container. */
+  position: relative;
   flex: 1;
   overflow-y: auto;
   min-height: 0;

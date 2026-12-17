@@ -2,7 +2,7 @@
 
 import { Suspense } from "react";
 import { Render } from "@puckeditor/core";
-import { publicationHref } from "@/lib/public-site-path";
+import { templatePreviewHref } from "@/lib/template-preview-path";
 import { DEMO_PUBLICATION_ID, type DemoArticle } from "@/content/demo/articles";
 import { sharedDemoArticles } from "../../article-source";
 import { websiteConfig } from "../../config";
@@ -13,7 +13,7 @@ const base = aeraTemplate.previewHref;
 const pages = aeraTemplate.pages.map(({ id, name, path }) => ({
   id,
   name,
-  path: publicationHref(base, path),
+  path: templatePreviewHref(base, path),
 }));
 
 export function AeraView({ pageId, article }: { pageId: string; article?: DemoArticle }) {
@@ -37,7 +37,7 @@ export function AeraView({ pageId, article }: { pageId: string; article?: DemoAr
           pagePath: article
             ? demoArticleHref(article)
             : pages.find(({ id }) => id === pageId)?.path,
-          resolveHref: (href) => (href === "/login" ? href : publicationHref(base, href)),
+          resolveHref: (href) => (href === "/login" ? href : templatePreviewHref(base, href)),
           parts: aeraTemplate.parts,
         }}
       >

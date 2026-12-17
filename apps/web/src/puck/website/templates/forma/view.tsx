@@ -1,7 +1,7 @@
 "use client";
 
 import { Render } from "@puckeditor/core";
-import { publicationHref } from "@/lib/public-site-path";
+import { templatePreviewHref } from "@/lib/template-preview-path";
 import { DEMO_PUBLICATION_ID, type DemoArticle } from "@/content/demo/articles";
 import { escapeContent } from "@/content/render";
 import { defaultBodyStyle } from "@/content/model";
@@ -15,7 +15,7 @@ const base = formaTemplate.previewHref;
 const pages = formaTemplate.pages.map(({ id, name, path }) => ({
   id,
   name,
-  path: publicationHref(base, path),
+  path: templatePreviewHref(base, path),
 }));
 const demoArticleHref = (article: DemoArticle) => `${base}/articles/${article.slug}`;
 
@@ -67,8 +67,8 @@ export function FormaPreview({ pageId, article }: { pageId: string; article?: De
           publicationName: formaTemplate.name,
           editing: false,
           pages,
-          pagePath: article ? demoArticleHref(article) : page && publicationHref(base, page.path),
-          resolveHref: (href) => publicationHref(base, href),
+          pagePath: article ? demoArticleHref(article) : page && templatePreviewHref(base, page.path),
+          resolveHref: (href) => templatePreviewHref(base, href),
           parts: formaTemplate.parts,
         }}
       >

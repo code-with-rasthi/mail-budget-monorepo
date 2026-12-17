@@ -11,7 +11,7 @@ import {
   type SubscriberSummary,
 } from "@/dashboard/subscribers-api";
 import { catalogCard, useWebCatalog, useWebsiteOverview } from "@/dashboard/website-api";
-import { publicationSitePath } from "@/lib/public-site-path";
+import { siteUrl } from "@/lib/publication";
 import { Icon } from "./icon";
 import { Badge, Panel, Tabs } from "./ui";
 import { TemplateCard, TemplatePreview } from "./templates";
@@ -289,7 +289,7 @@ export function OverviewScreen() {
         : "Make your website available to readers.",
       icon: "globe",
       done: website.state === "ready" ? !!site?.published : null,
-      href: site?.published ? publicationSitePath(publication.slug) : "/dashboard/website",
+      href: site?.published ? siteUrl(publication.slug) : "/dashboard/website",
     },
     {
       title: "Get Your First Subscriber",

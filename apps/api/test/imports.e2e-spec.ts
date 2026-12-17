@@ -95,10 +95,10 @@ describe('Imports (e2e)', () => {
       )
     ).createDefaultWorkspace();
     library = (
-      await editorModule<{ defaultContentLibrary: Library }>(
+      await editorModule<{ cloudlinePreviewLibrary: Library }>(
         'content/fixtures.ts',
       )
-    ).defaultContentLibrary;
+    ).cloudlinePreviewLibrary;
     placeholders = library.records.filter((r) => r.placeholder === true).length;
     realPosts = library.records.length - placeholders;
   });

@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
+import type { CorsOptionsDelegate } from '@nestjs/common/interfaces/external/cors-options.interface.js';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { ConfigService } from '@nestjs/config';
 import cookieParser from 'cookie-parser';
@@ -17,10 +18,19 @@ export function setupApp(app: INestApplication) {
   (app as NestExpressApplication).useBodyParser('json', { limit: '2mb' });
   app.use(cookieParser());
   // credentials: the web app sends the auth cookies with fetch(..., { credentials: 'include' }).
-  app.enableCors({
-    origin: config.get('WEB_ORIGIN', { infer: true }),
-    credentials: true,
-  });
+  // Published sites live on their own hosts (slug subdomains, custom domains), so the
+  // cookie-less /v1/public routes, such as the subscribe form, accept any origin.
+  const webOrigin = config.get('WEB_ORIGIN', { infer: true });
+  const cors: CorsOptionsDelegate<{ url?: string }> = (req, callback) => {
+    const isPublic = req.url?.startsWith('/v1/public/') ?? false;
+    callback(
+      null,
+      isPublic
+        ? { origin: true, credentials: false }
+        : { origin: webOrigin, credentials: true },
+    );
+  };
+  app.enableCors(cors);
   app.enableShutdownHooks(); // closes the database pool on SIGTERM
   return app;
 }
