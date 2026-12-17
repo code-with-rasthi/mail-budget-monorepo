@@ -2,6 +2,7 @@ export type Article = {
   id: string;
   publicationId: string;
   title: string;
+  excerpt?: string;
   image: string;
   href: string;
   publishedAt: string;

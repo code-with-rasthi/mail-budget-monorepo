@@ -75,6 +75,7 @@ export const inspectorProfiles = {
   Container: [...websiteBox, ...layout, "gridSpan", "responsiveLayout", "backgroundImage"],
   ProcessSteps: [...websiteBox, "typography"],
   Testimonials: [...websiteBox],
+  TeamCarousel: [...websiteBox],
   Form: [...websiteBox],
   CustomHtml: [...websiteBox],
   RichText: [...websiteBox, "typography", "fluidText"],
@@ -157,6 +158,7 @@ export function carouselFieldVisible(key: string, source: string) {
         : true;
 }
 export function carouselSettingVisible(key: string, source: string, settings: CarouselSettings) {
+  if (key === "articleCard") return source === "posts";
   if (key === "interval") return settings.autoplay;
   const centeredCustom = source === "custom" && settings.layout === "center";
   if (key === "infinite") return centeredCustom;

@@ -16,7 +16,9 @@ const emptyPart = { root: { props: {} }, content: [] };
 export function PublicSite({ site, path }: { site: PublishedPage; path: string }) {
   const { publication, content, parts } = site;
   const base = publicationSitePath(publication.slug);
-  const resolveHref = (href: string) => publicationHref(base, href);
+  const siteHasLogin = site.pages.some(({ path }) => path === "/login");
+  const resolveHref = (href: string) =>
+    href === "/login" && !siteHasLogin ? href : publicationHref(base, href);
   const postToArticle = (post: PublishedPost) => ({
     ...post,
     publicationId: publication.id,

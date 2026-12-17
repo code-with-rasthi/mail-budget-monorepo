@@ -196,7 +196,8 @@ function syncRemote(): Promise<void> {
     return remote.running;
   }
   const r = remote;
-  r.running = (async () => {
+  // Install the pending promise before a sync with no changes can clear it.
+  r.running = Promise.resolve().then(async () => {
     do {
       r.again = false;
       const current = snapshot?.workspace;
@@ -242,7 +243,7 @@ function syncRemote(): Promise<void> {
       if (dirty) r.again = true;
     } while (r.again);
     r.running = null;
-  })();
+  });
   return r.running;
 }
 

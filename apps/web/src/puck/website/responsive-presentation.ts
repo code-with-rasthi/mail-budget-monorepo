@@ -8,8 +8,15 @@ import { boxStyle } from "./box-style.ts";
 import { backgroundImageVariables, getBackgroundType } from "./background.ts";
 import { deviceOverrides, resolveResponsiveStyle } from "../shared/responsive-style.ts";
 import { layoutAlignment } from "../shared/responsive-layout.ts";
+import { safeHex } from "./builder-model.ts";
 
 const slotAlignmentEffects = ["slot-align", "slot-justify-items", "slot-justify-content", "slot-grow"];
+const textGradientEffects = [
+  "text-gradient-image",
+  "text-gradient-fill",
+  "text-gradient-selection",
+  "text-gradient-selection-ink",
+];
 
 // Only authored overrides emit CSS. Old templates keep their automatic mobile layout.
 const effects: Record<string, string[]> = {
@@ -36,6 +43,9 @@ const effects: Record<string, string[]> = {
   font: ["font-family"],
   weight: ["font-weight"],
   color: ["color"],
+  textGradient: textGradientEffects,
+  textGradientStart: textGradientEffects,
+  textGradientEnd: textGradientEffects,
   fontSize: ["font-size"],
   fontUnit: ["font-size"],
   fluidText: ["font-size"],
@@ -88,8 +98,26 @@ const camel = (property: string) =>
   property.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase());
 const unitless = new Set(["opacity", "line-height", "font-weight", "z-index", "flex", "slot-grow"]);
 
+export function textGradientValues(style: BlockStyle) {
+  const start = safeHex(style.textGradientStart, safeHex(style.color, "#151515"));
+  const end = safeHex(style.textGradientEnd, "#D6D6D6");
+  return {
+    "text-gradient-image": style.textGradient
+      ? `linear-gradient(to bottom, ${start}, ${end})`
+      : "none",
+    "text-gradient-fill": style.textGradient ? "transparent" : "currentColor",
+    "text-gradient-selection": style.textGradient
+      ? `color-mix(in srgb, ${start} 32%, white)`
+      : "Highlight",
+    "text-gradient-selection-ink": style.textGradient ? "#151515" : "HighlightText",
+  };
+}
+
 export function responsivePresentation(style: BlockStyle) {
   const variables: Record<string, string | number> = {};
+  if (style.textGradient)
+    for (const [key, value] of Object.entries(textGradientValues(style)))
+      variables[`--block-${key}`] = value;
   const attributes: Record<string, string | undefined> = {};
   for (const device of ["tablet", "mobile"] as const) {
     // Legacy mobile overrides win over inherited tablet edits.
@@ -115,6 +143,14 @@ export function responsivePresentation(style: BlockStyle) {
       !style.directionMobile;
     if (!style.responsive && style.paddingTopTabletOverlap === undefined && !autoStack) continue;
     const affected = new Set(keys.flatMap((key) => effects[key] ?? []));
+    if (
+      affected.has("color") &&
+      (style.textGradient ||
+        style.responsive?.tablet?.textGradient ||
+        style.responsive?.mobile?.textGradient)
+    ) {
+      for (const effect of textGradientEffects) affected.add(effect);
+    }
     if (autoStack) for (const effect of effects.direction) affected.add(effect);
     if (style.paddingTopTabletOverlap !== undefined) affected.add("padding-top");
     if (!affected.size) continue;
@@ -129,6 +165,7 @@ export function responsivePresentation(style: BlockStyle) {
       affected.add("position");
     const prefix = device === "tablet" ? "--rt-" : "--rm-";
     const extra: Record<string, string | number> = {
+      ...textGradientValues(resolved),
       flex: resolved.widthMode === "Fill" ? "1 1 0" : "0 0 auto",
       ...(resolved.maxWidth === 0 ? { "max-width": "none" } : {}),
       ...(getBackgroundType(resolved) === "image" && resolved.position === "static"

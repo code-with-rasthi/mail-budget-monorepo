@@ -17,6 +17,7 @@ import {
   type ProcessStep,
 } from "./builder-model";
 import styles from "./builder-widgets.module.css";
+import websiteStyles from "./website-blocks.module.css";
 type Frame = Omit<ComponentProps<typeof BlockFrame>, "children">;
 
 export function ProcessWidget({
@@ -275,7 +276,7 @@ export function RichTextWidget({
   return (
     <BlockFrame {...props}>
       <div
-        className={styles.richText}
+        className={`${styles.richText} ${websiteStyles.gradientCopy}`}
         style={{ "--text-accent": safeHex(accentColor, "#2370D5") } as CSSProperties}
       >
         {typeof html === "string" ? (

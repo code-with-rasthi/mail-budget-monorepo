@@ -284,6 +284,22 @@ export function validBuilderProps(type: string, props: Record<string, unknown>):
     );
   if (type === "Testimonials")
     return validTestimonials(props.items) && object(props.theme) && object(props.settings);
+  if (type === "TeamCarousel")
+    return (
+      Array.isArray(props.items) &&
+      props.items.length <= 30 &&
+      props.items.every(
+        (item) =>
+          object(item) &&
+          typeof item.name === "string" && item.name.length <= 120 &&
+          typeof item.role === "string" && item.role.length <= 160 &&
+          typeof item.image === "string" && item.image.length <= 2048,
+      ) &&
+      typeof props.startingMember === "number" &&
+      Number.isInteger(props.startingMember) &&
+      props.startingMember >= 1 &&
+      props.startingMember <= 30
+    );
   if (type === "ProcessSteps") return validProcessSteps(props.steps) && object(props.options);
   if (type === "Form")
     return (

@@ -208,6 +208,25 @@ export const WEBSITE_SPEC: DocumentSpec = {
       check: block((p, r) => check.oneOf(p, 'part', r, ['header', 'footer'])),
     },
     Testimonials: { check: block(testimonials) },
+    TeamCarousel: {
+      check: block((p, r) => {
+        if (!Array.isArray(p.items) || p.items.length > 30) {
+          r('items', 'Use at most 30 team members');
+        } else {
+          p.items.forEach((item, i) => {
+            if (!isObject(item)) return r(`items.${i}`, 'Expected a team member');
+            const reportItem: Report = (field, message) =>
+              r(`items.${i}.${field}`, message);
+            check.string(item, 'name', reportItem, 120);
+            check.string(item, 'role', reportItem, 160);
+            check.string(item, 'image', reportItem, 2048);
+          });
+        }
+        const start = p.startingMember;
+        if (typeof start !== 'number' || !Number.isInteger(start) || start < 1 || start > 30)
+          r('startingMember', 'Use a whole number from 1 to 30');
+      }),
+    },
     ProcessSteps: { check: block(processSteps) },
     Form: {
       check: block((p, r) => {

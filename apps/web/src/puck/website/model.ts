@@ -8,9 +8,12 @@ import type { ButtonIconStyle, ButtonHoverStyle } from "./button-style";
 import type { ArchiveSettings } from "./archive";
 import type { FormField, FormTheme, ProcessOptions, ProcessStep } from "./builder-model";
 import type { Testimonial, TestimonialTheme } from "./testimonials-model";
+import type { ArticleBodyLayout } from "../../content/web-body";
 
 type SharedProps = { name: string; style: BlockStyle; anchor?: string };
+export type TeamMember = { name: string; role: string; image: string };
 export type WebsiteProps = {
+  TeamCarousel: SharedProps & { items: TeamMember[]; startingMember: number };
   Testimonials: SharedProps & {
     items: Testimonial[];
     theme: TestimonialTheme;
@@ -31,10 +34,11 @@ export type WebsiteProps = {
   };
   RichText: SharedProps & { html: RichText; accentColor: string };
   ArticleTitle: SharedProps;
-  ArticleMeta: SharedProps;
+  ArticleMeta: SharedProps & { showCategory?: boolean; showDate?: boolean };
   ArticleCover: SharedProps;
-  ArticleBody: SharedProps;
+  ArticleBody: SharedProps & { layout?: ArticleBodyLayout };
   ArticleBreadcrumbs: SharedProps & {
+    archivePage?: "newsletter" | "journal";
     showCategory: boolean;
     showTitle: boolean;
   };
@@ -82,7 +86,8 @@ export type WebsiteProps = {
   };
   Posts: SharedProps & {
     query: PostQuery;
-    layout: "lead-list" | "grid" | "list" | "alternating";
+    layout: "lead-list" | "grid" | "list" | "alternating" | "image-reveal";
+    cardAppearance?: "standard" | "editorial";
     dataSource?: ArticleDataSource;
     archive?: ArchiveSettings;
     showMeta: boolean;
@@ -123,6 +128,7 @@ export type VideoItem = {
 };
 export type CarouselSettings = {
   layout: "center" | "equal";
+  articleCard?: "standard" | "image-reveal" | "editorial";
   autoplay: boolean;
   interval: number;
   transition: number;
@@ -179,6 +185,12 @@ export const WEBSITE_BLOCKS: {
     kind: "posts",
     name: "Testimonials",
     description: "Partner quotes with a shared carousel and card styling",
+  },
+  {
+    type: "TeamCarousel",
+    kind: "posts",
+    name: "Team carousel",
+    description: "Team portraits with a larger featured member",
   },
   {
     type: "Form",
