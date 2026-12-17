@@ -1,0 +1,90 @@
+"use client";
+import { Render, type Data } from "@puckeditor/core";
+import { websiteConfig } from "@/puck/website/config";
+import { WebsiteEnvironmentContext } from "@/puck/website/environment";
+import type { Article } from "@/puck/website/queries";
+import type { ArticleDocument } from "@/content/model";
+import { POST_PLACEHOLDER } from "@/puck/website/placeholder-articles";
+import type { PublicPost, PublicSite } from "./site-api";
+
+const EMPTY: Data = { root: { props: {} }, content: [] };
+
+const articleHref = (post: { slug: string }) => `/articles/${encodeURIComponent(post.slug)}`;
+
+function toArticle(post: PublicPost, publicationId: string): Article {
+  return {
+    id: post.id,
+    publicationId,
+    title: post.title,
+    image: post.coverUrl || POST_PLACEHOLDER,
+    href: articleHref(post),
+    publishedAt: post.publishedAt ?? "",
+    author: post.authors.map((a) => a.displayName).join(", "),
+    readingMinutes: post.readingMinutes ?? 3,
+    category: post.categories[0]?.name ?? "",
+    featured: post.featured,
+    status: "published",
+  };
+}
+
+function toArticleDocument(post: PublicPost, publicationId: string): ArticleDocument {
+  return {
+    ...toArticle(post, publicationId),
+    slug: post.slug,
+    excerpt: post.excerpt,
+    emailSubject: "",
+    emailPreheader: "",
+    body: (post.body ?? EMPTY) as ArticleDocument["body"],
+    authorIds: post.authors.map((a) => a.id),
+    authors: post.authors.map((a) => ({
+      id: a.id,
+      publicationId,
+      displayName: a.displayName,
+      avatarUrl: "",
+      bio: a.bio,
+    })),
+  };
+}
+
+/**
+ * One page of a published site, rendered with the same blocks as the editor.
+ * Links are plain <a> tags to the site's own paths, so each click loads the
+ * next page from the server.
+ */
+export function SiteView({
+  site,
+  data,
+  pagePath,
+  article,
+}: {
+  site: PublicSite;
+  data: Data;
+  pagePath: string;
+  article?: PublicPost;
+}) {
+  const publicationId = site.publication.id;
+  const { pages, parts } = site.website;
+  return (
+    <WebsiteEnvironmentContext.Provider
+      value={{
+        articles: site.posts.map((post) => toArticle(post, publicationId)),
+        placeholderArticles: [],
+        ...(article ? { article: toArticleDocument(article, publicationId) } : {}),
+        articleHref: (post) => post.href,
+        publicationId,
+        publicationName: site.publication.name,
+        publicationUrl: `https://${site.host}`,
+        editing: false,
+        published: true,
+        publicationSlug: site.publication.slug,
+        pagePath,
+        parts: { header: parts.header ?? EMPTY, footer: parts.footer ?? EMPTY },
+        pages: pages.map((page) => ({ id: page.id, name: page.title, path: page.path })),
+      }}
+    >
+      <main aria-label={site.publication.name}>
+        <Render config={websiteConfig} data={data} />
+      </main>
+    </WebsiteEnvironmentContext.Provider>
+  );
+}

@@ -1,7 +1,11 @@
+import { join } from "node:path";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // A self-contained server in .next/standalone for the Docker image (apps/web/Dockerfile).
+  output: "standalone",
+  // Trace from the monorepo root so pnpm's hoisted packages are copied too.
+  outputFileTracingRoot: join(import.meta.dirname, "../.."),
   cacheComponents: true,
   partialPrefetching: true,
   redirects: () => [

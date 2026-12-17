@@ -159,7 +159,8 @@ describe('Website (e2e)', () => {
     await as(ada).patch(home, { version: page.version, data: page.data }).expect(200);
     await as(ada).post(owner).expect(409);
     expect((await as(ada).get(home).expect(200)).body.version).toBe(page.version + 1);
-    await request(app.getHttpServer()).get(`/v1/public/sites/${publication.slug}`).expect(404);
+    await request(app.getHttpServer())
+      .get('/v1/public/sites').query({ host: `${publication.slug}.mailbudget.app` }).expect(404);
   });
 
   it('has no website until a template is applied', async () => {
@@ -464,14 +465,16 @@ describe('Website (e2e)', () => {
       .post('/v1/publications', { name: `${runId} Public Logoipsum` })
       .expect(201);
     const owner = `/v1/publications/${publication.id}`;
-    const reader = `/v1/public/sites/${publication.slug}`;
-    const publicPage = (path = '/') => request(app.getHttpServer()).get(reader).query({ path });
+    const host = `${publication.slug}.mailbudget.app`;
+    const publicSite = () => request(app.getHttpServer()).get('/v1/public/sites').query({ host });
+    const publicArticle = (slug: string, on = host) =>
+      request(app.getHttpServer()).get(`/v1/public/sites/posts/${slug}`).query({ host: on });
     const { body: catalog } = await as(ada).get('/v1/templates?kind=website').expect(200);
     const template = catalog.items.find((item: { catalogKey: string }) => item.catalogKey === 'logoipsum');
     const { body: draft } = await as(ada)
       .post(`${owner}/website/apply-template`, { templateId: template.id })
       .expect(200);
-    await publicPage().expect(404);
+    await publicSite().expect(404);
     await as(ada).post(`${owner}/website/publish`, { revision: draft.revision }).expect(200);
 
     const body = {
@@ -491,15 +494,15 @@ describe('Website (e2e)', () => {
     const { body: livePost } = await publish(story.id, story.version);
     await publish(emailOnly.id, emailOnly.version);
 
-    const home = (await publicPage().expect(200)).body;
-    const archive = (await publicPage('/newsletter').expect(200)).body;
-    expect(home.content.page.title).toBe('Logoipsum Home');
-    expect(archive.content.page.title).toBe('Newsletter archive');
-    expect(archive.posts.map((post: { slug: string }) => post.slug)).toEqual(['published-story']);
-    expect(archive.posts[0]).not.toHaveProperty('body');
-    expect(archive.posts[0]).not.toHaveProperty('emailLayout');
-    const aboutPage = home.pages.find((page: { path: string }) => page.path === '/about');
-    expect(JSON.stringify(home.parts.header)).toContain(`"pageId":"${aboutPage.id}"`);
+    const site = (await publicSite().expect(200)).body;
+    const page = (path: string) =>
+      site.website.pages.find((candidate: { path: string }) => candidate.path === path);
+    expect(page('/').title).toBe('Logoipsum Home');
+    expect(page('/newsletter').title).toBe('Newsletter archive');
+    expect(site.posts.map((post: { slug: string }) => post.slug)).toEqual(['published-story']);
+    expect(site.posts[0]).not.toHaveProperty('body');
+    expect(site.posts[0]).not.toHaveProperty('emailLayout');
+    expect(JSON.stringify(site.website.parts.header)).toContain(`"pageId":"${page('/about').id}"`);
 
     const { body: edited } = await as(ada).patch(`${owner}/posts/${story.id}`, {
       version: livePost.version,
@@ -507,18 +510,16 @@ describe('Website (e2e)', () => {
       title: 'A private edit',
       publishOnWeb: false,
     }).expect(200);
-    const publicArticle = (await publicPage('/articles/published-story').expect(200)).body.content.article;
-    expect(publicArticle).toMatchObject({ title: 'Published story', body });
-    expect(publicArticle).not.toHaveProperty('emailLayout');
-    await publicPage('/articles/unpublished-rename').expect(404);
-    await publicPage('/articles/email-only').expect(404);
-    await publicPage('/articles/private-draft').expect(404);
-    await request(app.getHttpServer())
-      .get(`/v1/public/sites/${runId}-site`)
-      .query({ path: '/articles/published-story' }).expect(404);
+    const article = (await publicArticle('published-story').expect(200)).body;
+    expect(article).toMatchObject({ title: 'Published story', body });
+    expect(article).not.toHaveProperty('emailLayout');
+    await publicArticle('unpublished-rename').expect(404);
+    await publicArticle('email-only').expect(404);
+    await publicArticle('private-draft').expect(404);
+    await publicArticle('published-story', `${runId}-site.mailbudget.app`).expect(404);
     await publish(story.id, edited.version);
-    await publicPage('/articles/published-story').expect(404);
-    await publicPage('/articles/unpublished-rename').expect(404);
+    await publicArticle('published-story').expect(404);
+    await publicArticle('unpublished-rename').expect(404);
   });
 
   it('records anonymous website signups once per publication and protects the subscriber list', async () => {

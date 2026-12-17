@@ -1,0 +1,94 @@
+import type { Metadata } from "next";
+import { notFound, permanentRedirect } from "next/navigation";
+import { cloudlineArticle } from "@/puck/website/templates/cloudline/article";
+import { getPost, getSite, type PublicSite } from "@/sites/site-api";
+import { SiteView } from "@/sites/site-view";
+
+// Public sites: proxy.ts rewrites <host>/<path> here. Each request waits for
+// the site's (briefly cached) published data, so missing pages answer 404.
+export const instant = false;
+
+type Props = { params: Promise<{ host: string; path?: string[] }> };
+
+/** What a path on a site shows: one of its pages, or a post under /articles/<slug>. */
+type Target =
+  { kind: "page"; page: PublicSite["website"]["pages"][number] } | { kind: "post"; slug: string };
+
+function target(site: PublicSite, path: string): Target | null {
+  const page = site.website.pages.find((p) => p.path === path && p.type !== "POST");
+  if (page) return { kind: "page", page };
+  const post = /^\/articles\/([^/]+)$/.exec(path);
+  return post ? { kind: "post", slug: decodeURIComponent(post[1]) } : null;
+}
+
+async function load({ params }: Props) {
+  const { host: rawHost, path = [] } = await params;
+  const host = decodeURIComponent(rawHost);
+  const pagePath = "/" + path.join("/");
+  const result = await getSite(host);
+  return { host, pagePath, result };
+}
+
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const { host, pagePath, result } = await load(props);
+  if (!result.ok) return { title: result.name ?? "Site not found", robots: { index: false } };
+  const { site } = result;
+  const name = site.publication.name;
+  const to = target(site, pagePath);
+  const canonical = `https://${site.redirectTo ?? host}${pagePath === "/" ? "" : pagePath}`;
+  if (to?.kind === "post") {
+    const post = await getPost(host, to.slug);
+    if (!post) return { title: name };
+    const description = post.seoDescription || post.excerpt || undefined;
+    return {
+      title: `${post.seoTitle || post.title} · ${name}`,
+      description,
+      alternates: { canonical },
+      openGraph: {
+        type: "article",
+        title: post.seoTitle || post.title,
+        description,
+        siteName: name,
+        url: canonical,
+        ...(post.coverUrl ? { images: [post.coverUrl] } : {}),
+      },
+    };
+  }
+  const page = to?.page;
+  const title = page && page.path !== "/" ? `${page.seoTitle || page.title} · ${name}` : name;
+  const description = page?.seoDescription || site.publication.description || undefined;
+  return {
+    title,
+    description,
+    alternates: { canonical },
+    openGraph: { type: "website", title, description, siteName: name, url: canonical },
+  };
+}
+
+export default async function SitePage(props: Props) {
+  const { host, pagePath, result } = await load(props);
+  if (!result.ok) {
+    if (result.code === "site_not_published") return <ComingSoon name={result.name} />;
+    notFound();
+  }
+  const { site } = result;
+  if (site.redirectTo) permanentRedirect(`https://${site.redirectTo}${pagePath}`);
+
+  const to = target(site, pagePath);
+  if (!to) notFound();
+  if (to.kind === "page") return <SiteView site={site} data={to.page.data} pagePath={pagePath} />;
+
+  const post = await getPost(host, to.slug);
+  if (!post) notFound();
+  const layout = site.website.parts.articleLayout ?? cloudlineArticle;
+  return <SiteView site={site} data={layout} pagePath={pagePath} article={post} />;
+}
+
+function ComingSoon({ name }: { name?: string }) {
+  return (
+    <main style={{ margin: "20vh auto", maxWidth: 520, padding: 24, textAlign: "center" }}>
+      <h1 style={{ fontSize: 28, fontWeight: 600 }}>{name ?? "Coming soon"}</h1>
+      <p style={{ marginTop: 12, color: "#555" }}>This site hasn&apos;t been published yet.</p>
+    </main>
+  );
+}

@@ -29,11 +29,11 @@ describe('editor documents pass API validation', () => {
   });
 
   it('the sample article bodies', async () => {
-    const { defaultContentLibrary } = await editorModule<{
-      defaultContentLibrary: { records: ArticleRecord[] };
+    const { cloudlinePreviewLibrary } = await editorModule<{
+      cloudlinePreviewLibrary: { records: ArticleRecord[] };
     }>('content/fixtures.ts');
-    expect(defaultContentLibrary.records.length).toBeGreaterThan(0);
-    for (const record of defaultContentLibrary.records) {
+    expect(cloudlinePreviewLibrary.records.length).toBeGreaterThan(0);
+    for (const record of cloudlinePreviewLibrary.records) {
       expect(documentIssues(record.draft.body, BODY_SPEC)).toEqual([]);
       if (record.draft.emailTemplate) {
         expect(
