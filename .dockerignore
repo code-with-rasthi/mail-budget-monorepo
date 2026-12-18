@@ -5,6 +5,7 @@
 **/dist
 **/coverage
 **/.turbo
+**/cdk.out
 **/*.tsbuildinfo
 apps/api/src/generated
 .git
