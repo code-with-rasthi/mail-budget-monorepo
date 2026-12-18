@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type CSSProperties, type ComponentProps } from "react";
 import { ApiError } from "@/lib/api";
-import { publicationSitePath } from "@/lib/public-site-path";
 import { submitSubscriberOnboarding } from "@/lib/subscriber-onboarding";
 import { BlockFrame } from "./widgets";
 import { useWebsiteEnvironment } from "./environment";
@@ -242,7 +241,7 @@ export function FormWidget({
             try {
               await submitSubscriberOnboarding(onboardingSlug, values);
               setCompleted(true);
-              window.location.replace(publicationSitePath(onboardingSlug));
+              window.location.replace("/");
             } catch (problem) {
               if (problem instanceof ApiError) {
                 const issues = Object.fromEntries(
@@ -472,7 +471,7 @@ export function RichTextWidget({
   return (
     <BlockFrame {...props}>
       <div
-        className={styles.richText}
+        className={`${styles.richText} ${websiteStyles.gradientCopy}`}
         style={{ "--text-accent": safeHex(accentColor, "#2370D5") } as CSSProperties}
       >
         {typeof html === "string" ? (

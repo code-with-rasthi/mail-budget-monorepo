@@ -29,6 +29,35 @@ pnpm dev                                   # runs web and api together
 
 Database details: [apps/api/README.md](apps/api/README.md).
 
+## Docker images
+
+Each app has a Dockerfile, built from the repo root; these images are what production runs.
+
+| Image      | Build                                                                                                                 | Notes                                                                                            |
+| ---------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| API        | `docker build -f apps/api/Dockerfile -t mail-budget-api .`                                                            | Port 4000. Settings come from environment variables at run time (see `apps/api/.env.example`).   |
+| Migrations | `docker build -f apps/api/Dockerfile --target migrate -t mail-budget-migrate .`                                       | Runs `prisma migrate deploy` against `DATABASE_URL`, then exits. Run it before each API rollout. |
+| Web        | `docker build -f apps/web/Dockerfile -t mail-budget-web --build-arg NEXT_PUBLIC_API_URL=https://api.mailbudget.app .` | Port 3000. `NEXT_PUBLIC_*` values are fixed at build time, so build one image per environment.   |
+
+To run the whole stack from the images locally (stop `pnpm dev` first, it uses the same ports):
+
+```bash
+docker compose --profile app up -d --build   # Postgres, migrations, API on :4000, web on :3000
+docker compose --profile app down            # stop it again (the database volume is kept)
+```
+
+The API container reads secrets from `apps/api/.env`; nothing secret is copied into an image.
+
+## Public sites
+
+Each publication's published website is served by the web app at `<slug>.mailbudget.app`, or at a verified custom domain. `apps/web/src/proxy.ts` sends those hosts to the internal `/sites/<host>/…` route, which reads the site from the API's public endpoints (`/v1/public/sites`). Locally, open `http://<slug>.localhost:3000` after publishing a website.
+
+| Setting                   | Where           | Default                                                                                |
+| ------------------------- | --------------- | -------------------------------------------------------------------------------------- |
+| `SITE_DOMAIN`             | API             | `mailbudget.app` (plus `localhost` outside production)                                 |
+| `NEXT_PUBLIC_SITE_DOMAIN` | web, build time | `mailbudget.app`                                                                       |
+| `API_INTERNAL_URL`        | web, run time   | `NEXT_PUBLIC_API_URL`; set it when the web server reaches the API at a private address |
+
 ## Commands
 
 | Command                                    | What it does                           |

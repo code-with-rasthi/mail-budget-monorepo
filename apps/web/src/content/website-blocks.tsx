@@ -7,12 +7,13 @@ import { templatePagePath } from "../puck/website/page-links";
 import { useWebsiteEnvironment } from "../puck/website/environment";
 import { articlePreviewRecord } from "./fixtures";
 import { contentUrl } from "./render";
-import { WebArticleBody } from "./web-body";
+import { WebArticleBody, type ArticleBodyLayout } from "./web-body";
 import { withArticleAuthors } from "./authors";
 import { AuthorAvatar } from "./author-avatar";
 import { articleShareLinks } from "./article-links";
 import { isDemoArticle } from "./demo/articles";
 import styles from "./article-header.module.css";
+import websiteStyles from "../puck/website/website-blocks.module.css";
 const subscribeOrigin = () => () => {};
 const browserOrigin = () => window.location.origin;
 const serverOrigin = () => "";
@@ -30,6 +31,8 @@ function ArticleBody({ id, ...props }: ComponentProps<typeof WebArticleBody> & {
 }
 export function ArticleWidget({
   kind,
+  archivePage = "newsletter",
+  layout,
   showCategory = true,
   showTitle = true,
   showImages = true,
@@ -42,6 +45,8 @@ export function ArticleWidget({
   ...props
 }: Props & {
   kind: "title" | "meta" | "cover" | "body" | "breadcrumbs" | "excerpt" | "authors" | "share";
+  archivePage?: "newsletter" | "journal";
+  layout?: ArticleBodyLayout;
   showCategory?: boolean;
   showTitle?: boolean;
   showImages?: boolean;
@@ -53,7 +58,7 @@ export function ArticleWidget({
   showFacebook?: boolean;
 }) {
   const env = useWebsiteEnvironment();
-  const pageLink = (id: "home" | "newsletter") => {
+  const pageLink = (id: "home" | "newsletter" | "journal") => {
     const href = templatePagePath(id, env.pages);
     return env.resolveHref?.(href) ?? href;
   };
@@ -78,6 +83,7 @@ export function ArticleWidget({
     <BlockFrame {...props}>
       {kind === "title" && (
         <h1
+          className={websiteStyles.gradientCopy}
           style={{
             fontSize: "inherit",
             lineHeight: "inherit",
@@ -91,14 +97,14 @@ export function ArticleWidget({
       {kind === "breadcrumbs" && (
         <nav aria-label="Article breadcrumbs">
           <ol className={styles.breadcrumbs}>
+            {archivePage === "newsletter" && (
+              <li>
+                <a href={pageLink("home")}>{env.publicationName ?? "Your Publication"}</a>
+                <span aria-hidden="true">/</span>
+              </li>
+            )}
             <li>
-              <a href={pageLink("home")}>
-                {env.publicationName ?? "Your Publication"}
-              </a>
-              <span aria-hidden="true">/</span>
-            </li>
-            <li>
-              <a href={pageLink("newsletter")}>Newsletter</a>
+              <a href={pageLink(archivePage)}>{archivePage === "journal" ? "Journal" : "Newsletter"}</a>
               {((showCategory && article.category) || showTitle) && (
                 <span aria-hidden="true">/</span>
               )}
@@ -117,7 +123,9 @@ export function ArticleWidget({
           </ol>
         </nav>
       )}
-      {kind === "excerpt" && article.excerpt && <p style={{ margin: 0 }}>{article.excerpt}</p>}
+      {kind === "excerpt" && article.excerpt && (
+        <p className={websiteStyles.gradientCopy} style={{ margin: 0 }}>{article.excerpt}</p>
+      )}
       {kind === "authors" && (
         <div className={styles.authors}>
           {showImages && (
@@ -171,8 +179,8 @@ export function ArticleWidget({
       )}
       {kind === "meta" && (
         <p style={{ margin: 0 }}>
-          {article.category && `${article.category} · `}
-          {article.author} · {date} · {article.readingMinutes} min read
+          {showCategory && article.category && `${article.category} · `}
+          {article.author}{showDate && ` · ${date}`} · {article.readingMinutes} min read
         </p>
       )}
       {kind === "cover" && contentUrl(article.image, { web: true, image: true }) && (
@@ -190,7 +198,7 @@ export function ArticleWidget({
         />
       )}
       {kind === "body" && (
-        <ArticleBody id={props.id} data={article.body} resolveHref={env.resolveHref} />
+        <ArticleBody id={props.id} data={article.body} resolveHref={env.resolveHref} layout={layout} />
       )}
     </BlockFrame>
   );

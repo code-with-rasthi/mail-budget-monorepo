@@ -1,5 +1,15 @@
-/** Root domain shown after a publication's subdomain. Hosting is configured later. */
+import { publicationSiteUrl } from "./site-host.ts";
+
+/** Root domain shown after a publication's subdomain. */
 export const SITE_DOMAIN = process.env.NEXT_PUBLIC_SITE_DOMAIN ?? "mailbudget.app";
+
+/** Where readers find a publication's published website. */
+export const siteUrl = (slug: string) =>
+  publicationSiteUrl(
+    slug,
+    process.env.NEXT_PUBLIC_SITE_DOMAIN,
+    process.env.NODE_ENV === "development",
+  );
 
 export const CATEGORIES = [
   "Technology",

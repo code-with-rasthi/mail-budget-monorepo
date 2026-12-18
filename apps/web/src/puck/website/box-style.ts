@@ -8,6 +8,7 @@ import { usesLegacyWidgetStyles } from "./widget-style.ts";
 
 export function boxStyle(value: BlockStyle): CSSProperties {
   const contentWidth = "calc(100cqw - clamp(var(--site-gutter, 24px), 8cqw, 100px) * 2)";
+  const fluidFontSize = `calc(${value.fontSize * 100}cqw / var(--fluid-text-reference-width, 1280))`;
   const weights: Record<string, number> = {
     Regular: 400,
     Medium: 500,
@@ -51,10 +52,12 @@ export function boxStyle(value: BlockStyle): CSSProperties {
     fontFamily:
       value.font === "Geist" || value.font === "Inter"
         ? "var(--font-geist-sans), Arial, sans-serif"
-        : value.font,
+        : value.font === "Anton"
+          ? "Anton, Impact, 'Arial Narrow', sans-serif"
+          : value.font,
     fontWeight: weights[value.weight],
     fontSize: value.fluidText
-      ? `clamp(${Math.min(value.minFontSize || 24, value.fontSize)}px, ${value.fontSize / 12.8}cqw, ${value.fontSize}px)`
+      ? `clamp(${Math.min(value.minFontSize || 24, value.fontSize)}px, ${fluidFontSize}, ${value.fontSize}px)`
       : `${value.fontSize}${value.fontUnit.toLowerCase()}`,
     letterSpacing: value.letterSpacing,
     lineHeight: value.lineHeight,

@@ -16,6 +16,17 @@ export const envSchema = z.object({
   WEB_ORIGIN: z.url().default('http://localhost:3000'),
   // Public URL of this API; OAuth callback URLs are built from it.
   API_URL: z.url().default('http://localhost:4000'),
+  // Root domain of public sites: a publication with slug "jane" is served at jane.<SITE_DOMAIN>.
+  // Outside production, <slug>.localhost works too.
+  SITE_DOMAIN: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(
+      /^[a-z0-9.-]+$/,
+      'SITE_DOMAIN must be a bare domain such as mailbudget.app',
+    )
+    .default('mailbudget.app'),
   DATABASE_URL: z
     .string()
     .regex(

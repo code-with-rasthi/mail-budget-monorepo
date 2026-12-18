@@ -39,7 +39,7 @@ import { footerOverlapInsets, layoutSharedFooter } from "./site-part-layout";
 import { overlapLength } from "../shared/margin";
 import { carouselFieldVisible, carouselSettingVisible } from "../shared/inspector-controls";
 import { defaultArchive, archiveSearchOptions } from "./archive";
-import { articlesForSource } from "./article-source";
+import { articlesForSource, sourcePublicationId, type ArticleDataSource } from "./article-source";
 import styles from "./website-blocks.module.css";
 import { ArticleWidget } from "../../content/website-blocks";
 import { gridColumnStyles } from "../shared/grid";
@@ -48,6 +48,7 @@ import { resolveResponsiveStyle, WEBSITE_DEVICES } from "../shared/responsive-st
 import articleStyles from "../../content/article-header.module.css";
 import { builderComponents } from "./builder-config";
 import { testimonialComponents } from "./testimonials";
+import { teamCarousel } from "./team-carousel";
 import { WebsiteLink } from "./website-link";
 import { WebsitePageFrame } from "./page-frame";
 export { WEBSITE_BLOCKS, websiteStyle } from "./model";
@@ -69,6 +70,16 @@ const boolOptions = [
   { label: "Enabled", value: true },
   { label: "Disabled", value: false },
 ];
+const articleDataSourceField: Fields<{ dataSource?: ArticleDataSource }>["dataSource"] = {
+  type: "select",
+  label: "Article collection",
+  options: [
+    { label: "Publication articles", value: "publication" },
+    { label: "Shared dummy articles", value: "shared-demo" },
+    { label: "Template demo articles", value: "demo" },
+    { label: "Archive placeholders", value: "placeholder" },
+  ],
+};
 const buttonHoverField = (
   allowIconColour = true,
 ): Fields<{ hover?: Partial<ButtonHoverStyle> }>["hover"] => ({
@@ -265,10 +276,19 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
   components: {
     ...builderComponents,
     ...testimonialComponents,
+    TeamCarousel: teamCarousel,
     ArticleBreadcrumbs: {
       label: "Article breadcrumbs",
       fields: {
         ...common,
+        archivePage: {
+          type: "select",
+          label: "Article index",
+          options: [
+            { label: "Newsletter", value: "newsletter" },
+            { label: "Journal", value: "journal" },
+          ],
+        },
         showCategory: {
           type: "radio",
           label: "Show category",
@@ -421,11 +441,17 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
     },
     ArticleMeta: {
       label: "Article metadata",
-      fields: common,
+      fields: {
+        ...common,
+        showCategory: { type: "radio", label: "Show category", options: boolOptions },
+        showDate: { type: "radio", label: "Show publication date", options: boolOptions },
+      },
       renderFields: renderExtra,
       defaultProps: {
         name: "Article metadata",
         style: websiteStyle("ArticleMeta", { fontSize: 13, color: "#647A93" }),
+        showCategory: true,
+        showDate: true,
       },
       render: (props) => <ArticleWidget {...props} kind="meta" />,
     },
@@ -441,7 +467,17 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
     },
     ArticleBody: {
       label: "Article body",
-      fields: common,
+      fields: {
+        ...common,
+        layout: {
+          type: "select",
+          label: "Body layout",
+          options: [
+            { label: "Standard", value: "standard" },
+            { label: "Section headings beside text", value: "section-rail" },
+          ],
+        },
+      },
       renderFields: renderExtra,
       defaultProps: {
         name: "Article body",
@@ -497,7 +533,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       },
       render: ({ text, level: Tag, ...props }) => (
         <BlockFrame {...props}>
-          <Tag className={styles.copy}>{text as ReactNode}</Tag>
+          <Tag className={`${styles.copy} ${styles.gradientCopy}`}>{text as ReactNode}</Tag>
         </BlockFrame>
       ),
     },
@@ -513,7 +549,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       },
       render: ({ text, ...props }) => (
         <BlockFrame {...props}>
-          <p className={styles.copy}>{text as ReactNode}</p>
+          <p className={`${styles.copy} ${styles.gradientCopy}`}>{text as ReactNode}</p>
         </BlockFrame>
       ),
     },
@@ -821,6 +857,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       inline: true,
       fields: {
         ...common,
+        dataSource: articleDataSourceField,
         query: queryField,
         layout: {
           type: "select",
@@ -828,11 +865,20 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           options: [
             { label: "Lead + list", value: "lead-list" },
             { label: "Grid", value: "grid" },
+            { label: "Image reveal cards", value: "image-reveal" },
             { label: "List", value: "list" },
             { label: "Alternating rows (2 / 3)", value: "alternating" },
           ],
         },
         showMeta: { type: "radio", options: boolOptions },
+        cardAppearance: {
+          type: "select",
+          label: "Card appearance",
+          options: [
+            { label: "Standard", value: "standard" },
+            { label: "Editorial", value: "editorial" },
+          ],
+        },
         cardRadius: { type: "number", label: "Image radius", min: 0, max: 80 },
         archive: {
           type: "object",
@@ -905,7 +951,9 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       resolveFields: ({ props }, { fields }) => {
         const result = Object.fromEntries(
           Object.entries(fields).filter(
-            ([key]) => key !== "archive" || props.layout === "alternating",
+            ([key]) =>
+              (key !== "archive" || props.layout === "alternating") &&
+              (key !== "cardAppearance" || ["lead-list", "grid", "alternating"].includes(props.layout)),
           ),
         ) as typeof fields;
         if (result.archive?.type === "object")
@@ -936,6 +984,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         layout,
         showMeta,
         cardRadius,
+        cardAppearance,
         dataSource = "publication",
         archive = defaultArchive,
         ...props
@@ -946,6 +995,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
             layout={layout}
             showMeta={showMeta}
             cardRadius={cardRadius}
+            cardAppearance={cardAppearance}
             dataSource={dataSource}
             archive={archive}
           />
@@ -957,6 +1007,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       inline: true,
       fields: {
         ...common,
+        dataSource: articleDataSourceField,
         source: {
           type: "select",
           options: [
@@ -988,6 +1039,15 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
               options: [
                 { label: "Equal cards", value: "equal" },
                 { label: "Large centre card", value: "center" },
+              ],
+            },
+            articleCard: {
+              type: "select",
+              label: "Article card layout",
+              options: [
+                { label: "Standard", value: "standard" },
+                { label: "Editorial", value: "editorial" },
+                { label: "Image reveal cards", value: "image-reveal" },
               ],
             },
             autoplay: { type: "radio", options: boolOptions },
@@ -1221,25 +1281,27 @@ function QueriedPosts({
   layout,
   showMeta,
   cardRadius,
+  cardAppearance,
   dataSource,
   archive,
 }: Pick<
   WebsiteProps["Posts"],
-  "query" | "layout" | "showMeta" | "cardRadius" | "dataSource" | "archive"
+  "query" | "layout" | "showMeta" | "cardRadius" | "cardAppearance" | "dataSource" | "archive"
 >) {
   const env = useWebsiteEnvironment();
   const settings = { ...defaultArchive, ...archive };
   return (
     <PostsWidget
       key={JSON.stringify([query, layout, dataSource, settings])}
-      posts={queryArticles(articlesForSource(dataSource, env), query, env.publicationId, env.article)}
+      posts={queryArticles(articlesForSource(dataSource, env), query, sourcePublicationId(dataSource, env.publicationId), env.article)}
       layout={layout}
       showMeta={showMeta}
       radius={cardRadius}
+      cardAppearance={cardAppearance}
       archive={settings}
       placeholder={Boolean(
         (dataSource === "placeholder" && env.placeholderArticles) ||
-        (dataSource === "demo" && env.demoArticles),
+        (dataSource === "demo" && env.demoArticles) || dataSource === "shared-demo",
       )}
     />
   );
@@ -1259,7 +1321,7 @@ function QueriedCarousel({
   return (
     <CarouselWidget
       source={source}
-      posts={queryArticles(articlesForSource(dataSource, env), query, env.publicationId, env.article)}
+      posts={queryArticles(articlesForSource(dataSource, env), query, sourcePublicationId(dataSource, env.publicationId), env.article)}
       videos={videos}
       settings={settings}
       name={name}

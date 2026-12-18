@@ -105,7 +105,7 @@ test("a signed-in account's publications get the sample workspace under their ow
   assert.equal(state.subscribers.filter((s) => s.publicationId === "pub-b").length, 240);
   assert.deepEqual(
     state.templates.filter((template) => template.kind !== "Newsletter").map((template) => template.id),
-    ["cloudline", "logoipsum"],
+    ["cloudline", "logoipsum", "aera", "forma"],
   );
   assert.ok(state.websites["pub-b"] && state.selectedWeb["pub-b"]);
   assert.ok(state.templates.every((t) => t.publicationId === null || ids.has(t.publicationId)));

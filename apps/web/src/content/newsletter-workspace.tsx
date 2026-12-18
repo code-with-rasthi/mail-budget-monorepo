@@ -58,9 +58,8 @@ import { EditorLoading } from "../components/editor/editor-loading";
 import type { ArticleHeaderField, ArticleHeaderFieldStyle, EmailDetails, NewsletterData } from "../puck/newsletter/model";
 import { EmailHeaderFieldInspector } from "./email-header-field-inspector";
 import { ARTICLE_HEADER_FIELDS, emailArticleHeader, emailArticleSections, emailHeaderFieldStyle } from "../puck/newsletter/article-header";
-import { publicationSitePath } from "@/lib/public-site-path";
 import { api, ApiError } from "@/lib/api";
-import type { ApiPublication } from "@/lib/publication";
+import { siteUrl, type ApiPublication } from "@/lib/publication";
 import type { EmailFooterPublication } from "../puck/newsletter/footer";
 import { openWelcomeDesign, type WelcomeDesign, type WelcomeSettings } from "./welcome-email";
 import { initialNewsletter } from "../puck/newsletter/document";
@@ -305,7 +304,7 @@ export function ContentEditor() {
           ...record.draft,
           ...(remote?.live && !remote.changesNotLive && publicationSlug &&
               remoteSite?.state === "ready" && remoteSite.published && record.draft.publishOnWeb
-            ? { publicHref: publicationSitePath(publicationSlug) + "/articles/" + encodeURIComponent(record.draft.slug) }
+            ? { publicHref: siteUrl(publicationSlug) + "/articles/" + encodeURIComponent(record.draft.slug) }
             : {}),
         },
     library.authors,

@@ -842,7 +842,7 @@ function InspectorPanel({
                 email
                   ? EMAIL_FONTS
                   : live
-                    ? ["Geist", "Arial", "Georgia"]
+                    ? ["Geist", "Arial", "Georgia", "Anton"]
                     : ["Inter", "Geist", "Arial", "Georgia"]
               }
               onChange={(font) => onChange({ font })}
@@ -858,6 +858,30 @@ function InspectorPanel({
               value={value.color}
               onChange={(color) => onChange({ color })}
             />
+            {!email && ["Heading", "Text", "RichText", "ArticleTitle", "ArticleExcerpt"].includes(blockType) && (
+              <>
+                <SelectField
+                  label="Text gradient"
+                  value={value.textGradient ? "Enabled" : "Disabled"}
+                  options={["Disabled", "Enabled"]}
+                  onChange={(next) => onChange({ textGradient: next === "Enabled" })}
+                />
+                {value.textGradient && (
+                  <>
+                    <ColorField
+                      label="Gradient top"
+                      value={value.textGradientStart ?? value.color}
+                      onChange={(textGradientStart) => onChange({ textGradientStart })}
+                    />
+                    <ColorField
+                      label="Gradient bottom"
+                      value={value.textGradientEnd ?? "#D6D6D6"}
+                      onChange={(textGradientEnd) => onChange({ textGradientEnd })}
+                    />
+                  </>
+                )}
+              </>
+            )}
             <div className={styles.dimensionRow}>
               <label htmlFor="font-size">Size</label>
               <NumberInput

@@ -25,7 +25,7 @@ import {
 } from "@/dashboard/website-api";
 import { api, ApiError } from "@/lib/api";
 import { publicationEditorHref } from "@/lib/editor-routes";
-import { publicationSitePath } from "@/lib/public-site-path";
+import { siteUrl } from "@/lib/publication";
 import { Icon } from "./icon";
 import { Badge, Button, Empty, Field, Modal, Panel } from "./ui";
 import { TemplateCard, TemplatePreview, TemplateVisual } from "./templates";
@@ -383,7 +383,8 @@ function Website({
     ? catalogCard({ ...site.template, description: null }, samples)
     : null;
   // Custom domains are still sample data, so the real subdomain is shown.
-  const address = publicationSitePath(publication.slug);
+  const siteHref = siteUrl(publication.slug);
+  const address = new URL(siteHref).host;
   const home = site.pages.find((p) => p.type === "HOME") ?? site.pages.find((p) => p.path === "/");
 
   useEffect(() => {
@@ -504,7 +505,7 @@ function Website({
               </Button>
             )}
             {site.published && (
-              <Link href={address} target="_blank" rel="noopener noreferrer" className={s.button + " " + s.secondary}>
+              <Link href={siteHref} target="_blank" rel="noopener noreferrer" className={s.button + " " + s.secondary}>
                 View live site
               </Link>
             )}

@@ -733,7 +733,7 @@ test("email metadata moves to one header and keeps legacy visibility and the sha
     excerpt: "A <useful> preview",
     categoryNames: ["Ideas", "Guides"],
     publicationDate: "2026-12-08",
-    publicHref: "/sites/example/articles/shared-story",
+    publicHref: "https://example.mailbudget.app/articles/shared-story",
   };
   const email = articleEmailTemplate(template());
   const story = email.content.find((item) => item.type === "EmailArticleBody");
@@ -756,7 +756,7 @@ test("email metadata moves to one header and keeps legacy visibility and the sha
   assert.match(html, /A &lt;useful&gt; preview/);
   assert.match(html.replace(/<[^>]+>/g, ""), /Demo author \| Dec 8, 2026 · 3 min read/);
   assert.doesNotMatch(html, /Ideas, Guides/);
-  assert.match(html, /https:\/\/example\.com\/sites\/example\/articles\/shared-story/);
+  assert.match(html, /https:\/\/example\.mailbudget\.app\/articles\/shared-story/);
   assert.doesNotMatch(html, /<img /);
   assert.doesNotMatch(renderBody(source.body, "web").html, /A &lt;useful&gt; preview/);
 });
