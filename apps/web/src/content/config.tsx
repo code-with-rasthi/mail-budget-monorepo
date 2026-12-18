@@ -4,7 +4,7 @@ import type { CSSProperties, ReactNode } from "react";
 import type { Config, Fields } from "@puckeditor/core";
 import type { BodyProps, BodyStyle } from "./model";
 import { BODY_FONTS, BODY_HEADING_LEVELS, BODY_TYPES, defaultBodyHeadingStyle, defaultBodyStyle } from "./model";
-import { bodyFont, labeledDivider, linearBackground, contentUrl, normalizedBodyStyle, renderBodyVideo, renderRichText } from "./render";
+import { bodyButtonColors, bodyFont, labeledDivider, linearBackground, contentUrl, normalizedBodyStyle, renderBodyVideo, renderRichText } from "./render";
 import { DEFAULT_EMAIL_IMAGE } from "../puck/newsletter/render";
 import styles from "./content.module.css";
 import { newsletterRichTextField } from "./newsletter-rich-text";
@@ -59,6 +59,8 @@ const styleField: Extract<Fields<{ style: BodyStyle }>["style"], { type: "object
     lineHeight: { type: "number", label: "Line height", min: 1, max: 3, step: 0.1 },
     color: { type: "text", label: "Text colour" },
     background: { type: "text", label: "Background colour" },
+    buttonFill: { type: "text", label: "Button fill" },
+    buttonTextColor: { type: "text", label: "Button text color" },
     gradientTo: { type: "text", label: "Gradient end colour" },
     gradientAngle: { type: "number", label: "Angle", min: 0, max: 360 },
     borderColor: { type: "text", label: "Border color" },
@@ -241,7 +243,7 @@ export const bodyConfig: Config<BodyProps> = {
       label: "Button",
       fields: {
         ...common,
-        style: appearance(["padding", "background", "radius", "fontSize", "lineHeight", "align"]),
+        style: appearance(["padding", "background", "buttonFill", "buttonTextColor", "radius", "fontSize", "lineHeight", "align"]),
         label: { type: "text" },
         href: { type: "text", label: "Link" },
       },
@@ -257,6 +259,7 @@ export const bodyConfig: Config<BodyProps> = {
             href={contentUrl(href, { web: true }) ?? "#"}
             onClick={puck.isEditing ? (event) => event.preventDefault() : undefined}
             className={styles.bodyButton}
+            style={bodyButtonColors(style)}
           >
             {label}
           </a>

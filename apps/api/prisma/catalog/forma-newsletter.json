@@ -1,0 +1,1893 @@
+{
+  "key": "forma-newsletter",
+  "kind": "EMAIL",
+  "name": "Forma Newsletter",
+  "description": "A design digest with bold headlines, forest-green sections, and a two-photo gallery.",
+  "design": {
+    "name": "Forma Newsletter",
+    "body": {
+      "root": {
+        "props": {}
+      },
+      "content": [
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "forma-opening",
+            "name": "In this issue",
+            "content": [
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "forma-intro",
+                  "name": "Introduction",
+                  "html": "<p><strong>Morning.</strong> This week, streets are making more room for people, a city looks back on a billboard ban, and a small studio makes a case for recycled paper. Here is what’s inside.</p>",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyColumns",
+                "props": {
+                  "id": "forma-contents-0",
+                  "name": "01",
+                  "left": [
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "forma-contents-0-label",
+                        "name": "01",
+                        "html": "<strong>01</strong>",
+                        "style": {
+                          "color": "#214C39",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 13
+                        }
+                      }
+                    }
+                  ],
+                  "right": [
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "forma-contents-copy-0",
+                        "name": "The big story: the new rules of public space",
+                        "html": "<strong>The big story: the new rules of public space</strong>",
+                        "style": {
+                          "color": "#141816",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    }
+                  ],
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 6,
+                    "gap": 10,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  },
+                  "columnLayout": {
+                    "desktop": [
+                      12,
+                      88
+                    ],
+                    "tablet": [
+                      12,
+                      88
+                    ],
+                    "mobile": [
+                      12,
+                      88
+                    ]
+                  },
+                  "stackOnMobile": false
+                }
+              },
+              {
+                "type": "BodyDivider",
+                "props": {
+                  "id": "forma-contents-rule-0",
+                  "name": "Divider",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14,
+                    "borderColor": "#DDE4DF",
+                    "borderWidth": 1
+                  }
+                }
+              },
+              {
+                "type": "BodyColumns",
+                "props": {
+                  "id": "forma-contents-1",
+                  "name": "02",
+                  "left": [
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "forma-contents-1-label",
+                        "name": "02",
+                        "html": "<strong>02</strong>",
+                        "style": {
+                          "color": "#214C39",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 13
+                        }
+                      }
+                    }
+                  ],
+                  "right": [
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "forma-contents-copy-1",
+                        "name": "In brief: four things you missed",
+                        "html": "<strong>In brief: four things you missed</strong>",
+                        "style": {
+                          "color": "#141816",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    }
+                  ],
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 6,
+                    "gap": 10,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  },
+                  "columnLayout": {
+                    "desktop": [
+                      12,
+                      88
+                    ],
+                    "tablet": [
+                      12,
+                      88
+                    ],
+                    "mobile": [
+                      12,
+                      88
+                    ]
+                  },
+                  "stackOnMobile": false
+                }
+              },
+              {
+                "type": "BodyDivider",
+                "props": {
+                  "id": "forma-contents-rule-1",
+                  "name": "Divider",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14,
+                    "borderColor": "#DDE4DF",
+                    "borderWidth": 1
+                  }
+                }
+              },
+              {
+                "type": "BodyColumns",
+                "props": {
+                  "id": "forma-contents-2",
+                  "name": "03",
+                  "left": [
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "forma-contents-2-label",
+                        "name": "03",
+                        "html": "<strong>03</strong>",
+                        "style": {
+                          "color": "#214C39",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 13
+                        }
+                      }
+                    }
+                  ],
+                  "right": [
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "forma-contents-copy-2",
+                        "name": "In pictures",
+                        "html": "<strong>In pictures</strong>",
+                        "style": {
+                          "color": "#141816",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    }
+                  ],
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 6,
+                    "gap": 10,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  },
+                  "columnLayout": {
+                    "desktop": [
+                      12,
+                      88
+                    ],
+                    "tablet": [
+                      12,
+                      88
+                    ],
+                    "mobile": [
+                      12,
+                      88
+                    ]
+                  },
+                  "stackOnMobile": false
+                }
+              },
+              {
+                "type": "BodyDivider",
+                "props": {
+                  "id": "forma-contents-rule-2",
+                  "name": "Divider",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14,
+                    "borderColor": "#DDE4DF",
+                    "borderWidth": 1
+                  }
+                }
+              },
+              {
+                "type": "BodyColumns",
+                "props": {
+                  "id": "forma-contents-3",
+                  "name": "04",
+                  "left": [
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "forma-contents-3-label",
+                        "name": "04",
+                        "html": "<strong>04</strong>",
+                        "style": {
+                          "color": "#214C39",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 13
+                        }
+                      }
+                    }
+                  ],
+                  "right": [
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "forma-contents-copy-3",
+                        "name": "Read, watch, listen",
+                        "html": "<strong>Read, watch, listen</strong>",
+                        "style": {
+                          "color": "#141816",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    }
+                  ],
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 6,
+                    "gap": 10,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  },
+                  "columnLayout": {
+                    "desktop": [
+                      12,
+                      88
+                    ],
+                    "tablet": [
+                      12,
+                      88
+                    ],
+                    "mobile": [
+                      12,
+                      88
+                    ]
+                  },
+                  "stackOnMobile": false
+                }
+              },
+              {
+                "type": "BodyDivider",
+                "props": {
+                  "id": "forma-contents-rule-3",
+                  "name": "Divider",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14,
+                    "borderColor": "#DDE4DF",
+                    "borderWidth": 1
+                  }
+                }
+              },
+              {
+                "type": "BodyColumns",
+                "props": {
+                  "id": "forma-contents-4",
+                  "name": "05",
+                  "left": [
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "forma-contents-4-label",
+                        "name": "05",
+                        "html": "<strong>05</strong>",
+                        "style": {
+                          "color": "#214C39",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 13
+                        }
+                      }
+                    }
+                  ],
+                  "right": [
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "forma-contents-copy-4",
+                        "name": "Overheard",
+                        "html": "<strong>Overheard</strong>",
+                        "style": {
+                          "color": "#141816",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    }
+                  ],
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 6,
+                    "gap": 10,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  },
+                  "columnLayout": {
+                    "desktop": [
+                      12,
+                      88
+                    ],
+                    "tablet": [
+                      12,
+                      88
+                    ],
+                    "mobile": [
+                      12,
+                      88
+                    ]
+                  },
+                  "stackOnMobile": false
+                }
+              }
+            ],
+            "style": {
+              "color": "#141816",
+              "background": "#FFFFFF",
+              "lineHeight": 1.55,
+              "padding": 30,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            }
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "forma-public-space",
+            "name": "The big story",
+            "content": [
+              {
+                "type": "BodyImage",
+                "props": {
+                  "id": "forma-public-space-photo",
+                  "name": "Two people talk by a window overlooking a city",
+                  "src": "/templates/forma/culture.png",
+                  "alt": "Two people talk by a window overlooking a city",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 2,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "forma-public-space-heading",
+                  "name": "THE NEW RULES OF PUBLIC SPACE",
+                  "html": "THE NEW RULES OF PUBLIC SPACE",
+                  "level": "h2",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.18,
+                    "padding": 8,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 28,
+                    "fontWeight": 700
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "forma-public-space-intro",
+                  "name": "Introduction",
+                  "html": "<p>Across Europe, cities are rethinking who streets are for. We look at what changes when there is more room to walk, meet, and spend time outside.</p><p><strong>What we saw:</strong></p>",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyList",
+                "props": {
+                  "id": "forma-public-space-list",
+                  "name": "Story highlights",
+                  "html": "<ul><li>Shopfronts open onto places to stop and talk.</li><li>Trees and benches turn a route into a place to spend time.</li><li>Accessibility and deliveries still shape how a street works.</li></ul>",
+                  "style": {
+                    "color": "#56605B",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "forma-public-space-close",
+                  "name": "Why it matters",
+                  "html": "<p><strong>Why it matters:</strong> The way we share a street shapes how we live, shop, and meet each other.</p>",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyButton",
+                "props": {
+                  "id": "forma-public-space-button",
+                  "name": "Read the full story",
+                  "label": "Read the full story",
+                  "href": "",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 2,
+                    "align": "left",
+                    "fontSize": 13,
+                    "buttonFill": "#214C39",
+                    "buttonTextColor": "#FFFFFF"
+                  }
+                }
+              }
+            ],
+            "style": {
+              "color": "#141816",
+              "background": "#FFFFFF",
+              "lineHeight": 1.55,
+              "padding": 30,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            }
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "forma-briefs",
+            "name": "In brief",
+            "content": [
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "forma-briefs-heading",
+                  "name": "IN BRIEF",
+                  "html": "IN BRIEF",
+                  "level": "h2",
+                  "style": {
+                    "color": "#FFFFFF",
+                    "background": "transparent",
+                    "lineHeight": 1.18,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 28,
+                    "fontWeight": 700
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "forma-brief-0",
+                  "name": "A city that banned billboards, ten years on.",
+                  "html": "<p><strong>A city that banned billboards, ten years on.</strong><br>What residents see when ads give way to windows, signs, and skylines.</p>",
+                  "style": {
+                    "color": "#EDF4F0",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyDivider",
+                "props": {
+                  "id": "forma-brief-rule-0",
+                  "name": "Divider",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14,
+                    "borderColor": "#7E9E8E",
+                    "borderWidth": 1
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "forma-brief-1",
+                  "name": "The studio that only uses recycled paper.",
+                  "html": "<p><strong>The studio that only uses recycled paper.</strong><br>A small printing studio looks at what it can make with the paper it already has.</p>",
+                  "style": {
+                    "color": "#EDF4F0",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyDivider",
+                "props": {
+                  "id": "forma-brief-rule-1",
+                  "name": "Divider",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14,
+                    "borderColor": "#7E9E8E",
+                    "borderWidth": 1
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "forma-brief-2",
+                  "name": "Finding room in the library.",
+                  "html": "<p><strong>Finding room in the library.</strong><br>Quiet rooms, evening events, and long tables are giving readers reasons to stay.</p>",
+                  "style": {
+                    "color": "#EDF4F0",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyDivider",
+                "props": {
+                  "id": "forma-brief-rule-2",
+                  "name": "Divider",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14,
+                    "borderColor": "#7E9E8E",
+                    "borderWidth": 1
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "forma-brief-3",
+                  "name": "What your favourite font says about you.",
+                  "html": "<p><strong>What your favourite font says about you.</strong><br>A light-hearted look at the type we reach for and the impressions it leaves.</p>",
+                  "style": {
+                    "color": "#EDF4F0",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              }
+            ],
+            "style": {
+              "color": "#141816",
+              "background": "#214C39",
+              "lineHeight": 1.55,
+              "padding": 30,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            }
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "forma-print",
+            "name": "Print is not dead",
+            "content": [
+              {
+                "type": "BodyImage",
+                "props": {
+                  "id": "forma-print-photo",
+                  "name": "Printed pages with a sprig of yellow flowers",
+                  "src": "/templates/forma/publication-magazine.png",
+                  "alt": "Printed pages with a sprig of yellow flowers",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 2,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "forma-print-heading",
+                  "name": "PRINT IS NOT DEAD",
+                  "html": "PRINT IS NOT DEAD",
+                  "level": "h2",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.18,
+                    "padding": 8,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 28,
+                    "fontWeight": 700
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "forma-print-intro",
+                  "name": "Introduction",
+                  "html": "<p>Small presses are finding new reasons to print. Paper, binding, and the way an issue feels in your hands can be part of the story.</p><p><strong>What caught our eye:</strong></p>",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyList",
+                "props": {
+                  "id": "forma-print-list",
+                  "name": "Story highlights",
+                  "html": "<ul><li>Recycled stocks with texture.</li><li>Small runs made to keep.</li><li>Layouts designed for slower reading.</li></ul>",
+                  "style": {
+                    "color": "#56605B",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyButton",
+                "props": {
+                  "id": "forma-print-button",
+                  "name": "Read the full story",
+                  "label": "Read the full story",
+                  "href": "",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 2,
+                    "align": "left",
+                    "fontSize": 13,
+                    "buttonFill": "#214C39",
+                    "buttonTextColor": "#FFFFFF"
+                  }
+                }
+              }
+            ],
+            "style": {
+              "color": "#141816",
+              "background": "#FFFFFF",
+              "lineHeight": 1.55,
+              "padding": 30,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            }
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "forma-pictures",
+            "name": "In pictures",
+            "content": [
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "forma-pictures-heading",
+                  "name": "IN PICTURES",
+                  "html": "IN PICTURES",
+                  "level": "h2",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.18,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 28,
+                    "fontWeight": 700
+                  }
+                }
+              },
+              {
+                "type": "BodyColumns",
+                "props": {
+                  "id": "forma-gallery",
+                  "name": "Two-photo gallery",
+                  "left": [
+                    {
+                      "type": "BodyImage",
+                      "props": {
+                        "id": "forma-gallery-art",
+                        "name": "Polished steel sculpture in a gallery",
+                        "src": "/templates/aera/chrome-sculpture.png",
+                        "alt": "Polished steel sculpture in a gallery",
+                        "style": {
+                          "color": "#141816",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 2,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "forma-gallery-art-caption",
+                        "name": "Caption",
+                        "html": "<p>A sculpture that changes as you walk around it.</p>",
+                        "style": {
+                          "color": "#56605B",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 12
+                        }
+                      }
+                    }
+                  ],
+                  "right": [
+                    {
+                      "type": "BodyImage",
+                      "props": {
+                        "id": "forma-gallery-reading",
+                        "name": "A reader by a sunlit window",
+                        "src": "/templates/logoipsum/footer/reader-by-window.png",
+                        "alt": "A reader by a sunlit window",
+                        "style": {
+                          "color": "#141816",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 2,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "forma-gallery-reading-caption",
+                        "name": "Caption",
+                        "html": "<p>A quiet corner made for reading.</p>",
+                        "style": {
+                          "color": "#56605B",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 12
+                        }
+                      }
+                    }
+                  ],
+                  "columnLayout": {
+                    "desktop": [
+                      50,
+                      50
+                    ],
+                    "tablet": [
+                      50,
+                      50
+                    ],
+                    "mobile": [
+                      100
+                    ]
+                  },
+                  "stackOnMobile": true,
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 14,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyButton",
+                "props": {
+                  "id": "forma-pictures-button",
+                  "name": "Read the full story",
+                  "label": "Read the full story",
+                  "href": "",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 2,
+                    "align": "left",
+                    "fontSize": 13,
+                    "buttonFill": "#214C39",
+                    "buttonTextColor": "#FFFFFF"
+                  }
+                }
+              }
+            ],
+            "style": {
+              "color": "#141816",
+              "background": "#FFFFFF",
+              "lineHeight": 1.55,
+              "padding": 30,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            }
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "forma-recommendations",
+            "name": "Read, watch, listen",
+            "content": [
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "forma-recommendations-heading",
+                  "name": "READ, WATCH, LISTEN",
+                  "html": "READ, WATCH, LISTEN",
+                  "level": "h2",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.18,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 28,
+                    "fontWeight": 700
+                  }
+                }
+              },
+              {
+                "type": "BodyColumns",
+                "props": {
+                  "id": "forma-recommendation-0",
+                  "name": "READ",
+                  "left": [
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "forma-recommendation-0-label",
+                        "name": "READ",
+                        "html": "<strong>READ</strong>",
+                        "style": {
+                          "color": "#214C39",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 13
+                        }
+                      }
+                    }
+                  ],
+                  "right": [
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "forma-recommendation-title-0",
+                        "name": "Why everyone is talking about slow design",
+                        "html": "<strong>Why everyone is talking about slow design</strong>",
+                        "style": {
+                          "color": "#141816",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "forma-recommendation-detail-0",
+                        "name": "Source and length",
+                        "html": "Forma Journal · 6 min read",
+                        "style": {
+                          "color": "#56605B",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 12
+                        }
+                      }
+                    }
+                  ],
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 6,
+                    "gap": 10,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  },
+                  "columnLayout": {
+                    "desktop": [
+                      23,
+                      77
+                    ],
+                    "tablet": [
+                      23,
+                      77
+                    ],
+                    "mobile": [
+                      23,
+                      77
+                    ]
+                  },
+                  "stackOnMobile": false
+                }
+              },
+              {
+                "type": "BodyDivider",
+                "props": {
+                  "id": "forma-recommendation-rule-0",
+                  "name": "Divider",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14,
+                    "borderColor": "#DDE4DF",
+                    "borderWidth": 1
+                  }
+                }
+              },
+              {
+                "type": "BodyColumns",
+                "props": {
+                  "id": "forma-recommendation-1",
+                  "name": "WATCH",
+                  "left": [
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "forma-recommendation-1-label",
+                        "name": "WATCH",
+                        "html": "<strong>WATCH</strong>",
+                        "style": {
+                          "color": "#214C39",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 13
+                        }
+                      }
+                    }
+                  ],
+                  "right": [
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "forma-recommendation-title-1",
+                        "name": "Inside the city that turned car parks into parks",
+                        "html": "<strong>Inside the city that turned car parks into parks</strong>",
+                        "style": {
+                          "color": "#141816",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "forma-recommendation-detail-1",
+                        "name": "Source and length",
+                        "html": "Forma Films · 12 min",
+                        "style": {
+                          "color": "#56605B",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 12
+                        }
+                      }
+                    }
+                  ],
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 6,
+                    "gap": 10,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  },
+                  "columnLayout": {
+                    "desktop": [
+                      23,
+                      77
+                    ],
+                    "tablet": [
+                      23,
+                      77
+                    ],
+                    "mobile": [
+                      23,
+                      77
+                    ]
+                  },
+                  "stackOnMobile": false
+                }
+              },
+              {
+                "type": "BodyDivider",
+                "props": {
+                  "id": "forma-recommendation-rule-1",
+                  "name": "Divider",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14,
+                    "borderColor": "#DDE4DF",
+                    "borderWidth": 1
+                  }
+                }
+              },
+              {
+                "type": "BodyColumns",
+                "props": {
+                  "id": "forma-recommendation-2",
+                  "name": "LISTEN",
+                  "left": [
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "forma-recommendation-2-label",
+                        "name": "LISTEN",
+                        "html": "<strong>LISTEN</strong>",
+                        "style": {
+                          "color": "#214C39",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 13
+                        }
+                      }
+                    }
+                  ],
+                  "right": [
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "forma-recommendation-title-2",
+                        "name": "Designers on the one object they would save",
+                        "html": "<strong>Designers on the one object they would save</strong>",
+                        "style": {
+                          "color": "#141816",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "forma-recommendation-detail-2",
+                        "name": "Source and length",
+                        "html": "Forma Radio · 28 min",
+                        "style": {
+                          "color": "#56605B",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 12
+                        }
+                      }
+                    }
+                  ],
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 6,
+                    "gap": 10,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  },
+                  "columnLayout": {
+                    "desktop": [
+                      23,
+                      77
+                    ],
+                    "tablet": [
+                      23,
+                      77
+                    ],
+                    "mobile": [
+                      23,
+                      77
+                    ]
+                  },
+                  "stackOnMobile": false
+                }
+              }
+            ],
+            "style": {
+              "color": "#141816",
+              "background": "#FFFFFF",
+              "lineHeight": 1.55,
+              "padding": 30,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            }
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "forma-overheard",
+            "name": "Overheard",
+            "content": [
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "forma-quote",
+                  "name": "“GOOD DESIGN IS AS LITTLE DESIGN AS POSSIBLE.”",
+                  "html": "“GOOD DESIGN IS AS LITTLE DESIGN AS POSSIBLE.”",
+                  "level": "h2",
+                  "style": {
+                    "color": "#FFFFFF",
+                    "background": "transparent",
+                    "lineHeight": 1.18,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "center",
+                    "fontSize": 28,
+                    "fontWeight": 700
+                  }
+                }
+              }
+            ],
+            "style": {
+              "color": "#141816",
+              "background": "#214C39",
+              "lineHeight": 1.55,
+              "padding": 34,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            }
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "forma-feedback",
+            "name": "Reader feedback",
+            "content": [
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "forma-feedback-heading",
+                  "name": "HOW WAS THIS ISSUE?",
+                  "html": "HOW WAS THIS ISSUE?",
+                  "level": "h2",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.18,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 28,
+                    "fontWeight": 700
+                  }
+                }
+              },
+              {
+                "type": "BodyColumns",
+                "props": {
+                  "id": "forma-feedback-choices",
+                  "name": "Reply choices",
+                  "left": [
+                    {
+                      "type": "BodyContainer",
+                      "props": {
+                        "id": "forma-choice-great",
+                        "name": "GREAT",
+                        "style": {
+                          "color": "#141816",
+                          "background": "#FFFFFF",
+                          "lineHeight": 1.55,
+                          "padding": 8,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14,
+                          "borderWidth": 1,
+                          "borderColor": "#214C39"
+                        },
+                        "content": [
+                          {
+                            "type": "BodyText",
+                            "props": {
+                              "id": "forma-choice-great-label",
+                              "name": "GREAT",
+                              "html": "GREAT",
+                              "style": {
+                                "color": "#214C39",
+                                "background": "transparent",
+                                "lineHeight": 1.55,
+                                "padding": 0,
+                                "gap": 24,
+                                "radius": 0,
+                                "align": "center",
+                                "fontSize": 11
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "right": [
+                    {
+                      "type": "BodyContainer",
+                      "props": {
+                        "id": "forma-choice-fine",
+                        "name": "FINE",
+                        "style": {
+                          "color": "#141816",
+                          "background": "#FFFFFF",
+                          "lineHeight": 1.55,
+                          "padding": 8,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14,
+                          "borderWidth": 1,
+                          "borderColor": "#214C39"
+                        },
+                        "content": [
+                          {
+                            "type": "BodyText",
+                            "props": {
+                              "id": "forma-choice-fine-label",
+                              "name": "FINE",
+                              "html": "FINE",
+                              "style": {
+                                "color": "#214C39",
+                                "background": "transparent",
+                                "lineHeight": 1.55,
+                                "padding": 0,
+                                "gap": 24,
+                                "radius": 0,
+                                "align": "center",
+                                "fontSize": 11
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "third": [
+                    {
+                      "type": "BodyContainer",
+                      "props": {
+                        "id": "forma-choice-not-for-me",
+                        "name": "NOT FOR ME",
+                        "style": {
+                          "color": "#141816",
+                          "background": "#FFFFFF",
+                          "lineHeight": 1.55,
+                          "padding": 8,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14,
+                          "borderWidth": 1,
+                          "borderColor": "#214C39"
+                        },
+                        "content": [
+                          {
+                            "type": "BodyText",
+                            "props": {
+                              "id": "forma-choice-not-for-me-label",
+                              "name": "NOT FOR ME",
+                              "html": "NOT FOR ME",
+                              "style": {
+                                "color": "#214C39",
+                                "background": "transparent",
+                                "lineHeight": 1.55,
+                                "padding": 0,
+                                "gap": 24,
+                                "radius": 0,
+                                "align": "center",
+                                "fontSize": 11
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "columnLayout": {
+                    "desktop": [
+                      29,
+                      27,
+                      44
+                    ],
+                    "tablet": [
+                      29,
+                      27,
+                      44
+                    ],
+                    "mobile": [
+                      29,
+                      27,
+                      44
+                    ]
+                  },
+                  "stackOnMobile": false,
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 4,
+                    "gap": 8,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "forma-reply",
+                  "name": "Reply prompt",
+                  "html": "<p>Reply with your choice and tell us what you’d like to see next.</p>",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "forma-signoff",
+                  "name": "The Forma desk",
+                  "html": "<p>See you next Friday,<br><strong>The Forma desk</strong></p>",
+                  "style": {
+                    "color": "#141816",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              }
+            ],
+            "style": {
+              "color": "#141816",
+              "background": "#FFFFFF",
+              "lineHeight": 1.55,
+              "padding": 30,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            }
+          }
+        }
+      ]
+    },
+    "email": {
+      "root": {
+        "props": {
+          "subject": "Forma — The new rules of public space",
+          "preheader": "Shared streets, the case for print, and design worth making time for.",
+          "articleHeader": {
+            "headerText": false,
+            "title": false,
+            "subtitle": false,
+            "date": false,
+            "authors": false,
+            "readingTime": false,
+            "cover": true,
+            "readOnline": false
+          },
+          "articleHeaderImage": {
+            "src": "/templates/email/forma/masthead.png",
+            "alt": "FORMA. Powered by Mailbudget."
+          },
+          "articleHeaderStyles": {
+            "cover": {
+              "width": 600,
+              "radius": 0,
+              "align": "center"
+            }
+          }
+        }
+      },
+      "content": [
+        {
+          "type": "EmailHeader",
+          "props": {
+            "id": "forma-email-header",
+            "name": "Email header",
+            "text": "",
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "left",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 0,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#29334A",
+              "fontSize": 16,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "#FFFFFF",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2
+            }
+          }
+        },
+        {
+          "type": "EmailArticleBody",
+          "props": {
+            "id": "forma-email-body",
+            "name": "Email body",
+            "showTitle": false,
+            "showMeta": false,
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "left",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 0,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#29334A",
+              "fontSize": 16,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "#FFFFFF",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2
+            }
+          }
+        },
+        {
+          "type": "EmailFooter",
+          "props": {
+            "id": "forma-email-footer",
+            "name": "Email footer",
+            "text": "You are receiving this email because you subscribed.",
+            "unsubscribeLabel": "Unsubscribe",
+            "unsubscribeUrl": "{{unsubscribe_url}}",
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "left",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 30,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#214C39",
+              "fontSize": 12,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "#F0F0F0",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2
+            },
+            "social": [
+              {
+                "type": "EmailSocialLinks",
+                "props": {
+                  "id": "forma-email-social",
+                  "name": "Social Links",
+                  "display": "Icons only",
+                  "iconTone": "Dark",
+                  "iconSize": 14,
+                  "profiles": {
+                    "instagram": "https://www.instagram.com/",
+                    "linkedin": "https://www.linkedin.com/",
+                    "facebook": "https://www.facebook.com/"
+                  },
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "right",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 6,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#29334A",
+                    "fontSize": 16,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "#FFFFFF",
+                    "borderColor": "#A6AEAA",
+                    "borderWidth": 1,
+                    "radius": 24,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "version": 1
+}

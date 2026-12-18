@@ -12,6 +12,8 @@ export type BodyStyle = {
   fontWeight?: 400 | 700;
   color: string;
   background: string;
+  buttonFill?: string;
+  buttonTextColor?: string;
   gradientTo?: string;
   gradientAngle?: number;
   borderColor?: string;

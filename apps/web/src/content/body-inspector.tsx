@@ -1,7 +1,7 @@
 "use client";
 import type { BodyProps, BodyStyle } from "./model";
 import { BODY_FONTS, BODY_HEADING_LEVELS, DIVIDER_LABEL_LIMIT, bodyHeadingLevel } from "./model";
-import { normalizedBodyStyle } from "./render";
+import { bodyButtonColors, normalizedBodyStyle } from "./render";
 import { bodyConfig } from "./config";
 import {
   ColorField,
@@ -30,6 +30,7 @@ export function BodyInspector({
   const savedStyle = value.style as Partial<BodyStyle> | undefined;
   const style = normalizedBodyStyle(savedStyle, type === "BodyHeading" ? bodyHeadingLevel(value.level) : undefined);
   const change = (patch: Partial<BodyStyle>) => onChange({ style: { ...savedStyle, ...patch } });
+  const button = bodyButtonColors();
   const gradient = allowed.has("gradientTo") && savedStyle?.gradientTo !== undefined;
   const transparent = !gradient && style.background === "transparent";
   const backgroundOptions = allowed.has("gradientTo") ? ["Solid", "Transparent", "Gradient"] : ["Solid", "Transparent"];
@@ -173,6 +174,14 @@ export function BodyInspector({
           {allowed.has("color") && (
             <ColorField label="Color" value={style.color} onChange={(color) => change({ color })} />
           )}
+        </Disclosure>
+      )}
+      {allowed.has("buttonFill") && (
+        <Disclosure title="Button colors" initialOpen>
+          <ColorField label="Button fill" value={savedStyle?.buttonFill ?? button.backgroundColor}
+            onChange={(buttonFill) => change({ buttonFill })} />
+          <ColorField label="Button text color" value={savedStyle?.buttonTextColor ?? button.color}
+            onChange={(buttonTextColor) => change({ buttonTextColor })} />
         </Disclosure>
       )}
       <Disclosure title="Background" initialOpen>

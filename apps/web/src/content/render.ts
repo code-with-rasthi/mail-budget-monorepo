@@ -55,10 +55,18 @@ const bounded = (value: unknown, fallback: number, min: number, max: number) =>
   typeof value === "number" && Number.isFinite(value)
     ? Math.max(min, Math.min(max, value))
     : fallback;
+const color = (value: unknown, fallback: string) =>
+  typeof value === "string" && /^#[\da-f]{6}$/i.test(value) ? value : fallback;
+
+export function bodyButtonColors(style?: Partial<BodyStyle>) {
+  return {
+    backgroundColor: color(style?.buttonFill, "#2370d5"),
+    color: color(style?.buttonTextColor, "#ffffff"),
+  };
+}
+
 export function normalizedBodyStyle(value: Partial<BodyStyle> = {}, heading?: BodyHeadingLevel): BodyStyle {
   value = value && typeof value === "object" ? value : {};
-  const color = (value: unknown, fallback: string) =>
-    typeof value === "string" && /^#[\da-f]{6}$/i.test(value) ? value : fallback;
   const gradientTo = color(value.gradientTo, "");
   const borderWidth = bounded(value.borderWidth, 0, 0, 8);
   return {
@@ -238,7 +246,8 @@ export function renderBody(
           const href = source && (resolveHref?.(source) ?? source);
           if (!href)
             issues.push({ blockId: p.id, message: `${p.name ?? "Button"}: enter a valid link.` });
-          html = `<a${href ? ` href="${escapeContent(href)}"` : ""} style="display:inline-block;background-color:#2370d5;color:#ffffff;padding:12px 20px;border-radius:${s.radius}px;text-decoration:none;font-weight:600;">${escapeContent(personalize?.(String(p.label ?? "")) ?? p.label)}</a>`;
+          const button = bodyButtonColors(p.style);
+          html = `<a${href ? ` href="${escapeContent(href)}"` : ""} style="display:inline-block;background-color:${button.backgroundColor};color:${button.color};padding:12px 20px;border-radius:${s.radius}px;text-decoration:none;font-weight:600;">${escapeContent(personalize?.(String(p.label ?? "")) ?? p.label)}</a>`;
         } else if (node.type === "BodyDivider") {
           const stroke = s.borderColor ?? "#dce5ef";
           const thickness = Math.max(1, s.borderWidth ?? 1);

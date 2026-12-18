@@ -222,6 +222,28 @@ test("all shared demo covers and author avatars are bundled local SVG placeholde
   }
 });
 import { contentUrl, normalizedBodyStyle, renderBody, renderRichText } from "./render.ts";
+
+test("shared buttons keep their legacy colors and render authored colors in Email and Web", () => {
+  const props = {
+    id: "read-more", name: "Read more", label: "Read more", href: "https://publication.example/article",
+    style: { ...defaultBodyStyle, background: "#F0F0F0", color: "#333333" },
+  };
+  const source = { root: { props: {} }, content: [{ type: "BodyButton", props }] };
+  const legacy = structuredClone(source);
+  for (const channel of ["email", "web"]) {
+    const rendered = renderBody(source, channel);
+    assert.deepEqual(rendered.issues, []);
+    assert.match(rendered.html, /background-color:#2370d5;color:#ffffff/);
+
+    const custom = structuredClone(source);
+    Object.assign(custom.content[0].props.style, { buttonFill: "#214C39", buttonTextColor: "#E6F0EB" });
+    assert.match(renderBody(custom, channel).html, /background-color:#214C39;color:#E6F0EB/);
+
+    custom.content[0].props.style.buttonFill = "red;background-image:url(https://publication.example)";
+    assert.match(renderBody(custom, channel).html, /background-color:#2370d5;color:#E6F0EB/);
+  }
+  assert.deepEqual(source, legacy);
+});
 import {
   createContentRepository,
   findArticle,

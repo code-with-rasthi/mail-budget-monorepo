@@ -55,10 +55,13 @@ function EmailTemplateVisual({ template, publication }: {
   }, [template.id, publicationId]);
 
   const sample = !publication && template.catalogKey === "logoipsum-newsletter" ? logoipsumSampleIssue : undefined;
-  const identity = publication ?? {
-    name: sample ? "Logoipsum" : template.catalogKey === "avenue-newsletter" ? "Avenue" :
-      template.catalogKey === "aera-newsletter" ? "AERA" : "Your Publication",
+  const previewNames: Record<string, string> = {
+    "logoipsum-newsletter": "Logoipsum",
+    "avenue-newsletter": "Avenue",
+    "aera-newsletter": "AERA",
+    "forma-newsletter": "FORMA",
   };
+  const identity = publication ?? { name: previewNames[template.catalogKey ?? ""] ?? "Your Publication" };
   const subject = design?.email.root.props?.subject ?? "";
   const article = design && {
     ...(sample ?? articlePreviewRecord.draft),

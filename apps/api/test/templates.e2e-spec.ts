@@ -110,9 +110,12 @@ describe('Templates (e2e)', () => {
       const keys = res.body.items.map(
         (t: { catalogKey: string }) => t.catalogKey,
       );
-      expect(keys).toEqual(
-        expect.arrayContaining(['blank', 'weekly-letter', 'logoipsum-newsletter']),
-      );
+      expect(keys.filter((key: string) => key !== 'blank').sort()).toEqual([
+        'aera-newsletter',
+        'avenue-newsletter',
+        'forma-newsletter',
+        'logoipsum-newsletter',
+      ]);
       expect(res.body.items[0]).not.toHaveProperty('design');
       expect(res.body.items[0].allowedBlockTypes.email).toContain(
         'EmailArticleBody',

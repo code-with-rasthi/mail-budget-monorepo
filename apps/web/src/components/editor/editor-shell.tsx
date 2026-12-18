@@ -140,7 +140,7 @@ const templates: Record<EditorMode, EditorTemplate> = {
   },
   newsletter: {
     id: "newsletter-starter",
-    name: "The Weekly Letter",
+    name: "Saved newsletter",
     tone: "sand",
     description: "A thoughtful newsletter, ready to make yours",
   },

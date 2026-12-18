@@ -130,8 +130,6 @@
 }
 .bodyButton {
   display: inline-block;
-  background: #2370d5;
-  color: #fff !important;
   padding: 12px 20px;
   border-radius: 8px;
   text-decoration: none !important;

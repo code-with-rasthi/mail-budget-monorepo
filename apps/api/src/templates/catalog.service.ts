@@ -35,6 +35,15 @@ export class CatalogService implements OnApplicationBootstrap {
 
   async onApplicationBootstrap() {
     for (const entry of readCatalog()) await this.seed(entry);
+    // Retain prior versions for posts and publication copies of this starter.
+    await this.prisma.template.updateMany({
+      where: {
+        catalogKey: 'weekly-letter',
+        publicationId: null,
+        isArchived: false,
+      },
+      data: { isArchived: true },
+    });
   }
 
   list(kind: 'EMAIL' | 'WEB') {
