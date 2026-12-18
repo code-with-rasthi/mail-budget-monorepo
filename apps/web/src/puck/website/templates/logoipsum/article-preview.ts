@@ -10,10 +10,12 @@ export const logoipsumDemoArticles = createDemoArticleDataset(logoipsumPreviewPu
   .map((article) => article.slug !== sampleSlug ? article : {
     ...article,
     body: logoipsumNewsletterTemplate.body,
+    publicHref: logoipsumArticlePreviewPath + article.slug,
     image: logoipsumAssets.sampleRailway,
     imageAlt: "Railway tracks leading into sunlit mist",
     imageWidth: 738,
     imageHeight: 370,
+    emailSubject: logoipsumNewsletterTemplate.email.root.props?.subject ?? article.emailSubject,
     emailPreheader: logoipsumNewsletterTemplate.email.root.props?.preheader ?? article.emailPreheader,
     emailTemplate: logoipsumNewsletterTemplate.email,
     templateId: `default:${logoipsumNewsletterTemplate.id}`,

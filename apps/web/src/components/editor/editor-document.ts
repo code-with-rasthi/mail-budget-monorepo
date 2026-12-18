@@ -21,7 +21,9 @@ export function editorLayers(
               editorLayers(
                 item.props[slot] ?? [],
                 blocks,
-                slot === "content" ? undefined : slot === "left" ? "Left" : "Right",
+                slot === "content" ? undefined :
+                  slot === "left" ? "Left" : slot === "right" ? "Right" :
+                    slot === "third" ? "Column 3" : slot === "fourth" ? "Column 4" : slot,
               ),
             ),
           }

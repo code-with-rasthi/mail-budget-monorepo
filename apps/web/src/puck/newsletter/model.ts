@@ -1,19 +1,31 @@
 import type { Data, RichText, Slot } from "@puckeditor/core";
 import type { BlockStyle } from "@/components/editor/mock-data";
+import type { SocialDisplay, SocialIconTone, SocialProfiles } from "./social-links";
+import type { ColumnLayout } from "../shared/columns";
 
 type Shared = { name: string; style: BlockStyle };
 export type NewsletterProps = {
   EmailHeader: Shared & { text: RichText };
-  EmailText: Shared & { text: RichText };
+  EmailText: Shared & { text: RichText; inlineContent?: { html: RichText } };
   EmailImage: Shared & { src: string };
   EmailButton: Shared;
-  EmailDivider: Shared;
+  EmailDivider: Shared & { label?: string };
   EmailFooter: Shared & {
     text: RichText;
     unsubscribeLabel: string;
     unsubscribeUrl: string;
+    social?: Slot;
   };
-  EmailColumns: Shared & { left: Slot; right: Slot };
+  EmailColumns: Shared & {
+    left: Slot; right: Slot; third?: Slot; fourth?: Slot;
+    columnLayout?: ColumnLayout; leftWidth?: number; stackOnMobile?: boolean;
+  };
+  EmailSocialLinks: Shared & {
+    profiles: SocialProfiles;
+    display: SocialDisplay;
+    iconTone: SocialIconTone;
+    iconSize: number;
+  };
   EmailArticleBody: Shared & { showTitle: boolean; showMeta: boolean };
 };
 export type NewsletterBlockType = keyof NewsletterProps;
@@ -34,7 +46,11 @@ export type ArticleHeaderStyles = Partial<Record<ArticleHeaderField, ArticleHead
 
 export type EmailHeaderImage = { src: string; alt: string };
 
+export type ReadOnlinePosition = "top" | "bottom";
+
 export type EmailDetails = {
+  canvasColor?: string;
+  readOnlinePosition?: ReadOnlinePosition;
   articleHeaderImage?: EmailHeaderImage;
   articleHeader?: Partial<ArticleHeaderVisibility>;
   articleHeaderStyles?: ArticleHeaderStyles;

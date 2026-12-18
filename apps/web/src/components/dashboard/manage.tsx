@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { canEditPublication, toPublication, useAccount } from "@/dashboard/account";
 import { useDashboard } from "@/dashboard/store";
+import { DEFAULT_EMAIL_TEMPLATE_ID } from "@/dashboard/data";
 import { initials, makeId, type Domain, type Member, type Publication } from "@/dashboard/model";
 import { api, type ApiError } from "@/lib/api";
 import { publicationPostsHref } from "@/lib/editor-routes";
@@ -239,7 +240,7 @@ function CreatePublication({ onClose }: { onClose: () => void }) {
           },
         ],
         selectedWeb: { ...st.selectedWeb, [publication.id]: "cloudline" },
-        selectedEmail: { ...st.selectedEmail, [publication.id]: "weekly-letter" },
+        selectedEmail: { ...st.selectedEmail, [publication.id]: DEFAULT_EMAIL_TEMPLATE_ID },
       }));
       notify(publication.name + " created and selected.");
       onClose();

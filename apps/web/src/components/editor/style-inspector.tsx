@@ -19,7 +19,7 @@ import { SpacingControl } from "./spacing-control";
 import { BorderWidthControl } from "./border-width-control";
 import type { BlockStyle, MockLayer } from "./mock-data";
 import { EMAIL_FONTS } from "@/puck/newsletter/render";
-import { emailFooterLogoWidth, FOOTER_LOGO_SIZE } from "@/puck/newsletter/footer";
+import { emailFooterInset, emailFooterLogoWidth, FOOTER_LOGO_SIZE, MAX_FOOTER_INSET } from "@/puck/newsletter/footer";
 import { getBackgroundType } from "@/puck/website/background";
 import { inspectorControls } from "@/puck/shared/inspector-controls";
 import styles from "./editor-shell.module.css";
@@ -309,9 +309,10 @@ function InspectorPanel({
   const responsive = useResponsiveInspector();
   const controls = inspectorControls(blockType, value);
   const has = (control: Parameters<typeof controls.has>[0]) => controls.has(control);
-  const layout = has("direction") || has("columns") || has("emailColumns");
+  const layout = has("direction") || has("columns") || has("emailColumns") || has("footerInset");
   const heading = blockType === "Heading" || blockType === "EmailHeader";
-  const gradient = !email && getBackgroundType(value) === "gradient";
+  const emailFooter = email && blockType === "EmailFooter";
+  const gradient = (!email || emailFooter) && getBackgroundType(value) === "gradient";
   return (
     <aside className={styles.inspector} aria-label="Styling inspector">
       <div className={styles.selectionHeading}>
@@ -660,9 +661,18 @@ function InspectorPanel({
               </p>
             </>
           )}
+          {has("footerInset") && (
+            <Numeric
+              label="Side spacing"
+              value={emailFooterInset(value.footerInset)}
+              unit="px"
+              max={MAX_FOOTER_INSET}
+              onChange={(footerInset) => onChange({ footerInset })}
+            />
+          )}
           {has("padding") && <PaddingControl value={value} onChange={onChange} email={email} />}
           {has("margin") && <SpacingControl kind="margin" value={value} onChange={onChange} />}
-          {has("columns") && (
+          {has("columns") && blockType !== "Columns" && (
             <Numeric
               label="Columns"
               value={value.columns}
@@ -672,7 +682,7 @@ function InspectorPanel({
             />
           )}
           {has("emailColumns") && (
-            <p className={styles.fieldHint}>Two columns, stacked on small screens.</p>
+            <p className={styles.fieldHint}>Set the widths and mobile behavior in Column layout.</p>
           )}
         </Disclosure>
         {!email && (
@@ -927,14 +937,16 @@ function InspectorPanel({
         )}
         {has("footerLogoWidth") && (
           <Disclosure title="Publication logo" initialOpen>
-            <Numeric
+            <SelectField label="Publication logo" value={value.footerLogoHidden ? "Hidden" : "Shown"}
+              options={["Shown", "Hidden"]} onChange={(next) => onChange({ footerLogoHidden: next === "Hidden" })} />
+            {!value.footerLogoHidden && <Numeric
               label="Logo width"
               value={emailFooterLogoWidth(value.footerLogoWidth)}
               min={FOOTER_LOGO_SIZE.min}
               max={FOOTER_LOGO_SIZE.max}
               unit="px"
               onChange={(footerLogoWidth) => onChange({ footerLogoWidth })}
-            />
+            />}
             <p className={styles.fieldHint}>Change the logo in Settings → Branding and the mailing address in Settings → General.</p>
           </Disclosure>
         )}
@@ -1032,7 +1044,7 @@ function InspectorPanel({
             title="Styles"
             initialOpen={block.kind === "section" || block.kind === "footer"}
           >
-            {email ? (
+            {email && !emailFooter ? (
               <ColorField
                 label="Background"
                 value={value.background}
@@ -1089,13 +1101,15 @@ function InspectorPanel({
                     />
                   </>
                 )}
-                <Numeric
-                  label="Background opacity"
-                  value={value.backgroundOpacity ?? 100}
-                  max={100}
-                  unit="%"
-                  onChange={(backgroundOpacity) => onChange({ backgroundOpacity })}
-                />
+                {!email && (
+                  <Numeric
+                    label="Background opacity"
+                    value={value.backgroundOpacity ?? 100}
+                    max={100}
+                    unit="%"
+                    onChange={(backgroundOpacity) => onChange({ backgroundOpacity })}
+                  />
+                )}
               </fieldset>
             )}
             {has("border") && (

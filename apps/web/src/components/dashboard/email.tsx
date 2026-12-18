@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useDashboard } from "@/dashboard/store";
+import { DEFAULT_EMAIL_TEMPLATE_ID } from "@/dashboard/data";
 import { formatDate } from "@/dashboard/model";
 import { postEditorHref, usePosts } from "@/dashboard/posts-api";
 import { publicationPostsHref } from "@/lib/editor-routes";
@@ -15,7 +16,7 @@ export function EmailScreen() {
   const [test, setTest] = useState(false);
   const selected =
     templates.find((t) => t.id === state.selectedEmail[publication.id]) ??
-    templates.find((t) => t.id === "weekly-letter")!;
+    templates.find((t) => t.id === DEFAULT_EMAIL_TEMPLATE_ID)!;
   const emails = load.state === "ready" ? load.rows.filter((post) => post.post.sendEmail) : [];
   return (
     <>

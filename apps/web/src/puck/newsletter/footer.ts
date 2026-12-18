@@ -13,6 +13,14 @@ export function emailFooterLogoWidth(value: unknown) {
     : FOOTER_LOGO_SIZE.default;
 }
 
+export const MAX_FOOTER_INSET = 48;
+
+export function emailFooterInset(value: unknown) {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.min(MAX_FOOTER_INSET, Math.max(0, value))
+    : 0;
+}
+
 const placeholderCopy = [
   "Your publication · Your address",
   "The Budgetly Letter\nYour publication address",

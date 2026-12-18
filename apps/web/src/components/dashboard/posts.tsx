@@ -88,7 +88,6 @@ function NewPostForm({ publicationId, onClose }: { publicationId: string; onClos
   const [chosenTemplate, setChosenTemplate] = useState<string | null>(null);
   const ready = templates.state === "ready" ? templates : null;
   const defaultTemplate = ready?.companion
-    ?? ready?.catalog.find(({ catalogKey }) => catalogKey === "weekly-letter")
     ?? ready?.catalog[0]
     ?? ready?.mine[0];
   const templateId = chosenTemplate ?? defaultTemplate?.id ?? "";

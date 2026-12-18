@@ -1,0 +1,678 @@
+{
+  "key": "avenue-newsletter",
+  "kind": "EMAIL",
+  "name": "Avenue Newsletter",
+  "description": "A quiet editorial letter with serif headlines, illustrated stories, and a cream footer.",
+  "design": {
+    "name": "Avenue Newsletter",
+    "body": {
+      "root": {
+        "props": {}
+      },
+      "content": [
+        {
+          "type": "BodyText",
+          "props": {
+            "id": "avenue-opening",
+            "name": "Letter from the editor",
+            "html": "<p><strong>Welcome back.</strong> This week, we’re making room for the things that help us slow down. A calmer corner, a notebook worth keeping, and a little time away from a screen.</p><p>Make yourself a coffee and settle in. Here’s what we’ve been reading and trying this week.</p>",
+            "style": {
+              "color": "#625249",
+              "background": "transparent",
+              "lineHeight": 1.55,
+              "padding": 0,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            }
+          }
+        },
+        {
+          "type": "BodyDivider",
+          "props": {
+            "id": "avenue-opening-divider",
+            "name": "Avenue divider",
+            "label": "Avenue",
+            "style": {
+              "color": "#826858",
+              "background": "transparent",
+              "lineHeight": 1.55,
+              "padding": 9,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 12,
+              "font": "Georgia",
+              "fontStyle": "italic",
+              "borderColor": "#D7C7BC",
+              "borderWidth": 1
+            }
+          }
+        },
+        {
+          "type": "BodyHeading",
+          "props": {
+            "id": "avenue-calmer-home",
+            "name": "Five small changes for a calmer home",
+            "html": "Five small changes for a calmer home",
+            "level": "h2",
+            "style": {
+              "color": "#3D2A20",
+              "background": "transparent",
+              "lineHeight": 1.2,
+              "padding": 2,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 27,
+              "font": "Georgia",
+              "fontStyle": "italic",
+              "fontWeight": 400
+            }
+          }
+        },
+        {
+          "type": "BodyImage",
+          "props": {
+            "id": "avenue-calmer-home-photo",
+            "name": "A chair in a quiet, light-filled room overlooking the ocean",
+            "src": "/templates/aera/ocean-view-room.png",
+            "alt": "A chair in a quiet, light-filled room overlooking the ocean",
+            "style": {
+              "color": "#625249",
+              "background": "transparent",
+              "lineHeight": 1.55,
+              "padding": 4,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            }
+          }
+        },
+        {
+          "type": "BodyText",
+          "props": {
+            "id": "avenue-calmer-home-intro",
+            "name": "Calmer home introduction",
+            "html": "<p>A calmer space usually starts with what you already have. Try one of these this week and see how it changes the way the room feels.</p>",
+            "style": {
+              "color": "#625249",
+              "background": "transparent",
+              "lineHeight": 1.55,
+              "padding": 0,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            }
+          }
+        },
+        {
+          "type": "BodyList",
+          "props": {
+            "id": "avenue-calmer-home-steps",
+            "name": "Numbered steps",
+            "style": {
+              "color": "#625249",
+              "background": "transparent",
+              "lineHeight": 1.55,
+              "padding": 0,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            },
+            "html": "<ol><li><strong>Clear one surface.</strong> A small empty space can change the feel of a room.</li><li><strong>Let the light in.</strong> Open the curtains before you reach for your phone.</li><li><strong>Keep a basket nearby.</strong> Give the things you pick up every day a home.</li><li><strong>Turn on a lamp.</strong> Soft light makes a room feel more restful at night.</li><li><strong>Bring one thing in from outside.</strong> A branch, leaf, or stone can be enough.</li></ol>"
+          }
+        },
+        {
+          "type": "BodyDivider",
+          "props": {
+            "id": "avenue-notebook-divider",
+            "name": "Avenue divider",
+            "label": "Avenue",
+            "style": {
+              "color": "#826858",
+              "background": "transparent",
+              "lineHeight": 1.55,
+              "padding": 9,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 12,
+              "font": "Georgia",
+              "fontStyle": "italic",
+              "borderColor": "#D7C7BC",
+              "borderWidth": 1
+            }
+          }
+        },
+        {
+          "type": "BodyHeading",
+          "props": {
+            "id": "avenue-notebooks",
+            "name": "Notebooks made for slow mornings",
+            "html": "Notebooks made for slow mornings",
+            "level": "h2",
+            "style": {
+              "color": "#3D2A20",
+              "background": "transparent",
+              "lineHeight": 1.2,
+              "padding": 2,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 27,
+              "font": "Georgia",
+              "fontStyle": "italic",
+              "fontWeight": 400
+            }
+          }
+        },
+        {
+          "type": "BodyImage",
+          "props": {
+            "id": "avenue-notebook-photo",
+            "name": "A spread of reading material and a cup of coffee",
+            "src": "/templates/forma/publication-coffee.png",
+            "alt": "A spread of reading material and a cup of coffee",
+            "style": {
+              "color": "#625249",
+              "background": "transparent",
+              "lineHeight": 1.55,
+              "padding": 4,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            }
+          }
+        },
+        {
+          "type": "BodyText",
+          "props": {
+            "id": "avenue-notebook-intro",
+            "name": "Notebook introduction",
+            "html": "<p>Paper &amp; Pine makes notebooks from recycled paper, bound by hand in small batches. They sit flat on the table while you write.</p>",
+            "style": {
+              "color": "#625249",
+              "background": "transparent",
+              "lineHeight": 1.55,
+              "padding": 0,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            }
+          }
+        },
+        {
+          "type": "BodyList",
+          "props": {
+            "id": "avenue-notebook-details",
+            "name": "Bulleted list",
+            "style": {
+              "color": "#625249",
+              "background": "transparent",
+              "lineHeight": 1.55,
+              "padding": 0,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            },
+            "html": "<ul><li>Thick paper that takes ink without bleeding through</li><li>Pages that lie flat at the spine</li><li>A compact size for a bag or bedside table</li></ul>"
+          }
+        },
+        {
+          "type": "BodyDivider",
+          "props": {
+            "id": "avenue-reading-corner-divider",
+            "name": "Avenue divider",
+            "label": "Avenue",
+            "style": {
+              "color": "#826858",
+              "background": "transparent",
+              "lineHeight": 1.55,
+              "padding": 9,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 12,
+              "font": "Georgia",
+              "fontStyle": "italic",
+              "borderColor": "#D7C7BC",
+              "borderWidth": 1
+            }
+          }
+        },
+        {
+          "type": "BodyHeading",
+          "props": {
+            "id": "avenue-reading-corner",
+            "name": "Set up a reading corner in an afternoon",
+            "html": "Set up a reading corner in an afternoon",
+            "level": "h2",
+            "style": {
+              "color": "#3D2A20",
+              "background": "transparent",
+              "lineHeight": 1.2,
+              "padding": 2,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 27,
+              "font": "Georgia",
+              "fontStyle": "italic",
+              "fontWeight": 400
+            }
+          }
+        },
+        {
+          "type": "BodyList",
+          "props": {
+            "id": "avenue-reading-corner-steps",
+            "name": "Numbered steps",
+            "style": {
+              "color": "#625249",
+              "background": "transparent",
+              "lineHeight": 1.55,
+              "padding": 0,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            },
+            "html": "<ol><li><strong>Find the light.</strong> Choose a spot near a window for afternoon reading.</li><li><strong>Pick one good chair.</strong> Add a footrest or a cushion if it helps you settle in.</li><li><strong>Add a small table.</strong> Leave room for a cup and the book you’re reading.</li><li><strong>Use a warm lamp.</strong> Put the light at shoulder height for evenings.</li></ol>"
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "avenue-thought",
+            "name": "A thought to keep",
+            "style": {
+              "color": "#625249",
+              "background": "#F6F1EB",
+              "lineHeight": 1.55,
+              "padding": 20,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            },
+            "content": [
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "avenue-quote-label",
+                  "name": "Quote label",
+                  "html": "A THOUGHT TO KEEP",
+                  "style": {
+                    "color": "#625249",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "center",
+                    "fontSize": 10
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "avenue-quote",
+                  "name": "Quote",
+                  "html": "“Nature does not hurry, yet everything is accomplished.”",
+                  "style": {
+                    "color": "#3D2A20",
+                    "background": "transparent",
+                    "lineHeight": 1.3,
+                    "padding": 10,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "center",
+                    "fontSize": 24,
+                    "font": "Georgia",
+                    "fontStyle": "italic"
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "avenue-quote-credit",
+                  "name": "Quote attribution",
+                  "html": "LAO TZU",
+                  "style": {
+                    "color": "#625249",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "center",
+                    "fontSize": 10
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "BodyHeading",
+          "props": {
+            "id": "avenue-feedback",
+            "name": "What did you think of today’s letter?",
+            "html": "What did you think of today’s letter?",
+            "level": "h2",
+            "style": {
+              "color": "#3D2A20",
+              "background": "transparent",
+              "lineHeight": 1.2,
+              "padding": 2,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 27,
+              "font": "Georgia",
+              "fontStyle": "italic",
+              "fontWeight": 400
+            }
+          }
+        },
+        {
+          "type": "BodyText",
+          "props": {
+            "id": "avenue-feedback-prompt",
+            "name": "Reader feedback",
+            "html": "<p>Your answer helps us write better letters. Reply and tell us what worked for you.</p>",
+            "style": {
+              "color": "#625249",
+              "background": "transparent",
+              "lineHeight": 1.55,
+              "padding": 0,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            }
+          }
+        },
+        {
+          "type": "BodyList",
+          "props": {
+            "id": "avenue-feedback-choices",
+            "name": "Bulleted list",
+            "style": {
+              "color": "#625249",
+              "background": "transparent",
+              "lineHeight": 1.55,
+              "padding": 0,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            },
+            "html": "<ul><li>Loved it</li><li>It was OK</li><li>Not for me</li></ul>"
+          }
+        },
+        {
+          "type": "BodyText",
+          "props": {
+            "id": "avenue-signoff",
+            "name": "Sign-off",
+            "html": "<p>Until next Sunday,</p>",
+            "style": {
+              "color": "#625249",
+              "background": "transparent",
+              "lineHeight": 1.55,
+              "padding": 0,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            }
+          }
+        },
+        {
+          "type": "BodyText",
+          "props": {
+            "id": "avenue-signature",
+            "name": "Signature",
+            "html": "Daniel and the Avenue team",
+            "style": {
+              "color": "#3D2A20",
+              "background": "transparent",
+              "lineHeight": 1.55,
+              "padding": 6,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 20,
+              "font": "Georgia",
+              "fontStyle": "italic"
+            }
+          }
+        }
+      ]
+    },
+    "email": {
+      "root": {
+        "props": {
+          "subject": "A quieter kind of Sunday",
+          "preheader": "A calmer home, handmade notebooks, and a reading corner of your own.",
+          "readOnlinePosition": "top",
+          "articleHeader": {
+            "headerText": false,
+            "title": false,
+            "subtitle": false,
+            "date": false,
+            "authors": false,
+            "readingTime": false,
+            "cover": true,
+            "readOnline": true
+          },
+          "articleHeaderImage": {
+            "src": "/templates/email/avenue/masthead.png",
+            "alt": "Avenue. Powered by Mailbudget."
+          },
+          "articleHeaderStyles": {
+            "cover": {
+              "width": 560,
+              "radius": 0,
+              "align": "center"
+            },
+            "readOnline": {
+              "align": "right",
+              "fontSize": 11,
+              "color": "#3D2A20"
+            }
+          }
+        }
+      },
+      "content": [
+        {
+          "type": "EmailHeader",
+          "props": {
+            "id": "avenue-email-header",
+            "name": "Email header",
+            "text": "",
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "left",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 0,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#29334A",
+              "fontSize": 16,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "#FFFFFF",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2,
+              "paddingTop": 12,
+              "paddingBottom": 14,
+              "paddingLeft": 20,
+              "paddingRight": 20
+            }
+          }
+        },
+        {
+          "type": "EmailArticleBody",
+          "props": {
+            "id": "avenue-email-body",
+            "name": "Email body",
+            "showTitle": false,
+            "showMeta": false,
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "left",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 0,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#29334A",
+              "fontSize": 16,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "#FFFFFF",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2,
+              "paddingLeft": 28,
+              "paddingRight": 28,
+              "paddingBottom": 22
+            }
+          }
+        },
+        {
+          "type": "EmailFooter",
+          "props": {
+            "id": "avenue-email-footer",
+            "name": "Email footer",
+            "text": "You’re receiving this letter because you subscribed.",
+            "unsubscribeLabel": "Unsubscribe",
+            "unsubscribeUrl": "{{unsubscribe_url}}",
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "center",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 25,
+              "font": "Georgia",
+              "weight": "Regular",
+              "color": "#3D2A20",
+              "fontSize": 12,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "#F6F1EB",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2
+            },
+            "social": [
+              {
+                "type": "EmailSocialLinks",
+                "props": {
+                  "id": "avenue-social",
+                  "name": "Social Links",
+                  "display": "Text only",
+                  "iconTone": "Dark",
+                  "iconSize": 16,
+                  "profiles": {
+                    "instagram": "https://www.instagram.com/",
+                    "linkedin": "https://www.linkedin.com/",
+                    "facebook": "https://www.facebook.com/"
+                  },
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 12,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#625249",
+                    "fontSize": 10,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "#FFFFFF",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "version": 2
+}

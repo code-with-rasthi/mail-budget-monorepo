@@ -31,6 +31,24 @@ test("exports escaped content and metadata rather than interpreting it as HTML",
   assert.ok(!html.includes("<img src=x"));
 });
 
+test("exports inline italics, safely personalizes them, and preserves older plain text", () => {
+  const data = document([
+    node("EmailText", { text: "An old <em>label</em>." }),
+    node("EmailText", {
+      text: "",
+      inlineContent: { html: '<p><em>Dear {{first_name}},</em> a <a href="javascript:bad">link</a>.</p>' },
+    }),
+    footer(),
+  ]);
+  const { html, issues } = renderNewsletter(data, {
+    personalize: (value) => value.replace("{{first_name}}", "Sara & family"),
+  });
+  assert.deepEqual(issues, []);
+  assert.match(html, /An old &lt;em&gt;label&lt;\/em&gt;\./);
+  assert.match(html, /<em>Dear Sara &amp; family,<\/em>/);
+  assert.doesNotMatch(html, /href="javascript:bad"/);
+});
+
 test("exports the publication footer with its saved styling and a recipient unsubscribe link", () => {
   const data = document([node("EmailFooter", {
     text: "Thanks for reading.",
@@ -64,6 +82,12 @@ test("exports the publication footer with its saved styling and a recipient unsu
   assert.match(preview, /Ideas &amp; News/);
   assert.match(preview, /{{unsubscribe_url}}/);
   assert.doesNotMatch(preview, /Your publication · Your address/);
+  assert.doesNotMatch(preview, /class="email-footer-inset"/);
+
+  data.content[0].props.style = emailStyle({ footerInset: 8, padding: 24, radius: 12, background: "#3B1716" });
+  const inset = renderNewsletter(data, { publication }).html;
+  assert.match(inset, /class="email-footer-inset" style="padding:0 8px;"><table[^>]*><tr><td[^>]*padding:24px 24px 24px 24px;[^>]*background-color:#3B1716;[^>]*border-radius:12px/);
+  assert.match(inset, /{{unsubscribe_url}}/);
 });
 
 test("exports per-side border widths and preserves the old uniform border syntax", () => {
@@ -124,6 +148,37 @@ test("renders both independent columns and excludes editing-only markup", () => 
   assert.ok(html.includes('role="presentation"'));
   assert.ok(!/display:\s*(flex|grid)|data-puck|contenteditable|<script|localhost/i.test(html));
   assert.ok(html.includes("{{unsubscribe_url}}"));
+});
+
+test("renders side-by-side columns and configurable footer Social Links", () => {
+  const social = node("EmailSocialLinks", {
+    display: "Icon + text",
+    iconTone: "Light",
+    iconSize: 18,
+    profiles: { instagram: "https://www.instagram.com/example/", x: "", tiktok: "javascript:bad" },
+    style: emailStyle({ borderWidth: 1, radius: 14 }),
+  });
+  const data = document([
+    node("EmailColumns", {
+      leftWidth: 25,
+      stackOnMobile: false,
+      left: [node("EmailText", { text: "01" })],
+      right: [node("EmailText", { text: "Step title" })],
+    }),
+    node("EmailFooter", { ...footer().props, social: [social] }),
+  ]);
+  const context = { baseUrl: "https://example.test", publication: { name: "The Letter", logoUrl: "/logo.png" } };
+  const { html, issues } = renderNewsletter(data, context);
+  assert.equal(issues.length, 1);
+  assert.match(html, /<td width="25%"/);
+  assert.match(html, /<td width="75%"/);
+  assert.doesNotMatch(html, /class="email-column|javascript:bad|tiktok-light|x-light/);
+  assert.match(html, /href="https:\/\/www\.instagram\.com\/example\/"[^>]*border-radius:14px/);
+  assert.match(html, /instagram-light\.png" alt="" width="18" height="18"[^>]*\/>Instagram/);
+  assert.ok(html.indexOf("logo.png") < html.indexOf("instagram-light.png"));
+  assert.match(html, /{{unsubscribe_url}}/);
+  social.props.display = "Text only";
+  assert.doesNotMatch(renderNewsletter(data, context).html, /instagram-light\.png/);
 });
 
 test("reports unsupported content instead of silently losing it", () => {

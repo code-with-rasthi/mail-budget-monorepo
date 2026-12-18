@@ -10,6 +10,7 @@ import { canEditPublication } from "@/dashboard/account";
 import type { Publication } from "@/dashboard/model";
 import { api } from "@/lib/api";
 import { Button, Panel } from "./ui";
+import { EmailTemplateThumbnail } from "./email-template-thumbnail";
 import s from "./dashboard.module.css";
 
 export function WelcomeEmailSettings({ publication }: { publication: Publication }) {
@@ -133,17 +134,7 @@ export function WelcomeEmailSettings({ publication }: { publication: Publication
         <div className={s.welcomeTemplateGrid}>
           {templates.map((template) => (
             <article className={s.welcomeTemplateCard} key={template.id}>
-              <div className={s.welcomeTemplateVisual} aria-hidden="true">
-                <div className={s.welcomeTemplateThumbnail}>
-                  <iframe
-                    title={template.name + " thumbnail"}
-                    tabIndex={-1}
-                    sandbox=""
-                    referrerPolicy="no-referrer"
-                    srcDoc={template.html}
-                  />
-                </div>
-              </div>
+              <EmailTemplateThumbnail name={template.name} html={template.html} />
               <div className={s.welcomeTemplateInfo}>
                 <h3>{template.name}</h3>
                 <p>{template.description}</p>
