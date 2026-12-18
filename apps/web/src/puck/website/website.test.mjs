@@ -1846,6 +1846,26 @@ const responsiveFixture = () => ({
   columns: 4,
 });
 
+test("text gradients follow device overrides and select text with a readable fill", () => {
+  const style = {
+    ...responsiveFixture(),
+    textGradient: true,
+    textGradientStart: "#D5D5D5",
+    textGradientEnd: "#FFFFFF",
+    responsive: {
+      tablet: { textGradient: false },
+      mobile: { textGradient: true, textGradientStart: "#223344" },
+    },
+  };
+  const { variables } = responsivePresentation(style);
+  assert.equal(variables["--block-text-gradient-image"], "linear-gradient(to bottom, #D5D5D5, #FFFFFF)");
+  assert.equal(variables["--rt-text-gradient-image"], "none");
+  assert.equal(variables["--rt-text-gradient-fill"], "currentColor");
+  assert.equal(variables["--rm-text-gradient-image"], "linear-gradient(to bottom, #223344, #FFFFFF)");
+  assert.equal(variables["--rm-text-gradient-selection-ink"], "#151515");
+  assert.match(variables["--rm-text-gradient-selection"], /#223344/);
+});
+
 test("new shared-width containers fit inside padded parents without changing legacy drafts", () => {
   const legacy = { ...responsiveFixture(), contentWidth: true };
   const modern = {

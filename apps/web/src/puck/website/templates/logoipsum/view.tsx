@@ -3,7 +3,7 @@
 import { Suspense, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Render } from "@puckeditor/core";
-import { publicationHref } from "@/lib/public-site-path";
+import { templatePreviewHref } from "@/lib/template-preview-path";
 import { websiteConfig } from "../../config";
 import { WebsiteEnvironmentContext } from "../../environment";
 import { logoipsumTemplate } from "./template";
@@ -60,7 +60,7 @@ export function LogoipsumView({ page = "home", article }: {
             pagePath: current.previewPath,
             pages: previewLinks,
             parts,
-            resolveHref: (href) => publicationHref(logoipsumTemplate.previewHref, href),
+            resolveHref: (href) => templatePreviewHref(logoipsumTemplate.previewHref, href),
             onNavigate: (href) => {
               const internal = href.match(/^(\/(?!\/)[^?#]*)(.*)$/);
               if (!internal) return false;

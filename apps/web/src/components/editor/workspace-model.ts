@@ -206,6 +206,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 const websiteTypes = new Set([
   "Testimonials",
+  "TeamCarousel",
   "ProcessSteps",
   "Form",
   "CustomHtml",

@@ -111,10 +111,27 @@ describe('Website (e2e)', () => {
     await app.close();
   });
 
-  it('lists Cloudline and Logoipsum in the website catalog', async () => {
+  it('lists Aera, Cloudline, Forma, and Logoipsum in the website catalog', async () => {
     const res = await as(dee).get('/v1/templates?kind=website').expect(200);
     expect(res.body.items.map((template: { catalogKey: string }) => template.catalogKey).sort())
-      .toEqual(['cloudline', 'logoipsum']);
+      .toEqual(['aera', 'cloudline', 'forma', 'logoipsum']);
+    const aera = res.body.items.find(
+      (t: { catalogKey: string }) => t.catalogKey === 'aera',
+    );
+    expect(aera).toMatchObject({ kind: 'WEB', name: 'Aera' });
+    const { body: aeraTemplate } = await as(dee).get(`/v1/templates/${aera.id}`).expect(200);
+    expect(aeraTemplate.website.pages.map((page: { path: string }) => page.path)).toEqual([
+      '/', '/newsletter', '/about', '/contact', '/privacy', '/advertise',
+    ]);
+    const { body: aeraPublication } = await as(ada)
+      .post('/v1/publications', { name: `${runId} Aera` })
+      .expect(201);
+    const { body: applied } = await as(ada)
+      .post(`/v1/publications/${aeraPublication.id}/website/apply-template`, { templateId: aera.id })
+      .expect(200);
+    expect(applied.pages.map((page: { path: string }) => page.path)).toEqual([
+      '/', '/newsletter', '/about', '/contact', '/privacy', '/advertise',
+    ]);
     const cloudline = res.body.items.find(
       (t: { catalogKey: string }) => t.catalogKey === 'cloudline',
     );
@@ -130,6 +147,36 @@ describe('Website (e2e)', () => {
     expect(body.website.pages.map((page: { path: string }) => page.path)).toEqual([
       '/', '/about', '/newsletter', '/contact', '/privacy', '/advertise',
     ]);
+  });
+
+  it('applies Forma as a separate website and saves edits to its team carousel', async () => {
+    const { body: catalog } = await as(ada).get('/v1/templates?kind=website').expect(200);
+    const forma = catalog.items.find((item: { catalogKey: string }) => item.catalogKey === 'forma');
+    expect(forma).toMatchObject({ name: 'Forma', kind: 'WEB' });
+    expect(forma.allowedBlockTypes.page).toContain('TeamCarousel');
+
+    const { body: publication } = await as(ada)
+      .post('/v1/publications', { name: `${runId} Forma` })
+      .expect(201);
+    const website = `/v1/publications/${publication.id}/website`;
+    const { body: applied } = await as(ada)
+      .post(`${website}/apply-template`, { templateId: forma.id })
+      .expect(200);
+    expect(applied.pages.map((page: { path: string }) => page.path)).toEqual([
+      '/', '/journal', '/about', '/advertise', '/contact', '/privacy',
+    ]);
+
+    const about = applied.pages.find((page: { path: string }) => page.path === '/about');
+    const pageUrl = `${website}/pages/${about.id}`;
+    const { body: page } = await as(ada).get(pageUrl).expect(200);
+    const carousel = page.data.content
+      .flatMap((block: { props: { content?: { type: string }[] } }) => block.props.content ?? [])
+      .find((block: { type: string }) => block.type === 'TeamCarousel');
+    expect(carousel.props.items[2].name).toBe('Alexander Morgan');
+    carousel.props.items[2].role = 'Editorial director';
+    await as(ada).patch(pageUrl, { version: page.version, data: page.data }).expect(200);
+    const { body: saved } = await as(ada).get(pageUrl).expect(200);
+    expect(saved.data).toEqual(page.data);
   });
 
   it('creates a blank unpublished website once and keeps the saved draft on retry', async () => {
