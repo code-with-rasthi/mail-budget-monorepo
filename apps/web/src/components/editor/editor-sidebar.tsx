@@ -24,26 +24,28 @@ export function NavigationRail({
   tab,
   panelOpen,
   onTab,
+  emailOnly = false,
 }: {
   tab: EditorTab;
   panelOpen: boolean;
   onTab: (tab: EditorTab) => void;
+  emailOnly?: boolean;
 }) {
   return (
     <nav className={styles.rail} aria-label="Editor navigation">
       <div className={styles.railTop}>
-        {navigation.map((item) => (
+        {navigation.filter((item) => !emailOnly || item.id !== "templates").map((item) => (
           <button
             type="button"
             key={item.id}
             className={`${styles.railButton} ${tab === item.id && panelOpen ? styles.railActive : ""}`}
             aria-pressed={tab === item.id && panelOpen}
             aria-controls="editor-side-panel"
-            title={item.label}
+            title={emailOnly && item.id === "pages" ? "Layers" : item.label}
             onClick={() => onTab(item.id)}
           >
             <EditorIcon name={item.icon} />
-            <span>{item.label}</span>
+            <span>{emailOnly && item.id === "pages" ? "Layers" : item.label}</span>
           </button>
         ))}
       </div>

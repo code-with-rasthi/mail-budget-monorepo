@@ -15,6 +15,7 @@ import styles from "./newsletter-editor.module.css";
 
 export function EmailHeaderFieldInspector({
   field, value, disabled, onChange, headerText, onHeaderText, publicationId, image, onImage,
+  welcome = false,
 }: {
   field: ArticleHeaderField;
   value: Partial<BlockStyle>;
@@ -25,6 +26,7 @@ export function EmailHeaderFieldInspector({
   publicationId?: string;
   image: EmailHeaderImage;
   onImage: (image: EmailHeaderImage) => void;
+  welcome?: boolean;
 }) {
   const style = normalizedEmailStyle(value);
   return (
@@ -42,11 +44,13 @@ export function EmailHeaderFieldInspector({
           <PublicationImagePicker
             publicationId={publicationId}
             src={image.src}
-            onSelect={(asset) => onImage({ src: asset?.url ?? "", alt: asset ? image.alt : "" })}
+            onSelect={(asset) => onImage({ src: asset?.url ?? "", alt: asset && !welcome ? image.alt : "" })}
           />
-          <button type="button" className={styles.mediaAction} onClick={() => onImage(SAMPLE_EMAIL_HEADER_IMAGE)}>
-            Use sample image
-          </button>
+          {!welcome && (
+            <button type="button" className={styles.mediaAction} onClick={() => onImage(SAMPLE_EMAIL_HEADER_IMAGE)}>
+              Use sample image
+            </button>
+          )}
           <label className={styles.headerCopyField}>
             Alt text
             <input value={image.alt} maxLength={1000} onChange={(event) => onImage({ ...image, alt: event.target.value })} />

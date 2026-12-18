@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
@@ -5,6 +6,9 @@ import { z } from 'zod';
 import { apiError } from '../common/errors.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SLUG_PATTERN } from '../publications/slug.js';
+import { pathProblem } from '../website/page-paths.js';
+import { ONBOARDING_FORM, savedInterestNames } from './onboarding-fields.js';
+import { OnboardingTokens } from './onboarding-tokens.js';
 import { UnsubscribeTokens } from './unsubscribe-tokens.js';
 
 export const subscriberListSchema = z.object({
@@ -40,6 +44,7 @@ export class SubscribersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tokens: UnsubscribeTokens,
+    private readonly onboardingTokens: OnboardingTokens,
     private readonly config: ConfigService<Env, true>,
   ) {}
 
@@ -52,7 +57,16 @@ export class SubscribersService {
           deletedAt: null,
           website: { is: { publishedVersionId: { not: null } } },
         },
-        select: { id: true },
+        select: {
+          id: true,
+          website: {
+            select: {
+              subscriberOnboardingEnabled: true,
+              subscriberOnboardingPageId: true,
+              publishedVersionId: true,
+            },
+          },
+        },
       }));
     if (!publication)
       throw apiError(
@@ -61,11 +75,49 @@ export class SubscribersService {
         'Published website not found',
       );
 
+    const website = publication.website;
+    let onboardingPath: string | null = null;
+    if (
+      website?.subscriberOnboardingEnabled &&
+      website.subscriberOnboardingPageId &&
+      website.publishedVersionId
+    ) {
+      // Read only the live path. Draft renames take effect after the next publish.
+      const [page] = await this.prisma.$queryRaw<{ path: string | null }[]>`
+        SELECT page->>'path' AS path
+        FROM website_versions AS version
+        CROSS JOIN LATERAL jsonb_array_elements(version.snapshot->'pages') AS page
+        WHERE version.id = ${website.publishedVersionId}::uuid
+          AND page->>'id' = ${website.subscriberOnboardingPageId}
+        LIMIT 1
+      `;
+      if (page?.path && !pathProblem(page.path, false))
+        onboardingPath = page.path;
+    }
+
     // Deduplicate in PostgreSQL so retries and concurrent submissions leave existing statuses intact.
-    await this.prisma.subscriber.createMany({
-      data: [{ publicationId: publication.id, email, source: 'WEBSITE' }],
+    const data = {
+      publicationId: publication.id,
+      email,
+      source: 'WEBSITE' as const,
+    };
+    if (!onboardingPath || !website?.subscriberOnboardingPageId) {
+      await this.prisma.subscriber.createMany({ data, skipDuplicates: true });
+      return null;
+    }
+
+    const [subscriber] = await this.prisma.subscriber.createManyAndReturn({
+      data,
       skipDuplicates: true,
+      select: { id: true },
     });
+    const token = await this.onboardingTokens.issue({
+      // Duplicate signups receive the same response shape without access to the existing record.
+      subscriberId: subscriber?.id ?? randomUUID(),
+      publicationId: publication.id,
+      pageId: website.subscriberOnboardingPageId,
+    });
+    return { path: onboardingPath, token };
   }
 
   async unsubscribeLink(publicationId: string, subscriberId: string) {
@@ -175,5 +227,27 @@ export class SubscribersService {
       }),
     ]);
     return { items, total };
+  }
+
+  async interests(publicationId: string, subscriberId: string) {
+    const [subscriber, field] = await Promise.all([
+      this.prisma.subscriber.findUnique({
+        where: { id: subscriberId, publicationId },
+        select: { metadata: true },
+      }),
+      this.prisma.subscriberCustomField.findUnique({
+        where: {
+          publicationId_key: {
+            publicationId,
+            key: ONBOARDING_FORM.interestsFieldId,
+          },
+        },
+        select: { id: true, options: true },
+      }),
+    ]);
+    if (!subscriber)
+      throw apiError(404, 'subscriber_not_found', 'Subscriber not found');
+
+    return { interests: savedInterestNames(subscriber.metadata, field) };
   }
 }

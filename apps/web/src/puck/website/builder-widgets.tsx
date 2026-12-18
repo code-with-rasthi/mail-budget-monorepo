@@ -1,5 +1,8 @@
 "use client";
-import { useState, type CSSProperties, type ComponentProps } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ComponentProps } from "react";
+import { ApiError } from "@/lib/api";
+import { publicationSitePath } from "@/lib/public-site-path";
+import { submitSubscriberOnboarding } from "@/lib/subscriber-onboarding";
 import { BlockFrame } from "./widgets";
 import { useWebsiteEnvironment } from "./environment";
 import { renderRichText } from "../../content/render";
@@ -9,14 +12,32 @@ import {
   normalizeProcess,
   safeHex,
   bounded,
+  defaultFormSteps,
+  groupFormFields,
   validateInquiry,
-  FORM_TYPES,
   type FormField,
+  type FormMode,
+  type FormStep,
   type FormTheme,
+  type FormValue,
   type ProcessOptions,
   type ProcessStep,
 } from "./builder-model";
+import {
+  FormChips,
+  FormProgressIndicator,
+  FormStepButton,
+  FormStepIntro,
+} from "./form-appearance-widgets";
+import {
+  normalizeFormChips,
+  normalizeFormNavigation,
+  normalizeFormProgress,
+  normalizeFormStepHeading,
+  type FormAppearance,
+} from "./form-appearance";
 import styles from "./builder-widgets.module.css";
+import websiteStyles from "./website-blocks.module.css";
 type Frame = Omit<ComponentProps<typeof BlockFrame>, "children">;
 
 export function ProcessWidget({
@@ -84,21 +105,71 @@ export function ProcessWidget({
 }
 export function FormWidget({
   fields,
+  formMode,
+  formSteps = defaultFormSteps,
+  chipStyle,
+  stepButtons,
+  stepButtonStyle,
+  stepProgress,
+  stepHeading,
   layout,
   theme,
   submitLabel,
   ...props
-}: Frame & {
-  fields: FormField[];
-  layout: "stacked" | "two-column";
-  theme: FormTheme;
-  submitLabel: string;
-}) {
-  const { editing, published } = useWebsiteEnvironment();
-  const [values, setValues] = useState<Record<string, string | boolean>>({});
+}: Frame &
+  FormAppearance & {
+    fields: FormField[];
+    formMode?: FormMode;
+    formSteps?: FormStep[];
+    layout: "stacked" | "two-column";
+    theme: FormTheme;
+    submitLabel: string;
+  }) {
+  const { editing, published, publicationSlug, onboardingFormBlockId, renderingPart } =
+    useWebsiteEnvironment();
+  const onboardingSlug =
+    published && !renderingPart && onboardingFormBlockId === props.id ? publicationSlug : undefined;
+  const [values, setValues] = useState<Record<string, FormValue>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [completed, setCompleted] = useState(false);
+  const [selectedStep, setSelectedStep] = useState<string>();
+  const form = useRef<HTMLFormElement>(null);
+  const fieldGrid = useRef<HTMLDivElement>(null);
+  const focusOnStepChange = useRef<string | true | null>(null);
+  const multiStep = formMode === "multi-step";
+  const steps = multiStep ? groupFormFields(fields, formSteps) : [];
+  const stepIndex = Math.max(
+    0,
+    steps.findIndex((step) => step.id === selectedStep),
+  );
+  const currentStep = steps[stepIndex];
+  const currentStepId = currentStep?.id;
+  const visibleFields = currentStep?.fields ?? fields;
+  const nextStep = steps[stepIndex + 1];
+
+  useEffect(() => {
+    const target = focusOnStepChange.current;
+    if (!target) return;
+    focusOnStepChange.current = null;
+    if (target === true) fieldGrid.current?.focus();
+    else form.current?.querySelector<HTMLElement>(`[name="${target}"]`)?.focus();
+  }, [currentStepId]);
+
+  const moveTo = (stepId: string, focus: string | true = true) => {
+    focusOnStepChange.current = focus;
+    setSelectedStep(stepId);
+  };
+
   const t = normalizeFormTheme(theme);
+  const chips = normalizeFormChips(chipStyle, t);
+  const navigation = normalizeFormNavigation(stepButtonStyle, t);
+  const progress = normalizeFormProgress(stepProgress, t);
+  const heading = normalizeFormStepHeading(stepHeading, t);
+  const stepIntroId = `${props.id}-step-intro`;
+  const stepTitle = heading.showTitle ? currentStep?.title.trim() : undefined;
+  const stepDescription = heading.showDescription ? currentStep?.description?.trim() : undefined;
   const variables = Object.fromEntries(
     Object.entries(t)
       .filter(([, value]) => typeof value !== "string" || /^#/.test(value))
@@ -107,15 +178,37 @@ export function FormWidget({
         typeof value === "number" && key !== "labelWeight" ? `${value}px` : value,
       ]),
   );
-  const change = (id: string, value: string | boolean) => {
+  const change = (id: string, value: FormValue) => {
     setValues((current) => ({ ...current, [id]: value }));
     setErrors((current) => ({ ...current, [id]: "" }));
     setMessage("");
   };
+  const showErrors = (issues: Record<string, string>) => {
+    setErrors(issues);
+    const invalid = Object.keys(issues)[0];
+    if (!invalid) return false;
+    setMessage("Please check the highlighted fields.");
+    const invalidStep = steps.find((step) => step.fields.some((field) => field.id === invalid));
+    if (invalidStep && invalidStep.id !== currentStepId) moveTo(invalidStep.id, invalid);
+    else form.current?.querySelector<HTMLElement>(`[name="${invalid}"]`)?.focus();
+    return true;
+  };
+  const submitText = submitLabel?.trim() || "Send request";
+  if (completed) {
+    return (
+      <BlockFrame {...props}>
+        <p role="status" className={styles.response} style={{ color: t.labelColor }}>
+          Thanks! Your preferences are saved.
+        </p>
+      </BlockFrame>
+    );
+  }
   return (
     <BlockFrame {...props}>
       <form
+        ref={form}
         noValidate
+        aria-busy={submitting}
         className={styles.form}
         data-layout={layout}
         style={
@@ -130,20 +223,39 @@ export function FormWidget({
                   : "flex-start",
           } as CSSProperties
         }
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault();
-          if (editing) return;
-          const issues = validateInquiry(fields, values);
-          setErrors(issues);
+          if (editing || submitting) return;
           if (!fields.length) {
             setMessage("Add a form field before testing this form.");
             return;
           }
-          if (Object.keys(issues).length) {
-            setMessage("Please check the highlighted fields.");
-            event.currentTarget
-              .querySelector<HTMLElement>(`[name="${Object.keys(issues)[0]}"]`)
-              ?.focus();
+          if (showErrors(validateInquiry(nextStep ? visibleFields : fields, values))) return;
+          if (nextStep) {
+            moveTo(nextStep.id);
+            setMessage("");
+            return;
+          }
+          if (onboardingSlug) {
+            setSubmitting(true);
+            setMessage("Saving your preferences…");
+            try {
+              await submitSubscriberOnboarding(onboardingSlug, values);
+              setCompleted(true);
+              window.location.replace(publicationSitePath(onboardingSlug));
+            } catch (problem) {
+              if (problem instanceof ApiError) {
+                const issues = Object.fromEntries(
+                  fields.flatMap(({ id }) => {
+                    const message = problem.field(`values.${id}`);
+                    return message ? [[id, message]] : [];
+                  }),
+                );
+                if (!showErrors(issues)) setMessage(problem.message);
+              } else setMessage("We couldn’t save your preferences. Please try again.");
+            } finally {
+              setSubmitting(false);
+            }
             return;
           }
           setMessage(
@@ -153,27 +265,79 @@ export function FormWidget({
           );
         }}
       >
-        <div className={styles.formGrid}>
-          {fields.map((field) => {
+        {progress.placement === "above" && (
+          <FormProgressIndicator step={stepIndex} count={steps.length} style={progress} />
+        )}
+        {currentStep && (
+          <FormStepIntro
+            id={stepIntroId}
+            title={stepTitle}
+            description={stepDescription}
+            style={heading}
+          />
+        )}
+        <div
+          className={styles.formGrid}
+          ref={fieldGrid}
+          tabIndex={currentStep ? -1 : undefined}
+          role={currentStep ? "group" : undefined}
+          aria-label={
+            currentStep && !stepTitle ? `Step ${stepIndex + 1} of ${steps.length}` : undefined
+          }
+          aria-labelledby={stepTitle ? `${stepIntroId}-title` : undefined}
+          aria-describedby={stepDescription ? `${stepIntroId}-description` : undefined}
+        >
+          {visibleFields.map((field) => {
             const domId = `${props.id}-${field.id}`;
+            const describedBy =
+              [field.helpText && `${domId}-help`, errors[field.id] && `${domId}-error`]
+                .filter(Boolean)
+                .join(" ") || undefined;
             const common = {
               id: domId,
               name: field.id,
               required: field.required,
-              disabled: editing,
+              disabled: editing || submitting,
               "aria-invalid": !!errors[field.id],
-              "aria-describedby": errors[field.id] ? `${domId}-error` : undefined,
+              "aria-describedby": describedBy,
             };
-            const value = typeof values[field.id] === "string" ? (values[field.id] as string) : "";
+            const raw = values[field.id];
+            const value = typeof raw === "string" ? raw : "";
+            const selected = Array.isArray(raw) ? raw : [];
+            const hiddenLabel = field.showLabel === false ? websiteStyles.srOnly : undefined;
             return (
               <div key={field.id} className={styles.field} data-width={field.width}>
-                {field.type !== "checkbox" && (
-                  <label htmlFor={domId}>
-                    {field.label || "Field"}
-                    {field.required && <span aria-hidden="true"> *</span>}
-                  </label>
+                {field.type === "multi-select" ? (
+                  <span id={`${domId}-label`} className={hiddenLabel || styles.fieldLabel}>
+                    {field.label || "Choose options"}
+                    {field.required && " *"}
+                  </span>
+                ) : (
+                  field.type !== "checkbox" && (
+                    <label htmlFor={domId} className={hiddenLabel}>
+                      {field.label || "Field"}
+                      {field.required && <span aria-hidden="true"> *</span>}
+                    </label>
+                  )
                 )}
-                {field.type === "textarea" ? (
+                {field.helpText && (
+                  <small id={`${domId}-help`} className={styles.helpText}>
+                    {field.helpText}
+                  </small>
+                )}
+                {field.type === "multi-select" ? (
+                  <FormChips
+                    choices={field.choices}
+                    selected={selected}
+                    name={field.id}
+                    style={chips}
+                    disabled={editing || submitting}
+                    invalid={!!errors[field.id]}
+                    labelId={`${domId}-label`}
+                    describedBy={describedBy}
+                    onChange={(value) => change(field.id, value)}
+                  />
+                ) : field.type === "textarea" ? (
                   <textarea
                     {...common}
                     value={value}
@@ -202,7 +366,7 @@ export function FormWidget({
                       checked={values[field.id] === true}
                       onChange={(event) => change(field.id, event.target.checked)}
                     />
-                    <span>
+                    <span className={hiddenLabel}>
                       {field.label || "Option"}
                       {field.required && " *"}
                     </span>
@@ -227,9 +391,42 @@ export function FormWidget({
           })}
         </div>
         {!fields.length && <p>Add fields in Content to build your form.</p>}
-        <button className={styles.submit} type="submit" disabled={editing}>
-          {submitLabel || "Send request"}
-        </button>
+        {multiStep ? (
+          <div
+            className={styles.formActions}
+            data-action-layout={navigation.layout}
+            style={{ "--form-action-gap": `${navigation.gap}px` } as CSSProperties}
+          >
+            {stepIndex > 0 && (
+              <FormStepButton
+                disabled={editing || submitting}
+                label={stepButtons?.backLabel?.trim() || "Back"}
+                icon={stepButtons?.backIcon}
+                style={navigation.back}
+                onClick={() => {
+                  setErrors({});
+                  setMessage("");
+                  moveTo(steps[stepIndex - 1].id);
+                }}
+              />
+            )}
+            <FormStepButton
+              primary
+              disabled={editing || submitting}
+              style={navigation.primary}
+              inheritHover={!stepButtonStyle?.primary?.background}
+              label={nextStep ? stepButtons?.nextLabel?.trim() || "Continue" : submitText}
+              icon={nextStep ? stepButtons?.nextIcon : stepButtons?.finishIcon}
+            />
+          </div>
+        ) : (
+          <button className={styles.submit} type="submit" disabled={editing || submitting}>
+            {submitLabel || "Send request"}
+          </button>
+        )}
+        {progress.placement === "below" && (
+          <FormProgressIndicator step={stepIndex} count={steps.length} style={progress} />
+        )}
         {message && (
           <p role="status" className={styles.response}>
             {message}
@@ -285,173 +482,5 @@ export function RichTextWidget({
         )}
       </div>
     </BlockFrame>
-  );
-}
-export function FormFieldsEditor({
-  value = [],
-  onChange,
-}: {
-  value: FormField[];
-  onChange: (value: FormField[]) => void;
-}) {
-  const patch = (index: number, next: Partial<FormField>) =>
-    onChange(value.map((field, position) => (position === index ? { ...field, ...next } : field)));
-  return (
-    <div className={styles.fieldEditor}>
-      <p>Add, reorder or duplicate fields. Labels marked required are checked in preview.</p>
-      {value.map((field, index) => (
-        <fieldset key={field.id}>
-          <legend>{field.label || `Field ${index + 1}`}</legend>
-          <div className={styles.fieldActions}>
-            <button
-              type="button"
-              disabled={index === 0}
-              aria-label={`Move ${field.label} up`}
-              onClick={() => {
-                const next = [...value];
-                [next[index - 1], next[index]] = [next[index], next[index - 1]];
-                onChange(next);
-              }}
-            >
-              ↑
-            </button>
-            <button
-              type="button"
-              disabled={index === value.length - 1}
-              aria-label={`Move ${field.label} down`}
-              onClick={() => {
-                const next = [...value];
-                [next[index + 1], next[index]] = [next[index], next[index + 1]];
-                onChange(next);
-              }}
-            >
-              ↓
-            </button>
-            <button
-              type="button"
-              disabled={value.length >= 30}
-              onClick={() =>
-                onChange([
-                  ...value.slice(0, index + 1),
-                  {
-                    ...structuredClone(field),
-                    id: `field-${crypto.randomUUID()}`,
-                    label: `${field.label} copy`.slice(0, 120),
-                  },
-                  ...value.slice(index + 1),
-                ])
-              }
-            >
-              Duplicate field
-            </button>
-            <button
-              type="button"
-              onClick={() => onChange(value.filter((_, position) => position !== index))}
-            >
-              Remove field
-            </button>
-          </div>
-          <label>
-            Field type
-            <select
-              value={field.type}
-              onChange={(event) =>
-                patch(index, {
-                  type: event.target.value as FormField["type"],
-                  options:
-                    event.target.value === "select" && !field.options.length
-                      ? ["Option 1", "Option 2"]
-                      : field.options,
-                })
-              }
-            >
-              {FORM_TYPES.map((type) => (
-                <option key={type} value={type}>
-                  {type}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Label
-            <input
-              value={field.label}
-              maxLength={120}
-              onChange={(event) => patch(index, { label: event.target.value })}
-            />
-          </label>
-          {field.type !== "checkbox" && (
-            <label>
-              Placeholder
-              <input
-                value={field.placeholder}
-                maxLength={300}
-                onChange={(event) => patch(index, { placeholder: event.target.value })}
-              />
-            </label>
-          )}
-          <label>
-            Width in two-column layout
-            <select
-              value={field.width}
-              onChange={(event) =>
-                patch(index, { width: event.target.value as FormField["width"] })
-              }
-            >
-              <option value="full">Full width</option>
-              <option value="half">Half width</option>
-            </select>
-          </label>
-          {field.type === "select" && (
-            <label>
-              Options (one per line)
-              <textarea
-                value={field.options.join("\n")}
-                onChange={(event) =>
-                  patch(index, {
-                    options: event.target.value
-                      .split("\n")
-                      .slice(0, 30)
-                      .map((option) => option.slice(0, 150)),
-                  })
-                }
-              />
-            </label>
-          )}
-          <label className={styles.required}>
-            <input
-              type="checkbox"
-              checked={field.required}
-              onChange={(event) => patch(index, { required: event.target.checked })}
-            />
-            Required
-          </label>
-        </fieldset>
-      ))}
-      <button
-        type="button"
-        disabled={value.length >= 30}
-        onClick={() =>
-          onChange([
-            ...value,
-            {
-              id: `field-${crypto.randomUUID()}`,
-              type: "text",
-              label: "New field",
-              placeholder: "",
-              required: false,
-              width: "full",
-              options: [],
-            },
-          ])
-        }
-      >
-        ＋ Add field
-      </button>
-      <small>
-        Responses stay in this preview session. Files and multi-step forms will follow backend
-        integration.
-      </small>
-    </div>
   );
 }

@@ -82,3 +82,15 @@
   outline: 2px solid #2674d2;
   outline-offset: 2px;
 }
+.inlinePicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.inlinePicker select {
+  flex: 1;
+  min-width: 0;
+}
+.inlinePicker svg {
+  flex: 0 0 20px;
+}

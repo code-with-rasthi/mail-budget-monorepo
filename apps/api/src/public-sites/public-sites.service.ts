@@ -5,6 +5,7 @@ import { type PuckDocument } from '../documents/puck-document.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SLUG_PATTERN } from '../publications/slug.js';
+import { ONBOARDING_FORM } from '../subscribers/onboarding-fields.js';
 
 type Page = {
   id: string;
@@ -83,7 +84,13 @@ export class PublicSitesService {
         slug: true,
         name: true,
         description: true,
-        website: { select: { publishedVersion: { select: { snapshot: true } } } },
+        website: {
+          select: {
+            subscriberOnboardingEnabled: true,
+            subscriberOnboardingPageId: true,
+            publishedVersion: { select: { snapshot: true } },
+          },
+        },
       },
     });
     const stored = publication?.website?.publishedVersion?.snapshot;
@@ -147,6 +154,13 @@ export class PublicSitesService {
 
     return {
       publication: { id: publication.id, slug: publication.slug, name: publication.name, description: publication.description },
+      onboardingFormBlockId:
+        page &&
+        !selectedVersion &&
+        publication.website?.subscriberOnboardingEnabled &&
+        page.id === publication.website.subscriberOnboardingPageId
+          ? ONBOARDING_FORM.blockId
+          : null,
       pages: snapshot.pages.map(({ id, title, path: pagePath }) => ({ id, title, path: pagePath })),
       parts: { header: snapshot.parts.header, footer: snapshot.parts.footer },
       posts: posts.flatMap(({ id, publishedAt, publishedVersion }) =>

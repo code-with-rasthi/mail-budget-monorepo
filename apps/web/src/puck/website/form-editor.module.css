@@ -1,0 +1,204 @@
+.formBuilder {
+  --form-editor-ink: #233653;
+  --form-editor-muted: #5b6c85;
+  --form-editor-line: #dbe3ee;
+  --form-editor-accent: #3059b9;
+  gap: 10px;
+  min-width: 0;
+  color: var(--form-editor-muted);
+}
+
+.stepCard,
+.fieldCard {
+  min-width: 0;
+  border: 1px solid var(--form-editor-line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.stepCard:has(.stepToggle[aria-expanded="true"]) {
+  border-color: #bfcdeb;
+}
+
+.formBuilder :is(.stepToggle, .fieldToggle) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  color: var(--form-editor-ink);
+  border: 0;
+  border-radius: 7px;
+  background: #fff;
+  padding: 9px 8px;
+}
+
+.formBuilder .stepToggle {
+  padding: 10px;
+}
+
+.formBuilder :is(.stepToggle, .fieldToggle):hover,
+.formBuilder :is(.stepToggle, .fieldToggle)[aria-expanded="true"] {
+  background: #f2f6fc;
+}
+
+.stepNumber {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: #e7eefb;
+  color: var(--form-editor-accent);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.itemTitle {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.itemTitle strong {
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.itemTitle small {
+  color: var(--form-editor-muted);
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.stepToggle svg,
+.fieldToggle svg {
+  flex-shrink: 0;
+  color: var(--form-editor-muted);
+}
+
+.stepToggle[aria-expanded="true"] svg,
+.fieldToggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.stepBody,
+.formBuilder .fieldBody {
+  display: grid;
+  min-width: 0;
+  gap: 9px;
+  padding: 10px;
+  border: 0;
+  border-top: 1px solid var(--form-editor-line);
+  border-radius: 0;
+  margin: 0;
+}
+
+.fieldList {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.empty {
+  color: var(--form-editor-muted);
+  padding: 3px 0;
+}
+
+.formBuilder :is(.addField, .addStep) {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  border: 1px solid #cdd9ef;
+  border-radius: 6px;
+  background: #f5f8ff;
+  color: var(--form-editor-accent);
+  font-weight: 650;
+}
+
+.formBuilder .addStep {
+  min-height: 36px;
+  background: #eaf0ff;
+  border-color: #bfcff0;
+}
+
+.formBuilder :is(.addField, .addStep):hover:not(:disabled) {
+  background: #dfeaff;
+}
+
+.formBuilder input:not([type="checkbox"]),
+.formBuilder select,
+.formBuilder textarea {
+  min-height: 32px;
+  color: var(--form-editor-ink);
+  background: #fff;
+  border-color: var(--form-editor-line);
+}
+
+.formBuilder :is(input, select, textarea, button, summary):focus-visible {
+  outline: 2px solid var(--form-editor-accent);
+  outline-offset: 2px;
+}
+
+.formBuilder .required {
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
+}
+
+.disclosure {
+  min-width: 0;
+  padding-top: 5px;
+  border-top: 1px solid var(--form-editor-line);
+}
+
+.disclosure > summary {
+  color: var(--form-editor-ink);
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.disclosure > :not(summary) {
+  margin-top: 7px;
+}
+
+.disclosure > small {
+  display: block;
+  line-height: 1.45;
+}
+
+.actionRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.formBuilder :is(.actionRow, .disclosure) button {
+  border-color: var(--form-editor-line);
+  background: #f6f8fc;
+  color: var(--form-editor-ink);
+}
+
+.formBuilder :is(.actionRow, .disclosure) button:hover:not(:disabled) {
+  background: #ecf1f9;
+}
+
+.formBuilder .danger {
+  color: #a0342d;
+}
+
+.formBuilder .fieldBody > .danger {
+  justify-self: start;
+  border-color: transparent;
+  background: transparent;
+  padding: 4px 0;
+}
+
+.formBuilder .fieldBody > .danger:hover:not(:disabled) {
+  text-decoration: underline;
+}

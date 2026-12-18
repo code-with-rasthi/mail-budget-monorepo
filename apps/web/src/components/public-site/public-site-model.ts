@@ -16,6 +16,7 @@ export type PublishedPost = {
 
 export type PublishedPage = {
   publication: { id: string; slug: string; name: string; description: string | null };
+  onboardingFormBlockId?: string | null;
   pages: { id: string; title: string; path: string }[];
   parts: { header: Data | null; footer: Data | null };
   posts: PublishedPost[];

@@ -56,7 +56,7 @@ export function emailArticleSections(data: NewsletterData) {
   };
 }
 
-export function emailArticleHeader(data: NewsletterData) {
+export function emailArticleHeader(data: NewsletterData, imageOnly = false) {
   const { header, body } = emailArticleSections(data);
   const legacyByline = body?.props.showMeta !== false;
   const visibility: ArticleHeaderVisibility = {
@@ -70,11 +70,15 @@ export function emailArticleHeader(data: NewsletterData) {
     readOnline: false,
     ...data.root.props?.articleHeader,
   };
+  if (imageOnly) {
+    for (const { key } of ARTICLE_HEADER_FIELDS) visibility[key] = key === "cover";
+  }
   return {
-    targetId: body || data.root.props?.articleHeader ? (header ?? body)?.props.id : undefined,
+    imageOnly,
+    targetId: imageOnly ? header?.props.id : body || data.root.props?.articleHeader ? (header ?? body)?.props.id : undefined,
     visibility,
     styles: data.root.props?.articleHeaderStyles,
-    image: data.root.props?.articleHeaderImage,
+    image: data.root.props?.articleHeaderImage ?? (imageOnly ? { src: "", alt: "" } : undefined),
   };
 }
 

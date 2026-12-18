@@ -16,6 +16,7 @@ export const EmailArticleContext = createContext<ArticleDocument>(articlePreview
 export const EmailFooterContext = createContext<{ publication: EmailFooterPublication; copy: ReadonlyMap<string, string> } | null>(null);
 export const EmailBodyMountContext = createContext<{ id: string; mount: ReactElement } | null>(null);
 export const ArticleHeaderContext = createContext<{
+  imageOnly: boolean;
   targetId?: string;
   visibility: ArticleHeaderVisibility;
   styles?: ArticleHeaderStyles;
@@ -36,6 +37,7 @@ function headerTextStyle(style: BlockStyle) {
 
 export function EmailHeaderCopy({ id, style, children }: { id: string; style: BlockStyle; children: ReactNode }) {
   const config = useContext(ArticleHeaderContext);
+  if (config?.imageOnly) return null;
   if (config?.targetId !== id) return <p className={styles.emailHeaderCopy}>{children}</p>;
   if (!config.visibility.headerText) return null;
   const own = normalizedEmailStyle(emailHeaderFieldStyle("headerText", style, config.styles));
@@ -57,7 +59,8 @@ export function EmailHeaderMetadata({ id, style }: { id: string; style: BlockSty
   const fieldStyle = (field: ArticleHeaderField) =>
     normalizedEmailStyle(emailHeaderFieldStyle(field, style, config.styles));
   const image = fieldStyle("cover");
-  const margins = image.align === "left" ? "12px auto 0 0" : image.align === "right" ? "12px 0 0 auto" : "12px auto 0";
+  const top = config.imageOnly ? "0" : "12px";
+  const margins = image.align === "left" ? `${top} auto 0 0` : image.align === "right" ? `${top} 0 0 auto` : `${top} auto 0`;
   const link = headerTextStyle(fieldStyle("readOnline"));
   return (
     <div className={styles.emailHeaderMetadata}>

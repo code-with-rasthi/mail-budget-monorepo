@@ -3,7 +3,12 @@
 import { useEffect, useState } from "react";
 import { initials, type Publication } from "@/dashboard/model";
 import { useDashboard } from "@/dashboard/store";
-import { getUnsubscribeLink, listSubscribers, type PublicationSubscriber as Subscriber } from "@/dashboard/subscribers-api";
+import {
+  getSubscriberInterests,
+  getUnsubscribeLink,
+  listSubscribers,
+  type PublicationSubscriber as Subscriber,
+} from "@/dashboard/subscribers-api";
 import { Badge, Button, Empty, Field, Modal, Pagination, Panel, Tabs } from "./ui";
 import s from "./dashboard.module.css";
 
@@ -61,6 +66,23 @@ function SubscriberDetails({ reader, publicationId, onClose }: {
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState("");
   const [error, setError] = useState("");
+  const [interests, setInterests] = useState<string[]>();
+  const [interestsFailed, setInterestsFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getSubscriberInterests(publicationId, reader.id).then(
+      (result) => {
+        if (active) setInterests(result.interests);
+      },
+      () => {
+        if (active) setInterestsFailed(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [publicationId, reader.id]);
 
   async function copyUnsubscribeLink() {
     setBusy(true);
@@ -94,6 +116,26 @@ function SubscriberDetails({ reader, publicationId, onClose }: {
         <div><dt>Plan</dt><dd>{tierLabels[reader.tier]}</dd></div>
         <div><dt>Source</dt><dd>{sourceLabels[reader.source]}</dd></div>
         <div><dt>Joined</dt><dd>{joinedDate.format(new Date(reader.subscribedAt))}</dd></div>
+        <div className={s.detailInterests}>
+          <dt>Interests</dt>
+          <dd aria-live="polite">
+            {interests?.length ? (
+              <ul className={s.interestNames} role="list">
+                {interests.map((name, index) => (
+                  <li key={index}>{name}</li>
+                ))}
+              </ul>
+            ) : (
+              <span className={s.muted}>
+                {interestsFailed
+                  ? "Couldn’t load interests."
+                  : interests
+                    ? "No interests selected."
+                    : "Loading interests…"}
+              </span>
+            )}
+          </dd>
+        </div>
       </dl>
       {link && <Field label="Unsubscribe link"><input readOnly value={link} onFocus={(event) => event.target.select()} /></Field>}
       {error && <p className={s.error} role="alert">{error}</p>}
@@ -231,7 +273,14 @@ function PublicationSubscribers({ publication }: { publication: Publication }) {
         onPageChange={setPage}
         onView={setViewing}
       />
-      {viewing && <SubscriberDetails reader={viewing} publicationId={publication.id} onClose={() => setViewing(undefined)} />}
+      {viewing && (
+        <SubscriberDetails
+          key={viewing.id}
+          reader={viewing}
+          publicationId={publication.id}
+          onClose={() => setViewing(undefined)}
+        />
+      )}
     </Panel>
   );
 }

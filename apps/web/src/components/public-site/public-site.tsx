@@ -49,6 +49,7 @@ export function PublicSite({ site, path }: { site: PublishedPage; path: string }
     editing: false,
     published: true,
     publicationSlug: publication.slug,
+    onboardingFormBlockId: site.onboardingFormBlockId,
     pagePath: path,
     pages,
     parts: { header: parts.header ?? emptyPart, footer: parts.footer ?? emptyPart },

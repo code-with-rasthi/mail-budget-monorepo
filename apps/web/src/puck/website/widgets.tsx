@@ -14,6 +14,8 @@ import {
 } from "react";
 import type { PuckContext } from "@puckeditor/core";
 import { API_URL } from "@/lib/api";
+import { publicationSitePath } from "@/lib/public-site-path";
+import { rememberOnboardingSignup } from "@/lib/subscriber-onboarding";
 import type { BlockStyle } from "@/components/editor/mock-data";
 import {
   usesLegacyWidgetStyles,
@@ -367,6 +369,12 @@ export function SubscribeWidget({
         setMessage("Too many attempts. Wait a minute and try again.");
       } else if (response.ok) {
         form.reset();
+        const onboardingPath = response.headers.get("X-Subscriber-Onboarding-Path");
+        if (onboardingPath && /^\/[a-z0-9-]+(?:\/[a-z0-9-]+)*$/.test(onboardingPath)) {
+          rememberOnboardingSignup(publicationSlug, response.headers.get("X-Subscriber-Onboarding-Token"));
+          window.location.assign(publicationSitePath(publicationSlug) + onboardingPath);
+          return;
+        }
         setMessage("Thanks for signing up.");
       } else {
         setMessage("We couldn’t save your signup. Please try again.");

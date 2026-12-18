@@ -46,6 +46,7 @@ import {
 import { articleShareLinks } from "./article-links.ts";
 import { upgradeArticleLayout } from "./article-layout.ts";
 import { BODY_HEADING_SIZES, defaultBodyStyle, CONTENT_KEY } from "./model.ts";
+import { createWelcomeDesign, openWelcomeDesign, welcomePersonalization, welcomeStarters } from "./welcome-email.ts";
 
 test("shared demo articles provide complete, varied and template-independent content", () => {
   const dataset = createDemoArticleDataset();
@@ -825,6 +826,67 @@ test("the shared body renders list and heading semantics with channel-specific v
   content.at(-1).props.url = "https://example.com/watch?v=" + id;
   assert.equal(renderBody(body, "web").issues.length, 1);
   assert.doesNotMatch(renderBody(body, "web").html, /<iframe/);
+});
+
+test("welcome layouts render without an article and safely personalize a mobile preview", () => {
+  const publication = { name: "Welcome & Co", mailingAddress: "1 Test Street" };
+  const context = { publication, baseUrl: "https://example.com", personalize: welcomePersonalization("Sara <help>") };
+  for (const key of ["logoipsum", "editorial"]) {
+    const draft = createWelcomeDesign(key, publication.name);
+    const before = structuredClone(draft);
+    const { html, issues } = renderNewsletter(draft.email, { ...context, body: draft.body });
+    assert.deepEqual(issues, []);
+    assert.match(html, /Sara &lt;help&gt;/);
+    assert.match(html, /Welcome &amp; Co/);
+    assert.match(html, /1 Test Street/);
+    assert.match(html, /Email Budget/);
+    assert.match(html, /{{unsubscribe_url}}/);
+    assert.match(html, /max-width:600px/);
+    assert.match(html, /max-width:620px/);
+    assert.doesNotMatch(html, /{{first_name}}|display:grid|position:absolute/);
+    assert.deepEqual(draft, before);
+  }
+  const logoipsum = createWelcomeDesign("logoipsum", publication.name);
+  const { html } = renderNewsletter(logoipsum.email, { ...context, body: logoipsum.body, personalize: welcomePersonalization() });
+  assert.match(html, /Hi there,/);
+  assert.match(html, /logoipsum-welcome-banner\.png/);
+  const settings = { enabled: false, subject: "", body: "", design: null, revision: 0 };
+  assert.deepEqual(welcomeStarters.map(({ id }) => id), ["logoipsum", "editorial"]);
+  assert.equal(openWelcomeDesign(settings, publication.name), null);
+  assert.equal(openWelcomeDesign(settings, publication.name, "blank"), null);
+  assert.equal(openWelcomeDesign(settings, publication.name, "logoipsum").starter, "logoipsum");
+});
+
+test("a welcome header renders its image only and stays empty after removal", () => {
+  const design = createWelcomeDesign("logoipsum", "Sample publication");
+  design.email.content[0].props.text = "Old masthead text";
+  const preview = () => renderNewsletter(design.email, { body: design.body, baseUrl: "https://example.com" });
+  const banner = preview();
+  assert.match(banner.html, /<img src="https:\/\/example\.com\/templates\/logoipsum\/newsletter\/logoipsum-welcome-banner\.png" alt="Welcome! Good Reads Start Here\." width="600"/);
+  assert.doesNotMatch(banner.html, /Old masthead text|<h1|<p[^>]*>Welcome!/);
+
+  design.email.root.props.articleHeaderImage = { src: "https://example.com/custom.png", alt: "Custom banner" };
+  design.email.root.props.articleHeaderStyles.cover = { width: 300, radius: 18, align: "right" };
+  const replaced = preview().html;
+  assert.match(replaced, /custom\.png" alt="Custom banner" width="300"/);
+  assert.match(replaced, /border-radius:18px;margin:0 0 0 auto/);
+
+  design.email.root.props.articleHeaderImage = { src: "", alt: "" };
+  const removed = preview();
+  assert.deepEqual(removed.issues, []);
+  assert.doesNotMatch(removed.html, /<img|Old masthead text|Choose an image URL/);
+  assert.match(removed.html, /More than just another email\./);
+});
+
+test("an existing plain-text welcome message opens as editable blocks without changing its settings", () => {
+  const legacy = { enabled: true, subject: "Old subject", body: "Hi & thanks!\n\nSecond paragraph.", design: null, revision: 3 };
+  const initial = openWelcomeDesign(legacy, "Publication");
+  assert.equal(initial.email.root.props.subject, legacy.subject);
+  assert.match(initial.body.content[0].props.html, /Hi &amp; thanks!<\/p><p>Second paragraph/);
+  assert.equal(legacy.body, "Hi & thanks!\n\nSecond paragraph.");
+  assert.equal(openWelcomeDesign(legacy, "Publication", "editorial").starter, "editorial");
+  assert.equal(legacy.design, null);
+  assert.deepEqual(openWelcomeDesign({ ...legacy, design: initial }, "Publication"), initial);
 });
 
 test("published records stay unchanged while drafts are edited; publishing is explicit", () => {

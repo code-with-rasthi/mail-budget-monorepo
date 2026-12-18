@@ -8,16 +8,19 @@ import {
   defaultInquiryFields,
   defaultProcess,
   defaultProcessSteps,
+  normalizeFormTheme,
   safeHex,
   type FormTheme,
 } from "./builder-model";
+import { CustomHtmlWidget, FormWidget, ProcessWidget, RichTextWidget } from "./builder-widgets";
+import { FormFieldsEditor, MultiStepFormField } from "./form-fields-editor";
 import {
-  CustomHtmlWidget,
-  FormFieldsEditor,
-  FormWidget,
-  ProcessWidget,
-  RichTextWidget,
-} from "./builder-widgets";
+  FormChipControls,
+  FormNavigationControls,
+  FormProgressControls,
+  FormStepButtonControls,
+  FormStepHeadingControls,
+} from "./form-style-controls";
 const common = {
   name: { type: "text" },
   style: { type: "custom", render: () => <></> },
@@ -185,10 +188,21 @@ export const builderComponents: Pick<
     label: "Form",
     fields: {
       ...common,
+      formMode: {
+        type: "select",
+        label: "Form mode",
+        options: [
+          { label: "Single step", value: "single-step" },
+          { label: "Multi-step", value: "multi-step" },
+        ],
+      },
       fields: {
         type: "custom",
+        key: "single-step-fields",
         label: "Form fields",
-        render: ({ value, onChange }) => <FormFieldsEditor value={value} onChange={onChange} />,
+        render: ({ value, onChange, readOnly }) => (
+          <FormFieldsEditor value={value} onChange={onChange} readOnly={readOnly} />
+        ),
       },
       layout: {
         type: "select",
@@ -201,10 +215,65 @@ export const builderComponents: Pick<
       submitLabel: { type: "text", label: "Submit button text" },
       theme: { type: "object", label: "Labels, inputs and button", objectFields: themeFields },
     },
+    resolveFields: ({ props }, { fields }) => {
+      const resolved = { ...fields };
+      const theme = normalizeFormTheme(props.theme);
+      if (props.fields?.some((field) => field.type === "multi-select")) {
+        resolved.chipStyle = {
+          type: "custom",
+          label: "Chips",
+          render: ({ value, onChange }) => (
+            <FormChipControls value={value} onChange={onChange} theme={theme} />
+          ),
+        };
+      }
+      if (props.formMode !== "multi-step") {
+        return resolved;
+      }
+      return {
+        ...resolved,
+        fields: {
+          type: "custom",
+          key: "multi-step-fields",
+          label: "Form steps",
+          render: MultiStepFormField,
+        },
+        submitLabel: { type: "text", label: "Finish button text" },
+        stepButtons: {
+          type: "custom",
+          label: "Step buttons",
+          render: ({ value, onChange }) => (
+            <FormStepButtonControls value={value} onChange={onChange} />
+          ),
+        },
+        stepButtonStyle: {
+          type: "custom",
+          label: "Step button styling",
+          render: ({ value, onChange }) => (
+            <FormNavigationControls value={value} onChange={onChange} theme={theme} />
+          ),
+        },
+        stepProgress: {
+          type: "custom",
+          label: "Step progress",
+          render: ({ value, onChange }) => (
+            <FormProgressControls value={value} onChange={onChange} theme={theme} />
+          ),
+        },
+        stepHeading: {
+          type: "custom",
+          label: "Step headings",
+          render: ({ value, onChange }) => (
+            <FormStepHeadingControls value={value} onChange={onChange} theme={theme} />
+          ),
+        },
+      };
+    },
     renderFields,
     defaultProps: {
       name: "Inquiry form",
       style: websiteStyle("Form", { maxWidth: 520, align: "center" }),
+      formMode: "single-step",
       fields: structuredClone(defaultInquiryFields),
       layout: "stacked",
       submitLabel: "Send my request",

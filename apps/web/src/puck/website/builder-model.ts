@@ -1,4 +1,5 @@
 import { validTestimonials } from "./testimonials-model.ts";
+import type { ButtonIconName } from "./button-icons.ts";
 export type ProcessStep = {
   title: string;
   description: string;
@@ -86,16 +87,93 @@ export const FORM_TYPES = [
   "textarea",
   "select",
   "checkbox",
+  "multi-select",
 ] as const;
+export type FormMode = "single-step" | "multi-step";
+export type FormStep = { id: string; title: string; description?: string };
+export type FormChoice = { id: string; label: string; icon?: ButtonIconName };
+export type FormValue = string | boolean | string[];
+
 export type FormField = {
   id: string;
   type: (typeof FORM_TYPES)[number];
   label: string;
+  showLabel?: boolean;
   placeholder: string;
   required: boolean;
   width: "full" | "half";
   options: string[];
+  stepId?: string;
+  helpText?: string;
+  choices?: FormChoice[];
+  minChoices?: number;
+  maxChoices?: number;
 };
+
+export const defaultFormSteps: FormStep[] = [
+  { id: "name", title: "Name" },
+  { id: "interests", title: "Interests" },
+];
+
+export function formStepGroups(fields: FormField[], steps: FormStep[]) {
+  const groups = steps.map((step) => ({ ...step, fields: [] as FormField[] }));
+  for (const field of fields) {
+    const group = groups.find((step) => step.id === field.stepId) ?? groups[0];
+    group?.fields.push(field);
+  }
+  return groups;
+}
+
+export function groupFormFields(fields: FormField[], steps: FormStep[]) {
+  return formStepGroups(fields, steps).filter((group) => group.fields.length > 0);
+}
+
+export function fieldsAfterStepChange(fields: FormField[], before: FormStep[], after: FormStep[]) {
+  const retained = new Set(after.map((step) => step.id));
+  const assignment = new Map<string, string>();
+  formStepGroups(fields, before).forEach((group, index) => {
+    const destination = retained.has(group.id) ? group : after[Math.max(0, index - 1)];
+    if (destination) for (const field of group.fields) assignment.set(field.id, destination.id);
+  });
+  return fields.map((field) => {
+    const stepId = assignment.get(field.id);
+    return stepId === undefined || field.stepId === stepId ? field : { ...field, stepId };
+  });
+}
+
+export function exampleFormFields(steps: FormStep[]): FormField[] {
+  return [
+    {
+      id: "full-name",
+      type: "text",
+      label: "Full name",
+      placeholder: "Your name",
+      required: true,
+      width: "full",
+      options: [],
+      stepId: steps[0]?.id,
+    },
+    {
+      id: "interests",
+      type: "multi-select",
+      label: "What interests you?",
+      placeholder: "",
+      required: true,
+      width: "full",
+      options: [],
+      stepId: steps[1]?.id,
+      helpText: "Choose the topics you’d like to hear about.",
+      choices: [
+        { id: "art-design", label: "Art & Design", icon: "pencil" },
+        { id: "business", label: "Business", icon: "briefcase" },
+        { id: "technology", label: "Technology", icon: "laptop" },
+        { id: "culture", label: "Culture", icon: "book-open" },
+        { id: "lifestyle", label: "Lifestyle", icon: "heart" },
+        { id: "innovation", label: "Innovation", icon: "lightbulb" },
+      ],
+    },
+  ];
+}
 export type FormTheme = {
   fieldBackground: string;
   fieldColor: string;
@@ -223,36 +301,98 @@ export const defaultInquiryFields: FormField[] = [
     options: [],
   },
 ];
+const validFormId = (id: unknown): id is string =>
+  typeof id === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(id);
+
+export function validFormSteps(value: unknown): value is FormStep[] {
+  return (
+    Array.isArray(value) &&
+    value.length >= 1 &&
+    value.length <= 12 &&
+    value.every(
+      (step) =>
+        object(step) &&
+        validFormId(step.id) &&
+        typeof step.title === "string" &&
+        step.title.length <= 120 &&
+        (step.description === undefined ||
+          (typeof step.description === "string" && step.description.length <= 300)),
+    ) &&
+    new Set(value.map((step) => step.id)).size === value.length
+  );
+}
+
+function validChoices(value: unknown): value is FormChoice[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= 30 &&
+    value.every(
+      (choice) =>
+        object(choice) &&
+        validFormId(choice.id) &&
+        typeof choice.label === "string" &&
+        choice.label.length <= 150 &&
+        (choice.icon === undefined || validFormId(choice.icon)),
+    ) &&
+    new Set(value.map((choice) => choice.id)).size === value.length
+  );
+}
+
+const validChoiceLimit = (value: unknown): boolean =>
+  value === undefined ||
+  (typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 30);
+
 export function validFormFields(value: unknown): value is FormField[] {
   if (!Array.isArray(value) || value.length > 30) return false;
   const ids = new Set<string>();
   return value.every((field) => {
-    if (
-      !object(field) ||
-      typeof field.id !== "string" ||
-      !/^[a-zA-Z0-9_-]{1,100}$/.test(field.id) ||
-      ids.has(field.id)
-    )
-      return false;
+    if (!object(field) || !validFormId(field.id) || ids.has(field.id)) return false;
     ids.add(field.id);
     return (
       FORM_TYPES.includes(field.type as FormField["type"]) &&
       typeof field.label === "string" &&
       field.label.length <= 120 &&
+      (field.showLabel === undefined || typeof field.showLabel === "boolean") &&
       typeof field.placeholder === "string" &&
       field.placeholder.length <= 300 &&
       typeof field.required === "boolean" &&
       ["full", "half"].includes(String(field.width)) &&
       Array.isArray(field.options) &&
       field.options.length <= 30 &&
-      field.options.every((option) => typeof option === "string" && option.length <= 150)
+      field.options.every((option) => typeof option === "string" && option.length <= 150) &&
+      (field.stepId === undefined || validFormId(field.stepId)) &&
+      (field.helpText === undefined ||
+        (typeof field.helpText === "string" && field.helpText.length <= 300)) &&
+      (field.choices === undefined || validChoices(field.choices)) &&
+      validChoiceLimit(field.minChoices) &&
+      validChoiceLimit(field.maxChoices) &&
+      !(
+        typeof field.minChoices === "number" &&
+        typeof field.maxChoices === "number" &&
+        field.minChoices > field.maxChoices
+      )
     );
   });
 }
-export function validateInquiry(fields: FormField[], values: Record<string, string | boolean>) {
+export function validateInquiry(fields: FormField[], values: Record<string, FormValue>) {
   const errors: Record<string, string> = {};
   for (const field of fields) {
     const raw = values[field.id];
+    if (field.type === "multi-select") {
+      const selected = Array.isArray(raw) ? raw : [];
+      const choices = new Set(
+        field.choices?.filter((choice) => choice.label.trim()).map((choice) => choice.id),
+      );
+      const min = Math.max(field.minChoices ?? 0, field.required ? 1 : 0);
+      if (selected.some((id) => !choices.has(id)) || new Set(selected).size !== selected.length)
+        errors[field.id] = "Choose from the available options.";
+      else if (selected.length < min)
+        errors[field.id] =
+          min === 1 ? "Choose at least one option." : `Choose at least ${min} options.`;
+      else if (field.maxChoices && selected.length > field.maxChoices)
+        errors[field.id] = `Choose no more than ${field.maxChoices} options.`;
+      continue;
+    }
     const value = typeof raw === "string" ? raw.trim() : "";
     if (field.required && (field.type === "checkbox" ? raw !== true : !value))
       errors[field.id] = `${field.label || "This field"} is required.`;
@@ -288,6 +428,20 @@ export function validBuilderProps(type: string, props: Record<string, unknown>):
   if (type === "Form")
     return (
       validFormFields(props.fields) &&
+      (props.formMode === undefined ||
+        props.formMode === "single-step" ||
+        props.formMode === "multi-step") &&
+      (props.formSteps === undefined || validFormSteps(props.formSteps)) &&
+      (props.chipStyle === undefined || object(props.chipStyle)) &&
+      (props.stepButtonStyle === undefined || object(props.stepButtonStyle)) &&
+      (props.stepProgress === undefined || object(props.stepProgress)) &&
+      (props.stepHeading === undefined || object(props.stepHeading)) &&
+      (props.stepButtons === undefined ||
+        (object(props.stepButtons) &&
+          ["backLabel", "nextLabel"].every((key) => {
+            const label = (props.stepButtons as Record<string, unknown>)[key];
+            return label === undefined || (typeof label === "string" && label.length <= 120);
+          }))) &&
       ["stacked", "two-column"].includes(String(props.layout)) &&
       object(props.theme) &&
       typeof props.submitLabel === "string" &&

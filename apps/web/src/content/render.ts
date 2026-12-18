@@ -71,7 +71,7 @@ export function normalizedBodyStyle(value: Partial<BodyStyle> = {}, heading?: Bo
 /** Rebuild the small rich-text vocabulary; authored attributes/HTML never pass through. */
 export function renderRichText(
   value: unknown,
-  options: { email?: boolean; baseUrl?: string; resolveHref?: (href: string) => string } = {},
+  options: { email?: boolean; baseUrl?: string; resolveHref?: (href: string) => string; personalize?: (text: string) => string } = {},
 ) {
   const allowed = new Set([
     "p",
@@ -91,7 +91,10 @@ export function renderRichText(
   ]);
   return (String(value ?? "").match(/<[^>]*>|[^<]+|</g) ?? [])
     .map((token) => {
-      if (!token.startsWith("<")) return escapeContent(decodeEntities(token));
+      if (!token.startsWith("<")) {
+        const decoded = decodeEntities(token);
+        return escapeContent(options.personalize?.(decoded) ?? decoded);
+      }
       const match = token.match(/^<\s*(\/?)\s*([a-z][\w:-]*)\b([^>]*)>$/i);
       if (!match || !allowed.has(match[2].toLowerCase())) return escapeContent(token);
       const [, closing, original, attributes] = match;
@@ -146,6 +149,7 @@ export function renderBody(
   availableWidth = 552,
   resolveHref?: (href: string) => string,
   preview = false,
+  personalize?: (text: string) => string,
 ) {
   const issues: { blockId: string; message: string }[] = [];
   const email = target === "email";
@@ -171,9 +175,9 @@ export function renderBody(
         const inner = Math.max(24, available - s.padding * 2);
         let html = "";
         if (node.type === "BodyText" || node.type === "BodyList")
-          html = renderRichText(p.html, { email, baseUrl, resolveHref });
+          html = renderRichText(p.html, { email, baseUrl, resolveHref, personalize });
         else if (heading) {
-          html = `<${heading} style="margin:0;font-size:inherit;line-height:inherit;">${renderRichText(p.html, { email, baseUrl, resolveHref })}</${heading}>`;
+          html = `<${heading} style="margin:0;font-size:inherit;line-height:inherit;">${renderRichText(p.html, { email, baseUrl, resolveHref, personalize })}</${heading}>`;
         } else if (node.type === "BodyImage") {
           const src = contentUrl(p.src, { image: true, web: !email || preview, baseUrl });
           if (!src)
@@ -194,7 +198,7 @@ export function renderBody(
           const href = source && (resolveHref?.(source) ?? source);
           if (!href)
             issues.push({ blockId: p.id, message: `${p.name ?? "Button"}: enter a valid link.` });
-          html = `<a${href ? ` href="${escapeContent(href)}"` : ""} style="display:inline-block;background-color:#2370d5;color:#ffffff;padding:12px 20px;border-radius:${s.radius}px;text-decoration:none;font-weight:600;">${escapeContent(p.label)}</a>`;
+          html = `<a${href ? ` href="${escapeContent(href)}"` : ""} style="display:inline-block;background-color:#2370d5;color:#ffffff;padding:12px 20px;border-radius:${s.radius}px;text-decoration:none;font-weight:600;">${escapeContent(personalize?.(String(p.label ?? "")) ?? p.label)}</a>`;
         } else if (node.type === "BodyDivider")
           html = '<hr style="border:0;border-top:1px solid #dce5ef;margin:0;" />';
         else if (node.type === "BodyContainer")

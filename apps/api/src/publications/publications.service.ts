@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { MemberRole, Prisma } from '../generated/prisma/client.js';
+import { type MemberRole, type Prisma } from '../generated/prisma/client.js';
 import { permissionsFor } from '../access/permissions.js';
 import { AssetsService } from '../assets/assets.service.js';
 import { apiError } from '../common/errors.js';
@@ -9,8 +9,10 @@ import {
   type CreatePublicationInput,
   type MailingAddress,
   type UpdatePublicationInput,
+  type UpdateWelcomeDesign,
   type WelcomeEmailInput,
 } from './publications.schemas.js';
+import type { NewsletterDesign } from '../templates/template-design.js';
 import { RESERVED_SLUGS, slugify, slugProblem } from './slug.js';
 
 const PUBLICATION_SELECT = {
@@ -40,6 +42,31 @@ const WELCOME_EMAIL_SELECT = {
 type WelcomeEmailRow = Prisma.EmailSettingsGetPayload<{
   select: typeof WELCOME_EMAIL_SELECT;
 }>;
+
+const WELCOME_DESIGN_SELECT = {
+  ...WELCOME_EMAIL_SELECT,
+  welcomeEmailDesign: true,
+  welcomeEmailRevision: true,
+} satisfies Prisma.EmailSettingsSelect;
+type WelcomeDesignRow = Prisma.EmailSettingsGetPayload<{ select: typeof WELCOME_DESIGN_SELECT }>;
+
+function welcomeDesignView(settings: WelcomeDesignRow | null) {
+  return {
+    ...welcomeEmailView(settings),
+    design: settings?.welcomeEmailDesign ?? null,
+    revision: settings?.welcomeEmailRevision ?? 0,
+  };
+}
+
+function requireWelcomeContent(subject: string, hasBody: boolean) {
+  if (!subject.trim() || !hasBody)
+    throw apiError(400, 'welcome_email_incomplete', 'Add a subject and message before enabling the welcome email.');
+}
+
+const designHasBody = (design: NewsletterDesign) => design.body.content.length > 0 ||
+  design.email.content.some((block) =>
+    block.type === 'EmailText' || block.type === 'EmailImage' || block.type === 'EmailButton' ||
+    block.type === 'EmailColumns');
 
 function welcomeEmailView(settings: WelcomeEmailRow | null): WelcomeEmailInput {
   return {
@@ -241,10 +268,76 @@ export class PublicationsService {
     const settings = await this.prisma.emailSettings.upsert({
       where: { publicationId },
       create: { publicationId, fromName: name, ...values },
-      update: values,
+      update: { ...values, welcomeEmailRevision: { increment: 1 } },
       select: WELCOME_EMAIL_SELECT,
     });
     return welcomeEmailView(settings);
+  }
+
+  async getWelcomeDesign(publicationId: string) {
+    return welcomeDesignView(await this.prisma.emailSettings.findUnique({
+      where: { publicationId },
+      select: WELCOME_DESIGN_SELECT,
+    }));
+  }
+
+  async saveWelcomeDesign(publicationId: string, { revision, design }: UpdateWelcomeDesign) {
+    const subject = String(design.email.root.props.subject ?? '').trim();
+    return this.prisma.$transaction(async (tx) => {
+      const current = await this.ensureWelcomeSettings(tx, publicationId);
+      if (current.welcomeEmailEnabled) requireWelcomeContent(subject, designHasBody(design));
+      const [updated] = await tx.emailSettings.updateManyAndReturn({
+        where: {
+          publicationId,
+          welcomeEmailRevision: revision,
+          welcomeEmailEnabled: current.welcomeEmailEnabled,
+        },
+        data: {
+          welcomeEmailSubject: subject,
+          welcomeEmailDesign: design as unknown as Prisma.InputJsonValue,
+          welcomeEmailRevision: { increment: 1 },
+        },
+        select: WELCOME_DESIGN_SELECT,
+      });
+      if (!updated) throw apiError(409, 'version_conflict', 'The welcome email changed. Reopen it to load the latest version.');
+      return welcomeDesignView(updated);
+    });
+  }
+
+  async setWelcomeEnabled(publicationId: string, enabled: boolean) {
+    return this.prisma.$transaction(async (tx) => {
+      const current = await this.ensureWelcomeSettings(tx, publicationId);
+      if (enabled) {
+        const design = current.welcomeEmailDesign as unknown as NewsletterDesign | null;
+        requireWelcomeContent(current.welcomeEmailSubject,
+          design ? designHasBody(design) : !!current.welcomeEmailBody.trim());
+      }
+      const [updated] = await tx.emailSettings.updateManyAndReturn({
+        where: { publicationId, welcomeEmailRevision: current.welcomeEmailRevision },
+        data: { welcomeEmailEnabled: enabled },
+        select: WELCOME_DESIGN_SELECT,
+      });
+      if (!updated) throw apiError(409, 'version_conflict', 'The welcome email changed. Refresh and try again.');
+      return welcomeDesignView(updated);
+    });
+  }
+
+  private async ensureWelcomeSettings(tx: Prisma.TransactionClient, publicationId: string) {
+    const existing = await tx.emailSettings.findUnique({
+      where: { publicationId },
+      select: WELCOME_DESIGN_SELECT,
+    });
+    if (existing) return existing;
+    const { name } = await tx.publication.findUniqueOrThrow({
+      where: { id: publicationId },
+      select: { name: true },
+    });
+    return tx.emailSettings.upsert({
+      where: { publicationId },
+      create: { publicationId, fromName: name },
+      update: {},
+      select: WELCOME_DESIGN_SELECT,
+    });
   }
 
   /** Soft delete: content stays for recovery, the publication disappears for everyone. */

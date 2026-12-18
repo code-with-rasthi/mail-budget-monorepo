@@ -51,6 +51,14 @@ export type UpdatePartInput = z.infer<typeof updatePartSchema>;
 
 export const publishWebsiteSchema = z.object({ revision: version }).strict();
 
+export const subscriberOnboardingSchema = z
+  .object({ enabled: z.boolean() })
+  .strict();
+
+export const subscriberOnboardingTemplateSchema = z
+  .object({ version, template: z.literal('split-image') })
+  .strict();
+
 export const PART_KINDS = {
   header: 'HEADER',
   footer: 'FOOTER',

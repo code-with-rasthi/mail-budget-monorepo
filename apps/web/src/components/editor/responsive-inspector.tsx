@@ -114,6 +114,10 @@ const visual = new Set([
   "compact",
   "iconStyle",
   "hover",
+  "chipStyle",
+  "stepButtonStyle",
+  "stepProgress",
+  "stepHeading",
 ]);
 export function InspectorFields({ fields }: { fields: Partial<Record<string, ReactNode>> }) {
   const { enabled, tab } = useResponsiveInspector();

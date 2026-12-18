@@ -362,32 +362,6 @@
   line-height: 1.7;
   margin: 0 0 18px;
 }
-.blankCard {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
-  width: 100%;
-  padding: 20px;
-  background: #fffaf7;
-  border: 1px dashed #f2bdab;
-  border-radius: 9px;
-  color: #df7453;
-  cursor: pointer;
-  text-align: left;
-  margin-bottom: 22px;
-}
-.blankCard > span {
-  font-size: 26px;
-}
-.blankCard small {
-  color: #a39995;
-  font-size: 11px;
-}
-.compactLibrary .blankCard {
-  padding: 12px;
-  gap: 8px;
-}
 .libraryTabs {
   display: flex;
   gap: 4px;

@@ -22,14 +22,39 @@ export interface WebsiteOverview {
   pages: WebsitePageSummary[];
   parts: { part: "header" | "footer" | "article-layout"; version: number; updatedAt: string }[];
 }
-export function createBlankWebsite(publicationId: string) {
-  return api<WebsiteOverview>("/publications/" + publicationId + "/website", { method: "POST" });
-}
-
 export function applyWebsiteTemplate(publicationId: string, templateId: string, replace = false) {
   return api<WebsiteOverview>("/publications/" + publicationId + "/website/apply-template", {
     method: "POST",
     body: { templateId, replace },
+  });
+}
+
+export interface SubscriberOnboardingSettings {
+  enabled: boolean;
+  page: (Pick<WebsitePageSummary, "id" | "path" | "title" | "version"> & {
+    template: "split-image" | null;
+  }) | null;
+}
+
+function subscriberOnboardingPath(publicationId: string) {
+  return "/publications/" + encodeURIComponent(publicationId) + "/website/subscriber-onboarding";
+}
+
+export function getSubscriberOnboarding(publicationId: string) {
+  return api<SubscriberOnboardingSettings>(subscriberOnboardingPath(publicationId));
+}
+
+export function setSubscriberOnboarding(publicationId: string, enabled: boolean) {
+  return api<SubscriberOnboardingSettings>(subscriberOnboardingPath(publicationId), {
+    method: "PUT",
+    body: { enabled },
+  });
+}
+
+export function applySubscriberOnboardingTemplate(publicationId: string, version: number) {
+  return api<SubscriberOnboardingSettings>(subscriberOnboardingPath(publicationId) + "/template", {
+    method: "PUT",
+    body: { template: "split-image", version },
   });
 }
 

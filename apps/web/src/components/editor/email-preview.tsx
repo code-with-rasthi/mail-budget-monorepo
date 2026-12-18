@@ -6,7 +6,8 @@ import type { EmailFooterPublication } from "@/puck/newsletter/footer";
 import { renderNewsletter } from "@/puck/newsletter/render";
 import { EditorIcon } from "./editor-icon";
 import styles from "./editor-shell.module.css";
-import type { ArticleDocument } from "@/content/model";
+import type { ArticleDocument, BodyData } from "@/content/model";
+import { welcomePersonalization } from "@/content/welcome-email";
 import { articlePreviewRecord } from "@/content/fixtures";
 import { useContentLibrary } from "@/content/store";
 
@@ -26,12 +27,14 @@ export function EmailPreview({
   onClose,
   article,
   publication,
+  welcomeBody,
   onArticleChange,
 }: {
   data: NewsletterData;
   onClose: () => void;
   article?: ArticleDocument;
   publication?: EmailFooterPublication;
+  welcomeBody?: BodyData;
   onArticleChange?: (id: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -40,11 +43,14 @@ export function EmailPreview({
   const [device, setDevice] = useState<"desktop" | "phone">("desktop");
   const contentState = useContentLibrary();
   const records = contentState?.library.records ?? [];
-  const selectedArticle = article ?? records[0]?.draft ?? articlePreviewRecord.draft;
+  const selectedArticle = welcomeBody ? undefined : article ?? records[0]?.draft ?? articlePreviewRecord.draft;
   const baseUrl = typeof window === "undefined" ? undefined : window.location.origin;
   const result = useMemo(
-    () => renderNewsletter(data, { article: selectedArticle, baseUrl, publication }),
-    [data, selectedArticle, baseUrl, publication],
+    () => renderNewsletter(data, {
+      article: selectedArticle, body: welcomeBody, baseUrl, publication,
+      personalize: welcomeBody ? welcomePersonalization("Sara") : undefined,
+    }),
+    [data, selectedArticle, welcomeBody, baseUrl, publication],
   );
   const shared = data.content.some((node) => node.type === "EmailArticleBody");
   useEffect(() => {
@@ -71,13 +77,13 @@ export function EmailPreview({
         <div>
           <h2 id="email-preview-title">Email preview</h2>
           <p>
-            {shared
+            {shared && selectedArticle
               ? selectedArticle.emailSubject || selectedArticle.title
-              : data.root.props?.subject || "Untitled newsletter"}
+              : (welcomeBody ? welcomePersonalization("Sara")(data.root.props?.subject ?? "") : data.root.props?.subject) || "Untitled email"}
           </p>
         </div>
         <div className={styles.previewHeaderActions}>
-          {shared && onArticleChange && records.length > 0 && (
+          {shared && selectedArticle && onArticleChange && records.length > 0 && (
             <select
               aria-label="Preview article"
               value={selectedArticle.id}

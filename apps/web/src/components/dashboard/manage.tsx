@@ -9,6 +9,7 @@ import { publicationPostsHref } from "@/lib/editor-routes";
 import { CATEGORIES, SITE_DOMAIN, slugify, type ApiPublication, type MailingAddress } from "@/lib/publication";
 import { imageProblem, uploadImage } from "@/lib/upload";
 import { Icon } from "./icon";
+import { SubscriberOnboardingPanel } from "./subscriber-onboarding-settings";
 import { WelcomeEmailSettings } from "./welcome-email-settings";
 import { Badge, Button, DemoNote, Empty, Field, Modal, PageIntro, Panel, Search } from "./ui";
 import s from "./dashboard.module.css";
@@ -950,9 +951,9 @@ function NotificationPreferences() {
     </Panel>
   );
 }
-export function SettingsScreen() {
+export function SettingsScreen({ initialTab = "general" }: { initialTab?: string }) {
   const { publication } = useDashboard();
-  const [tab, setTab] = useState("general");
+  const [tab, setTab] = useState(initialTab);
   return (
     <>
       <PageIntro description="Make this space your own. Manage your publication’s details and preferences." />
@@ -964,6 +965,7 @@ export function SettingsScreen() {
             { value: "team", label: "Team", icon: "users" },
             { value: "notifications", label: "Notifications", icon: "bell" },
             { value: "welcome-email", label: "Welcome email", icon: "mail" },
+            { value: "subscriber-onboarding", label: "Subscriber onboarding", icon: "users" },
           ].map((item) => (
             <button
               key={item.value}
@@ -984,6 +986,8 @@ export function SettingsScreen() {
           <TeamSettings />
         ) : tab === "notifications" ? (
           <NotificationPreferences key={publication.id} />
+        ) : tab === "subscriber-onboarding" ? (
+          <SubscriberOnboardingPanel key={publication.id} publication={publication} />
         ) : (
           <WelcomeEmailSettings key={publication.id} publication={publication} />
         )}

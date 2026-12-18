@@ -16,6 +16,16 @@ export function publicationEditorHref(publicationId: string, pageId?: string) {
   return "/editor?" + query;
 }
 
+export function welcomeEmailSettingsHref(publicationId: string) {
+  return "/dashboard/settings?" + new URLSearchParams({ publication: publicationId, tab: "welcome-email" });
+}
+
+export function welcomeEmailEditorHref(publicationId: string, starter?: string) {
+  const query = new URLSearchParams({ publication: publicationId, welcome: "1" });
+  if (starter) query.set("starter", starter);
+  return "/content?" + query;
+}
+
 export function publicationWebsiteHref(publicationId: string) {
   return "/dashboard/website?publication=" + encodeURIComponent(publicationId);
 }

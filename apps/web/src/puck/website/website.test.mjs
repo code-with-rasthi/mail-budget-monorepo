@@ -9,13 +9,16 @@ import {
   subscribeButtonPresentation,
 } from "./button-style.ts";
 
-test("website Buttons provide ten stable built-in icons and preserve absent/unknown icons as None", () => {
-  assert.equal(BUTTON_ICONS.length, 10);
-  assert.equal(new Set(BUTTON_ICONS.map((icon) => icon.id)).size, 10);
+test("website components use a shared built-in icon set with stable IDs", () => {
+  assert.equal(new Set(BUTTON_ICONS.map((icon) => icon.id)).size, BUTTON_ICONS.length);
+  for (const id of ["arrow-left", "arrow-right", "arrow-up", "arrow-down", "arrow-up-right",
+    "chevron-right", "plus", "check", "mail", "download", "pencil", "briefcase", "laptop"]) {
+    assert.equal(normalizeButtonIcon(id), id);
+  }
   for (const icon of BUTTON_ICONS) {
     assert.equal(normalizeButtonIcon(icon.id), icon.id);
     assert.ok(icon.label && icon.paths.length);
-    assert.ok(icon.paths.every((path) => /^[MmLlHhVvZz0-9.,\s-]+$/.test(path)));
+    assert.ok(icon.paths.every((path) => /^[MmLlHhVvCcSsQqTtAaZz0-9.,\s-]+$/.test(path)));
   }
   for (const value of [undefined, null, "none", "unknown", "<svg onload=alert(1)>", {}])
     assert.equal(normalizeButtonIcon(value), "none");
@@ -403,7 +406,12 @@ test("testimonials retain editable content, normalize appearance and stay outsid
 });
 import {
   defaultInquiryFields,
+  defaultFormSteps,
   defaultFormTheme,
+  exampleFormFields,
+  fieldsAfterStepChange,
+  formStepGroups,
+  groupFormFields,
   defaultProcess,
   defaultProcessSteps,
   normalizeFormTheme,
@@ -415,6 +423,12 @@ import {
 } from "./builder-model.ts";
 import { validDocument } from "../../components/editor/workspace-model.ts";
 import { MAX_PAGE_CSS_LENGTH, pageCssError, scopedPageCss } from "./page-custom-css.ts";
+import {
+  normalizeFormChips,
+  normalizeFormNavigation,
+  normalizeFormProgress,
+  normalizeFormStepHeading,
+} from "./form-appearance.ts";
 
 test("inquiry validation checks required fields, email, URL, select choices and consent independently", () => {
   const fields = [
@@ -473,6 +487,100 @@ test("form definitions preserve stable keys and allow draft edits while rejectin
   assert.equal(validFormFields([{ ...defaultInquiryFields[0], options: [5] }]), false);
   assert.ok(validFormFields([{ ...defaultInquiryFields[2], label: "", options: [] }]));
 });
+test("multi-step forms keep field and choice IDs when steps and labels change", () => {
+  const fields = exampleFormFields(defaultFormSteps);
+  const [name, interests] = fields;
+  const choices = interests.choices;
+  assert.ok(validFormFields(fields));
+  assert.deepEqual(
+    groupFormFields(fields, [...defaultFormSteps].reverse()).map((step) => [
+      step.id,
+      ...step.fields.map((field) => field.id),
+    ]),
+    [
+      ["interests", interests.id],
+      ["name", name.id],
+    ],
+  );
+  assert.deepEqual(groupFormFields(fields, defaultFormSteps.slice(0, 1))[0].fields, fields);
+  assert.deepEqual(validateInquiry([name], { [name.id]: "Ada" }), {});
+  assert.ok(validateInquiry(fields, { [name.id]: "Ada" })[interests.id]);
+  const changed = {
+    ...interests,
+    minChoices: 2,
+    maxChoices: 2,
+    choices: [{ ...choices[0], label: "Design" }, ...choices.slice(1)],
+  };
+  const ids = choices.slice(0, 2).map((choice) => choice.id);
+  assert.deepEqual(validateInquiry([changed], { [interests.id]: ids }), {});
+  assert.ok(validateInquiry([changed], { [interests.id]: ids.slice(0, 1) })[interests.id]);
+  assert.ok(validateInquiry([changed], { [interests.id]: [...ids, choices[2].id] })[interests.id]);
+  assert.ok(validateInquiry([changed], { [interests.id]: [ids[0], ids[0]] })[interests.id]);
+});
+test("reordering and removing form steps keeps existing field assignments and data", () => {
+  const [first, second] = defaultFormSteps;
+  const empty = { id: "empty", title: "Extra step" };
+  const original = [first, second, empty];
+  const [name, interests] = exampleFormFields(original);
+  const fields = [{ ...name, stepId: undefined }, interests];
+  assert.deepEqual(formStepGroups(fields, original).map((step) => step.fields.length), [1, 1, 0]);
+
+  const reordered = [second, first, empty];
+  const pinned = fieldsAfterStepChange(fields, original, reordered);
+  assert.deepEqual(formStepGroups(pinned, reordered).map((step) => step.fields.map((field) => field.id)), [
+    [interests.id], [name.id], [],
+  ]);
+  const remaining = [first, empty];
+  const merged = fieldsAfterStepChange(pinned, reordered, remaining);
+  assert.deepEqual(merged.map((field) => field.stepId), [first.id, first.id]);
+  assert.deepEqual(merged[1].choices, interests.choices);
+  assert.equal(fields[0].stepId, undefined);
+});
+test("form appearance preserves stage-one defaults and normalizes authored styles", () => {
+  const base = defaultFormTheme;
+  const chips = normalizeFormChips({
+    layout: "grid", columns: 99, iconPlacement: "top", background: "transparent",
+    selectedBackground: "url(invalid)", selectedBorderColor: "#FFFFFF",
+  }, base);
+  assert.equal(chips.columns, 6);
+  assert.equal(chips.iconPlacement, "top");
+  assert.equal(chips.background, "transparent");
+  assert.equal(chips.selectedBackground, normalizeFormChips(undefined, base).selectedBackground);
+  assert.equal(chips.selectedBorderColor, "#FFFFFF");
+  const navigation = normalizeFormNavigation({
+    layout: "spread", back: { borderWidth: 2 }, primary: { background: "#224466", radius: -4 },
+  }, base);
+  assert.equal(navigation.layout, "spread");
+  assert.equal(navigation.back.borderWidth, 2);
+  assert.equal(navigation.primary.radius, 0);
+  assert.equal(normalizeFormNavigation(undefined, base).primary.background, base.buttonBackground);
+  assert.equal(normalizeFormProgress(undefined, base).mode, "count");
+  const progress = normalizeFormProgress({ mode: "segmented", placement: "below", thickness: 100 }, base);
+  assert.equal(progress.placement, "below");
+  assert.equal(progress.thickness, 18);
+});
+test("step headings are hidden by default and support independent title and description styles", () => {
+  const defaults = normalizeFormStepHeading(undefined, defaultFormTheme);
+  assert.equal(defaults.showTitle, false);
+  assert.equal(defaults.showDescription, false);
+
+  const heading = normalizeFormStepHeading({
+    showTitle: true,
+    showDescription: true,
+    title: { font: "Georgia", size: 36, color: "#36251E" },
+    description: { font: "unlisted", size: 14, lineHeight: 5, color: "invalid" },
+  }, defaultFormTheme);
+  assert.equal(heading.showTitle, true);
+  assert.equal(heading.showDescription, true);
+  assert.equal(heading.title.font, "Georgia");
+  assert.equal(heading.title.size, 36);
+  assert.equal(heading.title.color, "#36251E");
+  assert.equal(heading.description.font, "Inherit");
+  assert.equal(heading.description.size, 14);
+  assert.equal(heading.description.lineHeight, 2.5);
+  assert.equal(heading.description.color, defaultFormTheme.labelColor);
+});
+
 test("form and process appearance normalize unsafe colours, sizes and variants without mutation", () => {
   const theme = {
     ...defaultFormTheme,

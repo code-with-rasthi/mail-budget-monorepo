@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { designSchema, saveProblems } from '../templates/template-design.js';
 import { SLUG_PATTERN } from './slug.js';
 
 const isTimeZone = (tz: string) => {
@@ -90,18 +91,15 @@ export function mailingAddressView(stored?: string | null) {
   };
 }
 
+const welcomeSubject = z.string().trim().max(200).refine(
+  (subject) => !/[\r\n\u0000]/.test(subject),
+  'Enter a single-line subject',
+);
+
 export const welcomeEmailSchema = z
   .strictObject({
     enabled: z.boolean(),
-    subject: z
-      .string()
-      .trim()
-      .max(200)
-      .refine(
-        (subject) =>
-          !['\r', '\n', '\0'].some((character) => subject.includes(character)),
-        'Enter a single-line subject',
-      ),
+    subject: welcomeSubject,
     body: z
       .string()
       .trim()
@@ -118,6 +116,27 @@ export const welcomeEmailSchema = z
   });
 
 export type WelcomeEmailInput = z.infer<typeof welcomeEmailSchema>;
+
+export const updateWelcomeDesignSchema = z.strictObject({
+  revision: z.number().int().min(0),
+  design: designSchema.extend({
+    starter: z.enum(['blank', 'logoipsum', 'editorial']),
+  }),
+}).superRefine(({ design }, ctx) => {
+  const subject = welcomeSubject.safeParse(design.email.root.props.subject ?? '');
+  if (!subject.success) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['design', 'email', 'root', 'props', 'subject'],
+      message: subject.error.issues[0].message,
+    });
+  }
+  for (const { path, message } of saveProblems(design))
+    ctx.addIssue({ code: 'custom', path: ['design', ...path.split('.')], message });
+});
+
+export type UpdateWelcomeDesign = z.infer<typeof updateWelcomeDesignSchema>;
+export const welcomeEnabledSchema = z.strictObject({ enabled: z.boolean() });
 
 export const slugQuerySchema = z.object({
   slug: z.string().trim().toLowerCase().max(100),

@@ -1,2 +1,2 @@
 "use client";
-export { ContentEditor } from "./newsletter-workspace";
+export { ContentEditor, WelcomeEmailEditor } from "./newsletter-workspace";

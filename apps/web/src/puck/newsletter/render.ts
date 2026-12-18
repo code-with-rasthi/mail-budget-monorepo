@@ -1,6 +1,6 @@
 import type { BlockStyle } from "@/components/editor/mock-data";
 import type { ArticleHeaderField, NewsletterData, ExportIssue } from "./model";
-import type { ArticleDocument } from "../../content/model";
+import type { ArticleDocument, BodyData } from "../../content/model";
 import { ARTICLE_HEADER_DETAILS, emailArticleHeader, emailHeaderFieldStyle, emailHeaderFields } from "./article-header.ts";
 import { EMAIL_FOOTER_BRAND, emailFooterContent, emailFooterLogoWidth, type EmailFooterPublication } from "./footer.ts";
 import { authorImageUrl, authorInitials } from "../../content/authors.ts";
@@ -176,7 +176,14 @@ function emailPadding(s: BlockStyle, available: number) {
 /** Pure renderer: consumes document data, never the editor DOM or React markup. */
 export function renderNewsletter(
   data: NewsletterData,
-  context: { article?: ArticleDocument; baseUrl?: string; publication?: EmailFooterPublication; unsubscribeUrl?: string } = {},
+  context: {
+    article?: ArticleDocument;
+    body?: BodyData;
+    baseUrl?: string;
+    publication?: EmailFooterPublication;
+    unsubscribeUrl?: string;
+    personalize?: (text: string) => string;
+  } = {},
 ): {
   html: string;
   issues: ExportIssue[];
@@ -184,7 +191,9 @@ export function renderNewsletter(
   const issues: ExportIssue[] = [];
   let hasFooter = false;
   const article = context.article;
-  const articleHeader = emailArticleHeader(data);
+  const sharedBody = context.body ?? article?.body;
+  const personalized = (value: unknown) => context.personalize?.(String(value ?? "")) ?? String(value ?? "");
+  const articleHeader = emailArticleHeader(data, !!context.body && !article);
   const metadata = article && emailHeaderFields(article, articleHeader.visibility, articleHeader.image);
   function issue(id: string, message: string) {
     issues.push({ blockId: id, message });
@@ -245,29 +254,33 @@ export function renderNewsletter(
           ].filter(Boolean).join("");
         }
         let body = "";
-        if (node.type === "EmailHeader") {
+        if (node.type === "EmailHeader" && !articleHeader.imageOnly) {
           const tag = header ? "p" : "h1";
           const brand = !isArticleHeader || articleHeader.visibility.headerText;
           const style = isArticleHeader ? fieldStyle("headerText") : s;
-          body = (brand ? `<${tag} style="margin:0;${typography(style)}">${text(p.text)}</${tag}>` : "") + header;
+          body = (brand ? `<${tag} style="margin:0;${typography(style)}">${text(personalized(p.text))}</${tag}>` : "") + header;
         } else if (node.type === "EmailArticleBody") {
-          if (!article)
+          if (!sharedBody)
             issue(id, `${name}: select an article for the shared newsletter body.`);
           else {
-            const rendered = renderBody(article.body, "email", context.baseUrl, innerWidth);
+            const rendered = renderBody(sharedBody, "email", context.baseUrl, innerWidth, undefined, false, context.personalize);
             issues.push(...rendered.issues);
             body = header + rendered.html;
           }
         } else if (node.type === "EmailText")
-          body = `<p style="margin:0;${typography(s)}">${text(p.text)}</p>`;
-        else if (node.type === "EmailImage") {
-          const src = contentUrl(p.src, { image: true, baseUrl: context.baseUrl });
+          body = `<p style="margin:0;${typography(s)}">${text(personalized(p.text))}</p>`;
+        else if (node.type === "EmailImage" || node.type === "EmailHeader") {
+          const isWelcomeHeader = node.type === "EmailHeader";
+          if (isWelcomeHeader && (!isArticleHeader || !articleHeader.image?.src)) return "";
+          const src = contentUrl(isWelcomeHeader ? articleHeader.image?.src : p.src, { image: true, baseUrl: context.baseUrl });
           if (!src) issue(id, `${name}: enter a valid image URL and a website address for local images.`);
+          const image = isWelcomeHeader ? fieldStyle("cover") : s;
+          const alt = isWelcomeHeader ? articleHeader.image?.alt : s.alt;
           const width = Math.round(
-            s.widthMode === "Fixed" ? Math.min(innerWidth, s.width) : innerWidth,
+            isWelcomeHeader || image.widthMode === "Fixed" ? Math.min(innerWidth, image.width) : innerWidth,
           );
           body = src
-            ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(s.alt)}" width="${width}" border="0" style="display:block;width:100%;max-width:${width}px;height:auto;border:0;border-radius:${s.radius}px;margin:${s.align === "center" ? "0 auto" : s.align === "right" ? "0 0 0 auto" : "0"};" />`
+            ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" width="${width}" border="0" style="display:block;width:100%;max-width:${width}px;height:auto;border:0;border-radius:${image.radius}px;margin:${image.align === "center" ? "0 auto" : image.align === "right" ? "0 0 0 auto" : "0"};" />`
             : `<p style="margin:0;color:#8a91a0;">Choose an image URL</p>`;
         } else if (node.type === "EmailButton") {
           const url = emailUrl(s.url);
@@ -284,7 +297,7 @@ export function renderNewsletter(
           const outlookPadding = PADDING_SIDES.map(
             (side) => `${paddingPixels(s, side, buttonWidth)}px`,
           ).join(" ");
-          return `<tr><td align="${s.align}" style="padding:16px 24px;"><table role="presentation" border="0" cellspacing="0" cellpadding="0" align="${s.align}"${width}><tr><td align="${s.align}" bgcolor="${s.background}" style="${surface(s)}mso-padding-alt:${outlookPadding};"><a href="${escapeHtml(url ?? "#")}" style="display:block;${emailPadding(s, buttonWidth)}${typography(s)}text-decoration:none;mso-padding-alt:0;border-radius:${s.radius}px;">${text(s.label)}</a></td></tr></table></td></tr>`;
+          return `<tr><td align="${s.align}" style="padding:16px 24px;"><table role="presentation" border="0" cellspacing="0" cellpadding="0" align="${s.align}"${width}><tr><td align="${s.align}" bgcolor="${s.background}" style="${surface(s)}mso-padding-alt:${outlookPadding};"><a href="${escapeHtml(url ?? "#")}" style="display:block;${emailPadding(s, buttonWidth)}${typography(s)}text-decoration:none;mso-padding-alt:0;border-radius:${s.radius}px;">${text(personalized(s.label))}</a></td></tr></table></td></tr>`;
         } else if (node.type === "EmailDivider") {
           return `<tr><td style="${emailPadding(s, available)}background-color:${s.background};"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td height="${Math.max(1, s.borderWidth)}" style="height:${Math.max(1, s.borderWidth)}px;line-height:${Math.max(1, s.borderWidth)}px;font-size:1px;background-color:${s.borderColor};">&#8203;</td></tr></table></td></tr>`;
         } else if (node.type === "EmailColumns") {
@@ -306,7 +319,7 @@ export function renderNewsletter(
           body = [
             identity && paragraph(identity, "0 0 8px"),
             footer.address && paragraph(text(footer.address), "0 0 8px"),
-            footer.copy && paragraph(text(footer.copy), "0"),
+            footer.copy && paragraph(text(personalized(footer.copy)), "0"),
             paragraph(`<a href="${escapeHtml(unsubscribe ?? "#")}" style="color:${s.color};text-decoration:underline;">${text(label)}</a>`, "12px 0 0"),
             paragraph(EMAIL_FOOTER_BRAND, "10px 0 0"),
           ].filter(Boolean).join("");
@@ -325,10 +338,10 @@ export function renderNewsletter(
   const subject = escapeHtml(
     shared && context.article
       ? context.article.emailSubject || context.article.title
-      : (data.root.props?.subject ?? "Newsletter"),
+      : personalized(data.root.props?.subject ?? "Newsletter"),
   );
   const preheader = escapeHtml(
-    shared && context.article ? context.article.emailPreheader : (data.root.props?.preheader ?? ""),
+    shared && context.article ? context.article.emailPreheader : personalized(data.root.props?.preheader),
   );
   const html = `<!doctype html>
 <html lang="en" xmlns="http://www.w3.org/1999/xhtml"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><meta name="x-apple-disable-message-reformatting" /><title>${subject}</title>

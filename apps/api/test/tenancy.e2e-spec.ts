@@ -242,6 +242,39 @@ describe('Publications, members, invitations and authors (e2e)', () => {
       expect((await as(ada).get(endpoint).expect(200)).body).toEqual(draft);
     });
 
+    it('stores a welcome design separately from legacy text and rejects stale saves', async () => {
+      const endpoint = `/v1/publications/${pub.id}/welcome-email`;
+      const designEndpoint = endpoint + '/design';
+      const legacy = { enabled: false, subject: 'Saved subject', body: 'Keep this legacy message.' };
+      await request(app.getHttpServer()).put(endpoint).set('Cookie', ada.cookie).send(legacy).expect(200);
+      const { body: start } = await as(ada).get(designEndpoint).expect(200);
+      expect(start).toMatchObject({ ...legacy, design: null });
+      await as(eve).get(designEndpoint).expect(404);
+
+      const design = {
+        starter: 'logoipsum', name: 'Logoipsum',
+        body: { root: { props: {} }, content: [{
+          type: 'BodyText',
+          props: { id: 'welcome-text', name: 'Greeting', style: {}, html: '<p>Hi {{first_name}}, welcome!</p>' },
+        }] },
+        email: { root: { props: { subject: 'New welcome email', preheader: 'A quick hello' } }, content: [
+          { type: 'EmailArticleBody', props: { id: 'body', style: {}, showTitle: false, showMeta: false } },
+          { type: 'EmailFooter', props: { id: 'footer', style: {}, text: '', unsubscribeLabel: 'Unsubscribe', unsubscribeUrl: '{{unsubscribe_url}}' } },
+        ] },
+      };
+      const submit = (value: unknown) => request(app.getHttpServer()).put(designEndpoint)
+        .set('Cookie', ada.cookie).send({ revision: start.revision, design: value });
+      await submit({ ...design, email: { ...design.email, content: design.email.content.slice(0, 1) } }).expect(400);
+      const { body: saved } = await submit(design).expect(200);
+      expect(saved).toMatchObject({
+        subject: 'New welcome email', body: legacy.body, enabled: false, revision: start.revision + 1, design,
+      });
+      await submit({ ...design, starter: 'editorial' }).expect(409);
+      const { body: enabled } = await as(ada).patch(endpoint, { enabled: true }).expect(200);
+      expect(enabled).toMatchObject({ enabled: true, design, body: legacy.body });
+      expect((await as(ada).get(designEndpoint).expect(200)).body).toEqual(enabled);
+    });
+
     it('rejects unknown fields and assets from nowhere', async () => {
       await as(ada)
         .patch(`/v1/publications/${pub.id}`, { slug: 'x', hacked: true })

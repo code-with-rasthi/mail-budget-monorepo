@@ -6,6 +6,10 @@ import { decodeCursor, toPage } from '../common/pagination.js';
 import type { Env } from '../config/env.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import {
+  mapOnboardingFields,
+  ONBOARDING_FORM,
+} from '../subscribers/onboarding-fields.js';
 import { canonical } from '../templates/template-design.js';
 import {
   checkSubmission,
@@ -67,7 +71,11 @@ export class FormsService {
    */
   async syncPublished(
     tx: Tx,
-    website: { id: string; publicationId: string },
+    website: {
+      id: string;
+      publicationId: string;
+      subscriberOnboardingPageId: string | null;
+    },
     pages: { id: string; draft: unknown }[],
   ): Promise<PublishedForms> {
     const published: PublishedForms = {};
@@ -76,6 +84,18 @@ export class FormsService {
       for (const block of formBlocks(page.draft)) {
         const blockId = block.props.id;
         const definition = definitionOf(block);
+        if (
+          page.id === website.subscriberOnboardingPageId &&
+          blockId === ONBOARDING_FORM.blockId
+        ) {
+          definition.subscriberOnboarding = {
+            fields: await mapOnboardingFields(
+              tx,
+              website.publicationId,
+              definition.fields,
+            ),
+          };
+        }
         const form = await tx.form.upsert({
           where: { pageId_blockId: { pageId: page.id, blockId } },
           create: {
@@ -236,7 +256,9 @@ export class FormsService {
       },
     });
     if (!form?.currentVersion) throw formNotFound();
-    if (!form.acceptingSubmissions)
+    const definition = form.currentVersion
+      .definition as unknown as FormDefinition;
+    if (!form.acceptingSubmissions || definition.subscriberOnboarding)
       throw apiError(
         409,
         'form_closed',
@@ -260,10 +282,7 @@ export class FormsService {
         };
     }
 
-    const result = checkSubmission(
-      form.currentVersion.definition as unknown as FormDefinition,
-      values,
-    );
+    const result = checkSubmission(definition, values);
     if ('errors' in result) {
       throw apiError(
         400,
