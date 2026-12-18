@@ -75,6 +75,8 @@ export interface Domain {
   publicationId: string;
   name: string;
   status: "Pending" | "Demo verified";
+  purpose?: "website" | "email";
+  addedAt?: string;
 }
 export interface Member {
   id: string;

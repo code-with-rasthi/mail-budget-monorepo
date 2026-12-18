@@ -3,6 +3,20 @@
 :root {
   --background: #ffffff;
   --foreground: #171717;
+  --dashboard-accent: #fa6b43;
+  --dashboard-accent-soft: #fff1e9;
+  --dashboard-accent-ink: #9d4228;
+  --dashboard-canvas: #f6f6f6;
+  --dashboard-card: #fff;
+  --dashboard-ink: #303137;
+  --dashboard-muted: #64646f;
+  --dashboard-line: #e7e7eb;
+  --dashboard-success: #208149;
+  --dashboard-success-soft: #e3f8ea;
+  --dashboard-info: #2466b1;
+  --dashboard-info-soft: #e9f2ff;
+  --dashboard-warning: #826000;
+  --dashboard-warning-soft: #fff6d9;
 }
 
 @theme inline {

@@ -18,5 +18,9 @@ export async function listEmailTemplates(publicationId: string) {
     api<{ items: EmailTemplateSummary[] }>("/templates?kind=email"),
     api<{ items: EmailTemplateSummary[] }>(publicationTemplatesUrl(publicationId)),
   ]);
-  return { catalog: catalog.items.filter(({ catalogKey }) => catalogKey !== "blank"), mine: mine.items };
+  return {
+    catalog: catalog.items.filter(({ catalogKey }) => catalogKey !== "blank"),
+    blank: catalog.items.find(({ catalogKey }) => catalogKey === "blank"),
+    mine: mine.items,
+  };
 }

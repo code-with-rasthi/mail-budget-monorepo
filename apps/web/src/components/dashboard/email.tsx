@@ -1,152 +1,315 @@
 "use client";
+
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { canEditPublication } from "@/dashboard/account";
+import { getEmailSettings, saveEmailSettings, type EmailSettings, type EmailSettingsUpdate } from "@/dashboard/email-settings-api";
+import { listEmailTemplates } from "@/dashboard/email-templates-api";
+import { usePosts } from "@/dashboard/posts-api";
 import { useDashboard } from "@/dashboard/store";
-import { formatDate } from "@/dashboard/model";
-import { postEditorHref, usePosts } from "@/dashboard/posts-api";
-import { publicationPostsHref } from "@/lib/editor-routes";
+import { initials, type Publication } from "@/dashboard/model";
+import { EmailDocument, type EmailPreviewChoice as Choice, type PreviewSource } from "./email-document";
 import { Icon } from "./icon";
-import { Badge, Button, DemoNote, Empty, Field, Modal, PageIntro, Panel } from "./ui";
-import { TemplateVisual } from "./templates";
+import { Badge, Button, Field, Modal, Panel, Tabs } from "./ui";
 import s from "./dashboard.module.css";
-export function EmailScreen() {
-  const { state, publication, templates, notify } = useDashboard();
+
+function TestPreview({ publication, template, onClose }: {
+  publication: Publication;
+  template?: Choice;
+  onClose: () => void;
+}) {
   const { load } = usePosts(publication.id);
+  const posts = load.state === "ready" ? load.rows.filter((post) => post.post.sendEmail) : [];
+  const [choice, setChoice] = useState("");
+  const [result, setResult] = useState<{ address: string; source: PreviewSource }>();
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const address = String(new FormData(event.currentTarget).get("recipient")).trim();
+    if (choice) setResult({ address, source: { postId: choice } });
+    else if (template) setResult({ address, source: { template } });
+  }
+
+  return (
+    <Modal title="Preview test email" onClose={onClose} wide={!!result}>
+      {result ? (
+        <>
+          <p className={s.muted}>Preview for {result.address}. No email was sent.</p>
+          <div className={s.emailTestFrame}>
+            <EmailDocument title="Test email preview" source={result.source} publication={publication} />
+          </div>
+          <div className={s.formActions}>
+            <Button onClick={() => setResult(undefined)}>Back</Button>
+            <Button variant="primary" onClick={onClose}>Done</Button>
+          </div>
+        </>
+      ) : (
+        <form onSubmit={submit} className={s.emailTestForm}>
+          <p>Check how your email looks before readers get it.</p>
+          <Field label="Send to">
+            <input type="email" name="recipient" placeholder="you@example.com" maxLength={254} required />
+          </Field>
+          <Field label="Use content from">
+            <select value={choice} onChange={(event) => setChoice(event.target.value)}>
+              <option value="">{template ? "Default template" : "Choose an email post"}</option>
+              {posts.map((post) => <option key={post.id} value={post.id}>{post.title} ({post.status.toLowerCase()})</option>)}
+            </select>
+          </Field>
+          <p className={s.emailNotice}>Email delivery is not connected. This test opens a preview in your browser.</p>
+          <div className={s.formActions}>
+            <Button onClick={onClose}>Cancel</Button>
+            <Button variant="primary" type="submit" disabled={!choice && !template}>Preview test</Button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+export function EmailScreen() {
+  const { publication } = useDashboard();
+  return <PublicationEmail key={publication.id} publication={publication} />;
+}
+
+function PublicationEmail({ publication }: { publication: Publication }) {
+  const { notify } = useDashboard();
+  const canEdit = canEditPublication(publication);
+  const [tab, setTab] = useState("sender");
+  const [device, setDevice] = useState<"desktop" | "mobile">("mobile");
+  const [saved, setSaved] = useState<EmailSettings>();
+  const [draft, setDraft] = useState<EmailSettings>();
+  const [choices, setChoices] = useState<Choice[]>();
+  const [templateError, setTemplateError] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [saving, setSaving] = useState(false);
   const [test, setTest] = useState(false);
-  const selected =
-    templates.find((t) => t.id === state.selectedEmail[publication.id]) ??
-    templates.find((t) => t.id === "weekly-letter")!;
-  const emails = load.state === "ready" ? load.rows.filter((post) => post.post.sendEmail) : [];
+  const [preview, setPreview] = useState<Choice>();
+
+  useEffect(() => {
+    let active = true;
+    getEmailSettings(publication.id)
+      .then((value) => { if (active) { setSaved(value); setDraft(value); } })
+      .catch((error: Error) => { if (active) setLoadError(error.message); });
+    return () => { active = false; };
+  }, [attempt, publication.id]);
+
+  useEffect(() => {
+    let active = true;
+    listEmailTemplates(publication.id)
+      .then(({ catalog, mine }) => {
+        if (active) setChoices([
+          ...catalog.map((template) => ({ ...template, owned: false })),
+          ...mine.map((template) => ({ ...template, owned: true })),
+        ]);
+      })
+      .catch((error: Error) => { if (active) setTemplateError(error.message); });
+    return () => { active = false; };
+  }, [publication.id]);
+
+  if (!draft || !saved) return (
+    <Panel className={s.emailSettingsCard}>
+      {loadError ? (
+        <>
+          <p className={s.error} role="alert">{loadError}</p>
+          <Button onClick={() => { setLoadError(""); setAttempt((count) => count + 1); }}>Try again</Button>
+        </>
+      ) : <p role="status">Loading email settings…</p>}
+    </Panel>
+  );
+
+  const automatic = choices?.find((template) => template.catalogKey === "weekly-letter") ?? choices?.[0];
+  const selectedTemplate = choices?.find((template) => template.id === draft.defaultTemplateId) ?? automatic;
+  const senderDirty = draft.fromName.trim() !== saved.fromName ||
+    draft.replyToEmail !== saved.replyToEmail || draft.trackOpens !== saved.trackOpens ||
+    draft.trackClicks !== saved.trackClicks || draft.showReadOnline !== saved.showReadOnline ||
+    draft.paywallPreview !== saved.paywallPreview;
+  const isSender = tab === "sender";
+  const dirty = isSender ? senderDirty : draft.defaultTemplateId !== saved.defaultTemplateId;
+  const formId = "publication-email-settings";
+
+  function update(values: EmailSettingsUpdate) {
+    setDraft((current) => current && { ...current, ...values });
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!draft || !saved || saving || !canEdit || !dirty) return;
+    const replyToEmail = draft.replyToEmail?.trim() || null;
+    const updateValues: EmailSettingsUpdate = isSender ? {
+      ...(draft.fromName.trim() !== saved.fromName && { fromName: draft.fromName.trim() }),
+      ...(replyToEmail !== saved.replyToEmail && { replyToEmail }),
+      ...(draft.trackOpens !== saved.trackOpens && { trackOpens: draft.trackOpens }),
+      ...(draft.trackClicks !== saved.trackClicks && { trackClicks: draft.trackClicks }),
+      ...(draft.showReadOnline !== saved.showReadOnline && { showReadOnline: draft.showReadOnline }),
+      ...(draft.paywallPreview !== saved.paywallPreview && { paywallPreview: draft.paywallPreview }),
+    } : { defaultTemplateId: draft.defaultTemplateId };
+    setSaving(true);
+    setSaveError("");
+    try {
+      const next = await saveEmailSettings(publication.id, updateValues);
+      setSaved(next);
+      setDraft((current) => current && ({
+        ...next,
+        ...(isSender ? { defaultTemplateId: current.defaultTemplateId } : {
+          fromName: current.fromName, replyToEmail: current.replyToEmail,
+          trackOpens: current.trackOpens, trackClicks: current.trackClicks,
+          showReadOnline: current.showReadOnline, paywallPreview: current.paywallPreview,
+        }),
+      }));
+      notify(isSender ? "Sender settings saved." : "Default email template saved.");
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Couldn’t save email settings.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <>
-      <PageIntro description="Good stories deserve a place in the inbox. Plan your next edition.">
-        <Button onClick={() => setTest(true)}>
-          <Icon name="mail" size={14} />
-          Preview a test send
-        </Button>
-        <Link href={publicationPostsHref()} className={s.button + " " + s.primary}>
-          Open publication posts
-          <Icon name="external" size={14} />
-        </Link>
-      </PageIntro>
-      <div className={s.summaryCards}>
-        {[
-          { label: "Published editions", status: "Published", icon: "mail" },
-          { label: "Scheduled editions", status: "Scheduled", icon: "clock" },
-        ].map((m) => (
-          <Panel className={s.summaryCard} key={m.label}>
-            <div>
-              <p>{m.label}</p>
-              <strong>{load.state === "ready" ? emails.filter((post) => post.status === m.status).length : "—"}</strong>
-            </div>
-            <span className={s.softIcon}>
-              <Icon name={m.icon} />
-            </span>
-          </Panel>
-        ))}
-      </div>
-      <Panel className={s.emailFeature}>
-        <div>
-          <p className={s.eyebrow}>Your signature style</p>
-          <h2>
-            A familiar hello.
-            <br />
-            Every single edition.
-          </h2>
-          <p>
-            Your selected email design is <strong>{selected.name}</strong>. Keep your readers coming
-            back with thoughtful stories and a consistent look.
-          </p>
-          <Link href="/dashboard/email-templates" className={s.button + " " + s.secondary}>
-            Explore email templates
-            <Icon name="arrow" size={14} />
-          </Link>
-        </div>
-        <TemplateVisual template={selected} />
-      </Panel>
-      <div className={s.bottomGrid}>
-        <Panel className={s.panelPadded}>
-          <div className={s.sectionHeader}>
-            <h2>Recent & upcoming editions</h2>
-            <Link href="/dashboard/posts">
-              All posts
-              <Icon name="arrow" size={13} />
-            </Link>
-          </div>
-          {emails.length ? (
-            emails.slice(0, 5).map((p) => (
-              <div className={s.recentPost} key={p.id}>
-                <div>
-                  <a className={s.textLink} href={postEditorHref(publication.id, p.id)}>{p.title}</a>
-                  <small>{formatDate(p.date)}</small>
-                </div>
-                <div className={s.actions}>
-                  <Badge status={p.status} />
-                </div>
-              </div>
-            ))
-          ) : load.state === "loading" ? (
-            <p role="status">Loading editions…</p>
-          ) : load.state === "error" ? (
-            <p role="status">{load.message}</p>
-          ) : (
-            <Empty title="No editions yet" description="Create a post and choose the email channel." />
+      <div className={s.emailToolbar}>
+        <Tabs value={tab} onChange={(value) => { if (!saving) setTab(value); }} items={[
+          { value: "sender", label: "Sender" },
+          { value: "template", label: "Default template" },
+        ]} />
+        <div className={s.actions}>
+          <Button onClick={() => setTest(true)}>Preview test email</Button>
+          {canEdit && (
+            <Button type="submit" form={formId} variant="primary" disabled={saving || !dirty}>
+              {saving ? "Saving…" : "Save changes"}
+            </Button>
           )}
-        </Panel>
-        <Panel className={s.panelPadded}>
-          <div className={s.sectionHeader}>
-            <h2>Sender details</h2>
-            <Icon name="settings" size={17} />
-          </div>
-          <div className={s.preferenceRow}>
-            <div>
-              <strong>From name</strong>
-              <p>{publication.sender}</p>
-            </div>
-          </div>
-          <div className={s.preferenceRow}>
-            <div>
-              <strong>Reply-to address</strong>
-              <p>{publication.replyTo}</p>
-            </div>
-          </div>
-          <p className={s.demoNote}>Sender verification and email delivery are not connected.</p>
-          <Link href="/dashboard/settings" className={s.textLink} style={{ marginTop: 18 }}>
-            Edit publication settings
-            <Icon name="arrow" size={13} />
-          </Link>
-        </Panel>
+        </div>
       </div>
-      <DemoNote>
-        Email delivery and open-rate tracking are pending.
-      </DemoNote>
-      {test && (
-        <Modal title="Preview a test send" onClose={() => setTest(false)}>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const address = String(new FormData(e.currentTarget).get("email")).trim();
-              notify("Demo test preview prepared for " + address + ". No email was sent.");
-              setTest(false);
-            }}
-          >
-            <p className={s.info}>
-              Review a sample test-send workflow. Delivery is not connected; submitting this form
-              will show a local confirmation.
-            </p>
-            <Field label="Test recipient">
-              <input type="email" name="email" required placeholder="you@example.com" />
-            </Field>
-            <Field label="Template">
-              <input readOnly value={selected.name} />
-            </Field>
-            <div className={s.formActions}>
-              <Button onClick={() => setTest(false)}>Cancel</Button>
-              <Button type="submit" variant="primary">
-                Simulate test preview
-              </Button>
+      {saveError && <p className={s.error} role="alert">{saveError}</p>}
+      <form id={formId} onSubmit={save}>
+        {isSender ? (
+          <>
+            {!draft.fromEmail && (
+              <div className={s.emailAttention}>
+                <p><strong>Sending domain not verified.</strong> Email delivery is not connected.</p>
+              </div>
+            )}
+            <div className={s.emailSenderGrid}>
+              <div className={s.emailSenderFields}>
+                <Panel className={s.emailSettingsCard}>
+                  <header>
+                    <div><h2>Sender details</h2><p>What readers see in their inbox.</p></div>
+                    <Badge status={draft.fromEmail ? "Published" : "Pending"}>
+                      {draft.fromEmail ? "Domain verified" : "Not verified"}
+                    </Badge>
+                  </header>
+                  <div className={s.emailFormGrid}>
+                    <Field label="Sender name">
+                      <input value={draft.fromName} maxLength={100} required disabled={!canEdit || saving}
+                        onChange={(event) => update({ fromName: event.target.value })} />
+                    </Field>
+                    <Field label="Sender email">
+                      <input value={draft.fromEmail ?? ""} placeholder="Not configured" readOnly />
+                    </Field>
+                    <Field label="Reply-to email">
+                      <input type="email" value={draft.replyToEmail ?? ""} placeholder="name@example.com" maxLength={254}
+                        disabled={!canEdit || saving} onChange={(event) => update({ replyToEmail: event.target.value || null })} />
+                    </Field>
+                    <Field label="Sending domain">
+                      <input value={draft.fromEmail?.split("@").at(-1) ?? ""} placeholder="Not verified" readOnly />
+                    </Field>
+                  </div>
+                </Panel>
+                <Panel className={s.emailSettingsCard}>
+                  <header><div><h2>Email preferences</h2><p>Defaults for the newsletters you send.</p></div></header>
+                  {[
+                    { label: "Track opens and clicks", hint: "Measure reader engagement when delivery is available.",
+                      checked: draft.trackOpens && draft.trackClicks, set: (checked: boolean) => update({ trackOpens: checked, trackClicks: checked }) },
+                    { label: "Read online link", hint: "Let readers open the email on your website.",
+                      checked: draft.showReadOnline, set: (checked: boolean) => update({ showReadOnline: checked }) },
+                    { label: "Paywall preview", hint: "Show free readers a short preview of paid posts.",
+                      checked: draft.paywallPreview, set: (checked: boolean) => update({ paywallPreview: checked }) },
+                  ].map((preference) => (
+                    <label key={preference.label} className={`${s.notificationRow} ${s.emailPreference}`}>
+                      <span><strong>{preference.label}</strong><small>{preference.hint}</small></span>
+                      <input type="checkbox" role="switch" className={s.settingsSwitch} aria-label={preference.label}
+                        disabled={!canEdit || saving} checked={preference.checked}
+                        onChange={(event) => preference.set(event.target.checked)} />
+                    </label>
+                  ))}
+                </Panel>
+                <Panel className={s.emailSettingsCard}>
+                  <header><div><h2>Footer and compliance</h2><p>Your mailing address appears in the email footer.</p></div></header>
+                  <Field label="Mailing address">
+                    <input value={publication.mailingAddress ?? ""} placeholder="No mailing address saved" readOnly />
+                  </Field>
+                  {canEdit && <Link className={s.emailTextLink} href="/dashboard/settings">Edit mailing address</Link>}
+                </Panel>
+              </div>
+              <Panel className={s.emailSettingsCard}>
+                <header>
+                  <div><h2>Inbox preview</h2><p>Updates as you edit.</p></div>
+                  <div className={s.emailDevices} role="group" aria-label="Preview device">
+                    <Button onClick={() => setDevice("desktop")} aria-pressed={device === "desktop"}>Desktop</Button>
+                    <Button onClick={() => setDevice("mobile")} aria-pressed={device === "mobile"}>Mobile</Button>
+                  </div>
+                </header>
+                <div className={s.emailInboxHeader}>
+                  <span aria-hidden="true">{initials(draft.fromName) || initials(publication.name)}</span>
+                  <div><strong>{draft.fromName || publication.name}</strong><p>{selectedTemplate?.name ?? "Newsletter preview"}</p></div>
+                </div>
+                <div className={s.emailInboxFrame} data-device={device}>
+                  {selectedTemplate ? (
+                    <EmailDocument key={selectedTemplate.id} title="Inbox preview" source={{ template: selectedTemplate }} publication={publication} />
+                  ) : <p className={s.emailPreviewMessage}>{templateError || (choices ? "Choose a template to see its preview." : "Loading templates…")}</p>}
+                </div>
+              </Panel>
             </div>
-          </form>
+          </>
+        ) : (
+          <>
+            <div className={s.emailNotice}>
+              <p>New posts start from the template you choose here. You can still change it for any post.</p>
+              <Link className={s.emailTextLink} href="/dashboard/email-templates">Browse all templates <Icon name="arrow" size={14} /></Link>
+            </div>
+            {!choices?.length && (
+              <p className={s.emailPreviewMessage} role={templateError ? "alert" : "status"}>
+                {templateError || (choices ? "No email templates are available." : "Loading templates…")}
+              </p>
+            )}
+            <div className={s.emailTemplateGrid}>
+              {choices?.map((choice) => {
+                const selected = selectedTemplate?.id === choice.id;
+                return (
+                  <article key={choice.id} className={s.emailTemplateCard} data-selected={selected || undefined}>
+                    <div className={s.emailTemplateVisual}>
+                      <EmailDocument title={choice.name + " template"} source={{ template: choice }} publication={publication} />
+                    </div>
+                    <div className={s.emailTemplateInfo}>
+                      <h2>{choice.name}</h2>
+                      {choice.description && <p>{choice.description}</p>}
+                      {selected && <Badge status="Published">Default</Badge>}
+                      <div className={s.actions}>
+                        {selected && choice.owned && (publication.permissions?.includes("templates.edit") ?? true) ? (
+                          <a className={`${s.button} ${s.soft}`} href={"/content?" + new URLSearchParams({ publication: publication.id, template: choice.id })}>
+                            Edit design
+                          </a>
+                        ) : !selected && canEdit && (
+                          <Button variant="soft" disabled={saving} onClick={() => update({ defaultTemplateId: choice.id })}>Use as default</Button>
+                        )}
+                        <Button onClick={() => setPreview(choice)}>Preview</Button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </form>
+      {test && <TestPreview publication={publication} template={selectedTemplate} onClose={() => setTest(false)} />}
+      {preview && (
+        <Modal title={preview.name + " preview"} onClose={() => setPreview(undefined)} wide>
+          <div className={s.emailTestFrame}>
+            <EmailDocument key={preview.id} title={preview.name + " email preview"} source={{ template: preview }} publication={publication} />
+          </div>
         </Modal>
       )}
     </>

@@ -2,7 +2,6 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useDashboard } from "@/dashboard/store";
-import type { DashboardTemplate } from "@/dashboard/model";
 import {
   findMenus,
   linkDestination,
@@ -13,11 +12,10 @@ import {
   type SiteMenu,
 } from "@/dashboard/site-docs";
 import {
-  applyWebsiteTemplate,
   canEditWebsite,
   catalogCard,
+  createBlankWebsite,
   templatePagePaths,
-  useWebCatalog,
   useWebsiteOverview,
   type WebsiteOverview,
   type WebsitePageSummary,
@@ -28,7 +26,7 @@ import { publicationEditorHref } from "@/lib/editor-routes";
 import { siteUrl } from "@/lib/publication";
 import { Icon } from "./icon";
 import { Badge, Button, Empty, Field, Modal, Panel } from "./ui";
-import { TemplateCard, TemplatePreview, TemplateVisual } from "./templates";
+import { TemplateVisual } from "./templates";
 import s from "./dashboard.module.css";
 
 type Place = "header" | "footer";
@@ -46,6 +44,15 @@ function formatWhen(iso: string) {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function navigationPreview(destination: string, liveSite: string | undefined) {
+  try {
+    const url = new URL(destination, liveSite);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function LinkForm({
@@ -149,12 +156,14 @@ function Navigation({
   place,
   publicationId,
   pagePaths,
+  liveSite,
   canEdit,
   onChanged,
 }: {
   place: Place;
   publicationId: string;
   pagePaths: Record<string, string>;
+  liveSite?: string;
   canEdit: boolean;
   onChanged: () => void;
 }) {
@@ -228,13 +237,27 @@ function Navigation({
                 </th>
               </tr>
             ),
-            ...menu.items.map((link, i) => (
+            ...menu.items.map((link, i) => {
+              const destination = linkDestination(link, pagePaths);
+              const preview = navigationPreview(destination, liveSite);
+              return (
               <tr key={menu.index + "-" + i}>
                 <td>{link.label}</td>
-                <td>{linkDestination(link, pagePaths)}</td>
+                <td>{destination}</td>
                 <td>
-                  {canEdit && (
-                    <div className={s.navActions}>
+                  <div className={s.navActions}>
+                    {preview && (
+                      <a
+                        className={s.editButton}
+                        href={preview}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={"Preview " + link.label}
+                      >
+                        <Icon name="eye" size={16} />
+                      </a>
+                    )}
+                    {canEdit && (
                       <button
                         className={s.editButton}
                         aria-label={"Edit " + link.label}
@@ -246,11 +269,12 @@ function Navigation({
                       >
                         <Icon name="edit" size={16} />
                       </button>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </td>
               </tr>
-            )),
+              );
+            }),
             !menu.items.length && (
               <tr key={"empty-" + menu.index}>
                 <td colSpan={3} className={s.muted}>
@@ -464,8 +488,8 @@ function Website({
                 <a
                   href={publicationEditorHref(publication.id, page.id)}
                   className={s.editButton}
-                  aria-label={"Edit the " + page.title + " page"}
-                  title="Edit in the website editor"
+                  aria-label={(canEdit ? "Edit the " : "View the ") + page.title + " page"}
+                  title={canEdit ? "Edit in the website editor" : "View in the website editor"}
                 >
                   <Icon name="edit" size={16} />
                 </a>
@@ -499,9 +523,13 @@ function Website({
               <Button
                 variant="primary"
                 onClick={publish}
-                disabled={publishing || !site.hasUnpublishedChanges}
+                disabled={publishing || (!!site.published && !site.hasUnpublishedChanges)}
               >
-                {publishing ? "Publishing…" : "Publish Changes"}
+                {publishing
+                  ? "Publishing…"
+                  : !site.published
+                    ? "Publish website"
+                    : site.hasUnpublishedChanges ? "Publish changes" : "Up to date"}
               </Button>
             )}
             {site.published && (
@@ -510,7 +538,7 @@ function Website({
               </Link>
             )}
             <Link href="/dashboard/domains" className={s.button + " " + s.secondary}>
-              Domain Settings
+              {site.published ? "Domain settings" : "Connect domain"}
             </Link>
           </div>
         </Panel>
@@ -527,6 +555,7 @@ function Website({
             place={place}
             publicationId={publication.id}
             pagePaths={linkPaths}
+            liveSite={site.published ? siteHref : undefined}
             canEdit={canEdit}
             onChanged={changed}
           />
@@ -558,23 +587,20 @@ function WebsiteSetup({
   onCreated: (site: WebsiteOverview) => void;
   onExisting: () => void;
 }) {
-  const { publication, templates, notify, record } = useDashboard();
-  const catalog = useWebCatalog();
+  const { publication, notify, record } = useDashboard();
   const canEdit = canEditWebsite(publication);
-  const [preview, setPreview] = useState<DashboardTemplate | null>(null);
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState("");
 
-  async function start(template: DashboardTemplate) {
+  async function startBlank() {
     if (!canEdit || applying) return;
     setApplying(true);
-    setPreview(null);
     setError("");
     try {
-      const site = await applyWebsiteTemplate(publication.id, template.id);
+      const site = await createBlankWebsite(publication.id);
       onCreated(site);
-      record("Applied the " + template.name + " website design.");
-      notify(template.name + " is now your website design.");
+      record("Created a website draft.");
+      notify("Your website draft is ready.");
     } catch (problem) {
       if (problem instanceof ApiError && problem.code === "website_exists") {
         onExisting();
@@ -588,44 +614,39 @@ function WebsiteSetup({
 
   return (
     <>
-      <Empty
-        title="Your website isn't set up yet"
-        description="Choose a template to create your website draft."
-      />
-      <section className={s.websiteStarter}>
-        <div className={s.sectionHeader}>
-          <h2>Create your website</h2>
-        </div>
-        {!canEdit && <p className={s.info}>Publication owners, admins and editors can create the website.</p>}
-        {catalog.state === "loading" && <p role="status" className={s.muted}>Loading website templates…</p>}
-        {catalog.state === "error" && <p role="alert" className={s.error}>{catalog.message}</p>}
-        {catalog.state === "ready" && !catalog.value.length && (
-          <p className={s.muted}>No website templates are available.</p>
+      <Panel className={s.websiteSetup}>
+        <span className={s.websiteSetupIcon} aria-hidden="true">
+          <Icon name="template" size={44} />
+        </span>
+        <h2>Set up your website</h2>
+        <p>Give readers a place to find your posts and sign up.</p>
+        {canEdit ? (
+          <div className={s.postsEmptyActions}>
+            <Link href="/dashboard/web-templates" className={`${s.button} ${s.primary}`}>
+              Choose a template
+            </Link>
+            <Button onClick={startBlank} disabled={applying}>
+              {applying ? "Creating draft…" : "Start from blank"}
+            </Button>
+          </div>
+        ) : (
+          <p>Publication owners, admins and editors can create the website.</p>
         )}
         {error && <p role="alert" className={s.error}>{error}</p>}
-        {applying && <p role="status" className={s.muted}>Creating your website draft…</p>}
-        <div className={s.templateGrid} aria-busy={applying}>
-          {catalog.state === "ready" && catalog.value.map((entry) => {
-            const template = catalogCard(entry, templates);
-            return (
-              <TemplateCard
-                key={template.id}
-                template={template}
-                onPreview={() => setPreview(template)}
-                onSelect={canEdit ? () => void start(template) : undefined}
-                selectDisabled={applying}
-              />
-            );
-          })}
-        </div>
-      </section>
-      {preview && (
-        <TemplatePreview
-          template={preview}
-          onClose={() => setPreview(null)}
-          onSelect={canEdit && !applying ? () => void start(preview) : undefined}
-          live
-        />
+      </Panel>
+      {canEdit && (
+        <ol className={s.websiteSteps} aria-label="Website setup steps">
+          {[
+            { title: "Pick a template", text: "Choose a design or start from blank.", icon: "template" },
+            { title: "Make it yours", text: "Add your logo, colors and text.", icon: "edit" },
+            { title: "Publish", text: "Go live on your publication’s address.", icon: "globe" },
+          ].map(({ title, text, icon }, index) => (
+            <li key={title}>
+              <span className={s.sitePageIcon}><Icon name={icon} size={18} /></span>
+              <div><strong>{index + 1}. {title}</strong><p>{text}</p></div>
+            </li>
+          ))}
+        </ol>
       )}
     </>
   );

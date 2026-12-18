@@ -977,6 +977,9 @@ describe('Website (e2e)', () => {
       email: 'reader@example.test', status: 'ACTIVE', source: 'WEBSITE', tier: 'FREE',
     });
     expect((await as(ada).get(list).query({ tier: 'PAID' }).expect(200)).body.items).toEqual([]);
+    expect((await as(ada).get(list).query({ q: 'READER@EXAMPLE' }).expect(200)).body.total).toBe(1);
+    expect((await as(ada).get(list).query({ q: '%' }).expect(200)).body.total).toBe(0);
+    expect((await as(ada).get(list).query({ q: 'reader', tier: 'PAID' }).expect(200)).body.total).toBe(0);
 
     const subscriberId = readers.items[0].id;
     const link = `${list}/${subscriberId}/unsubscribe-link`;
