@@ -40,6 +40,7 @@ export const createPublicationSchema = z.object({
   category: fields.category.optional(),
   language: fields.language.optional(),
   timezone: fields.timezone.optional(),
+  onboardingCompleted: z.literal(true).optional(),
 });
 export type CreatePublicationInput = z.infer<typeof createPublicationSchema>;
 
@@ -59,6 +60,17 @@ export const updatePublicationSchema = z
   .partial()
   .strict();
 export type UpdatePublicationInput = z.infer<typeof updatePublicationSchema>;
+
+export const updateEmailSettingsSchema = z.strictObject({
+  fromName: z.string().trim().min(1).max(100).refine((value) => !/[\r\n\u0000]/.test(value)),
+  replyToEmail: z.string().trim().max(254).pipe(z.email()).nullable(),
+  defaultTemplateId: z.uuid().nullable(),
+  trackOpens: z.boolean(),
+  trackClicks: z.boolean(),
+  showReadOnline: z.boolean(),
+  paywallPreview: z.boolean(),
+}).partial();
+export type UpdateEmailSettings = z.infer<typeof updateEmailSettingsSchema>;
 
 const addressLine = (max: number) => z.string().trim().min(1, 'Enter an address value')
   .max(max).refine((value) => !/[\r\n\u0000]/.test(value), 'Enter a single-line value');

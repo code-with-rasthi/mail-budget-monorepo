@@ -228,6 +228,15 @@ describe('Auth (e2e)', () => {
         .expect(401);
     });
 
+    it('returns a new invited user to their invitation after signing in', async () => {
+      const destination = '/invitations/' + 'example-token-'.repeat(3);
+      const res = await googleSignIn(
+        googleProfile({ email: emailFor('invitee') }),
+        destination,
+      );
+      expect(res.headers.location).toBe('http://localhost:3000' + destination);
+    });
+
     it('sends a returning user to the page they asked for', async () => {
       const profile = googleProfile({ email: emailFor('grace') });
       await googleSignIn(profile);

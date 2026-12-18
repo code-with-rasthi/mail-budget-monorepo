@@ -54,7 +54,7 @@ export function Onboarding() {
 
   if (failed)
     return (
-      <>
+      <div className={s.form}>
         <FormAlert>{failed}</FormAlert>
         <button
           type="button"
@@ -66,20 +66,12 @@ export function Onboarding() {
         >
           Try again
         </button>
-      </>
+      </div>
     );
   if (!me) return <Loading label="Getting things ready…" />;
   const firstName = me.name?.split(" ")[0];
   return (
     <>
-      <ol className={s.steps} aria-label="Setup progress">
-        {STEPS.map((label, i) => (
-          <li key={label} data-state={i < step ? "done" : i === step ? "current" : "todo"}>
-            <span>{i < step ? "✓" : i + 1}</span>
-            {label}
-          </li>
-        ))}
-      </ol>
       {step === 0 && (
         <DetailsStep
           greeting={firstName ? "Welcome, " + firstName + "!" : "Welcome to Mail Budget!"}
@@ -103,6 +95,17 @@ export function Onboarding() {
       {step === 2 && publication && (
         <LogoStep publication={publication} onDone={() => router.replace(next)} />
       )}
+      <ol className={s.steps} aria-label="Setup progress" role="list">
+        {STEPS.map((label, i) => (
+          <li
+            key={label}
+            aria-current={i === step ? "step" : undefined}
+            data-complete={i < step || undefined}
+          >
+            <span className="sr-only">{i + 1}. {label}</span>
+          </li>
+        ))}
+      </ol>
     </>
   );
 }
@@ -132,7 +135,7 @@ function DetailsStep({
   return (
     <>
       <AuthHeading title={greeting}>
-        Let’s set up your publication. You can change all of this later.
+        Let’s set up your publication.
       </AuthHeading>
       <form className={s.form} onSubmit={submit}>
         <TextField
@@ -143,17 +146,16 @@ function DetailsStep({
           defaultValue={value.name}
           placeholder="The Morning Brief"
           error={error || undefined}
-          autoFocus
         />
         <div className={s.field}>
           <label htmlFor={id + "-description"}>
-            What’s it about? <em>Optional</em>
+            Description <em>Optional</em>
           </label>
           <textarea
             id={id + "-description"}
             name="description"
             maxLength={500}
-            rows={3}
+            rows={1}
             defaultValue={value.description}
             placeholder="A short note on what readers can expect."
           />
@@ -360,9 +362,8 @@ function LogoStep({ publication, onDone }: { publication: MePublication; onDone:
 
   return (
     <>
-      <AuthHeading title="Add your publication logo">
-        It appears on {publication.name}&apos;s website and emails. You can change it later in
-        Settings.
+      <AuthHeading title="Upload logo file">
+        It appears on {publication.name}&apos;s website and emails.
       </AuthHeading>
       {error && <FormAlert>{error}</FormAlert>}
       <div
@@ -370,43 +371,51 @@ function LogoStep({ publication, onDone }: { publication: MePublication; onDone:
         data-dragging={dragging || undefined}
         onDragOver={(e) => {
           e.preventDefault();
-          setDragging(true);
+          if (!busy) setDragging(true);
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={(e) => {
           e.preventDefault();
           setDragging(false);
-          choose(e.dataTransfer.files[0]);
+          if (!busy) choose(e.dataTransfer.files[0]);
         }}
       >
-        <span className={s.logoPreview}>
-          {preview ? (
-            // Previews are local blob: URLs or Cloudinary URLs, which next/image would need configuring for.
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={preview} alt={publication.name + " logo"} />
-          ) : (
-            <i aria-hidden="true">{publication.name.slice(0, 1).toUpperCase()}</i>
-          )}
-        </span>
-        <div className={s.logoText}>
-          <strong>{file ? file.name : preview ? "Current logo" : "Drop an image here"}</strong>
-          <small>PNG, JPG, WebP or GIF, up to 5 MB. A square image works best.</small>
-          <div className={s.logoButtons}>
-            <button
-              type="button"
-              className={s.secondaryButton}
-              onClick={() => input.current?.click()}
-              disabled={!!busy}
-            >
-              {preview ? "Choose another" : "Choose image"}
-            </button>
-            {file && (
-              <button type="button" className={s.textButton} onClick={clear} disabled={!!busy}>
-                Remove
-              </button>
+        <button
+          type="button"
+          className={s.logoPicker}
+          onClick={() => input.current?.click()}
+          disabled={!!busy}
+          aria-describedby="logo-file-hint"
+        >
+          <span className={s.logoPreview}>
+            {preview ? (
+              // Previews can be blob URLs or remote images.
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={preview} alt="" />
+            ) : (
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  aria-hidden="true"
+                >
+                <path d="M4 6h4l2-2h4l2 2h4a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z" />
+                <circle cx="12" cy="13" r="3.5" />
+              </svg>
             )}
-          </div>
-        </div>
+          </span>
+          <strong>{preview ? "Choose another picture" : "Upload picture"}</strong>
+          {file && <span className={s.logoFilename}>{file.name}</span>}
+        </button>
+        <p id="logo-file-hint" className={s.logoHint}>
+          PNG, JPG, WebP or GIF, up to 5 MB. A square image works best.
+        </p>
+        {file && (
+          <button type="button" className={s.textButton} onClick={clear} disabled={!!busy}>
+            Remove
+          </button>
+        )}
         <input
           ref={input}
           type="file"

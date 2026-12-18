@@ -16,6 +16,7 @@ export interface Publication {
   mailingAddress?: string | null;
   mailingAddressFields?: MailingAddress | null;
   category?: string | null;
+  timezone?: string;
   /** What the signed-in person may do here, from the API. Absent for sample publications. */
   permissions?: string[];
   /** The signed-in person's role here. */
@@ -75,6 +76,8 @@ export interface Domain {
   publicationId: string;
   name: string;
   status: "Pending" | "Demo verified";
+  purpose?: "website" | "email";
+  addedAt?: string;
 }
 export interface Member {
   id: string;
