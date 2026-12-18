@@ -18,13 +18,15 @@ function storySections(blocks: BodyBlocks) {
 export function WebArticleBody({
   data,
   resolveHref,
+  target = "web",
   layout = "standard",
 }: {
   data: BodyData;
   resolveHref?: (href: string) => string;
+  target?: "web" | "email";
   layout?: ArticleBodyLayout;
 }) {
-  if (layout === "section-rail" && Array.isArray(data.content)) {
+  if (target === "web" && layout === "section-rail" && Array.isArray(data.content)) {
     const renderBlocks = (content: BodyBlocks) =>
       renderBody({ ...data, content }, "web", undefined, undefined, resolveHref);
     const sections = storySections(data.content).map(({ heading, blocks }) => ({
@@ -51,7 +53,7 @@ export function WebArticleBody({
       </div>
     );
   }
-  const result = renderBody(data, "web", undefined, undefined, resolveHref);
+  const result = renderBody(data, target, undefined, undefined, resolveHref, target === "email");
   return (
     <div className={styles.body}>
       {result.issues.length > 0 && <p role="alert">Some article blocks could not be rendered.</p>}

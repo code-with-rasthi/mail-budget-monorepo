@@ -29,7 +29,7 @@ function card(t: EmailTemplate, publicationId: string | null): DashboardTemplate
     publicationId,
     name: t.name,
     kind: "Newsletter",
-    style: t.catalogKey === "blank" ? "editorial" : "letter",
+    style: "letter",
     description: t.description ?? "",
   };
 }
@@ -69,7 +69,7 @@ export function EmailTemplatesScreen() {
   );
 
   /** Copies a catalog design or one of ours into My templates. */
-  async function copy(from: EmailTemplate, open: boolean) {
+  async function copy(from: EmailTemplate) {
     setBusy(from.id);
     setError("");
     try {
@@ -80,10 +80,6 @@ export function EmailTemplatesScreen() {
             ? { fromTemplateId: from.id, name: (from.name + " copy").slice(0, 80) }
             : { fromTemplateId: from.id },
       });
-      if (open) {
-        window.location.assign(editorHref(publication.id, created.id));
-        return;
-      }
       setLoad((l) => (l.state === "ready" ? { ...l, mine: [created, ...l.mine] } : l));
       setTab("mine");
       notify("“" + created.name + "” added to My templates.");
@@ -111,14 +107,12 @@ export function EmailTemplatesScreen() {
     }
   }
 
-  const blank = load.catalog.find((t) => t.catalogKey === "blank") ?? load.catalog[0];
   return (
     <>
       <PageIntro description="Give every edition a familiar feel. Start with a design, make it yours.">
-        {canEdit && blank && (
-          <Button variant="primary" disabled={!!busy} onClick={() => copy(blank, true)}>
-            <Icon name="plus" size={14} />
-            New template
+        {shownTab === "mine" && load.catalog.length > 0 && (
+          <Button variant="primary" onClick={() => { setSearch(""); setTab("default"); }}>
+            Browse default templates
           </Button>
         )}
       </PageIntro>
@@ -175,7 +169,7 @@ export function EmailTemplatesScreen() {
                             variant="ghost"
                             aria-label={"Duplicate " + t.name}
                             disabled={!!busy}
-                            onClick={() => copy(t, false)}
+                            onClick={() => copy(t)}
                           >
                             <Icon name="copy" size={15} />
                           </Button>
@@ -195,7 +189,7 @@ export function EmailTemplatesScreen() {
                     </>
                   ) : (
                     canEdit && (
-                      <Button disabled={!!busy} onClick={() => copy(t, false)}>
+                      <Button disabled={!!busy} onClick={() => copy(t)}>
                         {busy === t.id ? "Adding…" : "Add to My templates"}
                         <Icon name="arrow" size={13} />
                       </Button>

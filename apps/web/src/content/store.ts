@@ -2,16 +2,19 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { api, type ApiError } from "@/lib/api";
 import type { ApiPublication } from "@/lib/publication";
+import type { EmailFooterPublication } from "../puck/newsletter/footer";
 import {
   CONTENT_KEY,
   type ArticleDocument,
   type AuthorProfile,
   type ContentLibrary,
   type NewsletterDesign,
+  type PostCategory,
   type SavedNewsletterTemplate,
 } from "./model";
 import { articlePreviewRecord, localDraftLibrary } from "./fixtures";
-import { createContentRepository } from "./library";
+import { createContentRepository, updateArticleDraft } from "./library";
+import { MAX_POST_CATEGORIES, withPostCategory } from "./post-categories";
 import { upgradeContentBranding } from "../puck/website/templates/cloudline/branding";
 import {
   postChanges,
@@ -31,9 +34,13 @@ import {
  */
 export type RemotePost = {
   publicationId: string;
+  publicationName: string;
+  publicationSlug: string;
+  emailPublication: EmailFooterPublication;
   /** Null when only an email template is open. */
   postId: string | null;
   canEditTemplates: boolean;
+  canCreateCategories: boolean;
   /** Editors and above publish; writers send posts for review. */
   canPublish: boolean;
   live: boolean;
@@ -41,12 +48,18 @@ export type RemotePost = {
   changesNotLive: boolean;
   inReview: boolean;
 };
+export type CategoryDirectory =
+  | { state: "loading" }
+  | { state: "error"; message: string }
+  | { state: "ready"; items: PostCategory[]; creating: boolean };
+
 type Snapshot = {
   library: ContentLibrary;
   error?: string;
   status: string;
   writable: boolean;
   remote?: RemotePost;
+  postCategories?: CategoryDirectory;
   /** API mode only: the post isn't ready to edit. */
   blocked?: "loading" | "missing" | "error";
 };
@@ -182,11 +195,16 @@ export function changeContent(update: (library: ContentLibrary) => ContentLibrar
 
 const remoteInfo = (
   post: ApiFullPost | null,
-  permissions: Pick<RemotePost, "canPublish" | "canEditTemplates">,
+  options: Pick<RemotePost, "canPublish" | "canEditTemplates" | "canCreateCategories" | "publicationName" | "publicationSlug" | "emailPublication">,
 ): RemotePost => ({
   publicationId: remote!.publicationId,
   postId: remote!.postId,
-  ...permissions,
+  canPublish: options.canPublish,
+  canEditTemplates: options.canEditTemplates,
+  canCreateCategories: options.canCreateCategories,
+  publicationName: options.publicationName,
+  publicationSlug: options.publicationSlug,
+  emailPublication: options.emailPublication,
   live: post?.status === "PUBLISHED",
   changesNotLive:
     post?.status === "PUBLISHED" &&
@@ -245,10 +263,15 @@ async function openRemote() {
       status: "All changes saved",
       writable: true,
       remote: remoteInfo(post, {
+        publicationName: publication.name,
+        publicationSlug: publication.slug,
+        emailPublication: { name: publication.name, logoUrl: publication.logoUrl, mailingAddress: publication.mailingAddress },
         canPublish: publication.permissions.includes("posts.publish"),
         canEditTemplates: publication.permissions.includes("templates.edit"),
+        canCreateCategories: publication.permissions.includes("categories.manage"),
       }),
     });
+    if (post) void loadRemoteCategories();
   } catch (err) {
     const e = err as ApiError;
     if (e.status === 401) {
@@ -414,7 +437,11 @@ export async function saveRemoteAuthor(profile: AuthorProfile) {
     "/publications/" + r.publicationId + "/authors" + (isNew ? "" : "/" + profile.id),
     {
       method: isNew ? "POST" : "PATCH",
-      body: { displayName: profile.displayName, bio: profile.bio || null },
+      body: {
+        displayName: profile.displayName,
+        bio: profile.bio || null,
+        avatarAssetId: profile.avatarAssetId,
+      },
     },
   );
   r.known.add(saved.id);
@@ -425,4 +452,77 @@ export async function saveRemoteAuthor(profile: AuthorProfile) {
       toAuthorProfile(saved),
     ],
   }));
+}
+
+const categoriesUrl = (publicationId: string) => "/publications/" + publicationId + "/categories";
+
+export async function loadRemoteCategories() {
+  const r = remote;
+  if (!r?.postId || !snapshot || snapshot.postCategories?.state === "loading") return;
+  emit({ ...snapshot, postCategories: { state: "loading" } });
+  try {
+    const { items } = await api<{ items: PostCategory[] }>(categoriesUrl(r.publicationId));
+    if (remote === r && snapshot)
+      emit({ ...snapshot, postCategories: { state: "ready", items, creating: false } });
+  } catch (error) {
+    if (remote === r && snapshot)
+      emit({
+        ...snapshot,
+        postCategories: {
+          state: "error",
+          message: error instanceof Error ? error.message : "Categories could not be loaded.",
+        },
+      });
+  }
+}
+
+export function selectRemoteCategory(id: string, selected: boolean) {
+  const postId = remote?.postId;
+  if (!postId) return;
+  changeContent((library) => {
+    const draft = library.records.find((record) => record.id === postId)?.draft;
+    if (!draft) return library;
+    const directory = snapshot?.postCategories;
+    const options = selected
+      ? (directory?.state === "ready" ? directory.items : [])
+      : draft.categories;
+    const category = options?.find((item) => item.id === id);
+    if (!category) {
+      if (selected) throw new Error("This category is unavailable. Reload the categories and try again.");
+      return library;
+    }
+    const next = withPostCategory(draft, category, selected);
+    return next === draft ? library : updateArticleDraft(library, postId, next);
+  });
+}
+
+export async function createRemoteCategory(name: string) {
+  const r = remote;
+  const current = snapshot;
+  const directory = current?.postCategories;
+  if (!r?.postId || !current?.writable || !current.remote?.canCreateCategories ||
+      directory?.state !== "ready" || directory.creating) return;
+  const existing = directory.items.find((item) => item.name.toLowerCase() === name.toLowerCase());
+  if (existing) {
+    selectRemoteCategory(existing.id, true);
+    return;
+  }
+  const selected = current.library.records[0]?.draft.categories ?? [];
+  if (selected.length >= MAX_POST_CATEGORIES)
+    throw new Error("Remove a category before adding another.");
+  emit({ ...current, postCategories: { ...directory, creating: true } });
+  try {
+    const category = await api<PostCategory>(categoriesUrl(r.publicationId), {
+      method: "POST",
+      body: { name },
+    });
+    if (remote !== r || !snapshot || snapshot.postCategories?.state !== "ready") return;
+    const items = [...snapshot.postCategories.items.filter((item) => item.id !== category.id), category]
+      .sort((first, second) => first.name.localeCompare(second.name));
+    emit({ ...snapshot, postCategories: { state: "ready", items, creating: true } });
+    selectRemoteCategory(category.id, true);
+  } finally {
+    if (remote === r && snapshot && snapshot.postCategories?.state === "ready")
+      emit({ ...snapshot, postCategories: { ...snapshot.postCategories, creating: false } });
+  }
 }

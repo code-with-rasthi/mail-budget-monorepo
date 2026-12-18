@@ -19,11 +19,16 @@ import { CurrentUser } from '../auth/auth.decorators.js';
 import type { AuthUser } from '../auth/token.service.js';
 import {
   createPublicationSchema,
+  mailingAddressUpdateSchema,
   slugQuerySchema,
   updatePublicationSchema,
+  updateWelcomeDesignSchema,
   welcomeEmailSchema,
+  welcomeEnabledSchema,
   type CreatePublicationInput,
+  type MailingAddressUpdate,
   type UpdatePublicationInput,
+  type UpdateWelcomeDesign,
   type WelcomeEmailInput,
 } from './publications.schemas.js';
 import { PublicationsService } from './publications.service.js';
@@ -67,6 +72,16 @@ export class PublicationsController {
     return this.publications.update(m.publicationId, m.role, body);
   }
 
+  @Put(':publicationId/mailing-address')
+  @Header('Cache-Control', 'private, no-store')
+  @RequirePermission('publication.update')
+  saveMailingAddress(
+    @CurrentMembership() m: Membership,
+    @Body({ schema: mailingAddressUpdateSchema }) { address }: MailingAddressUpdate,
+  ) {
+    return this.publications.saveMailingAddress(m.publicationId, m.role, address);
+  }
+
   @Get(':publicationId/welcome-email')
   @Header('Cache-Control', 'private, no-store')
   @RequirePermission('publication.update')
@@ -81,6 +96,31 @@ export class PublicationsController {
     @Body({ schema: welcomeEmailSchema }) body: WelcomeEmailInput,
   ) {
     return this.publications.saveWelcomeEmail(m.publicationId, body);
+  }
+
+  @Get(':publicationId/welcome-email/design')
+  @Header('Cache-Control', 'private, no-store')
+  @RequirePermission('publication.update')
+  getWelcomeDesign(@CurrentMembership() m: Membership) {
+    return this.publications.getWelcomeDesign(m.publicationId);
+  }
+
+  @Put(':publicationId/welcome-email/design')
+  @RequirePermission('publication.update')
+  saveWelcomeDesign(
+    @CurrentMembership() m: Membership,
+    @Body({ schema: updateWelcomeDesignSchema }) input: UpdateWelcomeDesign,
+  ) {
+    return this.publications.saveWelcomeDesign(m.publicationId, input);
+  }
+
+  @Patch(':publicationId/welcome-email')
+  @RequirePermission('publication.update')
+  setWelcomeEnabled(
+    @CurrentMembership() m: Membership,
+    @Body({ schema: welcomeEnabledSchema }) { enabled }: { enabled: boolean },
+  ) {
+    return this.publications.setWelcomeEnabled(m.publicationId, enabled);
   }
 
   @Delete(':publicationId')

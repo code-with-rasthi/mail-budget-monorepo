@@ -668,9 +668,6 @@ body:has(.shell) {
 .railActive > span {
   color: #ee6b49;
 }
-.railSeparator {
-  height: 20px;
-}
 .helpIcon {
   display: grid;
   place-items: center;
@@ -981,6 +978,12 @@ body:has(.shell) {
 }
 .searchInput::placeholder {
   color: #a4a7af;
+}
+.elementGroupHeading {
+  margin: 10px 0 6px;
+  color: #65718a;
+  font-size: 11px;
+  font-weight: 600;
 }
 .elementGrid {
   display: grid;

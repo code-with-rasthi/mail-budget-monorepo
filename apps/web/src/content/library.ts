@@ -1,5 +1,5 @@
 import type { ArticleDocument, BodyData, ContentLibrary } from "./model";
-import { BODY_TYPES, CONTENT_KEY } from "./model.ts";
+import { BODY_HEADING_LEVELS, BODY_TYPES, CONTENT_KEY } from "./model.ts";
 import { renderBody } from "./render.ts";
 import { validDocument } from "../components/editor/workspace-model.ts";
 import { renderNewsletter } from "../puck/newsletter/render.ts";
@@ -32,13 +32,17 @@ export function validBody(value: unknown): value is BodyData {
         return false;
       ids.add(p.id);
       if (
-        ["BodyText", "BodyHeading"].includes(String(node.type)) &&
+        ["BodyText", "BodyList", "BodyHeading"].includes(String(node.type)) &&
         (typeof p.html !== "string" || p.html.length > 100000)
       )
         return false;
-      if (node.type === "BodyHeading" && !["h2", "h3"].includes(String(p.level))) return false;
+      if (node.type === "BodyHeading" && !BODY_HEADING_LEVELS.some((level) => level === p.level)) return false;
       if (node.type === "BodyImage" && (typeof p.src !== "string" || typeof p.alt !== "string"))
         return false;
+      if (node.type === "BodyVideo" &&
+        (typeof p.url !== "string" || p.url.length > 2048 ||
+          typeof p.thumbnail !== "string" || p.thumbnail.length > 2048 ||
+          typeof p.title !== "string" || p.title.length > 200)) return false;
       if (node.type === "BodyButton" && (typeof p.href !== "string" || typeof p.label !== "string"))
         return false;
       if (node.type === "BodyColumns" && (!walk(p.left, depth + 1) || !walk(p.right, depth + 1)))

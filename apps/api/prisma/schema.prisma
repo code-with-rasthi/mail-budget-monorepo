@@ -212,6 +212,7 @@ model Publication {
   posts           Post[]
   categories      Category[]
   subscribers     Subscriber[]
+  subscriberCustomFields SubscriberCustomField[]
   emailSends      EmailSend[]
   forms           Form[]
   importRuns      ImportRun[]
@@ -344,6 +345,8 @@ model EmailSettings {
   welcomeEmailEnabled Boolean @default(false) @map("welcome_email_enabled")
   welcomeEmailSubject String  @default("") @map("welcome_email_subject")
   welcomeEmailBody    String  @default("") @map("welcome_email_body")
+  welcomeEmailDesign  Json?   @map("welcome_email_design")
+  welcomeEmailRevision Int    @default(0) @map("welcome_email_revision")
   updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   publication     Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
@@ -438,15 +441,18 @@ model Website {
   publishedAt        DateTime? @map("published_at") @db.Timestamptz(3) // first publish
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  subscriberOnboardingEnabled Boolean @default(false) @map("subscriber_onboarding_enabled")
+  subscriberOnboardingPageId  String? @unique @map("subscriber_onboarding_page_id") @db.Uuid
 
   publication      Publication      @relation(fields: [publicationId], references: [id], onDelete: Cascade)
   template         Template?        @relation(fields: [templateId], references: [id], onDelete: SetNull)
   templateVersion  TemplateVersion? @relation("WebsiteTemplateVersion", fields: [templateVersionId], references: [id], onDelete: SetNull)
-  pages            WebsitePage[]
+  pages            WebsitePage[]   @relation("WebsitePages")
   parts            WebsitePart[]
   forms            Form[]
   versions         WebsiteVersion[] @relation("WebsiteVersions")
   publishedVersion WebsiteVersion?  @relation("WebsitePublishedVersion", fields: [publishedVersionId], references: [id], onDelete: SetNull)
+  subscriberOnboardingPage WebsitePage? @relation("SubscriberOnboardingPage", fields: [subscriberOnboardingPageId], references: [id], onDelete: SetNull)
 
   @@map("websites")
 }
@@ -469,8 +475,9 @@ model WebsitePage {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  website Website @relation("WebsitePages", fields: [websiteId], references: [id], onDelete: Cascade)
   forms   Form[]
+  subscriberOnboardingFor Website? @relation("SubscriberOnboardingPage")
 
   @@unique([websiteId, path])
   @@map("website_pages")
@@ -558,7 +565,7 @@ model Form {
   @@map("forms")
 }
 
-// An immutable form definition: { fields, submitLabel, layout, theme }.
+// An immutable form definition with fields, appearance and any subscriber field mappings.
 model FormVersion {
   id         String   @id @default(uuid(7)) @db.Uuid
   formId     String   @map("form_id") @db.Uuid
@@ -717,6 +724,26 @@ model PostCategory {
 }
 
 // ─── Subscribers ─────────────────────────────────────────────────────────────
+
+enum SubscriberCustomFieldType {
+  MULTI_SELECT
+}
+
+model SubscriberCustomField {
+  id            String                    @id @default(uuid(7)) @db.Uuid
+  publicationId String                   @map("publication_id") @db.Uuid
+  key           String
+  label         String
+  type          SubscriberCustomFieldType
+  options       Json                      // { id, label, archived }[]
+  createdAt     DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@unique([publicationId, key])
+  @@map("subscriber_custom_fields")
+}
 
 model Subscriber {
   id             String           @id @default(uuid(7)) @db.Uuid

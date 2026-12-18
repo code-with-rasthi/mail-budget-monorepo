@@ -3,6 +3,7 @@ import type { Data } from "@puckeditor/core";
 import { defaultBodyStyle } from "./model.ts";
 import type { NewsletterData } from "../puck/newsletter/model";
 import { articleEmailTemplate } from "./email-template.ts";
+import { newPostEmailLayout } from "../puck/newsletter/article-header.ts";
 import { emailStyle, normalizedEmailStyle } from "../puck/newsletter/render.ts";
 import { escapeContent } from "./render.ts";
 import { clonePageData } from "../components/editor/workspace-model.ts";
@@ -232,7 +233,7 @@ export function createPostFromTemplate(
   const draft = {
     ...structuredClone(record.draft),
     body: clonePageData(design.body, `${record.id}-body`) as BodyData,
-    emailTemplate: clonePageData(design.email, `${record.id}-email`) as NewsletterData,
+    emailTemplate: newPostEmailLayout(clonePageData(design.email, `${record.id}-email`) as NewsletterData),
     templateId,
     templateName: design.name,
   };

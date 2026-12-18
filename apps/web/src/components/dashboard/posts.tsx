@@ -87,7 +87,11 @@ function NewPostForm({ publicationId, onClose }: { publicationId: string; onClos
   const [attempt, setAttempt] = useState(0);
   const [chosenTemplate, setChosenTemplate] = useState<string | null>(null);
   const ready = templates.state === "ready" ? templates : null;
-  const templateId = chosenTemplate ?? ready?.companion?.id ?? ready?.blank?.id ?? "";
+  const defaultTemplate = ready?.companion
+    ?? ready?.catalog.find(({ catalogKey }) => catalogKey === "weekly-letter")
+    ?? ready?.catalog[0]
+    ?? ready?.mine[0];
+  const templateId = chosenTemplate ?? defaultTemplate?.id ?? "";
 
   useEffect(() => {
     let active = true;
@@ -101,7 +105,7 @@ function NewPostForm({ publicationId, onClose }: { publicationId: string; onClos
 
   async function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (saving || templates.state === "loading") return;
+    if (saving || !ready || !templateId) return;
     const form = new FormData(e.currentTarget);
     const title = String(form.get("title") ?? "").trim();
     const excerpt = String(form.get("excerpt") ?? "").trim();
@@ -113,7 +117,7 @@ function NewPostForm({ publicationId, onClose }: { publicationId: string; onClos
         title,
         excerpt,
         ...channels,
-        emailTemplateId: templateId || undefined,
+        emailTemplateId: templateId,
       });
       window.location.assign(postEditorHref(publicationId, post.id));
     } catch (err) {
@@ -141,21 +145,21 @@ function NewPostForm({ publicationId, onClose }: { publicationId: string; onClos
           <select
             value={templateId}
             onChange={(e) => setChosenTemplate(e.target.value)}
-            disabled={saving || templates.state === "loading"}
+            disabled={saving || !templateId}
           >
-            {templates.state === "loading" ? (
-              <option value="">Loading templates…</option>
-            ) : (
+            {templates.state === "loading" && <option value="">Loading templates…</option>}
+            {templates.state === "error" && <option value="">Templates couldn’t be loaded</option>}
+            {ready && !templateId && <option value="">No email templates available</option>}
+            {ready && (
               <>
-                <option value={ready?.blank?.id ?? ""}>Blank</option>
-                {!!ready?.catalog.some((template) => template.catalogKey !== "blank") && (
+                {!!ready.catalog.length && (
                   <optgroup label="Default templates">
-                    {ready.catalog.filter((template) => template.catalogKey !== "blank").map((template) => (
+                    {ready.catalog.map((template) => (
                       <option key={template.id} value={template.id}>{template.name}</option>
                     ))}
                   </optgroup>
                 )}
-                {!!ready?.mine.length && (
+                {!!ready.mine.length && (
                   <optgroup label="My Templates">
                     {ready.mine.map((template) => (
                       <option key={template.id} value={template.id}>{template.name}</option>
@@ -197,7 +201,7 @@ function NewPostForm({ publicationId, onClose }: { publicationId: string; onClos
         )}
         <div className={s.formActions}>
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" disabled={saving || templates.state === "loading"}>
+          <Button type="submit" variant="primary" disabled={saving || !templateId}>
             {saving ? "Creating…" : "Create and write"}
           </Button>
         </div>
@@ -358,7 +362,7 @@ export function PostsScreen() {
           </>
         ) : (
           <Empty
-            title="A blank page, a fresh start"
+            title="No posts yet"
             description={
               rows.length
                 ? "No posts match this filter."

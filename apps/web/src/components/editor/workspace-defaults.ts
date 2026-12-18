@@ -14,9 +14,9 @@ export function defaultPageLayouts(
   templateId = DEFAULT_WEBSITE_TEMPLATE,
   pages: WebsitePage[] = [],
 ) {
-  const template = websiteTemplates.get(templateId);
+  const template = websiteTemplates.get(templateId) ?? websiteTemplates.get(DEFAULT_WEBSITE_TEMPLATE);
   return rebindTemplatePageLinks(
-    template?.layouts ?? [{ id: "blank", name: "Blank page", data: blankWebsitePage() }],
+    template?.layouts.filter(({ id }) => id !== "blank") ?? [],
     templatePageTargets(template, pages),
   );
 }

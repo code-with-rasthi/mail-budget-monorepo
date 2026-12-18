@@ -63,7 +63,11 @@ export function SiteView({
   article?: PublicPost;
 }) {
   const publicationId = site.publication.id;
-  const { pages, parts } = site.website;
+  const { pages, parts, onboarding } = site.website;
+  const onboardingFormBlockId = !article && onboarding &&
+    pages.some(({ id, path }) => id === onboarding.pageId && path === pagePath)
+    ? onboarding.formBlockId
+    : null;
   return (
     <WebsiteEnvironmentContext.Provider
       value={{
@@ -77,6 +81,7 @@ export function SiteView({
         editing: false,
         published: true,
         publicationSlug: site.publication.slug,
+        onboardingFormBlockId,
         pagePath,
         parts: { header: parts.header ?? EMPTY, footer: parts.footer ?? EMPTY },
         pages: pages.map((page) => ({ id: page.id, name: page.title, path: page.path })),

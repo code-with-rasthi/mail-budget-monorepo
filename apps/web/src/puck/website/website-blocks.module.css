@@ -2035,7 +2035,7 @@
   border-radius: inherit;
 }
 .buttonFrame[data-button-hover],
-.subscribe button[data-button-hover] {
+:is(.subscribe button, .buttonInteraction)[data-button-hover] {
   transition:
     background-color var(--button-hover-duration, 180ms) ease,
     border-color var(--button-hover-duration, 180ms) ease,
@@ -2043,7 +2043,7 @@
     box-shadow var(--button-hover-duration, 180ms) ease;
 }
 .buttonFrame[data-button-hover] .buttonIcon,
-.subscribe button[data-button-hover] .subscribeIcon {
+:is(.subscribe button, .buttonInteraction)[data-button-hover] :is(.subscribeIcon, .buttonIcon) {
   transition: color var(--button-hover-duration, 180ms) ease;
 }
 .buttonFrame[data-button-hover] > .button:hover {
@@ -2052,55 +2052,55 @@
 /* Authored hover colours take priority over inline and responsive normal colours.
    Focus-visible provides the same state for keyboard users; touch gets no sticky hover. */
 .block.block.block.block.buttonFrame[data-button-hover~="background"]:has(> .button:focus-visible),
-.subscribe button[data-button-hover~="background"]:focus-visible {
+:is(.subscribe button, .buttonInteraction)[data-button-hover~="background"]:focus-visible {
   background-color: var(--button-hover-background) !important;
   background-image: none !important;
 }
 .block.block.block.block.buttonFrame[data-button-hover~="color"]:has(> .button:focus-visible),
-.subscribe button[data-button-hover~="color"]:focus-visible {
+:is(.subscribe button, .buttonInteraction)[data-button-hover~="color"]:focus-visible {
   color: var(--button-hover-color) !important;
 }
 .block.block.block.block.buttonFrame[data-button-hover~="border-color"]:has(
     > .button:focus-visible
   ),
-.subscribe button[data-button-hover~="border-color"]:focus-visible {
+:is(.subscribe button, .buttonInteraction)[data-button-hover~="border-color"]:focus-visible {
   border-color: var(--button-hover-border-color) !important;
 }
 .block.block.block.block.buttonFrame[data-button-hover~="shadow"]:has(> .button:focus-visible),
-.subscribe button[data-button-hover~="shadow"]:focus-visible {
+:is(.subscribe button, .buttonInteraction)[data-button-hover~="shadow"]:focus-visible {
   box-shadow: var(--button-hover-shadow) !important;
 }
 .block.block.block.block.buttonFrame[data-button-hover~="icon-color"]:has(> .button:focus-visible)
   .buttonIcon,
-.subscribe button[data-button-hover~="icon-color"]:focus-visible .subscribeIcon {
+:is(.subscribe button, .buttonInteraction)[data-button-hover~="icon-color"]:focus-visible :is(.subscribeIcon, .buttonIcon) {
   color: var(--button-hover-icon-color) !important;
 }
 @media (hover: hover) {
   .block.block.block.block.buttonFrame[data-button-hover~="background"]:hover,
-  .subscribe button[data-button-hover~="background"]:hover {
+  :is(.subscribe button, .buttonInteraction)[data-button-hover~="background"]:hover {
     background-color: var(--button-hover-background) !important;
     background-image: none !important;
   }
   .block.block.block.block.buttonFrame[data-button-hover~="color"]:hover,
-  .subscribe button[data-button-hover~="color"]:hover {
+  :is(.subscribe button, .buttonInteraction)[data-button-hover~="color"]:hover {
     color: var(--button-hover-color) !important;
   }
   .block.block.block.block.buttonFrame[data-button-hover~="border-color"]:hover,
-  .subscribe button[data-button-hover~="border-color"]:hover {
+  :is(.subscribe button, .buttonInteraction)[data-button-hover~="border-color"]:hover {
     border-color: var(--button-hover-border-color) !important;
   }
   .block.block.block.block.buttonFrame[data-button-hover~="shadow"]:hover,
-  .subscribe button[data-button-hover~="shadow"]:hover {
+  :is(.subscribe button, .buttonInteraction)[data-button-hover~="shadow"]:hover {
     box-shadow: var(--button-hover-shadow) !important;
   }
   .block.block.block.block.buttonFrame[data-button-hover~="icon-color"]:hover .buttonIcon,
-  .subscribe button[data-button-hover~="icon-color"]:hover .subscribeIcon {
+  :is(.subscribe button, .buttonInteraction)[data-button-hover~="icon-color"]:hover :is(.subscribeIcon, .buttonIcon) {
     color: var(--button-hover-icon-color) !important;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .buttonFrame[data-button-hover],
-  .subscribe button[data-button-hover] {
+  :is(.subscribe button, .buttonInteraction)[data-button-hover] {
     --button-hover-duration: 0ms !important;
   }
 }

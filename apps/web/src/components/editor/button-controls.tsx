@@ -16,14 +16,39 @@ import styles from "./button-controls.module.css";
 export function ButtonIconPicker({
   value,
   onChange,
+  label = "Button icon",
+  compact = false,
 }: {
   value?: ButtonIconName;
   onChange: (value: ButtonIconName) => void;
+  label?: string;
+  compact?: boolean;
 }) {
   const selected = normalizeButtonIcon(value);
+  if (compact) {
+    return (
+      <label className={styles.control}>
+        <span>{label}</span>
+        <span className={styles.inlinePicker}>
+          <select
+            value={selected}
+            onChange={(event) => onChange(normalizeButtonIcon(event.target.value))}
+          >
+            <option value="none">None</option>
+            {BUTTON_ICONS.map((icon) => (
+              <option key={icon.id} value={icon.id}>
+                {icon.label}
+              </option>
+            ))}
+          </select>
+          <ButtonIconGlyph name={selected} />
+        </span>
+      </label>
+    );
+  }
   return (
     <div className={styles.control}>
-      <div className={styles.iconGrid} role="group" aria-label="Button icon">
+      <div className={styles.iconGrid} role="group" aria-label={label}>
         <button
           type="button"
           className={`${styles.iconChoice} ${styles.none}`}

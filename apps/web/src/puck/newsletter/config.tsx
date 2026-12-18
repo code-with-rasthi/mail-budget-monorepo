@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useContext, type CSSProperties, type ReactNode } from "react";
 import type { Config } from "@puckeditor/core";
 import type { BlockStyle } from "@/components/editor/mock-data";
 import type { EditorBlockOption } from "@/components/editor/editor-model";
@@ -15,20 +15,21 @@ import {
   emailFont,
 } from "./render";
 import styles from "./newsletter-blocks.module.css";
-import { EmailArticleCanvas } from "../../content/email-context";
+import { EmailArticleCanvas, EmailFooterContext, EmailHeaderCopy, EmailHeaderMetadata } from "../../content/email-context";
 import { contentUrl } from "../../content/render";
+import { EMAIL_FOOTER_BRAND, emailFooterContent, emailFooterLogoWidth } from "./footer";
 
 export const NEWSLETTER_BLOCKS: EditorBlockOption[] = [
   {
     type: "EmailArticleBody",
     kind: "posts",
-    name: "Newsletter body",
+    name: "Email body",
     description: "The selected article's shared main content",
   },
   {
     type: "EmailHeader",
     kind: "text",
-    name: "Header",
+    name: "Email header",
     description: "Your publication name or a heading",
   },
   {
@@ -58,7 +59,7 @@ export const NEWSLETTER_BLOCKS: EditorBlockOption[] = [
   {
     type: "EmailFooter",
     kind: "footer",
-    name: "Footer",
+    name: "Email footer",
     description: "Publication details and unsubscribe link",
   },
   {
@@ -119,6 +120,41 @@ function Frame({
     </div>
   );
 }
+/* eslint-disable @next/next/no-img-element */
+function FooterContent({ id, text, label, url, logoWidth, editing }: {
+  id: string;
+  text: ReactNode;
+  label: string;
+  url: string;
+  logoWidth: number;
+  editing: boolean;
+}) {
+  const context = useContext(EmailFooterContext);
+  const footer = emailFooterContent(context?.publication, context?.copy.get(id) ?? (typeof text === "string" ? text : ""));
+  const logo = contentUrl(footer.logoUrl, { image: true, web: true });
+
+  return (
+    <>
+      {logo ? (
+        <p className={styles.footerIdentity}>
+          <img src={logo} alt={footer.name} width={logoWidth} className={styles.footerLogo} />
+        </p>
+      ) : footer.name ? <p className={styles.footerIdentity}>{footer.name}</p> : null}
+      {footer.address && <p className={styles.footerAddress}>{footer.address}</p>}
+      {(footer.copy || (!context && typeof text !== "string")) && <p className={styles.copy}>{text}</p>}
+      <p className={styles.footerLink}>
+        <a href={emailUrl(url, { unsubscribe: true }) ?? "#"}
+          onClick={editing ? (event) => event.preventDefault() : undefined}
+          style={{ color: "inherit", textDecoration: "underline" }}>
+          {label.trim() || "Unsubscribe"}
+        </a>
+      </p>
+      <p className={styles.footerBrand}>{EMAIL_FOOTER_BRAND}</p>
+    </>
+  );
+}
+/* eslint-enable @next/next/no-img-element */
+
 const hiddenStyle = { type: "custom" as const, render: () => <></> };
 const nameField = { type: "text" as const };
 const textField = { type: "textarea" as const, contentEditable: true };
@@ -134,44 +170,30 @@ export const newsletterConfig: Config<NewsletterProps, EmailDetails> = {
   },
   components: {
     EmailArticleBody: {
-      label: "Newsletter body",
+      label: "Email body",
       fields: {
         name: nameField,
         style: hiddenStyle,
-        showTitle: {
-          type: "radio",
-          label: "Article title",
-          options: [
-            { label: "Show", value: true },
-            { label: "Hide", value: false },
-          ],
-        },
-        showMeta: {
-          type: "radio",
-          label: "Article metadata",
-          options: [
-            { label: "Show", value: true },
-            { label: "Hide", value: false },
-          ],
-        },
+        showTitle: hiddenStyle,
+        showMeta: hiddenStyle,
       },
       defaultProps: {
-        name: "Newsletter body",
+        name: "Email body",
         showTitle: true,
         showMeta: true,
         style: emailStyle({ padding: 24 }),
       },
       render: ({ id, name, style, showTitle, showMeta }) => (
         <Frame id={id} name={name} value={style}>
-          <EmailArticleCanvas showTitle={showTitle} showMeta={showMeta} />
+          <EmailArticleCanvas id={id} style={style} showTitle={showTitle} showMeta={showMeta} />
         </Frame>
       ),
     },
     EmailHeader: {
-      label: "Header",
+      label: "Email header",
       fields: { name: nameField, style: hiddenStyle, text: textField },
       defaultProps: {
-        name: "Header",
+        name: "Email header",
         text: "THE BUDGETLY LETTER",
         style: emailStyle({
           fontSize: 14,
@@ -183,7 +205,8 @@ export const newsletterConfig: Config<NewsletterProps, EmailDetails> = {
       },
       render: ({ id, name, text, style }) => (
         <Frame id={id} name={name} value={style}>
-          <h1 className={styles.copy}>{text as ReactNode}</h1>
+          <EmailHeaderCopy id={id} style={style}>{text as ReactNode}</EmailHeaderCopy>
+          <EmailHeaderMetadata id={id} style={style} />
         </Frame>
       ),
     },
@@ -305,7 +328,7 @@ export const newsletterConfig: Config<NewsletterProps, EmailDetails> = {
       },
     },
     EmailFooter: {
-      label: "Footer",
+      label: "Email footer",
       fields: {
         name: nameField,
         style: hiddenStyle,
@@ -314,7 +337,7 @@ export const newsletterConfig: Config<NewsletterProps, EmailDetails> = {
         unsubscribeUrl: { type: "text" },
       },
       defaultProps: {
-        name: "Footer",
+        name: "Email footer",
         text: "The Budgetly Letter\nYour publication address",
         unsubscribeLabel: "Unsubscribe",
         unsubscribeUrl: "{{unsubscribe_url}}",
@@ -328,16 +351,8 @@ export const newsletterConfig: Config<NewsletterProps, EmailDetails> = {
       },
       render: ({ id, name, text, unsubscribeLabel, unsubscribeUrl, style, puck }) => (
         <Frame id={id} name={name} value={style}>
-          <p className={styles.copy}>{text as ReactNode}</p>
-          <p className={styles.footerLink}>
-            <a
-              href={emailUrl(unsubscribeUrl, { unsubscribe: true }) ?? "#"}
-              onClick={puck.isEditing ? (event) => event.preventDefault() : undefined}
-              style={{ color: "inherit", textDecoration: "underline" }}
-            >
-              {unsubscribeLabel}
-            </a>
-          </p>
+          <FooterContent id={id} text={text as ReactNode} label={unsubscribeLabel} url={unsubscribeUrl}
+            logoWidth={emailFooterLogoWidth(style.footerLogoWidth)} editing={puck.isEditing} />
         </Frame>
       ),
     },

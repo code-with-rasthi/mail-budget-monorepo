@@ -6,8 +6,16 @@ import type { ArticleDataSource } from "./article-source";
 import type { ButtonIconName } from "./button-icons";
 import type { ButtonIconStyle, ButtonHoverStyle } from "./button-style";
 import type { ArchiveSettings } from "./archive";
-import type { FormField, FormTheme, ProcessOptions, ProcessStep } from "./builder-model";
+import type {
+  FormField,
+  FormMode,
+  FormStep,
+  FormTheme,
+  ProcessOptions,
+  ProcessStep,
+} from "./builder-model";
 import type { Testimonial, TestimonialTheme } from "./testimonials-model";
+import type { FormAppearance } from "./form-appearance";
 import type { ArticleBodyLayout } from "../../content/web-body";
 
 type SharedProps = { name: string; style: BlockStyle; anchor?: string };
@@ -20,8 +28,10 @@ export type WebsiteProps = {
     settings: Omit<CarouselSettings, "layout" | "cardRadius">;
   };
   ProcessSteps: SharedProps & { steps: ProcessStep[]; options: ProcessOptions };
-  Form: SharedProps & {
+  Form: SharedProps & FormAppearance & {
     fields: FormField[];
+    formMode?: FormMode;
+    formSteps?: FormStep[];
     layout: "stacked" | "two-column";
     theme: FormTheme;
     submitLabel: string;

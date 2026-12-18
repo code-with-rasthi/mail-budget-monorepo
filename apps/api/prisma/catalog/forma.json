@@ -12940,9 +12940,9 @@
                 "columns": 2,
                 "styleVersion": 2,
                 "maxWidth": 1440,
-                "paddingTop": 18,
+                "paddingTop": 0,
                 "paddingRight": 40,
-                "paddingBottom": 18,
+                "paddingBottom": 24,
                 "paddingLeft": 40,
                 "responsive": {
                   "tablet": {
@@ -14542,5 +14542,5 @@
       }
     }
   },
-  "version": 8
+  "version": 9
 }

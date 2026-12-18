@@ -145,8 +145,7 @@ export async function newPostTemplates(publicationId: string) {
   const companion = companionKey
     ? templates.catalog.find((template) => template.catalogKey === companionKey)
     : undefined;
-  const blank = templates.catalog.find((template) => template.catalogKey === "blank");
-  return { ...templates, companion, blank };
+  return { ...templates, companion };
 }
 
 export function createPost(
@@ -156,7 +155,7 @@ export function createPost(
     excerpt: string;
     publishOnWeb: boolean;
     sendEmail: boolean;
-    emailTemplateId?: string;
+    emailTemplateId: string;
   },
 ) {
   return api<ApiPost>(postsUrl(publicationId), { method: "POST", body: fields });

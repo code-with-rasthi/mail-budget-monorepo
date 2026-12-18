@@ -1,7 +1,9 @@
 import type { BlockStyle } from "@/components/editor/mock-data";
-import type { NewsletterData, ExportIssue } from "./model";
-import type { ArticleDocument } from "../../content/model";
-import { withArticleAuthors } from "../../content/authors.ts";
+import type { ArticleHeaderField, NewsletterData, ExportIssue } from "./model";
+import type { ArticleDocument, BodyData } from "../../content/model";
+import { ARTICLE_HEADER_DETAILS, emailArticleHeader, emailHeaderFieldStyle, emailHeaderFields } from "./article-header.ts";
+import { EMAIL_FOOTER_BRAND, emailFooterContent, emailFooterLogoWidth, type EmailFooterPublication } from "./footer.ts";
+import { authorImageUrl, authorInitials } from "../../content/authors.ts";
 import { contentUrl, renderBody } from "../../content/render.ts";
 import { BORDER_WIDTH_FIELDS, borderWidths } from "../shared/border.ts";
 import {
@@ -174,13 +176,25 @@ function emailPadding(s: BlockStyle, available: number) {
 /** Pure renderer: consumes document data, never the editor DOM or React markup. */
 export function renderNewsletter(
   data: NewsletterData,
-  context: { article?: ArticleDocument; baseUrl?: string } = {},
+  context: {
+    article?: ArticleDocument;
+    body?: BodyData;
+    baseUrl?: string;
+    publication?: EmailFooterPublication;
+    unsubscribeUrl?: string;
+    personalize?: (text: string) => string;
+  } = {},
 ): {
   html: string;
   issues: ExportIssue[];
 } {
   const issues: ExportIssue[] = [];
   let hasFooter = false;
+  const article = context.article;
+  const sharedBody = context.body ?? article?.body;
+  const personalized = (value: unknown) => context.personalize?.(String(value ?? "")) ?? String(value ?? "");
+  const articleHeader = emailArticleHeader(data, !!context.body && !article);
+  const metadata = article && emailHeaderFields(article, articleHeader.visibility, articleHeader.image);
   function issue(id: string, message: string) {
     issues.push({ blockId: id, message });
   }
@@ -207,28 +221,66 @@ export function renderNewsletter(
             borders.borderRightWidth,
         );
         const cell = `${emailPadding(s, available)}${typography(s)}${surface(s)}`;
+        const isArticleHeader = articleHeader.targetId === id;
+        const fieldStyle = (field: ArticleHeaderField) =>
+          normalizedEmailStyle(emailHeaderFieldStyle(field, s, articleHeader.styles));
+        let header = "";
+        if (metadata && isArticleHeader) {
+          const cover = contentUrl(metadata.cover?.src, { image: true, baseUrl: context.baseUrl });
+          const readOnline = contentUrl(metadata.publicHref, { baseUrl: context.baseUrl });
+          const image = fieldStyle("cover");
+          const width = Math.round(Math.min(innerWidth, image.width));
+          const margins = image.align === "left" ? "12px auto 0 0" : image.align === "right" ? "12px 0 0 auto" : "12px auto 0";
+          const avatarStyle = "display:inline-block;width:24px;height:24px;vertical-align:middle;border-radius:50%;background-color:#e8edf3;color:#35465a;text-align:center;font:600 10px/24px Arial,sans-serif;";
+          const avatars = metadata.avatars.map((profile, index) => {
+            const src = contentUrl(authorImageUrl(profile.avatarUrl), { image: true, baseUrl: context.baseUrl });
+            const style = avatarStyle + (index ? "margin-left:-5px;" : "");
+            return src
+              ? `<img src="${escapeHtml(src)}" alt="" width="24" height="24" style="${style}object-fit:cover;" />`
+              : `<span aria-hidden="true" style="${style}">${text(authorInitials(profile.displayName))}</span>`;
+          }).join("");
+          const details = ARTICLE_HEADER_DETAILS.filter((field) => metadata[field]).map((field, index) => {
+            const separator = index ? (field === "date" ? " | " : " · ") : "";
+            const pictures = field === "authors" && avatars ? `<span style="margin-right:8px;">${avatars}</span>` : "";
+            return `${separator}<span style="${typography(fieldStyle(field))}">${pictures}${text(metadata[field])}</span>`;
+          }).join("");
+          const link = fieldStyle("readOnline");
+          header = [
+            metadata.title && `<h1 style="margin:12px 0 6px;${typography(fieldStyle("title"))}">${text(metadata.title)}</h1>`,
+            metadata.subtitle && `<p style="margin:6px 0;${typography(fieldStyle("subtitle"))}">${text(metadata.subtitle)}</p>`,
+            details && `<p style="margin:6px 0;font-size:12px;">${details}</p>`,
+            cover && `<img src="${escapeHtml(cover)}" alt="${escapeHtml(metadata.cover?.alt)}" width="${width}" border="0" style="display:block;width:100%;max-width:${width}px;height:auto;border:0;border-radius:${image.radius}px;margin:${margins};" />`,
+            readOnline && `<p style="margin:6px 0;text-align:${link.align};"><a href="${escapeHtml(readOnline)}" style="${typography(link)}text-decoration:underline;">Read online</a></p>`,
+          ].filter(Boolean).join("");
+        }
         let body = "";
-        if (node.type === "EmailHeader")
-          body = `<h1 style="margin:0;${typography(s)}">${text(p.text)}</h1>`;
-        else if (node.type === "EmailArticleBody") {
-          if (!context.article)
+        if (node.type === "EmailHeader" && !articleHeader.imageOnly) {
+          const tag = header ? "p" : "h1";
+          const brand = !isArticleHeader || articleHeader.visibility.headerText;
+          const style = isArticleHeader ? fieldStyle("headerText") : s;
+          body = (brand ? `<${tag} style="margin:0;${typography(style)}">${text(personalized(p.text))}</${tag}>` : "") + header;
+        } else if (node.type === "EmailArticleBody") {
+          if (!sharedBody)
             issue(id, `${name}: select an article for the shared newsletter body.`);
           else {
-            const article = context.article;
-            const rendered = renderBody(article.body, "email", context.baseUrl, innerWidth);
+            const rendered = renderBody(sharedBody, "email", context.baseUrl, innerWidth, undefined, false, context.personalize);
             issues.push(...rendered.issues);
-            body = `${p.showTitle !== false ? `<h1 style="margin:0 0 16px;font-family:${emailFont(s.font)};font-size:28px;line-height:1.25;color:${s.color};">${text(article.title)}</h1>` : ""}${p.showMeta !== false ? `<p style="margin:0 0 20px;font-family:${emailFont(s.font)};font-size:12px;color:#75859a;">${text(withArticleAuthors(article).author)} · ${article.readingMinutes} min read</p>` : ""}${rendered.html}`;
+            body = header + rendered.html;
           }
         } else if (node.type === "EmailText")
-          body = `<p style="margin:0;${typography(s)}">${text(p.text)}</p>`;
-        else if (node.type === "EmailImage") {
-          const src = contentUrl(p.src, { image: true, baseUrl: context.baseUrl });
+          body = `<p style="margin:0;${typography(s)}">${text(personalized(p.text))}</p>`;
+        else if (node.type === "EmailImage" || node.type === "EmailHeader") {
+          const isWelcomeHeader = node.type === "EmailHeader";
+          if (isWelcomeHeader && (!isArticleHeader || !articleHeader.image?.src)) return "";
+          const src = contentUrl(isWelcomeHeader ? articleHeader.image?.src : p.src, { image: true, baseUrl: context.baseUrl });
           if (!src) issue(id, `${name}: enter a valid image URL and a website address for local images.`);
+          const image = isWelcomeHeader ? fieldStyle("cover") : s;
+          const alt = isWelcomeHeader ? articleHeader.image?.alt : s.alt;
           const width = Math.round(
-            s.widthMode === "Fixed" ? Math.min(innerWidth, s.width) : innerWidth,
+            isWelcomeHeader || image.widthMode === "Fixed" ? Math.min(innerWidth, image.width) : innerWidth,
           );
           body = src
-            ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(s.alt)}" width="${width}" border="0" style="display:block;width:100%;max-width:${width}px;height:auto;border:0;border-radius:${s.radius}px;margin:${s.align === "center" ? "0 auto" : s.align === "right" ? "0 0 0 auto" : "0"};" />`
+            ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" width="${width}" border="0" style="display:block;width:100%;max-width:${width}px;height:auto;border:0;border-radius:${image.radius}px;margin:${image.align === "center" ? "0 auto" : image.align === "right" ? "0 0 0 auto" : "0"};" />`
             : `<p style="margin:0;color:#8a91a0;">Choose an image URL</p>`;
         } else if (node.type === "EmailButton") {
           const url = emailUrl(s.url);
@@ -245,7 +297,7 @@ export function renderNewsletter(
           const outlookPadding = PADDING_SIDES.map(
             (side) => `${paddingPixels(s, side, buttonWidth)}px`,
           ).join(" ");
-          return `<tr><td align="${s.align}" style="padding:16px 24px;"><table role="presentation" border="0" cellspacing="0" cellpadding="0" align="${s.align}"${width}><tr><td align="${s.align}" bgcolor="${s.background}" style="${surface(s)}mso-padding-alt:${outlookPadding};"><a href="${escapeHtml(url ?? "#")}" style="display:block;${emailPadding(s, buttonWidth)}${typography(s)}text-decoration:none;mso-padding-alt:0;border-radius:${s.radius}px;">${text(s.label)}</a></td></tr></table></td></tr>`;
+          return `<tr><td align="${s.align}" style="padding:16px 24px;"><table role="presentation" border="0" cellspacing="0" cellpadding="0" align="${s.align}"${width}><tr><td align="${s.align}" bgcolor="${s.background}" style="${surface(s)}mso-padding-alt:${outlookPadding};"><a href="${escapeHtml(url ?? "#")}" style="display:block;${emailPadding(s, buttonWidth)}${typography(s)}text-decoration:none;mso-padding-alt:0;border-radius:${s.radius}px;">${text(personalized(s.label))}</a></td></tr></table></td></tr>`;
         } else if (node.type === "EmailDivider") {
           return `<tr><td style="${emailPadding(s, available)}background-color:${s.background};"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td height="${Math.max(1, s.borderWidth)}" style="height:${Math.max(1, s.borderWidth)}px;line-height:${Math.max(1, s.borderWidth)}px;font-size:1px;background-color:${s.borderColor};">&#8203;</td></tr></table></td></tr>`;
         } else if (node.type === "EmailColumns") {
@@ -253,9 +305,24 @@ export function renderNewsletter(
           body = `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td class="email-column email-column-left" width="50%" valign="${s.verticalAlign}" style="width:50%;vertical-align:${s.verticalAlign};padding-right:${s.gap / 2}px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">${rows(p.left, columnWidth, true)}</table></td><td class="email-column email-column-right" width="50%" valign="${s.verticalAlign}" style="width:50%;vertical-align:${s.verticalAlign};padding-left:${s.gap / 2}px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">${rows(p.right, columnWidth, true)}</table></td></tr></table>`;
         } else if (node.type === "EmailFooter") {
           hasFooter = true;
-          const unsubscribe = emailUrl(p.unsubscribeUrl, { unsubscribe: true });
+          const unsubscribe = emailUrl(context.unsubscribeUrl ?? p.unsubscribeUrl, { unsubscribe: true });
           if (!unsubscribe) issue(id, `${name}: enter an unsubscribe URL or {{unsubscribe_url}}.`);
-          body = `<p style="margin:0;${typography(s)}">${text(p.text)}</p><p style="margin:12px 0 0;${typography(s)}"><a href="${escapeHtml(unsubscribe ?? "#")}" style="color:${s.color};text-decoration:underline;">${text(p.unsubscribeLabel)}</a></p>`;
+          const footer = emailFooterContent(context.publication, String(p.text ?? ""));
+          const logo = contentUrl(footer.logoUrl, { image: true, baseUrl: context.baseUrl });
+          const logoWidth = Math.round(Math.min(innerWidth, emailFooterLogoWidth(s.footerLogoWidth)));
+          const identity = logo
+            ? `<img src="${escapeHtml(logo)}" alt="${escapeHtml(footer.name)}" width="${logoWidth}" border="0" style="display:inline-block;width:${logoWidth}px;max-width:100%;height:auto;border:0;" />`
+            : text(footer.name);
+          const label = String(p.unsubscribeLabel ?? "").trim() || "Unsubscribe";
+          const paragraph = (contents: string, margin: string) =>
+            `<p style="margin:${margin};${typography(s)}">${contents}</p>`;
+          body = [
+            identity && paragraph(identity, "0 0 8px"),
+            footer.address && paragraph(text(footer.address), "0 0 8px"),
+            footer.copy && paragraph(text(personalized(footer.copy)), "0"),
+            paragraph(`<a href="${escapeHtml(unsubscribe ?? "#")}" style="color:${s.color};text-decoration:underline;">${text(label)}</a>`, "12px 0 0"),
+            paragraph(EMAIL_FOOTER_BRAND, "10px 0 0"),
+          ].filter(Boolean).join("");
         } else {
           issue(id, `${name}: unsupported email block.`);
           return "";
@@ -271,10 +338,10 @@ export function renderNewsletter(
   const subject = escapeHtml(
     shared && context.article
       ? context.article.emailSubject || context.article.title
-      : (data.root.props?.subject ?? "Newsletter"),
+      : personalized(data.root.props?.subject ?? "Newsletter"),
   );
   const preheader = escapeHtml(
-    shared && context.article ? context.article.emailPreheader : (data.root.props?.preheader ?? ""),
+    shared && context.article ? context.article.emailPreheader : personalized(data.root.props?.preheader),
   );
   const html = `<!doctype html>
 <html lang="en" xmlns="http://www.w3.org/1999/xhtml"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><meta name="x-apple-disable-message-reformatting" /><title>${subject}</title>

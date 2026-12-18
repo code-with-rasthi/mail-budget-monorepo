@@ -1,25 +1,25 @@
 /* Preset thumbnails are bundled assets, intentionally loaded without an image optimizer. */
 /* eslint-disable @next/next/no-img-element */
 import { useEffect, useRef, useState } from "react";
-import { useWebsiteTemplate } from "./website-template-context";
+import type { WebsiteTemplate } from "@/puck/website/templates/template-model";
 import styles from "./section-library.module.css";
 
 export function SectionLibrary({
+  design,
   location,
   initial,
   onClose,
   onApply,
 }: {
+  design?: WebsiteTemplate;
   location: string;
   initial?: string;
   onClose: () => void;
   onApply: (id: string) => void;
 }) {
-  const design = useWebsiteTemplate();
   const sectionCatalog = design?.sections ?? [];
   const categories = [
     "All sections",
-    "Layouts",
     ...new Set(sectionCatalog.map((item) => item.category)),
   ];
   const dialog = useRef<HTMLDialogElement>(null);
@@ -43,12 +43,8 @@ export function SectionLibrary({
       (category === "All sections" || item.category === category) &&
       `${item.name} ${item.description} ${item.category}`.toLowerCase().includes(query),
   );
-  const empty =
-    (category === "All sections" || category === "Layouts") &&
-    "empty section blank layout".includes(query);
   const activePreview = sectionCatalog.find((item) => item.id === preview);
-  const selectedName =
-    choice === "empty" ? "Empty section" : sectionCatalog.find((item) => item.id === choice)?.name;
+  const selectedName = sectionCatalog.find((item) => item.id === choice)?.name;
   return (
     <dialog
       ref={dialog}
@@ -107,7 +103,7 @@ export function SectionLibrary({
             <div className={styles.libraryIntro}>
               <div>
                 <h3>Start with a section</h3>
-                <p>Choose a blank section or an editable {design?.name ?? "website"} design.</p>
+                <p>Choose an editable section template.</p>
               </div>
               <input
                 aria-label="Search sections"
@@ -117,28 +113,6 @@ export function SectionLibrary({
               />
             </div>
             <div className={styles.grid}>
-              {empty && (
-                <article className={`${styles.card} ${choice === "empty" ? styles.selected : ""}`}>
-                  <button
-                    type="button"
-                    className={styles.choose}
-                    aria-pressed={choice === "empty"}
-                    onClick={() => {
-                      setChoice("empty");
-                      setError("");
-                    }}
-                  >
-                    <div className={styles.emptyPreview}>
-                      <span>＋</span>
-                      <span>Build from scratch</span>
-                    </div>
-                    <div className={styles.caption}>
-                      <strong>Empty section</strong>
-                      <small>Add your own elements and styling.</small>
-                    </div>
-                  </button>
-                </article>
-              )}
               {items.map((item) => (
                 <article
                   key={item.id}
@@ -183,7 +157,7 @@ export function SectionLibrary({
                 </article>
               ))}
             </div>
-            {!empty && !items.length && (
+            {!items.length && (
               <p className={styles.noResults}>No sections match this search.</p>
             )}
           </div>

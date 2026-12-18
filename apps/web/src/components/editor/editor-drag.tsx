@@ -31,6 +31,8 @@ const DragContext = createContext<{
   target: string | null;
   dragging: boolean;
   canDrag: (id: string) => boolean;
+  canInsert: (type: string) => boolean;
+  rootIndex: number;
   slots: (id: string) => { key: string; label: string; ids: string[] }[];
   begin: (event: ReactPointerEvent, source: Source, label: string) => void;
 } | null>(null);
@@ -38,9 +40,11 @@ const DragContext = createContext<{
 export function EditorDragProvider({
   children,
   disabled = false,
+  scope,
 }: {
   children: ReactNode;
   disabled?: boolean;
+  scope?: string;
 }) {
   const api = useDragPuck((state) => state);
   const current = useRef({ api, disabled });
@@ -102,6 +106,8 @@ export function EditorDragProvider({
         (element) => !element.closest("[data-budgetly-drag-feedback], [data-puck-overlay-portal]"),
       );
     if (!hit) return null;
+    const surface = hit.closest<HTMLElement>("[data-editor-drag-scope]");
+    if (scope && surface?.dataset.editorDragScope !== scope) return null;
     const slot = hit.closest<HTMLElement>("[data-layer-zone]");
     if (slot)
       return {
@@ -135,13 +141,13 @@ export function EditorDragProvider({
         key: `${id}:${after ? "after" : "before"}`,
       };
     }
-    const canvas = hit.closest<HTMLElement>("[data-budgetly-canvas]");
+    const canvas = scope ? surface : hit.closest<HTMLElement>("[data-budgetly-canvas]");
     if (!canvas) return null;
     let zone = hit.closest<HTMLElement>("[data-puck-dropzone]");
     // Treat a container's padding and unused height as useful drop areas too.
     const component = hit.closest<HTMLElement>("[data-puck-component]");
-    const id = component?.dataset.puckComponent,
-      children = id ? slots(id) : [];
+    const id = component && canvas.contains(component) ? component.dataset.puckComponent : undefined;
+    const children = id ? slots(id) : [];
     if (component && id && children.length === 1 && (!zone || !component.contains(zone))) {
       const bounds = component.getBoundingClientRect();
       if (y > bounds.top + 12 && y < bounds.bottom - 12)
@@ -149,7 +155,7 @@ export function EditorDragProvider({
           `[data-puck-dropzone="${CSS.escape(`${id}:${children[0].key}`)}"]`,
         );
     }
-    if (!zone) zone = canvas.querySelector<HTMLElement>(`[data-puck-dropzone="${ROOT_ZONE}"]`);
+    if (!zone || !canvas.contains(zone)) zone = canvas.querySelector<HTMLElement>(`[data-puck-dropzone="${ROOT_ZONE}"]`);
     if (!zone) return null;
     const zoneId = zone.dataset.puckDropzone!,
       index = layerIndex(api.appState.data, api.config),
@@ -336,6 +342,8 @@ export function EditorDragProvider({
         dragging: !!view,
         target: view?.target?.key ?? null,
         canDrag,
+        canInsert: (type) => !disabled && api.getPermissions({ type }).insert,
+        rootIndex: api.appState.data.content.length,
         slots,
         begin,
       }}
@@ -388,14 +396,18 @@ function rectStyle(rect: DropRect) {
 export function useLayerDrag() {
   return useContext(DragContext);
 }
+export function EditorDragScope({
+  value, children,
+}: { value: ReturnType<typeof useLayerDrag>; children: ReactNode }) {
+  return <DragContext.Provider value={value}>{children}</DragContext.Provider>;
+}
 export function LayerEndTarget() {
-  const drag = useLayerDrag(),
-    api = useDragPuck((state) => state);
+  const drag = useLayerDrag();
   if (!drag?.dragging) return null;
   return (
     <div
       data-layer-zone={ROOT_ZONE}
-      data-layer-index={api.appState.data.content.length}
+      data-layer-index={drag.rootIndex}
       data-layer-target="root:end"
       className={`${styles.layerDropSlot} ${drag.target === "root:end" ? styles.layerDropInside : ""}`}
     >
@@ -418,7 +430,7 @@ export function DraggableElement({
 }) {
   const api = useDragPuck((state) => state),
     drag = useLayerDrag(),
-    disabled = !!drag?.disabled || !api.getPermissions({ type }).insert;
+    disabled = !(drag?.canInsert(type) ?? api.getPermissions({ type }).insert);
   return (
     <button
       type="button"

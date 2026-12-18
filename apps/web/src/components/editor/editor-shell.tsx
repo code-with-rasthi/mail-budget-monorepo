@@ -18,7 +18,7 @@ import {
   websiteConfigWithDefaults,
   WEBSITE_BLOCKS,
 } from "@/puck/website/config";
-import { websiteTemplates } from "@/puck/website/templates/registry";
+import { DEFAULT_WEBSITE_TEMPLATE, websiteTemplates } from "@/puck/website/templates/registry";
 import {
   needsLogoipsumAboutUpdate,
   needsLogoipsumHomeUpdate,
@@ -122,8 +122,7 @@ import { usePosts, websiteArticles } from "@/dashboard/posts-api";
 import { publishedArticles } from "@/content/library";
 import { articleEmailTemplate } from "@/content/email-template";
 import { EmailArticleContext } from "@/content/email-context";
-import { ContentEditor } from "@/content/editor";
-import { localDraftsHref, localNewsletterHref, publicationPostsHref, publicationWebsiteHref } from "@/lib/editor-routes";
+import { localDraftsHref, publicationWebsiteHref } from "@/lib/editor-routes";
 
 const useEditorPuck = createUsePuck();
 const websiteBlocks: EditorBlockOption[] = WEBSITE_BLOCKS.map((block) => ({
@@ -148,7 +147,6 @@ const templates: Record<EditorMode, EditorTemplate> = {
 export function EditorShell() {
   const state = useWorkspace();
   const [sessions, setSessions] = useState<Record<string, EditorSession>>({});
-  const lastWebsite = useRef("page:home");
   if (!state || state.blocked === "loading") return <EditorLoading />;
   if (state.blocked)
     return (
@@ -167,48 +165,25 @@ export function EditorShell() {
       <main className={styles.recoveryScreen}>
         <h1>Your saved draft needs recovery</h1>
         <p>
-          The local draft could not be read. Download the saved data before
-          starting a new draft. The original will also be kept as a recovery
-          copy in this browser.
+          Download the saved data before starting a new Cloudline draft. A recovery
+          copy will stay in this browser.
         </p>
         <button type="button" onClick={() => downloadDraft(state.recoveryRaw)}>
           Download saved data
         </button>
         <button type="button" onClick={restartWorkspace}>
-          Start a new local draft
+          Start with Cloudline
         </button>
       </main>
     );
   const workspace = state.workspace;
-  const view = workspace.activeView;
-  if (view === "newsletter")
-    return (
-      <ContentEditor
-        onWebsite={() => {
-          const target = lastWebsite.current;
-          changeWorkspace(
-            (current) => ({
-              ...current,
-              activeView:
-                target.startsWith("part:") ||
-                target === "article-template" ||
-                current.pages.some((page) => pageView(page.id) === target)
-                  ? target
-                  : pageView(
-                      current.pages.find((page) => page.path === "/")!.id,
-                    ),
-            }),
-            true,
-          );
-        }}
-      />
-    );
+  const view = workspace.activeView === "newsletter"
+    ? pageView(workspace.pages.find((page) => page.path === "/")!.id)
+    : workspace.activeView;
   const remote = state.remote;
   const documentKey = `${workspace.instanceId ?? "legacy"}:${workspace.templateRevision ?? 0}:${view}`;
-  const mode = view === "newsletter" ? "newsletter" : "website";
   const transition = (next: string, session: EditorSession) => {
     setSessions((previous) => ({ ...previous, [documentKey]: session }));
-    if (mode === "website") lastWebsite.current = view;
     changeWorkspace(
       (current) => ({
         ...updateDocument(current, view, session.data),
@@ -227,7 +202,7 @@ export function EditorShell() {
           ui: { itemSelector: null, itemExpanded: {} },
         }
       }
-      mode={mode}
+      mode="website"
       websiteTarget={view}
       workspace={workspace}
       savedCopies={state.copies}
@@ -238,33 +213,11 @@ export function EditorShell() {
         );
         selectWebsiteCopy(selection);
         setSessions({});
-        lastWebsite.current = "page:home";
       }}
       saveLabel={state.status}
       saveError={state.error}
       recoveryRaw={state.recoveryRaw}
       onTarget={transition}
-      onMode={(next, session) => {
-        if (next === mode) return;
-        if (next === "newsletter" && remote) {
-          changeWorkspace((current) => updateDocument(current, view, session.data), true);
-          void leaveEditor(publicationPostsHref(remote.publicationId));
-          return;
-        }
-        const target = lastWebsite.current;
-        const validTarget =
-          target.startsWith("part:") ||
-          target === "article-template" ||
-          workspace.pages.some((page) => pageView(page.id) === target);
-        transition(
-          next === "newsletter"
-            ? "newsletter"
-            : validTarget
-              ? target
-              : pageView(workspace.pages.find((page) => page.path === "/")!.id),
-          session,
-        );
-      }}
       onPageCommit={(action, id, values, session) => {
         setSessions((previous) => ({ ...previous, [documentKey]: session }));
         changeWorkspace((current) => {
@@ -363,7 +316,6 @@ function DocumentEditor({
 
 function EditorInterface({
   mode,
-  onMode,
   websiteTarget,
   onTarget,
   workspace,
@@ -394,7 +346,6 @@ function EditorInterface({
     session: EditorSession,
   ) => void;
   onTarget: (target: string, session: EditorSession) => void;
-  onMode: (mode: EditorMode, session: EditorSession) => void;
 }) {
   const api = useEditorPuck((state) => state);
   const {
@@ -529,8 +480,8 @@ function EditorInterface({
   const template = email
     ? templates.newsletter
     : (design ?? { ...templates.website, id: workspace.templateId });
-  const presets = design?.presets ?? [],
-    sectionCatalog = design?.sections ?? [];
+  const sectionDesign = design ?? websiteTemplates.get(DEFAULT_WEBSITE_TEMPLATE);
+  const presets = sectionDesign?.presets ?? [];
   const page: MockPage = {
     id: email ? "newsletter-template" : (activePage?.id ?? websiteTarget),
     name: email ? "Newsletter template" : documentNames[websiteTarget],
@@ -690,29 +641,9 @@ function EditorInterface({
   function applySection(id: string) {
     if (!sectionLibrary || email || !activePage)
       throw new Error("Open a website page to add a section.");
-    const preset = sectionCatalog.some((item) => item.id === id)
-      ? presets.find((item) => item.id === id)
-      : undefined;
-    const blocks: ComponentData[] =
-      id === "empty"
-        ? [
-            {
-              type: "Section",
-              props: {
-                ...structuredClone(api.config.components.Section.defaultProps),
-                id: "empty-section",
-                name: "Empty section",
-                content: [],
-                style: {
-                  ...api.config.components.Section.defaultProps?.style,
-                  minHeight: 180,
-                  padding: 32,
-                },
-              },
-            },
-          ]
-        : (preset?.blocks ?? []);
-    const result = insertSections(appState.data, blocks, sectionLibrary.target);
+    const preset = sectionDesign?.sections.find((item) => item.id === id);
+    if (!preset) throw new Error("Choose a section template.");
+    const result = insertSections(appState.data, preset.blocks, sectionLibrary.target);
     pendingSelection.current = { selector: result.selector };
     dispatch({ type: "setData", data: result.data });
     setSectionLibrary(null);
@@ -899,15 +830,7 @@ function EditorInterface({
                 {email ? "Export HTML" : publishing ? "Publishing…" : "Publish"}
               </button>
             </div>
-            <NavigationRail
-              mode={mode}
-              tab={tab}
-              panelOpen={panelOpen}
-              onTab={selectTab}
-              onMode={(next) => {
-                if (next !== mode) onMode(next, captureEditorSession(api));
-              }}
-            />
+            <NavigationRail tab={tab} panelOpen={panelOpen} onTab={selectTab} />
             {panelOpen && (
               <EditorSidebar
                 tab={tab}
@@ -964,16 +887,6 @@ function EditorInterface({
                       >
                         Edit article template
                       </button>
-                      <Link
-                        href={remote ? publicationPostsHref(remote.publicationId) : localNewsletterHref}
-                        onClick={(event) => {
-                          if (!remote) return flushWorkspace();
-                          event.preventDefault();
-                          void leaveEditor(publicationPostsHref(remote.publicationId));
-                        }}
-                      >
-                        Write articles ↗
-                      </Link>
                     </div>
                   ) : (
                     <div className={styles.websiteTools}>
@@ -998,16 +911,6 @@ function EditorInterface({
                       >
                         Use shared body
                       </button>
-                      <Link
-                        href={remote ? publicationPostsHref(remote.publicationId) : localNewsletterHref}
-                        onClick={(event) => {
-                          if (!remote) return flushWorkspace();
-                          event.preventDefault();
-                          void leaveEditor(publicationPostsHref(remote.publicationId));
-                        }}
-                      >
-                        Write articles ↗
-                      </Link>
                     </div>
                   )
                 }
@@ -1205,10 +1108,7 @@ function EditorInterface({
                     ) && (
                       <div className={styles.emptyPageSections}>
                         <strong>Start building this page</strong>
-                        <p>
-                          Add an empty section or choose a{" "}
-                          {design?.name ?? "website"} design.
-                        </p>
+                        <p>Choose a section template to get started.</p>
                         <button
                           type="button"
                           onClick={() => openSectionLibrary({ end: true })}
@@ -1489,6 +1389,7 @@ function EditorInterface({
           <SectionInsertionControl />
           {sectionLibrary && (
             <SectionLibrary
+              design={sectionDesign}
               location={
                 "afterId" in sectionLibrary.target
                   ? `Add below ${sections.find((item) => item.id === (sectionLibrary.target as { afterId: string }).afterId)?.name ?? "the selected section"}`

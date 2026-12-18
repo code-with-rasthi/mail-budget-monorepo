@@ -12,11 +12,30 @@ export type BodyStyle = {
   radius: number;
   align: "left" | "center" | "right";
 };
+export const BODY_HEADING_LEVELS = ["h1", "h2", "h3", "h4", "h5", "h6"] as const;
+export type BodyHeadingLevel = (typeof BODY_HEADING_LEVELS)[number];
+export const BODY_HEADING_SIZES: Record<BodyHeadingLevel, number> = {
+  h1: 32,
+  h2: 24,
+  h3: 20,
+  h4: 16,
+  h5: 14,
+  h6: 12,
+};
+
+export function bodyHeadingLevel(value: unknown): BodyHeadingLevel {
+  return BODY_HEADING_LEVELS.find((level) => level === value) ?? "h2";
+}
+
+type BodyHeadingStyle = Omit<BodyStyle, "fontSize"> & { fontSize?: number };
+
 type Shared = { name: string; style: BodyStyle };
 export type BodyProps = {
   BodyText: Shared & { html: RichText };
-  BodyHeading: Shared & { html: RichText; level: "h2" | "h3" };
+  BodyHeading: Omit<Shared, "style"> & { html: RichText; level: BodyHeadingLevel; style: BodyHeadingStyle };
+  BodyList: Shared & { html: RichText };
   BodyImage: Shared & { src: string; alt: string };
+  BodyVideo: Shared & { url: string; thumbnail: string; title: string };
   BodyButton: Shared & { label: string; href: string };
   BodyDivider: Shared;
   BodyColumns: Shared & { left: Slot; right: Slot };
@@ -28,15 +47,21 @@ export type AuthorProfile = {
   publicationId: string;
   displayName: string;
   avatarUrl: string;
+  avatarAssetId?: string | null;
   bio: string;
   userId?: string;
 };
+export type PostCategory = { id: string; name: string };
 export type ArticleDocument = Article & {
   authorIds?: string[];
   /** Public profile snapshot; access roles never belong in a post. */
   authors?: AuthorProfile[];
   slug: string;
   excerpt: string;
+  categories?: PostCategory[];
+  categoryNames?: string[];
+  publicationDate?: string | null;
+  publicHref?: string;
   emailSubject: string;
   emailPreheader: string;
   body: BodyData;
@@ -74,19 +99,21 @@ export const CONTENT_KEY = "budgetly:content:flywill:v1";
 export const BODY_TYPES = [
   "BodyText",
   "BodyHeading",
+  "BodyList",
   "BodyImage",
+  "BodyVideo",
   "BodyButton",
   "BodyDivider",
   "BodyColumns",
   "BodyContainer",
 ] as const;
-export const defaultBodyStyle: BodyStyle = {
+export const defaultBodyHeadingStyle: BodyHeadingStyle = {
   color: "#243247",
   background: "#FFFFFF",
-  fontSize: 18,
   lineHeight: 1.7,
   padding: 12,
   gap: 24,
   radius: 8,
   align: "left",
 };
+export const defaultBodyStyle: BodyStyle = { ...defaultBodyHeadingStyle, fontSize: 16 };

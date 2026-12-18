@@ -1,0 +1,46 @@
+.page {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  padding: 24px;
+  background: #f6f7f9;
+  color: #182336;
+}
+.panel {
+  width: min(100%, 460px);
+  border: 1px solid #e0e5ed;
+  border-radius: 16px;
+  background: #fff;
+  padding: clamp(24px, 6vw, 44px);
+}
+.brand {
+  margin-bottom: 24px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.panel h1 {
+  margin-bottom: 10px;
+  font-size: 28px;
+  line-height: 1.2;
+  font-weight: 650;
+}
+.panel p {
+  line-height: 1.55;
+}
+.panel button {
+  margin-top: 24px;
+  padding: 10px 15px;
+  border-radius: 8px;
+  background: #17233b;
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+.panel button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.error {
+  margin-top: 12px;
+  color: #a22122;
+}

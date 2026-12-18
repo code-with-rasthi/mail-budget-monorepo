@@ -37,6 +37,11 @@ export const logoipsumTemplate: WebsiteTemplate = {
   layouts: [
     { id: "blank", name: "Blank page", data: logoipsumBlank },
     { id: "home", name: "Logoipsum Home", data: logoipsumHome },
+    logoipsumAboutPage,
+    logoipsumNewsletterPage,
+    logoipsumContactPage,
+    logoipsumPrivacyPage,
+    logoipsumAdvertisePage,
   ],
   parts: { header: logoipsumHeader, footer: logoipsumFooter },
   articleTemplate: logoipsumArticle,

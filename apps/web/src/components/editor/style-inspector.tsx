@@ -19,6 +19,7 @@ import { SpacingControl } from "./spacing-control";
 import { BorderWidthControl } from "./border-width-control";
 import type { BlockStyle, MockLayer } from "./mock-data";
 import { EMAIL_FONTS } from "@/puck/newsletter/render";
+import { emailFooterLogoWidth, FOOTER_LOGO_SIZE } from "@/puck/newsletter/footer";
 import { getBackgroundType } from "@/puck/website/background";
 import { inspectorControls } from "@/puck/shared/inspector-controls";
 import styles from "./editor-shell.module.css";
@@ -77,6 +78,50 @@ export function Disclosure({
   );
 }
 
+type NumberInputProps = {
+  id?: string;
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  onChange: (value: number) => void;
+};
+
+function NumberInput({ id, label, value, min, max, step = 1, onChange }: NumberInputProps) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      id={id}
+      type="number"
+      aria-label={label}
+      value={draft ?? value}
+      min={min}
+      max={max}
+      step={step}
+      onChange={(event) => {
+        const { value: text, valueAsNumber } = event.currentTarget;
+        setDraft(text);
+        if (Number.isFinite(valueAsNumber) && valueAsNumber >= min && valueAsNumber <= max && valueAsNumber !== value)
+          onChange(valueAsNumber);
+      }}
+      onBlur={(event) => {
+        const number = event.currentTarget.valueAsNumber;
+        setDraft(null);
+        if (draft === null || !Number.isFinite(number)) return;
+        const bounded = Math.min(max, Math.max(min, number));
+        if (bounded !== value) onChange(bounded);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          event.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}
+
 export function Numeric({
   label,
   value,
@@ -98,18 +143,7 @@ export function Numeric({
     <label className={styles.fieldRow}>
       <span>{label}</span>
       <span className={styles.numberField}>
-        <input
-          type="number"
-          aria-label={label}
-          value={value}
-          min={min}
-          max={max}
-          step={step}
-          onChange={(event) => {
-            const number = Number(event.target.value);
-            if (Number.isFinite(number)) onChange(Math.min(max, Math.max(min, number)));
-          }}
-        />
+        <NumberInput label={label} value={value} min={min} max={max} step={step} onChange={onChange} />
         {unit && <span>{unit}</span>}
       </span>
     </label>
@@ -850,21 +884,13 @@ function InspectorPanel({
             )}
             <div className={styles.dimensionRow}>
               <label htmlFor="font-size">Size</label>
-              <input
+              <NumberInput
                 id="font-size"
-                aria-label="Font size"
-                type="number"
+                label="Font size"
                 min={email ? 8 : 1}
                 max={email ? 72 : 160}
                 value={value.fontSize}
-                onChange={(event) =>
-                  onChange({
-                    fontSize: Math.min(
-                      email ? 72 : 160,
-                      Math.max(email ? 8 : 1, Number(event.target.value)),
-                    ),
-                  })
-                }
+                onChange={(fontSize) => onChange({ fontSize })}
               />
               <div className={styles.selectField}>
                 <select
@@ -897,6 +923,19 @@ function InspectorPanel({
               unit="×"
               onChange={(lineHeight) => onChange({ lineHeight })}
             />
+          </Disclosure>
+        )}
+        {has("footerLogoWidth") && (
+          <Disclosure title="Publication logo" initialOpen>
+            <Numeric
+              label="Logo width"
+              value={emailFooterLogoWidth(value.footerLogoWidth)}
+              min={FOOTER_LOGO_SIZE.min}
+              max={FOOTER_LOGO_SIZE.max}
+              unit="px"
+              onChange={(footerLogoWidth) => onChange({ footerLogoWidth })}
+            />
+            <p className={styles.fieldHint}>Change the logo in Settings → Branding and the mailing address in Settings → General.</p>
           </Disclosure>
         )}
         {(has("imageAlt") || has("imageFit")) && (

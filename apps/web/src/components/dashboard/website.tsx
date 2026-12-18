@@ -16,7 +16,6 @@ import {
   applyWebsiteTemplate,
   canEditWebsite,
   catalogCard,
-  createBlankWebsite,
   templatePagePaths,
   useWebCatalog,
   useWebsiteOverview,
@@ -566,17 +565,12 @@ function WebsiteSetup({
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState("");
 
-  async function start(template?: DashboardTemplate) {
+  async function start(template: DashboardTemplate) {
     if (!canEdit || applying) return;
     setApplying(true);
     setPreview(null);
     setError("");
     try {
-      if (!template) {
-        await createBlankWebsite(publication.id);
-        window.location.assign(publicationEditorHref(publication.id));
-        return;
-      }
       const site = await applyWebsiteTemplate(publication.id, template.id);
       onCreated(site);
       record("Applied the " + template.name + " website design.");
@@ -596,7 +590,7 @@ function WebsiteSetup({
     <>
       <Empty
         title="Your website isn't set up yet"
-        description="Start from scratch or choose a template to create your website draft."
+        description="Choose a template to create your website draft."
       />
       <section className={s.websiteStarter}>
         <div className={s.sectionHeader}>
@@ -611,23 +605,6 @@ function WebsiteSetup({
         {error && <p role="alert" className={s.error}>{error}</p>}
         {applying && <p role="status" className={s.muted}>Creating your website draft…</p>}
         <div className={s.templateGrid} aria-busy={applying}>
-          <article className={s.templateCard}>
-            <div className={s.templateVisual + " " + s.blankWebsiteVisual} aria-hidden="true">
-              <Icon name="plus" size={38} />
-            </div>
-            <div className={s.templateCardInfo}>
-              <div className={s.inlineTitle}>
-                <h3>Start from scratch</h3>
-              </div>
-              <p>Build your own layout from a blank Home page.</p>
-              <div>
-                <Button onClick={() => void start()} disabled={!canEdit || applying}>
-                  Create blank website
-                  <Icon name="arrow" size={13} />
-                </Button>
-              </div>
-            </div>
-          </article>
           {catalog.state === "ready" && catalog.value.map((entry) => {
             const template = catalogCard(entry, templates);
             return (
