@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError, homeFor, safeNext, type Me } from "@/lib/api";
 import {
   AuthHeading,
@@ -39,6 +39,58 @@ function useSignedInRedirect(next: string) {
   return checking;
 }
 
+function EmailAuthForm({
+  label,
+  busy,
+  onToggle,
+  onSubmit,
+  children,
+}: {
+  label: string;
+  busy: boolean;
+  onToggle: () => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  children: ReactNode;
+}) {
+  const formId = useId();
+  const [open, setOpen] = useState(false);
+
+  return (
+    <>
+      <button
+        type="button"
+        className={s.signInOption}
+        aria-expanded={open}
+        aria-controls={formId}
+        onClick={() => {
+          onToggle();
+          setOpen((expanded) => !expanded);
+        }}
+        disabled={busy}
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          aria-hidden="true"
+        >
+          <rect x="3" y="5" width="18" height="14" rx="2" />
+          <path d="m4 7 8 6 8-6" />
+        </svg>
+        {label}
+      </button>
+      <div id={formId} hidden={!open}>
+        {open && (
+          <form className={s.form} onSubmit={onSubmit}>
+            {children}
+          </form>
+        )}
+      </div>
+    </>
+  );
+}
+
 export function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
@@ -48,7 +100,7 @@ export function LoginForm() {
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function submit(e: React.FormEvent<HTMLFormElement>) {
+  async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
     setBusy(true);
@@ -68,34 +120,42 @@ export function LoginForm() {
   if (checking) return <Loading label="Checking your session…" />;
   return (
     <>
-      <AuthHeading title="Welcome back">Log in to keep writing for your readers.</AuthHeading>
-      <GoogleButton
-        label="Continue with Google"
-        redirectTo={"/onboarding?next=" + encodeURIComponent(next)}
-      />
-      <form className={s.form} onSubmit={submit}>
+      <AuthHeading title="Welcome to Mail Budget!">Publish. Grow. Connect.</AuthHeading>
+      <div className={s.authOptions}>
         {oauthError && !error && <FormAlert>{oauthError}</FormAlert>}
-        {error && !error.fieldErrors.length && <FormAlert>{error.message}</FormAlert>}
-        <TextField
-          label="Email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          required
-          maxLength={254}
-          placeholder="you@example.com"
-          error={error?.field("email")}
+        <GoogleButton
+          label="Sign in with Google"
+          redirectTo={"/onboarding?next=" + encodeURIComponent(next)}
         />
-        <PasswordField
-          label="Password"
-          name="password"
-          autoComplete="current-password"
-          required
-          maxLength={128}
-          error={error?.field("password")}
-        />
-        <SubmitButton busy={busy}>{busy ? "Logging in…" : "Log in"}</SubmitButton>
-      </form>
+        <EmailAuthForm
+          label="Sign in with Email"
+          busy={busy}
+          onToggle={() => setError(null)}
+          onSubmit={submit}
+        >
+          {error && !error.fieldErrors.length && <FormAlert>{error.message}</FormAlert>}
+          <TextField
+            label="Email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            required
+            maxLength={254}
+            placeholder="you@example.com"
+            error={error?.field("email")}
+            autoFocus
+          />
+          <PasswordField
+            label="Password"
+            name="password"
+            autoComplete="current-password"
+            required
+            maxLength={128}
+            error={error?.field("password")}
+          />
+          <SubmitButton busy={busy}>{busy ? "Logging in…" : "Log in"}</SubmitButton>
+        </EmailAuthForm>
+      </div>
       <p className={s.switch}>
         New to Mail Budget?{" "}
         <Link href={"/signup" + (params.get("next") ? "?next=" + encodeURIComponent(next) : "")}>
@@ -114,7 +174,7 @@ export function SignupForm() {
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function submit(e: React.FormEvent<HTMLFormElement>) {
+  async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
     const name = String(data.get("name") ?? "").trim();
@@ -142,52 +202,60 @@ export function SignupForm() {
       <AuthHeading title="Create your account">
         Start your publication in a few minutes. No card needed.
       </AuthHeading>
-      <GoogleButton
-        label="Sign up with Google"
-        redirectTo={"/onboarding?next=" + encodeURIComponent(next)}
-      />
-      <form className={s.form} onSubmit={submit}>
-        {error && !error.fieldErrors.length && (
-          <FormAlert>
-            {error.message}
-            {error.status === 409 && (
-              <>
-                {" "}
-                <Link href="/login">Go to log in</Link>
-              </>
-            )}
-          </FormAlert>
-        )}
-        <TextField
-          label="Your name"
-          name="name"
-          autoComplete="name"
-          maxLength={100}
-          placeholder="Alex Morgan"
-          error={error?.field("name")}
+      <div className={s.authOptions}>
+        <GoogleButton
+          label="Sign up with Google"
+          redirectTo={"/onboarding?next=" + encodeURIComponent(next)}
         />
-        <TextField
-          label="Email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          required
-          maxLength={254}
-          placeholder="you@example.com"
-          error={error?.field("email")}
-        />
-        <PasswordField
-          label="Password"
-          name="password"
-          autoComplete="new-password"
-          required
-          minLength={8}
-          maxLength={128}
-          hint="At least 8 characters."
-          error={error?.field("password")}
-        />
-        <SubmitButton busy={busy}>{busy ? "Creating account…" : "Create account"}</SubmitButton>
-      </form>
+        <EmailAuthForm
+          label="Sign up with Email"
+          busy={busy}
+          onToggle={() => setError(null)}
+          onSubmit={submit}
+        >
+          {error && !error.fieldErrors.length && (
+            <FormAlert>
+              {error.message}
+              {error.status === 409 && (
+                <>
+                  {" "}
+                  <Link href="/login">Go to log in</Link>
+                </>
+              )}
+            </FormAlert>
+          )}
+          <TextField
+            label="Your name"
+            name="name"
+            autoComplete="name"
+            maxLength={100}
+            placeholder="Alex Morgan"
+            error={error?.field("name")}
+            autoFocus
+          />
+          <TextField
+            label="Email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            required
+            maxLength={254}
+            placeholder="you@example.com"
+            error={error?.field("email")}
+          />
+          <PasswordField
+            label="Password"
+            name="password"
+            autoComplete="new-password"
+            required
+            minLength={8}
+            maxLength={128}
+            hint="At least 8 characters."
+            error={error?.field("password")}
+          />
+          <SubmitButton busy={busy}>{busy ? "Creating account…" : "Create account"}</SubmitButton>
+        </EmailAuthForm>
+      </div>
       <p className={s.switch}>
         Already have an account?{" "}
         <Link href={"/login" + (params.get("next") ? "?next=" + encodeURIComponent(next) : "")}>
