@@ -75,6 +75,7 @@ export function emailArticleHeader(data: NewsletterData, imageOnly = false) {
   }
   return {
     imageOnly,
+    readOnlinePosition: data.root.props?.readOnlinePosition ?? "bottom",
     targetId: imageOnly ? header?.props.id : body || data.root.props?.articleHeader ? (header ?? body)?.props.id : undefined,
     visibility,
     styles: data.root.props?.articleHeaderStyles,

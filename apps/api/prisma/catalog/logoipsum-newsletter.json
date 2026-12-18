@@ -2,7 +2,7 @@
   "key": "logoipsum-newsletter",
   "kind": "EMAIL",
   "name": "Logoipsum Newsletter",
-  "description": "An editorial newsletter with a Logoipsum masthead and burgundy accents.",
+  "description": "The Logoipsum banner, illustrated stories, and a burgundy Quick Hits section.",
   "design": {
     "name": "Logoipsum Newsletter",
     "body": {
@@ -11,301 +11,956 @@
       },
       "content": [
         {
-          "type": "BodyText",
+          "type": "BodyContainer",
           "props": {
             "id": "logoipsum-issue-intro",
-            "name": "Issue introduction",
+            "name": "Today’s brief",
             "style": {
-              "color": "#263542",
-              "background": "#FFFFFF",
-              "fontSize": 18,
-              "lineHeight": 1.7,
-              "padding": 8,
+              "color": "#637085",
+              "background": "transparent",
+              "lineHeight": 1.6,
+              "padding": 6,
               "gap": 24,
-              "radius": 8,
-              "align": "left"
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
             },
-            "html": "<p>Some discoveries start with looking again. In this issue we revisit familiar places, routines, and conversations to see what a different point of view can reveal.</p>"
+            "content": [
+              {
+                "type": "BodyContainer",
+                "props": {
+                  "id": "logoipsum-issue-intro-card",
+                  "name": "Today’s brief panel",
+                  "style": {
+                    "color": "#637085",
+                    "background": "#FFFFFF",
+                    "lineHeight": 1.6,
+                    "padding": 17,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "left",
+                    "fontSize": 14,
+                    "borderColor": "#DFD0CC",
+                    "borderWidth": 1
+                  },
+                  "content": [
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "logoipsum-issue-opening",
+                        "name": "Issue introduction",
+                        "html": "<p><strong>Good morning, and welcome to the 2,140 people who joined us this week.</strong><br />Small teams are quietly beating big ones. New data shows groups of five to eight people ship work twice as often, and large companies are starting to copy them.</p><p><strong>Also today:</strong> a smarter way to plan your week, the first real rules for AI at work, and a ten-minute habit from one of our readers.</p><p><strong>In today’s brief:</strong></p>",
+                        "style": {
+                          "color": "#637085",
+                          "background": "transparent",
+                          "lineHeight": 1.6,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyList",
+                      "props": {
+                        "id": "logoipsum-issue-brief-list",
+                        "name": "In today’s brief",
+                        "html": "<ul><li>Small teams are beating big ones</li><li>The new rules of working with AI tools</li><li>A ten-minute habit for better ideas</li><li>Trending tools and everything else today</li></ul>",
+                        "style": {
+                          "color": "#637085",
+                          "background": "transparent",
+                          "lineHeight": 1.6,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
           }
         },
         {
-          "type": "BodyHeading",
+          "type": "BodyContainer",
           "props": {
-            "id": "logoipsum-issue-architecture-title",
-            "name": "Looking beyond the familiar heading",
-            "level": "h2",
-            "html": "Looking beyond the familiar",
+            "id": "logoipsum-issue-workplace",
+            "name": "Workplace",
             "style": {
-              "color": "#612624",
-              "background": "#FFFFFF",
-              "fontSize": 24,
-              "lineHeight": 1.7,
-              "padding": 8,
+              "color": "#637085",
+              "background": "transparent",
+              "lineHeight": 1.6,
+              "padding": 6,
               "gap": 24,
-              "radius": 8,
-              "align": "left"
-            }
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            },
+            "content": [
+              {
+                "type": "BodyContainer",
+                "props": {
+                  "id": "logoipsum-issue-workplace-card",
+                  "name": "Workplace panel",
+                  "style": {
+                    "color": "#637085",
+                    "background": "#FFFFFF",
+                    "lineHeight": 1.6,
+                    "padding": 17,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "left",
+                    "fontSize": 14,
+                    "borderColor": "#DFD0CC",
+                    "borderWidth": 1
+                  },
+                  "content": [
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "logoipsum-issue-workplace-label",
+                        "name": "WORKPLACE",
+                        "html": "WORKPLACE",
+                        "style": {
+                          "color": "#637085",
+                          "background": "transparent",
+                          "lineHeight": 1.3,
+                          "padding": 3,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 11
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyHeading",
+                      "props": {
+                        "id": "logoipsum-issue-workplace-title",
+                        "name": "Small teams are beating big ones",
+                        "html": "✱  Small teams are beating big ones",
+                        "level": "h2",
+                        "style": {
+                          "color": "#742D2C",
+                          "background": "transparent",
+                          "lineHeight": 1.3,
+                          "padding": 3,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 19
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyImage",
+                      "props": {
+                        "id": "logoipsum-issue-workplace-image",
+                        "name": "Workplace photo",
+                        "src": "/templates/logoipsum/newsletter/stories/workplace.png",
+                        "alt": "Colleagues behind office windows with a city reflected in the glass",
+                        "style": {
+                          "color": "#637085",
+                          "background": "transparent",
+                          "lineHeight": 1.6,
+                          "padding": 3,
+                          "gap": 24,
+                          "radius": 6,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "logoipsum-issue-workplace-text",
+                        "name": "Workplace story",
+                        "html": "<p>A new study of 1,200 companies found that teams of five to eight people ship work about twice as often as larger groups, and lose far less time to meetings.</p><p><strong>Why it matters:</strong> Smaller teams have fewer handoffs and can make decisions closer to the work.</p>",
+                        "style": {
+                          "color": "#637085",
+                          "background": "transparent",
+                          "lineHeight": 1.6,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyList",
+                      "props": {
+                        "id": "logoipsum-issue-workplace-takeaways",
+                        "name": "What small teams do differently",
+                        "html": "<ul><li>Give one person clear ownership of each decision.</li><li>Write down the next step so fewer conversations need a meeting.</li><li>Check what shipped at the end of each week.</li></ul>",
+                        "style": {
+                          "color": "#637085",
+                          "background": "transparent",
+                          "lineHeight": 1.6,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "logoipsum-issue-workplace-closing",
+                        "name": "Workplace takeaway",
+                        "html": "<p><strong>Try this:</strong> Give one small team a goal it can own from start to finish, then see how quickly it gets to a useful first version.</p>",
+                        "style": {
+                          "color": "#637085",
+                          "background": "transparent",
+                          "lineHeight": 1.6,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
           }
         },
         {
-          "type": "BodyImage",
+          "type": "BodyContainer",
           "props": {
-            "id": "logoipsum-issue-architecture-image",
-            "name": "Looking beyond the familiar image",
-            "src": "/templates/logoipsum/newsletter/sample/architecture-perspectives.png",
-            "alt": "A blue tower at dusk beside a street-level view of glass buildings",
+            "id": "logoipsum-issue-partner",
+            "name": "Partner feature",
             "style": {
-              "color": "#263542",
-              "background": "#FFFFFF",
-              "fontSize": 16,
-              "lineHeight": 1.7,
-              "padding": 0,
+              "color": "#637085",
+              "background": "transparent",
+              "lineHeight": 1.6,
+              "padding": 6,
               "gap": 24,
-              "radius": 5,
-              "align": "left"
-            }
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            },
+            "content": [
+              {
+                "type": "BodyContainer",
+                "props": {
+                  "id": "logoipsum-issue-partner-card",
+                  "name": "Partner feature panel",
+                  "style": {
+                    "color": "#637085",
+                    "background": "#FFFFFF",
+                    "lineHeight": 1.6,
+                    "padding": 17,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "left",
+                    "fontSize": 14,
+                    "borderColor": "#DFD0CC",
+                    "borderWidth": 1
+                  },
+                  "content": [
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "logoipsum-issue-partner-label",
+                        "name": "PARTNER FEATURE",
+                        "html": "PARTNER FEATURE",
+                        "style": {
+                          "color": "#637085",
+                          "background": "transparent",
+                          "lineHeight": 1.3,
+                          "padding": 3,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 11
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyHeading",
+                      "props": {
+                        "id": "logoipsum-issue-partner-title",
+                        "name": "Plan your entire week in five minutes",
+                        "html": "✱  Plan your entire week in five minutes",
+                        "level": "h2",
+                        "style": {
+                          "color": "#742D2C",
+                          "background": "transparent",
+                          "lineHeight": 1.3,
+                          "padding": 3,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 19
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyImage",
+                      "props": {
+                        "id": "logoipsum-issue-partner-image",
+                        "name": "Glass office towers",
+                        "src": "/templates/logoipsum/about/glass-office-towers.png",
+                        "alt": "A street-level view of glass office towers",
+                        "style": {
+                          "color": "#637085",
+                          "background": "transparent",
+                          "lineHeight": 1.6,
+                          "padding": 3,
+                          "gap": 24,
+                          "radius": 6,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "logoipsum-issue-partner-copy",
+                        "name": "Partner feature copy",
+                        "html": "<p>Northwind brings your calendar, priorities, and team check-ins into one place so you can see what matters this week.</p><p><strong>A simpler weekly plan</strong></p>",
+                        "style": {
+                          "color": "#637085",
+                          "background": "transparent",
+                          "lineHeight": 1.6,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyList",
+                      "props": {
+                        "id": "logoipsum-issue-partner-list",
+                        "name": "Weekly planning steps",
+                        "html": "<ul><li>Pick the three things that need your attention.</li><li>Set aside time for work that needs focus.</li><li>Share the plan with your team.</li></ul>",
+                        "style": {
+                          "color": "#637085",
+                          "background": "transparent",
+                          "lineHeight": 1.6,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
           }
         },
         {
-          "type": "BodyText",
+          "type": "BodyContainer",
           "props": {
-            "id": "logoipsum-issue-architecture-text",
-            "name": "Looking beyond the familiar copy",
-            "html": "<p>The same building can feel completely different from the pavement and from across the city. Try looking at a familiar place from a different distance before deciding what makes it memorable.</p>",
+            "id": "logoipsum-issue-technology",
+            "name": "Technology",
             "style": {
-              "color": "#263542",
-              "background": "#FFFFFF",
-              "fontSize": 16,
-              "lineHeight": 1.7,
-              "padding": 8,
+              "color": "#637085",
+              "background": "transparent",
+              "lineHeight": 1.6,
+              "padding": 6,
               "gap": 24,
-              "radius": 8,
-              "align": "left"
-            }
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            },
+            "content": [
+              {
+                "type": "BodyContainer",
+                "props": {
+                  "id": "logoipsum-issue-technology-card",
+                  "name": "Technology panel",
+                  "style": {
+                    "color": "#637085",
+                    "background": "#FFFFFF",
+                    "lineHeight": 1.6,
+                    "padding": 17,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "left",
+                    "fontSize": 14,
+                    "borderColor": "#DFD0CC",
+                    "borderWidth": 1
+                  },
+                  "content": [
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "logoipsum-issue-technology-label",
+                        "name": "TECHNOLOGY",
+                        "html": "TECHNOLOGY",
+                        "style": {
+                          "color": "#637085",
+                          "background": "transparent",
+                          "lineHeight": 1.3,
+                          "padding": 3,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 11
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyHeading",
+                      "props": {
+                        "id": "logoipsum-issue-technology-title",
+                        "name": "The new rules of working with AI tools",
+                        "html": "✱  The new rules of working with AI tools",
+                        "level": "h2",
+                        "style": {
+                          "color": "#742D2C",
+                          "background": "transparent",
+                          "lineHeight": 1.3,
+                          "padding": 3,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 19
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyImage",
+                      "props": {
+                        "id": "logoipsum-issue-technology-image",
+                        "name": "AI tools photo",
+                        "src": "/templates/logoipsum/newsletter/stories/technology.png",
+                        "alt": "A person wearing a virtual reality headset beside a laptop and sticky notes",
+                        "style": {
+                          "color": "#637085",
+                          "background": "transparent",
+                          "lineHeight": 1.6,
+                          "padding": 3,
+                          "gap": 24,
+                          "radius": 6,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "logoipsum-issue-technology-text",
+                        "name": "Technology story",
+                        "html": "<p>Companies are writing their first real policies for AI at work. Most now say which tools people can use, what information can be shared, and when a person needs to review the result.</p><p><strong>What to look for:</strong></p>",
+                        "style": {
+                          "color": "#637085",
+                          "background": "transparent",
+                          "lineHeight": 1.6,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyList",
+                      "props": {
+                        "id": "logoipsum-issue-technology-list",
+                        "name": "AI rules at work",
+                        "html": "<ul><li>Use approved tools when working with company information.</li><li>Have a person review anything a customer will see.</li><li>Tell teammates when an AI tool helped produce the work.</li></ul>",
+                        "style": {
+                          "color": "#637085",
+                          "background": "transparent",
+                          "lineHeight": 1.6,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
           }
         },
         {
-          "type": "BodyHeading",
+          "type": "BodyContainer",
           "props": {
-            "id": "logoipsum-issue-workplace-title",
-            "name": "The power of a different perspective heading",
-            "level": "h2",
-            "html": "The power of a different perspective",
+            "id": "logoipsum-issue-quick-hits",
+            "name": "Quick Hits",
             "style": {
-              "color": "#612624",
-              "background": "#FFFFFF",
-              "fontSize": 24,
-              "lineHeight": 1.7,
-              "padding": 8,
+              "color": "#637085",
+              "background": "transparent",
+              "lineHeight": 1.6,
+              "padding": 6,
               "gap": 24,
-              "radius": 8,
-              "align": "left"
-            }
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            },
+            "content": [
+              {
+                "type": "BodyContainer",
+                "props": {
+                  "id": "logoipsum-issue-quick-hits-card",
+                  "name": "Quick Hits panel",
+                  "style": {
+                    "color": "#637085",
+                    "background": "#3B1716",
+                    "lineHeight": 1.6,
+                    "padding": 28,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "left",
+                    "fontSize": 14,
+                    "borderColor": "#DFD0CC",
+                    "borderWidth": 0,
+                    "gradientTo": "#742D2C",
+                    "gradientAngle": 135
+                  },
+                  "content": [
+                    {
+                      "type": "BodyHeading",
+                      "props": {
+                        "id": "logoipsum-quick-hits-heading",
+                        "name": "Quick Hits heading",
+                        "html": "Quick Hits",
+                        "level": "h2",
+                        "style": {
+                          "color": "#FFFFFF",
+                          "background": "transparent",
+                          "lineHeight": 1.2,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "center",
+                          "fontSize": 27
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
           }
         },
         {
-          "type": "BodyImage",
+          "type": "BodyContainer",
           "props": {
-            "id": "logoipsum-issue-workplace-image",
-            "name": "The power of a different perspective image",
-            "src": "/templates/logoipsum/newsletter/sample/workplace-perspectives.png",
-            "alt": "Colleagues at work, hands on a laptop, and silhouettes behind office windows",
+            "id": "logoipsum-issue-reader-tip",
+            "name": "Reader tip of the week",
             "style": {
-              "color": "#263542",
-              "background": "#FFFFFF",
-              "fontSize": 16,
-              "lineHeight": 1.7,
-              "padding": 0,
+              "color": "#637085",
+              "background": "transparent",
+              "lineHeight": 1.6,
+              "padding": 6,
               "gap": 24,
-              "radius": 5,
-              "align": "left"
-            }
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            },
+            "content": [
+              {
+                "type": "BodyContainer",
+                "props": {
+                  "id": "logoipsum-issue-reader-tip-card",
+                  "name": "Reader tip of the week panel",
+                  "style": {
+                    "color": "#637085",
+                    "background": "#FFFFFF",
+                    "lineHeight": 1.6,
+                    "padding": 17,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "left",
+                    "fontSize": 14,
+                    "borderColor": "#DFD0CC",
+                    "borderWidth": 1
+                  },
+                  "content": [
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "logoipsum-issue-reader-label",
+                        "name": "READER TIP OF THE WEEK",
+                        "html": "READER TIP OF THE WEEK",
+                        "style": {
+                          "color": "#637085",
+                          "background": "transparent",
+                          "lineHeight": 1.3,
+                          "padding": 3,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 11
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyHeading",
+                      "props": {
+                        "id": "logoipsum-issue-reader-title",
+                        "name": "A ten-minute habit for better ideas",
+                        "html": "✱  A ten-minute habit for better ideas",
+                        "level": "h2",
+                        "style": {
+                          "color": "#742D2C",
+                          "background": "transparent",
+                          "lineHeight": 1.3,
+                          "padding": 3,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 19
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyImage",
+                      "props": {
+                        "id": "logoipsum-issue-reader-image",
+                        "name": "Ideas photo",
+                        "src": "/templates/logoipsum/newsletter/stories/reader-ideas.png",
+                        "alt": "A light bulb in front of a wall of colourful sticky notes",
+                        "style": {
+                          "color": "#637085",
+                          "background": "transparent",
+                          "lineHeight": 1.6,
+                          "padding": 3,
+                          "gap": 24,
+                          "radius": 6,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "logoipsum-issue-reader-intro",
+                        "name": "Reader tip introduction",
+                        "html": "<p>This week’s tip comes from reader Sam Ortiz, a product lead in Leeds:</p>",
+                        "style": {
+                          "color": "#637085",
+                          "background": "transparent",
+                          "lineHeight": 1.6,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyContainer",
+                      "props": {
+                        "id": "logoipsum-issue-reader-quote",
+                        "name": "Reader quote",
+                        "style": {
+                          "color": "#637085",
+                          "background": "#F6F2F1",
+                          "lineHeight": 1.6,
+                          "padding": 12,
+                          "gap": 24,
+                          "radius": 5,
+                          "align": "left",
+                          "fontSize": 14,
+                          "borderColor": "#DFD0CC",
+                          "borderWidth": 1
+                        },
+                        "content": [
+                          {
+                            "type": "BodyText",
+                            "props": {
+                              "id": "logoipsum-issue-reader-quote-text",
+                              "name": "Quote text",
+                              "html": "“Every morning I write ten ideas on sticky notes before I open my inbox. Most are bad. About one a week is great, and that one is worth the other sixty-nine.”",
+                              "style": {
+                                "color": "#637085",
+                                "background": "transparent",
+                                "lineHeight": 1.6,
+                                "padding": 0,
+                                "gap": 24,
+                                "radius": 0,
+                                "align": "left",
+                                "fontSize": 14
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "logoipsum-issue-reader-outro",
+                        "name": "Reader reply prompt",
+                        "html": "<p>Have a habit that works for you? <strong>Reply to this email</strong> and it could be featured next week.</p>",
+                        "style": {
+                          "color": "#637085",
+                          "background": "transparent",
+                          "lineHeight": 1.6,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
           }
         },
         {
-          "type": "BodyText",
+          "type": "BodyContainer",
           "props": {
-            "id": "logoipsum-issue-workplace-text",
-            "name": "The power of a different perspective copy",
-            "html": "<p>At work, a question from someone outside the room can uncover an assumption the rest of us share. Ask how they would describe the problem in their own words.</p>",
+            "id": "logoipsum-issue-tools",
+            "name": "Trending tools",
             "style": {
-              "color": "#263542",
-              "background": "#FFFFFF",
-              "fontSize": 16,
-              "lineHeight": 1.7,
-              "padding": 8,
+              "color": "#637085",
+              "background": "transparent",
+              "lineHeight": 1.6,
+              "padding": 6,
               "gap": 24,
-              "radius": 8,
-              "align": "left"
-            }
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            },
+            "content": [
+              {
+                "type": "BodyContainer",
+                "props": {
+                  "id": "logoipsum-issue-tools-card",
+                  "name": "Trending tools panel",
+                  "style": {
+                    "color": "#637085",
+                    "background": "#FFFFFF",
+                    "lineHeight": 1.6,
+                    "padding": 17,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "left",
+                    "fontSize": 14,
+                    "borderColor": "#DFD0CC",
+                    "borderWidth": 1
+                  },
+                  "content": [
+                    {
+                      "type": "BodyHeading",
+                      "props": {
+                        "id": "logoipsum-issue-tools-title",
+                        "name": "Trending tools",
+                        "html": "✱  Trending tools",
+                        "level": "h2",
+                        "style": {
+                          "color": "#742D2C",
+                          "background": "transparent",
+                          "lineHeight": 1.3,
+                          "padding": 3,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 19
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyList",
+                      "props": {
+                        "id": "logoipsum-issue-tools-list",
+                        "name": "Trending tools list",
+                        "html": "<ul><li><strong>Focusly</strong> – blocks distracting sites while you do deep work</li><li><strong>Notetaker</strong> – turns meeting recordings into short summaries</li><li><strong>Budgetly</strong> – tracks team spending in one shared sheet</li><li><strong>Slides Lite</strong> – builds a clean deck from a written outline</li></ul>",
+                        "style": {
+                          "color": "#637085",
+                          "background": "transparent",
+                          "lineHeight": 1.6,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
           }
         },
         {
-          "type": "BodyHeading",
+          "type": "BodyContainer",
           "props": {
-            "id": "logoipsum-issue-sunset-title",
-            "name": "Finding room for the ordinary heading",
-            "level": "h2",
-            "html": "Finding room for the ordinary",
+            "id": "logoipsum-issue-digest",
+            "name": "Everything else today",
             "style": {
-              "color": "#612624",
-              "background": "#FFFFFF",
-              "fontSize": 24,
-              "lineHeight": 1.7,
-              "padding": 8,
+              "color": "#637085",
+              "background": "transparent",
+              "lineHeight": 1.6,
+              "padding": 6,
               "gap": 24,
-              "radius": 8,
-              "align": "left"
-            }
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            },
+            "content": [
+              {
+                "type": "BodyContainer",
+                "props": {
+                  "id": "logoipsum-issue-digest-card",
+                  "name": "Everything else today panel",
+                  "style": {
+                    "color": "#637085",
+                    "background": "#FFFFFF",
+                    "lineHeight": 1.6,
+                    "padding": 17,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "left",
+                    "fontSize": 14,
+                    "borderColor": "#DFD0CC",
+                    "borderWidth": 1
+                  },
+                  "content": [
+                    {
+                      "type": "BodyHeading",
+                      "props": {
+                        "id": "logoipsum-issue-digest-title",
+                        "name": "Everything else today",
+                        "html": "✱  Everything else today",
+                        "level": "h2",
+                        "style": {
+                          "color": "#742D2C",
+                          "background": "transparent",
+                          "lineHeight": 1.3,
+                          "padding": 3,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 19
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "logoipsum-issue-digest-text",
+                        "name": "Today’s short reads",
+                        "html": "<p><strong>Remote work:</strong> A survey of 5,000 workers found 58% would take a small pay cut to keep working from home.</p><p><strong>Four-day week:</strong> The UK’s largest trial finished its second year, and nine in ten companies kept the shorter week.</p><p><strong>Email:</strong> The average office worker now gets 117 emails a day, about one every four minutes.</p><p><strong>Hiring:</strong> Job posts asking for AI skills tripled this year, mostly in marketing and finance.</p>",
+                        "style": {
+                          "color": "#637085",
+                          "background": "transparent",
+                          "lineHeight": 1.6,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
           }
         },
         {
-          "type": "BodyImage",
+          "type": "BodyContainer",
           "props": {
-            "id": "logoipsum-issue-sunset-image",
-            "name": "Finding room for the ordinary image",
-            "src": "/templates/logoipsum/newsletter/sample/sunset-celebration.png",
-            "alt": "Two people celebrating together at sunset",
+            "id": "logoipsum-issue-highlights",
+            "name": "Highlights from the week",
             "style": {
-              "color": "#263542",
-              "background": "#FFFFFF",
-              "fontSize": 16,
-              "lineHeight": 1.7,
-              "padding": 0,
+              "color": "#637085",
+              "background": "transparent",
+              "lineHeight": 1.6,
+              "padding": 6,
               "gap": 24,
-              "radius": 5,
-              "align": "left"
-            }
-          }
-        },
-        {
-          "type": "BodyText",
-          "props": {
-            "id": "logoipsum-issue-sunset-text",
-            "name": "Finding room for the ordinary copy",
-            "html": "<p>A moment with a friend can tell us more about a day than anything we crossed off a list. Give yourself time to notice the moments you would like to remember.</p>",
-            "style": {
-              "color": "#263542",
-              "background": "#FFFFFF",
-              "fontSize": 16,
-              "lineHeight": 1.7,
-              "padding": 8,
-              "gap": 24,
-              "radius": 8,
-              "align": "left"
-            }
-          }
-        },
-        {
-          "type": "BodyHeading",
-          "props": {
-            "id": "logoipsum-issue-outdoors-title",
-            "name": "Staying curious and looking closer heading",
-            "level": "h2",
-            "html": "Staying curious and looking closer",
-            "style": {
-              "color": "#612624",
-              "background": "#FFFFFF",
-              "fontSize": 24,
-              "lineHeight": 1.7,
-              "padding": 8,
-              "gap": 24,
-              "radius": 8,
-              "align": "left"
-            }
-          }
-        },
-        {
-          "type": "BodyImage",
-          "props": {
-            "id": "logoipsum-issue-outdoors-image",
-            "name": "Staying curious and looking closer image",
-            "src": "/templates/logoipsum/newsletter/sample/outdoor-discoveries.png",
-            "alt": "A person examining a flower and a group pausing on a mountain trail",
-            "style": {
-              "color": "#263542",
-              "background": "#FFFFFF",
-              "fontSize": 16,
-              "lineHeight": 1.7,
-              "padding": 0,
-              "gap": 24,
-              "radius": 5,
-              "align": "left"
-            }
-          }
-        },
-        {
-          "type": "BodyText",
-          "props": {
-            "id": "logoipsum-issue-outdoors-text",
-            "name": "Staying curious and looking closer copy",
-            "html": "<p>On a walk, spend five minutes looking for details you would usually pass. Pay attention to the small things at your feet as well as the view ahead.</p>",
-            "style": {
-              "color": "#263542",
-              "background": "#FFFFFF",
-              "fontSize": 16,
-              "lineHeight": 1.7,
-              "padding": 8,
-              "gap": 24,
-              "radius": 8,
-              "align": "left"
-            }
-          }
-        },
-        {
-          "type": "BodyHeading",
-          "props": {
-            "id": "logoipsum-issue-railway-title",
-            "name": "A new way forward heading",
-            "level": "h2",
-            "html": "A new way forward",
-            "style": {
-              "color": "#612624",
-              "background": "#FFFFFF",
-              "fontSize": 24,
-              "lineHeight": 1.7,
-              "padding": 8,
-              "gap": 24,
-              "radius": 8,
-              "align": "left"
-            }
-          }
-        },
-        {
-          "type": "BodyImage",
-          "props": {
-            "id": "logoipsum-issue-railway-image",
-            "name": "A new way forward image",
-            "src": "/templates/logoipsum/newsletter/sample/railway-at-sunrise.png",
-            "alt": "Railway tracks leading into sunlit mist",
-            "style": {
-              "color": "#263542",
-              "background": "#FFFFFF",
-              "fontSize": 16,
-              "lineHeight": 1.7,
-              "padding": 0,
-              "gap": 24,
-              "radius": 5,
-              "align": "left"
-            }
-          }
-        },
-        {
-          "type": "BodyText",
-          "props": {
-            "id": "logoipsum-issue-railway-text",
-            "name": "A new way forward copy",
-            "html": "<p>This week, choose one familiar route, task, or conversation. Change one detail and see what you learn about the things you thought you knew.</p>",
-            "style": {
-              "color": "#263542",
-              "background": "#FFFFFF",
-              "fontSize": 16,
-              "lineHeight": 1.7,
-              "padding": 8,
-              "gap": 24,
-              "radius": 8,
-              "align": "left"
-            }
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            },
+            "content": [
+              {
+                "type": "BodyContainer",
+                "props": {
+                  "id": "logoipsum-issue-highlights-card",
+                  "name": "Highlights from the week panel",
+                  "style": {
+                    "color": "#637085",
+                    "background": "#FFFFFF",
+                    "lineHeight": 1.6,
+                    "padding": 17,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "left",
+                    "fontSize": 14,
+                    "borderColor": "#DFD0CC",
+                    "borderWidth": 1
+                  },
+                  "content": [
+                    {
+                      "type": "BodyHeading",
+                      "props": {
+                        "id": "logoipsum-issue-highlights-title",
+                        "name": "Highlights from the week",
+                        "html": "✱  Highlights from the week",
+                        "level": "h2",
+                        "style": {
+                          "color": "#742D2C",
+                          "background": "transparent",
+                          "lineHeight": 1.3,
+                          "padding": 3,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 19
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyList",
+                      "props": {
+                        "id": "logoipsum-issue-highlights-list",
+                        "name": "Weekly highlights",
+                        "html": "<ul><li>Read our last issue: <strong>Why the best managers say less</strong></li><li>This week’s guide: <strong>How to run a 15-minute weekly review</strong></li><li>From the archive: <strong>The meeting that should have been an email</strong></li></ul>",
+                        "style": {
+                          "color": "#637085",
+                          "background": "transparent",
+                          "lineHeight": 1.6,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
           }
         }
       ]
@@ -313,73 +968,45 @@
     "email": {
       "root": {
         "props": {
-          "subject": "The art of seeing things differently",
-          "preheader": "Five familiar scenes and what we notice when we look again.",
+          "subject": "Small teams are beating big ones",
+          "preheader": "Small teams, the new rules for AI at work, and a ten-minute habit for better ideas.",
+          "canvasColor": "#F6F2F1",
+          "readOnlinePosition": "top",
           "articleHeader": {
-            "subtitle": true,
-            "authors": true,
-            "date": true,
+            "headerText": false,
+            "title": false,
+            "subtitle": false,
+            "authors": false,
+            "date": false,
             "readingTime": false,
-            "cover": true
+            "cover": true,
+            "readOnline": true
           },
           "articleHeaderImage": {
-            "src": "/templates/logoipsum/newsletter/sample/email-header-banner.jpg",
-            "alt": "Sunlight on a dark modern building"
+            "src": "/templates/logoipsum/newsletter/logoipsum-newsletter-banner.png",
+            "alt": "Logoipsum. Powered by Mailbudget."
           },
           "articleHeaderStyles": {
             "cover": {
-              "radius": 6
+              "width": 600,
+              "radius": 7,
+              "align": "center"
+            },
+            "readOnline": {
+              "align": "right",
+              "fontSize": 12,
+              "color": "#742D2C"
             }
           }
         }
       },
       "content": [
         {
-          "type": "EmailImage",
+          "type": "EmailHeader",
           "props": {
-            "id": "logoipsum-email-masthead",
-            "name": "Logoipsum masthead",
-            "src": "/templates/logoipsum/brand/logo-email.png",
-            "style": {
-              "width": 142,
-              "height": 220,
-              "widthMode": "Fixed",
-              "heightMode": "Hug",
-              "align": "center",
-              "verticalAlign": "top",
-              "direction": "Vertical",
-              "gap": 20,
-              "padding": 24,
-              "font": "Arial",
-              "weight": "Regular",
-              "color": "#29334A",
-              "fontSize": 16,
-              "fontUnit": "Px",
-              "letterSpacing": 0,
-              "lineHeight": 1.6,
-              "background": "#F8F0ED",
-              "borderColor": "#E6E8ED",
-              "borderWidth": 0,
-              "radius": 0,
-              "opacity": 100,
-              "shadow": "None",
-              "overlay": "#000000",
-              "overlayOpacity": 0,
-              "label": "Read the story",
-              "url": "https://example.com/story",
-              "fit": "Contain",
-              "alt": "Logoipsum",
-              "columns": 2,
-              "paddingTop": 31,
-              "paddingBottom": 28
-            }
-          }
-        },
-        {
-          "type": "EmailDivider",
-          "props": {
-            "id": "logoipsum-email-divider",
-            "name": "Burgundy rule",
+            "id": "logoipsum-email-header",
+            "name": "Email header",
+            "text": "",
             "style": {
               "width": 552,
               "height": 220,
@@ -397,9 +1024,9 @@
               "fontUnit": "Px",
               "letterSpacing": 0,
               "lineHeight": 1.6,
-              "background": "#F8F0ED",
-              "borderColor": "#612624",
-              "borderWidth": 2,
+              "background": "transparent",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
               "radius": 0,
               "opacity": 100,
               "shadow": "None",
@@ -409,7 +1036,11 @@
               "url": "https://example.com/story",
               "fit": "Contain",
               "alt": "",
-              "columns": 2
+              "columns": 2,
+              "paddingTop": 14,
+              "paddingBottom": 5,
+              "paddingLeft": 18,
+              "paddingRight": 18
             }
           }
         },
@@ -418,8 +1049,8 @@
           "props": {
             "id": "logoipsum-email-body",
             "name": "Newsletter body",
-            "showTitle": true,
-            "showMeta": true,
+            "showTitle": false,
+            "showMeta": false,
             "style": {
               "width": 552,
               "height": 220,
@@ -429,15 +1060,15 @@
               "verticalAlign": "top",
               "direction": "Vertical",
               "gap": 20,
-              "padding": 24,
-              "font": "Georgia",
+              "padding": 0,
+              "font": "Arial",
               "weight": "Regular",
-              "color": "#612624",
+              "color": "#29334A",
               "fontSize": 16,
               "fontUnit": "Px",
               "letterSpacing": 0,
               "lineHeight": 1.6,
-              "background": "#FFFFFF",
+              "background": "transparent",
               "borderColor": "#E6E8ED",
               "borderWidth": 0,
               "radius": 0,
@@ -450,10 +1081,9 @@
               "fit": "Contain",
               "alt": "",
               "columns": 2,
-              "paddingTop": 38,
-              "paddingBottom": 34,
-              "paddingLeft": 28,
-              "paddingRight": 28
+              "paddingBottom": 5,
+              "paddingLeft": 12,
+              "paddingRight": 12
             }
           }
         },
@@ -462,9 +1092,57 @@
           "props": {
             "id": "logoipsum-email-footer",
             "name": "Logoipsum footer",
-            "text": "Logoipsum · Fresh ideas. Thoughtful stories.\nThanks for reading.",
+            "text": "You’re receiving this because you subscribed to this newsletter.\n© Logoipsum. All rights reserved.",
             "unsubscribeLabel": "Unsubscribe",
             "unsubscribeUrl": "{{unsubscribe_url}}",
+            "social": [
+              {
+                "type": "EmailSocialLinks",
+                "props": {
+                  "id": "logoipsum-email-social",
+                  "name": "Social Links",
+                  "profiles": {
+                    "instagram": "https://www.instagram.com/",
+                    "linkedin": "https://www.linkedin.com/",
+                    "facebook": "https://www.facebook.com/"
+                  },
+                  "display": "Icons only",
+                  "iconTone": "Light",
+                  "iconSize": 14,
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 8,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#FFFFFF",
+                    "fontSize": 16,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "#FFFFFF",
+                    "borderColor": "#CDBAB8",
+                    "borderWidth": 1,
+                    "radius": 30,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2
+                  }
+                }
+              }
+            ],
             "style": {
               "width": 552,
               "height": 220,
@@ -474,18 +1152,18 @@
               "verticalAlign": "top",
               "direction": "Vertical",
               "gap": 20,
-              "padding": 32,
+              "padding": 29,
               "font": "Arial",
               "weight": "Regular",
-              "color": "#F8F0ED",
-              "fontSize": 13,
+              "color": "#FFFFFF",
+              "fontSize": 11,
               "fontUnit": "Px",
               "letterSpacing": 0,
               "lineHeight": 1.6,
-              "background": "#612624",
+              "background": "#3B1716",
               "borderColor": "#E6E8ED",
               "borderWidth": 0,
-              "radius": 0,
+              "radius": 8,
               "opacity": 100,
               "shadow": "None",
               "overlay": "#000000",
@@ -494,12 +1172,17 @@
               "url": "https://example.com/story",
               "fit": "Contain",
               "alt": "",
-              "columns": 2
+              "columns": 2,
+              "backgroundType": "gradient",
+              "gradientTo": "#742D2C",
+              "gradientAngle": 135,
+              "footerInset": 18,
+              "footerLogoHidden": true
             }
           }
         }
       ]
     }
   },
-  "version": 2
+  "version": 4
 }

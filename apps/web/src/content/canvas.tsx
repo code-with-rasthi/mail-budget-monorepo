@@ -120,6 +120,7 @@ export const NewsletterCanvasContext = createContext<{
   article: ArticleDocument;
   web?: WebArticleLayout;
   target: "web" | "email";
+  columnDevice?: "desktop" | "tablet" | "mobile";
   emailBodyHost: HTMLDivElement | null;
   onBodyPointerDown: () => void;
   emptyBody?: ReactNode;
@@ -128,6 +129,10 @@ export function useNewsletterBodyTarget() {
   const context = useContext(NewsletterCanvasContext);
   return context?.target ?? "web";
 }
+export function useNewsletterColumnDevice() {
+  return useContext(NewsletterCanvasContext)?.columnDevice ?? "desktop";
+}
+
 export function NewsletterBodyCanvas({ children }: { children: ReactNode }) {
   const context = useContext(NewsletterCanvasContext);
   if (!context) return <>{children}</>;

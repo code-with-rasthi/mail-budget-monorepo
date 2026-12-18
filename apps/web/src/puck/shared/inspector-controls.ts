@@ -12,6 +12,7 @@ export type InspectorControl =
   | "button"
   | "unsubscribe"
   | "footerLogoWidth"
+  | "footerInset"
   | "horizontalAlign"
   | "verticalAlign"
   | "width"
@@ -109,7 +110,8 @@ export const inspectorProfiles = {
   EmailImage: [...emailBox, "width", "imageSource", "imageAlt"],
   EmailButton: [...emailBox, "width", "button", "typography"],
   EmailDivider: ["padding", "background"],
-  EmailFooter: [...emailBox, "text", "typography", "unsubscribe", "footerLogoWidth"],
+  EmailFooter: [...emailBox, "text", "typography", "unsubscribe", "footerLogoWidth", "footerInset"],
+  EmailSocialLinks: ["horizontalAlign", "padding", "gap", "typography"],
   EmailColumns: [
     "padding",
     "background",

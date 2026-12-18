@@ -2094,7 +2094,7 @@
   border: 1px solid var(--line);
   border-radius: 10px;
 }
-.welcomeTemplateVisual {
+.emailTemplateVisual {
   display: flex;
   justify-content: center;
   aspect-ratio: 1.55;
@@ -2103,13 +2103,18 @@
   padding-top: 14px;
   background: #efebe7;
 }
-.welcomeTemplateThumbnail {
+.emailTemplateThumbnail {
   width: min(80%, 300px);
   overflow: hidden;
   background: #fff;
   box-shadow: 0 2px 12px #29201715;
 }
-.welcomeTemplateThumbnail iframe {
+.emailTemplatePlaceholder {
+  align-items: center;
+  padding: 14px;
+  color: #676774;
+}
+.emailTemplateThumbnail iframe {
   display: block;
   width: 200%;
   height: 1100px;

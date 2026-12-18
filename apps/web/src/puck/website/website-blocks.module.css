@@ -76,6 +76,7 @@
   font-family: var(--font-geist-sans), Arial, sans-serif;
   line-height: 1.5;
   container-type: inline-size;
+  container-name: website-page;
   padding-top: 24px;
   padding-bottom: 0;
   isolation: isolate;
@@ -237,7 +238,7 @@
 .columns,
 .slot[data-direction="Grid"] {
   display: grid;
-  grid-template-columns: repeat(var(--grid-columns, 2), minmax(0, 1fr));
+  grid-template-columns: var(--column-tracks, repeat(var(--grid-columns, 2), minmax(0, 1fr)));
   width: 100%;
   min-width: 0;
 }
@@ -676,7 +677,7 @@
   }
   .columns,
   .slot[data-direction="Grid"] {
-    grid-template-columns: repeat(var(--grid-columns-tablet, 2), minmax(0, 1fr));
+    grid-template-columns: var(--column-tracks-tablet, repeat(var(--grid-columns-tablet, 2), minmax(0, 1fr)));
   }
   .archiveRow[data-columns="3"] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1294,7 +1295,7 @@
 
   .columns,
   .slot[data-direction="Grid"] {
-    grid-template-columns: repeat(var(--grid-columns-mobile, 1), minmax(0, 1fr));
+    grid-template-columns: var(--column-tracks-mobile, repeat(var(--grid-columns-mobile, 1), minmax(0, 1fr)));
   }
   .posts[data-layout="lead-list"],
   .posts[data-layout="grid"] {
@@ -1682,7 +1683,7 @@
     gap: var(--rt-slot-gap) !important;
   }
   .block.block.block.block[data-responsive-tablet~="slot-columns"] > .slot,
-  .block.block.block.block[data-responsive-tablet~="slot-columns"] > .columns {
+  .block.block.block.block[data-responsive-tablet~="slot-columns"] > .columns:not([data-custom-columns-tablet]) {
     grid-template-columns: var(--rt-slot-columns) !important;
   }
   .block.block.block.block[data-responsive-tablet~="slot-align"] > .slot,
@@ -1863,7 +1864,7 @@
     gap: var(--rm-slot-gap) !important;
   }
   .block.block.block.block[data-responsive-mobile~="slot-columns"] > .slot,
-  .block.block.block.block[data-responsive-mobile~="slot-columns"] > .columns {
+  .block.block.block.block[data-responsive-mobile~="slot-columns"] > .columns:not([data-custom-columns-mobile]) {
     grid-template-columns: var(--rm-slot-columns) !important;
   }
   .block.block.block.block[data-responsive-mobile~="slot-align"] > .slot,

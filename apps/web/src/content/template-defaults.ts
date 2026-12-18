@@ -3,6 +3,8 @@ import { newsletterBody } from "./templates";
 import { articleEmailTemplate } from "./email-template";
 import type { NewsletterDesign } from "./model";
 import { logoipsumNewsletterTemplate } from "./logoipsum-newsletter";
+import { avenueNewsletterTemplate } from "./avenue-newsletter";
+import { aeraNewsletterTemplate } from "./aera-newsletter";
 
 export const defaultNewsletterTemplates: (NewsletterDesign & {
   id: string;
@@ -16,4 +18,6 @@ export const defaultNewsletterTemplates: (NewsletterDesign & {
     email: articleEmailTemplate(initialNewsletter),
   },
   logoipsumNewsletterTemplate,
+  avenueNewsletterTemplate,
+  aeraNewsletterTemplate,
 ];

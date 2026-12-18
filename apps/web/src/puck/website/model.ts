@@ -17,6 +17,7 @@ import type {
 import type { Testimonial, TestimonialTheme } from "./testimonials-model";
 import type { FormAppearance } from "./form-appearance";
 import type { ArticleBodyLayout } from "../../content/web-body";
+import type { ColumnLayout } from "../shared/columns";
 
 type SharedProps = { name: string; style: BlockStyle; anchor?: string };
 export type TeamMember = { name: string; role: string; image: string };
@@ -78,7 +79,7 @@ export type WebsiteProps = {
     iconStyle?: Partial<ButtonIconStyle>;
     hover?: Partial<ButtonHoverStyle>;
   };
-  Columns: SharedProps & { content: Slot };
+  Columns: SharedProps & { content: Slot; columnLayout?: ColumnLayout };
   Menu: SharedProps & {
     theme?: Partial<MenuTheme>;
     items: { label: string; href: string; pageId?: string }[];

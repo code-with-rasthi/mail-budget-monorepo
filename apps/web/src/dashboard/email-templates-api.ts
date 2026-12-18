@@ -1,4 +1,5 @@
 import { api } from "@/lib/api";
+import type { NewsletterDesign } from "@/content/model";
 
 export interface EmailTemplateSummary {
   id: string;
@@ -12,6 +13,17 @@ export interface EmailTemplateSummary {
 
 export const publicationTemplatesUrl = (publicationId: string) =>
   "/publications/" + publicationId + "/templates";
+
+export async function readEmailTemplate(templateId: string, publicationId?: string) {
+  if (publicationId) {
+    const { saved } = await api<{ saved: NewsletterDesign }>(
+      publicationTemplatesUrl(publicationId) + "/" + templateId,
+    );
+    return saved;
+  }
+  const { design } = await api<{ design: NewsletterDesign }>("/templates/" + templateId);
+  return design;
+}
 
 export async function listEmailTemplates(publicationId: string) {
   const [catalog, mine] = await Promise.all([

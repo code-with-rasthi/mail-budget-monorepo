@@ -1,10 +1,21 @@
 import type { Data, RichText, Slot } from "@puckeditor/core";
 import type { Article } from "../puck/website/queries";
 import type { NewsletterData } from "../puck/newsletter/model";
+import type { ColumnLayout } from "../puck/shared/columns";
+
+export const BODY_FONTS = ["Arial", "Georgia", "Times New Roman"] as const;
+export const DIVIDER_LABEL_LIMIT = 80;
 
 export type BodyStyle = {
+  font?: (typeof BODY_FONTS)[number];
+  fontStyle?: "normal" | "italic";
+  fontWeight?: 400 | 700;
   color: string;
   background: string;
+  gradientTo?: string;
+  gradientAngle?: number;
+  borderColor?: string;
+  borderWidth?: number;
   fontSize: number;
   lineHeight: number;
   padding: number;
@@ -37,8 +48,11 @@ export type BodyProps = {
   BodyImage: Shared & { src: string; alt: string };
   BodyVideo: Shared & { url: string; thumbnail: string; title: string };
   BodyButton: Shared & { label: string; href: string };
-  BodyDivider: Shared;
-  BodyColumns: Shared & { left: Slot; right: Slot };
+  BodyDivider: Shared & { label?: string };
+  BodyColumns: Shared & {
+    left: Slot; right: Slot; third?: Slot; fourth?: Slot;
+    columnLayout?: ColumnLayout; stackOnMobile?: boolean;
+  };
   BodyContainer: Shared & { content: Slot };
 };
 export type BodyData = Data<BodyProps>;

@@ -1,15 +1,21 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useDashboard } from "@/dashboard/store";
-import type { DashboardTemplate } from "@/dashboard/model";
+import type { Publication } from "@/dashboard/model";
+import type { NewsletterDesign } from "@/content/model";
+import { articlePreviewRecord } from "@/content/fixtures";
+import { renderNewsletter } from "@/puck/newsletter/render";
+import { logoipsumSampleIssue } from "@/puck/website/templates/logoipsum/article-preview";
 import {
   listEmailTemplates,
+  readEmailTemplate,
   publicationTemplatesUrl as templatesUrl,
   type EmailTemplateSummary as EmailTemplate,
 } from "@/dashboard/email-templates-api";
 import { api, type ApiError } from "@/lib/api";
 import { formatPostDate } from "./posts";
-import { TemplateVisual } from "./templates";
+import { EmailPreview } from "../editor/email-preview";
+import { EmailTemplateThumbnail } from "./email-template-thumbnail";
 import { Icon } from "./icon";
 import { Badge, Button, Empty, Modal, PageIntro, Search, Tabs } from "./ui";
 import s from "./dashboard.module.css";
@@ -22,20 +28,88 @@ type Load =
 const editorHref = (publicationId: string, templateId: string) =>
   "/content?publication=" + publicationId + "&template=" + templateId;
 
-/** The dashboard card's look for a newsletter design. */
-function card(t: EmailTemplate, publicationId: string | null): DashboardTemplate {
-  return {
-    id: t.id,
-    publicationId,
-    name: t.name,
-    kind: "Newsletter",
-    style: "letter",
-    description: t.description ?? "",
+function EmailTemplateVisual({ template, publication }: {
+  template: EmailTemplate;
+  publication?: Publication;
+}) {
+  const element = useRef<HTMLDivElement>(null);
+  const [design, setDesign] = useState<NewsletterDesign | null>();
+  const [showPreview, setShowPreview] = useState(false);
+  const publicationId = publication?.id;
+
+  useEffect(() => {
+    let active = true;
+    if (!element.current) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      readEmailTemplate(template.id, publicationId)
+        .then((value) => { if (active) setDesign(value); })
+        .catch(() => { if (active) setDesign(null); });
+    }, { rootMargin: "180px" });
+    observer.observe(element.current);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [template.id, publicationId]);
+
+  const sample = !publication && template.catalogKey === "logoipsum-newsletter" ? logoipsumSampleIssue : undefined;
+  const identity = publication ?? {
+    name: sample ? "Logoipsum" : template.catalogKey === "avenue-newsletter" ? "Avenue" :
+      template.catalogKey === "aera-newsletter" ? "AERA" : "Your Publication",
   };
+  const subject = design?.email.root.props?.subject ?? "";
+  const article = design && {
+    ...(sample ?? articlePreviewRecord.draft),
+    title: sample?.title ?? (subject || template.name),
+    body: design.body,
+    emailSubject: subject,
+    emailPreheader: design.email.root.props?.preheader ?? "",
+  };
+  const html = design && article && renderNewsletter(design.email, {
+    article,
+    baseUrl: window.location.origin,
+    publication: identity,
+  }).html;
+
+  return (
+    <div ref={element} aria-busy={design === undefined}>
+      {html ? (
+        <button
+          type="button"
+          className={s.templatePreviewButton}
+          aria-label={"Preview " + template.name}
+          onClick={() => setShowPreview(true)}
+        >
+          <EmailTemplateThumbnail name={template.name} html={html} />
+        </button>
+      ) : (
+        <div className={s.emailTemplateVisual + " " + s.emailTemplatePlaceholder}>
+          {design === null ? "Preview unavailable" : "Loading preview…"}
+        </div>
+      )}
+      {showPreview && design && article && (
+        <EmailPreview
+          data={design.email}
+          article={article}
+          publication={identity}
+          onClose={() => setShowPreview(false)}
+        />
+      )}
+    </div>
+  );
 }
 
 export function EmailTemplatesScreen() {
   const { publication, notify } = useDashboard();
+  return <EmailTemplatesGallery key={publication.id} publication={publication} notify={notify} />;
+}
+
+function EmailTemplatesGallery({ publication, notify }: {
+  publication: Publication;
+  notify: (message: string) => void;
+}) {
   const canEdit = publication.permissions?.includes("templates.edit") ?? true;
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -136,7 +210,11 @@ export function EmailTemplatesScreen() {
         <div className={s.templateGrid}>
           {list.map((t) => (
             <article className={s.templateCard} key={t.id}>
-              <TemplateVisual template={card(t, shownTab === "mine" ? publication.id : null)} />
+              <EmailTemplateVisual
+                key={t.version}
+                template={t}
+                publication={shownTab === "mine" ? publication : undefined}
+              />
               <div className={s.templateCardInfo}>
                 <div className={s.inlineTitle}>
                   <h3>{t.name}</h3>

@@ -2,13 +2,16 @@
 /* eslint-disable @next/next/no-img-element */
 import type { CSSProperties, ReactNode } from "react";
 import type { Config, Fields } from "@puckeditor/core";
-import type { BodyHeadingLevel, BodyProps, BodyStyle } from "./model";
-import { BODY_HEADING_LEVELS, BODY_TYPES, defaultBodyHeadingStyle, defaultBodyStyle } from "./model";
-import { contentUrl, normalizedBodyStyle, renderBodyVideo, renderRichText } from "./render";
+import type { BodyProps, BodyStyle } from "./model";
+import { BODY_FONTS, BODY_HEADING_LEVELS, BODY_TYPES, defaultBodyHeadingStyle, defaultBodyStyle } from "./model";
+import { bodyFont, labeledDivider, linearBackground, contentUrl, normalizedBodyStyle, renderBodyVideo, renderRichText } from "./render";
 import { DEFAULT_EMAIL_IMAGE } from "../puck/newsletter/render";
 import styles from "./content.module.css";
-import { NewsletterBodyCanvas, useNewsletterBodyTarget } from "./canvas";
+import { newsletterRichTextField } from "./newsletter-rich-text";
+import { NewsletterBodyCanvas, useNewsletterBodyTarget, useNewsletterColumnDevice } from "./canvas";
 import type { EditorBlockOption } from "../components/editor/editor-model";
+import { COLUMN_SLOTS, columnDeviceWidths, columnTrackStyles } from "../puck/shared/columns";
+import { newsletterColumnWidths } from "./columns";
 
 export const BODY_BLOCKS: EditorBlockOption[] = [
   { type: "BodyText", kind: "text", name: "Text", description: "Write and format your story" },
@@ -26,9 +29,9 @@ export const BODY_BLOCKS: EditorBlockOption[] = [
   {
     type: "BodyColumns",
     kind: "columns",
-    name: "Two columns",
-    description: "Two editable columns",
-    slots: ["left", "right"],
+    name: "Columns",
+    description: "Responsive columns with adjustable widths",
+    slots: [...COLUMN_SLOTS],
   },
   {
     type: "BodyContainer",
@@ -46,9 +49,20 @@ const styleField: Extract<Fields<{ style: BodyStyle }>["style"], { type: "object
   label: "Appearance",
   objectFields: {
     fontSize: fontSizeField,
+    font: { type: "select", label: "Font family", options: BODY_FONTS.map((value) => ({ label: value, value })) },
+    fontWeight: { type: "radio", label: "Font weight", options: [
+      { label: "Regular", value: 400 }, { label: "Bold", value: 700 },
+    ] },
+    fontStyle: { type: "select", label: "Font style", options: [
+      { label: "Regular", value: "normal" }, { label: "Italic", value: "italic" },
+    ] },
     lineHeight: { type: "number", label: "Line height", min: 1, max: 3, step: 0.1 },
     color: { type: "text", label: "Text colour" },
     background: { type: "text", label: "Background colour" },
+    gradientTo: { type: "text", label: "Gradient end colour" },
+    gradientAngle: { type: "number", label: "Angle", min: 0, max: 360 },
+    borderColor: { type: "text", label: "Border color" },
+    borderWidth: { type: "number", label: "Border width", min: 0, max: 8 },
     padding: { type: "number", label: "Padding (px)", min: 0, max: 80 },
     radius: { type: "number", label: "Radius (px)", min: 0, max: 40 },
     gap: { type: "number", label: "Column gap (px)", min: 0, max: 60 },
@@ -69,26 +83,28 @@ function appearance(keys: (keyof BodyStyle)[]) {
     ) as typeof styleField.objectFields,
   };
 }
-const textAppearance = appearance([
-  "fontSize",
+const textStyleKeys: (keyof BodyStyle)[] = [
+  "font", "fontStyle", "fontSize",
   "lineHeight",
   "color",
   "background",
   "padding",
   "radius",
   "align",
-]);
-function frameStyle(value: Partial<BodyStyle>, heading?: BodyHeadingLevel): CSSProperties {
-  const s = normalizedBodyStyle(value, heading);
+];
+const textAppearance = appearance(textStyleKeys);
+const headingAppearance = appearance([...textStyleKeys, "fontWeight"]);
+function frameStyle(s: BodyStyle): CSSProperties {
   return {
     padding: s.padding,
-    background: s.background,
+    backgroundColor: s.background,
     color: s.color,
     fontSize: s.fontSize,
     lineHeight: s.lineHeight,
     textAlign: s.align,
     borderRadius: s.radius,
-    fontFamily: "Arial,sans-serif",
+    fontFamily: bodyFont(s.font),
+    fontStyle: s.fontStyle,
   };
 }
 function Copy({ html }: { html: ReactNode }) {
@@ -98,13 +114,11 @@ function Copy({ html }: { html: ReactNode }) {
     <div>{html}</div>
   );
 }
-const richTextField = { type: "richtext", contentEditable: true, options: { heading: false } } as const;
-
 function Video({ style, url, thumbnail, title, editing }: BodyProps["BodyVideo"] & { editing: boolean }) {
   const target = useNewsletterBodyTarget();
   const html = renderBodyVideo({ url, thumbnail, title }, target, normalizedBodyStyle(style).radius, 552, undefined, true);
   return (
-    <div style={frameStyle(style)} onClick={editing && target === "email" ? (event) => event.preventDefault() : undefined}>
+    <div style={frameStyle(normalizedBodyStyle(style))} onClick={editing && target === "email" ? (event) => event.preventDefault() : undefined}>
       {html ? <div dangerouslySetInnerHTML={{ __html: html }} /> : <p>Add a YouTube URL</p>}
     </div>
   );
@@ -126,7 +140,7 @@ export const bodyConfig: Config<BodyProps> = {
       fields: {
         ...common,
         style: textAppearance,
-        html: richTextField,
+        html: newsletterRichTextField,
       },
       defaultProps: {
         name: "Text",
@@ -134,21 +148,21 @@ export const bodyConfig: Config<BodyProps> = {
         html: "<p>Start writing your story…</p>",
       },
       render: ({ style, html }) => (
-        <div style={frameStyle(style)}>
+        <div style={frameStyle(normalizedBodyStyle(style))}>
           <Copy html={html} />
         </div>
       ),
     },
     BodyList: {
       label: "Bulleted list",
-      fields: { ...common, style: textAppearance, html: richTextField },
+      fields: { ...common, style: textAppearance, html: newsletterRichTextField },
       defaultProps: {
         name: "Bulleted list",
         style: { ...defaultBodyStyle },
         html: "<ul><li><p>List item</p></li></ul>",
       },
       render: ({ style, html }) => (
-        <div style={frameStyle(style)}>
+        <div style={frameStyle(normalizedBodyStyle(style))}>
           <Copy html={html} />
         </div>
       ),
@@ -157,7 +171,7 @@ export const bodyConfig: Config<BodyProps> = {
       label: "Heading",
       fields: {
         ...common,
-        style: { ...textAppearance, objectFields: { ...textAppearance.objectFields, fontSize: fontSizeField } },
+        style: { ...headingAppearance, objectFields: { ...headingAppearance.objectFields, fontSize: fontSizeField } },
         html: { type: "text", contentEditable: true, label: "Heading" },
         level: {
           type: "select",
@@ -170,13 +184,16 @@ export const bodyConfig: Config<BodyProps> = {
         html: "A new idea",
         level: "h2",
       },
-      render: ({ style, html, level: Tag }) => (
-        <div style={frameStyle(style, Tag)}>
-          <Tag style={{ fontSize: "inherit", lineHeight: "inherit", margin: 0 }}>
-            {html as ReactNode}
-          </Tag>
-        </div>
-      ),
+      render: ({ style, html, level: Tag }) => {
+        const normalized = normalizedBodyStyle(style, Tag);
+        return (
+          <div style={frameStyle(normalized)}>
+            <Tag style={{ fontSize: "inherit", lineHeight: "inherit", fontWeight: normalized.fontWeight, margin: 0 }}>
+              {html as ReactNode}
+            </Tag>
+          </div>
+        );
+      },
     },
     BodyImage: {
       label: "Image",
@@ -193,7 +210,7 @@ export const bodyConfig: Config<BodyProps> = {
         alt: "Describe your image",
       },
       render: ({ style, src, alt }) => (
-        <div style={frameStyle(style)}>
+        <div style={frameStyle(normalizedBodyStyle(style))}>
           {contentUrl(src, { web: true, image: true }) ? (
             <img
               src={contentUrl(src, { web: true, image: true })!}
@@ -235,7 +252,7 @@ export const bodyConfig: Config<BodyProps> = {
         href: "https://example.com",
       },
       render: ({ style, label, href, puck }) => (
-        <div style={frameStyle(style)}>
+        <div style={frameStyle(normalizedBodyStyle(style))}>
           <a
             href={contentUrl(href, { web: true }) ?? "#"}
             onClick={puck.isEditing ? (event) => event.preventDefault() : undefined}
@@ -248,45 +265,78 @@ export const bodyConfig: Config<BodyProps> = {
     },
     BodyDivider: {
       label: "Divider",
-      fields: { name: common.name, style: appearance(["padding", "background"]) },
+      fields: {
+        name: common.name,
+        label: { type: "text", label: "Label" },
+        style: appearance(["padding", "background", "borderWidth", "borderColor", "font", "fontStyle", "fontSize", "color"]),
+      },
       defaultProps: { name: "Divider", style: { ...defaultBodyStyle } },
-      render: ({ style }) => (
-        <div style={frameStyle(style)}>
-          <hr style={{ border: 0, borderTop: "1px solid #dce5ef" }} />
-        </div>
-      ),
+      render: ({ style, label }) => {
+        const s = normalizedBodyStyle(style);
+        const stroke = s.borderColor ?? "#dce5ef";
+        const width = Math.max(1, s.borderWidth ?? 1);
+        const divider = labeledDivider(label, stroke, width);
+        return (
+          <div style={frameStyle(s)}>
+            {divider ? <div dangerouslySetInnerHTML={{ __html: divider }} /> :
+              <hr style={{ border: 0, borderTop: `${width}px solid ${stroke}` }} />}
+          </div>
+        );
+      },
     },
     BodyColumns: {
-      label: "Two columns",
+      label: "Columns",
       fields: {
         name: common.name,
         style: appearance(["padding", "background", "radius", "gap"]),
+        columnLayout: { type: "custom", render: () => <></> },
+        stackOnMobile: { type: "custom", render: () => <></> },
         left: { type: "slot", allow: [...BODY_TYPES] },
         right: { type: "slot", allow: [...BODY_TYPES] },
+        third: { type: "slot", allow: [...BODY_TYPES] },
+        fourth: { type: "slot", allow: [...BODY_TYPES] },
       },
-      defaultProps: { name: "Two columns", style: { ...defaultBodyStyle }, left: [], right: [] },
-      render: ({ style, left: Left, right: Right }) => (
-        <div style={frameStyle(style)}>
-          <div className={styles.columns} style={{ gap: style.gap }}>
-            <Left minEmptyHeight={100} />
-            <Right minEmptyHeight={100} />
+      defaultProps: { name: "Columns", style: { ...defaultBodyStyle }, left: [], right: [], third: [], fourth: [] },
+      render: function BodyColumns({ style, columnLayout, stackOnMobile, left, right, third, fourth }) {
+        const target = useNewsletterBodyTarget();
+        const device = useNewsletterColumnDevice();
+        const widths = newsletterColumnWidths({ columnLayout });
+        const responsive = columnLayout !== undefined || (target === "email" && stackOnMobile !== undefined);
+        const web = columnDeviceWidths(columnLayout, widths, [100]);
+        const tracks = target === "email"
+          ? columnTrackStyles(widths, widths, stackOnMobile === false ? widths : [100])
+          : columnTrackStyles(web.desktop, web.tablet, web.mobile);
+        return (
+          <div style={frameStyle(normalizedBodyStyle(style))}>
+            <div className={responsive ? styles.responsiveColumns : styles.columns}
+              data-channel={target} data-column-device={device} style={{ ...tracks, gap: style.gap } as CSSProperties}>
+              {[left, right, third, fourth].slice(0, widths.length).map((Column, index) =>
+                Column ? <Column key={COLUMN_SLOTS[index]} minEmptyHeight={100} /> : null)}
+            </div>
           </div>
-        </div>
-      ),
+        );
+      },
     },
     BodyContainer: {
       label: "Container",
       fields: {
         name: common.name,
-        style: appearance(["padding", "background", "radius"]),
+        style: appearance(["padding", "background", "radius", "gradientTo", "gradientAngle", "borderColor", "borderWidth"]),
         content: { type: "slot", allow: [...BODY_TYPES] },
       },
       defaultProps: { name: "Container", style: { ...defaultBodyStyle }, content: [] },
-      render: ({ style, content: Content }) => (
-        <div style={frameStyle(style)}>
-          <Content minEmptyHeight={100} />
-        </div>
-      ),
+      render: ({ style, content: Content }) => {
+        const normalized = normalizedBodyStyle(style);
+        return (
+          <div style={{
+            ...frameStyle(normalized),
+            backgroundImage: linearBackground(normalized),
+            border: normalized.borderWidth ? `${normalized.borderWidth}px solid ${normalized.borderColor}` : undefined,
+          }}>
+            <Content minEmptyHeight={100} />
+          </div>
+        );
+      },
     },
   },
 };
