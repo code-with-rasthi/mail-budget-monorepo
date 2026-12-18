@@ -23,6 +23,7 @@ interface PageSummary {
 interface Overview {
   id: string;
   revision: number;
+  published: object | null;
   template: { catalogKey: string | null; name: string; version: number | null } | null;
   pages: PageSummary[];
 }
@@ -35,14 +36,14 @@ interface Part {
 }
 
 export type RemoteLoad =
-  | { state: "ready"; workspace: Workspace; versions: RemoteVersions }
+  | { state: "ready"; workspace: Workspace; versions: RemoteVersions; published: boolean }
   | { state: "missing" }
   | { state: "signed-out" }
   | { state: "error"; message: string };
 
 /** `/editor?publication=<id>&page=<id>` edits that publication's website through the API. */
 export function remoteTarget(): { publicationId: string; pageId?: string } | null {
-  // The post editor (/content) also takes ?publication=; it keeps the local website for previews.
+  // The post editor loads the publication website separately, without opening it for editing.
   if (typeof window === "undefined" || window.location.pathname !== "/editor") return null;
   const params = new URLSearchParams(window.location.search);
   const publicationId = params.get("publication");
@@ -121,6 +122,7 @@ export async function loadRemoteWorkspace(
       workspace.pages = [{ id: "pending-home", name: "Home", path: "/", data: blankWebsitePage() }];
     return {
       state: "ready",
+      published: !!overview.published,
       workspace,
       versions: {
         pages: Object.fromEntries(pages.map((p) => [p.id, p.version])),

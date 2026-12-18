@@ -21,6 +21,8 @@ import {
   partParam,
   publishWebsiteSchema,
   reorderPagesSchema,
+  subscriberOnboardingSchema,
+  subscriberOnboardingTemplateSchema,
   updatePageSchema,
   updatePartSchema,
   type CreatePageInput,
@@ -70,6 +72,31 @@ export class WebsiteController {
   @Get('versions')
   versions(@CurrentMembership() m: Membership) {
     return this.website.versions(m.publicationId);
+  }
+
+  @Get('subscriber-onboarding')
+  @RequirePermission('publication.update')
+  subscriberOnboarding(@CurrentMembership() m: Membership) {
+    return this.website.subscriberOnboarding(m.publicationId);
+  }
+
+  @Put('subscriber-onboarding')
+  @RequirePermission('publication.update')
+  setSubscriberOnboarding(
+    @CurrentMembership() m: Membership,
+    @Body({ schema: subscriberOnboardingSchema }) body: { enabled: boolean },
+  ) {
+    return this.website.setSubscriberOnboarding(m, body.enabled);
+  }
+
+  @Put('subscriber-onboarding/template')
+  @RequirePermission('publication.update')
+  applySubscriberOnboardingTemplate(
+    @CurrentMembership() m: Membership,
+    @Body({ schema: subscriberOnboardingTemplateSchema })
+    body: { template: 'split-image'; version: number },
+  ) {
+    return this.website.applySubscriberOnboardingTemplate(m, body.version);
   }
 
   @Post('pages')

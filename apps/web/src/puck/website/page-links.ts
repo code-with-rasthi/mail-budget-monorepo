@@ -1,12 +1,12 @@
 import { safeWebsiteLink } from "./queries.ts";
 type Page = { id: string; path: string };
 export function templatePagePath(
-  id: "home" | "newsletter",
+  id: "home" | "newsletter" | "journal",
   pages: (Page & { templatePageId?: string })[] = [],
 ) {
   const page =
     pages.find((item) => item.templatePageId === id) ?? pages.find((item) => item.id === id);
-  return page ? safeWebsiteLink(page.path) : id === "home" ? "/" : "/newsletter";
+  return page ? safeWebsiteLink(page.path) : id === "home" ? "/" : `/${id}`;
 }
 export function resolvePageLink(
   href: string,

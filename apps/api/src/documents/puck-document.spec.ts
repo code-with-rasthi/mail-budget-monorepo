@@ -55,6 +55,17 @@ describe('body documents', () => {
     expect(paths(doc)).toEqual(['content.0.props.href', 'content.1.props.src']);
   });
 
+  it('accepts lists, all heading levels and an unfinished YouTube block', () => {
+    const doc = body([
+      { type: 'BodyList', props: { id: 'list', style, html: '<ul><li>Item</li></ul>' } },
+      ...['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map((level) => ({
+        type: 'BodyHeading', props: { id: level, style, level, html: 'Heading' },
+      })),
+      { type: 'BodyVideo', props: { id: 'video', style, url: '', thumbnail: '', title: '' } },
+    ]);
+    expect(paths(doc)).toEqual([]);
+  });
+
   it('limits nesting depth and block count', () => {
     let nested: unknown = text('leaf');
     for (let i = 0; i < 10; i++)
@@ -106,6 +117,34 @@ describe('email layouts', () => {
     };
     expect(paths(doc, EMAIL_LAYOUT_SPEC)).toEqual([
       'content.1.props.style.url',
+    ]);
+  });
+
+  it('accepts independent header field styles and validates their value types', () => {
+    const doc = {
+      root: {
+        props: {
+          articleHeader: { title: true, subtitle: false, categories: true },
+          articleHeaderImage: { src: '/header.jpg', alt: 'Banner' },
+          articleHeaderStyles: {
+            title: { font: 'Georgia', fontSize: 34, color: '#123456' },
+            subtitle: { fontSize: 19 },
+          },
+        },
+      },
+      content: [block('EmailArticleBody', articleBody)],
+    };
+    expect(documentIssues(doc, EMAIL_LAYOUT_SPEC)).toEqual([]);
+    const invalid = {
+      ...doc,
+      root: { props: {
+        articleHeaderStyles: { title: { fontSize: 'large' } },
+        articleHeaderImage: { src: 'javascript:example', alt: 'Banner' },
+      } },
+    };
+    expect(paths(invalid, EMAIL_LAYOUT_SPEC)).toEqual([
+      'root.props.articleHeaderImage.src',
+      'root.props.articleHeaderStyles.title.fontSize',
     ]);
   });
 

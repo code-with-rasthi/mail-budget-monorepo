@@ -11,6 +11,7 @@ export type InspectorControl =
   | "imageFit"
   | "button"
   | "unsubscribe"
+  | "footerLogoWidth"
   | "horizontalAlign"
   | "verticalAlign"
   | "width"
@@ -75,6 +76,7 @@ export const inspectorProfiles = {
   Container: [...websiteBox, ...layout, "gridSpan", "responsiveLayout", "backgroundImage"],
   ProcessSteps: [...websiteBox, "typography"],
   Testimonials: [...websiteBox],
+  TeamCarousel: [...websiteBox],
   Form: [...websiteBox],
   CustomHtml: [...websiteBox],
   RichText: [...websiteBox, "typography", "fluidText"],
@@ -107,7 +109,7 @@ export const inspectorProfiles = {
   EmailImage: [...emailBox, "width", "imageSource", "imageAlt"],
   EmailButton: [...emailBox, "width", "button", "typography"],
   EmailDivider: ["padding", "background"],
-  EmailFooter: [...emailBox, "text", "typography", "unsubscribe"],
+  EmailFooter: [...emailBox, "text", "typography", "unsubscribe", "footerLogoWidth"],
   EmailColumns: [
     "padding",
     "background",
@@ -157,6 +159,7 @@ export function carouselFieldVisible(key: string, source: string) {
         : true;
 }
 export function carouselSettingVisible(key: string, source: string, settings: CarouselSettings) {
+  if (key === "articleCard") return source === "posts";
   if (key === "interval") return settings.autoplay;
   const centeredCustom = source === "custom" && settings.layout === "center";
   if (key === "infinite") return centeredCustom;

@@ -1,7 +1,6 @@
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const localDraftsHref = "/editor?local=1";
-export const localNewsletterHref = "/content?local=1";
 
 export function publicationPostsHref(publicationId?: string) {
   return publicationId ? "/dashboard/posts?publication=" + encodeURIComponent(publicationId) : "/dashboard/posts";
@@ -15,6 +14,16 @@ export function publicationEditorHref(publicationId: string, pageId?: string) {
   const query = new URLSearchParams({ publication: publicationId });
   if (pageId) query.set("page", pageId);
   return "/editor?" + query;
+}
+
+export function welcomeEmailSettingsHref(publicationId: string) {
+  return "/dashboard/settings?" + new URLSearchParams({ publication: publicationId, tab: "welcome-email" });
+}
+
+export function welcomeEmailEditorHref(publicationId: string, starter?: string) {
+  const query = new URLSearchParams({ publication: publicationId, welcome: "1" });
+  if (starter) query.set("starter", starter);
+  return "/content?" + query;
 }
 
 export function publicationWebsiteHref(publicationId: string) {

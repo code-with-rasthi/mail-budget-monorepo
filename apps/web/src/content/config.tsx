@@ -2,17 +2,19 @@
 /* eslint-disable @next/next/no-img-element */
 import type { CSSProperties, ReactNode } from "react";
 import type { Config, Fields } from "@puckeditor/core";
-import type { BodyProps, BodyStyle } from "./model";
-import { BODY_TYPES, defaultBodyStyle } from "./model";
-import { contentUrl, normalizedBodyStyle, renderRichText } from "./render";
+import type { BodyHeadingLevel, BodyProps, BodyStyle } from "./model";
+import { BODY_HEADING_LEVELS, BODY_TYPES, defaultBodyHeadingStyle, defaultBodyStyle } from "./model";
+import { contentUrl, normalizedBodyStyle, renderBodyVideo, renderRichText } from "./render";
 import { DEFAULT_EMAIL_IMAGE } from "../puck/newsletter/render";
 import styles from "./content.module.css";
-import { NewsletterBodyCanvas } from "./canvas";
+import { NewsletterBodyCanvas, useNewsletterBodyTarget } from "./canvas";
 import type { EditorBlockOption } from "../components/editor/editor-model";
 
 export const BODY_BLOCKS: EditorBlockOption[] = [
   { type: "BodyText", kind: "text", name: "Text", description: "Write and format your story" },
   { type: "BodyHeading", kind: "text", name: "Heading", description: "Introduce a section" },
+  { type: "BodyList", kind: "text", name: "Bulleted list", description: "Write a list with bullets" },
+  { type: "BodyVideo", kind: "image", name: "YouTube video", description: "Add a linked thumbnail in Email and a player on Web" },
   { type: "BodyImage", kind: "image", name: "Image", description: "Add an image by URL" },
   {
     type: "BodyButton",
@@ -37,11 +39,13 @@ export const BODY_BLOCKS: EditorBlockOption[] = [
   },
 ];
 
+const fontSizeField = { type: "number", label: "Font size (px)", min: 10, max: 48 } as const;
+
 const styleField: Extract<Fields<{ style: BodyStyle }>["style"], { type: "object" }> = {
   type: "object",
   label: "Appearance",
   objectFields: {
-    fontSize: { type: "number", label: "Font size (px)", min: 10, max: 48 },
+    fontSize: fontSizeField,
     lineHeight: { type: "number", label: "Line height", min: 1, max: 3, step: 0.1 },
     color: { type: "text", label: "Text colour" },
     background: { type: "text", label: "Background colour" },
@@ -74,8 +78,8 @@ const textAppearance = appearance([
   "radius",
   "align",
 ]);
-function frameStyle(value: BodyStyle): CSSProperties {
-  const s = normalizedBodyStyle(value);
+function frameStyle(value: Partial<BodyStyle>, heading?: BodyHeadingLevel): CSSProperties {
+  const s = normalizedBodyStyle(value, heading);
   return {
     padding: s.padding,
     background: s.background,
@@ -94,6 +98,18 @@ function Copy({ html }: { html: ReactNode }) {
     <div>{html}</div>
   );
 }
+const richTextField = { type: "richtext", contentEditable: true, options: { heading: false } } as const;
+
+function Video({ style, url, thumbnail, title, editing }: BodyProps["BodyVideo"] & { editing: boolean }) {
+  const target = useNewsletterBodyTarget();
+  const html = renderBodyVideo({ url, thumbnail, title }, target, normalizedBodyStyle(style).radius, 552, undefined, true);
+  return (
+    <div style={frameStyle(style)} onClick={editing && target === "email" ? (event) => event.preventDefault() : undefined}>
+      {html ? <div dangerouslySetInnerHTML={{ __html: html }} /> : <p>Add a YouTube URL</p>}
+    </div>
+  );
+}
+
 export const bodyConfig: Config<BodyProps> = {
   root: {
     defaultProps: {},
@@ -110,7 +126,7 @@ export const bodyConfig: Config<BodyProps> = {
       fields: {
         ...common,
         style: textAppearance,
-        html: { type: "richtext", contentEditable: true, options: { heading: false } },
+        html: richTextField,
       },
       defaultProps: {
         name: "Text",
@@ -123,28 +139,39 @@ export const bodyConfig: Config<BodyProps> = {
         </div>
       ),
     },
+    BodyList: {
+      label: "Bulleted list",
+      fields: { ...common, style: textAppearance, html: richTextField },
+      defaultProps: {
+        name: "Bulleted list",
+        style: { ...defaultBodyStyle },
+        html: "<ul><li><p>List item</p></li></ul>",
+      },
+      render: ({ style, html }) => (
+        <div style={frameStyle(style)}>
+          <Copy html={html} />
+        </div>
+      ),
+    },
     BodyHeading: {
       label: "Heading",
       fields: {
         ...common,
-        style: textAppearance,
+        style: { ...textAppearance, objectFields: { ...textAppearance.objectFields, fontSize: fontSizeField } },
         html: { type: "text", contentEditable: true, label: "Heading" },
         level: {
           type: "select",
-          options: [
-            { label: "H2", value: "h2" },
-            { label: "H3", value: "h3" },
-          ],
+          options: BODY_HEADING_LEVELS.map((value) => ({ label: value.toUpperCase(), value })),
         },
       },
       defaultProps: {
         name: "Heading",
-        style: { ...defaultBodyStyle, fontSize: 28 },
+        style: { ...defaultBodyHeadingStyle },
         html: "A new idea",
         level: "h2",
       },
       render: ({ style, html, level: Tag }) => (
-        <div style={frameStyle(style)}>
+        <div style={frameStyle(style, Tag)}>
           <Tag style={{ fontSize: "inherit", lineHeight: "inherit", margin: 0 }}>
             {html as ReactNode}
           </Tag>
@@ -177,6 +204,20 @@ export const bodyConfig: Config<BodyProps> = {
             <p>Choose an image URL</p>
           )}
         </div>
+      ),
+    },
+    BodyVideo: {
+      label: "YouTube video",
+      fields: {
+        ...common,
+        style: appearance(["padding", "background", "radius"]),
+        url: { type: "text", label: "YouTube URL" },
+        thumbnail: { type: "text", label: "Thumbnail URL (optional)" },
+        title: { type: "text", label: "Video title" },
+      },
+      defaultProps: { name: "YouTube video", style: { ...defaultBodyStyle }, url: "", thumbnail: "", title: "" },
+      render: ({ puck, style, url, thumbnail, title, name }) => (
+        <Video style={style} url={url} thumbnail={thumbnail} title={title} name={name} editing={puck.isEditing} />
       ),
     },
     BodyButton: {

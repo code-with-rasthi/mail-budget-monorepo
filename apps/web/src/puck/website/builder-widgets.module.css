@@ -133,10 +133,98 @@
 .form[data-layout="two-column"] .field[data-width="half"] {
   grid-column: auto;
 }
-.field > label {
+.field > label,
+.fieldLabel {
   font-size: var(--form-labelSize);
   font-weight: var(--form-labelWeight);
   color: var(--form-labelColor);
+}
+.stepIntro {
+  display: grid;
+}
+.stepIntro :is(h2, p) {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.progressCount {
+  margin: 0;
+  color: var(--form-labelColor);
+  font-size: 12px;
+}
+.progressSegments {
+  display: flex;
+  width: var(--step-progress-width);
+  max-width: 100%;
+  height: var(--step-progress-height);
+  gap: min(var(--step-progress-gap), calc(50% / var(--step-progress-count)));
+  align-self: center;
+}
+.progressSegments span {
+  flex: 1;
+  min-width: 0;
+  background: var(--step-progress-upcoming);
+  border-radius: 99px;
+}
+.progressSegments [data-state="current"] {
+  background: var(--step-progress-current);
+}
+.progressSegments [data-state="completed"] {
+  background: var(--step-progress-completed);
+}
+.helpText {
+  color: var(--form-labelColor);
+  font-size: 12px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--chip-gap);
+}
+.chips[data-chip-layout="grid"] {
+  display: grid;
+  grid-template-columns: repeat(var(--chip-columns), minmax(0, 1fr));
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--chip-icon-gap);
+  min-height: 36px;
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--chip-padding-y) var(--chip-padding-x);
+  background: var(--chip-background);
+  color: var(--chip-text);
+  border: var(--chip-border-width) solid var(--chip-border);
+  border-radius: var(--chip-radius);
+  font: inherit;
+  font-size: var(--form-fontSize);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.chips[data-icon-placement="top"] .chip {
+  flex-direction: column;
+}
+.chips[data-chip-align="left"] .chip {
+  justify-content: flex-start;
+  text-align: left;
+}
+.chips[data-chip-align="left"][data-icon-placement="top"] .chip {
+  align-items: flex-start;
+}
+.chipIcon {
+  flex-shrink: 0;
+  width: var(--chip-icon-size);
+  height: var(--chip-icon-size);
+}
+.chip[aria-pressed="true"] {
+  border-color: var(--chip-selected-border);
+  background: var(--chip-selected-background);
+  color: var(--chip-selected-text);
+  box-shadow: inset 0 0 0 1px var(--chip-selected-border);
+}
+.chip[data-invalid="true"] {
+  border-color: var(--form-errorColor);
 }
 .form .field input:not([type="checkbox"]),
 .form .field select,
@@ -197,10 +285,51 @@
 .submit:hover:not(:disabled) {
   background: var(--form-buttonHover);
 }
-.submit:focus-visible {
+.submit:focus-visible,
+.flowButton:focus-visible,
+.chip:focus-visible {
   outline: 2px solid var(--form-focusColor);
   outline-offset: 3px;
 }
+.formActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: var(--button-align);
+  gap: var(--form-action-gap);
+}
+.formActions[data-action-layout="stacked"] {
+  flex-direction: column;
+  align-items: var(--button-align);
+}
+.formActions[data-action-layout="spread"]:has(> :nth-child(2)) {
+  justify-content: space-between;
+  flex-wrap: nowrap;
+}
+.flowButton {
+  min-width: 0;
+  max-width: 100%;
+  border: var(--step-button-border-width) solid var(--step-button-border);
+  border-radius: var(--step-button-radius);
+  padding: var(--step-button-padding-y) var(--step-button-padding-x);
+  background: var(--step-button-background);
+  color: var(--step-button-text);
+  font: inherit;
+  font-size: var(--step-button-size);
+  font-weight: var(--step-button-weight);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.formActions[data-action-layout="stacked"] .flowButton[data-primary],
+.flowButton[data-primary]:only-child {
+  width: var(--button-width);
+}
+@media (hover: hover) {
+  .flowButton[data-inherit-hover]:hover:not(:disabled) {
+    background: var(--form-buttonHover);
+  }
+}
+.flowButton:disabled,
 .submit:disabled {
   cursor: default;
 }
@@ -266,14 +395,34 @@
   cursor: pointer;
   font: inherit;
 }
-.fieldActions {
+.choiceRow {
   display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
 }
-.fieldEditor .required {
-  flex-direction: row;
+.choiceEditorItem,
+.formControls {
+  display: grid;
+  gap: 8px;
+}
+.formControls details {
+  min-width: 0;
+  border: 1px solid #e1e6ed;
+  border-radius: 6px;
+  padding: 8px;
+}
+.formControls details > :not(summary) {
+  margin-top: 8px;
+}
+.formControls summary {
+  color: #243b62;
+  font-weight: 600;
+  cursor: pointer;
+}
+.transparent {
+  display: flex;
   align-items: center;
+  gap: 6px;
+  font-size: 12px;
 }
 .fieldEditor textarea {
   min-height: 65px;
@@ -314,6 +463,9 @@
   }
   .form[data-layout="two-column"] .formGrid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .chips[data-chip-layout="grid"] {
+    grid-template-columns: repeat(var(--chip-mobile-columns), minmax(0, 1fr));
   }
   .htmlFrame {
     height: var(--html-mobile-height, 700px);

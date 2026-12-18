@@ -17,7 +17,27 @@ export type NewsletterProps = {
   EmailArticleBody: Shared & { showTitle: boolean; showMeta: boolean };
 };
 export type NewsletterBlockType = keyof NewsletterProps;
+export type ArticleHeaderField =
+  | "headerText"
+  | "title"
+  | "subtitle"
+  | "readingTime"
+  | "date"
+  | "authors"
+  | "cover"
+  | "readOnline";
+export type ArticleHeaderVisibility = Record<ArticleHeaderField, boolean>;
+export type ArticleHeaderFieldStyle = Partial<Pick<BlockStyle,
+  "font" | "fontSize" | "weight" | "color" | "lineHeight" | "letterSpacing" | "align" | "width" | "radius"
+>>;
+export type ArticleHeaderStyles = Partial<Record<ArticleHeaderField, ArticleHeaderFieldStyle>>;
+
+export type EmailHeaderImage = { src: string; alt: string };
+
 export type EmailDetails = {
+  articleHeaderImage?: EmailHeaderImage;
+  articleHeader?: Partial<ArticleHeaderVisibility>;
+  articleHeaderStyles?: ArticleHeaderStyles;
   subject: string;
   preheader: string;
   title?: string;

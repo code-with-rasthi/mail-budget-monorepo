@@ -4,6 +4,7 @@ import type {
   AuthorProfile,
   BodyData,
   NewsletterDesign,
+  PostCategory,
   SavedNewsletterTemplate,
 } from "./model";
 
@@ -40,6 +41,8 @@ export interface ApiAuthor {
   id: string;
   displayName: string;
   bio: string | null;
+  avatarUrl?: string | null;
+  avatarAssetId?: string | null;
   userId?: string | null;
   status?: string;
   /** From GET /authors: whether the signed-in person may put this author on a post. */
@@ -69,7 +72,7 @@ export interface ApiFullPost {
   byline: string;
   authorIds: string[];
   authors: ApiAuthor[];
-  categories: { id: string; name: string }[];
+  categories: PostCategory[];
   published: { versionId: string; sourceVersion: number; lastPublishedAt: string } | null;
 }
 
@@ -78,7 +81,8 @@ export function toAuthorProfile(author: ApiAuthor): AuthorProfile {
     id: author.id,
     publicationId: LOCAL_PUBLICATION,
     displayName: author.displayName,
-    avatarUrl: "",
+    avatarUrl: author.avatarUrl ?? "",
+    avatarAssetId: author.avatarAssetId,
     bio: author.bio ?? "",
     ...(author.userId ? { userId: author.userId } : {}),
   };
@@ -95,11 +99,13 @@ export function toArticle(post: ApiFullPost): ArticleDocument {
     image: post.coverUrl ?? "",
     href: "/articles/" + post.slug,
     publishedAt: post.publishedAt ?? post.updatedAt,
+    publicationDate: post.publishedAt,
     author: post.byline,
     authorIds: post.authorIds,
     authors: post.authors.map(toAuthorProfile),
     readingMinutes: post.readingMinutes ?? 3,
     category: post.categories[0]?.name ?? "",
+    categories: post.categories,
     featured: post.featured,
     status: live ? "published" : "draft",
     emailSubject: post.emailSubject,
@@ -114,9 +120,8 @@ export function toArticle(post: ApiFullPost): ArticleDocument {
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
 /**
- * The PATCH fields that differ between the last saved article and the
- * current one. Category and publication date are set by the API, not here.
- * Authors are sent only if every one exists in the API (`known`).
+ * The PATCH fields that differ between the last saved article and the current one.
+ * The API sets publication dates. Authors are sent only if the API knows their IDs.
  */
 export function postChanges(
   saved: ArticleDocument,
@@ -138,6 +143,11 @@ export function postChanges(
   const ids = current.authorIds ?? [];
   if (!same(saved.authorIds ?? [], ids) && ids.every((id) => known.has(id)))
     changes.authorIds = ids;
+  // Only send the relation when the ordered selection changes. An empty array
+  // clears the relation; older browser records may have no selection field.
+  const categoryIds = current.categories?.map(({ id }) => id);
+  if (categoryIds && !same(saved.categories?.map(({ id }) => id) ?? [], categoryIds))
+    changes.categoryIds = categoryIds;
   return changes;
 }
 

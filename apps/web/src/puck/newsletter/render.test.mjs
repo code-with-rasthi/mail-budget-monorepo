@@ -31,6 +31,41 @@ test("exports escaped content and metadata rather than interpreting it as HTML",
   assert.ok(!html.includes("<img src=x"));
 });
 
+test("exports the publication footer with its saved styling and a recipient unsubscribe link", () => {
+  const data = document([node("EmailFooter", {
+    text: "Thanks for reading.",
+    style: emailStyle({ footerLogoWidth: 92, color: "#6D2929" }),
+    unsubscribeLabel: "",
+    unsubscribeUrl: "{{unsubscribe_url}}",
+  })]);
+  const before = structuredClone(data);
+  const publication = {
+    name: "Ideas & News",
+    logoUrl: "/publisher-logo.png",
+    mailingAddress: "18 Test Lane\nMelbourne, VIC 3175\nAustralia",
+  };
+  const { html, issues } = renderNewsletter(data, {
+    baseUrl: "https://example.test",
+    publication,
+    unsubscribeUrl: "https://example.test/unsubscribe?token=sample",
+  });
+  assert.deepEqual(issues, []);
+  assert.match(html, /src="https:\/\/example\.test\/publisher-logo\.png" alt="Ideas &amp; News" width="92"/);
+  assert.match(html, /18 Test Lane<br \/>Melbourne, VIC 3175<br \/>Australia/);
+  assert.match(html, /href="https:\/\/example\.test\/unsubscribe\?token=sample"[^>]*>Unsubscribe/);
+  assert.match(html, /color:#6D2929/);
+  assert.match(html, /Thanks for reading/);
+  assert.match(html, /Email Budget/);
+  assert.doesNotMatch(html, /{{unsubscribe_url}}/);
+  assert.deepEqual(data, before);
+
+  data.content[0].props.text = "Your publication · Your address";
+  const preview = renderNewsletter(data, { publication: { ...publication, logoUrl: null } }).html;
+  assert.match(preview, /Ideas &amp; News/);
+  assert.match(preview, /{{unsubscribe_url}}/);
+  assert.doesNotMatch(preview, /Your publication · Your address/);
+});
+
 test("exports per-side border widths and preserves the old uniform border syntax", () => {
   const { html } = renderNewsletter(document([
     node("EmailText", {

@@ -4,6 +4,8 @@ import {
   formBlocks,
   type FormDefinition,
 } from './form-rules.js';
+import { documentSchema } from '../documents/puck-document.js';
+import { WEBSITE_SPEC } from '../documents/website-documents.js';
 
 const field = (id: string, type: string, extra: object = {}) => ({
   id,
@@ -85,6 +87,33 @@ describe('form submissions', () => {
     expect(errors(d, { msg: 42 })).toEqual(['values.msg: msg must be text']);
   });
 
+  it('validates and preserves multi-select choice IDs independently of labels', () => {
+    const d = def(
+      field('interests', 'multi-select', {
+        required: true,
+        maxChoices: 2,
+        choices: [
+          { id: 'design', label: 'Art & Design' },
+          { id: 'business', label: 'Business' },
+          { id: 'tech', label: 'Technology' },
+        ],
+      }),
+    );
+    expect(checkSubmission(d, { interests: ['design', 'tech'] })).toEqual({
+      values: { interests: ['design', 'tech'] },
+    });
+    expect(errors(d, {})).toEqual([
+      'values.interests: Choose at least one option.',
+    ]);
+    expect(errors(d, { interests: ['Art & Design'] })).toEqual([
+      'values.interests: Choose from the available options.',
+    ]);
+    expect(errors(d, { interests: ['design', 'design'] })).toHaveLength(1);
+    expect(
+      errors(d, { interests: ['design', 'tech', 'business'] }),
+    ).toHaveLength(1);
+  });
+
   it('finds Form blocks anywhere in a page and reads their definition', () => {
     const form = {
       type: 'Form',
@@ -109,6 +138,41 @@ describe('form submissions', () => {
       submitLabel: 'Go',
       layout: 'stacked',
       theme: { x: 1 },
+    });
+  });
+
+  it('keeps authored step and chip presentation in a published form definition', () => {
+    const appearance = {
+      chipStyle: { iconPlacement: 'top', selectedBorderColor: '#223344' },
+      stepButtons: { nextLabel: 'Choose topics', nextIcon: 'arrow-right' },
+      stepButtonStyle: { primary: { background: '#223344' } },
+      stepProgress: { mode: 'segmented', placement: 'below' },
+    };
+    const choices = [{ id: 'culture', label: 'Culture', icon: 'book-open' }];
+    const page = {
+      root: { props: {} },
+      content: [
+        {
+          type: 'Form',
+          props: {
+            id: 'form',
+            style: {},
+            fields: [field('topics', 'multi-select', { choices })],
+            layout: 'stacked',
+            submitLabel: 'Save',
+            theme: {},
+            formMode: 'multi-step',
+            ...appearance,
+          },
+        },
+      ],
+    };
+    expect(documentSchema(WEBSITE_SPEC).safeParse(page).success).toBe(true);
+    const definition = definitionOf(formBlocks(page)[0]);
+    expect(definition).toMatchObject(appearance);
+    expect(definition.fields[0].choices).toEqual(choices);
+    expect(checkSubmission(definition, { topics: ['culture'] })).toEqual({
+      values: { topics: ['culture'] },
     });
   });
 });

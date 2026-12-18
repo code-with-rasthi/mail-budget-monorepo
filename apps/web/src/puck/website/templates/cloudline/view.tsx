@@ -1,6 +1,5 @@
 "use client";
 import { useState } from "react";
-import Link from "next/link";
 import { Render } from "@puckeditor/core";
 import { websiteConfig } from "../../config";
 import { WebsiteEnvironmentContext } from "../../environment";
@@ -12,6 +11,7 @@ import {
   cloudlineHeader,
   cloudlineFooter,
   cloudlineAbout,
+  cloudlineHero,
 } from "./document";
 import {
   cloudlinePreviewPages,
@@ -30,7 +30,14 @@ const documents = {
   sponsor: preparePreviewDocument(cloudlineSponsor),
   services: preparePreviewDocument(cloudlineServices),
   about: preparePreviewDocument(cloudlineAbout),
-  home: preparePreviewDocument(cloudlineWebsite),
+  home: preparePreviewDocument({
+    ...cloudlineWebsite,
+    root: {
+      ...cloudlineWebsite.root,
+      // Continue the hero color behind the floating header.
+      props: { ...cloudlineWebsite.root.props, background: cloudlineHero.props.style.background },
+    },
+  }),
   newsletter: preparePreviewDocument(cloudlineArchive),
   article: preparePreviewDocument(cloudlineArticle),
 };
@@ -49,27 +56,6 @@ export function CloudlineView({
   const current = cloudlinePreviewPages.find((item) => item.id === page)!;
   return (
     <>
-      {page !== "sponsor" && (
-        <header className={styles.toolbar}>
-          <div className={styles.title}>
-            <Link href="/">← Budgetly</Link>
-            <strong>Cloudline template preview</strong>
-            <span>Default design</span>
-          </div>
-          <nav aria-label="Cloudline preview pages">
-            {cloudlinePreviewPages.map((item) => (
-              <Link
-                key={item.id}
-                href={item.path}
-                aria-current={item.id === page ? "page" : undefined}
-              >
-                {item.name}
-              </Link>
-            ))}
-            <Link href="/editor">Open editor ↗</Link>
-          </nav>
-        </header>
-      )}
       {notice && (
         <div className={styles.notice} role="status">
           This page hasn’t been added to the template preview yet.

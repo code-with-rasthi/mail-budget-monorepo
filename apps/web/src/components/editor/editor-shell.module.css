@@ -456,6 +456,10 @@
   color: #59657b;
   line-height: 1.6;
 }
+:root:has(.shell),
+body:has(.shell) {
+  overflow: clip;
+}
 .shell {
   --accent: #ff704b;
   --ink: #34373e;
@@ -465,7 +469,7 @@
   grid-template-columns: 64px 220px minmax(0, 1fr) 252px;
   grid-template-rows: 56px minmax(0, 1fr);
   height: 100dvh;
-  min-height: 480px;
+  position: relative;
   overflow: hidden;
   background: #ececec;
   color: var(--ink);
@@ -663,9 +667,6 @@
 }
 .railActive > span {
   color: #ee6b49;
-}
-.railSeparator {
-  height: 20px;
 }
 .helpIcon {
   display: grid;
@@ -977,6 +978,12 @@
 }
 .searchInput::placeholder {
   color: #a4a7af;
+}
+.elementGroupHeading {
+  margin: 10px 0 6px;
+  color: #65718a;
+  font-size: 11px;
+  font-weight: 600;
 }
 .elementGrid {
   display: grid;
@@ -1369,11 +1376,16 @@
   color: #4c6c9f;
 }
 .inspectorScroll {
+  /* Keep visually hidden field labels inside this scroll container. */
+  position: relative;
   flex: 1;
   overflow-y: auto;
   min-height: 0;
-  scrollbar-width: thin;
-  scrollbar-color: #e2e2e7 transparent;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.inspectorScroll::-webkit-scrollbar {
+  display: none;
 }
 .inspectorSection {
   border-bottom: 1px solid var(--line);

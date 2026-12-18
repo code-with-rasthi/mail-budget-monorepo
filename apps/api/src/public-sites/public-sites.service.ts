@@ -4,6 +4,7 @@ import { AssetsService } from '../assets/assets.service.js';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { ONBOARDING_FORM } from '../subscribers/onboarding-fields.js';
 import { normalizeHost, parseSiteHost } from './host.js';
 import { rebindPageIds, templatePageIds } from './page-links.js';
 
@@ -211,6 +212,8 @@ export class PublicSitesService {
       where: { publicationId: publication.id },
       select: {
         publishedAt: true,
+        subscriberOnboardingEnabled: true,
+        subscriberOnboardingPageId: true,
         // Its pages' keys are what menu links copied from the template point at.
         templateVersion: { select: { content: true } },
         publishedVersion: {
@@ -243,6 +246,9 @@ export class PublicSitesService {
       website.templateVersion?.content,
       snapshot.pages ?? [],
     );
+    const onboardingPage = website.subscriberOnboardingEnabled
+      ? snapshot.pages?.find(({ id }) => id === website.subscriberOnboardingPageId)
+      : undefined;
     return {
       publication,
       host,
@@ -252,6 +258,9 @@ export class PublicSitesService {
         updatedAt: website.publishedVersion.createdAt,
         // Menu links to template pages now name this site's pages.
         ...rebindPageIds(snapshot, ids),
+        onboarding: onboardingPage
+          ? { pageId: onboardingPage.id, formBlockId: ONBOARDING_FORM.blockId }
+          : null,
       },
       posts: posts.map((post) => toPublicPost(post, covers)),
     };

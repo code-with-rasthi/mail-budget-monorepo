@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ArticleDocument, AuthorProfile } from "./model";
 import { resolveAuthors, selectArticleAuthors } from "./authors";
+import { PublicationImagePicker } from "./publication-image-picker";
 import { AuthorAvatar } from "./author-avatar";
 import shell from "../components/editor/editor-shell.module.css";
 import styles from "./author-picker.module.css";
@@ -12,12 +13,14 @@ export function AuthorPicker({
   disabled,
   onChange,
   onSave,
+  remotePublicationId,
 }: {
   article: ArticleDocument;
   profiles: AuthorProfile[];
   disabled: boolean;
   onChange: (article: ArticleDocument) => void;
-  onSave: (profile: AuthorProfile) => void;
+  onSave: (profile: AuthorProfile) => void | Promise<void>;
+  remotePublicationId?: string;
 }) {
   const [manage, setManage] = useState(false);
   const [error, setError] = useState("");
@@ -87,6 +90,7 @@ export function AuthorPicker({
           profiles={available}
           publicationId={article.publicationId}
           onSave={onSave}
+          remotePublicationId={remotePublicationId}
           onClose={() => setManage(false)}
         />
       )}
@@ -98,10 +102,12 @@ function AuthorManager({
   publicationId,
   onSave,
   onClose,
+  remotePublicationId,
 }: {
   profiles: AuthorProfile[];
   publicationId: string;
-  onSave: (profile: AuthorProfile) => void;
+  onSave: (profile: AuthorProfile) => void | Promise<void>;
+  remotePublicationId?: string;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -113,6 +119,7 @@ function AuthorManager({
     bio: "",
   });
   const [profile, setProfile] = useState<AuthorProfile>(() => profiles[0] ?? blank());
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     const node = dialog.current;
@@ -127,10 +134,13 @@ function AuthorManager({
       onCancel={onClose}
     >
       <form
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault();
+          if (saving) return;
+          setSaving(true);
+          setError("");
           try {
-            onSave({
+            await onSave({
               ...profile,
               displayName: profile.displayName.trim(),
               avatarUrl: profile.avatarUrl.trim(),
@@ -139,11 +149,13 @@ function AuthorManager({
             onClose();
           } catch (reason) {
             setError(reason instanceof Error ? reason.message : "Profile could not be saved.");
+          } finally {
+            setSaving(false);
           }
         }}
       >
         <h2 id="author-manager-title">Author profiles</h2>
-        <p>Public bylines for this publication. Profiles save on this browser.</p>
+        <p>Public bylines for this publication.</p>
         <label>
           Profile
           <select
@@ -171,15 +183,28 @@ function AuthorManager({
             onChange={(event) => setProfile({ ...profile, displayName: event.target.value })}
           />
         </label>
-        <label>
-          Profile image URL
-          <input
-            placeholder="https://… or /templates/…"
-            maxLength={2048}
-            value={profile.avatarUrl}
-            onChange={(event) => setProfile({ ...profile, avatarUrl: event.target.value })}
+        {remotePublicationId ? (
+          <PublicationImagePicker
+            key={profile.id}
+            publicationId={remotePublicationId}
+            src={profile.avatarUrl}
+            onSelect={(asset) => setProfile((current) => ({
+              ...current,
+              avatarAssetId: asset?.id ?? null,
+              avatarUrl: asset?.url ?? "",
+            }))}
           />
-        </label>
+        ) : (
+          <label>
+            Profile image URL
+            <input
+              placeholder="https://… or /templates/…"
+              maxLength={2048}
+              value={profile.avatarUrl}
+              onChange={(event) => setProfile({ ...profile, avatarUrl: event.target.value })}
+            />
+          </label>
+        )}
         <small>Leave empty to show initials.</small>
         <label>
           Bio
@@ -197,8 +222,8 @@ function AuthorManager({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className={shell.pagePrimary}>
-            Save profile
+          <button type="submit" className={shell.pagePrimary} disabled={saving}>
+            {saving ? "Saving…" : "Save profile"}
           </button>
         </div>
       </form>

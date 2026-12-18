@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { NewsletterDesign, SavedNewsletterTemplate } from "./model";
 import { defaultNewsletterTemplates } from "./template-defaults";
-import { blankNewsletterDesign, newsletterTemplateHasChanges } from "./templates";
+import { newsletterTemplateHasChanges } from "./templates";
 import shell from "../components/editor/editor-shell.module.css";
 import styles from "./newsletter-editor.module.css";
 
@@ -30,16 +30,6 @@ export function NewsletterTemplateLibrary({
     <div className={compact ? styles.compactLibrary : styles.library}>
       <h2>Newsletter templates</h2>
       <p>Choose a starting point. Each post gets its own copy.</p>
-      <button
-        type="button"
-        className={styles.blankCard}
-        disabled={disabled}
-        onClick={() => onUse(blankNewsletterDesign())}
-      >
-        <span>＋</span>
-        <strong>Blank newsletter</strong>
-        <small>Start with an empty body</small>
-      </button>
       <div className={styles.libraryTabs} role="tablist" aria-label="Newsletter template source">
         <button role="tab" aria-selected={tab === "default"} onClick={() => setTab("default")}>
           Default templates

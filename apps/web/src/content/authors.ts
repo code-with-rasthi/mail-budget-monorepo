@@ -32,6 +32,10 @@ export function validAuthor(value: unknown): value is AuthorProfile {
     (p.userId === undefined || typeof p.userId === "string")
   );
 }
+export function authorInitials(displayName: string): string {
+  return displayName.trim().split(/\s+/).slice(0, 2).map((word) => Array.from(word)[0] ?? "").join("").toUpperCase();
+}
+
 export function authorNames(profiles: Pick<AuthorProfile, "displayName">[]): string {
   const names = profiles.map((p) => p.displayName);
   return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} & ${names.at(-1)}`;

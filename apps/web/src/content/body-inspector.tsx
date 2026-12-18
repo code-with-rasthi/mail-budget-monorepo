@@ -1,6 +1,7 @@
 "use client";
 import type { BodyProps, BodyStyle } from "./model";
-import { defaultBodyStyle } from "./model";
+import { BODY_HEADING_LEVELS, bodyHeadingLevel } from "./model";
+import { normalizedBodyStyle } from "./render";
 import { bodyConfig } from "./config";
 import {
   ColorField,
@@ -26,8 +27,9 @@ export function BodyInspector({
 }) {
   const field = bodyConfig.components[type].fields?.style;
   const allowed = new Set(field?.type === "object" ? Object.keys(field.objectFields ?? {}) : []);
-  const style = { ...defaultBodyStyle, ...(value.style as Partial<BodyStyle>) };
-  const change = (patch: Partial<BodyStyle>) => onChange({ style: { ...style, ...patch } });
+  const savedStyle = value.style as Partial<BodyStyle> | undefined;
+  const style = normalizedBodyStyle(savedStyle, type === "BodyHeading" ? bodyHeadingLevel(value.level) : undefined);
+  const change = (patch: Partial<BodyStyle>) => onChange({ style: { ...savedStyle, ...patch } });
   return (
     <fieldset className={styles.bodyInspectorFields} disabled={disabled}>
       {allowed.has("align") && (
@@ -53,7 +55,7 @@ export function BodyInspector({
           value={String(value.name ?? "")}
           onChange={(name) => onChange({ name })}
         />
-        {type === "BodyText" && (
+        {(type === "BodyText" || type === "BodyList") && (
           <p className={shell.fieldHint}>Select text on the canvas to format it.</p>
         )}
         {type === "BodyHeading" && (
@@ -66,7 +68,7 @@ export function BodyInspector({
             <SelectField
               label="Heading level"
               value={String(value.level ?? "h2")}
-              options={["h2", "h3"]}
+              options={[...BODY_HEADING_LEVELS]}
               onChange={(level) => onChange({ level })}
             />
           </>
@@ -83,6 +85,14 @@ export function BodyInspector({
               value={String(value.alt ?? "")}
               onChange={(alt) => onChange({ alt })}
             />
+          </>
+        )}
+        {type === "BodyVideo" && (
+          <>
+            <TextField label="YouTube URL" value={String(value.url ?? "")} onChange={(url) => onChange({ url })} />
+            <TextField label="Video title" value={String(value.title ?? "")} onChange={(title) => onChange({ title })} />
+            <TextField label="Thumbnail URL (optional)" value={String(value.thumbnail ?? "")} onChange={(thumbnail) => onChange({ thumbnail })} />
+            <p className={shell.fieldHint}>Email uses the YouTube thumbnail unless you provide your own.</p>
           </>
         )}
         {type === "BodyButton" && (

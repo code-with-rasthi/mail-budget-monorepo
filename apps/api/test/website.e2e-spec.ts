@@ -111,10 +111,27 @@ describe('Website (e2e)', () => {
     await app.close();
   });
 
-  it('lists Cloudline and Logoipsum in the website catalog', async () => {
+  it('lists Aera, Cloudline, Forma, and Logoipsum in the website catalog', async () => {
     const res = await as(dee).get('/v1/templates?kind=website').expect(200);
     expect(res.body.items.map((template: { catalogKey: string }) => template.catalogKey).sort())
-      .toEqual(['cloudline', 'logoipsum']);
+      .toEqual(['aera', 'cloudline', 'forma', 'logoipsum']);
+    const aera = res.body.items.find(
+      (t: { catalogKey: string }) => t.catalogKey === 'aera',
+    );
+    expect(aera).toMatchObject({ kind: 'WEB', name: 'Aera' });
+    const { body: aeraTemplate } = await as(dee).get(`/v1/templates/${aera.id}`).expect(200);
+    expect(aeraTemplate.website.pages.map((page: { path: string }) => page.path)).toEqual([
+      '/', '/newsletter', '/about', '/contact', '/privacy', '/advertise',
+    ]);
+    const { body: aeraPublication } = await as(ada)
+      .post('/v1/publications', { name: `${runId} Aera` })
+      .expect(201);
+    const { body: applied } = await as(ada)
+      .post(`/v1/publications/${aeraPublication.id}/website/apply-template`, { templateId: aera.id })
+      .expect(200);
+    expect(applied.pages.map((page: { path: string }) => page.path)).toEqual([
+      '/', '/newsletter', '/about', '/contact', '/privacy', '/advertise',
+    ]);
     const cloudline = res.body.items.find(
       (t: { catalogKey: string }) => t.catalogKey === 'cloudline',
     );
@@ -130,6 +147,36 @@ describe('Website (e2e)', () => {
     expect(body.website.pages.map((page: { path: string }) => page.path)).toEqual([
       '/', '/about', '/newsletter', '/contact', '/privacy', '/advertise',
     ]);
+  });
+
+  it('applies Forma as a separate website and saves edits to its team carousel', async () => {
+    const { body: catalog } = await as(ada).get('/v1/templates?kind=website').expect(200);
+    const forma = catalog.items.find((item: { catalogKey: string }) => item.catalogKey === 'forma');
+    expect(forma).toMatchObject({ name: 'Forma', kind: 'WEB' });
+    expect(forma.allowedBlockTypes.page).toContain('TeamCarousel');
+
+    const { body: publication } = await as(ada)
+      .post('/v1/publications', { name: `${runId} Forma` })
+      .expect(201);
+    const website = `/v1/publications/${publication.id}/website`;
+    const { body: applied } = await as(ada)
+      .post(`${website}/apply-template`, { templateId: forma.id })
+      .expect(200);
+    expect(applied.pages.map((page: { path: string }) => page.path)).toEqual([
+      '/', '/journal', '/about', '/advertise', '/contact', '/privacy',
+    ]);
+
+    const about = applied.pages.find((page: { path: string }) => page.path === '/about');
+    const pageUrl = `${website}/pages/${about.id}`;
+    const { body: page } = await as(ada).get(pageUrl).expect(200);
+    const carousel = page.data.content
+      .flatMap((block: { props: { content?: { type: string }[] } }) => block.props.content ?? [])
+      .find((block: { type: string }) => block.type === 'TeamCarousel');
+    expect(carousel.props.items[2].name).toBe('Alexander Morgan');
+    carousel.props.items[2].role = 'Editorial director';
+    await as(ada).patch(pageUrl, { version: page.version, data: page.data }).expect(200);
+    const { body: saved } = await as(ada).get(pageUrl).expect(200);
+    expect(saved.data).toEqual(page.data);
   });
 
   it('creates a blank unpublished website once and keeps the saved draft on retry', async () => {
@@ -166,6 +213,363 @@ describe('Website (e2e)', () => {
   it('has no website until a template is applied', async () => {
     const res = await as(ada).get(`${base}/website`).expect(404);
     expect(res.body.code).toBe('website_not_found');
+  });
+
+  it('creates one editable onboarding draft for concurrent first enables', async () => {
+    const { body: publication } = await as(ada)
+      .post('/v1/publications', { name: `${runId} Onboarding` })
+      .expect(201);
+    const website = `/v1/publications/${publication.id}/website`;
+    const settings = `${website}/subscriber-onboarding`;
+    expect((await as(ada).get(settings).expect(200)).body).toEqual({
+      enabled: false,
+      page: null,
+    });
+    await as(ada).put(settings, { enabled: false }).expect(200);
+    await as(ada).get(website).expect(404);
+
+    const [first, retry] = await Promise.all([
+      as(ada).put(settings, { enabled: true }).expect(200),
+      as(ada).put(settings, { enabled: true }).expect(200),
+    ]);
+    expect(first.body).toMatchObject({
+      enabled: true,
+      page: { title: 'Subscriber onboarding', path: '/subscriber-onboarding' },
+    });
+    expect(retry.body).toEqual(first.body);
+    const { id } = first.body.page;
+    const { body: draft } = await as(ada)
+      .get(`${website}/pages/${id}`)
+      .expect(200);
+    expect(draft.data.content[0].props.content[1]).toMatchObject({
+      type: 'Form',
+      props: {
+        formMode: 'multi-step',
+        formSteps: [
+          { id: 'name', title: 'Name' },
+          { id: 'interests', title: 'Interests' },
+        ],
+        fields: [
+          { id: 'full-name', stepId: 'name', type: 'text' },
+          { id: 'interests', stepId: 'interests', type: 'multi-select' },
+        ],
+      },
+    });
+    const { body: overview } = await as(ada).get(website).expect(200);
+    expect(overview.published).toBeNull();
+    expect(overview.pages.map((page: { path: string }) => page.path)).toEqual([
+      '/',
+      '/subscriber-onboarding',
+    ]);
+    await request(app.getHttpServer())
+      .get('/v1/public/sites')
+      .query({ host: `${publication.slug}.mailbudget.app` })
+      .expect(404)
+      .expect(({ body }) => expect(body.code).toBe('site_not_published'));
+  });
+
+  it('preserves authored onboarding drafts across toggles and clears the setting on page deletion', async () => {
+    const { body: publication } = await as(ada)
+      .post('/v1/publications', { name: `${runId} Existing onboarding` })
+      .expect(201);
+    const website = `/v1/publications/${publication.id}/website`;
+    const settings = `${website}/subscriber-onboarding`;
+    await as(dee).get(`${base}/website/subscriber-onboarding`).expect(403);
+    await as(dee)
+      .put(`${base}/website/subscriber-onboarding`, { enabled: true })
+      .expect(403);
+    await as(ada).post(website).expect(201);
+    await as(ada)
+      .post(`${website}/pages`, { title: 'Subscriber onboarding' })
+      .expect(201);
+    const current = (await as(ada).get(website).expect(200)).body;
+    await as(ada)
+      .post(`${website}/publish`, { revision: current.revision })
+      .expect(200);
+    const { body: enabled } = await as(ada)
+      .put(settings, { enabled: true })
+      .expect(200);
+    expect(enabled.page.path).toBe('/subscriber-onboarding-2');
+    await request(app.getHttpServer())
+      .get('/v1/public/sites')
+      .query({ host: `${publication.slug}.mailbudget.app` })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.website.pages).not.toEqual(
+          expect.arrayContaining([expect.objectContaining({ id: enabled.page.id })]),
+        );
+        expect(body.website.onboarding).toBeNull();
+      });
+    const pageUrl = `${website}/pages/${enabled.page.id}`;
+    const { body: draft } = await as(ada).get(pageUrl).expect(200);
+    draft.data.content[0].props.content[1].props.fields[0].label =
+      'Preferred name';
+    const { body: edited } = await as(ada)
+      .patch(pageUrl, {
+        version: draft.version,
+        title: 'Get to know our readers',
+        path: '/new-reader',
+        data: draft.data,
+      })
+      .expect(200);
+    const revision = (await as(ada).get(website).expect(200)).body.revision;
+
+    expect(
+      (await as(ada).put(settings, { enabled: false }).expect(200)).body,
+    ).toMatchObject({
+      enabled: false,
+      page: { id: edited.id, title: edited.title, path: '/new-reader' },
+    });
+    expect(
+      (await as(ada).put(settings, { enabled: true }).expect(200)).body,
+    ).toMatchObject({
+      enabled: true,
+      page: { id: edited.id, title: edited.title },
+    });
+    expect((await as(ada).get(pageUrl).expect(200)).body.data).toEqual(
+      edited.data,
+    );
+    expect((await as(ada).get(website).expect(200)).body.revision).toBe(
+      revision,
+    );
+
+    await as(ada).delete(pageUrl).expect(204);
+    expect((await as(ada).get(settings).expect(200)).body).toEqual({
+      enabled: false,
+      page: null,
+    });
+    const { body: recreated } = await as(ada)
+      .put(settings, { enabled: true })
+      .expect(200);
+    expect(recreated.page.id).not.toBe(edited.id);
+    await as(ada)
+      .post(`${website}/apply-template`, {
+        templateId: cloudlineId,
+        replace: true,
+      })
+      .expect(200);
+    expect((await as(ada).get(settings).expect(200)).body).toEqual({
+      enabled: false,
+      page: null,
+    });
+  });
+
+  it('maps the published onboarding form to Name and one stable Interests field', async () => {
+    const { body: publication } = await as(ada)
+      .post('/v1/publications', {
+        name: `${runId} Published onboarding fields`,
+      })
+      .expect(201);
+    const website = `/v1/publications/${publication.id}/website`;
+    const {
+      body: { page },
+    } = await as(ada)
+      .put(`${website}/subscriber-onboarding`, { enabled: true })
+      .expect(200);
+    const pageUrl = `${website}/pages/${page.id}`;
+    const { body: draft } = await as(ada).get(pageUrl).expect(200);
+    const { body: copy } = await as(ada)
+      .post(`${website}/pages`, { title: 'Form copy', data: draft.data })
+      .expect(201);
+
+    const fields = () =>
+      prisma.subscriberCustomField.findMany({
+        where: { publicationId: publication.id },
+      });
+    const liveForm = (pageId: string) =>
+      prisma.form.findFirstOrThrow({
+        where: { publicationId: publication.id, pageId },
+        include: { currentVersion: true },
+      });
+    const publish = async () => {
+      const {
+        body: { revision },
+      } = await as(ada).get(website).expect(200);
+      await as(ada).post(`${website}/publish`, { revision }).expect(200);
+    };
+    expect(await fields()).toEqual([]);
+
+    const subscriber = await prisma.subscriber.create({
+      data: {
+        publicationId: publication.id,
+        email: `reader@${runId}.test`,
+        name: 'Existing name',
+      },
+    });
+    await publish();
+    const definitions = await fields();
+    expect(definitions).toHaveLength(1);
+    const [interests] = definitions;
+    expect(interests).toMatchObject({
+      key: 'interests',
+      label: 'Interests',
+      type: 'MULTI_SELECT',
+      options: expect.arrayContaining([
+        { id: 'business', label: 'Business', archived: false },
+      ]),
+    });
+    const form = await liveForm(page.id);
+    const mapping = {
+      fields: {
+        'full-name': { kind: 'built-in', key: 'name' },
+        interests: { kind: 'custom', fieldId: interests.id },
+      },
+    };
+    expect(form.currentVersion?.definition).toMatchObject({
+      subscriberOnboarding: mapping,
+    });
+    expect(
+      (await liveForm(copy.id)).currentVersion?.definition,
+    ).not.toHaveProperty('subscriberOnboarding');
+
+    await request(app.getHttpServer())
+      .post(`/v1/public/forms/${form.id}/submissions`)
+      .send({ values: { 'full-name': 'Replacement', interests: ['business'] } })
+      .expect(409);
+    expect(
+      await prisma.formSubmission.count({ where: { formId: form.id } }),
+    ).toBe(0);
+    expect(
+      (
+        await prisma.subscriber.findUniqueOrThrow({
+          where: { id: subscriber.id },
+        })
+      ).name,
+    ).toBe('Existing name');
+    await publish();
+    expect((await liveForm(page.id)).currentVersionId).toBe(
+      form.currentVersionId,
+    );
+    expect(await fields()).toEqual(definitions);
+
+    const questions = draft.data.content[0].props.content[1].props.fields;
+    questions[0].label = 'Preferred name';
+    questions[1].label = 'Topics you read';
+    questions[1].choices = [
+      { id: 'business', label: 'Business news' },
+      { id: 'science', label: 'Science' },
+    ];
+    await as(ada)
+      .patch(pageUrl, { version: draft.version, data: draft.data })
+      .expect(200);
+    expect(await fields()).toEqual(definitions);
+    await publish();
+    const updated = await fields();
+    expect(updated).toHaveLength(1);
+    expect(updated[0]).toMatchObject({
+      id: interests.id,
+      options: expect.arrayContaining([
+        { id: 'business', label: 'Business news', archived: false },
+        { id: 'science', label: 'Science', archived: false },
+        { id: 'art-design', label: 'Art & Design', archived: true },
+      ]),
+    });
+    const versioned = await liveForm(page.id);
+    expect(versioned.currentVersionId).not.toBe(form.currentVersionId);
+    expect(versioned.currentVersion?.definition).toMatchObject({
+      subscriberOnboarding: mapping,
+    });
+  });
+
+  it('applies the split onboarding template to the same draft and preserves form mappings', async () => {
+    const { body: publication } = await as(ada)
+      .post('/v1/publications', { name: `${runId} Split onboarding` })
+      .expect(201);
+    const website = `/v1/publications/${publication.id}/website`;
+    const settings = `${website}/subscriber-onboarding`;
+    const {
+      body: { page },
+    } = await as(ada).put(settings, { enabled: true }).expect(200);
+    const pageUrl = `${website}/pages/${page.id}`;
+    const { body: before } = await as(ada).get(pageUrl).expect(200);
+    const form = before.data.content[0].props.content[1];
+    form.props.formSteps[0].description = 'An authored description.';
+    form.props.fields[0].label = 'Preferred name';
+    before.data.content[0].props.content.push({
+      type: 'Text',
+      props: { id: 'author-note', text: 'An authored note.', style: {} },
+    });
+    const { body: edited } = await as(ada)
+      .patch(pageUrl, { version: before.version, data: before.data })
+      .expect(200);
+    const preset = `${settings}/template`;
+    await as(ada)
+      .put(preset, { template: 'split-image', version: before.version })
+      .expect(409);
+    const { body: applied } = await as(ada)
+      .put(preset, { template: 'split-image', version: edited.version })
+      .expect(200);
+    expect(applied.page).toMatchObject({
+      id: page.id,
+      path: page.path,
+      template: 'split-image',
+      version: edited.version + 1,
+    });
+    expect((await as(ada).get(settings).expect(200)).body).toEqual(applied);
+    const { body: after } = await as(ada).get(pageUrl).expect(200);
+    expect(after.data.root.props).toMatchObject({
+      showHeader: false,
+      showFooter: false,
+    });
+    const [left, right] = after.data.content[0].props.content;
+    expect(left).toMatchObject({
+      type: 'Container',
+      props: {
+        style: {
+          backgroundImage: '/templates/onboarding/onboarding-sidebar.png',
+        },
+        content: [{ type: 'Image', props: { name: 'Placeholder logo' } }],
+      },
+    });
+    const styled = right.props.content.find(
+      (block: { type: string }) => block.type === 'Form',
+    );
+    expect(
+      right.props.content.map((block: { type: string }) => block.type),
+    ).toEqual(['Form', 'Text']);
+    expect(styled.props).toMatchObject({
+      id: form.props.id,
+      formSteps: [
+        {
+          id: 'name',
+          title: 'Let’s get to know you.',
+          description: 'An authored description.',
+        },
+        { id: 'interests', title: 'What interests you?' },
+      ],
+      fields: [
+        { id: 'full-name', label: 'Preferred name' },
+        { id: 'interests', choices: form.props.fields[1].choices },
+      ],
+      stepHeading: { showTitle: true, showDescription: true },
+      stepButtons: {
+        backIcon: 'arrow-left',
+        nextIcon: 'arrow-right',
+        finishIcon: 'arrow-right',
+      },
+      stepButtonStyle: { layout: 'spread' },
+    });
+
+    const { body: same } = await as(ada)
+      .put(preset, { template: 'split-image', version: after.version })
+      .expect(200);
+    expect(same).toEqual(applied);
+    const {
+      body: { revision },
+    } = await as(ada).get(website).expect(200);
+    await as(ada).post(`${website}/publish`, { revision }).expect(200);
+    const published = await prisma.form.findFirstOrThrow({
+      where: { pageId: page.id, blockId: form.props.id },
+      include: { currentVersion: true },
+    });
+    expect(published.currentVersion?.definition).toMatchObject({
+      subscriberOnboarding: {
+        fields: {
+          'full-name': { kind: 'built-in', key: 'name' },
+          interests: { kind: 'custom', fieldId: expect.any(String) },
+        },
+      },
+    });
   });
 
   it('writers cannot apply templates', async () => {
@@ -522,6 +926,21 @@ describe('Website (e2e)', () => {
     await publicArticle('unpublished-rename').expect(404);
   });
 
+  it('saves a publication mailing address through its existing email settings', async () => {
+    const address = { street: '18 Test Lane', city: 'Melbourne', region: 'VIC', postalCode: '3175', country: 'Australia' };
+    await as(dee).put(`${base}/mailing-address`, { address }).expect(403);
+    await as(ada).put(`${base}/mailing-address`, { address: { ...address, city: '' } }).expect(400);
+    await as(ada).put(`${base}/mailing-address`, { address }).expect(200);
+    expect((await as(ada).get(base).expect(200)).body).toMatchObject({
+      mailingAddress: '18 Test Lane\nMelbourne, VIC 3175\nAustralia',
+      mailingAddressFields: address,
+    });
+    await as(ada).put(`${base}/mailing-address`, { address: null }).expect(200);
+    expect((await as(ada).get(base).expect(200)).body).toMatchObject({
+      mailingAddress: null, mailingAddressFields: null,
+    });
+  });
+
   it('records anonymous website signups once per publication and protects the subscriber list', async () => {
     const { body: publication } = await as(ada)
       .post('/v1/publications', { name: `${runId} Signup Logoipsum` })
@@ -559,10 +978,29 @@ describe('Website (e2e)', () => {
     });
     expect((await as(ada).get(list).query({ tier: 'PAID' }).expect(200)).body.items).toEqual([]);
 
-    await prisma.subscriber.update({
-      where: { id: readers.items[0].id },
-      data: { status: 'UNSUBSCRIBED' },
-    });
+    const subscriberId = readers.items[0].id;
+    const link = `${list}/${subscriberId}/unsubscribe-link`;
+    await request(app.getHttpServer()).post(link).expect(401);
+    await as(dee).post(link).expect(404);
+    await as(ada).post(`${base}/subscribers/${subscriberId}/unsubscribe-link`).expect(404);
+    const { body: { url } } = await as(ada).post(link).expect(200);
+    const publicLink = new URL(url);
+    expect(publicLink.pathname).toBe('/unsubscribe');
+    const token = publicLink.searchParams.get('token')!;
+    const unsubscribe = (value: string) => request(app.getHttpServer())
+      .post('/v1/public/unsubscribe').send({ token: value });
+    const [header, payload, signature] = token.split('.');
+    const altered = `${signature[0] === 'A' ? 'B' : 'A'}${signature.slice(1)}`;
+    await unsubscribe(`${header}.${payload}.${altered}`).expect(404);
+    await request(app.getHttpServer()).get('/v1/public/unsubscribe').query({ token }).expect(404);
+    expect((await as(ada).get(list).expect(200)).body.items[0].status).toBe('ACTIVE');
+
+    await unsubscribe(token).expect(204);
+    const state = await prisma.subscriber.findUniqueOrThrow({ where: { id: subscriberId } });
+    expect(state).toMatchObject({ status: 'UNSUBSCRIBED', unsubscribedAt: expect.any(Date) });
+    await unsubscribe(token).expect(204);
+    const repeated = await prisma.subscriber.findUniqueOrThrow({ where: { id: subscriberId } });
+    expect(repeated.unsubscribedAt).toEqual(state.unsubscribedAt);
     await subscribe('reader@example.test').expect(204);
     expect((await as(ada).get(list).expect(200)).body.items[0].status).toBe('UNSUBSCRIBED');
 
@@ -586,6 +1024,254 @@ describe('Website (e2e)', () => {
     expect(counts('12m').filter(Boolean)).toEqual([1, 1]);
     const otherSummary = await as(ada).get(`${base}/subscribers/summary`).expect(200);
     expect(otherSummary.body).toMatchObject({ active: 0, total: 0 });
+  });
+
+  it('offers the live onboarding path after signup only while onboarding is enabled and published', async () => {
+    const { body: publication } = await as(ada)
+      .post('/v1/publications', { name: `${runId} Signup onboarding` })
+      .expect(201);
+    const website = `/v1/publications/${publication.id}/website`;
+    const settings = `${website}/subscriber-onboarding`;
+    const publicSite = `/v1/public/sites/${publication.slug}`;
+    const header = 'x-subscriber-onboarding-path';
+    const subscribe = (email: string) =>
+      request(app.getHttpServer())
+        .post(`${publicSite}/subscribe`)
+        .set('Origin', process.env.WEB_ORIGIN ?? 'http://localhost:3000')
+        .send({ email });
+    const publish = async () => {
+      const { body } = await as(ada).get(website).expect(200);
+      await as(ada)
+        .post(`${website}/publish`, { revision: body.revision })
+        .expect(200);
+    };
+
+    await as(ada).post(website).expect(201);
+    await publish();
+    const {
+      body: { page },
+    } = await as(ada).put(settings, { enabled: true }).expect(200);
+    const pageUrl = `${website}/pages/${page.id}`;
+    expect(
+      (await subscribe('before-publish@example.test').expect(204)).headers[
+        header
+      ],
+    ).toBeUndefined();
+
+    const publishedPath = '/welcome/new-reader';
+    const { body: edited } = await as(ada)
+      .patch(pageUrl, { version: page.version, path: publishedPath })
+      .expect(200);
+    await publish();
+    const email = 'onboarding-reader@example.test';
+    await subscribe(email)
+      .expect(204)
+      .expect(header, publishedPath)
+      .expect(
+        'Access-Control-Expose-Headers',
+        'X-Subscriber-Onboarding-Path, X-Subscriber-Onboarding-Token',
+      );
+    await subscribe(email).expect(204).expect(header, publishedPath);
+    expect(
+      (await subscribe('invalid').expect(400)).headers[header],
+    ).toBeUndefined();
+    await request(app.getHttpServer())
+      .get('/v1/public/sites')
+      .query({ host: `${publication.slug}.mailbudget.app` })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.website.pages).toContainEqual(
+          expect.objectContaining({ id: page.id, path: publishedPath }),
+        );
+        expect(body.website.onboarding).toEqual({
+          pageId: page.id,
+          formBlockId: 'subscriber-onboarding-form',
+        });
+      });
+
+    const renamedPath = '/welcome/reader-profile';
+    await as(ada)
+      .patch(pageUrl, { version: edited.version, path: renamedPath })
+      .expect(200);
+    await subscribe('before-rename@example.test')
+      .expect(204)
+      .expect(header, publishedPath);
+    await publish();
+    await subscribe('after-rename@example.test')
+      .expect(204)
+      .expect(header, renamedPath);
+
+    await as(ada).put(settings, { enabled: false }).expect(200);
+    expect(
+      (await subscribe('after-disable@example.test').expect(204)).headers[
+        header
+      ],
+    ).toBeUndefined();
+    const subscribers = await prisma.subscriber.findMany({
+      where: { publicationId: publication.id },
+    });
+    expect(
+      subscribers.filter((subscriber) => subscriber.email === email),
+    ).toHaveLength(1);
+    expect(
+      subscribers.every(
+        (subscriber) =>
+          subscriber.name === null && subscriber.metadata === null,
+      ),
+    ).toBe(true);
+  });
+
+  it('saves the published onboarding answers to the just-created subscriber once', async () => {
+    const { body: publication } = await as(ada)
+      .post('/v1/publications', { name: `${runId} Save onboarding` })
+      .expect(201);
+    const website = `/v1/publications/${publication.id}/website`;
+    const settings = `${website}/subscriber-onboarding`;
+    const {
+      body: { page },
+    } = await as(ada).put(settings, { enabled: true }).expect(200);
+    const {
+      body: { revision },
+    } = await as(ada).get(website).expect(200);
+    await as(ada).post(`${website}/publish`, { revision }).expect(200);
+
+    const publicSite = `/v1/public/sites/${publication.slug}`;
+    await request(app.getHttpServer())
+      .get('/v1/public/sites')
+      .query({ host: `${publication.slug}.mailbudget.app` })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.website.pages).toContainEqual(
+          expect.objectContaining({ id: page.id, path: page.path }),
+        );
+        expect(body.website.onboarding).toEqual({
+          pageId: page.id,
+          formBlockId: 'subscriber-onboarding-form',
+        });
+      });
+    const signup = (email: string) =>
+      request(app.getHttpServer())
+        .post(`${publicSite}/subscribe`)
+        .send({ email })
+        .expect(204);
+    const submit = (
+      token: string,
+      values: Record<string, unknown>,
+      site = publicSite,
+    ) =>
+      request(app.getHttpServer())
+        .post(`${site}/subscribe/onboarding`)
+        .send({ token, values });
+
+    const email = 'fresh-onboarding@example.test';
+    const header = 'x-subscriber-onboarding-token';
+    const signupResponse = await signup(email);
+    const token = signupResponse.headers[header] as string;
+    expect(token).toBeTruthy();
+    const duplicate = (await signup(email)).headers[header] as string;
+    expect(duplicate).toHaveLength(token.length);
+    const subscriber = await prisma.subscriber.findUniqueOrThrow({
+      where: { publicationId_email: { publicationId: publication.id, email } },
+    });
+    await prisma.subscriber.update({
+      where: { id: subscriber.id },
+      data: { metadata: { existing: 'preserved' } },
+    });
+
+    const values = {
+      'full-name': '  Riley Example  ',
+      interests: ['technology', 'art-design'],
+    };
+    await submit(duplicate, values).expect(401);
+    await submit(`a${token}`, values).expect(401);
+    await submit(token, values, '/v1/public/sites/another-publication').expect(
+      409,
+    );
+    await submit(token, { ...values, interests: ['retired-choice'] }).expect(
+      400,
+    );
+    expect(
+      await prisma.subscriber.findUnique({ where: { id: subscriber.id } }),
+    ).toMatchObject({
+      name: null,
+      metadata: { existing: 'preserved' },
+    });
+
+    await submit(token, values).expect(204);
+    await submit(token, {
+      'full-name': 'Second attempt',
+      interests: ['culture'],
+    }).expect(204);
+    const interests = await prisma.subscriberCustomField.findUniqueOrThrow({
+      where: {
+        publicationId_key: { publicationId: publication.id, key: 'interests' },
+      },
+    });
+    expect(
+      await prisma.subscriber.findUnique({ where: { id: subscriber.id } }),
+    ).toMatchObject({
+      name: 'Riley Example',
+      metadata: {
+        existing: 'preserved',
+        customFields: { [interests.id]: ['technology', 'art-design'] },
+        onboardingCompletedAt: expect.any(String),
+      },
+    });
+    const interestsUrl = `/v1/publications/${publication.id}/subscribers/${subscriber.id}/interests`;
+    await request(app.getHttpServer()).get(interestsUrl).expect(401);
+    await as(ada)
+      .get(`${base}/subscribers/${subscriber.id}/interests`)
+      .expect(404);
+    await as(ada)
+      .get(interestsUrl)
+      .expect(200, { interests: ['Technology', 'Art & Design'] });
+
+    const pageUrl = `${website}/pages/${page.id}`;
+    const { body: draft } = await as(ada).get(pageUrl).expect(200);
+    const field = draft.data.content[0].props.content[1].props.fields[1];
+    field.choices = field.choices
+      .filter((choice: { id: string }) => choice.id !== 'art-design')
+      .map((choice: { id: string; label: string }) =>
+        choice.id === 'technology' ? { ...choice, label: 'Tech news' } : choice,
+      );
+    await as(ada)
+      .patch(pageUrl, { version: draft.version, data: draft.data })
+      .expect(200);
+    const {
+      body: { revision: updatedRevision },
+    } = await as(ada).get(website).expect(200);
+    await as(ada)
+      .post(`${website}/publish`, { revision: updatedRevision })
+      .expect(200);
+    await as(ada)
+      .get(interestsUrl)
+      .expect(200, { interests: ['Tech news', 'Art & Design'] });
+
+    expect(
+      await prisma.formSubmission.count({
+        where: { publicationId: publication.id },
+      }),
+    ).toBe(0);
+
+    const pending = (await signup('pending-onboarding@example.test')).headers[
+      header
+    ] as string;
+    await as(ada).put(settings, { enabled: false }).expect(200);
+    await submit(pending, values).expect(409);
+    const pendingSubscriber = await prisma.subscriber.findUniqueOrThrow({
+      where: {
+        publicationId_email: {
+          publicationId: publication.id,
+          email: 'pending-onboarding@example.test',
+        },
+      },
+    });
+    expect(pendingSubscriber).toMatchObject({ name: null, metadata: null });
+    await as(ada)
+      .get(
+        `/v1/publications/${publication.id}/subscribers/${pendingSubscriber.id}/interests`,
+      )
+      .expect(200, { interests: [] });
   });
 
   it('another publication cannot see this website', async () => {

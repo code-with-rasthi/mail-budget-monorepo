@@ -1,3 +1,4 @@
+import type { EmailFooterPublication } from "../puck/newsletter/footer";
 import type { NewsletterData } from "../puck/newsletter/model";
 import { emailStyle, renderNewsletter } from "../puck/newsletter/render.ts";
 import type { ArticleDocument } from "./model";
@@ -29,6 +30,7 @@ export function prepareArticleEmail(
   template: NewsletterData,
   baseUrl: string,
   createdAt: string,
+  delivery: { publication?: EmailFooterPublication; unsubscribeUrl?: string } = {},
 ) {
   const snapshot = {
     article: structuredClone(withArticleAuthors(article)),
@@ -38,6 +40,7 @@ export function prepareArticleEmail(
   const result = renderNewsletter(snapshot.template, {
     article: snapshot.article,
     baseUrl,
+    ...delivery,
   });
   if (result.issues.length) throw new Error(result.issues.map((issue) => issue.message).join(" "));
   return {

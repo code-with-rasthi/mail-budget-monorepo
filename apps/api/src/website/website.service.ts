@@ -1,12 +1,22 @@
 import { Injectable } from '@nestjs/common';
 import type { Membership } from '../access/access.decorators.js';
 import { apiError } from '../common/errors.js';
+import { documentIssues, type PuckDocument } from '../documents/puck-document.js';
+import { WEBSITE_SPEC } from '../documents/website-documents.js';
 import { Prisma, type WebsitePartKind } from '../generated/prisma/client.js';
 import { FormsService } from '../forms/forms.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { WebsiteContent } from '../templates/catalog.js';
 import { blankWebsiteContent } from './blank-website.js';
 import { freePath, pathFromTitle, pathProblem } from './page-paths.js';
+import {
+  SUBSCRIBER_ONBOARDING_TITLE,
+  subscriberOnboardingDraft,
+} from './subscriber-onboarding-draft.js';
+import {
+  applySplitOnboardingTemplate,
+  hasSplitOnboardingTemplate,
+} from './subscriber-onboarding-template.js';
 import {
   PART_KINDS,
   type CreatePageInput,
@@ -36,6 +46,11 @@ const PAGE_FULL = {
   ...PAGE_SUMMARY,
   draft: true,
 } satisfies Prisma.WebsitePageSelect;
+const ONBOARDING_PAGE_SELECT = { id: true, title: true, path: true, version: true, draft: true } as const;
+const SUBSCRIBER_ONBOARDING_SELECT = {
+  subscriberOnboardingEnabled: true,
+  subscriberOnboardingPage: { select: ONBOARDING_PAGE_SELECT },
+} satisfies Prisma.WebsiteSelect;
 const PART_SELECT = {
   kind: true,
   version: true,
@@ -45,6 +60,9 @@ const PART_SELECT = {
 } satisfies Prisma.WebsitePartSelect;
 
 type PageRow = Prisma.WebsitePageGetPayload<{ select: typeof PAGE_FULL }>;
+type SubscriberOnboardingRow = Prisma.WebsiteGetPayload<{
+  select: typeof SUBSCRIBER_ONBOARDING_SELECT;
+}>;
 type PartRow = Prisma.WebsitePartGetPayload<{ select: typeof PART_SELECT }>;
 
 const partKey = (kind: WebsitePartKind) =>
@@ -56,6 +74,17 @@ const partKey = (kind: WebsitePartKind) =>
   )[0];
 
 const pageView = ({ draft, ...rest }: PageRow) => ({ ...rest, data: draft });
+const subscriberOnboardingView = (website: SubscriberOnboardingRow | null) => {
+  const stored = website?.subscriberOnboardingPage;
+  const page = stored ? {
+    id: stored.id, title: stored.title, path: stored.path, version: stored.version,
+    template: hasSplitOnboardingTemplate(stored.draft as unknown as PuckDocument) ? 'split-image' as const : null,
+  } : null;
+  return {
+    enabled: page !== null && website?.subscriberOnboardingEnabled === true,
+    page,
+  };
+};
 const partView = ({ kind, draft, ...rest }: PartRow) => ({
   part: partKey(kind),
   ...rest,
@@ -83,7 +112,7 @@ const websiteNotFound = () =>
   apiError(
     404,
     'website_not_found',
-    'This publication has no website yet. Start from scratch or choose a template.',
+    'This publication has no website yet. Choose a website template to get started.',
   );
 const pageNotFound = () => apiError(404, 'page_not_found', 'Page not found');
 const pathError = (message: string, status = 400, code = 'invalid_path') =>
@@ -244,7 +273,12 @@ export class WebsiteService {
     const website = existing
       ? await tx.website.update({
           where: { id: existing.id },
-          data: { ...data, revision: { increment: 1 } },
+          data: {
+            ...data,
+            subscriberOnboardingEnabled: false,
+            subscriberOnboardingPageId: null,
+            revision: { increment: 1 },
+          },
           select: { id: true },
         })
       : await tx.website.create({
@@ -283,57 +317,177 @@ export class WebsiteService {
     return { websiteId: website.id };
   }
 
+  async subscriberOnboarding(publicationId: string) {
+    const website = await this.prisma.website.findUnique({
+      where: { publicationId },
+      select: SUBSCRIBER_ONBOARDING_SELECT,
+    });
+    return subscriberOnboardingView(website);
+  }
+
+  async setSubscriberOnboarding(actor: Membership, enabled: boolean) {
+    return this.prisma.$transaction(async (tx) => {
+      let websiteId = await this.lockWebsiteForSettings(
+        tx,
+        actor.publicationId,
+      );
+      if (!websiteId) {
+        if (!enabled) return subscriberOnboardingView(null);
+        // Serialize first-time setup with the website creation and template flows.
+        await tx.$queryRaw`SELECT id FROM publications WHERE id = ${actor.publicationId}::uuid FOR NO KEY UPDATE`;
+        websiteId = await this.lockWebsiteForSettings(tx, actor.publicationId);
+        if (!websiteId) {
+          ({ websiteId } = await this.replaceDrafts(tx, actor, {
+            templateId: null,
+            templateVersionId: null,
+            content: blankWebsiteContent(),
+            replace: false,
+            createOnly: true,
+          }));
+        }
+      }
+
+      const website = await tx.website.findUniqueOrThrow({
+        where: { id: websiteId },
+        select: SUBSCRIBER_ONBOARDING_SELECT,
+      });
+      const needsPage = enabled && website.subscriberOnboardingPage === null;
+      if (!needsPage && website.subscriberOnboardingEnabled === enabled)
+        return subscriberOnboardingView(website);
+
+      const page = needsPage
+        ? await this.insertPage(tx, websiteId, actor.userId, {
+            title: SUBSCRIBER_ONBOARDING_TITLE,
+            data: subscriberOnboardingDraft(),
+          })
+        : null;
+
+      const updated = await tx.website.update({
+        where: { id: websiteId },
+        data: {
+          subscriberOnboardingEnabled: enabled,
+          ...(page && {
+            subscriberOnboardingPageId: page.id,
+            revision: { increment: 1 },
+          }),
+        },
+        select: SUBSCRIBER_ONBOARDING_SELECT,
+      });
+      return subscriberOnboardingView(updated);
+    });
+  }
+
   async getPage(publicationId: string, pageId: string) {
     const websiteId = await this.websiteId(this.prisma, publicationId);
     return pageView(await this.findPage(this.prisma, websiteId, pageId));
+  }
+
+  async applySubscriberOnboardingTemplate(actor: Membership, version: number) {
+    return this.prisma.$transaction(async (tx) => {
+      const websiteId = await this.lockWebsiteForSettings(
+        tx,
+        actor.publicationId,
+      );
+      if (!websiteId) throw websiteNotFound();
+      const website = await tx.website.findUniqueOrThrow({
+        where: { id: websiteId },
+        select: SUBSCRIBER_ONBOARDING_SELECT,
+      });
+      const pageId = website.subscriberOnboardingPage?.id;
+      if (!pageId)
+        throw apiError(
+          409,
+          'onboarding_draft_missing',
+          'Enable subscriber onboarding to create a draft page.',
+        );
+      const page = await this.findPage(tx, websiteId, pageId);
+      if (page.version !== version) throw this.pageConflict(page);
+      const before = page.draft as unknown as PuckDocument;
+      const draft = applySplitOnboardingTemplate(before);
+      if (draft === before) return subscriberOnboardingView(website);
+      if (documentIssues(draft, WEBSITE_SPEC).length)
+        throw apiError(
+          409,
+          'onboarding_template_layout',
+          'The current draft cannot fit inside the split layout.',
+        );
+
+      const updated = await tx.websitePage.update({
+        where: { id: pageId },
+        data: {
+          draft: json(draft),
+          version: { increment: 1 },
+          updatedById: actor.userId,
+        },
+        select: ONBOARDING_PAGE_SELECT,
+      });
+      await tx.website.update({
+        where: { id: websiteId },
+        data: { revision: { increment: 1 } },
+      });
+      return subscriberOnboardingView({
+        ...website,
+        subscriberOnboardingPage: updated,
+      });
+    });
   }
 
   /** A new page: empty, from a document, or a copy of another page. */
   async createPage(actor: Membership, input: CreatePageInput) {
     return this.prisma.$transaction(async (tx) => {
       const websiteId = await this.lockWebsite(tx, actor.publicationId);
-      const pages = await tx.websitePage.findMany({
-        where: { websiteId },
-        select: { path: true, position: true },
-      });
-      if (pages.length >= MAX_PAGES)
-        throw apiError(
-          409,
-          'page_limit',
-          `A website can have up to ${MAX_PAGES} pages`,
-        );
-      const taken = new Set(pages.map((p) => p.path));
+      return pageView(
+        await this.insertPage(tx, websiteId, actor.userId, input),
+      );
+    });
+  }
 
-      let path: string;
-      if (input.path !== undefined) {
-        path = input.path;
-        const problem = pathProblem(path, false);
-        if (problem) throw pathError(problem);
-        if (taken.has(path))
-          throw pathError('A page already uses this URL', 409, 'path_taken');
-      } else {
-        path = freePath(pathFromTitle(input.title), taken);
-      }
+  private async insertPage(
+    tx: Tx,
+    websiteId: string,
+    userId: string,
+    input: CreatePageInput,
+  ) {
+    const pages = await tx.websitePage.findMany({
+      where: { websiteId },
+      select: { path: true, position: true },
+    });
+    if (pages.length >= MAX_PAGES)
+      throw apiError(
+        409,
+        'page_limit',
+        `A website can have up to ${MAX_PAGES} pages`,
+      );
+    const taken = new Set(pages.map((p) => p.path));
 
-      let data: unknown = input.data ?? emptyPage(input.title);
-      if (input.copyFromPageId)
-        data = (await this.findPage(tx, websiteId, input.copyFromPageId)).draft;
+    let path: string;
+    if (input.path !== undefined) {
+      path = input.path;
+      const problem = pathProblem(path, false);
+      if (problem) throw pathError(problem);
+      if (taken.has(path))
+        throw pathError('A page already uses this URL', 409, 'path_taken');
+    } else {
+      path = freePath(pathFromTitle(input.title), taken);
+    }
 
-      const page = await tx.websitePage.create({
-        data: {
-          websiteId,
-          path,
-          title: input.title,
-          draft: json(data),
-          schemaVersion: WEBSITE_SCHEMA_VERSION,
-          position: Math.max(-1, ...pages.map((p) => p.position)) + 1,
-          seoTitle: input.seoTitle ?? null,
-          seoDescription: input.seoDescription ?? null,
-          updatedById: actor.userId,
-        },
-        select: PAGE_FULL,
-      });
-      return pageView(page);
+    let data: unknown = input.data ?? emptyPage(input.title);
+    if (input.copyFromPageId)
+      data = (await this.findPage(tx, websiteId, input.copyFromPageId)).draft;
+
+    return tx.websitePage.create({
+      data: {
+        websiteId,
+        path,
+        title: input.title,
+        draft: json(data),
+        schemaVersion: WEBSITE_SCHEMA_VERSION,
+        position: Math.max(-1, ...pages.map((p) => p.position)) + 1,
+        seoTitle: input.seoTitle ?? null,
+        seoDescription: input.seoDescription ?? null,
+        updatedById: userId,
+      },
+      select: PAGE_FULL,
     });
   }
 
@@ -379,6 +533,13 @@ export class WebsiteService {
           'cannot_delete_home',
           "The home page can't be deleted",
         );
+      await tx.website.updateMany({
+        where: { id: websiteId, subscriberOnboardingPageId: pageId },
+        data: {
+          subscriberOnboardingEnabled: false,
+          subscriberOnboardingPageId: null,
+        },
+      });
       await tx.websitePage.delete({ where: { id: pageId } });
     });
   }
@@ -463,6 +624,7 @@ export class WebsiteService {
         select: {
           revision: true,
           publishedAt: true,
+          subscriberOnboardingPageId: true,
           publishedVersion: { select: { sourceRevision: true } },
           templateVersion: { select: { content: true } },
           pages: {
@@ -488,7 +650,11 @@ export class WebsiteService {
       // Forms on the pages going live get (or keep) their server identity.
       const forms = await this.forms.syncPublished(
         tx,
-        { id: websiteId, publicationId: actor.publicationId },
+        {
+          id: websiteId,
+          publicationId: actor.publicationId,
+          subscriberOnboardingPageId: website.subscriberOnboardingPageId,
+        },
         website.pages,
       );
       const byPath = new Map(website.pages.map((page) => [page.path, page.id]));
@@ -568,6 +734,12 @@ export class WebsiteService {
       WHERE publication_id = ${publicationId}::uuid RETURNING id`;
     if (!rows.length) throw websiteNotFound();
     return rows[0].id;
+  }
+
+  private async lockWebsiteForSettings(tx: Tx, publicationId: string) {
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM websites WHERE publication_id = ${publicationId}::uuid FOR UPDATE`;
+    return rows[0]?.id;
   }
 
   private async websiteId(db: Tx | PrismaService, publicationId: string) {

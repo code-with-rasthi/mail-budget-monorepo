@@ -13,7 +13,12 @@ export const submitFormSchema = z
   .object({
     values: z.record(
       z.string().max(100),
-      z.union([z.string().max(20_000), z.boolean(), z.null()]),
+      z.union([
+        z.string().max(20_000),
+        z.boolean(),
+        z.null(),
+        z.array(z.string().max(100)).max(30),
+      ]),
     ),
   })
   .strict()

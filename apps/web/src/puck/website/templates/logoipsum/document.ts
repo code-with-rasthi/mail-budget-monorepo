@@ -154,9 +154,9 @@ export const logoipsumHeader: TemplateDocument = {
         direction: "Horizontal",
         verticalAlign: "middle",
         gap: 28,
-        paddingTop: 18,
+        paddingTop: 0,
         paddingRight: 40,
-        paddingBottom: 18,
+        paddingBottom: 24,
         paddingLeft: 40,
         background: "#FFFFFF",
         responsive: {

@@ -4,7 +4,7 @@ This milestone provides the global header, Home hero and global footer. The othe
 
 ## Review and edit
 
-- Default preview: `http://localhost:3000/templates/logoipsum`. Desktop, Tablet and Mobile buttons change the rendering width. This view reads the bundled design, independently of saved customer copies.
+- The default preview at `http://localhost:3000/templates/logoipsum` displays the bundled design at the browser's current width, independently of saved customer copies. The sample article's **Preview email** button appears below the page.
 - Editable copy: open `/editor`, choose **Templates → Default templates → Logoipsum → Create website copy**, and name the website. The current website is archived under Your websites before the new copy is activated.
 - **Edit global header / Edit global footer** edits the shared design for that website. Page settings → Show header / Show footer controls inclusion on a specific page.
 - The hero is a normal Section with a background image and nested Button, Container, Heading, Subscribe form, Text and Formatted text blocks. Its inset card, spacing, image crop and device overrides remain editable.
@@ -19,7 +19,7 @@ Template data is under `apps/web/src/puck/website/templates/logoipsum`:
 - `blocks.ts`: complete native block props; no custom rendering component.
 - `document.ts`: shared parts, hero, Home, blank layout and neutral article foundation.
 - `template.ts`: registry definition, presets, asset catalog and insertion defaults.
-- `view.tsx` / `view.module.css`: default-preview controls and notices, outside the customer page document.
+- `view.tsx` / `view.module.css` render the standalone preview and its notices.
 
 Original supplied images are copied into `apps/web/public/templates/logoipsum`:
 

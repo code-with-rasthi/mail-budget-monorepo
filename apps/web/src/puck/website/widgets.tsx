@@ -14,6 +14,7 @@ import {
 } from "react";
 import type { PuckContext } from "@puckeditor/core";
 import { API_URL } from "@/lib/api";
+import { rememberOnboardingSignup } from "@/lib/subscriber-onboarding";
 import type { BlockStyle } from "@/components/editor/mock-data";
 import {
   usesLegacyWidgetStyles,
@@ -367,6 +368,12 @@ export function SubscribeWidget({
         setMessage("Too many attempts. Wait a minute and try again.");
       } else if (response.ok) {
         form.reset();
+        const onboardingPath = response.headers.get("X-Subscriber-Onboarding-Path");
+        if (onboardingPath && /^\/[a-z0-9-]+(?:\/[a-z0-9-]+)*$/.test(onboardingPath)) {
+          rememberOnboardingSignup(publicationSlug, response.headers.get("X-Subscriber-Onboarding-Token"));
+          window.location.assign(onboardingPath);
+          return;
+        }
         setMessage("Thanks for signing up.");
       } else {
         setMessage("We couldn’t save your signup. Please try again.");
@@ -479,10 +486,10 @@ export function PostCard({
   variant = "standard",
   showMeta = true,
   radius = 10,
-  showCategory = false,
+  showCategory,
 }: {
   post: Article;
-  variant?: "standard" | "compact" | "lead" | "archive";
+  variant?: "standard" | "compact" | "lead" | "archive" | "image-reveal" | "editorial";
   showMeta?: boolean;
   radius?: number;
   showCategory?: boolean;
@@ -492,15 +499,37 @@ export function PostCard({
   const demo = isDemoArticle(post);
   const articleHref = demo ? env.demoArticleHref?.(post) : env.articleHref?.(post);
   const [open, setOpen] = useState(false);
+  const reveal = variant === "image-reveal";
   return (
     <>
       <article
         className={styles.postCard}
         data-variant={variant}
+        data-editor-card={editing || undefined}
         style={{ "--card-radius": `${radius}px` } as CSSProperties}
       >
         <a
           href={safeWebsiteLink(articleHref ?? post.href)}
+          aria-label={reveal ? `View article: ${post.title}` : undefined}
+          onPointerMove={
+            reveal && !editing
+              ? (event) => {
+                  if (event.pointerType === "touch") return;
+                  const { currentTarget, clientX, clientY } = event;
+                  const { left, top } = currentTarget.getBoundingClientRect();
+                  currentTarget.style.setProperty("--article-pointer-x", `${clientX - left}px`);
+                  currentTarget.style.setProperty("--article-pointer-y", `${clientY - top}px`);
+                }
+              : undefined
+          }
+          onPointerLeave={
+            reveal && !editing
+              ? ({ currentTarget }) => {
+                  currentTarget.style.removeProperty("--article-pointer-x");
+                  currentTarget.style.removeProperty("--article-pointer-y");
+                }
+              : undefined
+          }
           onClick={(event) => {
             if (event.defaultPrevented) return;
             if (!editing && articleHref) return;
@@ -509,49 +538,92 @@ export function PostCard({
             if (!editing) setOpen(true);
           }}
         >
-          {variant === "archive" ? (
-            <div className={styles.archiveImage}>
+          {reveal ? (
+            <>
               {post.image && (
+                <img loading="lazy" src={post.image} alt="" className={styles.postImage} />
+              )}
+              <div className={styles.revealDetails}>
+                {showMeta && (
+                  <div className={styles.revealMeta}>
+                    <span>{post.category}</span>
+                    {post.readingMinutes > 0 && <span>{post.readingMinutes} min</span>}
+                  </div>
+                )}
+                <div className={styles.revealStory}>
+                  <h3>{post.title}</h3>
+                  {post.excerpt && <p>{post.excerpt}</p>}
+                </div>
+              </div>
+              {!editing && (
+                <span className={styles.articlePointer} aria-hidden="true">
+                  View
+                  <br />
+                  article
+                </span>
+              )}
+            </>
+          ) : variant === "editorial" ? (
+            <>
+              {post.image && (
+                <img loading="lazy" src={post.image} alt={demo ? post.imageAlt : ""} className={styles.postImage} />
+              )}
+              <div className={styles.postBody}>
+                {(showCategory ?? showMeta) && post.category && (
+                  <p className={styles.postMeta}>{post.category}</p>
+                )}
+                <h3>{post.title}</h3>
+                {post.excerpt && <p className={styles.editorialExcerpt}>{post.excerpt}</p>}
+                <span className={styles.editorialReadMore} aria-hidden="true">Read more</span>
+              </div>
+            </>
+          ) : (
+            <>
+              {variant === "archive" ? (
+                <div className={styles.archiveImage}>
+                  {post.image && (
+                    <img
+                      loading="lazy"
+                      src={post.image}
+                      alt={demo ? post.imageAlt : post.title}
+                      className={styles.postImage}
+                    />
+                  )}
+                  {showCategory && post.category && (
+                    <span className={styles.categoryBadge} data-category={post.category}>
+                      {post.category}
+                    </span>
+                  )}
+                </div>
+              ) : post.image ? (
                 <img
                   loading="lazy"
                   src={post.image}
                   alt={demo ? post.imageAlt : post.title}
                   className={styles.postImage}
                 />
-              )}
-              {showCategory && post.category && (
-                <span className={styles.categoryBadge} data-category={post.category}>
-                  {post.category}
-                </span>
-              )}
-            </div>
-          ) : post.image ? (
-            <img
-              loading="lazy"
-              src={post.image}
-              alt={demo ? post.imageAlt : post.title}
-              className={styles.postImage}
-            />
-          ) : null}
-          <div className={styles.postBody}>
-            {showMeta && variant === "compact" && (
-              <p className={styles.postMeta}>
-                {dateLabel(post.publishedAt)} · {post.readingMinutes} min read
-              </p>
-            )}
-            <h3>{post.title}</h3>
-            {showMeta && (
-              <p className={styles.postByline}>
-                {variant === "archive"
-                  ? `${dateLabel(post.publishedAt)} · ${post.readingMinutes} min read · ${post.author}`
-                  : variant === "compact"
-                    ? demo
-                      ? post.author
-                      : "Parveen Jaffery +1"
-                    : `By: ${post.author}　 ${dateLabel(post.publishedAt)}`}
-              </p>
-            )}
-          </div>
+              ) : null}
+              <div className={styles.postBody}>
+                {showMeta && variant === "compact" && (
+                  <p className={styles.postMeta}>
+                    {dateLabel(post.publishedAt)} · {post.readingMinutes} min read
+                  </p>
+                )}
+                <h3>{post.title}</h3>
+                {showMeta && (
+                  <p className={styles.postByline}>
+                    {variant === "archive"
+                      ? `${dateLabel(post.publishedAt)} · ${post.readingMinutes} min read · ${post.author}`
+                      : variant === "compact"
+                        ? demo
+                          ? post.author
+                          : "Parveen Jaffery +1"
+                        : `By: ${post.author}　 ${dateLabel(post.publishedAt)}`}
+                  </p>
+                )}
+              </div>
+            </>
+          )}
         </a>
       </article>
       {open && (
@@ -591,6 +663,7 @@ export function PostsWidget({
   radius,
   archive = defaultArchive,
   placeholder = false,
+  cardAppearance,
 }: {
   posts: Article[];
   layout: string;
@@ -598,6 +671,7 @@ export function PostsWidget({
   radius: number;
   archive?: ArchiveSettings;
   placeholder?: boolean;
+  cardAppearance?: "standard" | "editorial";
 }) {
   if (layout === "alternating")
     return (
@@ -607,9 +681,22 @@ export function PostsWidget({
         showMeta={showMeta}
         settings={archive}
         placeholder={placeholder}
+        editorial={cardAppearance === "editorial"}
       />
     );
   if (!posts.length) return <p className={styles.empty}>No articles match this query.</p>;
+  if (layout === "lead-list" && cardAppearance === "editorial")
+    return (
+      <div className={styles.editorialPosts} data-layout={layout}>
+        {[0, 1].map((column) => (
+          <div className={styles.editorialColumn} key={column}>
+            {posts.filter((_, index) => index % 2 === column).map((post) => (
+              <PostCard key={post.id} post={post} variant="editorial" showMeta={showMeta} radius={radius} />
+            ))}
+          </div>
+        ))}
+      </div>
+    );
   return (
     <div className={styles.posts} data-layout={layout}>
       {layout === "lead-list" ? (
@@ -632,7 +719,15 @@ export function PostsWidget({
           <PostCard
             key={post.id}
             post={post}
-            variant={layout === "list" ? "compact" : "standard"}
+            variant={
+              layout === "image-reveal"
+                ? "image-reveal"
+                : layout === "list"
+                  ? "compact"
+                  : layout === "grid" && cardAppearance === "editorial"
+                    ? "editorial"
+                    : "standard"
+            }
             showMeta={showMeta}
             radius={radius}
           />
@@ -648,12 +743,14 @@ function ArchivePosts({
   showMeta,
   settings,
   placeholder,
+  editorial,
 }: {
   posts: Article[];
   radius: number;
   showMeta: boolean;
   settings: ArchiveSettings;
   placeholder: boolean;
+  editorial: boolean;
 }) {
   const { editing } = useWebsiteEnvironment();
   const searchInput = useRef<HTMLInputElement>(null);
@@ -673,10 +770,11 @@ function ArchivePosts({
     <section
       className={styles.archive}
       aria-label="Article archive"
+      data-editorial-archive={editorial || undefined}
       style={{ "--archive-gap": `${settings.gap}px` } as CSSProperties}
     >
       <div className={styles.archiveToolbar}>
-        {placeholder && (
+        {placeholder && !editorial && (
           <span className={styles.demoLabel}>Dummy articles · placeholder images</span>
         )}
         <div className={styles.archiveControls}>
@@ -710,7 +808,22 @@ function ArchivePosts({
               )}
             </div>
           )}
-          {settings.showCategoryFilter && (
+          {settings.showCategoryFilter && editorial && (
+            <div className={styles.archiveTabs} role="group" aria-label="Filter articles by category">
+              {["", ...page.categories].map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  aria-pressed={view.category === name}
+                  disabled={editing}
+                  onClick={() => dispatch({ type: "category", value: name })}
+                >
+                  {name || "All"}
+                </button>
+              ))}
+            </div>
+          )}
+          {settings.showCategoryFilter && !editorial && (
             <label className={styles.archiveFilter}>
               <span className={styles.srOnly}>Filter articles by category</span>
               <select
@@ -731,6 +844,11 @@ function ArchivePosts({
             </label>
           )}
         </div>
+        {editorial && (
+          <span className={styles.archiveCount}>
+            {page.total} {page.total === 1 ? "article" : "articles"}
+          </span>
+        )}
       </div>
       {page.rows.length ? (
         <div className={styles.archiveRows}>
@@ -744,7 +862,7 @@ function ArchivePosts({
                 <PostCard
                   key={post.id}
                   post={post}
-                  variant="archive"
+                  variant={editorial ? "editorial" : "archive"}
                   radius={radius}
                   showMeta={showMeta}
                   showCategory={settings.showCategories}
@@ -769,7 +887,7 @@ function ArchivePosts({
             Load more
           </button>
         )}
-        <p role="status">
+        <p role="status" className={editorial ? styles.srOnly : undefined}>
           Showing {page.shown} of {page.total} articles
         </p>
       </div>
@@ -940,6 +1058,7 @@ export function CarouselWidget({
       role="region"
       aria-roledescription="carousel"
       aria-label={source === "posts" ? "Featured stories carousel" : "AI Academy carousel"}
+      data-editorial-carousel={source === "posts" && settings.articleCard === "editorial" || undefined}
       tabIndex={editing ? -1 : 0}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
@@ -1013,7 +1132,11 @@ export function CarouselWidget({
               data-active={(center && offset === 1) || undefined}
             >
               {source === "posts" ? (
-                <PostCard post={posts[item]} radius={settings.cardRadius} />
+                <PostCard
+                  post={posts[item]}
+                  radius={settings.cardRadius}
+                  variant={settings.articleCard}
+                />
               ) : (
                 <VideoCard
                   video={videos[item]}

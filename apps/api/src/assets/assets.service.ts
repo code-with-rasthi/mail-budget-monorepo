@@ -1,7 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import { apiError } from '../common/errors.js';
+import { decodeCursor, toPage, type PageQuery } from '../common/pagination.js';
 import type { Env } from '../config/env.js';
 import type { Membership } from '../access/access.decorators.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -62,6 +64,29 @@ export class AssetsService {
     return this.cloudinary
       ? deliveryUrl(this.cloudinary.cloudName, storageKey)
       : null;
+  }
+
+  async listImages(publicationId: string, page: PageQuery) {
+    const after = page.cursor ? decodeCursor(page.cursor, ['createdAt', 'id'] as const) : null;
+    const createdAt = after && new Date(after.createdAt);
+    if (after && (!createdAt || !Number.isFinite(createdAt.getTime()) || !z.uuid().safeParse(after.id).success))
+      throw apiError(400, 'invalid_cursor', 'Invalid page cursor');
+    const rows = await this.prisma.asset.findMany({
+      where: {
+        publicationId,
+        deletedAt: null,
+        status: 'READY',
+        mimeType: { in: Object.keys(IMAGE_TYPES) },
+        ...(after && createdAt && {
+          OR: [{ createdAt: { lt: createdAt } }, { createdAt, id: { lt: after.id } }],
+        }),
+      },
+      select: ASSET_SELECT,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: page.limit + 1,
+    });
+    return toPage(rows, page.limit, (row) => ({ createdAt: row.createdAt.toISOString(), id: row.id }),
+      (row) => this.view(row));
   }
 
   /** Step 1: record a pending asset and sign a direct upload to Cloudinary for it. */

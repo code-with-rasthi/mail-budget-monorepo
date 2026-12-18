@@ -31,7 +31,7 @@ export function DashboardProvider({
     const initial = createDashboardState(seeds);
     if (typeof window === "undefined") return initial;
     const url = new URL(window.location.href);
-    const requested = ["/dashboard/website", "/dashboard/posts"].includes(url.pathname)
+    const requested = ["/dashboard/website", "/dashboard/posts", "/dashboard/settings"].includes(url.pathname)
       ? url.searchParams.get("publication")
       : null;
     const selected = [requested, readSelectedPublication()].find((id) =>
@@ -42,7 +42,7 @@ export function DashboardProvider({
   useEffect(() => {
     if (!rememberSelectedPublication(state.selectedId)) return;
     const url = new URL(window.location.href);
-    if (["/dashboard/website", "/dashboard/posts"].includes(url.pathname) && url.searchParams.has("publication")) {
+    if (["/dashboard/website", "/dashboard/posts", "/dashboard/settings"].includes(url.pathname) && url.searchParams.has("publication")) {
       url.searchParams.delete("publication");
       window.history.replaceState(null, "", url.pathname + url.search + url.hash);
     }

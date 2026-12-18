@@ -30,7 +30,7 @@ export function PageDialog({
       : (page?.path ?? "/new-page"),
   );
   const [customPath, setCustomPath] = useState(action !== "create");
-  const [layout, setLayout] = useState("blank");
+  const [layout, setLayout] = useState("");
   const [error, setError] = useState("");
   const deleting = action === "delete";
   const title = {
@@ -122,7 +122,8 @@ export function PageDialog({
             {action === "create" && (
               <label>
                 Starting layout
-                <select value={layout} onChange={(event) => setLayout(event.target.value)}>
+                <select required value={layout} onChange={(event) => setLayout(event.target.value)}>
+                  <option value="" disabled>Choose a page template</option>
                   {layouts.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.name}
@@ -146,7 +147,8 @@ export function PageDialog({
           <button type="button" onClick={onClose} autoFocus={deleting}>
             Cancel
           </button>
-          <button type="submit" className={deleting ? styles.pageDanger : styles.pagePrimary}>
+          <button type="submit" className={deleting ? styles.pageDanger : styles.pagePrimary}
+            disabled={action === "create" && !layout}>
             {title === "Page details" ? "Save details" : title}
           </button>
         </div>

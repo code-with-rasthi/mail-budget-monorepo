@@ -1,3 +1,5 @@
+import type { MailingAddress } from "@/lib/publication";
+
 export type PostStatus = "Published" | "Scheduled" | "Draft";
 export type SubscriberStatus = "Subscribed" | "Unsubscribed" | "Pending";
 export interface Publication {
@@ -11,6 +13,8 @@ export interface Publication {
   logo: string;
   /** Uploaded logo image, when the publication has one. */
   logoUrl?: string;
+  mailingAddress?: string | null;
+  mailingAddressFields?: MailingAddress | null;
   category?: string | null;
   /** What the signed-in person may do here, from the API. Absent for sample publications. */
   permissions?: string[];

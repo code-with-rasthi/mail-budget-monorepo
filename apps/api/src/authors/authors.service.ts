@@ -16,6 +16,7 @@ const AUTHOR_SELECT = {
   displayName: true,
   bio: true,
   avatarAssetId: true,
+  avatar: { select: { storageKey: true, status: true, deletedAt: true } },
   userId: true,
   status: true,
   createdAt: true,
@@ -38,10 +39,14 @@ function assignable(actor: Membership, author: AuthorRow) {
   );
 }
 
-const view = (actor: Membership) => (a: AuthorRow) => ({
-  ...a,
-  assignable: assignable(actor, a),
-});
+const view = (actor: Membership, assets: AssetsService) => (row: AuthorRow) => {
+  const { avatar, ...author } = row;
+  return {
+    ...author,
+    avatarUrl: avatar?.status === 'READY' && !avatar.deletedAt ? assets.urlFor(avatar.storageKey) : null,
+    assignable: assignable(actor, row),
+  };
+};
 
 const notFound = () => apiError(404, 'author_not_found', 'Author not found');
 
@@ -58,7 +63,7 @@ export class AuthorsService {
       select: AUTHOR_SELECT,
       orderBy: [{ displayName: 'asc' }, { id: 'asc' }],
     });
-    return { items: rows.map(view(actor)) };
+    return { items: rows.map(view(actor, this.assets)) };
   }
 
   async create(actor: Membership, input: CreateAuthorInput) {
@@ -76,7 +81,7 @@ export class AuthorsService {
         },
         select: AUTHOR_SELECT,
       });
-      return view(actor)(author);
+      return view(actor, this.assets)(author);
     } catch (err) {
       throw this.mapUniqueError(err);
     }
@@ -109,7 +114,7 @@ export class AuthorsService {
         data: { ...input, updatedById: actor.userId },
         select: AUTHOR_SELECT,
       });
-      return view(actor)(updated);
+      return view(actor, this.assets)(updated);
     } catch (err) {
       throw this.mapUniqueError(err);
     }

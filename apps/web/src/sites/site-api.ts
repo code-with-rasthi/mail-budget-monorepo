@@ -41,6 +41,7 @@ export type PublicSite = {
   redirectTo: string | null;
   website: {
     version: number;
+    onboarding: { pageId: string; formBlockId: string } | null;
     pages: PublicPage[];
     parts: { header: Data | null; footer: Data | null; articleLayout: Data | null };
   };

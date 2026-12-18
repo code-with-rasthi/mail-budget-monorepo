@@ -84,7 +84,32 @@ const FORM_TYPES = [
   'textarea',
   'select',
   'checkbox',
+  'multi-select',
 ];
+
+const formId = (value: unknown): value is string =>
+  typeof value === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(value);
+
+const choiceLimit = (value: unknown): boolean =>
+  value === undefined ||
+  (typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= 30);
+
+const namedFormItems = (
+  value: unknown[],
+  key: 'title' | 'label',
+  maxLength: number,
+) =>
+  value.every(
+    (item) =>
+      isObject(item) &&
+      formId(item.id) &&
+      typeof item[key] === 'string' &&
+      item[key].length <= maxLength &&
+      (key !== 'label' || item.icon === undefined || formId(item.icon)),
+  ) && new Set(value.map((item) => (item as Props).id)).size === value.length;
 
 /** Same limits as the editor's validFormFields (30 fields, stable ids). */
 const formFields = (p: Props, r: Report) => {
@@ -95,19 +120,33 @@ const formFields = (p: Props, r: Report) => {
   fields.forEach((f, i) => {
     const ok =
       isObject(f) &&
-      typeof f.id === 'string' &&
-      /^[a-zA-Z0-9_-]{1,100}$/.test(f.id) &&
+      formId(f.id) &&
       !ids.has(f.id) &&
       FORM_TYPES.includes(f.type as string) &&
       typeof f.label === 'string' &&
       f.label.length <= 120 &&
+      (f.showLabel === undefined || typeof f.showLabel === 'boolean') &&
       typeof f.placeholder === 'string' &&
       f.placeholder.length <= 300 &&
       typeof f.required === 'boolean' &&
       ['full', 'half'].includes(f.width as string) &&
       Array.isArray(f.options) &&
       f.options.length <= 30 &&
-      f.options.every((o) => typeof o === 'string' && o.length <= 150);
+      f.options.every((o) => typeof o === 'string' && o.length <= 150) &&
+      (f.stepId === undefined || formId(f.stepId)) &&
+      (f.helpText === undefined ||
+        (typeof f.helpText === 'string' && f.helpText.length <= 300)) &&
+      (f.choices === undefined ||
+        (Array.isArray(f.choices) &&
+          f.choices.length <= 30 &&
+          namedFormItems(f.choices, 'label', 150))) &&
+      choiceLimit(f.minChoices) &&
+      choiceLimit(f.maxChoices) &&
+      !(
+        typeof f.minChoices === 'number' &&
+        typeof f.maxChoices === 'number' &&
+        f.minChoices > f.maxChoices
+      );
     if (!ok)
       r(
         `fields.${i}`,
@@ -208,13 +247,71 @@ export const WEBSITE_SPEC: DocumentSpec = {
       check: block((p, r) => check.oneOf(p, 'part', r, ['header', 'footer'])),
     },
     Testimonials: { check: block(testimonials) },
+    TeamCarousel: {
+      check: block((p, r) => {
+        if (!Array.isArray(p.items) || p.items.length > 30) {
+          r('items', 'Use at most 30 team members');
+        } else {
+          p.items.forEach((item, i) => {
+            if (!isObject(item)) return r(`items.${i}`, 'Expected a team member');
+            const reportItem: Report = (field, message) =>
+              r(`items.${i}.${field}`, message);
+            check.string(item, 'name', reportItem, 120);
+            check.string(item, 'role', reportItem, 160);
+            check.string(item, 'image', reportItem, 2048);
+          });
+        }
+        const start = p.startingMember;
+        if (typeof start !== 'number' || !Number.isInteger(start) || start < 1 || start > 30)
+          r('startingMember', 'Use a whole number from 1 to 30');
+      }),
+    },
     ProcessSteps: { check: block(processSteps) },
     Form: {
       check: block((p, r) => {
         formFields(p, r);
+        if (p.formMode !== undefined)
+          check.oneOf(p, 'formMode', r, ['single-step', 'multi-step']);
+        const steps = p.formSteps;
+        if (
+          steps !== undefined &&
+          (!Array.isArray(steps) ||
+            steps.length < 1 ||
+            steps.length > 12 ||
+            !namedFormItems(steps, 'title', 120) ||
+            steps.some(
+              (step) =>
+                isObject(step) &&
+                step.description !== undefined &&
+                (typeof step.description !== 'string' ||
+                  step.description.length > 300),
+            ))
+        )
+          r(
+            'formSteps',
+            'Use 1 to 12 steps with unique IDs, titles and optional descriptions up to 300 characters',
+          );
         check.oneOf(p, 'layout', r, ['stacked', 'two-column']);
         check.object(p, 'theme', r);
         check.string(p, 'submitLabel', r, 120);
+        for (const key of [
+          'chipStyle',
+          'stepButtonStyle',
+          'stepProgress',
+          'stepButtons',
+          'stepHeading',
+        ])
+          if (p[key] !== undefined) check.object(p, key, r);
+        if (isObject(p.stepButtons)) {
+          for (const key of ['backLabel', 'nextLabel'])
+            if (p.stepButtons[key] !== undefined)
+              check.string(
+                p.stepButtons,
+                key,
+                (field, message) => r(`stepButtons.${field}`, message),
+                120,
+              );
+        }
       }),
     },
     RichText: {

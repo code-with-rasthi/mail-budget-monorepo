@@ -1,4 +1,5 @@
 import { logoipsumAssets } from "../puck/website/templates/logoipsum/assets.ts";
+import { SAMPLE_EMAIL_HEADER_IMAGE } from "../puck/newsletter/article-header.ts";
 import { emailStyle } from "../puck/newsletter/render.ts";
 import { defaultBodyStyle, type BodyData, type NewsletterDesign } from "./model.ts";
 
@@ -100,6 +101,9 @@ export const logoipsumNewsletterTemplate: NewsletterDesign & { id: string; descr
       props: {
         subject: "The art of seeing things differently",
         preheader: "Five familiar scenes and what we notice when we look again.",
+        articleHeader: { subtitle: true, authors: true, date: true, readingTime: false, cover: true },
+        articleHeaderImage: SAMPLE_EMAIL_HEADER_IMAGE,
+        articleHeaderStyles: { cover: { radius: 6 } },
       },
     },
     content: [
