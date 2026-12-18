@@ -60,7 +60,7 @@
   color: var(--ink);
 }
 .root :focus-visible {
-  outline: 3px solid #f7a88f;
+  outline: var(--dashboard-active-border-width) solid var(--dashboard-active-border);
   outline-offset: 3px;
 }
 .root ::selection {
@@ -362,7 +362,6 @@
   object-fit: cover;
 }
 .profileAvatar:focus-visible {
-  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 .accountMenu {
@@ -426,27 +425,6 @@
 }
 .content {
   padding: 0 20px 28px;
-  min-height: calc(100vh - 158px);
-}
-.footer {
-  padding: 15px 32px;
-  color: #aaa7b0;
-  font-size: 10px;
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  border-top: 1px solid var(--line);
-}
-.footer > span:last-child {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.footer i {
-  height: 5px;
-  width: 5px;
-  background: #e7bca9;
-  border-radius: 50%;
 }
 .mobileToggle {
   display: none !important;
@@ -542,9 +520,10 @@
   color: #e5484d;
 }
 .panel {
-  background: #fff;
+  background: var(--dashboard-card);
   border: 1px solid var(--line);
   border-radius: 16px;
+  box-shadow: var(--dashboard-card-shadow);
   min-width: 0;
 }
 .panelPadded {
@@ -613,8 +592,8 @@
   color: #b3aebd;
 }
 .search:focus-within {
-  border-color: #f5a38b;
-  box-shadow: 0 0 0 2px #fff0ea;
+  border-width: var(--dashboard-active-border-width);
+  border-color: var(--dashboard-active-border);
 }
 .search input {
   background: transparent;
@@ -1811,7 +1790,7 @@
 .dialogBody form {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--form-field-gap);
 }
 .field {
   display: flex;
@@ -1826,7 +1805,8 @@
 }
 .field input:not([type="checkbox"]):not([type="color"]),
 .field select,
-.field textarea {
+.field textarea,
+.field .emailAddressField {
   background: #fff;
   border: 1px solid #e4dfe9;
   border-radius: 6px;
@@ -1840,14 +1820,27 @@
   resize: vertical;
   min-height: 100px;
 }
+@media (forced-colors: none) {
+  .root :is(.field :is(input:not([type="checkbox"], [type="radio"], [type="color"], [type="file"], [type="range"]), select, textarea), .select):focus {
+    outline: none;
+    border-width: var(--dashboard-active-border-width);
+  }
+  .root :is(.field :is(input:not([type="checkbox"], [type="radio"], [type="color"], [type="file"], [type="range"]), select, textarea), .select):focus:where(:not([aria-invalid="true"])) {
+    border-color: var(--dashboard-active-border);
+  }
+}
 .field small {
   font-size: 10px;
   color: #aaa0b3;
 }
-.fieldRow {
+.fieldRow,
+.fieldStack {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
+  min-width: 0;
+  gap: var(--form-field-gap);
+}
+.fieldRow {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .formActions {
   display: flex;
@@ -2252,33 +2245,6 @@
   flex-direction: column;
   gap: 20px;
 }
-.settingsLayout {
-  display: grid;
-  grid-template-columns: 190px minmax(0, 1fr);
-  gap: 24px;
-}
-.settingsNav {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  align-self: start;
-}
-.settingsNav button {
-  text-align: left;
-  border: 0;
-  background: none;
-  border-radius: 6px;
-  color: #a68ab9;
-  font-size: 12px;
-  padding: 12px 15px;
-  display: flex;
-  gap: 10px;
-  align-items: center;
-}
-.settingsNav button[aria-pressed="true"] {
-  background: #fff0e9;
-  color: var(--accent);
-}
 .settingsPanel {
   padding: 26px;
   max-width: 800px;
@@ -2339,23 +2305,15 @@
   height: 18px;
   accent-color: var(--accent);
 }
-.welcomeSettings {
-  display: grid;
-  align-content: start;
-  gap: 26px;
-  min-width: 0;
-}
 .settingsDraftRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
-  padding: 16px 0;
-}
-.onboardingTemplates {
-  border-top: 1px solid var(--line);
-  padding-top: 16px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--dashboard-canvas);
 }
 .onboardingTemplate {
   display: flex;
@@ -2364,7 +2322,7 @@
   gap: 12px;
   margin-top: 10px;
   padding: 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--dashboard-line);
   border-radius: 8px;
 }
 .onboardingTemplate > div:nth-child(2) {
@@ -2375,13 +2333,14 @@
   grid-template-columns: 1fr 3fr;
   width: 112px;
   aspect-ratio: 1.8;
-  border: 1px solid #e5ddd8;
+  flex-shrink: 0;
+  border: 1px solid var(--dashboard-line);
   border-radius: 4px;
   overflow: hidden;
-  background: #fff;
+  background: var(--dashboard-card);
 }
 .onboardingThumbnail > span:first-child {
-  background: #ebe7e2 url("/templates/onboarding/onboarding-sidebar.png") center / cover;
+  background: var(--dashboard-accent-soft) url("/templates/onboarding/onboarding-sidebar.png") center / cover;
 }
 .onboardingThumbnail > span:last-child {
   display: grid;
@@ -2392,12 +2351,12 @@
 .onboardingThumbnail i {
   width: 42px;
   height: 3px;
-  background: #e5ddd8;
+  background: var(--dashboard-line);
 }
 .onboardingThumbnail i:first-child,
 .onboardingThumbnail i:last-child {
   width: 27px;
-  background: #634634;
+  background: var(--dashboard-muted);
 }
 .welcomeTemplateGallery {
   container-type: inline-size;
@@ -2413,9 +2372,9 @@
   flex-direction: column;
   min-width: 0;
   overflow: hidden;
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  background: var(--dashboard-card);
+  border: 1px solid var(--dashboard-line);
+  border-radius: 12px;
 }
 .welcomeTemplateVisual {
   display: flex;
@@ -2424,12 +2383,12 @@
   max-height: 240px;
   overflow: hidden;
   padding-top: 14px;
-  background: #efebe7;
+  background: var(--dashboard-canvas);
 }
 .welcomeTemplateThumbnail {
   width: min(80%, 300px);
   overflow: hidden;
-  background: #fff;
+  background: var(--dashboard-card);
   box-shadow: 0 2px 12px #29201715;
 }
 .welcomeTemplateThumbnail iframe {
@@ -2449,11 +2408,15 @@
   padding: 16px;
 }
 .welcomeTemplateInfo h3 {
-  font-weight: 650;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--dashboard-ink);
 }
 .welcomeTemplateInfo p {
   flex: 1;
-  color: #676774;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dashboard-muted);
 }
 .welcomeTemplateInfo .actions {
   margin-top: 12px;
@@ -2468,43 +2431,35 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
-.settingsHint {
-  display: block;
-  margin-top: 5px;
-  color: #766b80;
-  font-size: 11px;
-}
 .notificationRow .settingsSwitch {
   appearance: none;
   flex: none;
   display: grid;
   align-items: center;
   width: 40px;
-  height: 23px;
-  padding: 3px;
+  height: 24px;
+  padding: 4px;
   margin: 0;
-  border: 1px solid #a596ae;
+  border: 0;
   border-radius: 999px;
-  background: #ebe6ee;
+  background: var(--dashboard-switch-off);
   cursor: pointer;
 }
 .settingsSwitch::before {
   content: "";
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--dashboard-card);
   box-shadow: 0 1px 3px #0003;
 }
-.settingsSwitch:checked {
-  border-color: var(--accent);
-  background: var(--accent);
+.notificationRow .settingsSwitch:checked {
+  background: var(--dashboard-switch-on);
 }
 .settingsSwitch:checked::before {
   justify-self: end;
 }
 .settingsSwitch:focus-visible {
-  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 .settingsSwitch:disabled {
@@ -2516,30 +2471,11 @@
     appearance: auto;
     width: 18px;
     height: 18px;
+    padding: 0;
   }
   .settingsSwitch::before {
     content: none;
   }
-}
-.teamRow {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 15px 0;
-  border-bottom: 1px solid var(--line);
-}
-.teamRow > div {
-  flex: 1;
-}
-.teamRow h3 {
-  font-size: 12px;
-}
-.teamRow p {
-  font-size: 10px;
-  color: #bba0cc;
-}
-.teamRow select {
-  max-width: 100px;
 }
 .emailFeature {
   display: grid;
@@ -2614,11 +2550,11 @@
   gap: 5px;
 }
 @media (min-width: 1600px) {
-  .main:not(.overviewMain, .postsMain, .websiteMain, .webTemplatesMain, .emailMain, .emailLibraryMain, .domainsMain, .publicationsMain) > .content {
+  .main:not(.overviewMain, .postsMain, .websiteMain, .webTemplatesMain, .emailMain, .emailLibraryMain, .domainsMain, .publicationsMain, .settingsMain) > .content {
     max-width: 1600px;
     margin: auto;
   }
-  .main:not(.overviewMain, .postsMain, .websiteMain, .webTemplatesMain, .emailMain, .emailLibraryMain, .domainsMain, .publicationsMain) > .header {
+  .main:not(.overviewMain, .postsMain, .websiteMain, .webTemplatesMain, .emailMain, .emailLibraryMain, .domainsMain, .publicationsMain, .settingsMain) > .header {
     max-width: 1600px;
     margin: auto;
   }
@@ -2693,18 +2629,6 @@
   }
   .summaryCard strong {
     font-size: 23px;
-  }
-  .settingsLayout {
-    grid-template-columns: 1fr;
-  }
-  .settingsNav {
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 2px;
-  }
-  .settingsNav button {
-    font-size: 11px;
-    padding: 9px 12px;
   }
   .emailFeature {
     padding: 18px;
@@ -2830,12 +2754,6 @@
   .panelPadded {
     padding: 19px;
   }
-  .footer {
-    padding: 15px 18px;
-    flex-direction: column;
-    font-size: 9px;
-    gap: 5px;
-  }
   .pageIntro {
     align-items: flex-start;
     gap: 13px;
@@ -2916,8 +2834,7 @@
     font-size: 8px;
   }
   .fieldRow {
-    grid-template-columns: 1fr;
-    gap: 18px;
+    grid-template-columns: minmax(0, 1fr);
   }
   .dialogBody {
     padding: 20px;
@@ -2945,17 +2862,6 @@
   }
   .settingsPanel {
     padding: 20px;
-  }
-  .settingsNav {
-    gap: 3px;
-  }
-  .settingsNav button {
-    padding: 9px 8px;
-    font-size: 10px;
-    gap: 6px;
-  }
-  .settingsNav button svg {
-    width: 14px;
   }
   .emailFeature {
     grid-template-columns: 1fr;
@@ -3436,7 +3342,7 @@
 .seoFields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 32px;
+  gap: var(--form-field-gap) 32px;
   margin-top: 24px;
 }
 .seoFields .field {
@@ -3496,9 +3402,6 @@
   .navActions .editButton {
     width: 28px;
     height: 28px;
-  }
-  .seoFields {
-    gap: 16px;
   }
 }
 
@@ -3681,7 +3584,8 @@
   background: var(--dashboard-card);
 }
 .galleryCard[data-in-use="true"] {
-  border-color: var(--dashboard-accent);
+  border-width: var(--dashboard-active-border-width);
+  border-color: var(--dashboard-active-border);
 }
 .galleryCard .templateVisual {
   height: auto;
@@ -3817,11 +3721,6 @@
 .emailTemplateInfo p {
   color: var(--dashboard-muted);
 }
-.emailFormGrid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 16px;
-}
 .emailSettingsCard .field {
   min-width: 0;
 }
@@ -3832,18 +3731,32 @@
 .emailSettingsCard .field input[readonly] {
   background: var(--dashboard-canvas);
 }
+.emailSettingsCard .field .emailAddressField {
+  display: flex;
+  align-items: center;
+  border-color: var(--dashboard-line);
+  overflow-wrap: anywhere;
+}
+.emailSettingsCard .field .emailAddressField[data-empty="true"] {
+  color: var(--dashboard-muted);
+}
+.emailSettingsCard .field .emailAddressField:hover {
+  border-color: var(--dashboard-active-border);
+}
 .emailPreference {
   border-color: var(--dashboard-line);
 }
 .emailPreference small {
   display: block;
 }
-.emailPreference .settingsSwitch:checked {
-  background: var(--dashboard-info);
-}
 .emailMain .badge[data-status="Pending"] {
-  color: var(--dashboard-warning);
+  color: var(--dashboard-warning-accent);
   background: var(--dashboard-warning-soft);
+  padding-block: 7px;
+  font-family: Inter, var(--font-geist-sans), Arial, sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 12px;
 }
 .emailMain .badge[data-status="Published"] {
   color: var(--dashboard-success);
@@ -3861,12 +3774,29 @@
   border-radius: 9px;
 }
 .emailAttention {
-  color: var(--dashboard-warning);
+  color: var(--dashboard-ink);
   background: var(--dashboard-warning-soft);
+  border: 1px solid color-mix(in srgb, var(--dashboard-warning-accent) 60%, transparent);
+}
+.emailAttention > div {
+  display: grid;
+  gap: 4px;
+}
+.emailAttention p {
+  color: var(--dashboard-action-ink);
 }
 .emailNotice {
   color: var(--dashboard-ink);
   background: var(--dashboard-accent-soft);
+}
+.emailNotice > p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.emailNotice > p svg {
+  flex-shrink: 0;
+  color: var(--dashboard-accent-ink);
 }
 .emailMain .emailTextLink {
   display: inline-flex;
@@ -3932,11 +3862,15 @@
   background: var(--dashboard-card);
 }
 .emailTemplateGrid {
+  --email-template-row-max: 580px;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: minmax(min-content, clamp(140px, var(--email-template-row-budget, calc(100svh - 200px)), var(--email-template-row-max)));
   gap: 14px;
 }
 .emailTemplateCard {
+  display: grid;
+  grid-template-rows: minmax(140px, 1fr) auto;
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--dashboard-line);
@@ -3944,23 +3878,85 @@
   background: var(--dashboard-card);
 }
 .emailTemplateCard[data-selected="true"] {
-  border-color: var(--dashboard-accent);
+  border-width: var(--dashboard-active-border-width);
+  border-color: var(--dashboard-active-border);
 }
 .emailTemplateVisual {
+  position: relative;
   border: 0;
   border-radius: 0;
 }
 .emailTemplateVisual iframe {
-  height: clamp(240px, 36vw, 500px);
+  --email-card-preview-scale: 0.8;
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: calc(100% / var(--email-card-preview-scale));
+  height: calc(100% / var(--email-card-preview-scale));
+  transform: scale(var(--email-card-preview-scale));
+  transform-origin: top left;
 }
 .emailTemplateInfo {
   display: grid;
-  justify-items: start;
-  gap: 8px;
-  padding: 12px;
+  gap: 9px;
+  padding: 10px 12px;
 }
-.emailTemplateInfo .actions {
-  flex-wrap: wrap;
+.emailTemplateHeading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.emailTemplateHeading h2 {
+  font-size: 14px;
+  font-weight: 650;
+}
+.emailTemplateHeading p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.emailTemplateIndicator {
+  display: grid;
+  place-items: center;
+  width: 17px;
+  aspect-ratio: 1;
+  border: 1px solid var(--dashboard-muted);
+  border-radius: 50%;
+}
+.emailTemplateCard[data-selected="true"] .emailTemplateIndicator {
+  border-color: var(--dashboard-active-border);
+}
+.emailTemplateCard[data-selected="true"] .emailTemplateIndicator::before {
+  content: "";
+  width: 9px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--dashboard-active-border);
+}
+.emailTemplateActions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.emailTemplateActions .button {
+  min-height: 33px;
+  padding: 7px 6px;
+  white-space: normal;
+  text-align: center;
+  font-weight: 600;
+  color: var(--dashboard-action-ink);
+}
+.emailTemplateActions .secondary {
+  border-color: var(--dashboard-line);
+}
+.emailTemplateActions .soft {
+  background: var(--dashboard-accent-soft);
+  color: var(--dashboard-active-border);
 }
 .emailPreviewMessage {
   padding: 16px;
@@ -3968,7 +3964,7 @@
 }
 .emailTestForm {
   display: grid;
-  gap: 10px;
+  gap: var(--form-field-gap);
 }
 .emailTestFrame {
   margin-top: 12px;
@@ -3982,8 +3978,8 @@
   }
 }
 @media (max-width: 560px) {
-  .emailTemplateGrid,
-  .emailFormGrid {
+  .emailTemplateGrid {
+    --email-template-row-max: 340px;
     grid-template-columns: minmax(0, 1fr);
   }
   .emailSettingsCard {
@@ -3991,6 +3987,337 @@
   }
   .emailToolbar .actions {
     flex-wrap: wrap;
+  }
+}
+
+/* Settings */
+.settingsMain {
+  background: var(--dashboard-canvas);
+}
+.settingsToolbar,
+.settingsSectionHeading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.settingsToolbar {
+  margin-bottom: 14px;
+}
+.settingsToolbar .tabs {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  max-width: 100%;
+}
+.settingsToolbar .tabs button {
+  color: var(--dashboard-muted);
+}
+.settingsToolbar .tabs button[aria-pressed="true"] {
+  color: var(--dashboard-ink);
+  background: var(--dashboard-card);
+}
+.settingsGeneralGrid,
+.settingsPaymentsGrid,
+.settingsOnboardingGrid,
+.settingsStack,
+.settingsPriceGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(12px, 1.25vw, 22px);
+}
+.settingsGeneralGrid {
+  grid-template-columns: minmax(0, 2.55fr) minmax(220px, 1fr);
+}
+.settingsPaymentsGrid {
+  grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr);
+}
+.settingsOnboardingGrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.settingsPriceGrid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.settingsPriceGrid:has(> .field) {
+  row-gap: var(--form-field-gap);
+}
+.settingsMain .settingsPanel {
+  max-width: none;
+  padding: clamp(14px, 1.5vw, 24px);
+  border-color: var(--dashboard-line);
+  background: var(--dashboard-card);
+}
+.settingsPriceGrid .settingsPanel {
+  height: 100%;
+}
+.settingsMain .settingsPanel h2,
+.settingsDelete h2 {
+  font-size: 17px;
+  color: var(--dashboard-ink);
+}
+.settingsMain .settingsPanel > p,
+.settingsDelete p,
+.settingsDialogText,
+.settingsMember small,
+.settingsEmpty p {
+  line-height: 1.5;
+  font-size: 13px;
+  color: var(--dashboard-muted);
+  overflow-wrap: anywhere;
+}
+.settingsMain .settingsPanel > p {
+  margin-bottom: 14px;
+}
+.settingsMain .settingsPanel > p:last-child {
+  margin-bottom: 0;
+}
+.settingsMain .settingsPanel .formActions {
+  padding-top: 12px;
+  border-color: var(--dashboard-line);
+  justify-content: flex-end;
+}
+.settingsMain .settingsPanel form:has(> .settingsToggleList) {
+  gap: 12px;
+}
+.settingsToggleList {
+  border: 1px solid var(--dashboard-line);
+  border-radius: 10px;
+}
+.settingsToggle {
+  padding: 14px;
+  border-color: var(--dashboard-line);
+}
+.settingsToggle:last-child {
+  border-bottom: 0;
+}
+.settingsToggle strong,
+.settingsDraftRow strong,
+.onboardingTemplate strong {
+  color: var(--dashboard-ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.settingsToggle small,
+.settingsDraftRow p,
+.onboardingTemplate p {
+  display: block;
+  color: var(--dashboard-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+.settingsPreferenceActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+}
+.settingsPreferenceActions > p {
+  margin-right: auto;
+}
+.settingsPreferenceNote,
+.settingsPreferenceSuccess {
+  font-size: 13px;
+  line-height: 1.5;
+  margin-top: 12px;
+}
+.settingsPreferenceNote {
+  color: var(--dashboard-muted);
+}
+.settingsMain .settingsPanel .settingsPreferenceSuccess,
+.onboardingTemplate .badge[data-status="Applied"] {
+  color: var(--dashboard-success);
+}
+.onboardingTemplate .badge[data-status="Applied"] {
+  background: var(--dashboard-success-soft);
+}
+.settingsMain :is(.field, .notificationRow) {
+  color: var(--dashboard-ink);
+}
+.settingsMain .field small:not(.fieldError),
+.settingsMain .notificationRow p {
+  color: var(--dashboard-muted);
+}
+.settingsMain .field :is(input, select, textarea) {
+  min-width: 0;
+  width: 100%;
+  border-color: var(--dashboard-line);
+}
+.settingsMain .field [aria-invalid="true"] {
+  border-color: var(--dashboard-danger);
+}
+.settingsMain .field .fieldError,
+.settingsMain .settingsPanel .settingsError,
+.settingsError {
+  color: var(--dashboard-danger);
+  font-size: 13px;
+  margin-top: 8px;
+}
+.settingsUnsaved {
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  color: var(--dashboard-warning);
+  background: var(--dashboard-warning-soft);
+  font-size: 13px;
+}
+.settingsAdvanced {
+  color: var(--dashboard-muted);
+  font-size: 13px;
+}
+.settingsAdvanced summary {
+  cursor: pointer;
+}
+.settingsAdvanced[open] summary {
+  margin-bottom: var(--form-field-gap);
+}
+.settingsLogo .brandingPreview {
+  aspect-ratio: 1.15;
+  padding: 12px;
+  justify-content: center;
+  background: var(--dashboard-accent-soft);
+}
+.settingsLogo .publicationAvatar {
+  width: 100%;
+  height: 100%;
+  color: var(--dashboard-accent-ink);
+  font-size: clamp(26px, 4vw, 68px);
+  background: transparent;
+}
+.settingsLogo .publicationAvatar img {
+  object-fit: contain;
+}
+.settingsLogo .logoActions {
+  justify-content: center;
+}
+.settingsDelete {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: clamp(14px, 1.5vw, 24px);
+  border-color: var(--dashboard-danger-soft);
+}
+.settingsDelete .danger {
+  color: var(--dashboard-danger);
+  background: var(--dashboard-danger-soft);
+}
+.settingsInvite,
+.settingsInviteLink {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(90px, .32fr) auto;
+  gap: var(--form-field-gap) 10px;
+  align-items: end;
+}
+.settingsInviteLink {
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin-top: 14px;
+}
+.settingsInvite .field,
+.settingsInviteLink .field,
+.settingsPriceGrid .field {
+  margin: 0;
+}
+.settingsTeamTable {
+  width: 100%;
+  min-width: 560px;
+  margin: 0;
+  white-space: normal;
+}
+.settingsTeamTable tbody :is(th, td),
+.settingsTeamTable thead th {
+  padding: 10px 12px 10px 0;
+  border-color: var(--dashboard-line);
+  color: var(--dashboard-ink);
+  height: auto;
+  overflow-wrap: anywhere;
+}
+.settingsTeamTable tbody tr:last-child th {
+  border-bottom: 0;
+}
+.settingsMember {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.settingsMember .avatar {
+  flex: none;
+  overflow: hidden;
+}
+.settingsMember .avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.settingsMember small {
+  display: block;
+}
+.settingsMain .badge[data-status="Active"] {
+  color: var(--dashboard-success);
+  background: var(--dashboard-success-soft);
+}
+.settingsMain .badge[data-status="Invited"] {
+  color: var(--dashboard-info);
+  background: var(--dashboard-info-soft);
+}
+.settingsMain .badge:is([data-status="Suspended"], [data-status="Not connected"]) {
+  color: var(--dashboard-warning);
+  background: var(--dashboard-warning-soft);
+}
+.settingsPreviewHeading {
+  margin-block: 16px 8px;
+  color: var(--dashboard-ink);
+  font-size: 14px;
+}
+.settingsPrices > div,
+.settingsEmpty {
+  min-width: 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--dashboard-canvas);
+  overflow-wrap: anywhere;
+}
+.settingsPrices dt {
+  color: var(--dashboard-muted);
+  font-size: 13px;
+}
+.settingsPrices dd {
+  color: var(--dashboard-ink);
+  font-size: 18px;
+  font-weight: 650;
+}
+@media (max-width: 980px) {
+  .settingsGeneralGrid,
+  .settingsPaymentsGrid,
+  .settingsOnboardingGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settingsGeneralGrid > .settingsStack {
+    display: contents;
+  }
+  .settingsLogo {
+    grid-row: 2;
+  }
+  .settingsLogo .brandingPreview {
+    aspect-ratio: auto;
+    min-height: 130px;
+  }
+  .settingsLogo .publicationAvatar {
+    width: 110px;
+    height: 100px;
+  }
+}
+@media (max-width: 560px) {
+  .settingsInvite,
+  .settingsInviteLink,
+  .settingsPriceGrid,
+  .settingsMain .fieldRow {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -4033,7 +4360,8 @@
   background: var(--dashboard-card);
 }
 .publicationSelected {
-  border-color: var(--dashboard-accent);
+  border-width: var(--dashboard-active-border-width);
+  border-color: var(--dashboard-active-border);
 }
 .publicationCover,
 .publicationSkeletonCover {
@@ -4201,7 +4529,7 @@
 }
 .publicationOptional summary {
   cursor: pointer;
-  margin-bottom: 10px;
+  margin-bottom: var(--form-field-gap);
 }
 @media (max-width: 1120px) {
   .publicationGrid {
@@ -4362,7 +4690,9 @@
 }
 .domainPurposes label:has(input:checked) {
   background: var(--dashboard-accent-soft);
-  border-color: var(--dashboard-accent);
+  border-width: var(--dashboard-active-border-width);
+  border-color: var(--dashboard-active-border);
+  padding: 11px;
 }
 .domainPurposes input {
   accent-color: var(--dashboard-accent-ink);

@@ -327,16 +327,18 @@ function CreatePublication({ onClose, onCreated }: { onClose: () => void; onCrea
         </Field>
         <details className={s.publicationOptional}>
           <summary>Optional details</summary>
-          <Field label="Description">
-            <textarea maxLength={500} value={description} disabled={busy} onChange={(event) => setDescription(event.target.value)} />
-          </Field>
-          <Field label="Category">
-            <select value={category} disabled={busy} onChange={(event) => setCategory(event.target.value)}>
-              <option value="">Choose a category</option>
-              {CATEGORIES.map((item) => <option key={item}>{item}</option>)}
-              {category && !CATEGORIES.includes(category) && <option>{category}</option>}
-            </select>
-          </Field>
+          <div className={s.fieldStack}>
+            <Field label="Description">
+              <textarea maxLength={500} value={description} disabled={busy} onChange={(event) => setDescription(event.target.value)} />
+            </Field>
+            <Field label="Category">
+              <select value={category} disabled={busy} onChange={(event) => setCategory(event.target.value)}>
+                <option value="">Choose a category</option>
+                {CATEGORIES.map((item) => <option key={item}>{item}</option>)}
+                {category && !CATEGORIES.includes(category) && <option>{category}</option>}
+              </select>
+            </Field>
+          </div>
         </details>
         {error && !slugError && !nameError && <p className={s.error} role="alert">{error.message}</p>}
         <div className={s.formActions}>

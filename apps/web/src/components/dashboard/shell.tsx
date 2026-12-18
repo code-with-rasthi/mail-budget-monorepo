@@ -77,6 +77,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     "/dashboard/email-templates": s.emailLibraryMain,
     "/dashboard/domains": s.domainsMain,
     "/dashboard/publications": s.publicationsMain,
+    "/dashboard/settings": s.settingsMain,
   };
   function renderSidebar({ mobileView = false }: { mobileView?: boolean }) {
     return (
@@ -227,9 +228,6 @@ export function DashboardShell({ children }: { children: ReactNode }) {
         <main id="dashboard-content" className={s.content} tabIndex={-1}>
           <div key={publication.id}>{children}</div>
         </main>
-        <footer className={s.footer}>
-          <span>Made for your next chapter.</span>
-        </footer>
       </div>
       {message && (
         <div className={s.toast} role="status">

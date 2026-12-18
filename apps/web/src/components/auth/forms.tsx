@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
-import { api, ApiError, homeFor, safeNext, type Me } from "@/lib/api";
+import { api, ApiError, homeFor, isInvitationPath, safeNext, type Me } from "@/lib/api";
 import {
   AuthHeading,
   FormAlert,
@@ -125,7 +125,7 @@ export function LoginForm() {
         {oauthError && !error && <FormAlert>{oauthError}</FormAlert>}
         <GoogleButton
           label="Sign in with Google"
-          redirectTo={"/onboarding?next=" + encodeURIComponent(next)}
+          redirectTo={isInvitationPath(next) ? next : "/onboarding?next=" + encodeURIComponent(next)}
         />
         <EmailAuthForm
           label="Sign in with Email"
@@ -189,7 +189,7 @@ export function SignupForm() {
           ...(name ? { name } : {}),
         },
       });
-      router.replace("/onboarding?next=" + encodeURIComponent(next));
+      router.replace(isInvitationPath(next) ? next : "/onboarding?next=" + encodeURIComponent(next));
     } catch (err) {
       setError(err as ApiError);
       setBusy(false);
@@ -205,7 +205,7 @@ export function SignupForm() {
       <div className={s.authOptions}>
         <GoogleButton
           label="Sign up with Google"
-          redirectTo={"/onboarding?next=" + encodeURIComponent(next)}
+          redirectTo={isInvitationPath(next) ? next : "/onboarding?next=" + encodeURIComponent(next)}
         />
         <EmailAuthForm
           label="Sign up with Email"

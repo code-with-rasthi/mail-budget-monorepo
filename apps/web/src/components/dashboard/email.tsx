@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { canEditPublication } from "@/dashboard/account";
 import { getEmailSettings, saveEmailSettings, type EmailSettings, type EmailSettingsUpdate } from "@/dashboard/email-settings-api";
-import { listEmailTemplates } from "@/dashboard/email-templates-api";
+import { listEmailTemplates, publicationTemplatesUrl, type EmailTemplateSummary } from "@/dashboard/email-templates-api";
 import { usePosts } from "@/dashboard/posts-api";
 import { useDashboard } from "@/dashboard/store";
 import { initials, type Publication } from "@/dashboard/model";
+import { api } from "@/lib/api";
 import { EmailDocument, type EmailPreviewChoice as Choice, type PreviewSource } from "./email-document";
 import { Icon } from "./icon";
 import { Badge, Button, Field, Modal, Panel, Tabs } from "./ui";
@@ -74,6 +75,7 @@ export function EmailScreen() {
 function PublicationEmail({ publication }: { publication: Publication }) {
   const { notify } = useDashboard();
   const canEdit = canEditPublication(publication);
+  const canEditTemplates = publication.permissions?.includes("templates.edit") ?? true;
   const [tab, setTab] = useState("sender");
   const [device, setDevice] = useState<"desktop" | "mobile">("mobile");
   const [saved, setSaved] = useState<EmailSettings>();
@@ -84,8 +86,12 @@ function PublicationEmail({ publication }: { publication: Publication }) {
   const [saveError, setSaveError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [openingDesign, setOpeningDesign] = useState(false);
   const [test, setTest] = useState(false);
   const [preview, setPreview] = useState<Choice>();
+  const templateGrid = useRef<HTMLDivElement>(null);
+  const toolbar = useRef<HTMLDivElement>(null);
+  const templateNotice = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -108,6 +114,28 @@ function PublicationEmail({ publication }: { publication: Publication }) {
     return () => { active = false; };
   }, [publication.id]);
 
+  useLayoutEffect(() => {
+    const grid = templateGrid.current;
+    if (!grid) return;
+
+    function fitFirstRow() {
+      if (!grid) return;
+      const gridTop = grid.getBoundingClientRect().top + window.scrollY;
+      grid.style.setProperty("--email-template-row-budget", `${Math.floor(window.innerHeight - gridTop - 16)}px`);
+    }
+
+    fitFirstRow();
+    const observer = new ResizeObserver(fitFirstRow);
+    for (const element of [grid.closest("main")?.previousElementSibling, toolbar.current, templateNotice.current]) {
+      if (element) observer.observe(element);
+    }
+    window.addEventListener("resize", fitFirstRow);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", fitFirstRow);
+    };
+  }, [tab, saveError, choices?.length]);
+
   if (!draft || !saved) return (
     <Panel className={s.emailSettingsCard}>
       {loadError ? (
@@ -128,14 +156,38 @@ function PublicationEmail({ publication }: { publication: Publication }) {
   const isSender = tab === "sender";
   const dirty = isSender ? senderDirty : draft.defaultTemplateId !== saved.defaultTemplateId;
   const formId = "publication-email-settings";
+  const mailingAddress = publication.mailingAddress?.replace(/\r?\n/g, ", ");
 
   function update(values: EmailSettingsUpdate) {
     setDraft((current) => current && { ...current, ...values });
   }
 
+  async function editDesign(choice: Choice) {
+    if (!canEditTemplates || openingDesign || saving) return;
+    setOpeningDesign(true);
+    setSaveError("");
+    try {
+      const existing = choice.owned ? choice : choices?.find((item) =>
+        item.owned && item.source?.templateId === choice.id,
+      );
+      const template = existing ?? await api<EmailTemplateSummary>(publicationTemplatesUrl(publication.id), {
+        method: "POST",
+        body: { fromTemplateId: choice.id },
+      });
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- the editor reads its template from the URL on page load
+      window.location.assign("/content?" + new URLSearchParams({
+        publication: publication.id,
+        template: template.id,
+      }));
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Couldn’t open the template design.");
+      setOpeningDesign(false);
+    }
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft || !saved || saving || !canEdit || !dirty) return;
+    if (!draft || !saved || saving || openingDesign || !canEdit || !dirty) return;
     const replyToEmail = draft.replyToEmail?.trim() || null;
     const updateValues: EmailSettingsUpdate = isSender ? {
       ...(draft.fromName.trim() !== saved.fromName && { fromName: draft.fromName.trim() }),
@@ -168,15 +220,15 @@ function PublicationEmail({ publication }: { publication: Publication }) {
 
   return (
     <>
-      <div className={s.emailToolbar}>
-        <Tabs value={tab} onChange={(value) => { if (!saving) setTab(value); }} items={[
+      <div className={s.emailToolbar} ref={toolbar}>
+        <Tabs value={tab} onChange={(value) => { if (!saving && !openingDesign) setTab(value); }} items={[
           { value: "sender", label: "Sender" },
           { value: "template", label: "Default template" },
         ]} />
         <div className={s.actions}>
           <Button onClick={() => setTest(true)}>Preview test email</Button>
           {canEdit && (
-            <Button type="submit" form={formId} variant="primary" disabled={saving || !dirty}>
+            <Button type="submit" form={formId} variant="primary" disabled={saving || openingDesign || !dirty}>
               {saving ? "Saving…" : "Save changes"}
             </Button>
           )}
@@ -188,7 +240,13 @@ function PublicationEmail({ publication }: { publication: Publication }) {
           <>
             {!draft.fromEmail && (
               <div className={s.emailAttention}>
-                <p><strong>Sending domain not verified.</strong> Email delivery is not connected.</p>
+                <div>
+                  <strong>Sending domain not verified</strong>
+                  <p>Email delivery is not connected.</p>
+                </div>
+                <Link href="/dashboard/domains" className={`${s.button} ${s.secondary}`}>
+                  View domains
+                </Link>
               </div>
             )}
             <div className={s.emailSenderGrid}>
@@ -200,7 +258,7 @@ function PublicationEmail({ publication }: { publication: Publication }) {
                       {draft.fromEmail ? "Domain verified" : "Not verified"}
                     </Badge>
                   </header>
-                  <div className={s.emailFormGrid}>
+                  <div className={s.fieldRow}>
                     <Field label="Sender name">
                       <input value={draft.fromName} maxLength={100} required disabled={!canEdit || saving}
                         onChange={(event) => update({ fromName: event.target.value })} />
@@ -236,11 +294,24 @@ function PublicationEmail({ publication }: { publication: Publication }) {
                   ))}
                 </Panel>
                 <Panel className={s.emailSettingsCard}>
-                  <header><div><h2>Footer and compliance</h2><p>Your mailing address appears in the email footer.</p></div></header>
-                  <Field label="Mailing address">
-                    <input value={publication.mailingAddress ?? ""} placeholder="No mailing address saved" readOnly />
-                  </Field>
-                  {canEdit && <Link className={s.emailTextLink} href="/dashboard/settings">Edit mailing address</Link>}
+                  <header><div><h2>Footer and compliance</h2><p>An unsubscribe link is included in the email footer.</p></div></header>
+                  {canEdit ? (
+                    <div className={s.field}>
+                      <span>Mailing address</span>
+                      <Link
+                        className={s.emailAddressField}
+                        href="/dashboard/settings#mailing-address"
+                        data-empty={!mailingAddress}
+                      >
+                        <span className={s.srOnly}>Edit mailing address. </span>
+                        {mailingAddress || "No mailing address saved"}
+                      </Link>
+                    </div>
+                  ) : (
+                    <Field label="Mailing address">
+                      <input value={mailingAddress ?? ""} placeholder="No mailing address saved" readOnly />
+                    </Field>
+                  )}
                 </Panel>
               </div>
               <Panel className={s.emailSettingsCard}>
@@ -265,8 +336,8 @@ function PublicationEmail({ publication }: { publication: Publication }) {
           </>
         ) : (
           <>
-            <div className={s.emailNotice}>
-              <p>New posts start from the template you choose here. You can still change it for any post.</p>
+            <div className={s.emailNotice} ref={templateNotice}>
+              <p><Icon name="info" size={16} /> New posts start from the template you choose here. You can still change it for any post.</p>
               <Link className={s.emailTextLink} href="/dashboard/email-templates">Browse all templates <Icon name="arrow" size={14} /></Link>
             </div>
             {!choices?.length && (
@@ -274,25 +345,30 @@ function PublicationEmail({ publication }: { publication: Publication }) {
                 {templateError || (choices ? "No email templates are available." : "Loading templates…")}
               </p>
             )}
-            <div className={s.emailTemplateGrid}>
+            <div className={s.emailTemplateGrid} ref={templateGrid}>
               {choices?.map((choice) => {
                 const selected = selectedTemplate?.id === choice.id;
                 return (
                   <article key={choice.id} className={s.emailTemplateCard} data-selected={selected || undefined}>
                     <div className={s.emailTemplateVisual}>
-                      <EmailDocument title={choice.name + " template"} source={{ template: choice }} publication={publication} />
+                      <EmailDocument title={choice.name + " template"} source={{ template: choice }} publication={publication} cardPreview />
                     </div>
                     <div className={s.emailTemplateInfo}>
-                      <h2>{choice.name}</h2>
-                      {choice.description && <p>{choice.description}</p>}
-                      {selected && <Badge status="Published">Default</Badge>}
-                      <div className={s.actions}>
-                        {selected && choice.owned && (publication.permissions?.includes("templates.edit") ?? true) ? (
-                          <a className={`${s.button} ${s.soft}`} href={"/content?" + new URLSearchParams({ publication: publication.id, template: choice.id })}>
-                            Edit design
-                          </a>
+                      <div className={s.emailTemplateHeading}>
+                        <div>
+                          <h2>{choice.name}</h2>
+                          {choice.description && <p>{choice.description}</p>}
+                          {selected && <span className={s.srOnly}>Default template</span>}
+                        </div>
+                        <span className={s.emailTemplateIndicator} aria-hidden="true" />
+                      </div>
+                      <div className={s.emailTemplateActions}>
+                        {selected && canEditTemplates ? (
+                          <Button variant="soft" onClick={() => void editDesign(choice)} disabled={openingDesign || saving}>
+                            {openingDesign ? "Opening…" : "Edit design"}
+                          </Button>
                         ) : !selected && canEdit && (
-                          <Button variant="soft" disabled={saving} onClick={() => update({ defaultTemplateId: choice.id })}>Use as default</Button>
+                          <Button disabled={saving || openingDesign} onClick={() => update({ defaultTemplateId: choice.id })}>Use as default</Button>
                         )}
                         <Button onClick={() => setPreview(choice)}>Preview</Button>
                       </div>

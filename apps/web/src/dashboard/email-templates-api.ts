@@ -8,6 +8,7 @@ export interface EmailTemplateSummary {
   version?: number;
   hasUnsavedChanges?: boolean;
   updatedAt?: string;
+  source?: { templateId: string } | null;
 }
 
 export const publicationTemplatesUrl = (publicationId: string) =>

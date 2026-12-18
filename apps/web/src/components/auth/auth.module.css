@@ -91,7 +91,7 @@
 /* Fields */
 .form {
   display: grid;
-  gap: 16px;
+  gap: var(--form-field-gap);
 }
 .field {
   display: grid;
@@ -337,9 +337,6 @@
   margin-top: 8px;
   font-size: 16px;
 }
-.onboarding .form {
-  gap: 24px;
-}
 .onboarding .field input,
 .onboarding .field textarea,
 .onboarding .field select,
@@ -488,9 +485,6 @@
   .onboardingMark,
   .onboarding .heading {
     margin-bottom: 24px;
-  }
-  .onboarding .form {
-    gap: 18px;
   }
   .steps {
     bottom: 24px;

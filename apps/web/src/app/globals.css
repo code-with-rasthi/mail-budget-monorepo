@@ -3,20 +3,30 @@
 :root {
   --background: #ffffff;
   --foreground: #171717;
+  --form-field-gap: 16px;
   --dashboard-accent: #fa6b43;
   --dashboard-accent-soft: #fff1e9;
   --dashboard-accent-ink: #9d4228;
+  --dashboard-active-border: #f17142;
+  --dashboard-active-border-width: 2px;
   --dashboard-canvas: #f6f6f6;
   --dashboard-card: #fff;
   --dashboard-ink: #303137;
+  --dashboard-action-ink: #5d5d5d;
   --dashboard-muted: #64646f;
   --dashboard-line: #e7e7eb;
+  --dashboard-card-shadow: 0 2px 4px rgb(30 33 40 / 5%);
   --dashboard-success: #208149;
   --dashboard-success-soft: #e3f8ea;
   --dashboard-info: #2466b1;
   --dashboard-info-soft: #e9f2ff;
+  --dashboard-switch-on: #398fff;
+  --dashboard-switch-off: #ebe6ee;
   --dashboard-warning: #826000;
+  --dashboard-warning-accent: #f6c000;
   --dashboard-warning-soft: #fff6d9;
+  --dashboard-danger: #a72939;
+  --dashboard-danger-soft: #fff0f1;
 }
 
 @theme inline {
@@ -37,4 +47,12 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
+}
+
+* {
+  scrollbar-width: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
 }

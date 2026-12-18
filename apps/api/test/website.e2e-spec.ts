@@ -165,6 +165,11 @@ describe('Website (e2e)', () => {
     expect(applied.pages.map((page: { path: string }) => page.path)).toEqual([
       '/', '/journal', '/about', '/advertise', '/contact', '/privacy',
     ]);
+    const { body: header } = await as(ada).get(`${website}/parts/header`).expect(200);
+    expect(header.data.content[0].props.style).toMatchObject({
+      paddingTop: 12,
+      paddingBottom: 12,
+    });
 
     const about = applied.pages.find((page: { path: string }) => page.path === '/about');
     const pageUrl = `${website}/pages/${about.id}`;

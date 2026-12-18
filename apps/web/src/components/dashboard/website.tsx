@@ -100,7 +100,7 @@ function LinkForm({
       onClose={onClose}
     >
       <form onSubmit={save}>
-        <fieldset className={s.plainFieldset} disabled={saving}>
+        <fieldset className={s.plainFieldset + " " + s.fieldStack} disabled={saving}>
           <Field label="Link name">
             <input name="label" defaultValue={link?.label} maxLength={40} placeholder="About" />
           </Field>

@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { BodyData, NewsletterDesign } from "@/content/model";
 import { publicationTemplatesUrl, type EmailTemplateSummary } from "@/dashboard/email-templates-api";
 import type { Publication } from "@/dashboard/model";
 import { api } from "@/lib/api";
+import { withHiddenScrollbars } from "@/lib/preview-scrollbars";
 import type { NewsletterData } from "@/puck/newsletter/model";
 import { renderNewsletter } from "@/puck/newsletter/render";
 import s from "./dashboard.module.css";
@@ -12,14 +13,17 @@ import s from "./dashboard.module.css";
 export type EmailPreviewChoice = EmailTemplateSummary & { owned: boolean };
 export type PreviewSource = { template: EmailPreviewChoice } | { postId: string };
 
-export function EmailDocument({ title, source, publication, thumbnail = false }: {
+export function EmailDocument({ title, source, publication, thumbnail = false, cardPreview = false }: {
   title: string;
   source: PreviewSource;
   publication: Publication;
   thumbnail?: boolean;
+  cardPreview?: boolean;
 }) {
   const [preview, setPreview] = useState<{ email: NewsletterData; body: BodyData }>();
   const [problem, setProblem] = useState("");
+  const previewFrame = useRef<HTMLIFrameElement>(null);
+  const loaded = Boolean(preview) && !problem;
   const template = "template" in source ? source.template : undefined;
   const postId = "postId" in source ? source.postId : undefined;
   const templateId = template?.id;
@@ -42,6 +46,23 @@ export function EmailDocument({ title, source, publication, thumbnail = false }:
     return () => { active = false; };
   }, [owned, postId, publication.id, templateId]);
 
+  useLayoutEffect(() => {
+    const frame = previewFrame.current;
+    const card = frame?.parentElement;
+    if (!cardPreview || !frame || !card) return;
+
+    // Keep the iframe wider than the newsletter's mobile breakpoint before scaling it down.
+    const fit = () => {
+      if (card.clientWidth === 0) return;
+      const scale = Math.min(0.85, card.clientWidth / 640);
+      frame.style.setProperty("--email-card-preview-scale", String(scale));
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [cardPreview, loaded]);
+
   if (problem) return <p className={s.emailPreviewMessage}>{problem}</p>;
   if (!preview) return <p className={s.emailPreviewMessage} role="status">Loading preview…</p>;
   const { html } = renderNewsletter(preview.email, {
@@ -51,14 +72,13 @@ export function EmailDocument({ title, source, publication, thumbnail = false }:
   });
   return (
     <iframe
+      ref={previewFrame}
       title={title}
       sandbox=""
       referrerPolicy="no-referrer"
       tabIndex={thumbnail ? -1 : undefined}
       loading={thumbnail ? "lazy" : undefined}
-      srcDoc={thumbnail
-        ? html.replace("</head>", "<style>html,body{overflow:hidden;scrollbar-width:none}</style></head>")
-        : html}
+      srcDoc={withHiddenScrollbars(html, { scrollable: !thumbnail })}
     />
   );
 }
