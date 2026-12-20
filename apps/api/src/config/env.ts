@@ -41,6 +41,14 @@ export const envSchema = z.object({
   GOOGLE_CLIENT_ID: optional,
   GOOGLE_CLIENT_SECRET: optional,
 
+  // Writers' own website domains via Cloudflare for SaaS. The token needs only
+  // "SSL and Certificates: Edit" on the zone. Without both, domains are
+  // simulated outside production and unavailable in production.
+  CLOUDFLARE_API_TOKEN: optional,
+  CLOUDFLARE_ZONE_ID: optional,
+  // Hostname writers point their CNAME at; defaults to sites.<SITE_DOMAIN>.
+  CUSTOM_DOMAIN_TARGET: optional,
+
   // Media storage, from the Cloudinary console: cloudinary://<api_key>:<api_secret>@<cloud_name>.
   // Uploads are turned off while it is unset.
   CLOUDINARY_URL: z.preprocess(

@@ -1,12 +1,16 @@
 {
   "app": "npx tsx bin/app.ts",
   "watch": {
-    "include": ["bin/**", "lib/**"]
+    "include": [
+      "bin/**",
+      "lib/**"
+    ]
   },
   "context": {
     "account": "465146041368",
     "region": "ap-southeast-2",
     "domain": "moneyvaa.com",
+    "cloudflareZoneId": "903b9ab403d350eae72f63371d667fec",
     "appSecretArn": "arn:aws:secretsmanager:ap-southeast-2:465146041368:secret:moneyvaa/app-cgwHGJ",
     "tunnelSecretArn": "arn:aws:secretsmanager:ap-southeast-2:465146041368:secret:moneyvaa/tunnel-Ma6zAp",
     "@aws-cdk-containers/ecs-service-extensions:enableDefaultLogDriver": true,
@@ -94,7 +98,10 @@
     "@aws-cdk/core:enablePartitionLiterals": true,
     "@aws-cdk/core:explicitStackTags": true,
     "@aws-cdk/core:includePrefixInUniqueNameGeneration": true,
-    "@aws-cdk/core:target-partitions": ["aws", "aws-cn"],
+    "@aws-cdk/core:target-partitions": [
+      "aws",
+      "aws-cn"
+    ],
     "@aws-cdk/core:validateAgainstDefaultRules": true,
     "@aws-cdk/core:validateSnapshotRemovalPolicy": true,
     "@aws-cdk/custom-resources:logApiResponseDataPropertyTrueDefault": false,

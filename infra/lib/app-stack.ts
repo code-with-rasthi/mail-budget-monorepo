@@ -20,6 +20,11 @@ export interface AppStackProps extends StackProps {
   readonly email: EmailStack;
   /** Root domain, e.g. moneyvaa.com: app.<domain>, api.<domain> and <slug>.<domain>. */
   readonly domain: string;
+  /**
+   * Cloudflare zone of the domain, for writers' own domains (Cloudflare for SaaS). Not secret;
+   * the API token is CLOUDFLARE_API_TOKEN in moneyvaa/app. Empty turns custom domains off.
+   */
+  readonly cloudflareZoneId?: string;
 }
 
 const REPO_ROOT = join(import.meta.dirname, "../..");
@@ -40,7 +45,7 @@ const CLOUDFLARED_IMAGE = "cloudflare/cloudflared:2026.12.1";
 export class AppStack extends Stack {
   constructor(scope: Construct, id: string, props: AppStackProps) {
     super(scope, id, props);
-    const { data, email, domain } = props;
+    const { data, email, domain, cloudflareZoneId = "" } = props;
     const vpc = data.vpc;
     const publicSubnets = { subnetType: ec2.SubnetType.PUBLIC };
 
@@ -122,6 +127,9 @@ export class AppStack extends Stack {
         // Default From domain for publications without a verified domain of their own.
         EMAIL_PLATFORM_DOMAIN: domain,
         EMAIL_EVENTS_QUEUE_URL: email.eventsQueue.queueUrl,
+        // Writers' own domains: they CNAME to sites.<domain>, the Cloudflare for SaaS fallback origin.
+        CLOUDFLARE_ZONE_ID: cloudflareZoneId,
+        CUSTOM_DOMAIN_TARGET: `sites.${domain}`,
       },
       secrets: {
         ...databaseSecrets,
@@ -129,6 +137,8 @@ export class AppStack extends Stack {
         GOOGLE_CLIENT_ID: ecs.Secret.fromSecretsManager(data.appSecret, "GOOGLE_CLIENT_ID"),
         GOOGLE_CLIENT_SECRET: ecs.Secret.fromSecretsManager(data.appSecret, "GOOGLE_CLIENT_SECRET"),
         CLOUDINARY_URL: ecs.Secret.fromSecretsManager(data.appSecret, "CLOUDINARY_URL"),
+        // The key must exist in moneyvaa/app (it may be empty) or the task won't start.
+        CLOUDFLARE_API_TOKEN: ecs.Secret.fromSecretsManager(data.appSecret, "CLOUDFLARE_API_TOKEN"),
       },
       healthCheck: httpCheck(4000, "/health"),
       logging: logDriver("Api"),

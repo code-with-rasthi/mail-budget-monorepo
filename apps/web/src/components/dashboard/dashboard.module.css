@@ -537,7 +537,8 @@
   background: #fff6d9;
   color: #e0a800;
 }
-.badge[data-status="Unsubscribed"] {
+.badge[data-status="Unsubscribed"],
+.badge[data-status="Failed"] {
   background: #fdecec;
   color: #e5484d;
 }
@@ -1885,6 +1886,81 @@
   line-height: 2.2;
   padding-left: 20px;
   margin-top: 15px;
+}
+.domainGuide strong {
+  color: #6c5a7c;
+  overflow-wrap: anywhere;
+}
+.domainSetup {
+  padding: 23px;
+  margin-bottom: 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.domainSetup h3 a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.dnsHeading {
+  font-size: 12px;
+  font-weight: 600;
+  margin-top: 6px;
+}
+.dnsTable {
+  border: 1px solid #efe6f5;
+  border-radius: 10px;
+  overflow: hidden;
+  font-size: 12px;
+}
+.dnsRow {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  padding: 10px 14px;
+}
+.dnsRow + .dnsRow {
+  border-top: 1px solid #efe6f5;
+}
+.dnsHead {
+  background: #faf6fd;
+  color: #ac96bd;
+  font-size: 11px;
+  font-weight: 600;
+}
+.dnsValue {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.dnsValue code {
+  overflow-wrap: anywhere;
+  font-size: 11.5px;
+}
+.dnsValue button {
+  flex: none;
+  border: 0;
+  background: none;
+  color: #ac96bd;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 6px;
+}
+.dnsValue button:hover {
+  background: #f4edf9;
+  color: #6c5a7c;
+}
+.linkButton {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 .publicationGrid {
   display: grid;
