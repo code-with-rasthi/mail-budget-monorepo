@@ -124,6 +124,7 @@ export function toPublication(
     mailingAddress: p.mailingAddress ?? null,
     mailingAddressFields: p.mailingAddressFields ?? null,
     category: p.category,
+    timezone: p.timezone,
     permissions: p.permissions,
     role: ROLE_LABELS[p.role.toUpperCase()] ?? "Editor",
     sender: current?.sender ?? p.name,

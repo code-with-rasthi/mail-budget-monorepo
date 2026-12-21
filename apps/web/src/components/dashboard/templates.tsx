@@ -7,11 +7,13 @@ import {
   applyWebsiteTemplate,
   canEditWebsite,
   catalogCard,
+  createBlankWebsite,
   useWebCatalog,
   useWebsiteOverview,
 } from "@/dashboard/website-api";
 import type { ApiError } from "@/lib/api";
 import type { DashboardTemplate } from "@/dashboard/model";
+import { publicationEditorHref, publicationWebsiteHref } from "@/lib/editor-routes";
 import { Icon } from "./icon";
 import { Button, Badge, Modal, Tabs, Empty, DemoNote } from "./ui";
 import s from "./dashboard.module.css";
@@ -212,11 +214,44 @@ export function TemplatePreview({
   );
 }
 const COLLECTIONS = ["Editorial", "Loud & Clear", "Personal"] as const;
+const TEMPLATE_TAGS = ["All", "Newsletter", "Personal", "Blog"] as const;
+type TemplateTag = (typeof TEMPLATE_TAGS)[number];
+
+function matchesTemplateTag(template: DashboardTemplate, tag: TemplateTag) {
+  return tag === "All" || !!template.tags?.includes(tag);
+}
+
+function WebTemplatesLoading() {
+  return (
+    <div role="status">
+      <span className={s.srOnly}>Loading designs…</span>
+      <div className={s.webTemplateLoading} aria-hidden="true">
+        <div className={s.featuredTemplate}>
+          <div className={s.templateSkeletonVisual} />
+          <div className={s.featuredInfo}>
+            <i /><i /><i />
+          </div>
+        </div>
+        <div className={s.galleryGrid}>
+          {Array.from({ length: 3 }, (_, index) => (
+            <div className={s.galleryCard} key={index}>
+              <div className={s.templateSkeletonVisual} />
+              <div className={s.galleryCardBody}><i /><i /></div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function GalleryCard({
   template,
   inUse,
   canUse,
   busy,
+  disabled,
+  editorHref,
   onPreview,
   onUse,
 }: {
@@ -224,22 +259,33 @@ function GalleryCard({
   inUse: boolean;
   canUse: boolean;
   busy: boolean;
+  disabled: boolean;
+  editorHref: string;
   onPreview: () => void;
   onUse: () => void;
 }) {
   return (
-    <article className={s.galleryCard} aria-label={template.name}>
-      <TemplateVisual template={template} />
-      {inUse && <Badge status="Published">In Use</Badge>}
-      <div className={s.galleryActions}>
-        <Button
-          variant="primary"
-          onClick={onUse}
-          disabled={inUse || !canUse || busy}
-        >
-          {inUse ? "In Use" : busy ? "Applying…" : "Use Template"}
-        </Button>
-        <Button onClick={onPreview}>Preview</Button>
+    <article className={s.galleryCard} aria-label={template.name} data-in-use={inUse || undefined}>
+      <button type="button" className={s.templatePreviewButton} onClick={onPreview} aria-label={"Preview " + template.name}>
+        <TemplateVisual template={template} />
+      </button>
+      <div className={s.galleryCardBody}>
+        <div className={s.galleryLabel}>
+          <h3>{template.name}</h3>
+          {!!template.tags?.length && <p>{template.tags.join(" · ")}</p>}
+        </div>
+        <div className={s.galleryActions}>
+          {inUse ? (
+            <>
+              <Badge status="Published">In use</Badge>
+              {canUse && <a href={editorHref} className={`${s.button} ${s.secondary}`}>Customise</a>}
+            </>
+          ) : canUse && (
+            <Button variant="soft" onClick={onUse} disabled={disabled}>
+              {busy ? "Applying…" : "Use template"}
+            </Button>
+          )}
+        </div>
       </div>
     </article>
   );
@@ -247,17 +293,17 @@ function GalleryCard({
 export function WebTemplatesScreen() {
   const { publication, templates, notify, record } = useDashboard();
   const catalog = useWebCatalog();
-  const { load: site, set: setSite } = useWebsiteOverview(publication.id);
+  const { load: site, set: setSite, reload: reloadSite } = useWebsiteOverview(publication.id);
   const canUse = canEditWebsite(publication);
-  const [tag, setTag] = useState("All");
+  const [tag, setTag] = useState<TemplateTag>("All");
+  const [sort, setSort] = useState("name-asc");
   const [explore, setExplore] = useState<string | null>(null);
   const [preview, setPreview] = useState<DashboardTemplate | null>(null);
   const [replacing, setReplacing] = useState<DashboardTemplate | null>(null);
   const [applying, setApplying] = useState<string | null>(null);
+  const [startingBlank, setStartingBlank] = useState(false);
   const [error, setError] = useState("");
 
-  if (catalog.state === "loading" || site.state === "loading")
-    return <p className={s.pageStatus}>Loading designs…</p>;
   if (catalog.state === "error" || site.state === "error")
     return (
       <Empty
@@ -270,19 +316,28 @@ export function WebTemplatesScreen() {
       </Empty>
     );
 
-  const website = site.value;
+  const loading = catalog.state === "loading" || site.state === "loading";
+  const website = site.state === "ready" ? site.value : null;
   const samples = templates.filter((t) => t.kind !== "Newsletter" && t.publicationId === null);
-  const real = catalog.value.map((t) => catalogCard(t, samples));
-  const current = website?.template
-    ? (real.find((t) => t.id === website.template!.id) ??
-      catalogCard({ ...website.template, description: null }, samples))
+  const entries = catalog.state === "ready" ? [...catalog.value] : [];
+  entries.sort((a, b) => {
+    if (sort === "name-desc") return b.name.localeCompare(a.name);
+    if (sort === "recent") return (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "");
+    return a.name.localeCompare(b.name);
+  });
+  const real = entries.map((template) => catalogCard(template, samples));
+  const activeTemplate = website?.template;
+  const current = activeTemplate
+    ? (real.find((t) => t.id === activeTemplate.id) ??
+      catalogCard({ ...activeTemplate, description: null }, samples))
     : null;
-  const featured = current ?? real[0];
-  const shown = real.filter(
-    (t) => tag === "All" || t.tags?.includes(tag as NonNullable<DashboardTemplate["tags"]>[number]),
-  );
+  const shown = real.filter((template) => matchesTemplateTag(template, tag));
+  const editorHref = publicationEditorHref(publication.id);
+  const latestPageEdit = website?.pages.reduce((latest, page) =>
+    Math.max(latest, Date.parse(page.updatedAt) || 0), 0) ?? 0;
 
   async function apply(t: DashboardTemplate, replace: boolean) {
+    if (!canUse || applying || startingBlank) return;
     setApplying(t.id);
     setError("");
     try {
@@ -302,9 +357,29 @@ export function WebTemplatesScreen() {
       setApplying(null);
     }
   }
+  async function startBlank() {
+    if (!canUse || website || applying || startingBlank) return;
+    setStartingBlank(true);
+    setError("");
+    try {
+      setSite(await createBlankWebsite(publication.id));
+      notify("Your website draft is ready.");
+      record("Created a website draft.");
+    } catch (err) {
+      const problem = err as ApiError;
+      if (problem.code === "website_exists") reloadSite();
+      else setError(problem.message);
+    } finally {
+      setStartingBlank(false);
+    }
+  }
   function use(t: DashboardTemplate) {
+    if (!canUse || applying || startingBlank || t.id === current?.id) return;
     // Replacing a website's pages needs a clear yes first.
-    if (website?.pages.length) setReplacing(t);
+    if (website?.pages.length) {
+      setPreview(null);
+      setReplacing(t);
+    }
     else void apply(t, false);
   }
   function openPreview(t: DashboardTemplate) {
@@ -317,135 +392,167 @@ export function WebTemplatesScreen() {
   })).filter((row) => row.items.length && (!explore || row.name === explore));
   return (
     <>
-      <div className={s.toolbar + " " + s.largeTabs}>
+      <div className={`${s.toolbar} ${s.webTemplatesToolbar}`}>
         <Tabs
-          items={["All", "Newsletter", "Personal", "Blog"].map((v) => ({ value: v, label: v }))}
+          items={TEMPLATE_TAGS.map((value) => ({
+            value, label: value,
+            count: loading ? undefined : real.filter((template) => matchesTemplateTag(template, value)).length,
+          }))}
           value={tag}
           onChange={(v) => {
-            setTag(v);
+            setTag(v as TemplateTag);
             setExplore(null);
           }}
         />
+        <label className={s.webTemplateSort}>
+          Sort by
+          <select value={sort} onChange={(event) => setSort(event.target.value)} disabled={loading}>
+            <option value="name-asc">Name A–Z</option>
+            <option value="name-desc">Name Z–A</option>
+            <option value="recent">Recently updated</option>
+          </select>
+        </label>
       </div>
-      {error && (
-        <p className={s.error} role="alert">
-          {error}
-        </p>
-      )}
-      {!canUse && (
-        <p className={s.info}>Only owners, admins and editors can change the website design.</p>
-      )}
-      {featured && !explore && (
-        <div className={s.featuredTemplate}>
-          <button
-            type="button"
-            className={s.featuredVisual}
-            aria-label={"Preview " + featured.name}
-            onClick={() => openPreview(featured)}
-          >
-            <TemplateVisual template={featured} large />
-          </button>
-          <section className={s.featuredInfo}>
-            {current ? (
-              <Badge status="Published">In Use</Badge>
-            ) : (
-              <Badge status="Draft">No design yet</Badge>
-            )}
-            <h2>{featured.name}</h2>
-            <p>
-              {current
-                ? featured.description
-                : "Your website starts from a design. Pick one to create its pages, header and footer. You can change everything afterwards."}
+      {loading ? (
+        <WebTemplatesLoading />
+      ) : (
+        <>
+          {error && !replacing && (
+            <p className={s.error} role="alert">
+              {error}
             </p>
-            <div className={s.featuredActions}>
-              {current ? (
-                <a
-                  href={"/editor?publication=" + publication.id}
-                  className={s.button + " " + s.primary}
-                >
-                  Customise
-                </a>
+          )}
+          {!canUse && (
+            <p className={s.info}>Only owners, admins and editors can change the website design.</p>
+          )}
+          {current && !explore && (
+            <div className={s.featuredTemplate}>
+              <button
+                type="button"
+                className={s.featuredVisual}
+                aria-label={"Preview current template " + current.name}
+                onClick={() => openPreview(current)}
+              >
+                <TemplateVisual template={current} large />
+              </button>
+              <section className={s.featuredInfo}>
+                <Badge status="Published">In use</Badge>
+                <h2>{current.name}</h2>
+                {current.description && <p>{current.description}</p>}
+                <dl className={s.featuredStats}>
+                  <div><dt>Website pages</dt><dd>{website?.pages.length ?? 0}</dd></div>
+                  <div><dt>Last page edit</dt><dd>{latestPageEdit ? new Date(latestPageEdit).toLocaleDateString() : "—"}</dd></div>
+                  <div><dt>Unpublished changes</dt><dd>{website?.hasUnpublishedChanges ? "Yes" : "None"}</dd></div>
+                </dl>
+                <div className={s.featuredActions}>
+                  {canUse && (
+                    <a
+                      href={editorHref}
+                      className={s.button + " " + s.primary}
+                    >
+                      Customise
+                    </a>
+                  )}
+                  <Button onClick={() => openPreview(current)}>Preview</Button>
+                </div>
+              </section>
+            </div>
+          )}
+          {!current && !explore && (
+            <section className={s.templateSetup}>
+              <span className={s.websiteSetupIcon} aria-hidden="true"><Icon name="template" size={38} /></span>
+              <div>
+                <h2>{website ? "Pick a template for your website" : "Pick your first template"}</h2>
+                <p>Preview the designs below to see how each one presents your posts.</p>
+              </div>
+              {canUse && (website ? (
+                <Link href={publicationWebsiteHref(publication.id)} className={`${s.button} ${s.secondary}`}>
+                  Manage website draft
+                </Link>
               ) : (
-                <Button
-                  variant="primary"
-                  onClick={() => use(featured)}
-                  disabled={!canUse || !!applying}
-                >
-                  {applying === featured.id ? "Applying…" : "Use " + featured.name}
+                <Button onClick={startBlank} disabled={startingBlank || !!applying}>
+                  {startingBlank ? "Creating draft…" : "Start from blank"}
                 </Button>
-              )}
-              <Button onClick={() => openPreview(featured)}>Preview</Button>
-            </div>
-          </section>
-        </div>
-      )}
-      {explore && (
-        <button className={s.textLink} onClick={() => setExplore(null)}>
-          <Icon name="arrow" size={13} />
-          Back to all templates
-        </button>
-      )}
-      {rows.map((row) => {
-        const limit = explore ? row.items.length : 3;
-        return (
-          <section className={s.galleryRow} key={row.name}>
-            <div className={s.sectionHeader}>
-              <h2>{row.name}</h2>
-              {!explore && row.items.length > limit && (
-                <button className={s.textLink} onClick={() => setExplore(row.name)}>
-                  Explore all
-                  <Icon name="arrow" size={13} />
-                </button>
-              )}
-            </div>
-            <div className={s.galleryGrid}>
-              {row.items.slice(0, limit).map((t) => (
-                <GalleryCard
-                  key={t.id}
-                  template={t}
-                  inUse={t.id === current?.id}
-                  canUse={canUse}
-                  busy={applying === t.id}
-                  onPreview={() => openPreview(t)}
-                  onUse={() => use(t)}
-                />
               ))}
-            </div>
-          </section>
-        );
-      })}
-      {!rows.length && (
-        <Empty
-          title={"No " + tag.toLowerCase() + " templates yet"}
-          description="More designs are on the way. Browse all templates in the meantime."
-        >
-          <Button onClick={() => setTag("All")}>Show all templates</Button>
-        </Empty>
-      )}
-      {preview && (
-        <TemplatePreview
-          template={preview}
-          onClose={() => setPreview(null)}
-          onSelect={canUse && preview.id !== current?.id ? () => use(preview) : undefined}
-          live
-        />
-      )}
-      {replacing && (
-        <Modal title={"Switch to " + replacing.name + "?"} onClose={() => setReplacing(null)}>
-          <p className={s.muted}>
-            Your website’s pages, header and footer will be replaced with {replacing.name}’s. Edits
-            you made to them are lost. Your live site keeps showing the current design until you
-            publish.
-          </p>
-          <div className={s.formActions}>
-            <Button onClick={() => setReplacing(null)} disabled={!!applying}>
-              Cancel
-            </Button>
-            <Button variant="danger" onClick={() => apply(replacing, true)} disabled={!!applying}>
-              {applying ? "Applying…" : "Replace pages"}
-            </Button>
-          </div>
-        </Modal>
+            </section>
+          )}
+          {explore && (
+            <button className={s.textLink} onClick={() => setExplore(null)}>
+              <Icon name="arrow" size={13} />
+              Back to all templates
+            </button>
+          )}
+          {rows.map((row) => {
+            const limit = explore ? row.items.length : 6;
+            return (
+              <section className={s.galleryRow} key={row.name}>
+                <div className={s.sectionHeader}>
+                  <h2>{row.name}</h2>
+                  {!explore && row.items.length > limit && (
+                    <button className={s.textLink} onClick={() => setExplore(row.name)}>
+                      Explore all
+                      <Icon name="arrow" size={13} />
+                    </button>
+                  )}
+                </div>
+                <div className={s.galleryGrid}>
+                  {row.items.slice(0, limit).map((t) => (
+                    <GalleryCard
+                      key={t.id}
+                      template={t}
+                      inUse={t.id === current?.id}
+                      canUse={canUse}
+                      busy={applying === t.id}
+                      disabled={!!applying || startingBlank}
+                      editorHref={editorHref}
+                      onPreview={() => openPreview(t)}
+                      onUse={() => use(t)}
+                    />
+                  ))}
+                </div>
+              </section>
+            );
+          })}
+          {!rows.length && (
+            <Empty
+              title={"No " + tag.toLowerCase() + " templates yet"}
+              description="More designs are on the way. Browse all templates in the meantime."
+            >
+              <Button onClick={() => setTag("All")}>Show all templates</Button>
+            </Empty>
+          )}
+          {preview && (
+            <TemplatePreview
+              template={preview}
+              onClose={() => setPreview(null)}
+              onSelect={canUse && preview.id !== current?.id ? () => use(preview) : undefined}
+              live
+            />
+          )}
+          {replacing && (
+            <Modal title={"Switch to " + replacing.name + "?"} onClose={() => {
+              if (!applying) setReplacing(null);
+            }}>
+              <p className={s.muted}>
+                Your website’s pages, header and footer will be replaced with {replacing.name}’s. Edits
+                you made to those pages are lost. Your posts and subscribers stay in your publication.
+              </p>
+              <p className={s.templateSwitchNote}>
+                <Icon name="clock" size={16} />
+                Your live site keeps showing the current design until you publish.
+              </p>
+              {error && <p className={s.error} role="alert">{error}</p>}
+              <div className={s.formActions}>
+                <Button onClick={() => setReplacing(null)} disabled={!!applying}>
+                  {current ? "Keep " + current.name : "Keep current draft"}
+                </Button>
+                <Button variant="danger" onClick={() => apply(replacing, true)} disabled={!!applying}>
+                  {applying ? "Applying…" : "Switch template"}
+                </Button>
+              </div>
+            </Modal>
+          )}
+        </>
       )}
     </>
   );

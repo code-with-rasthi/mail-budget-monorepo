@@ -29,6 +29,12 @@ export function applyWebsiteTemplate(publicationId: string, templateId: string, 
   });
 }
 
+export function createBlankWebsite(publicationId: string) {
+  return api<WebsiteOverview>("/publications/" + encodeURIComponent(publicationId) + "/website", {
+    method: "POST",
+  });
+}
+
 export interface SubscriberOnboardingSettings {
   enabled: boolean;
   page: (Pick<WebsitePageSummary, "id" | "path" | "title" | "version"> & {
@@ -69,6 +75,7 @@ export interface CatalogTemplate {
   name: string;
   description: string | null;
   thumbnailUrl: string | null;
+  updatedAt?: string;
 }
 
 type Load<T> =

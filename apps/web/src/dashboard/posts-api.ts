@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { listEmailTemplates } from "./email-templates-api";
+import { getEmailSettings } from "./email-settings-api";
 import type { PostStatus } from "./model";
 import type { WebsiteOverview } from "./website-api";
 import type { Article } from "@/puck/website/queries";
@@ -20,6 +21,7 @@ export interface ApiPost {
   readingMinutes: number | null;
   sendEmail: boolean;
   publishOnWeb: boolean;
+  audience?: "EVERYONE" | "FREE" | "PAID";
   reviewRequestedAt: string | null;
   publishedAt: string | null;
   createdAt: string;
@@ -134,18 +136,22 @@ export function websiteArticles(rows: PostRow[], publicationId: string): Article
 const companionEmailKeys = new Map([["logoipsum", "logoipsum-newsletter"]]);
 
 export async function newPostTemplates(publicationId: string) {
-  const [templates, website] = await Promise.all([
+  const [templates, website, settings] = await Promise.all([
     listEmailTemplates(publicationId),
     api<WebsiteOverview>("/publications/" + publicationId + "/website").catch((err: ApiError) => {
       if (err.code === "website_not_found") return null;
       throw err;
     }),
+    getEmailSettings(publicationId),
   ]);
   const companionKey = companionEmailKeys.get(website?.template?.catalogKey ?? "");
   const companion = companionKey
     ? templates.catalog.find((template) => template.catalogKey === companionKey)
     : undefined;
-  return { ...templates, companion };
+  const publicationDefault = [...templates.mine, ...templates.catalog].find(
+    ({ id }) => id === settings.defaultTemplateId,
+  );
+  return { ...templates, companion, publicationDefault };
 }
 
 export function createPost(

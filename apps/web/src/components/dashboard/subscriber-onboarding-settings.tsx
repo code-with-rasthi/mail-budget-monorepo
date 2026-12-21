@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { canEditPublication } from "@/dashboard/account";
 import type { Publication } from "@/dashboard/model";
 import {
@@ -11,11 +11,11 @@ import {
 } from "@/dashboard/website-api";
 import { ApiError } from "@/lib/api";
 import { publicationEditorHref } from "@/lib/editor-routes";
-import { Button, Panel } from "./ui";
+import { Badge, Button, Panel } from "./ui";
+import { SettingsToggle } from "./settings-toggle";
 import s from "./dashboard.module.css";
 
 export function SubscriberOnboardingPanel({ publication }: { publication: Publication }) {
-  const hintId = useId();
   const canEdit = canEditPublication(publication);
   const { id } = publication;
   const [settings, setSettings] = useState<SubscriberOnboardingSettings>();
@@ -79,104 +79,76 @@ export function SubscriberOnboardingPanel({ publication }: { publication: Public
   }
 
   return (
-    <Panel className={s.settingsPanel}>
-      <h2>Subscriber onboarding</h2>
-      <p>Prepare a short form to learn about new subscribers.</p>
-      {!canEdit ? (
-        <p>Publication owners and admins can manage subscriber onboarding.</p>
-      ) : settings ? (
-        <>
-          <label className={s.notificationRow}>
-            <span>
-              <strong>Enable subscriber onboarding</strong>
-              <small id={hintId} className={s.settingsHint}>
-                {settings.page
-                  ? "Edit and preview your form in the website editor."
-                  : "Creates an editable website page with Name and Interests steps."}
-              </small>
-            </span>
-            <input
-              type="checkbox"
-              role="switch"
-              className={s.settingsSwitch}
-              aria-describedby={hintId}
-              aria-label="Enable subscriber onboarding"
-              checked={settings.enabled}
-              disabled={saving}
-              onChange={(event) => {
-                void toggle(event.target.checked);
-              }}
-            />
-          </label>
-          {settings.page && (
-            <>
-              <div className={s.settingsDraftRow}>
-                <div>
-                  <strong>{settings.page.title}</strong>
-                  <p className={s.muted}>{settings.page.path}</p>
-                </div>
-                {/* The editor reads the requested page on a full page load. */}
-                <a
-                  className={s.button + " " + s.primary}
-                  href={publicationEditorHref(id, settings.page.id)}
-                >
-                  Edit onboarding page
-                </a>
+    <div className={s.settingsStack}>
+      <Panel className={s.settingsPanel}>
+        <h2>Subscriber onboarding</h2>
+        <p>Prepare a short form to learn about new subscribers.</p>
+        {!canEdit ? (
+          <p>Publication owners and admins can manage subscriber onboarding.</p>
+        ) : settings ? (
+          <>
+            <div className={s.settingsToggleList}>
+              <SettingsToggle
+                title="Enable subscriber onboarding"
+                description={settings.page
+                  ? "Show the onboarding form after a new subscriber signs up."
+                  : "Creates an editable form with Name and Interests steps."}
+                checked={settings.enabled}
+                disabled={saving}
+                onChange={(event) => void toggle(event.target.checked)}
+              />
+            </div>
+            {message && (
+              <p role="status" className={saving ? s.settingsPreferenceNote : s.settingsPreferenceSuccess}>{message}</p>
+            )}
+          </>
+        ) : !error ? (
+          <p role="status">Loading subscriber onboarding…</p>
+        ) : null}
+        {error && <p role="alert" className={s.settingsError}>{error}</p>}
+        {canEdit && !settings && error && (
+          <Button onClick={() => {
+            setError("");
+            setAttempt((value) => value + 1);
+          }}>Try again</Button>
+        )}
+      </Panel>
+      {settings?.page && (
+        <div className={s.settingsOnboardingGrid}>
+          <Panel className={s.settingsPanel}>
+            <h2>Onboarding page</h2>
+            <p>Edit and preview the form in the website editor.</p>
+            <div className={s.settingsDraftRow}>
+              <div>
+                <strong>{settings.page.title}</strong>
+                <p>{settings.page.path}</p>
               </div>
-              <section className={s.onboardingTemplates} aria-label="Onboarding templates">
-                <h3>Templates</h3>
-                <div className={s.onboardingTemplate}>
-                  <div className={s.onboardingThumbnail} aria-hidden="true">
-                    <span />
-                    <span>
-                      <i />
-                      <i />
-                      <i />
-                    </span>
-                  </div>
-                  <div>
-                    <strong>Split image</strong>
-                    <p className={s.muted}>An image and logo beside the form.</p>
-                  </div>
-                  {settings.page.template === "split-image" ? (
-                    <span className={s.muted}>Applied</span>
-                  ) : (
-                    <Button onClick={applyTemplate} disabled={saving}>
-                      Apply template
-                    </Button>
-                  )}
-                </div>
-              </section>
-            </>
-          )}
-          {message && (
-            <p role="status" className={s.muted}>
-              {message}
-            </p>
-          )}
-          {error && (
-            <p role="alert" className={s.error}>
-              {error}
-            </p>
-          )}
-        </>
-      ) : error ? (
-        <>
-          <p role="alert" className={s.error}>
-            {error}
-          </p>
-          <Button
-            onClick={() => {
-              setError("");
-              setAttempt((value) => value + 1);
-            }}
-          >
-            Try again
-          </Button>
-        </>
-      ) : (
-        <p role="status">Loading subscriber onboarding…</p>
+              {/* The editor reads the requested page on a full page load. */}
+              <a className={s.button + " " + s.primary} href={publicationEditorHref(id, settings.page.id)}>
+                Edit onboarding page
+              </a>
+            </div>
+          </Panel>
+          <Panel className={s.settingsPanel}>
+            <h2>Onboarding templates</h2>
+            <div className={s.onboardingTemplate}>
+              <div className={s.onboardingThumbnail} aria-hidden="true">
+                <span />
+                <span><i /><i /><i /></span>
+              </div>
+              <div>
+                <strong>Split image</strong>
+                <p>An image and logo beside the form.</p>
+              </div>
+              {settings.page.template === "split-image" ? (
+                <Badge status="Applied" />
+              ) : (
+                <Button onClick={applyTemplate} disabled={saving}>Apply template</Button>
+              )}
+            </div>
+          </Panel>
+        </div>
       )}
-    </Panel>
+    </div>
   );
 }

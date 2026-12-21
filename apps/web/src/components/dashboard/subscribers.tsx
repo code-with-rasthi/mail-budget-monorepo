@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { initials, type Publication } from "@/dashboard/model";
 import { useDashboard } from "@/dashboard/store";
@@ -9,7 +10,9 @@ import {
   listSubscribers,
   type PublicationSubscriber as Subscriber,
 } from "@/dashboard/subscribers-api";
-import { Badge, Button, Empty, Field, Modal, Pagination, Panel, Tabs } from "./ui";
+import { Icon } from "./icon";
+import { DashboardMetrics, useAudienceSummary } from "./overview";
+import { Badge, Button, Empty, Field, Modal, Pagination, Panel, Search, Tabs } from "./ui";
 import s from "./dashboard.module.css";
 
 const pageSize = 8;
@@ -148,51 +151,112 @@ function SubscriberDetails({ reader, publicationId, onClose }: {
 }
 
 function SubscriberRows({
-  publicationId, tier, page, onPageChange, onView,
+  publicationId, tier, query, page, onPageChange, onView, onReset, onExport,
 }: {
   publicationId: string;
   tier?: Subscriber["tier"];
+  query: string;
   page: number;
   onPageChange: (page: number) => void;
   onView: (reader: Subscriber) => void;
+  onReset: () => void;
+  onExport: (readers: Subscriber[]) => void;
 }) {
   const [result, setResult] = useState<{ items: Subscriber[]; total: number }>();
   const [error, setError] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
 
   useEffect(() => {
     let active = true;
-    listSubscribers(publicationId, { tier, limit: pageSize, offset: (page - 1) * pageSize })
-      .then((data) => { if (active) setResult(data); })
-      .catch((err: Error) => { if (active) setError(err.message); });
-    return () => { active = false; };
-  }, [publicationId, tier, page]);
+    const timer = setTimeout(() => {
+      listSubscribers(publicationId, { tier, query, limit: pageSize, offset: (page - 1) * pageSize })
+        .then((data) => { if (active) setResult(data); })
+        .catch((err: Error) => { if (active) setError(err.message); });
+    }, query ? 250 : 0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [publicationId, tier, query, page]);
 
   if (error) return <Empty title="Subscribers couldn’t be loaded" description={error} />;
-  if (!result) return <p className={s.pageStatus} role="status">Loading subscribers…</p>;
+  if (!result) return (
+    <div className={s.postsSkeleton} role="status">
+      <span className={s.srOnly}>Loading subscribers…</span>
+      {Array.from({ length: pageSize }, (_, index) => (
+        <div key={index} aria-hidden="true">
+          <span><i /><i /></span><i /><i /><i /><i /><i />
+        </div>
+      ))}
+    </div>
+  );
   if (!result.total) return (
-    <Empty
-      title={tier ? "No " + tierLabels[tier].toLowerCase() + " subscribers yet" : "No subscribers yet"}
-      description="Readers who sign up on your published website will appear here."
-    />
+    <div className={s.postsEmpty} aria-live="polite">
+      <span aria-hidden="true"><Icon name={query || tier ? "search" : "users"} size={44} /></span>
+      {query || tier ? (
+        <>
+          <h3>{query ? `No subscribers match “${query}”` : `No ${tier?.toLowerCase()} subscribers yet`}</h3>
+          <p>Change your search or selected plan to find more subscribers.</p>
+          <Button onClick={onReset}>{query ? "Clear search" : "Show all subscribers"}</Button>
+        </>
+      ) : (
+        <>
+          <h3>No subscribers yet</h3>
+          <p>Readers who sign up on your published website will appear here.</p>
+          <Link className={`${s.button} ${s.secondary}`} href="/dashboard/website">Manage website</Link>
+        </>
+      )}
+    </div>
   );
 
+  const allSelected = result.items.length > 0 && selected.length === result.items.length;
   return (
     <>
+      {selected.length > 0 && (
+        <div className={s.subscriberSelection}>
+          <p role="status">{selected.length} selected</p>
+          <Button onClick={() => onExport(result.items.filter((reader) => selected.includes(reader.id)))}>
+            Export selected
+          </Button>
+          <Button onClick={() => setSelected([])}>Clear selection</Button>
+        </div>
+      )}
       <div className={s.tableScroll}>
-        <table className={s.table + " " + s.compactRows}>
-          <thead>
-            <tr>
+        <table className={`${s.table} ${s.subscribersTable}`} role="table" aria-label="Subscribers">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col">
+                <input
+                  type="checkbox"
+                  aria-label="Select subscribers on this page"
+                  checked={allSelected}
+                  ref={(input) => { if (input) input.indeterminate = selected.length > 0 && !allSelected; }}
+                  onChange={(event) => setSelected(event.target.checked ? result.items.map(({ id }) => id) : [])}
+                />
+              </th>
               <th scope="col">Subscriber</th>
               <th scope="col">Plan</th>
               <th scope="col">Status</th>
               <th scope="col">Source</th>
               <th scope="col">Joined</th>
+              <th scope="col">Opens (30D)</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {result.items.map((reader) => (
-              <tr key={reader.id}>
-                <td>
+              <tr key={reader.id} role="row" data-selected={selected.includes(reader.id)}>
+                <td role="cell">
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${reader.name || reader.email}`}
+                    checked={selected.includes(reader.id)}
+                    onChange={(event) => {
+                      const checked = event.target.checked;
+                      setSelected((previous) => checked ? [...previous, reader.id] : previous.filter((id) => id !== reader.id));
+                    }}
+                  />
+                </td>
+                <td role="cell">
                   <button className={s.contactButton} onClick={() => onView(reader)}>
                     <span className={s.contact}>
                       <span className={s.avatar} aria-hidden>{initials(reader.name || reader.email)}</span>
@@ -203,10 +267,11 @@ function SubscriberRows({
                     </span>
                   </button>
                 </td>
-                <td>{tierLabels[reader.tier]}</td>
-                <td><Badge status={statusLabels[reader.status]} /></td>
-                <td>{sourceLabels[reader.source]}</td>
-                <td>{joinedDate.format(new Date(reader.subscribedAt))}</td>
+                <td role="cell"><span className={s.postMobileLabel}>Plan</span>{tierLabels[reader.tier]}</td>
+                <td role="cell"><Badge status={statusLabels[reader.status]} /></td>
+                <td role="cell"><span className={s.postMobileLabel}>Source</span>{sourceLabels[reader.source]}</td>
+                <td role="cell"><span className={s.postMobileLabel}>Joined</span>{joinedDate.format(new Date(reader.subscribedAt))}</td>
+                <td role="cell"><span className={s.postMobileLabel}>Opens (30D)</span><span aria-label="Open activity unavailable">—</span></td>
               </tr>
             ))}
           </tbody>
@@ -222,10 +287,21 @@ function SubscriberRows({
 function PublicationSubscribers({ publication }: { publication: Publication }) {
   const { notify } = useDashboard();
   const [tier, setTier] = useState<Subscriber["tier"]>();
+  const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [viewing, setViewing] = useState<Subscriber>();
   const [exporting, setExporting] = useState(false);
+  const query = search.trim();
+  const { audience, retry } = useAudienceSummary(
+    publication.id,
+    publication.permissions?.includes("analytics.read") ?? true,
+  );
+
+  function exportRows(rows: Subscriber[]) {
+    downloadSubscribers(rows, publication.slug);
+    notify(rows.length.toLocaleString("en-US") + " subscribers exported.");
+  }
 
   async function exportSubscribers() {
     setExporting(true);
@@ -233,13 +309,12 @@ function PublicationSubscribers({ publication }: { publication: Publication }) {
       const rows: Subscriber[] = [];
       while (true) {
         const { total, items } = await listSubscribers(publication.id, {
-          tier, offset: rows.length, limit: 100,
+          tier, query, offset: rows.length, limit: 100,
         });
         rows.push(...items);
         if (!items.length || rows.length >= total) break;
       }
-      downloadSubscribers(rows, publication.slug);
-      notify(rows.length.toLocaleString("en-US") + " subscribers exported.");
+      exportRows(rows);
     } catch {
       notify("Couldn’t export subscribers. Please try again.");
     } finally {
@@ -248,8 +323,10 @@ function PublicationSubscribers({ publication }: { publication: Publication }) {
   }
 
   return (
-    <Panel>
-      <div className={s.panelToolbar}>
+    <>
+    <DashboardMetrics audience={audience} showSignupTrend />
+    <Panel className={s.postsPanel}>
+      <div className={`${s.panelToolbar} ${s.subscribersToolbar}`}>
         <Tabs
           items={plans}
           value={tier ?? ""}
@@ -258,20 +335,31 @@ function PublicationSubscribers({ publication }: { publication: Publication }) {
             setPage(1);
           }}
         />
+        <Search label="Search subscribers" placeholder="Search subscribers…" value={search} onChange={(value) => {
+          setSearch(value.slice(0, 254));
+          setPage(1);
+        }} />
         <div className={s.actions}>
-          <Button onClick={() => { setPage(1); setAttempt((value) => value + 1); }}>Refresh</Button>
+          <Button onClick={() => { setPage(1); setAttempt((value) => value + 1); retry(); }}>Refresh</Button>
           <Button onClick={exportSubscribers} disabled={exporting}>
             {exporting ? "Exporting…" : "Export"}
           </Button>
         </div>
       </div>
       <SubscriberRows
-        key={JSON.stringify([tier, page, attempt])}
+        key={JSON.stringify([tier, query, page, attempt])}
         publicationId={publication.id}
         tier={tier}
+        query={query}
         page={page}
         onPageChange={setPage}
         onView={setViewing}
+        onExport={exportRows}
+        onReset={() => {
+          if (query) setSearch("");
+          else setTier(undefined);
+          setPage(1);
+        }}
       />
       {viewing && (
         <SubscriberDetails
@@ -282,6 +370,7 @@ function PublicationSubscribers({ publication }: { publication: Publication }) {
         />
       )}
     </Panel>
+    </>
   );
 }
 

@@ -21,6 +21,7 @@ import {
   createPublicationSchema,
   mailingAddressUpdateSchema,
   slugQuerySchema,
+  updateEmailSettingsSchema,
   updatePublicationSchema,
   updateWelcomeDesignSchema,
   welcomeEmailSchema,
@@ -28,6 +29,7 @@ import {
   type CreatePublicationInput,
   type MailingAddressUpdate,
   type UpdatePublicationInput,
+  type UpdateEmailSettings,
   type UpdateWelcomeDesign,
   type WelcomeEmailInput,
 } from './publications.schemas.js';
@@ -40,6 +42,12 @@ export class PublicationsController {
   @Get()
   async list(@CurrentUser() user: AuthUser) {
     return { items: await this.publications.listForUser(user.id) };
+  }
+
+  @Get('overview')
+  @Header('Cache-Control', 'private, no-store')
+  async overview(@CurrentUser() user: AuthUser) {
+    return { items: await this.publications.overviewForUser(user.id) };
   }
 
   @Post()
@@ -80,6 +88,21 @@ export class PublicationsController {
     @Body({ schema: mailingAddressUpdateSchema }) { address }: MailingAddressUpdate,
   ) {
     return this.publications.saveMailingAddress(m.publicationId, m.role, address);
+  }
+
+  @Get(':publicationId/email-settings')
+  @Header('Cache-Control', 'private, no-store')
+  getEmailSettings(@CurrentMembership() m: Membership) {
+    return this.publications.getEmailSettings(m.publicationId);
+  }
+
+  @Patch(':publicationId/email-settings')
+  @RequirePermission('publication.update')
+  updateEmailSettings(
+    @CurrentMembership() m: Membership,
+    @Body({ schema: updateEmailSettingsSchema }) body: UpdateEmailSettings,
+  ) {
+    return this.publications.updateEmailSettings(m.publicationId, body);
   }
 
   @Get(':publicationId/welcome-email')
