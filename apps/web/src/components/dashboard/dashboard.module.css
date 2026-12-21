@@ -1800,7 +1800,7 @@
   font-size: 11px;
   color: #7c7087;
 }
-.field > span {
+.field > span:first-child {
   font-weight: 500;
 }
 .field input:not([type="checkbox"]):not([type="color"]),
@@ -4222,6 +4222,28 @@
 .settingsInviteLink .field,
 .settingsPriceGrid .field {
   margin: 0;
+}
+.settingsRoleSelect {
+  position: relative;
+  display: inline-flex;
+}
+@media (forced-colors: none) {
+  .settingsRoleSelect > select {
+    appearance: none;
+    padding-inline-end: 32px;
+  }
+  .settingsRoleSelect::after {
+    content: "";
+    position: absolute;
+    inset-block-start: calc(50% - 2px);
+    inset-inline-end: 13px;
+    width: 7px;
+    height: 7px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: translateY(-50%) rotate(45deg);
+    pointer-events: none;
+  }
 }
 .settingsTeamTable {
   width: 100%;

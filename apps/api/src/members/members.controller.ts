@@ -21,9 +21,11 @@ import { InvitationsService } from './invitations.service.js';
 import {
   acceptInvitationSchema,
   createInvitationSchema,
+  invitationLinkSchema,
   updateMemberSchema,
   uuidParam,
   type CreateInvitationInput,
+  type AcceptInvitationInput,
   type UpdateMemberInput,
 } from './members.schemas.js';
 import { MembersService } from './members.service.js';
@@ -94,12 +96,21 @@ export class InvitationsController {
 export class AcceptInvitationController {
   constructor(private readonly invitations: InvitationsService) {}
 
+  @Post('verification')
+  @HttpCode(200)
+  verify(
+    @CurrentUser() user: AuthUser,
+    @Body({ schema: invitationLinkSchema }) body: { token: string },
+  ) {
+    return this.invitations.sendVerification(user, body.token);
+  }
+
   @Post('accept')
   @HttpCode(200)
   accept(
     @CurrentUser() user: AuthUser,
-    @Body({ schema: acceptInvitationSchema }) body: { token: string },
+    @Body({ schema: acceptInvitationSchema }) body: AcceptInvitationInput,
   ) {
-    return this.invitations.accept(user.id, body.token);
+    return this.invitations.accept(user, body);
   }
 }

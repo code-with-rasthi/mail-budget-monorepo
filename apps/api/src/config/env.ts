@@ -41,6 +41,10 @@ export const envSchema = z.object({
   GOOGLE_CLIENT_ID: optional,
   GOOGLE_CLIENT_SECRET: optional,
 
+  // Transactional email for team invitations and mailbox verification.
+  RESEND_API_KEY: optional,
+  INVITATION_EMAIL_FROM: optional,
+
   // Media storage, from the Cloudinary console: cloudinary://<api_key>:<api_secret>@<cloud_name>.
   // Uploads are turned off while it is unset.
   CLOUDINARY_URL: z.preprocess(

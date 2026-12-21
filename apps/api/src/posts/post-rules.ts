@@ -15,6 +15,12 @@ export function canEditPost(
   return post.createdById === actor.userId && post.status === 'DRAFT';
 }
 
+export function writerDraftScope(actor: Membership) {
+  return hasPermission(actor.role, 'posts.publish')
+    ? {}
+    : { createdById: actor.userId, status: 'DRAFT' as const };
+}
+
 /** Ids in `next` that weren't in `previous`: only these need to be assignable by the caller. */
 export function newlyAdded(
   previous: readonly string[],

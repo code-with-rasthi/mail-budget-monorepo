@@ -20,7 +20,7 @@ type TeamMember = {
   joinedAt: string;
 };
 type Invitation = { id: string; email: string; role: Role; expiresAt: string };
-type Team = { members: TeamMember[]; invitations: Invitation[] };
+type Team = { members: TeamMember[]; invitations: Invitation[]; emailDeliveryAvailable: boolean };
 type Confirmation = { kind: "member"; member: TeamMember } | { kind: "invitation"; invitation: Invitation };
 const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
 
@@ -59,23 +59,24 @@ export function TeamSettings() {
     let active = true;
     Promise.all([
       listMembers(path + "/members"),
-      canManage ? api<{ items: Invitation[] }>(path + "/invitations") : { items: [] },
-    ]).then(([members, { items }]) => {
-      if (active) setTeam({ members, invitations: items });
+      canManage ? api<{ items: Invitation[]; emailDeliveryAvailable: boolean }>(path + "/invitations")
+        : { items: [], emailDeliveryAvailable: false },
+    ]).then(([members, { items, emailDeliveryAvailable }]) => {
+      if (active) setTeam({ members, invitations: items, emailDeliveryAvailable });
     }).catch((error: ApiError) => {
       if (active) setLoadError(error.message);
     });
     return () => { active = false; };
   }, [attempt, canManage, path]);
 
-  async function invite(email: string, role: Role, form?: HTMLFormElement) {
+  async function invite(email: string, role: Role, form?: HTMLFormElement, sendEmail = false) {
     if (busy) return;
     setBusy(true);
     setInviteError("");
     try {
-      const { acceptUrl, ...invitation } = await api<Invitation & { acceptUrl: string }>(path + "/invitations", {
+      const { acceptUrl, emailSent, ...invitation } = await api<Invitation & { acceptUrl: string; emailSent: boolean }>(path + "/invitations", {
         method: "POST",
-        body: { email, role },
+        body: { email, role, sendEmail },
       });
       setTeam((current) => current && ({
         ...current,
@@ -83,7 +84,8 @@ export function TeamSettings() {
       }));
       setLink({ email: invitation.email, url: acceptUrl });
       form?.reset();
-      notify("Invitation link created.");
+      if (sendEmail && !emailSent) setInviteError("The email couldn’t be sent. You can share the invitation link below.");
+      notify(emailSent ? "Invitation email sent." : "Invitation link created.");
     } catch (problem) {
       setInviteError((problem as ApiError).message);
     } finally {
@@ -94,7 +96,8 @@ export function TeamSettings() {
   function submitInvitation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    void invite(String(form.get("email")), form.get("role") as Role, event.currentTarget);
+    const sendEmail = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "email";
+    void invite(String(form.get("email")), form.get("role") as Role, event.currentTarget, sendEmail);
   }
 
   async function updateMember(member: TeamMember, changes: Partial<Pick<TeamMember, "role" | "status">>) {
@@ -159,18 +162,23 @@ export function TeamSettings() {
       {canManage && (
         <Panel className={s.settingsPanel}>
           <h2>Invite a team member</h2>
-          <p>Create a link to share with the invitee. The link can be used by the email address you enter.</p>
+          <p>Invitees must verify that they own the email address you enter.</p>
           <form onSubmit={submitInvitation}>
             <fieldset className={s.plainFieldset + " " + s.settingsInvite} disabled={busy || !team}>
               <Field label="Email address">
                 <input type="email" name="email" required maxLength={254} placeholder="name@example.com" />
               </Field>
               <Field label="Role">
-                <select name="role" defaultValue="EDITOR">
-                  {assignable.map((role) => <option key={role} value={role}>{roles[role]}</option>)}
-                </select>
+                <span className={s.settingsRoleSelect}>
+                  <select name="role" defaultValue="WRITER">
+                    {assignable.map((role) => <option key={role} value={role}>{roles[role]}</option>)}
+                  </select>
+                </span>
               </Field>
-              <Button variant="primary" type="submit">Create invite link</Button>
+              <div className={s.actions}>
+                <Button variant="primary" type="submit">Create invite link</Button>
+                {team?.emailDeliveryAvailable && <Button type="submit" value="email">Send invitation email</Button>}
+              </div>
             </fieldset>
           </form>
           {inviteError && <p className={s.settingsError} role="alert">{inviteError}</p>}
@@ -221,10 +229,12 @@ export function TeamSettings() {
                           </th>
                           <td>
                             {canChange ? (
-                              <select className={s.select} aria-label={"Role for " + name} value={member.role} disabled={busy}
-                                onChange={(event) => void updateMember(member, { role: event.target.value as Role })}>
-                                {assignable.map((role) => <option key={role} value={role}>{roles[role]}</option>)}
-                              </select>
+                              <span className={s.settingsRoleSelect}>
+                                <select className={s.select} aria-label={"Role for " + name} value={member.role} disabled={busy}
+                                  onChange={(event) => void updateMember(member, { role: event.target.value as Role })}>
+                                  {assignable.map((role) => <option key={role} value={role}>{roles[role]}</option>)}
+                                </select>
+                              </span>
                             ) : roles[member.role]}
                           </td>
                           <td><Badge status={member.status === "ACTIVE" ? "Active" : "Suspended"} /></td>
@@ -247,7 +257,7 @@ export function TeamSettings() {
                         <th scope="row">{invitation.email}</th>
                         <td>{roles[invitation.role]}</td>
                         <td><Badge status="Invited" /></td>
-                        <td>—</td>
+                        <td>Expires {date.format(new Date(invitation.expiresAt))}</td>
                         <td>
                           {(invitation.role !== "OWNER" || publication.role === "Owner") && (
                             <div className={s.actions}>
