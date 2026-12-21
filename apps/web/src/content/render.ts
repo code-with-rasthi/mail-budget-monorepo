@@ -1,6 +1,8 @@
 import type { BodyData, BodyHeadingLevel, BodyStyle } from "./model";
-import { BODY_HEADING_SIZES, bodyHeadingLevel, defaultBodyStyle } from "./model.ts";
+import { BODY_FONTS, BODY_HEADING_SIZES, DIVIDER_LABEL_LIMIT, bodyHeadingLevel, defaultBodyStyle } from "./model.ts";
 import { youtubeId } from "../puck/website/queries.ts";
+import { columnDeviceWidths, columnTrackStyles } from "../puck/shared/columns.ts";
+import { emailColumnsTable, newsletterColumnSlots, newsletterColumnWidths } from "./columns.ts";
 
 export const escapeContent = (value: unknown) =>
   String(value ?? "").replace(
@@ -53,13 +55,28 @@ const bounded = (value: unknown, fallback: number, min: number, max: number) =>
   typeof value === "number" && Number.isFinite(value)
     ? Math.max(min, Math.min(max, value))
     : fallback;
+const color = (value: unknown, fallback: string) =>
+  typeof value === "string" && /^#[\da-f]{6}$/i.test(value) ? value : fallback;
+
+export function bodyButtonColors(style?: Partial<BodyStyle>) {
+  return {
+    backgroundColor: color(style?.buttonFill, "#2370d5"),
+    color: color(style?.buttonTextColor, "#ffffff"),
+  };
+}
+
 export function normalizedBodyStyle(value: Partial<BodyStyle> = {}, heading?: BodyHeadingLevel): BodyStyle {
   value = value && typeof value === "object" ? value : {};
-  const color = (value: unknown, fallback: string) =>
-    typeof value === "string" && /^#[\da-f]{6}$/i.test(value) ? value : fallback;
+  const gradientTo = color(value.gradientTo, "");
+  const borderWidth = bounded(value.borderWidth, 0, 0, 8);
   return {
     color: color(value.color, defaultBodyStyle.color),
-    background: color(value.background, "#FFFFFF"),
+    ...(BODY_FONTS.some((family) => family === value.font) ? { font: value.font } : {}),
+    ...(value.fontStyle === "italic" ? { fontStyle: value.fontStyle } : {}),
+    ...(value.fontWeight === 400 || value.fontWeight === 700 ? { fontWeight: value.fontWeight } : {}),
+    background: value.background === "transparent" ? "transparent" : color(value.background, "#FFFFFF"),
+    ...(gradientTo ? { gradientTo, gradientAngle: bounded(value.gradientAngle, 135, 0, 360) } : {}),
+    ...(borderWidth ? { borderWidth, borderColor: color(value.borderColor, "#E4D8D4") } : {}),
     fontSize: bounded(value.fontSize, heading ? BODY_HEADING_SIZES[heading] : defaultBodyStyle.fontSize, 10, 48),
     lineHeight: bounded(value.lineHeight, 1.7, 1, 3),
     padding: bounded(value.padding, 12, 0, 80),
@@ -68,10 +85,37 @@ export function normalizedBodyStyle(value: Partial<BodyStyle> = {}, heading?: Bo
     align: ["left", "center", "right"].includes(value.align ?? "") ? value.align! : "left",
   };
 }
+export function linearBackground(style: Pick<BodyStyle, "gradientTo" | "gradientAngle" | "background">) {
+  return style.gradientTo && style.background !== "transparent"
+    ? `linear-gradient(${style.gradientAngle ?? 135}deg, ${style.background}, ${style.gradientTo})`
+    : undefined;
+}
+
+export function bodyFont(font: BodyStyle["font"]) {
+  switch (font) {
+    case "Georgia": return "Georgia,serif";
+    case "Times New Roman": return "'Times New Roman',serif";
+    default: return "Arial,sans-serif";
+  }
+}
+
+export function labeledDivider(label: unknown, stroke: string, width: number, typeStyle = "") {
+  const text = typeof label === "string" ? label.trim().slice(0, DIVIDER_LABEL_LIMIT) : "";
+  if (!text) return "";
+  const rule = `<td width="50%" valign="middle"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td bgcolor="${stroke}" height="${width}" style="height:${width}px;background-color:${stroke};font-size:1px;line-height:${width}px;">&#8203;</td></tr></table></td>`;
+  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;"><tr>${rule}<td align="center" valign="middle" style="${typeStyle}padding:0 12px;text-align:center;word-break:normal;overflow-wrap:break-word;">${escapeContent(text)}</td>${rule}</tr></table>`;
+}
+
 /** Rebuild the small rich-text vocabulary; authored attributes/HTML never pass through. */
 export function renderRichText(
   value: unknown,
-  options: { email?: boolean; baseUrl?: string; resolveHref?: (href: string) => string; personalize?: (text: string) => string } = {},
+  options: {
+    email?: boolean;
+    baseUrl?: string;
+    resolveHref?: (href: string) => string;
+    personalize?: (text: string) => string;
+    compactParagraphs?: boolean;
+  } = {},
 ) {
   const allowed = new Set([
     "p",
@@ -111,7 +155,7 @@ export function renderRichText(
       }
       const style =
         tag === "p"
-          ? ' style="margin:0 0 12px;"'
+          ? (options.compactParagraphs ? ' style="margin:0;"' : ' style="margin:0 0 12px;"')
           : tag === "ul" || tag === "ol"
             ? ` style="margin:0 0 12px;padding-left:24px;list-style-type:${tag === "ul" ? "disc" : "decimal"};"`
           : tag === "blockquote"
@@ -153,10 +197,11 @@ export function renderBody(
 ) {
   const issues: { blockId: string; message: string }[] = [];
   const email = target === "email";
-  const row = (body: string, style: string) =>
-    email ? `<tr><td style="${style}">${body}</td></tr>` : `<div style="${style}">${body}</div>`;
+  const row = (body: string, style: string, fallback?: string) =>
+    email ? `<tr><td${fallback ? ` bgcolor="${fallback}"` : ""} style="${style}">${body}</td></tr>`
+      : `<div style="${style}">${body}</div>`;
   const table = (body: string) =>
-    `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tbody>${body}</tbody></table>`;
+    `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:separate;border-spacing:0;"><tbody>${body}</tbody></table>`;
   const walk = (items: unknown, available: number, depth = 0): string => {
     if (!Array.isArray(items) || depth > 8) {
       issues.push({
@@ -170,14 +215,17 @@ export function renderBody(
         const p = node?.props ?? {};
         const heading = node.type === "BodyHeading" ? bodyHeadingLevel(p.level) : undefined;
         const s = normalizedBodyStyle(p.style, heading);
-        const typography = `font-family:Arial,sans-serif;font-size:${s.fontSize}px;line-height:${s.lineHeight};color:${s.color};text-align:${s.align};overflow-wrap:break-word;`;
-        const surface = `padding:${s.padding}px;background-color:${s.background};border-radius:${s.radius}px;${typography}`;
-        const inner = Math.max(24, available - s.padding * 2);
+        const typography = `font-family:${bodyFont(s.font)};${s.fontStyle ? "font-style:italic;" : ""}font-size:${s.fontSize}px;line-height:${s.lineHeight};color:${s.color};text-align:${s.align};overflow-wrap:break-word;`;
+        const gradient = node.type === "BodyContainer" ? linearBackground(s) : undefined;
+        const borderWidth = node.type === "BodyContainer" ? s.borderWidth ?? 0 : 0;
+        const border = borderWidth ? `border:${borderWidth}px solid ${s.borderColor};` : "";
+        const surface = `padding:${s.padding}px;background-color:${s.background};${gradient ? `background-image:${gradient};` : ""}${border}border-radius:${s.radius}px;${typography}`;
+        const inner = Math.max(24, available - (s.padding + borderWidth) * 2);
         let html = "";
         if (node.type === "BodyText" || node.type === "BodyList")
           html = renderRichText(p.html, { email, baseUrl, resolveHref, personalize });
         else if (heading) {
-          html = `<${heading} style="margin:0;font-size:inherit;line-height:inherit;">${renderRichText(p.html, { email, baseUrl, resolveHref, personalize })}</${heading}>`;
+          html = `<${heading} style="margin:0;font-size:inherit;line-height:inherit;${s.fontWeight ? `font-weight:${s.fontWeight};` : ""}">${renderRichText(p.html, { email, baseUrl, resolveHref, personalize })}</${heading}>`;
         } else if (node.type === "BodyImage") {
           const src = contentUrl(p.src, { image: true, web: !email || preview, baseUrl });
           if (!src)
@@ -198,14 +246,32 @@ export function renderBody(
           const href = source && (resolveHref?.(source) ?? source);
           if (!href)
             issues.push({ blockId: p.id, message: `${p.name ?? "Button"}: enter a valid link.` });
-          html = `<a${href ? ` href="${escapeContent(href)}"` : ""} style="display:inline-block;background-color:#2370d5;color:#ffffff;padding:12px 20px;border-radius:${s.radius}px;text-decoration:none;font-weight:600;">${escapeContent(personalize?.(String(p.label ?? "")) ?? p.label)}</a>`;
-        } else if (node.type === "BodyDivider")
-          html = '<hr style="border:0;border-top:1px solid #dce5ef;margin:0;" />';
-        else if (node.type === "BodyContainer")
+          const button = bodyButtonColors(p.style);
+          html = `<a${href ? ` href="${escapeContent(href)}"` : ""} style="display:inline-block;background-color:${button.backgroundColor};color:${button.color};padding:12px 20px;border-radius:${s.radius}px;text-decoration:none;font-weight:600;">${escapeContent(personalize?.(String(p.label ?? "")) ?? p.label)}</a>`;
+        } else if (node.type === "BodyDivider") {
+          const stroke = s.borderColor ?? "#dce5ef";
+          const thickness = Math.max(1, s.borderWidth ?? 1);
+          html = labeledDivider(p.label, stroke, thickness, typography) ||
+            `<hr style="border:0;border-top:${thickness}px solid ${stroke};margin:0;" />`;
+        } else if (node.type === "BodyContainer")
           html = email
             ? table(walk(p.content, inner, depth + 1))
             : walk(p.content, inner, depth + 1);
-        else if (node.type === "BodyColumns") {
+        else if (node.type === "BodyColumns" && (p.columnLayout || (email && p.stackOnMobile !== undefined))) {
+          const widths = newsletterColumnWidths(p);
+          const slots = newsletterColumnSlots(p);
+          if (email) {
+            html = emailColumnsTable(widths, s.gap, p.stackOnMobile !== false, "top",
+              (index, space) => table(walk(p[slots[index]] ?? [], space, depth + 1)), inner);
+          } else {
+            const responsive = columnDeviceWidths(p.columnLayout, widths, [100]);
+            const tracks = columnTrackStyles(responsive.desktop, responsive.tablet, responsive.mobile);
+            const css = Object.entries(tracks).map(([name, value]) => name + ":" + value + ";").join("");
+            const columns = slots.map((slot, index) =>
+              `<div>${walk(p[slot] ?? [], Math.max(24, (inner - s.gap * (slots.length - 1)) * widths[index] / 100), depth + 1)}</div>`).join("");
+            html = `<div class="content-responsive-columns" style="${css}gap:${s.gap}px;">${columns}</div>`;
+          }
+        } else if (node.type === "BodyColumns") {
           const left = walk(p.left, (inner - s.gap) / 2, depth + 1);
           const right = walk(p.right, (inner - s.gap) / 2, depth + 1);
           html = email
@@ -215,7 +281,7 @@ export function renderBody(
           issues.push({ blockId: p.id ?? "body", message: "Unsupported article body block." });
           return "";
         }
-        return row(html, surface);
+        return row(html, surface, gradient ? s.background : undefined);
       })
       .join("");
   };

@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { BodyData, NewsletterDesign } from "@/content/model";
-import { publicationTemplatesUrl, type EmailTemplateSummary } from "@/dashboard/email-templates-api";
+import type { BodyData } from "@/content/model";
+import { readEmailTemplate, type EmailTemplateSummary } from "@/dashboard/email-templates-api";
 import type { Publication } from "@/dashboard/model";
 import { api } from "@/lib/api";
 import { withHiddenScrollbars } from "@/lib/preview-scrollbars";
@@ -13,11 +13,10 @@ import s from "./dashboard.module.css";
 export type EmailPreviewChoice = EmailTemplateSummary & { owned: boolean };
 export type PreviewSource = { template: EmailPreviewChoice } | { postId: string };
 
-export function EmailDocument({ title, source, publication, thumbnail = false, cardPreview = false }: {
+export function EmailDocument({ title, source, publication, cardPreview = false }: {
   title: string;
   source: PreviewSource;
   publication: Publication;
-  thumbnail?: boolean;
   cardPreview?: boolean;
 }) {
   const [preview, setPreview] = useState<{ email: NewsletterData; body: BodyData }>();
@@ -31,16 +30,14 @@ export function EmailDocument({ title, source, publication, thumbnail = false, c
 
   useEffect(() => {
     let active = true;
-    const path = publicationTemplatesUrl(publication.id);
+    if (!postId && !templateId) return;
     const request = postId
       ? api<{ emailLayout: NewsletterData | null; body: BodyData }>("/publications/" + publication.id + "/posts/" + postId)
         .then(({ emailLayout, body }) => {
           if (!emailLayout) throw new Error("This post has no email design.");
           return { email: emailLayout, body };
         })
-      : owned
-        ? api<{ saved: NewsletterDesign }>(path + "/" + templateId).then(({ saved }) => saved)
-        : api<{ design: NewsletterDesign }>("/templates/" + templateId).then(({ design }) => design);
+      : readEmailTemplate(templateId!, owned ? publication.id : undefined);
     request.then((value) => { if (active) setPreview(value); })
       .catch((error: Error) => { if (active) setProblem(error.message); });
     return () => { active = false; };
@@ -76,9 +73,7 @@ export function EmailDocument({ title, source, publication, thumbnail = false, c
       title={title}
       sandbox=""
       referrerPolicy="no-referrer"
-      tabIndex={thumbnail ? -1 : undefined}
-      loading={thumbnail ? "lazy" : undefined}
-      srcDoc={withHiddenScrollbars(html, { scrollable: !thumbnail })}
+      srcDoc={withHiddenScrollbars(html)}
     />
   );
 }

@@ -127,7 +127,7 @@ export function clonePageData(source: Data, prefix: string): Data {
         anchors.set(props.anchor, anchor);
         props.anchor = anchor;
       }
-      for (const key of ["content", "left", "right"])
+      for (const key of ["content", "left", "right", "third", "fourth", "social"])
         if (Array.isArray(props[key])) walk(props[key]);
     }
   };
@@ -245,6 +245,7 @@ const emailTypes = new Set([
   "EmailDivider",
   "EmailFooter",
   "EmailColumns",
+  "EmailSocialLinks",
 ]);
 export function validDocument(value: unknown, email = false): value is Data {
   if (
@@ -302,6 +303,11 @@ export function validDocument(value: unknown, email = false): value is Data {
         typeof props.text !== "string"
       )
         return false;
+      if (
+        block.type === "EmailText" && props.inlineContent !== undefined &&
+        (!isRecord(props.inlineContent) || typeof props.inlineContent.html !== "string")
+      )
+        return false;
       if (["Image", "Logo", "EmailImage"].includes(block.type) && typeof props.src !== "string")
         return false;
       if (block.type === "Logo" && typeof props.href !== "string") return false;
@@ -319,7 +325,7 @@ export function validDocument(value: unknown, email = false): value is Data {
         return false;
       if (block.type === "SitePart" && props.part !== "header" && props.part !== "footer")
         return false;
-      for (const key of ["content", "left", "right"])
+      for (const key of ["content", "left", "right", "third", "fourth", "social"])
         if (key in props && (!Array.isArray(props[key]) || !validBlocks(props[key], depth + 1)))
           return false;
       return true;

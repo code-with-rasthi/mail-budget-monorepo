@@ -21,6 +21,11 @@
   line-height: inherit;
   white-space: pre-wrap;
 }
+.inlineCopy p {
+  margin: 0;
+  font: inherit;
+  color: inherit;
+}
 .image {
   display: block;
   width: 100%;
@@ -44,6 +49,17 @@
 .footerAddress {
   margin: 0 0 8px;
 }
+.footerTop:not([data-alignment="center"]):has(.footerSocial [data-budgetly-block-id]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  margin-bottom: 8px;
+}
+.footerTop:not([data-alignment="center"]):has(.footerSocial [data-budgetly-block-id]) .footerIdentity {
+  margin: 0;
+}
 .footerLogo {
   display: inline-block;
   max-width: 100%;
@@ -59,23 +75,42 @@
   margin: 12px 0 0;
   font: inherit;
 }
+.socialLinks {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.socialLinks > a,
+.socialLinks > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  box-sizing: border-box;
+  padding: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+.socialLinks img {
+  display: block;
+}
 .columns {
   width: 100%;
   table-layout: fixed;
   border-collapse: collapse;
 }
 .column {
-  width: 50%;
+  box-sizing: border-box;
   vertical-align: top;
 }
 @container (max-width: 440px) {
-  .column {
+  .columns[data-stack="true"] .column {
     display: block;
-    width: 100%;
+    width: 100% !important;
     padding-left: 0 !important;
     padding-right: 0 !important;
   }
-  .column + .column {
+  .columns[data-stack="true"] .column + .column {
     padding-top: 16px;
   }
 }

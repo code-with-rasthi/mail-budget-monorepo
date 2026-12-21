@@ -5,6 +5,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "re
 import { canEditPublication } from "@/dashboard/account";
 import { getEmailSettings, saveEmailSettings, type EmailSettings, type EmailSettingsUpdate } from "@/dashboard/email-settings-api";
 import { listEmailTemplates, publicationTemplatesUrl, type EmailTemplateSummary } from "@/dashboard/email-templates-api";
+import { selectEmailTemplate } from "@/dashboard/email-template-selection";
+import { useWebsiteOverview } from "@/dashboard/website-api";
 import { usePosts } from "@/dashboard/posts-api";
 import { useDashboard } from "@/dashboard/store";
 import { initials, type Publication } from "@/dashboard/model";
@@ -74,6 +76,7 @@ export function EmailScreen() {
 
 function PublicationEmail({ publication }: { publication: Publication }) {
   const { notify } = useDashboard();
+  const website = useWebsiteOverview(publication.id).load;
   const canEdit = canEditPublication(publication);
   const canEditTemplates = publication.permissions?.includes("templates.edit") ?? true;
   const [tab, setTab] = useState("sender");
@@ -147,8 +150,11 @@ function PublicationEmail({ publication }: { publication: Publication }) {
     </Panel>
   );
 
-  const automatic = choices?.find((template) => template.catalogKey === "weekly-letter") ?? choices?.[0];
-  const selectedTemplate = choices?.find((template) => template.id === draft.defaultTemplateId) ?? automatic;
+  const { selected: selectedTemplate } = selectEmailTemplate(
+    choices ?? [],
+    draft.defaultTemplateId,
+    website.state === "ready" ? website.value?.template?.catalogKey : undefined,
+  );
   const senderDirty = draft.fromName.trim() !== saved.fromName ||
     draft.replyToEmail !== saved.replyToEmail || draft.trackOpens !== saved.trackOpens ||
     draft.trackClicks !== saved.trackClicks || draft.showReadOnline !== saved.showReadOnline ||

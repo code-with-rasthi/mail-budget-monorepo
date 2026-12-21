@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { listEmailTemplates } from "./email-templates-api";
+import { selectEmailTemplate } from "./email-template-selection";
 import { getEmailSettings } from "./email-settings-api";
 import type { PostStatus } from "./model";
 import type { WebsiteOverview } from "./website-api";
@@ -133,8 +134,6 @@ export function websiteArticles(rows: PostRow[], publicationId: string): Article
   });
 }
 
-const companionEmailKeys = new Map([["logoipsum", "logoipsum-newsletter"]]);
-
 export async function newPostTemplates(publicationId: string) {
   const [templates, website, settings] = await Promise.all([
     listEmailTemplates(publicationId),
@@ -144,14 +143,12 @@ export async function newPostTemplates(publicationId: string) {
     }),
     getEmailSettings(publicationId),
   ]);
-  const companionKey = companionEmailKeys.get(website?.template?.catalogKey ?? "");
-  const companion = companionKey
-    ? templates.catalog.find((template) => template.catalogKey === companionKey)
-    : undefined;
-  const publicationDefault = [...templates.mine, ...templates.catalog].find(
-    ({ id }) => id === settings.defaultTemplateId,
+  const selection = selectEmailTemplate(
+    [...templates.catalog, ...templates.mine],
+    settings.defaultTemplateId,
+    website?.template?.catalogKey,
   );
-  return { ...templates, companion, publicationDefault };
+  return { ...templates, ...selection };
 }
 
 export function createPost(

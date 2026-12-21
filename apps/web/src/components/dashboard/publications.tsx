@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { toPublication, useAccount } from "@/dashboard/account";
+import { DEFAULT_EMAIL_TEMPLATE_ID } from "@/dashboard/data";
 import { makeId, type Publication } from "@/dashboard/model";
 import { useDashboard } from "@/dashboard/store";
 import { api, type ApiError } from "@/lib/api";
@@ -282,7 +283,7 @@ function CreatePublication({ onClose, onCreated }: { onClose: () => void; onCrea
           role: "Owner",
         }],
         selectedWeb: { ...current.selectedWeb, [publication.id]: "cloudline" },
-        selectedEmail: { ...current.selectedEmail, [publication.id]: "weekly-letter" },
+        selectedEmail: { ...current.selectedEmail, [publication.id]: DEFAULT_EMAIL_TEMPLATE_ID },
       }));
       onCreated(publication.id);
       notify(publication.name + " created and selected.");

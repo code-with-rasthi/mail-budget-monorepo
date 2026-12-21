@@ -5,7 +5,7 @@ import type { NewsletterData } from "../puck/newsletter/model";
 import { articleEmailTemplate } from "./email-template.ts";
 import { newPostEmailLayout } from "../puck/newsletter/article-header.ts";
 import { emailStyle, normalizedEmailStyle } from "../puck/newsletter/render.ts";
-import { escapeContent } from "./render.ts";
+import { escapeContent, renderRichText } from "./render.ts";
 import { clonePageData } from "../components/editor/workspace-model.ts";
 import { validBody } from "./library.ts";
 
@@ -36,12 +36,14 @@ export function newsletterBody(
           const common = { id: String(p.id), name: String(p.name ?? node.type), style };
           if (node.type === "EmailText") {
             const text = escapeContent(p.text).replace(/\r\n|\n|\r/g, "<br>");
+            const formatted = (p.inlineContent as { html?: unknown } | undefined)?.html;
             return [
               {
                 type: "BodyText",
                 props: {
                   ...common,
-                  html: `<p>${["Bold", "Semibold"].includes(old.weight) ? `<strong>${text}</strong>` : text}</p>`,
+                  html: typeof formatted === "string" ? renderRichText(formatted) :
+                    `<p>${["Bold", "Semibold"].includes(old.weight) ? `<strong>${text}</strong>` : text}</p>`,
                 },
               },
             ];
@@ -50,12 +52,23 @@ export function newsletterBody(
             return [{ type: "BodyImage", props: { ...common, src: String(p.src), alt: old.alt } }];
           if (node.type === "EmailButton")
             return [{ type: "BodyButton", props: { ...common, label: old.label, href: old.url } }];
-          if (node.type === "EmailDivider") return [{ type: "BodyDivider", props: common }];
+          if (node.type === "EmailDivider") return [{
+            type: "BodyDivider",
+            props: typeof p.label === "string" && p.label.trim()
+              ? { ...common, label: p.label, style: { ...style, borderWidth: Math.max(1, old.borderWidth), borderColor: old.borderColor } }
+              : common,
+          }];
           if (node.type === "EmailColumns")
             return [
               {
                 type: "BodyColumns",
-                props: { ...common, left: walk(p.left), right: walk(p.right) },
+                props: {
+                  ...common, left: walk(p.left), right: walk(p.right),
+                  ...(p.columnLayout ? {
+                    columnLayout: p.columnLayout, stackOnMobile: p.stackOnMobile ?? true,
+                    third: walk(p.third), fourth: walk(p.fourth),
+                  } : {}),
+                },
               },
             ];
           return [];

@@ -1,5 +1,6 @@
 import { check, type BlockSpec, type DocumentSpec } from './puck-document.js';
 import { isSafeUrl } from './safe-url.js';
+import { checkColumnLayout } from './column-layout.js';
 
 const RICH_TEXT_MAX = 100_000;
 
@@ -78,10 +79,16 @@ export const BODY_SPEC: DocumentSpec = {
         url('href', false)(p, r);
       },
     },
-    BodyDivider: { check: (p, r) => check.object(p, 'style', r) },
+    BodyDivider: { check: styled((p, r) => {
+      if (p.label !== undefined) check.string(p, 'label', r, 80);
+    }) },
     BodyColumns: {
       slots: ['left', 'right'],
-      check: (p, r) => check.object(p, 'style', r),
+      optionalSlots: ['third', 'fourth'],
+      check: styled((p, r) => {
+        checkColumnLayout(p, r, true);
+        if (p.stackOnMobile !== undefined) check.boolean(p, 'stackOnMobile', r);
+      }),
     },
     BodyContainer: {
       slots: ['content'],
@@ -102,6 +109,9 @@ export const EMAIL_LAYOUT_SPEC: DocumentSpec = {
     for (const field of ['subject', 'preheader', 'title']) {
       if (p[field] !== undefined) check.string(p, field, r, 300);
     }
+    if (p.canvasColor !== undefined) check.string(p, 'canvasColor', r, 7);
+    if (p.readOnlinePosition !== undefined)
+      check.oneOf(p, 'readOnlinePosition', r, ['top', 'bottom']);
     const headerFields = [
       'headerText', 'title', 'subtitle', 'readingTime',
       'date', 'authors', 'cover', 'readOnline',
@@ -149,7 +159,14 @@ export const EMAIL_LAYOUT_SPEC: DocumentSpec = {
       check: styled((p, r) => check.string(p, 'text', r, RICH_TEXT_MAX)),
     },
     EmailText: {
-      check: styled((p, r) => check.string(p, 'text', r, RICH_TEXT_MAX)),
+      check: styled((p, r) => {
+        check.string(p, 'text', r, RICH_TEXT_MAX);
+        if (p.inlineContent === undefined) return;
+        check.object(p, 'inlineContent', r);
+        if (p.inlineContent && typeof p.inlineContent === 'object' && !Array.isArray(p.inlineContent))
+          check.string(p.inlineContent as Record<string, unknown>, 'html',
+            (field, message) => r(`inlineContent.${field}`, message), RICH_TEXT_MAX);
+      }),
     },
     EmailImage: { check: styled(url('src', true)) },
     // The editor keeps the button's label and link in its style.
@@ -160,9 +177,23 @@ export const EMAIL_LAYOUT_SPEC: DocumentSpec = {
           url('url', false)(style, (_f, m) => r('style.url', m));
       }),
     },
-    EmailDivider: { check: styled() },
+    EmailDivider: { check: styled((p, r) => {
+      if (p.label !== undefined) check.string(p, 'label', r, 80);
+    }) },
     EmailFooter: {
+      optionalSlots: ['social'],
       check: styled((p, r) => {
+        if (
+          Array.isArray(p.social) &&
+          p.social.some(
+            (child: unknown) =>
+              !child ||
+              typeof child !== 'object' ||
+              !('type' in child) ||
+              child.type !== 'EmailSocialLinks',
+          )
+        )
+          r('social', 'Only Social Links blocks can be placed alongside the footer logo');
         check.string(p, 'text', r, RICH_TEXT_MAX);
         check.string(p, 'unsubscribeLabel', r, 200);
         // The sender fills in {{unsubscribe_url}} per recipient.
@@ -170,7 +201,45 @@ export const EMAIL_LAYOUT_SPEC: DocumentSpec = {
           url('unsubscribeUrl', false)(p, r);
       }),
     },
-    EmailColumns: { slots: ['left', 'right'], check: styled() },
+    EmailColumns: {
+      slots: ['left', 'right'],
+      optionalSlots: ['third', 'fourth'],
+      check: styled((p, r) => {
+        checkColumnLayout(p, r, true);
+        if (
+          p.leftWidth !== undefined &&
+          (typeof p.leftWidth !== 'number' ||
+            !Number.isFinite(p.leftWidth) ||
+            p.leftWidth < 15 ||
+            p.leftWidth > 85)
+        )
+          r('leftWidth', 'Use a left column width between 15 and 85 percent');
+        if (p.stackOnMobile !== undefined) check.boolean(p, 'stackOnMobile', r);
+      }),
+    },
+    EmailSocialLinks: {
+      check: styled((p, r) => {
+        check.oneOf(p, 'display', r, ['Icons only', 'Text only', 'Icon + text']);
+        check.oneOf(p, 'iconTone', r, ['Dark', 'Light']);
+        if (
+          typeof p.iconSize !== 'number' ||
+          !Number.isFinite(p.iconSize) ||
+          p.iconSize < 12 ||
+          p.iconSize > 40
+        )
+          r('iconSize', 'Use an icon size between 12 and 40 pixels');
+        check.object(p, 'profiles', r);
+        const profiles = p.profiles;
+        if (profiles && typeof profiles === 'object' && !Array.isArray(profiles)) {
+          const names = ['instagram', 'facebook', 'linkedin', 'tiktok', 'x'];
+          for (const [key, value] of Object.entries(profiles)) {
+            if (!names.includes(key)) r('profiles', 'Use the supported social platforms');
+            else if (typeof value !== 'string' || value.length > 2048)
+              r(`profiles.${key}`, 'Use a link of at most 2048 characters');
+          }
+        }
+      }),
+    },
     EmailArticleBody: {
       check: styled((p, r, { depth }) => {
         check.boolean(p, 'showTitle', r);

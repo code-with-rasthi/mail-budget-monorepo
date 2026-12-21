@@ -110,9 +110,12 @@ describe('Templates (e2e)', () => {
       const keys = res.body.items.map(
         (t: { catalogKey: string }) => t.catalogKey,
       );
-      expect(keys).toEqual(
-        expect.arrayContaining(['blank', 'weekly-letter', 'logoipsum-newsletter']),
-      );
+      expect(keys.filter((key: string) => key !== 'blank').sort()).toEqual([
+        'aera-newsletter',
+        'avenue-newsletter',
+        'forma-newsletter',
+        'logoipsum-newsletter',
+      ]);
       expect(res.body.items[0]).not.toHaveProperty('design');
       expect(res.body.items[0].allowedBlockTypes.email).toContain(
         'EmailArticleBody',
@@ -166,7 +169,7 @@ describe('Templates (e2e)', () => {
     const workspace = `/v1/publications/${publication.id}`;
     const settings = workspace + '/email-settings';
     const { body: catalog } = await as(ada).get('/v1/templates?kind=email').expect(200);
-    const { id } = catalog.items.find((item: { catalogKey: string }) => item.catalogKey === 'weekly-letter');
+    const { id } = catalog.items.find((item: { catalogKey: string }) => item.catalogKey === 'forma-newsletter');
     await as(dee).patch(base + '/email-settings', { fromName: 'Reader' }).expect(403);
     await as(ada).patch(settings, { fromEmail: 'sender@example.test' }).expect(400);
     await as(ada).patch(settings, { fromName: 'Name\nBcc: test@example.test' }).expect(400);

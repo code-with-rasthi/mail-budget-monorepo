@@ -9,7 +9,7 @@ import { welcomeEmailEditorHref } from "@/lib/editor-routes";
 import { canEditPublication } from "@/dashboard/account";
 import type { Publication } from "@/dashboard/model";
 import { api } from "@/lib/api";
-import { withHiddenScrollbars } from "@/lib/preview-scrollbars";
+import { EmailTemplateThumbnail } from "./email-template-thumbnail";
 import { Button, Panel } from "./ui";
 import { SettingsToggle } from "./settings-toggle";
 import s from "./dashboard.module.css";
@@ -126,13 +126,7 @@ export function WelcomeEmailSettings({ publication }: { publication: Publication
             <article className={s.welcomeTemplateCard} key={template.id}>
               <div className={s.welcomeTemplateVisual} aria-hidden="true">
                 <div className={s.welcomeTemplateThumbnail}>
-                  <iframe
-                    title={template.name + " thumbnail"}
-                    tabIndex={-1}
-                    sandbox=""
-                    referrerPolicy="no-referrer"
-                    srcDoc={withHiddenScrollbars(template.html)}
-                  />
+                  <EmailTemplateThumbnail name={template.name} html={template.html} />
                 </div>
               </div>
               <div className={s.welcomeTemplateInfo}>

@@ -1,14 +1,20 @@
 "use client";
-
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useDashboard } from "@/dashboard/store";
+import type { Publication } from "@/dashboard/model";
+import type { NewsletterDesign } from "@/content/model";
+import { articlePreviewRecord } from "@/content/fixtures";
+import { renderNewsletter } from "@/puck/newsletter/render";
+import { logoipsumSampleIssue } from "@/puck/website/templates/logoipsum/article-preview";
 import {
   listEmailTemplates,
+  readEmailTemplate,
   publicationTemplatesUrl as templatesUrl,
   type EmailTemplateSummary as EmailTemplate,
 } from "@/dashboard/email-templates-api";
 import { api } from "@/lib/api";
-import { EmailDocument, type EmailPreviewChoice } from "./email-document";
+import { EmailPreview } from "../editor/email-preview";
+import { EmailTemplateThumbnail } from "./email-template-thumbnail";
 import { formatPostDate } from "./posts";
 import { Icon } from "./icon";
 import { Badge, Button, Empty, Modal, Panel, Search, Tabs } from "./ui";
@@ -21,6 +27,84 @@ type Load =
 
 const editorHref = (publicationId: string, templateId: string) =>
   "/content?" + new URLSearchParams({ publication: publicationId, template: templateId });
+
+function EmailTemplateCard({ template, publication, children }: {
+  template: EmailTemplate;
+  publication?: Publication;
+  children: (preview: React.ReactNode) => React.ReactNode;
+}) {
+  const element = useRef<HTMLElement>(null);
+  const [design, setDesign] = useState<NewsletterDesign | null>();
+  const [showPreview, setShowPreview] = useState(false);
+  const publicationId = publication?.id;
+
+  useEffect(() => {
+    let active = true;
+    if (!element.current) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      readEmailTemplate(template.id, publicationId)
+        .then((value) => { if (active) setDesign(value); })
+        .catch(() => { if (active) setDesign(null); });
+    }, { rootMargin: "180px" });
+    observer.observe(element.current);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [template.id, publicationId]);
+
+  const sample = !publication && template.catalogKey === "logoipsum-newsletter" ? logoipsumSampleIssue : undefined;
+  const previewNames: Record<string, string> = {
+    "logoipsum-newsletter": "Logoipsum",
+    "avenue-newsletter": "Avenue",
+    "aera-newsletter": "AERA",
+    "forma-newsletter": "FORMA",
+  };
+  const identity = publication ?? { name: previewNames[template.catalogKey ?? ""] ?? "Your Publication" };
+  const subject = design?.email.root.props?.subject ?? "";
+  const article = design && {
+    ...(sample ?? articlePreviewRecord.draft),
+    title: sample?.title ?? (subject || template.name),
+    body: design.body,
+    emailSubject: subject,
+    emailPreheader: design.email.root.props?.preheader ?? "",
+  };
+  const html = design && article && renderNewsletter(design.email, {
+    article,
+    baseUrl: window.location.origin,
+    publication: identity,
+  }).html;
+
+  return (
+    <article ref={element} className={s.emailLibraryCard} aria-label={template.name} aria-busy={design === undefined}>
+      {html ? (
+        <button
+          type="button"
+          className={s.templatePreviewButton + " " + s.emailLibraryVisual}
+          aria-label={"Preview " + template.name}
+          onClick={() => setShowPreview(true)}
+        >
+          <EmailTemplateThumbnail name={template.name} html={html} />
+        </button>
+      ) : (
+        <div className={s.emailLibraryVisual + " " + s.emailPreviewMessage}>
+          {design === null ? "Preview unavailable" : "Loading preview…"}
+        </div>
+      )}
+      {children(<Button disabled={!html} onClick={() => setShowPreview(true)}>Preview</Button>)}
+      {showPreview && design && article && (
+        <EmailPreview
+          data={design.email}
+          article={article}
+          publication={identity}
+          onClose={() => setShowPreview(false)}
+        />
+      )}
+    </article>
+  );
+}
 
 export function EmailTemplatesScreen() {
   const { publication } = useDashboard();
@@ -37,7 +121,6 @@ function PublicationTemplates() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [removing, setRemoving] = useState<EmailTemplate | null>(null);
-  const [preview, setPreview] = useState<EmailPreviewChoice | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -140,52 +223,46 @@ function PublicationTemplates() {
       ) : matches.length ? (
         <div className={s.emailLibraryGrid} data-collection={tab}>
           {matches.map((template) => (
-            <article className={s.emailLibraryCard} key={template.id} aria-label={template.name}>
-              <div className={s.emailLibraryVisual} aria-hidden="true">
-                <EmailDocument
-                  title={template.name + " thumbnail"}
-                  source={{ template: { ...template, owned } }}
-                  publication={publication}
-                  thumbnail
-                />
-              </div>
-              <div className={s.emailLibraryCardBody}>
-                <div className={s.emailLibraryCardHeading}>
-                  <div>
-                    <h2>{template.name}</h2>
-                    {owned && template.updatedAt ? <p>Edited {formatPostDate(template.updatedAt)}</p> :
-                      template.description && <p>{template.description}</p>}
-                    {template.hasUnsavedChanges && <Badge status="Draft">Unsaved changes</Badge>}
+            <EmailTemplateCard key={template.id + ":" + template.version} template={template} publication={owned ? publication : undefined}>
+              {(previewButton) => (
+                <div className={s.emailLibraryCardBody}>
+                  <div className={s.emailLibraryCardHeading}>
+                    <div>
+                      <h2>{template.name}</h2>
+                      {owned && template.updatedAt ? <p>Edited {formatPostDate(template.updatedAt)}</p> :
+                        template.description && <p>{template.description}</p>}
+                      {template.hasUnsavedChanges && <Badge status="Draft">Unsaved changes</Badge>}
+                    </div>
+                    {owned && canEdit && (
+                      <details className={s.rowMenu}>
+                        <summary aria-label={"More actions for " + template.name}><Icon name="more" size={18} /></summary>
+                        <div>
+                          <Button variant="ghost" disabled={!!busy} onClick={(event) => {
+                            event.currentTarget.closest("details")?.removeAttribute("open");
+                            void copy(template, "duplicate");
+                          }}>Duplicate</Button>
+                          <Button variant="ghost" disabled={!!busy} onClick={(event) => {
+                            event.currentTarget.closest("details")?.removeAttribute("open");
+                            setError("");
+                            setRemoving(template);
+                          }}>Delete</Button>
+                        </div>
+                      </details>
+                    )}
                   </div>
-                  {owned && canEdit && (
-                    <details className={s.rowMenu}>
-                      <summary aria-label={"More actions for " + template.name}><Icon name="more" size={18} /></summary>
-                      <div>
-                        <Button variant="ghost" disabled={!!busy} onClick={(event) => {
-                          event.currentTarget.closest("details")?.removeAttribute("open");
-                          void copy(template, "duplicate");
-                        }}>Duplicate</Button>
-                        <Button variant="ghost" disabled={!!busy} onClick={(event) => {
-                          event.currentTarget.closest("details")?.removeAttribute("open");
-                          setError("");
-                          setRemoving(template);
-                        }}>Delete</Button>
-                      </div>
-                    </details>
-                  )}
+                  <div className={s.emailLibraryCardActions}>
+                    {canEdit && (owned ? (
+                      <a href={editorHref(publication.id, template.id)} className={`${s.button} ${s.soft}`}>Edit</a>
+                    ) : (
+                      <Button variant="soft" disabled={!!busy} onClick={() => copy(template, "library")}>
+                        {busy === template.id ? "Adding…" : "Use template"}
+                      </Button>
+                    ))}
+                    {previewButton}
+                  </div>
                 </div>
-                <div className={s.emailLibraryCardActions}>
-                  {canEdit && (owned ? (
-                    <a href={editorHref(publication.id, template.id)} className={`${s.button} ${s.soft}`}>Edit</a>
-                  ) : (
-                    <Button variant="soft" disabled={!!busy} onClick={() => copy(template, "library")}>
-                      {busy === template.id ? "Adding…" : "Use template"}
-                    </Button>
-                  ))}
-                  <Button onClick={() => setPreview({ ...template, owned })}>Preview</Button>
-                </div>
-              </div>
-            </article>
+              )}
+            </EmailTemplateCard>
           ))}
           {owned && !query && canStart && (
             <div className={s.emailLibraryCreate}>
@@ -219,13 +296,6 @@ function PublicationTemplates() {
             </>
           ) : <h2>No library templates are available</h2>}
         </Panel>
-      )}
-      {preview && (
-        <Modal title={preview.name + " preview"} onClose={() => setPreview(null)} wide>
-          <div className={s.emailTestFrame}>
-            <EmailDocument title={preview.name + " email preview"} source={{ template: preview }} publication={publication} />
-          </div>
-        </Modal>
       )}
       {removing && (
         <Modal title="Delete this template?" onClose={() => { if (!busy) setRemoving(null); }}>

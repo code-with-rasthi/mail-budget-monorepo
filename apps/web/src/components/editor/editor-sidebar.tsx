@@ -576,7 +576,7 @@ export function ElementsPanel({
       <p className={styles.libraryNote}>
         {note ??
           (newsletter
-            ? "Select Two columns and choose Left or Right in the inspector to add to that column. Headers, footers, and new column layouts stay outside columns."
+            ? "Select Columns and choose a destination column in the inspector. Headers, footers, and column layouts stay outside email layout columns."
             : "Drag onto the canvas. Click to add inside the selected container, or after the selected block.")}
       </p>
     </div>

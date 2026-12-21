@@ -28,6 +28,18 @@ describe('editor documents pass API validation', () => {
     }
   });
 
+  it('the welcome email starters', async () => {
+    const { createWelcomeDesign, welcomeStarters } = await editorModule<{
+      createWelcomeDesign: (id: string, publicationName: string) => Design;
+      welcomeStarters: { id: string }[];
+    }>('content/welcome-email.ts');
+    for (const { id } of welcomeStarters) {
+      const design = createWelcomeDesign(id, 'Sample Publication');
+      expect(documentIssues(design.body, BODY_SPEC)).toEqual([]);
+      expect(documentIssues(design.email, EMAIL_LAYOUT_SPEC)).toEqual([]);
+    }
+  });
+
   it('the sample article bodies', async () => {
     const { cloudlinePreviewLibrary } = await editorModule<{
       cloudlinePreviewLibrary: { records: ArticleRecord[] };
