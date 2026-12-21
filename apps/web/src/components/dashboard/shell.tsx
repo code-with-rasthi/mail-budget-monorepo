@@ -67,6 +67,18 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       ? "Good Morning!"
       : (navigation.flatMap((g) => g.links).find((l) => l.href === pathname)?.label ??
         "Your workspace");
+  const pageStyle: Record<string, string> = {
+    "/dashboard": s.overviewMain,
+    "/dashboard/posts": s.postsMain,
+    "/dashboard/subscribers": s.postsMain,
+    "/dashboard/website": s.websiteMain,
+    "/dashboard/web-templates": s.webTemplatesMain,
+    "/dashboard/email": s.emailMain,
+    "/dashboard/email-templates": s.emailLibraryMain,
+    "/dashboard/domains": s.domainsMain,
+    "/dashboard/publications": s.publicationsMain,
+    "/dashboard/settings": s.settingsMain,
+  };
   function renderSidebar({ mobileView = false }: { mobileView?: boolean }) {
     return (
       <>
@@ -184,7 +196,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       <dialog className={s.mobileDrawer} ref={mobile} aria-label="Dashboard navigation">
         {renderSidebar({ mobileView: true })}
       </dialog>
-      <div className={s.main}>
+      <div className={`${s.main} ${pageStyle[pathname] ?? ""}`}>
         <header className={s.header}>
           <div className={s.heading}>
             <Button
@@ -216,9 +228,6 @@ export function DashboardShell({ children }: { children: ReactNode }) {
         <main id="dashboard-content" className={s.content} tabIndex={-1}>
           <div key={publication.id}>{children}</div>
         </main>
-        <footer className={s.footer}>
-          <span>Made for your next chapter.</span>
-        </footer>
       </div>
       {message && (
         <div className={s.toast} role="status">

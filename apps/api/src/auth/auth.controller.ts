@@ -195,11 +195,9 @@ export class AuthController {
       );
       const tokens = await this.auth.createSession(userId, clientInfo(req));
       setSessionCookies(res, tokens, this.secureCookies);
-      // New users go to onboarding to create their first publication.
-      res.redirect(
-        302,
-        `${this.webOrigin}${isNewUser ? '/onboarding' : tx.redirectTo}`,
-      );
+      const joiningPublication = /^\/invitations\/[A-Za-z0-9_-]{20,200}$/.test(tx.redirectTo);
+      const destination = isNewUser && !joiningPublication ? '/onboarding' : tx.redirectTo;
+      res.redirect(302, `${this.webOrigin}${destination}`);
     } catch (err) {
       if (err instanceof UnauthorizedException)
         return this.failed(res, 'email_not_verified');

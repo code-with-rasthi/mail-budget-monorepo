@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { NewsletterData } from "@/puck/newsletter/model";
 import type { EmailFooterPublication } from "@/puck/newsletter/footer";
 import { renderNewsletter } from "@/puck/newsletter/render";
+import { withHiddenScrollbars } from "@/lib/preview-scrollbars";
 import { EditorIcon } from "./editor-icon";
 import styles from "./editor-shell.module.css";
 import type { ArticleDocument, BodyData } from "@/content/model";
@@ -188,7 +189,7 @@ export function EmailPreview({
             referrerPolicy="no-referrer"
             className={styles.emailFrame}
             style={{ width: device === "phone" ? 375 : 660 }}
-            srcDoc={result.html}
+            srcDoc={withHiddenScrollbars(result.html)}
           />
         )}
       </div>

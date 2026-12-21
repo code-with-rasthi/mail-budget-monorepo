@@ -39,10 +39,16 @@ export function getUnsubscribeLink(publicationId: string, subscriberId: string) 
 
 export function listSubscribers(
   publicationId: string,
-  { limit, offset, tier }: { limit: number; offset: number; tier?: PublicationSubscriber["tier"] },
+  { limit, offset, tier, query }: {
+    limit: number;
+    offset: number;
+    tier?: PublicationSubscriber["tier"];
+    query?: string;
+  },
 ) {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   if (tier) params.set("tier", tier);
+  if (query) params.set("q", query);
   return api<{ items: PublicationSubscriber[]; total: number }>(
     "/publications/" + encodeURIComponent(publicationId) + "/subscribers?" + params,
   );

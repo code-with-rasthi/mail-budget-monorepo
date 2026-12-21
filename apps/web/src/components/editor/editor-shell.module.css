@@ -257,12 +257,6 @@
   min-height: 0;
   overflow: auto;
   padding: 10px 24px 32px;
-  scrollbar-width: thin;
-  scrollbar-color: #cdd0d7 transparent;
-}
-.liveCanvasArea[data-website-viewport] {
-  /* Fit zoom must not change when page height toggles the vertical scrollbar. */
-  scrollbar-gutter: stable;
 }
 .liveCanvas {
   position: relative;
@@ -724,8 +718,6 @@ body:has(.shell) {
   background: #fff;
   border-right: 1px solid #e6e6e7;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: #ddd transparent;
 }
 .pagesSection {
   padding: 9px 10px 15px;
@@ -1202,8 +1194,6 @@ body:has(.shell) {
   min-height: 0;
   overflow: auto;
   padding: 16px 28px 28px;
-  scrollbar-width: thin;
-  scrollbar-color: #ccc transparent;
 }
 .emptyCanvas {
   display: flex;

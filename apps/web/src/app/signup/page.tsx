@@ -1,13 +1,16 @@
 import { Suspense } from "react";
-import { AuthShell, Loading } from "@/components/auth/shell";
 import { SignupForm } from "@/components/auth/forms";
+import { OnboardingShell } from "@/components/auth/onboarding-shell";
+import { Loading } from "@/components/auth/shell";
+
 export const metadata = { title: "Create your account · Mail Budget" };
+
 export default function Page() {
   return (
-    <AuthShell>
+    <OnboardingShell>
       <Suspense fallback={<Loading label="Loading…" />}>
         <SignupForm />
       </Suspense>
-    </AuthShell>
+    </OnboardingShell>
   );
 }

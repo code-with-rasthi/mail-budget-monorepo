@@ -7,7 +7,6 @@
   max-height: 170px;
   overflow-y: auto;
   padding: 0 8px 10px;
-  scrollbar-width: thin;
 }
 .postList button {
   margin: 2px 0;

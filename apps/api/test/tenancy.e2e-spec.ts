@@ -113,6 +113,7 @@ describe('Publications, members, invitations and authors (e2e)', () => {
         timezone: 'UTC',
       });
       expect(res.body.permissions).toContain('publication.delete');
+      expect(res.body.onboardingCompletedAt).toBeNull();
       pub = res.body;
 
       const authors = await as(ada)
@@ -176,6 +177,38 @@ describe('Publications, members, invitations and authors (e2e)', () => {
       expect(theirs.body.items.map((p: { id: string }) => p.id)).not.toContain(
         pub.id,
       );
+    });
+
+    it('creates dashboard publications ready to open and restricts overview counts', async () => {
+      const created = await as(ada)
+        .post('/v1/publications', {
+          name: `${runId} Dashboard Publication`,
+          onboardingCompleted: true,
+        })
+        .expect(201);
+      expect(created.body.onboardingCompletedAt).toEqual(expect.any(String));
+      const id = created.body.id;
+      const writerAccount = await signUp('overview-writer');
+      await addMember(ada, id, writerAccount, 'WRITER');
+
+      const owner = await as(ada).get('/v1/publications/overview').expect(200);
+      expect(owner.body.items).toContainEqual({
+        id,
+        live: false,
+        template: null,
+        subscribers: 0,
+        posts: 0,
+      });
+      const writer = await as(writerAccount).get('/v1/publications/overview').expect(200);
+      expect(writer.body.items).toContainEqual({
+        id,
+        live: false,
+        template: null,
+        subscribers: null,
+        posts: 0,
+      });
+      const outsider = await as(eve).get('/v1/publications/overview').expect(200);
+      expect(outsider.body.items).not.toContainEqual(expect.objectContaining({ id }));
     });
 
     it('hides a publication from non-members with the same 404 as a missing one', async () => {

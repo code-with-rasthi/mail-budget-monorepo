@@ -1413,7 +1413,6 @@
 }
 .customTrack {
   scroll-snap-type: none;
-  scrollbar-width: thin;
 }
 @container (max-width:620px) {
   .slot[data-direction="Horizontal"] > .block[data-widget-legacy]:has(.button) {
