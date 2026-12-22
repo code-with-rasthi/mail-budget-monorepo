@@ -8,8 +8,9 @@ import { AssetsService } from '../assets/assets.service.js';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
 import type { Prisma, PostAudience } from '../generated/prisma/client.js';
-import { byline } from '../posts/post-rules.js';
+import { byline, writerDraftScope } from '../posts/post-rules.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { EngagementEventsService } from '../subscribers/engagement-events.service.js';
 import { UnsubscribeTokens } from '../subscribers/unsubscribe-tokens.js';
 import { EmailConfig } from './email.config.js';
 import {
@@ -93,6 +94,7 @@ export class NewslettersService {
     private readonly renderer: NewsletterRenderer,
     private readonly tokens: UnsubscribeTokens,
     private readonly assets: AssetsService,
+    private readonly engagement: EngagementEventsService,
     env: ConfigService<Env, true>,
   ) {
     this.siteDomain = env.get('SITE_DOMAIN', { infer: true });
@@ -186,7 +188,12 @@ export class NewslettersService {
   async sendTest(m: Membership, postId: string) {
     const [post, user] = await Promise.all([
       this.prisma.post.findFirst({
-        where: { id: postId, publicationId: m.publicationId, deletedAt: null },
+        where: {
+          id: postId,
+          publicationId: m.publicationId,
+          deletedAt: null,
+          ...writerDraftScope(m),
+        },
         select: {
           id: true,
           status: true,
@@ -337,6 +344,11 @@ export class NewslettersService {
         subject: true,
         fromAddress: true,
         replyTo: true,
+        publication: {
+          select: {
+            emailSettings: { select: { trackOpens: true, trackClicks: true } },
+          },
+        },
       },
     });
     if (this.config.mode === 'off')
@@ -352,6 +364,7 @@ export class NewslettersService {
     }
     const fromAddress = send.fromAddress!;
     const from = parseFrom(fromAddress);
+    const tracking = send.publication.emailSettings;
     let streak = 0;
 
     for (;;) {
@@ -395,6 +408,21 @@ export class NewslettersService {
               data: { sentCount: { increment: 1 } },
             }),
           ]);
+          // Feeds engagement segments. The email is already out, so a failure here is
+          // only logged.
+          await this.engagement
+            .recordLiveDelivery({
+              publicationId: send.publicationId,
+              subscriberId: subscriber.id,
+              campaignKey: sendId,
+              providerReference: sesReference(result.messageId),
+              sentAt: new Date(),
+              openTracking: tracking?.trackOpens ?? true,
+              clickTracking: tracking?.trackClicks ?? true,
+            })
+            .catch((err: unknown) =>
+              this.logger.warn(`Engagement for send ${sendId}: ${String(err)}`),
+            );
         } else {
           streak++;
           await this.prisma.$transaction([
@@ -756,6 +784,11 @@ function emailOf(content: unknown): unknown {
   return content && typeof content === 'object' && 'email' in content
     ? ((content as { email?: unknown }).email ?? null)
     : null;
+}
+
+/** How a newsletter email is named in the engagement tables. */
+export function sesReference(messageId: string) {
+  return `ses:${messageId}`;
 }
 
 function list<T>(value: unknown): T[] {

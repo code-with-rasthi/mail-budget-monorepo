@@ -170,7 +170,6 @@ export function SelectField({
             <option key={option}>{option}</option>
           ))}
         </select>
-        <EditorIcon name="chevron" size={12} />
       </span>
     </label>
   );
@@ -555,7 +554,6 @@ function InspectorPanel({
                       <option key={label}>{label}</option>
                     ))}
                   </select>
-                  <EditorIcon name="chevron" size={11} />
                 </div>
               </div>
             )}
@@ -589,7 +587,6 @@ function InspectorPanel({
                       <option key={label}>{label}</option>
                     ))}
                   </select>
-                  <EditorIcon name="chevron" size={11} />
                 </div>
               </div>
             )}
@@ -912,7 +909,6 @@ function InspectorPanel({
                   <option>Px</option>
                   {!email && <option>Rem</option>}
                 </select>
-                <EditorIcon name="chevron" size={11} />
               </div>
             </div>
             <Numeric

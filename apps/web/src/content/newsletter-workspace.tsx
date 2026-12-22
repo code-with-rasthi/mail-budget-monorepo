@@ -1350,7 +1350,6 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                   ))}
                 </optgroup>
               </select>
-              <EditorIcon name="chevron" size={13} />
             </div>}
             <button
               className={shell.panelToggle}
@@ -1736,7 +1735,6 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                   <option>100%</option>
                   <option>125%</option>
                 </select>
-                <EditorIcon name="chevron" size={11} />
               </div>
             </footer>
           </main>

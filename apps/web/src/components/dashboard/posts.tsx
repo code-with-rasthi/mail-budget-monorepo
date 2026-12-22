@@ -281,7 +281,7 @@ export function PostsScreen() {
   return (
     <>
       <div className={`${s.toolbar} ${s.postsToolbar}`}>
-        <Tabs
+        {canPublish ? <Tabs
           value={tab}
           onChange={(v) => {
             setTab(v);
@@ -292,7 +292,7 @@ export function PostsScreen() {
             label: v === "All" ? "All Posts" : v === "Draft" ? "Drafts" : v,
             count: loading ? undefined : matches.filter((p) => v === "All" || p.status === v).length,
           }))}
-        />
+        /> : <h2>My drafts</h2>}
         <Search
           value={search}
           label="Search posts"

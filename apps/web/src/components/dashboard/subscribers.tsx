@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { initials, type Publication } from "@/dashboard/model";
 import { useDashboard } from "@/dashboard/store";
@@ -12,6 +13,8 @@ import {
 } from "@/dashboard/subscribers-api";
 import { Icon } from "./icon";
 import { DashboardMetrics, useAudienceSummary } from "./overview";
+import { SubscriberExportDialog, SubscriberImportDialog, SubscriberTransferHistory } from "./subscriber-transfers";
+import { EngagementSegments } from "./engagement-segments";
 import { Badge, Button, Empty, Field, Modal, Pagination, Panel, Search, Tabs } from "./ui";
 import s from "./dashboard.module.css";
 
@@ -21,6 +24,7 @@ const statusLabels = {
   UNSUBSCRIBED: "Unsubscribed",
   BOUNCED: "Bounced",
   COMPLAINED: "Complained",
+  SUPPRESSED: "Suppressed",
 };
 const sourceLabels = {
   WEBSITE: "Website",
@@ -38,27 +42,6 @@ const plans = [
 const joinedDate = new Intl.DateTimeFormat("en-US", {
   month: "short", day: "numeric", year: "numeric",
 });
-
-function downloadSubscribers(rows: Subscriber[], slug: string) {
-  const cell = (value: string) => {
-    const safe = /^[\t\r\n]|^\s*[=+@-]/.test(value) ? "'" + value : value;
-    return '"' + safe.replaceAll('"', '""') + '"';
-  };
-  const csvRows = [
-    ["Name", "Email", "Plan", "Status", "Source", "Joined"],
-    ...rows.map((reader) => [
-      reader.name ?? "", reader.email, tierLabels[reader.tier], statusLabels[reader.status],
-      sourceLabels[reader.source], reader.subscribedAt,
-    ]),
-  ];
-  const csv = csvRows.map((row) => row.map(cell).join(",")).join("\r\n");
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = slug + "-subscribers.csv";
-  link.click();
-  URL.revokeObjectURL(url);
-}
 
 function SubscriberDetails({ reader, publicationId, onClose }: {
   reader: Subscriber;
@@ -160,7 +143,7 @@ function SubscriberRows({
   onPageChange: (page: number) => void;
   onView: (reader: Subscriber) => void;
   onReset: () => void;
-  onExport: (readers: Subscriber[]) => void;
+  onExport?: (ids: string[]) => void;
 }) {
   const [result, setResult] = useState<{ items: Subscriber[]; total: number }>();
   const [error, setError] = useState("");
@@ -215,9 +198,7 @@ function SubscriberRows({
       {selected.length > 0 && (
         <div className={s.subscriberSelection}>
           <p role="status">{selected.length} selected</p>
-          <Button onClick={() => onExport(result.items.filter((reader) => selected.includes(reader.id)))}>
-            Export selected
-          </Button>
+          {onExport && <Button onClick={() => onExport(selected)}>Export selected</Button>}
           <Button onClick={() => setSelected([])}>Clear selection</Button>
         </div>
       )}
@@ -286,41 +267,28 @@ function SubscriberRows({
 
 function PublicationSubscribers({ publication }: { publication: Publication }) {
   const { notify } = useDashboard();
+  const engagement = useSearchParams().get("view") === "engagement";
   const [tier, setTier] = useState<Subscriber["tier"]>();
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [viewing, setViewing] = useState<Subscriber>();
-  const [exporting, setExporting] = useState(false);
+  const [transfer, setTransfer] = useState<{ kind: "import" | "export" | "history"; ids?: string[] }>();
+  const canTransfer = publication.permissions?.includes("subscribers.transfer") ?? true;
+  const canExportRecords = publication.permissions?.includes("subscribers.exportRecords") ?? true;
   const query = search.trim();
   const { audience, retry } = useAudienceSummary(
     publication.id,
     publication.permissions?.includes("analytics.read") ?? true,
   );
 
-  function exportRows(rows: Subscriber[]) {
-    downloadSubscribers(rows, publication.slug);
-    notify(rows.length.toLocaleString("en-US") + " subscribers exported.");
+  function refresh() {
+    setPage(1);
+    setAttempt((value) => value + 1);
+    retry();
   }
 
-  async function exportSubscribers() {
-    setExporting(true);
-    try {
-      const rows: Subscriber[] = [];
-      while (true) {
-        const { total, items } = await listSubscribers(publication.id, {
-          tier, query, offset: rows.length, limit: 100,
-        });
-        rows.push(...items);
-        if (!items.length || rows.length >= total) break;
-      }
-      exportRows(rows);
-    } catch {
-      notify("Couldn’t export subscribers. Please try again.");
-    } finally {
-      setExporting(false);
-    }
-  }
+  if (engagement) return <EngagementSegments publication={publication} notify={notify} />;
 
   return (
     <>
@@ -340,10 +308,15 @@ function PublicationSubscribers({ publication }: { publication: Publication }) {
           setPage(1);
         }} />
         <div className={s.actions}>
-          <Button onClick={() => { setPage(1); setAttempt((value) => value + 1); retry(); }}>Refresh</Button>
-          <Button onClick={exportSubscribers} disabled={exporting}>
-            {exporting ? "Exporting…" : "Export"}
-          </Button>
+          <Button onClick={refresh}>Refresh</Button>
+          <Link href="/dashboard/subscribers?view=engagement" className={s.button + " " + s.secondary}>
+            Engagement segments
+          </Link>
+          {canTransfer && <>
+            <Button onClick={() => setTransfer({ kind: "history" })}>Transfer history</Button>
+            <Button onClick={() => setTransfer({ kind: "export" })}>Export</Button>
+            <Button variant="primary" onClick={() => setTransfer({ kind: "import" })}>Import subscribers</Button>
+          </>}
         </div>
       </div>
       <SubscriberRows
@@ -354,7 +327,7 @@ function PublicationSubscribers({ publication }: { publication: Publication }) {
         page={page}
         onPageChange={setPage}
         onView={setViewing}
-        onExport={exportRows}
+        onExport={canTransfer ? (ids) => setTransfer({ kind: "export", ids }) : undefined}
         onReset={() => {
           if (query) setSearch("");
           else setTier(undefined);
@@ -369,6 +342,15 @@ function PublicationSubscribers({ publication }: { publication: Publication }) {
           onClose={() => setViewing(undefined)}
         />
       )}
+      {transfer?.kind === "import" && <SubscriberImportDialog publication={publication} close={() => setTransfer(undefined)} refresh={refresh} />}
+      {transfer?.kind === "export" && <SubscriberExportDialog
+        publication={publication}
+        filters={{ tier, q: query || undefined, ids: transfer.ids }}
+        canExportRecords={canExportRecords}
+        close={() => setTransfer(undefined)}
+        notify={notify}
+      />}
+      {transfer?.kind === "history" && <SubscriberTransferHistory publication={publication} close={() => setTransfer(undefined)} />}
     </Panel>
     </>
   );

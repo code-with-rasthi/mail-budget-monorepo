@@ -21,6 +21,8 @@ const MATRIX = {
   'website.edit': ['OWNER', 'ADMIN', 'EDITOR'],
   'templates.edit': ['OWNER', 'ADMIN', 'EDITOR'],
   'subscribers.manage': ['OWNER', 'ADMIN'],
+  'subscribers.transfer': ['OWNER', 'ADMIN'],
+  'subscribers.exportRecords': ['OWNER', 'ADMIN'],
   'analytics.read': ['OWNER', 'ADMIN', 'EDITOR'],
   'domains.manage': ['OWNER', 'ADMIN'],
   'assets.upload': ['OWNER', 'ADMIN', 'EDITOR', 'WRITER'], // logos, covers, avatars

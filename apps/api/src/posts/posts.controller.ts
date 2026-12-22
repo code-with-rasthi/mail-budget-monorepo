@@ -27,8 +27,7 @@ import {
 import { PostsService } from './posts.service.js';
 
 /**
- * Any member can read posts; writers create posts and edit their own
- * unpublished drafts (checked in the service); editors and above publish.
+ * Writers can read and edit drafts they created. Editors and above can also publish.
  */
 @Controller('publications/:publicationId/posts')
 export class PostsController {
@@ -56,7 +55,7 @@ export class PostsController {
     @CurrentMembership() m: Membership,
     @Param('postId', { schema: uuidParam }) postId: string,
   ) {
-    return this.posts.get(m.publicationId, postId);
+    return this.posts.get(m, postId);
   }
 
   @Patch(':postId')

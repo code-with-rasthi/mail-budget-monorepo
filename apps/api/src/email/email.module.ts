@@ -48,6 +48,6 @@ export class EmailConfigModule {}
     NewsletterRenderer,
     EmailEventsService,
   ],
-  exports: [NewslettersService],
+  exports: [NewslettersService, EmailConfigModule, MailModule],
 })
 export class EmailModule {}

@@ -18,7 +18,7 @@ export interface PublicationSubscriber {
   id: string;
   name: string | null;
   email: string;
-  status: "ACTIVE" | "UNSUBSCRIBED" | "BOUNCED" | "COMPLAINED";
+  status: "ACTIVE" | "UNSUBSCRIBED" | "BOUNCED" | "COMPLAINED" | "SUPPRESSED";
   tier: "FREE" | "PAID";
   source: "WEBSITE" | "IMPORT" | "MANUAL" | "API" | "REFERRAL";
   subscribedAt: string;

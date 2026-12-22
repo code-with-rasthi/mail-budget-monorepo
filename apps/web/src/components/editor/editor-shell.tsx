@@ -783,7 +783,6 @@ function EditorInterface({
                     ))
                   )}
                 </select>
-                <EditorIcon name="chevron" size={13} />
               </div>
               <button
                 type="button"
@@ -1143,7 +1142,6 @@ function EditorInterface({
                     <option>100%</option>
                     <option>125%</option>
                   </select>
-                  <EditorIcon name="chevron" size={11} />
                 </div>
               </footer>
             </main>

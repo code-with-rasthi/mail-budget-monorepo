@@ -284,6 +284,75 @@ describe('Newsletters by email (e2e)', () => {
         where: { id: bob.subscriberId },
       });
       expect(bobRow.status).toBe('BOUNCED');
+
+      // The same results feed live engagement segments.
+      const segment = async (metric: string) => {
+        const { body } = await as
+          .post(`${base}/engagement-segments/preview`, {
+            source: 'LIVE',
+            definition: {
+              days: 30,
+              match: 'all',
+              rules: [{ metric, operator: 'gte', value: 1 }],
+            },
+          })
+          .set('Origin', new URL(app.get(EmailConfig).webOrigin).origin)
+          .expect(200);
+        return body.items.map((i: { email: string }) => i.email);
+      };
+      expect(await segment('clicks')).toEqual([`ada@${runId}.test`]);
+      expect(await segment('bounces')).toEqual([`bob@${runId}.test`]);
+    });
+
+    it('emails a team invitation, and a writer can only test their own drafts', async () => {
+      const email = `writer@${runId}.test`;
+      const invite = await as
+        .post(`${base}/invitations`, { email, role: 'WRITER', sendEmail: true })
+        .expect(201);
+      expect(invite.body.emailSent).toBe(true);
+      const mail = mailbox.filter({ to: email }).at(-1)!;
+      expect(mail.from).toMatchObject({
+        address: `no-reply@${app.get(EmailConfig).platformDomain}`,
+      });
+      expect(mail.text).toContain(invite.body.acceptUrl);
+      expect(mail.html).toBeFalsy(); // SES would rewrite the secret link
+
+      const signup = await api()
+        .post('/v1/auth/signup')
+        .send({ email, password: 'a-long-enough-password', name: 'Writer' })
+        .expect(201);
+      const writer = (signup.headers['set-cookie'] as unknown as string[])
+        .find((c) => c.startsWith('mb_access='))!
+        .split(';')[0];
+      const token = new URL(invite.body.acceptUrl).pathname.split('/').pop();
+      await api()
+        .post('/v1/invitations/verification')
+        .set('Cookie', writer)
+        .send({ token })
+        .expect(200);
+      const link = /https?:\S+/.exec(mailbox.filter({ to: email }).at(-1)!.text!)!;
+      const verificationToken = new URLSearchParams(
+        new URL(link[0]).hash.slice(1),
+      ).get('verify');
+      await api()
+        .post('/v1/invitations/accept')
+        .set('Cookie', writer)
+        .send({ token, verificationToken })
+        .expect(200);
+
+      await api()
+        .post(`${base}/posts/${postId}/test-email`)
+        .set('Cookie', writer)
+        .expect(404);
+      const own = await api()
+        .post(`${base}/posts`)
+        .set('Cookie', writer)
+        .send({ title: 'My draft', body })
+        .expect(201);
+      await api()
+        .post(`${base}/posts/${own.body.id}/test-email`)
+        .set('Cookie', writer)
+        .expect(200);
     });
 
     it('unsubscribes with one click from the List-Unsubscribe header', async () => {
