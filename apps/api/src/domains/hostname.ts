@@ -22,6 +22,7 @@ export const HOSTNAME_MESSAGES: Record<HostnameProblem, string> = {
 export function checkHostname(
   input: string,
   platformDomain: string,
+  { allowRoot = false }: { allowRoot?: boolean } = {},
 ): { hostname: string } | { problem: HostnameProblem } {
   const raw = input.trim().toLowerCase().replace(/\.$/, '');
   if (raw.includes('*')) return { problem: 'wildcard' };
@@ -48,6 +49,7 @@ export function checkHostname(
     hostname.endsWith('.localhost')
   )
     return { problem: 'platform_domain' };
-  if (labels.length < 3) return { problem: 'root_domain' };
+  // Email sending domains may be roots (example.com): DKIM and MX records work there.
+  if (labels.length < 3 && !allowRoot) return { problem: 'root_domain' };
   return { hostname };
 }

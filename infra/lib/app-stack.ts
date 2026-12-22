@@ -11,6 +11,7 @@ import * as ec2 from "aws-cdk-lib/aws-ec2";
 import { Platform } from "aws-cdk-lib/aws-ecr-assets";
 import * as ecs from "aws-cdk-lib/aws-ecs";
 import * as logs from "aws-cdk-lib/aws-logs";
+import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 import type { Construct } from "constructs";
 import type { DataStack } from "./data-stack.js";
 import type { EmailStack } from "./email-stack.js";
@@ -104,6 +105,13 @@ export class AppStack extends Stack {
       retries: 3,
     });
 
+    // The API renders newsletters through an internal route of the web app; this shared
+    // token keeps that route closed to everyone else. Generated, never typed by anyone.
+    const renderToken = new secretsmanager.Secret(this, "RenderToken", {
+      description: "Shared by the api and web containers for newsletter rendering",
+      generateSecretString: { passwordLength: 48, excludePunctuation: true },
+    });
+
     // ---- The app task: api + web + cloudflared ----
     const appTask = new ecs.FargateTaskDefinition(this, "AppTask", {
       cpu: 512,
@@ -124,9 +132,11 @@ export class AppStack extends Stack {
         // Email: SES sends through this configuration set; its events arrive on this queue.
         AWS_REGION: this.region,
         SES_CONFIGURATION_SET: email.configurationSetName,
-        // Default From domain for publications without a verified domain of their own.
-        EMAIL_PLATFORM_DOMAIN: domain,
+        // Newsletters of publications without a verified domain: <slug>@news.<domain>.
+        NEWSLETTER_FROM_DOMAIN: email.newsletterDomain,
         EMAIL_EVENTS_QUEUE_URL: email.eventsQueue.queueUrl,
+        // Newsletters are rendered by the web container, next to this one in the task.
+        RENDER_URL: "http://127.0.0.1:3000/internal/render-email",
         // Writers' own domains: they CNAME to sites.<domain>, the Cloudflare for SaaS fallback origin.
         CLOUDFLARE_ZONE_ID: cloudflareZoneId,
         CUSTOM_DOMAIN_TARGET: `sites.${domain}`,
@@ -139,6 +149,7 @@ export class AppStack extends Stack {
         CLOUDINARY_URL: ecs.Secret.fromSecretsManager(data.appSecret, "CLOUDINARY_URL"),
         // The key must exist in moneyvaa/app (it may be empty) or the task won't start.
         CLOUDFLARE_API_TOKEN: ecs.Secret.fromSecretsManager(data.appSecret, "CLOUDFLARE_API_TOKEN"),
+        RENDER_TOKEN: ecs.Secret.fromSecretsManager(renderToken),
       },
       healthCheck: httpCheck(4000, "/health"),
       logging: logDriver("Api"),
@@ -157,6 +168,9 @@ export class AppStack extends Stack {
         // Fargate sets HOSTNAME to the task's private DNS name, which would make Next.js listen only
         // there; the health check and cloudflared both reach it on 127.0.0.1.
         HOSTNAME: "0.0.0.0",
+      },
+      secrets: {
+        RENDER_TOKEN: ecs.Secret.fromSecretsManager(renderToken),
       },
       healthCheck: httpCheck(3000, "/"),
       logging: logDriver("Web"),

@@ -708,6 +708,8 @@ function EditorInterface({
       <WebsiteEnvironmentContext.Provider
         value={{
           articles: remoteArticles?.articles ?? publishedArticles(contentLibrary),
+          // Samples fill the design until there is a real post to show, as on the live site.
+          ownPosts: !!remoteArticles?.articles.length,
           article: sampleArticle,
           authorProfiles: remote ? undefined : contentLibrary.authors,
           publicationId: remoteArticles?.publicationId ?? "flywill",

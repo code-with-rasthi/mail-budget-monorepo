@@ -1,0 +1,53 @@
+import { Module } from '@nestjs/common';
+import { MailModule } from '@nestjs/mail';
+import { AssetsModule } from '../assets/assets.module.js';
+import { SubscribersModule } from '../subscribers/subscribers.module.js';
+import { EmailConfig } from './email.config.js';
+import {
+  EmailSendsController,
+  SendingDomainsController,
+  TestEmailController,
+} from './email.controller.js';
+import { EmailEventsService } from './email-events.service.js';
+import { NewsletterRenderer } from './newsletter-renderer.js';
+import { NewslettersService } from './newsletters.service.js';
+import { SenderDomainsService } from './sender-domains.service.js';
+
+/** Builds EmailConfig on its own, so the mail transport can be made from it. */
+@Module({ providers: [EmailConfig], exports: [EmailConfig] })
+export class EmailConfigModule {}
+
+/**
+ * Newsletters by email: writers' sending domains in SES, sending published posts to
+ * subscribers, and the delivery events that come back.
+ */
+@Module({
+  imports: [
+    EmailConfigModule,
+    MailModule.forRootAsync({
+      imports: [EmailConfigModule],
+      inject: [EmailConfig],
+      useFactory: (config: EmailConfig) => ({
+        transport: config.transport,
+        // The newsletter worker records a failure per recipient and moves on; a send
+        // that SES throttles is retried here, a few times, before that.
+        retry: { attempts: 3 },
+      }),
+    }),
+    AssetsModule,
+    SubscribersModule,
+  ],
+  controllers: [
+    SendingDomainsController,
+    EmailSendsController,
+    TestEmailController,
+  ],
+  providers: [
+    SenderDomainsService,
+    NewslettersService,
+    NewsletterRenderer,
+    EmailEventsService,
+  ],
+  exports: [NewslettersService],
+})
+export class EmailModule {}

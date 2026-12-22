@@ -13,6 +13,7 @@ describe('validateEnv', () => {
       WEB_ORIGIN: 'http://localhost:3000',
       API_URL: 'http://localhost:4000',
       SITE_DOMAIN: 'mailbudget.app',
+      RENDER_URL: 'http://localhost:3000/internal/render-email',
       ...base,
     });
   });

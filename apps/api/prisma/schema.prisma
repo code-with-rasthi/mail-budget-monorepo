@@ -521,7 +521,7 @@ model WebsiteVersion {
 model Domain {
   id            String        @id @default(uuid(7)) @db.Uuid
   publicationId String        @map("publication_id") @db.Uuid
-  hostname      String        @unique
+  hostname      String // unique per purpose: news.example.com can be both a site and a sender
   purpose       DomainPurpose
   status        DomainStatus  @default(PENDING)
   dnsRecords    Json?         @map("dns_records") // records the user must add, with per-record status
@@ -534,6 +534,7 @@ model Domain {
 
   publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
 
+  @@unique([hostname, purpose])
   @@index([publicationId])
   @@map("domains")
 }
@@ -764,6 +765,7 @@ model Subscriber {
 
   publication Publication  @relation(fields: [publicationId], references: [id], onDelete: Cascade)
   emailEvents EmailEvent[]
+  deliveries  EmailDelivery[]
 
   @@unique([publicationId, email])
   @@index([publicationId, status, tier])
@@ -789,6 +791,15 @@ model EmailSend {
   openCount      Int             @default(0) @map("open_count")
   clickCount     Int             @default(0) @map("click_count")
   bounceCount    Int             @default(0) @map("bounce_count")
+  complaintCount Int             @default(0) @map("complaint_count")
+  sentCount      Int             @default(0) @map("sent_count") // accepted by SES
+  failedCount    Int             @default(0) @map("failed_count") // rejected before sending
+  postVersionId  String?         @map("post_version_id") @db.Uuid // the published snapshot that was emailed; no FK
+  fromAddress    String?         @map("from_address") // the From header, fixed when sending starts
+  replyTo        String?         @map("reply_to")
+  html           String?         // rendered once, personalised per recipient
+  lastError      String?         @map("last_error")
+  lockedUntil    DateTime?       @map("locked_until") @db.Timestamptz(3) // a worker owns the send until then
   scheduledAt    DateTime?       @map("scheduled_at") @db.Timestamptz(3)
   startedAt      DateTime?       @map("started_at") @db.Timestamptz(3)
   completedAt    DateTime?       @map("completed_at") @db.Timestamptz(3)
@@ -801,10 +812,30 @@ model EmailSend {
   post        Post?        @relation(fields: [postId], references: [id], onDelete: SetNull)
   template    Template?    @relation(fields: [templateId], references: [id], onDelete: SetNull)
   events      EmailEvent[]
+  deliveries  EmailDelivery[]
 
   @@index([publicationId, createdAt])
   @@index([postId])
+  @@index([status, lockedUntil]) // the worker picks up queued and abandoned sends
   @@map("email_sends")
+}
+
+/// One recipient of a send. The row is written before the email goes to SES, so a restart
+/// never emails anyone twice (at worst, one email in flight is skipped).
+model EmailDelivery {
+  sendId       String    @map("send_id") @db.Uuid
+  subscriberId String    @map("subscriber_id") @db.Uuid
+  messageId    String?   @unique @map("message_id") // SES message id once accepted
+  error        String?
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  sentAt       DateTime? @map("sent_at") @db.Timestamptz(3)
+
+  send       EmailSend  @relation(fields: [sendId], references: [id], onDelete: Cascade)
+  subscriber Subscriber @relation(fields: [subscriberId], references: [id], onDelete: Cascade)
+
+  @@id([sendId, subscriberId])
+  @@index([subscriberId])
+  @@map("email_deliveries")
 }
 
 // High-volume table: one row per delivery/open/click/bounce from the email provider.

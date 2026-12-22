@@ -1,0 +1,132 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  HttpCode,
+  Param,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { z } from 'zod';
+import {
+  CurrentMembership,
+  RequirePermission,
+  type Membership,
+} from '../access/access.decorators.js';
+import { uuidParam } from '../members/members.schemas.js';
+import { NewslettersService } from './newsletters.service.js';
+import { SenderDomainsService } from './sender-domains.service.js';
+
+/** Checked in full by the service; this only bounds the input. */
+const addressSchema = z.strictObject({
+  address: z.string().trim().min(3).max(254),
+});
+
+/**
+ * The address a publication's newsletters come from. Every member sees it; owners
+ * and admins connect, check and remove their own sending domain.
+ */
+@Controller('publications/:publicationId/sending-domains')
+export class SendingDomainsController {
+  constructor(private readonly senders: SenderDomainsService) {}
+
+  @Get()
+  @Header('Cache-Control', 'private, no-store')
+  @RequirePermission('publication.read')
+  list(@CurrentMembership() m: Membership) {
+    return this.senders.list(m.publicationId);
+  }
+
+  @Post()
+  @RequirePermission('domains.manage')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  add(
+    @CurrentMembership() m: Membership,
+    @Body({ schema: addressSchema }) body: { address: string },
+  ) {
+    return this.senders.add(m.publicationId, body.address);
+  }
+
+  @Patch(':domainId')
+  @RequirePermission('domains.manage')
+  setAddress(
+    @CurrentMembership() m: Membership,
+    @Param('domainId', { schema: uuidParam }) domainId: string,
+    @Body({ schema: addressSchema }) body: { address: string },
+  ) {
+    return this.senders.setAddress(m.publicationId, domainId, body.address);
+  }
+
+  @Post(':domainId/check')
+  @HttpCode(200)
+  @RequirePermission('domains.manage')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  check(
+    @CurrentMembership() m: Membership,
+    @Param('domainId', { schema: uuidParam }) domainId: string,
+  ) {
+    return this.senders.check(m.publicationId, domainId);
+  }
+
+  @Delete(':domainId')
+  @HttpCode(204)
+  @RequirePermission('domains.manage')
+  remove(
+    @CurrentMembership() m: Membership,
+    @Param('domainId', { schema: uuidParam }) domainId: string,
+  ) {
+    return this.senders.remove(m.publicationId, domainId);
+  }
+}
+
+/** Newsletters sent (and being sent) to subscribers, with delivery counts. */
+@Controller('publications/:publicationId/email-sends')
+export class EmailSendsController {
+  constructor(private readonly newsletters: NewslettersService) {}
+
+  @Get()
+  @Header('Cache-Control', 'private, no-store')
+  @RequirePermission('publication.read')
+  list(
+    @CurrentMembership() m: Membership,
+    @Query({ schema: z.object({ postId: uuidParam.optional() }) })
+    query: { postId?: string },
+  ) {
+    return this.newsletters.list(m.publicationId, query.postId);
+  }
+
+  @Post(':sendId/retry')
+  @HttpCode(200)
+  @RequirePermission('posts.publish')
+  retry(
+    @CurrentMembership() m: Membership,
+    @Param('sendId', { schema: uuidParam }) sendId: string,
+  ) {
+    return this.newsletters.retry(m.publicationId, sendId);
+  }
+}
+
+@Controller('publications/:publicationId/posts/:postId/test-email')
+export class TestEmailController {
+  constructor(private readonly newsletters: NewslettersService) {}
+
+  /** Emails the current draft to the signed-in person. */
+  @Post()
+  @HttpCode(200)
+  @RequirePermission('posts.edit')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  send(
+    @CurrentMembership() m: Membership,
+    @Param('postId', { schema: uuidParam }) postId: string,
+  ) {
+    return this.newsletters.sendTest(m, postId);
+  }
+}

@@ -16,6 +16,7 @@ function toArticle(post: PublicPost, publicationId: string): Article {
     id: post.id,
     publicationId,
     title: post.title,
+    excerpt: post.excerpt,
     image: post.coverUrl || POST_PLACEHOLDER,
     href: articleHref(post),
     publishedAt: post.publishedAt ?? "",
@@ -72,7 +73,8 @@ export function SiteView({
     <WebsiteEnvironmentContext.Provider
       value={{
         articles: site.posts.map((post) => toArticle(post, publicationId)),
-        placeholderArticles: [],
+        // Template sections made with sample articles list this publication's posts.
+        ownPosts: true,
         ...(article ? { article: toArticleDocument(article, publicationId) } : {}),
         articleHref: (post) => post.href,
         publicationId,

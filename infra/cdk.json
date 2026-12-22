@@ -6,8 +6,8 @@
   "context": {
     "account": "465146041368",
     "region": "ap-southeast-2",
-    "domain": "moneyvaa.com",
-    "cloudflareZoneId": "903b9ab403d350eae72f63371d667fec",
+    "domain": "publinn.com",
+    "cloudflareZoneId": "0c5ab3b928b62a556a58d239e8e67388",
     "appSecretArn": "arn:aws:secretsmanager:ap-southeast-2:465146041368:secret:moneyvaa/app-cgwHGJ",
     "tunnelSecretArn": "arn:aws:secretsmanager:ap-southeast-2:465146041368:secret:moneyvaa/tunnel-Ma6zAp",
     "@aws-cdk-containers/ecs-service-extensions:enableDefaultLogDriver": true,

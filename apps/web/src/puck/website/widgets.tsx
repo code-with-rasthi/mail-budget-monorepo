@@ -673,6 +673,7 @@ export function PostsWidget({
   placeholder?: boolean;
   cardAppearance?: "standard" | "editorial";
 }) {
+  const { published } = useWebsiteEnvironment();
   if (layout === "alternating")
     return (
       <ArchivePosts
@@ -684,7 +685,7 @@ export function PostsWidget({
         editorial={cardAppearance === "editorial"}
       />
     );
-  if (!posts.length) return <p className={styles.empty}>No articles match this query.</p>;
+  if (!posts.length) return <p className={styles.empty}>{published ? "No posts yet." : "No articles match this query."}</p>;
   if (layout === "lead-list" && cardAppearance === "editorial")
     return (
       <div className={styles.editorialPosts} data-layout={layout}>
@@ -976,7 +977,7 @@ export function CarouselWidget({
   settings: CarouselSettings;
   children?: ReactNode;
 }) {
-  const { editing } = useWebsiteEnvironment();
+  const { editing, published } = useWebsiteEnvironment();
   const length = source === "posts" ? posts.length : videos.length;
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -1050,7 +1051,11 @@ export function CarouselWidget({
       </CustomCarousel>
     );
   if (!length)
-    return <p className={styles.empty}>No carousel items. Add videos or adjust the post query.</p>;
+    return (
+      <p className={styles.empty}>
+        {published ? "Nothing here yet." : "No carousel items. Add videos or adjust the post query."}
+      </p>
+    );
   return (
     <div
       ref={carousel}

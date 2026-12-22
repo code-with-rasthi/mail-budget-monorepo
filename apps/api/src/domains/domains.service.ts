@@ -131,7 +131,7 @@ export class DomainsService {
       );
     if (
       await this.prisma.domain.findUnique({
-        where: { hostname },
+        where: { hostname_purpose: { hostname, purpose: 'WEBSITE' } },
         select: { id: true },
       })
     )

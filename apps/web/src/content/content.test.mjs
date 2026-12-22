@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { postChanges, remotePostTarget, templateOps, toArticle } from "./remote-post.ts";
 import { MAX_POST_CATEGORIES, withPostCategory } from "./post-categories.ts";
 import { createDemoArticleDataset, DEMO_PUBLICATION_ID, isDemoArticle } from "./demo/articles.ts";
-import { articlesForSource } from "../puck/website/article-source.ts";
+import { articlesForSource, sectionArticles } from "../puck/website/article-source.ts";
 import { cloudlinePreviewLibrary, localDraftLibrary, newArticleRecord } from "./fixtures.ts";
 import { queryArticles } from "../puck/website/queries.ts";
 import { upgradeContentBranding } from "../puck/website/templates/cloudline/branding.ts";
@@ -1228,4 +1228,35 @@ test("email template edits become draft, save and discard calls for the API", ()
       templateId: "01a2743d-052d-774a-bf74-f3abe0b567a3",
     },
   );
+});
+
+test("a real site's sample sections show the publication's own posts", () => {
+  const post = (id, publishedAt, featured = false) => ({
+    id, publicationId: "pub", title: id, image: "/i.svg", href: "/articles/" + id, publishedAt,
+    author: "A", readingMinutes: 1, category: "", featured, status: "published",
+  });
+  const older = post("older", "2026-12-21T00:00:00Z");
+  const newer = post("newer", "2026-12-22T00:00:00Z");
+  const query = { source: "latest", count: 4, order: "newest", category: "", ids: [] };
+  const env = { articles: [older, newer], publicationId: "pub", ownPosts: true };
+  const ids = (source, patch = {}, environment = env) =>
+    sectionArticles(source, { ...query, ...patch }, environment).posts.map((item) => item.id);
+
+  for (const source of ["shared-demo", "demo", "placeholder"]) {
+    assert.deepEqual(ids(source), ["newer", "older"]);
+    // Nothing featured, or only sample posts hand-picked: the latest posts instead.
+    assert.deepEqual(ids(source, { source: "featured" }), ["newer", "older"]);
+    assert.deepEqual(ids(source, { source: "manual", ids: ["shared-demo-04"] }), ["newer", "older"]);
+    assert.deepEqual(ids(source, { source: "related" }, { ...env, article: newer }), ["older"]);
+    assert.deepEqual(ids(source, {}, { ...env, articles: [] }), []);
+    assert.equal(sectionArticles(source, query, env).sample, false);
+  }
+  const featured = { ...env, articles: [post("star", "2026-12-20T00:00:00Z", true), newer] };
+  assert.deepEqual(ids("shared-demo", { source: "featured" }, featured), ["star"]);
+  // A writer's own choice is kept as is, and template previews still show samples.
+  assert.deepEqual(ids("publication", { source: "featured" }), []);
+  const preview = sectionArticles("shared-demo", query, { ...env, ownPosts: false });
+  assert.equal(preview.sample, true);
+  assert.equal(preview.posts.length, 4);
+  assert.ok(preview.posts.every((item) => item.id.startsWith("shared-demo-")));
 });

@@ -10,6 +10,7 @@ import { CategoriesModule } from './categories/categories.module.js';
 import { HttpErrorFilter, validationException } from './common/errors.js';
 import { validateEnv } from './config/env.js';
 import { DomainsModule } from './domains/domains.module.js';
+import { EmailModule } from './email/email.module.js';
 import { FormsModule } from './forms/forms.module.js';
 import { ImportsModule } from './imports/imports.module.js';
 import { HealthModule } from './health/health.module.js';
@@ -43,6 +44,7 @@ import { WebsiteModule } from './website/website.module.js';
     PublicSitesModule,
     FormsModule,
     DomainsModule,
+    EmailModule,
     SubscribersModule,
     ImportsModule,
   ],

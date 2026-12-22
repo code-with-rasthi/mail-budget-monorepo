@@ -220,6 +220,7 @@ export function WebsitePreview({
           <WebsiteEnvironmentContext.Provider
             value={{
               articles: publicationPosts?.articles ?? publishedArticles(library),
+              ownPosts: !!publicationPosts?.articles.length,
               article: currentArticle,
               authorProfiles: library.authors,
               articleHref: (post) => publicationPosts ? post.href

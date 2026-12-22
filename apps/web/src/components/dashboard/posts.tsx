@@ -16,6 +16,7 @@ import {
   type PostRow,
 } from "@/dashboard/posts-api";
 import { Icon } from "./icon";
+import { PostEmailStatus } from "./post-email-status";
 import { Badge, Button, ChannelIcons, Empty, Field, Modal, Pagination, Panel, Tabs } from "./ui";
 import s from "./dashboard.module.css";
 
@@ -405,9 +406,12 @@ export function PostsScreen() {
             }
           />
           {viewing.post.sendEmail && (
-            <p className={s.info}>
-              Email sending isn’t connected yet, so publishing doesn’t email subscribers for now.
-            </p>
+            <PostEmailStatus
+              key={viewing.id}
+              publicationId={pub}
+              postId={viewing.id}
+              published={viewing.status === "Published"}
+            />
           )}
           <p className={s.detailBody}>{viewing.excerpt || "No excerpt added yet."}</p>
           {error && (
@@ -426,7 +430,11 @@ export function PostsScreen() {
                   )
                 }
               >
-                {viewing.status === "Published" ? "Publish changes" : "Publish"}
+                {viewing.status === "Published"
+                  ? "Publish changes"
+                  : viewing.post.sendEmail && !viewing.post.publishedAt
+                    ? "Publish and email"
+                    : "Publish"}
               </Button>
             )}
             {canPublish && viewing.status === "Published" && (

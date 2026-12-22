@@ -44,6 +44,8 @@ export type RemotePost = {
   /** Editors and above publish; writers send posts for review. */
   canPublish: boolean;
   live: boolean;
+  /** Published at least once, even if unpublished since. Only the first publish emails subscribers. */
+  everPublished: boolean;
   /** Live, but the draft has edits that aren't published yet. */
   changesNotLive: boolean;
   inReview: boolean;
@@ -206,6 +208,7 @@ const remoteInfo = (
   publicationSlug: options.publicationSlug,
   emailPublication: options.emailPublication,
   live: post?.status === "PUBLISHED",
+  everPublished: !!post?.publishedAt,
   changesNotLive:
     post?.status === "PUBLISHED" &&
     !!post.published &&
