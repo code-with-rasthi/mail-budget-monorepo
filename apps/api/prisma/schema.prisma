@@ -214,7 +214,7 @@ model Publication {
   categories      Category[]
   subscribers     Subscriber[]
   subscriberTransfers SubscriberTransfer[]
-  engagementSegments EngagementSegment[]
+  engagementSegments EngagementSegment[] @ignore
   subscriberCustomFields SubscriberCustomField[]
   emailSends      EmailSend[]
   forms           Form[]
@@ -768,7 +768,7 @@ model Subscriber {
 
   publication Publication  @relation(fields: [publicationId], references: [id], onDelete: Cascade)
   emailEvents EmailEvent[]
-  engagementDeliveries EngagementDelivery[]
+  engagementDeliveries EngagementDelivery[] @ignore
 
   @@unique([publicationId, email])
   @@unique([publicationId, id])
@@ -777,6 +777,7 @@ model Subscriber {
   @@map("subscribers")
 }
 
+// Legacy tables remain mapped to preserve stored data and migration history.
 enum EngagementSource {
   LIVE
   SIMULATED
@@ -809,9 +810,9 @@ model EngagementSegment {
 
   @@index([publicationId, archivedAt, createdAt])
   @@map("engagement_segments")
+  @@ignore
 }
 
-// One acknowledged message per subscriber per campaign, across provider retries.
 model EngagementDelivery {
   id                 String           @id @default(uuid(7)) @db.Uuid
   publicationId      String           @map("publication_id") @db.Uuid
@@ -830,6 +831,7 @@ model EngagementDelivery {
   @@unique([publicationId, subscriberId, source, campaignKey])
   @@index([publicationId, source, sentAt])
   @@map("engagement_deliveries")
+  @@ignore
 }
 
 model EngagementDeliveryEvent {
@@ -842,6 +844,7 @@ model EngagementDeliveryEvent {
 
   @@id([deliveryId, eventKey])
   @@map("engagement_delivery_events")
+  @@ignore
 }
 
 // Preview fingerprints and transfer receipts. Uploaded CSVs are never stored here.

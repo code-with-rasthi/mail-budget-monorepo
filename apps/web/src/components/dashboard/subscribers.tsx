@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { initials, type Publication } from "@/dashboard/model";
 import { useDashboard } from "@/dashboard/store";
@@ -14,7 +13,6 @@ import {
 import { Icon } from "./icon";
 import { DashboardMetrics, useAudienceSummary } from "./overview";
 import { SubscriberExportDialog, SubscriberImportDialog, SubscriberTransferHistory } from "./subscriber-transfers";
-import { EngagementSegments } from "./engagement-segments";
 import { Badge, Button, Empty, Field, Modal, Pagination, Panel, Search, Tabs } from "./ui";
 import s from "./dashboard.module.css";
 
@@ -267,7 +265,6 @@ function SubscriberRows({
 
 function PublicationSubscribers({ publication }: { publication: Publication }) {
   const { notify } = useDashboard();
-  const engagement = useSearchParams().get("view") === "engagement";
   const [tier, setTier] = useState<Subscriber["tier"]>();
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -288,8 +285,6 @@ function PublicationSubscribers({ publication }: { publication: Publication }) {
     retry();
   }
 
-  if (engagement) return <EngagementSegments publication={publication} notify={notify} />;
-
   return (
     <>
     <DashboardMetrics audience={audience} showSignupTrend />
@@ -309,9 +304,6 @@ function PublicationSubscribers({ publication }: { publication: Publication }) {
         }} />
         <div className={s.actions}>
           <Button onClick={refresh}>Refresh</Button>
-          <Link href="/dashboard/subscribers?view=engagement" className={s.button + " " + s.secondary}>
-            Engagement segments
-          </Link>
           {canTransfer && <>
             <Button onClick={() => setTransfer({ kind: "history" })}>Transfer history</Button>
             <Button onClick={() => setTransfer({ kind: "export" })}>Export</Button>
