@@ -52,7 +52,7 @@ body {
 /* Individual controls still own their size, border and background color.
    Keep the arrow clear of the edge even when a module sets background or padding. */
 @media (forced-colors: none) {
-  select:not([multiple], [data-select-overlay]):is(:not([size]), [size="1"]) {
+  select:not([multiple]):is(:not([size]), [size="1"]) {
     --select-arrow-inset: var(--dropdown-inset, 12px);
     --select-arrow-width: var(--dropdown-arrow-width, 12px);
     appearance: none;
@@ -64,7 +64,7 @@ body {
     background-size: var(--select-arrow-width) auto !important;
   }
 
-  select:not([multiple], [data-select-overlay]):is(:not([size]), [size="1"]):dir(rtl) {
+  select:not([multiple]):is(:not([size]), [size="1"]):dir(rtl) {
     background-position: left var(--select-arrow-inset) center !important;
   }
 }
