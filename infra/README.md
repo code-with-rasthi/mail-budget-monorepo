@@ -17,12 +17,12 @@ Visitor ──HTTPS──▶ Cloudflare ══ Tunnel (outbound from AWS) ══
 | Stack           | What it holds                                                                                              | Notes                                                                               |
 | --------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | `MoneyvaaData`  | VPC, Postgres 17 (`db.t4g.micro`), secret `moneyvaa/database`; refers to `moneyvaa/app`, `moneyvaa/tunnel` | Termination-protected; the database has deletion protection and snapshots on delete |
-| `MoneyvaaEmail` | SES platform domain `moneyvaa.com`, configuration set `moneyvaa`, SNS topic, SQS queue + dead-letter queue | Termination-protected                                                               |
+| `MoneyvaaEmail` | SES platform domain `publinn.com`, configuration set `moneyvaa`, SNS topic, SQS queue + dead-letter queue | Termination-protected                                                               |
 | `MoneyvaaApp`   | ECS cluster, the app service (api + web + cloudflared in one task), migration task, logs                   | Safe to redeploy any time                                                           |
 
 **No load balancer, no open ports.** `cloudflared` connects out to Cloudflare, and Cloudflare sends
 visitors down that connection. Which hostname goes where is set in the tunnel's configuration in
-Cloudflare: `api.moneyvaa.com` → `http://localhost:4000`, everything else → `http://localhost:3000`.
+Cloudflare: `api.publinn.com` → `http://localhost:4000`, everything else → `http://localhost:3000`.
 There is no NAT gateway either: the task has a public IP for outbound traffic only. The database
 sits in isolated subnets with no internet route.
 
@@ -34,9 +34,9 @@ touching the data or email stacks.
 Every email goes through one SES account and the `moneyvaa` configuration set, so all events
 (delivered, bounced, complained, opened, clicked) arrive on the same queue whichever domain sent them.
 
-- **Platform domain** (`moneyvaa.com`, in `MoneyvaaEmail`): sign-in and invitation emails.
-- **Newsletter domain** (`news.moneyvaa.com`, in `MoneyvaaEmail`): newsletters of publications that
-  haven't verified a domain of their own, From `<slug>@news.moneyvaa.com`. A separate subdomain, so
+- **Platform domain** (`publinn.com`, in `MoneyvaaEmail`): sign-in and invitation emails.
+- **Newsletter domain** (`news.publinn.com`, in `MoneyvaaEmail`): newsletters of publications that
+  haven't verified a domain of their own, From `<slug>@news.publinn.com`. A separate subdomain, so
   complaints about one newsletter can't hurt sign-in email.
 - **Writers' own domains** (e.g. `penflect.com`): added on the dashboard's Domains screen, under
   Email sending, as the address to send from (`hello@penflect.com`). The API
@@ -98,39 +98,39 @@ closes the account when its credits run out. Remaining Free plan credits carry o
    If the stack ended in `ROLLBACK_COMPLETE`, delete it first
    (`aws cloudformation delete-stack --stack-name MoneyvaaApp`); the data stack is untouched.
 
-4. **Tunnel routes** — in the tunnel's Routes tab: `api.moneyvaa.com` → `http://localhost:4000`;
-   `app.moneyvaa.com` and `*.moneyvaa.com` → `http://localhost:3000`.
+4. **Tunnel routes** — in the tunnel's Routes tab: `api.publinn.com` → `http://localhost:4000`;
+   `app.publinn.com` and `*.publinn.com` → `http://localhost:3000`.
 
 5. **Email DNS** — add the `MoneyvaaEmail` outputs to Cloudflare DNS, all **DNS only** (grey
-   cloud): for `moneyvaa.com` three DKIM CNAMEs, the `mail` MX and SPF TXT, and the `_dmarc` TXT;
-   for `news.moneyvaa.com` (`Newsletter…` outputs) three more DKIM CNAMEs and the `mail.news` MX
+   cloud): for `publinn.com` three DKIM CNAMEs, the `mail` MX and SPF TXT, and the `_dmarc` TXT;
+   for `news.publinn.com` (`Newsletter…` outputs) three more DKIM CNAMEs and the `mail.news` MX
    and SPF TXT. The root `_dmarc` record covers the subdomain too.
 
 6. **SES production access** — new accounts are in the SES sandbox (only verified recipients,
    200 emails/day). Request production access in the SES console once DKIM shows verified.
 
-7. **Google OAuth** — authorized redirect URI `https://api.moneyvaa.com/v1/auth/google/callback`,
-   authorized JavaScript origin `https://app.moneyvaa.com`.
+7. **Google OAuth** — authorized redirect URI `https://api.publinn.com/v1/auth/google/callback`,
+   authorized JavaScript origin `https://app.publinn.com`.
 
 ## Writers' own domains (Cloudflare for SaaS)
 
 A writer connects a subdomain they own (`news.example.com`) in Dashboard → Domains and adds one
-CNAME to `sites.moneyvaa.com`. Cloudflare checks the domain and issues its HTTPS certificate on
+CNAME to `sites.publinn.com`. Cloudflare checks the domain and issues its HTTPS certificate on
 its own; the API checks every minute and serves the site on it once both are active. Root
 domains (`example.com`) need Cloudflare's Enterprise apex proxying, so only subdomains are
 accepted. The first 100 custom hostnames are free, then $0.10 each per month.
 
 One-time setup:
 
-1. **Fallback origin route** — in the tunnel's Routes tab add `sites.moneyvaa.com` →
+1. **Fallback origin route** — in the tunnel's Routes tab add `sites.publinn.com` →
    `http://localhost:3000`. This creates the proxied `sites` record writers point at.
-2. **Turn on Cloudflare for SaaS** — moneyvaa.com → SSL/TLS → Custom Hostnames → enable, and set
-   the fallback origin to `sites.moneyvaa.com`. Wait until it shows **Active**.
+2. **Turn on Cloudflare for SaaS** — publinn.com → SSL/TLS → Custom Hostnames → enable, and set
+   the fallback origin to `sites.publinn.com`. Wait until it shows **Active**.
 3. **API token** — My Profile → API Tokens → Create token → custom: permission
-   **Zone · SSL and Certificates · Edit**, zone resources **moneyvaa.com** only. Paste it into
+   **Zone · SSL and Certificates · Edit**, zone resources **publinn.com** only. Paste it into
    `moneyvaa/app` as `CLOUDFLARE_API_TOKEN` (the key must exist, even empty, or the task won't
    start).
-4. **Zone ID** — moneyvaa.com → Overview → API → Zone ID; put it in `cdk.json` as
+4. **Zone ID** — publinn.com → Overview → API → Zone ID; put it in `cdk.json` as
    `cloudflareZoneId` (it isn't secret), then `pnpm cdk deploy MoneyvaaApp` and `pnpm migrate`.
 
 5. **Tunnel catch-all** — requests for a writer's domain reach cloudflared with that domain as the
