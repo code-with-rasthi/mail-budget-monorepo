@@ -169,11 +169,9 @@ export function TeamSettings() {
                 <input type="email" name="email" required maxLength={254} placeholder="name@example.com" />
               </Field>
               <Field label="Role">
-                <span className={s.settingsRoleSelect}>
-                  <select name="role" defaultValue="WRITER">
-                    {assignable.map((role) => <option key={role} value={role}>{roles[role]}</option>)}
-                  </select>
-                </span>
+                <select name="role" defaultValue="WRITER">
+                  {assignable.map((role) => <option key={role} value={role}>{roles[role]}</option>)}
+                </select>
               </Field>
               <div className={s.actions}>
                 <Button variant="primary" type="submit">Create invite link</Button>
@@ -229,12 +227,10 @@ export function TeamSettings() {
                           </th>
                           <td>
                             {canChange ? (
-                              <span className={s.settingsRoleSelect}>
-                                <select className={s.select} aria-label={"Role for " + name} value={member.role} disabled={busy}
-                                  onChange={(event) => void updateMember(member, { role: event.target.value as Role })}>
-                                  {assignable.map((role) => <option key={role} value={role}>{roles[role]}</option>)}
-                                </select>
-                              </span>
+                              <select className={s.select} aria-label={"Role for " + name} value={member.role} disabled={busy}
+                                onChange={(event) => void updateMember(member, { role: event.target.value as Role })}>
+                                {assignable.map((role) => <option key={role} value={role}>{roles[role]}</option>)}
+                              </select>
                             ) : roles[member.role]}
                           </td>
                           <td><Badge status={member.status === "ACTIVE" ? "Active" : "Suspended"} /></td>

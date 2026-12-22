@@ -91,6 +91,7 @@ enum SubscriberStatus {
   UNSUBSCRIBED
   BOUNCED
   COMPLAINED
+  SUPPRESSED
 }
 
 enum SubscriberTier {
@@ -212,6 +213,8 @@ model Publication {
   posts           Post[]
   categories      Category[]
   subscribers     Subscriber[]
+  subscriberTransfers SubscriberTransfer[]
+  engagementSegments EngagementSegment[]
   subscriberCustomFields SubscriberCustomField[]
   emailSends      EmailSend[]
   forms           Form[]
@@ -765,11 +768,100 @@ model Subscriber {
 
   publication Publication  @relation(fields: [publicationId], references: [id], onDelete: Cascade)
   emailEvents EmailEvent[]
+  engagementDeliveries EngagementDelivery[]
 
   @@unique([publicationId, email])
+  @@unique([publicationId, id])
   @@index([publicationId, status, tier])
   @@index([publicationId, subscribedAt])
   @@map("subscribers")
+}
+
+enum EngagementSource {
+  LIVE
+  SIMULATED
+}
+
+enum EngagementEventKind {
+  DELIVERED
+  OPENED
+  CLICKED
+  VERIFIED_CLICKED
+  DEFERRED
+  BOUNCED
+  FAILED
+  COMPLAINED
+}
+
+model EngagementSegment {
+  id            String           @id @default(uuid(7)) @db.Uuid
+  publicationId String           @map("publication_id") @db.Uuid
+  name          String
+  source        EngagementSource
+  definition    Json
+  version       Int              @default(1)
+  createdById   String           @map("created_by_id") @db.Uuid
+  archivedAt    DateTime?        @map("archived_at") @db.Timestamptz(3)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@index([publicationId, archivedAt, createdAt])
+  @@map("engagement_segments")
+}
+
+// One acknowledged message per subscriber per campaign, across provider retries.
+model EngagementDelivery {
+  id                 String           @id @default(uuid(7)) @db.Uuid
+  publicationId      String           @map("publication_id") @db.Uuid
+  subscriberId       String           @map("subscriber_id") @db.Uuid
+  source             EngagementSource
+  campaignKey        String           @map("campaign_key")
+  providerReference  String?          @unique @map("provider_reference")
+  sentAt             DateTime         @map("sent_at") @db.Timestamptz(3)
+  openTracking       Boolean          @map("open_tracking")
+  clickTracking      Boolean          @map("click_tracking")
+  verifiedTracking   Boolean          @default(false) @map("verified_tracking")
+
+  subscriber Subscriber @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade)
+  events EngagementDeliveryEvent[]
+
+  @@unique([publicationId, subscriberId, source, campaignKey])
+  @@index([publicationId, source, sentAt])
+  @@map("engagement_deliveries")
+}
+
+model EngagementDeliveryEvent {
+  deliveryId String              @map("delivery_id") @db.Uuid
+  eventKey   String              @map("event_key")
+  kind       EngagementEventKind
+  occurredAt DateTime            @map("occurred_at") @db.Timestamptz(3)
+
+  delivery EngagementDelivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+
+  @@id([deliveryId, eventKey])
+  @@map("engagement_delivery_events")
+}
+
+// Preview fingerprints and transfer receipts. Uploaded CSVs are never stored here.
+model SubscriberTransfer {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  publicationId  String      @map("publication_id") @db.Uuid
+  actorId        String      @map("actor_id") @db.Uuid
+  format         String
+  operation      String
+  fingerprint    String?
+  eligibleRows   Int[]       @default([]) @map("eligible_rows")
+  result         Json?
+  expiresAt      DateTime?   @map("expires_at") @db.Timestamptz(3)
+  completedAt    DateTime?   @map("completed_at") @db.Timestamptz(3)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@index([publicationId, createdAt])
+  @@map("subscriber_transfers")
 }
 
 // ─── Email sending & analytics ───────────────────────────────────────────────

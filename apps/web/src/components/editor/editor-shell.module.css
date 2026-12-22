@@ -580,21 +580,15 @@ body:has(.shell) {
   border-radius: 7px;
 }
 .templatePicker select {
-  appearance: none;
+  --dropdown-inset: 10px;
   width: 100%;
   height: 100%;
   border: 0;
   background: transparent;
-  padding: 0 26px 0 10px;
+  padding: 0 10px;
   font-size: 11px;
   cursor: pointer;
   text-overflow: ellipsis;
-}
-.templatePicker > svg {
-  position: absolute;
-  right: 9px;
-  pointer-events: none;
-  color: #8b8d93;
 }
 .panelToggle {
   width: 30px;
@@ -1321,18 +1315,15 @@ body:has(.shell) {
   margin-left: auto;
 }
 .zoomControl select {
+  --dropdown-inset: 4px;
+  --dropdown-arrow-width: 8px;
+  --dropdown-arrow-gap: 4px;
   width: 60px;
-  padding: 4px 16px 4px 3px;
+  padding: 4px;
   background: transparent;
-  appearance: none;
   border: 0;
   cursor: pointer;
   font-size: 10px;
-}
-.zoomControl svg {
-  position: absolute;
-  right: 2px;
-  pointer-events: none;
 }
 .inspector {
   grid-column: 4;
@@ -1516,21 +1507,17 @@ body:has(.shell) {
   margin-left: auto;
 }
 .paddingUnit select {
+  --dropdown-inset: 4px;
+  --dropdown-arrow-width: 8px;
+  --dropdown-arrow-gap: 4px;
   width: 50px;
-  padding: 4px 14px 4px 4px;
-  appearance: none;
+  padding: 4px;
   border: 0;
   border-radius: 3px;
   background: transparent;
   color: #58647c;
   font-size: 10px;
   cursor: pointer;
-}
-.paddingUnit svg {
-  position: absolute;
-  top: 7px;
-  right: 1px;
-  pointer-events: none;
 }
 .paddingInputs {
   display: grid;
@@ -1652,20 +1639,16 @@ body:has(.shell) {
   font-size: 9px;
 }
 .selectField select {
+  --dropdown-inset: 8px;
+  --dropdown-arrow-width: 8px;
+  --dropdown-arrow-gap: 4px;
   width: 100%;
   height: 100%;
-  appearance: none;
   background: transparent;
   border: 0;
-  padding: 2px 23px 2px 8px;
+  padding: 2px 8px;
   font-size: 10px;
   cursor: pointer;
-}
-.selectField svg {
-  position: absolute;
-  right: 5px;
-  pointer-events: none;
-  color: #8590a5;
 }
 .dimensionRow {
   display: grid;
@@ -2361,14 +2344,16 @@ body:has(.shell) {
   flex-shrink: 0;
 }
 .responsiveDevice select {
-  appearance: none;
+  --dropdown-inset: 4px;
+  --dropdown-arrow-width: 8px;
+  --dropdown-arrow-gap: 4px;
   border: 0;
   background: transparent;
   color: inherit;
   font: inherit;
   font-size: 11px;
   cursor: pointer;
-  padding: 3px 0;
+  padding: 3px 4px;
   max-width: 75px;
   outline-offset: 3px;
 }

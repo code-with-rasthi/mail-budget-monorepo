@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useDashboard } from "@/dashboard/store";
 import { postEditorHref, usePosts } from "@/dashboard/posts-api";
@@ -43,6 +43,8 @@ export const navigation = [
 ];
 export function DashboardShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const engagement = pathname === "/dashboard/subscribers" && searchParams.get("view") === "engagement";
   const { publication, state, setState, message, dismiss, templates } = useDashboard();
   const [newPost, setNewPost] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -62,8 +64,9 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     document.addEventListener("keydown", shortcut);
     return () => document.removeEventListener("keydown", shortcut);
   }, []);
-  const title =
-    pathname === "/dashboard"
+  const title = engagement
+    ? "Engagement segments"
+    : pathname === "/dashboard"
       ? "Good Morning!"
       : (navigation.flatMap((g) => g.links).find((l) => l.href === pathname)?.label ??
         "Your workspace");
@@ -149,6 +152,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
           <label>
             <span className={s.srOnly}>Switch publication</span>
             <select
+              data-select-overlay
               aria-label="Switch publication"
               value={state.selectedId}
               onChange={(e) => {
@@ -207,6 +211,16 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             >
               <Icon name="menu" />
             </Button>
+            {engagement && (
+              <Link
+                href="/dashboard/subscribers"
+                className={s.headerBack}
+                aria-label="Back to subscribers"
+                title="Back to subscribers"
+              >
+                <Icon name="arrow" size={18} />
+              </Link>
+            )}
             <h1>{title}</h1>
           </div>
           <div className={s.headerActions}>

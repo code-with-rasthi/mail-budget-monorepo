@@ -101,6 +101,24 @@ All management routes below are authenticated and publication scoped under `/v1/
 
 Global authenticated endpoints: current account, memberships/publications, creating a publication. Global catalog: `GET /v1/templates?kind=website|email|section` with name, category, preview URL, version and allowed block types. Return copied documents on use, never a live reference to catalog data. Don't expose another publication's saved templates as public catalog entries.
 
+### Subscriber CSV transfers
+
+In the Subscribers dashboard, owners and admins can import Generic CSV or beehiiv files, apply a separate do-not-send list, export eligible free readers or audience records, and view recent transfer receipts. Apply the Prisma migration before enabling the dashboard on an existing database. Set `SUBSCRIBER_TRANSFERS_ENABLED=false` and restart the API to pause transfers. Completed receipts remain available.
+
+The API checks publication permissions on every transfer request and the dashboard origin on POST requests. Confirmations and downloads require a sign-in within the last 30 minutes. Previews expire after 30 minutes. The original CSV stays in browser memory between review and confirmation. The database stores a keyed fingerprint, approved row numbers and a receipt. Confirmation commits the bounded batch atomically and can be retried with the same preview. Imports accept up to 1 MiB and 10,000 data rows. Exports return up to 25,000 matching rows per file, with a continuation for larger audiences.
+
+Import a beehiiv segment for the same newsletter using Active status and no suppression. Import source opt-outs separately before starting the first campaign. Do-not-send imports durably block addresses in the publication, including addresses without an existing subscription. A delivery worker must select only active recipients and recheck their status before sending. The transfer flow does not send campaigns or migrate paid entitlements.
+
+### Email engagement segments
+
+Apply the engagement migration, then open **Subscribers → Engagement segments** in the local dashboard. Import the dummy CSV into an empty test publication and click **Generate test activity**. The simulator creates six sample issues for each active subscriber with a `.test` address, up to 500 addresses per publication. Running it again fills missing sample deliveries. It creates no outbound email and never updates subscriber status. Simulation is restricted to local development and tests, and its records are isolated from the live dataset.
+
+With the supplied 100-reader CSV, expect 600 simulated deliveries. Over a 30-day window, **Frequent clickers**, **Delivery delays**, and **Bounced readers** each match 20 readers. **No recorded clicks** matches 60 readers with at least five deliveries. The current subscriber status controls the active and exportable counts independently of historical matches.
+
+Saved rules support up to eight comparisons joined by All or Any, over messages sent in the last 7, 30, or 90 days. Events are deduplicated per message. Open and click rates use the delivered, tracking-enabled subset. Click-to-open rates use tracked deliveries with a recorded open. Verified metrics also require a verified-click signal. A missing denominator returns an unavailable value. Eligible CSVs reuse the subscriber transfer permissions, recent sign-in check, suppression filter, and audit history.
+
+**Future SES and SNS wiring.** Use the server-only `EngagementEventsService.recordLiveDelivery` and `recordLiveEvent` contracts. The sender should create a durable campaign recipient before contacting SES, reconcile uncertain send outcomes, and register accepted messages using a provider reference namespaced by AWS account and region. Namespace event keys by the verified provider feed. The SNS adapter must verify the notification signature and expected topic before normalizing an event. Buffer valid notifications that arrive before their delivery is registered. A raw SES click maps to `CLICKED`. Enable verified tracking only after adding a trusted bot-filtering signal. The future campaign worker can resolve a saved live segment by ID and version through `resolveLiveAudience`, then recheck subscriber eligibility immediately before each delivery attempt. The app exposes no live ingestion endpoint or active sender yet.
+
 Public endpoints, resolved to a publication by verified host/subdomain, must return **published** data only: site/page config, article by slug, archive with search/category/cursor, subscription/confirmation, and unsubscribe. Rate-limit and validate public writes. Profile/canonical URLs must use the publication's resolved public host, not `/editor` or an arbitrary client origin. Render published pages/articles on the server for SEO, Open Graph metadata and social sharing.
 
 Example draft request (shape, not an existing route):
