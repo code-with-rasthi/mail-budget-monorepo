@@ -109,16 +109,6 @@ The API checks publication permissions on every transfer request and the dashboa
 
 Import a beehiiv segment for the same newsletter using Active status and no suppression. Import source opt-outs separately before starting the first campaign. Do-not-send imports durably block addresses in the publication, including addresses without an existing subscription. A delivery worker must select only active recipients and recheck their status before sending. The transfer flow does not send campaigns or migrate paid entitlements.
 
-### Email engagement segments
-
-Apply the engagement migration, then open **Subscribers → Engagement segments** in the local dashboard. Import the dummy CSV into an empty test publication and click **Generate test activity**. The simulator creates six sample issues for each active subscriber with a `.test` address, up to 500 addresses per publication. Running it again fills missing sample deliveries. It creates no outbound email and never updates subscriber status. Simulation is restricted to local development and tests, and its records are isolated from the live dataset.
-
-With the supplied 100-reader CSV, expect 600 simulated deliveries. Over a 30-day window, **Frequent clickers**, **Delivery delays**, and **Bounced readers** each match 20 readers. **No recorded clicks** matches 60 readers with at least five deliveries. The current subscriber status controls the active and exportable counts independently of historical matches.
-
-Saved rules support up to eight comparisons joined by All or Any, over messages sent in the last 7, 30, or 90 days. Events are deduplicated per message. Open and click rates use the delivered, tracking-enabled subset. Click-to-open rates use tracked deliveries with a recorded open. Verified metrics also require a verified-click signal. A missing denominator returns an unavailable value. Eligible CSVs reuse the subscriber transfer permissions, recent sign-in check, suppression filter, and audit history.
-
-**Live data.** The newsletter sender registers each accepted SES message with `EngagementEventsService.recordLiveDelivery` (reference `ses:<message id>`, campaign key = the send), and `EmailEventsService` passes SES events from the queue to `recordLiveEvent`. Verified tracking stays off until there is a trusted bot-filtering signal. A future campaign worker can resolve a saved live segment by ID and version through `resolveLiveAudience`, then recheck subscriber eligibility immediately before each delivery attempt.
-
 Public endpoints, resolved to a publication by verified host/subdomain, must return **published** data only: site/page config, article by slug, archive with search/category/cursor, subscription/confirmation, and unsubscribe. Rate-limit and validate public writes. Profile/canonical URLs must use the publication's resolved public host, not `/editor` or an arbitrary client origin. Render published pages/articles on the server for SEO, Open Graph metadata and social sharing.
 
 Example draft request (shape, not an existing route):
@@ -147,7 +137,7 @@ Use optimistic concurrency (`version` or ETag/If-Match). Reject stale saves with
 
 1. Validate membership, required title/slug/author/body, assets/categories and allowed document schema. Check unique slug and expected revision.
 2. Build a website post revision and/or immutable campaign snapshot. The client chooses web, email or both; one click may orchestrate the two operations, but the results and errors remain distinct.
-3. A campaign captures content, metadata, ordered author snapshots, email layout, template version, sender identity, subscriber segment/snapshot policy, public URL and asset versions. Scheduling uses explicit UTC instants plus user timezone for display.
+3. A campaign captures content, metadata, ordered author snapshots, email layout, template version, sender identity, recipient snapshot policy, public URL and asset versions. Scheduling uses explicit UTC instants plus user timezone for display.
 4. In one transaction create campaign state and an outbox entry. A worker processes the outbox and creates recipient deliveries. Require an idempotency key for user send actions and a unique `(campaignId, subscriberId)` key. At-least-once processing requires deduplication and provider-aware retry handling; do not promise exactly-once delivery.
 5. Revalidate the email renderer on the server. Existing `prepareArticleEmail` and `renderNewsletter` provide the source behavior: structured body, presentation tables, inline styles, absolute hosted images, subject/preheader and validation issues. Resolve unsubscribe/link tokens per recipient, produce a plain-text alternative and preserve final send artifacts. Never accept arbitrary client HTML as trusted output.
 6. Verify sender/domain status; apply publication and provider suppression rules immediately before send. Do not email unsubscribed, bounced or complaint-suppressed recipients. Handle worker retries, cancellation and schedule changes with explicit campaign states and leases.
@@ -175,7 +165,7 @@ Provider-generated DNS records and verification checks must come from the select
 4. **Subscribers and delivery:** consent/subscription confirmation, unsubscribe/suppression, verified sender, one campaign worker and webhooks. Test duplicate sends/retries, stale revisions, scheduled cancellation, unsubscribe during a queued send and profile/template edits after snapshot creation.
 5. **Custom domains and statistics:** ownership/DNS/TLS, free subdomains, delivery/aggregate reporting and audit visibility.
 
-Backend work is ready to start with steps 1–2 while additional website pages are designed. Keep a vertical slice working before adding billing, complex segmentation, automation journeys or advanced analytics. Those are not required by the current frontend MVP.
+Backend work is ready to start with steps 1–2 while additional website pages are designed. Keep a vertical slice working before adding billing, automation journeys or advanced analytics. Those are not required by the current frontend MVP.
 
 ## Services forms and Custom HTML
 

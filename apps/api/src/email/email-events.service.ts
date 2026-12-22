@@ -9,15 +9,9 @@ import {
   ReceiveMessageCommand,
   SQSClient,
 } from '@aws-sdk/client-sqs';
-import type {
-  EmailEventType,
-  EngagementEventKind,
-  Prisma,
-} from '../generated/prisma/client.js';
+import type { EmailEventType, Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { EngagementEventsService } from '../subscribers/engagement-events.service.js';
 import { EmailConfig } from './email.config.js';
-import { sesReference } from './newsletters.service.js';
 
 /** The parts of an SES event (configuration set -> SNS -> SQS, raw delivery) we read. */
 export interface SesEvent {
@@ -26,16 +20,6 @@ export interface SesEvent {
   bounce?: { bounceType?: string };
   click?: { link?: string };
 }
-
-const ENGAGEMENT_KINDS: Record<string, EngagementEventKind | undefined> = {
-  Delivery: 'DELIVERED',
-  Open: 'OPENED',
-  Click: 'CLICKED',
-  Bounce: 'BOUNCED',
-  Complaint: 'COMPLAINED',
-  DeliveryDelay: 'DEFERRED',
-  Reject: 'FAILED',
-};
 
 /**
  * Reads SES delivery, open, click, bounce and complaint events from the queue and
@@ -54,7 +38,6 @@ export class EmailEventsService
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: EmailConfig,
-    private readonly engagement: EngagementEventsService,
   ) {}
 
   onApplicationBootstrap() {
@@ -130,26 +113,8 @@ export class EmailEventsService
     const tracking = delivery.send.publication.emailSettings;
     if (event.eventType === 'Open' && tracking?.trackOpens === false) return;
     if (event.eventType === 'Click' && tracking?.trackClicks === false) return;
-    await this.recordNewsletterEvent(event, delivery, messageId, now);
-    // The same event for engagement segments, which also use delays and soft bounces.
-    const kind = ENGAGEMENT_KINDS[event.eventType ?? ''];
-    if (kind)
-      await this.engagement.recordLiveEvent({
-        providerReference: sesReference(messageId),
-        eventKey: kind, // segments only ask whether it happened
-        kind,
-        occurredAt: now,
-        permanentBounce: event.bounce?.bounceType === 'Permanent',
-      });
-  }
+    const { sendId, subscriberId } = delivery;
 
-  /** Counts on the send, and stops email to addresses that bounced or complained. */
-  private async recordNewsletterEvent(
-    event: SesEvent,
-    { sendId, subscriberId }: { sendId: string; subscriberId: string },
-    messageId: string,
-    now: Date,
-  ) {
     let type: EmailEventType;
     let counter: keyof Prisma.EmailSendUpdateInput;
     let url: string | null = null;

@@ -284,24 +284,6 @@ describe('Newsletters by email (e2e)', () => {
         where: { id: bob.subscriberId },
       });
       expect(bobRow.status).toBe('BOUNCED');
-
-      // The same results feed live engagement segments.
-      const segment = async (metric: string) => {
-        const { body } = await as
-          .post(`${base}/engagement-segments/preview`, {
-            source: 'LIVE',
-            definition: {
-              days: 30,
-              match: 'all',
-              rules: [{ metric, operator: 'gte', value: 1 }],
-            },
-          })
-          .set('Origin', new URL(app.get(EmailConfig).webOrigin).origin)
-          .expect(200);
-        return body.items.map((i: { email: string }) => i.email);
-      };
-      expect(await segment('clicks')).toEqual([`ada@${runId}.test`]);
-      expect(await segment('bounces')).toEqual([`bob@${runId}.test`]);
     });
 
     it('emails a team invitation, and a writer can only test their own drafts', async () => {
