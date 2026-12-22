@@ -9,13 +9,13 @@ import {
 import type { BlockStyle } from "../components/editor/mock-data";
 import { PublicationImagePicker } from "./publication-image-picker";
 import { headerFieldUsesAlignment, SAMPLE_EMAIL_HEADER_IMAGE } from "../puck/newsletter/article-header";
-import type { ArticleHeaderField, ArticleHeaderFieldStyle, EmailHeaderImage } from "../puck/newsletter/model";
+import type { ArticleHeaderField, ArticleHeaderFieldStyle, EmailHeaderImage, ReadOnlinePosition } from "../puck/newsletter/model";
 import { EMAIL_FONTS, normalizedEmailStyle } from "../puck/newsletter/render";
 import styles from "./newsletter-editor.module.css";
 
 export function EmailHeaderFieldInspector({
   field, value, disabled, onChange, headerText, onHeaderText, publicationId, image, onImage,
-  welcome = false,
+  welcome = false, readOnlinePosition, onReadOnlinePosition,
 }: {
   field: ArticleHeaderField;
   value: Partial<BlockStyle>;
@@ -27,6 +27,8 @@ export function EmailHeaderFieldInspector({
   image: EmailHeaderImage;
   onImage: (image: EmailHeaderImage) => void;
   welcome?: boolean;
+  readOnlinePosition: ReadOnlinePosition;
+  onReadOnlinePosition: (position: ReadOnlinePosition) => void;
 }) {
   const style = normalizedEmailStyle(value);
   return (
@@ -37,6 +39,13 @@ export function EmailHeaderFieldInspector({
             Text
             <textarea value={headerText} onChange={(event) => onHeaderText(event.target.value)} />
           </label>
+        </Disclosure>
+      )}
+      {field === "readOnline" && (
+        <Disclosure title="Layout" initialOpen>
+          <SelectField label="Position" value={readOnlinePosition === "top" ? "Top of header" : "Bottom of header"}
+            options={["Top of header", "Bottom of header"]}
+            onChange={(position) => onReadOnlinePosition(position === "Top of header" ? "top" : "bottom")} />
         </Disclosure>
       )}
       {field === "cover" ? (

@@ -3,21 +3,15 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { canEditPublication, toPublication, useAccount } from "@/dashboard/account";
 import { useDashboard } from "@/dashboard/store";
-import { initials, makeId, type Member, type Publication } from "@/dashboard/model";
+import { type Publication } from "@/dashboard/model";
 import { api, type ApiError } from "@/lib/api";
-import { publicationPostsHref } from "@/lib/editor-routes";
-import {
-  CATEGORIES,
-  SITE_DOMAIN,
-  slugify,
-  type ApiPublication,
-  type MailingAddress,
-} from "@/lib/publication";
+import { CATEGORIES, siteUrl, type ApiPublication, type MailingAddress } from "@/lib/publication";
 import { imageProblem, uploadImage } from "@/lib/upload";
-import { Icon } from "./icon";
 import { SubscriberOnboardingPanel } from "./subscriber-onboarding-settings";
+import { SettingsToggle } from "./settings-toggle";
 import { WelcomeEmailSettings } from "./welcome-email-settings";
-import { Badge, Button, DemoNote, Empty, Field, Modal, PageIntro, Panel, Search } from "./ui";
+import { TeamSettings } from "./team-settings";
+import { Badge, Button, Field, Modal, Panel, Tabs } from "./ui";
 import s from "./dashboard.module.css";
 /** Merges a publication the API returned into the dashboard state. */
 function useApplyPublication() {
@@ -32,217 +26,10 @@ function useApplyPublication() {
     }));
 }
 
-function CreatePublication({ onClose }: { onClose: () => void }) {
-  const { setState, notify } = useDashboard();
-  const { me } = useAccount();
-  const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
-  const [slugEdited, setSlugEdited] = useState(false);
-  const [error, setError] = useState<ApiError | null>(null);
-  const [busy, setBusy] = useState(false);
-  const address = slugEdited ? slug : slugify(name);
-
-  async function create(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const data = new FormData(e.currentTarget);
-    setBusy(true);
-    setError(null);
-    try {
-      const created = await api<ApiPublication>("/publications", {
-        method: "POST",
-        body: {
-          name: name.trim(),
-          slug: address,
-          description: String(data.get("description")).trim() || null,
-          category: String(data.get("category")) || null,
-        },
-      });
-      // Created here with everything onboarding asks for, so it is finished straight away.
-      const finished = await api<ApiPublication>("/publications/" + created.id, {
-        method: "PATCH",
-        body: { onboardingCompleted: true },
-      });
-      const publication = toPublication(finished, me);
-      setState((st) => ({
-        ...st,
-        selectedId: publication.id,
-        publications: [...st.publications, publication],
-        members: [
-          ...st.members,
-          {
-            id: makeId("member"),
-            publicationId: publication.id,
-            name: me.name ?? me.email,
-            email: me.email,
-            role: "Owner",
-          },
-        ],
-        selectedWeb: { ...st.selectedWeb, [publication.id]: "cloudline" },
-        selectedEmail: { ...st.selectedEmail, [publication.id]: "weekly-letter" },
-      }));
-      notify(publication.name + " created and selected.");
-      onClose();
-    } catch (err) {
-      setError(err as ApiError);
-      setBusy(false);
-    }
-  }
-  const slugError = error?.field("slug");
-  const nameError = error?.field("name");
-  return (
-    <Modal title="Create a publication" onClose={onClose}>
-      <form onSubmit={create}>
-        <Field label="Publication name" error={nameError}>
-          <input
-            name="name"
-            required
-            maxLength={100}
-            placeholder="Your Publication"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            aria-invalid={!!nameError || undefined}
-          />
-        </Field>
-        <Field
-          label="Website address"
-          error={slugError}
-          hint={
-            (address || "your-publication") + "." + SITE_DOMAIN + " · You can change this later."
-          }
-        >
-          <input
-            name="slug"
-            required
-            minLength={3}
-            maxLength={40}
-            pattern="[a-z0-9]+(-[a-z0-9]+)*"
-            placeholder="your-publication"
-            value={address}
-            onChange={(e) => {
-              setSlugEdited(true);
-              setSlug(e.target.value.toLowerCase());
-            }}
-            aria-invalid={!!slugError || undefined}
-          />
-        </Field>
-        <Field label="A few words about your publication">
-          <textarea
-            name="description"
-            maxLength={500}
-            placeholder="What will your readers discover here?"
-          />
-        </Field>
-        <Field label="Category">
-          <select name="category" defaultValue="">
-            <option value="">Choose a category</option>
-            {CATEGORIES.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </select>
-        </Field>
-        {error && !slugError && !nameError && (
-          <p className={s.error} role="alert">
-            {error.message}
-          </p>
-        )}
-        <div className={s.formActions}>
-          <Button onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="primary" disabled={busy || !name.trim()}>
-            {busy ? "Creating…" : "Create publication"}
-          </Button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-export function PublicationsScreen() {
-  const { state, setState } = useDashboard();
-  const [query, setQuery] = useState("");
-  const [creating, setCreating] = useState(false);
-  const filtered = state.publications.filter((p) =>
-    p.name.toLowerCase().includes(query.toLowerCase().trim()),
-  );
-  const count = state.publications.length;
-  return (
-    <>
-      <PageIntro description="Your publications, each with its own stories, audience and identity.">
-        <Button variant="primary" onClick={() => setCreating(true)}>
-          <Icon name="plus" size={15} />
-          New publication
-        </Button>
-      </PageIntro>
-      <div className={s.toolbar}>
-        <p className={s.muted}>
-          {count} {count === 1 ? "publication" : "publications"} in your workspace
-        </p>
-        <Search value={query} onChange={setQuery} placeholder="Search your publications" />
-      </div>
-      <div className={s.publicationGrid}>
-        {filtered.map((p) => (
-          <Panel className={s.publicationCard} key={p.id}>
-            <div className={s.publicationCardHeader}>
-              <PublicationMark publication={p} />
-              <div>
-                <h3>{p.name}</h3>
-                <small className={s.muted}>
-                  {p.slug}.{SITE_DOMAIN} · {p.role ?? "Owner"}
-                </small>
-              </div>
-              {state.selectedId === p.id && <Badge status="Active">Selected</Badge>}
-            </div>
-            {p.description ? (
-              <p>{p.description}</p>
-            ) : (
-              <p className={s.muted}>No description yet.</p>
-            )}
-            <div className={s.publicationStats}>
-              <div>
-                <strong>
-                  {state.subscribers
-                    .filter((s) => s.publicationId === p.id)
-                    .length.toLocaleString("en-US")}
-                </strong>
-                Subscribers
-              </div>
-              <a className={s.textLink} href={publicationPostsHref(p.id)}>
-                View posts
-              </a>
-            </div>
-            <div className={s.actions}>
-              <Link
-                href="/dashboard"
-                className={s.button + " " + (state.selectedId === p.id ? s.secondary : s.primary)}
-                onClick={() => setState((st) => ({ ...st, selectedId: p.id }))}
-              >
-                Open publication
-                <Icon name="arrow" size={13} />
-              </Link>
-              {state.selectedId === p.id && (
-                <Link href="/dashboard/settings" className={s.button + " " + s.ghost}>
-                  Settings
-                  <Icon name="settings" size={13} />
-                </Link>
-              )}
-            </div>
-          </Panel>
-        ))}
-      </div>
-      {!filtered.length && (
-        <Empty title="No matching publications" description="Try another name.">
-          <Button onClick={() => setQuery("")}>Clear search</Button>
-        </Empty>
-      )}
-      {creating && <CreatePublication onClose={() => setCreating(false)} />}
-    </>
-  );
-}
-
 /** The uploaded logo, or the publication's initials. */
 function PublicationMark({ publication }: { publication: Publication }) {
   return (
-    <span className={s.publicationAvatar} style={{ background: publication.color }}>
+    <span className={s.publicationAvatar}>
       {publication.logoUrl ? (
         // Cloudinary URLs; next/image would need the host configured.
         // eslint-disable-next-line @next/next/no-img-element
@@ -263,134 +50,223 @@ function ReadOnlyNote({ publication }: { publication: Publication }) {
   );
 }
 
-function GeneralSettings() {
+const tabs = [
+  { value: "general", label: "General" },
+  { value: "team", label: "Team" },
+  { value: "billing", label: "Plan & billing" },
+  { value: "payments", label: "Payments" },
+  { value: "notifications", label: "Notifications" },
+  { value: "welcome-email", label: "Welcome email" },
+  { value: "subscriber-onboarding", label: "Subscriber onboarding" },
+];
+
+function SettingsToolbar({ tab, onTab, children }: {
+  tab: string;
+  onTab: (tab: string) => void;
+  children?: React.ReactNode;
+}) {
   return (
-    <>
-      <PublicationDetailsSettings />
-      <MailingAddressSettings />
-    </>
+    <div className={s.settingsToolbar}>
+      <Tabs items={tabs} value={tab} onChange={onTab} label="Publication settings" />
+      {children}
+    </div>
   );
 }
 
-function PublicationDetailsSettings() {
+const timeZones = ["UTC", ...Intl.supportedValuesOf("timeZone")];
+
+function settingsValues(publication: Publication) {
+  return {
+    name: publication.name,
+    description: publication.description,
+    slug: publication.slug,
+    category: publication.category ?? "",
+    timezone: publication.timezone ?? "UTC",
+    sender: publication.sender,
+    replyTo: publication.replyTo,
+  };
+}
+
+function GeneralSettings({ onTab }: { onTab: (tab: string) => void }) {
   const { publication, setState, notify, record } = useDashboard();
   const apply = useApplyPublication();
   const editable = canEditPublication(publication);
-  const [error, setError] = useState<ApiError | null>(null);
+  const saved = settingsValues(publication);
+  const [draft, setDraft] = useState(saved);
+  const [error, setError] = useState<ApiError>();
   const [busy, setBusy] = useState(false);
-  async function save(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const data = new FormData(e.currentTarget);
-    const sender = String(data.get("sender")).trim();
-    const replyTo = String(data.get("replyTo")).trim().toLowerCase();
+  const [deleting, setDeleting] = useState(false);
+  const dirty = Object.keys(saved).some((key) => draft[key as keyof typeof saved] !== saved[key as keyof typeof saved]);
+  const nameError = !draft.name.trim() ? "Your publication needs a name." : error?.field("name");
+  const slugError = error?.field("slug");
+  const timezoneError = error?.field("timezone");
+
+  function change(key: keyof typeof saved, value: string) {
+    setDraft((current) => ({ ...current, [key]: value }));
+    setError(undefined);
+  }
+
+  async function save(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editable || !dirty || nameError || busy) return;
+    const { sender, replyTo, ...details } = draft;
     setBusy(true);
-    setError(null);
+    setError(undefined);
     try {
       const updated = await api<ApiPublication>("/publications/" + publication.id, {
         method: "PATCH",
         body: {
-          name: String(data.get("name")).trim(),
-          slug: String(data.get("slug")).trim().toLowerCase(),
-          description: String(data.get("description")).trim() || null,
-          category: String(data.get("category")) || null,
+          ...details,
+          name: details.name.trim(),
+          description: details.description.trim() || null,
+          slug: details.slug.trim().toLowerCase(),
+          category: details.category || null,
         },
       });
       apply(updated);
-      // Sender details are kept in the dashboard until email sending is connected.
-      setState((st) => ({
-        ...st,
-        publications: st.publications.map((p) =>
-          p.id === publication.id ? { ...p, sender: sender || p.sender, replyTo } : p,
+      const replyAddress = replyTo.trim().toLowerCase();
+      const senderName = sender.trim() || publication.sender;
+      setState((current) => ({
+        ...current,
+        publications: current.publications.map((item) =>
+          item.id === publication.id ? { ...item, sender: senderName, replyTo: replyAddress } : item,
         ),
       }));
+      setDraft({
+        name: updated.name,
+        description: updated.description ?? "",
+        slug: updated.slug,
+        category: updated.category ?? "",
+        timezone: updated.timezone ?? "UTC",
+        sender: senderName,
+        replyTo: replyAddress,
+      });
       record("Updated the publication details.");
       notify("Publication details saved.");
-    } catch (err) {
-      setError(err as ApiError);
+    } catch (problem) {
+      setError(problem as ApiError);
     } finally {
       setBusy(false);
     }
   }
-  const slugError = error?.field("slug");
-  const nameError = error?.field("name");
+
   return (
-    <Panel className={s.settingsPanel}>
-      <h2>Publication details</h2>
-      <p>The essentials that help readers get to know you.</p>
-      {!editable && <ReadOnlyNote publication={publication} />}
-      <form onSubmit={save}>
-        <fieldset className={s.plainFieldset} disabled={!editable || busy}>
-          <Field label="Publication name" error={nameError}>
-            <input
-              name="name"
-              defaultValue={publication.name}
-              required
-              maxLength={100}
-              aria-invalid={!!nameError || undefined}
-            />
-          </Field>
-          <Field label="Description">
-            <textarea name="description" defaultValue={publication.description} maxLength={500} />
-          </Field>
-          <div className={s.fieldRow}>
-            <Field
-              label="Website address"
-              error={slugError}
-              hint={
-                "Your site is at " +
-                publication.slug +
-                "." +
-                SITE_DOMAIN +
-                ". Changing this breaks links to the old address."
-              }
-            >
-              <input
-                name="slug"
-                defaultValue={publication.slug}
-                required
-                minLength={3}
-                maxLength={40}
-                pattern="[a-z0-9]+(-[a-z0-9]+)*"
-                aria-invalid={!!slugError || undefined}
-              />
-            </Field>
-            <Field label="Category">
-              <select name="category" defaultValue={publication.category ?? ""}>
-                <option value="">No category</option>
-                {CATEGORIES.map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
-              </select>
-            </Field>
+    <>
+      <SettingsToolbar tab="general" onTab={onTab}>
+        {editable && (
+          <div className={s.actions}>
+            {dirty && <Button disabled={busy} onClick={() => { setDraft(saved); setError(undefined); }}>Discard</Button>}
+            <Button form="publication-details" type="submit" variant="primary" disabled={!dirty || !!nameError || busy}>
+              {busy ? "Saving…" : "Save changes"}
+            </Button>
           </div>
-          <div className={s.fieldRow}>
-            <Field label="Email sender name" hint="Used once email sending is connected.">
-              <input name="sender" defaultValue={publication.sender} maxLength={100} />
-            </Field>
-            <Field label="Reply-to address" hint="Used once email sending is connected.">
-              <input
-                type="email"
-                name="replyTo"
-                defaultValue={publication.replyTo}
-                maxLength={200}
-              />
-            </Field>
-          </div>
-          {error && !slugError && !nameError && (
-            <p className={s.error} role="alert">
-              {error.message}
-            </p>
+        )}
+      </SettingsToolbar>
+      {dirty && (
+        <div className={s.settingsUnsaved} role="status">
+          <strong>You have unsaved changes</strong>
+          {nameError && <p>Enter a publication name to save.</p>}
+        </div>
+      )}
+      <div className={s.settingsGeneralGrid}>
+        <div className={s.settingsStack}>
+          <Panel className={s.settingsPanel}>
+            <h2>Publication details</h2>
+            <p>Shown on your website and in your emails.</p>
+            {!editable && <ReadOnlyNote publication={publication} />}
+            <form id="publication-details" onSubmit={save}>
+              <fieldset className={s.plainFieldset + " " + s.fieldStack} disabled={!editable || busy}>
+                <Field label="Publication name" error={nameError}>
+                  <input required maxLength={100} value={draft.name} placeholder="Enter a name"
+                    aria-invalid={!!nameError || undefined} onChange={(event) => change("name", event.target.value)} />
+                </Field>
+                <Field label="Description" error={error?.field("description")}>
+                  <textarea maxLength={500} value={draft.description} onChange={(event) => change("description", event.target.value)} />
+                </Field>
+                <div className={s.fieldRow}>
+                  <Field label="Category" error={error?.field("category")}>
+                    <select value={draft.category} onChange={(event) => change("category", event.target.value)}>
+                      <option value="">No category</option>
+                      {CATEGORIES.map((category) => <option key={category}>{category}</option>)}
+                      {draft.category && !CATEGORIES.includes(draft.category) && <option>{draft.category}</option>}
+                    </select>
+                  </Field>
+                  <Field label="Time zone" error={timezoneError}>
+                    <select value={draft.timezone} aria-invalid={!!timezoneError || undefined}
+                      onChange={(event) => change("timezone", event.target.value)}>
+                      {!timeZones.includes(draft.timezone) && <option>{draft.timezone}</option>}
+                      {timeZones.map((zone) => <option key={zone}>{zone}</option>)}
+                    </select>
+                  </Field>
+                </div>
+                <details className={s.settingsAdvanced} open={slugError ? true : undefined}
+                  onInvalid={(event) => { event.currentTarget.open = true; }}>
+                  <summary>Website address</summary>
+                  <div className={s.fieldStack}>
+                    <Field label="Website address" error={slugError}
+                      hint={new URL(siteUrl(publication.slug)).host + " · Changing the address breaks old links."}>
+                      <input required minLength={3} maxLength={40} pattern="[a-z0-9]+(-[a-z0-9]+)*" value={draft.slug}
+                        aria-invalid={!!slugError || undefined} onChange={(event) => change("slug", event.target.value.toLowerCase())} />
+                    </Field>
+                    <p>Your sender name and reply-to address are in <Link className={s.textLink} href="/dashboard/email">Email settings</Link>.</p>
+                  </div>
+                </details>
+                {error && <p className={s.settingsError} role="alert">{error.message}</p>}
+              </fieldset>
+            </form>
+          </Panel>
+          {(publication.permissions?.includes("publication.delete") ?? publication.role === "Owner") && (
+            <Panel className={s.settingsDelete}>
+              <div>
+                <h2>Delete publication</h2>
+                <p>Removes this publication and takes its website, posts and subscriber list out of service.</p>
+              </div>
+              <Button variant="danger" disabled={busy} onClick={() => setDeleting(true)}>Delete publication</Button>
+            </Panel>
           )}
-          {editable && (
-            <div className={s.formActions}>
-              <Button variant="primary" type="submit">
-                {busy ? "Saving…" : "Save changes"}
-              </Button>
-            </div>
-          )}
-        </fieldset>
+          <MailingAddressSettings />
+        </div>
+        <BrandingSettings />
+      </div>
+      {deleting && <DeletePublication publication={publication} onClose={() => setDeleting(false)} />}
+    </>
+  );
+}
+
+function DeletePublication({ publication, onClose }: { publication: Publication; onClose: () => void }) {
+  const [confirmation, setConfirmation] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function remove(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || confirmation !== publication.slug) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api("/publications/" + publication.id, { method: "DELETE" });
+      window.location.replace("/dashboard/publications");
+    } catch (problem) {
+      setError((problem as ApiError).message);
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title="Delete publication?" onClose={() => { if (!busy) onClose(); }}>
+      <form onSubmit={remove}>
+        <p className={s.settingsDialogText}>This will remove {publication.name} from your workspace and take its website offline.</p>
+        <Field label={"Type " + publication.slug + " to confirm"}>
+          <input value={confirmation} autoComplete="off" spellCheck={false} disabled={busy}
+            onChange={(event) => setConfirmation(event.target.value)} />
+        </Field>
+        {error && <p className={s.settingsError} role="alert">{error}</p>}
+        <div className={s.formActions}>
+          <Button onClick={onClose} disabled={busy}>Cancel</Button>
+          <Button type="submit" variant="danger" disabled={busy || confirmation !== publication.slug}>
+            {busy ? "Deleting…" : "Delete publication"}
+          </Button>
+        </div>
       </form>
-    </Panel>
+    </Modal>
   );
 }
 
@@ -401,18 +277,13 @@ const addressFields = [
   { key: "postalCode", label: "Postal code", autoComplete: "postal-code", maxLength: 32 },
   { key: "country", label: "Country", autoComplete: "country-name", maxLength: 80 },
 ] as const;
-const blankAddress: MailingAddress = {
-  street: "",
-  city: "",
-  region: "",
-  postalCode: "",
-  country: "",
-};
+const blankAddress: MailingAddress = { street: "", city: "", region: "", postalCode: "", country: "" };
 
 function MailingAddressSettings() {
   const { publication, notify } = useDashboard();
   const apply = useApplyPublication();
   const editable = canEditPublication(publication);
+  const heading = useRef<HTMLHeadingElement>(null);
   const saved = publication.mailingAddressFields ?? blankAddress;
   const [address, setAddress] = useState(saved);
   const [busy, setBusy] = useState(false);
@@ -420,19 +291,20 @@ function MailingAddressSettings() {
   const changed = addressFields.some(({ key }) => address[key] !== saved[key]);
   const hasAddress = addressFields.some(({ key }) => address[key].trim());
 
+  useEffect(() => {
+    if (window.location.hash === "#mailing-address") heading.current?.scrollIntoView();
+  }, []);
+
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!changed || busy) return;
     setBusy(true);
     setError(null);
     try {
-      const updated = await api<ApiPublication>(
-        "/publications/" + publication.id + "/mailing-address",
-        {
-          method: "PUT",
-          body: { address: hasAddress ? address : null },
-        },
-      );
+      const updated = await api<ApiPublication>("/publications/" + publication.id + "/mailing-address", {
+        method: "PUT",
+        body: { address: hasAddress ? address : null },
+      });
       apply(updated);
       setAddress(updated.mailingAddressFields ?? blankAddress);
       notify("Mailing address saved.");
@@ -462,33 +334,20 @@ function MailingAddressSettings() {
 
   return (
     <Panel className={s.settingsPanel}>
-      <h2>Mailing address</h2>
+      <h2 id="mailing-address" ref={heading}>Mailing address</h2>
       <p>This address appears in the footer of your publication’s emails.</p>
       {publication.mailingAddress && !publication.mailingAddressFields && (
         <p className={s.info}>The current mailing address is {publication.mailingAddress}</p>
       )}
       <form onSubmit={save}>
-        <fieldset className={s.plainFieldset} disabled={!editable || busy}>
+        <fieldset className={s.plainFieldset + " " + s.fieldStack} disabled={!editable || busy}>
           {field(addressFields[0])}
           <div className={s.fieldRow}>{addressFields.slice(1, 3).map(field)}</div>
           <div className={s.fieldRow}>{addressFields.slice(3).map(field)}</div>
-          {error && (
-            <p className={s.error} role="alert">
-              {error.message}
-            </p>
-          )}
+          {error && <p className={s.settingsError} role="alert">{error.message}</p>}
           {editable && (
             <div className={s.formActions}>
-              <Button
-                type="button"
-                disabled={!changed}
-                onClick={() => {
-                  setAddress(saved);
-                  setError(null);
-                }}
-              >
-                Cancel
-              </Button>
+              <Button type="button" disabled={!changed} onClick={() => { setAddress(saved); setError(null); }}>Cancel</Button>
               <Button variant="primary" type="submit" disabled={!changed}>
                 {busy ? "Saving…" : "Save address"}
               </Button>
@@ -551,30 +410,22 @@ function BrandingSettings() {
   }
 
   return (
-    <Panel className={s.settingsPanel}>
-      <h2>Branding</h2>
-      <p>Your logo, used across your website and emails.</p>
+    <Panel className={s.settingsPanel + " " + s.settingsLogo}>
+      <h2>Logo</h2>
+      <p>PNG, JPG, WebP or GIF up to 5 MB. A square image works best.</p>
       {!editable && <ReadOnlyNote publication={publication} />}
       <form onSubmit={save}>
         <fieldset className={s.plainFieldset} disabled={!editable || busy}>
           <div className={s.brandingPreview}>
             <PublicationMark publication={{ ...publication, logoUrl: shown }} />
-            <div>
-              <h3>{publication.name}</h3>
-              <small className={s.muted}>
-                {logo ? logo.name : shown ? "Current logo" : "No logo · showing your initials"}
-              </small>
-            </div>
           </div>
           {editable && (
             <div className={s.logoActions}>
-              <Button onClick={() => input.current?.click()}>
-                <Icon name="image" size={14} />
-                {shown ? "Replace logo" : "Upload logo"}
+              <Button variant="soft" onClick={() => input.current?.click()}>
+                {shown ? "Change logo" : "Upload logo"}
               </Button>
               {shown && (
                 <Button
-                  variant="ghost"
                   onClick={() => {
                     setLogo(publication.logoUrl ? null : undefined);
                     setPreview(null);
@@ -604,9 +455,9 @@ function BrandingSettings() {
               />
             </div>
           )}
-          <p className={s.muted}>PNG, JPG, WebP or GIF, up to 5 MB. A square image works best.</p>
+          {logo && <p className={s.settingsDialogText}>{logo.name}</p>}
           {error && (
-            <p className={s.error} role="alert">
+            <p className={s.settingsError} role="alert">
               {error}
             </p>
           )}
@@ -622,242 +473,135 @@ function BrandingSettings() {
     </Panel>
   );
 }
-function TeamSettings() {
-  const { publication, members, setState, notify } = useDashboard();
-  const [adding, setAdding] = useState(false);
-  const [error, setError] = useState("");
-  const [removing, setRemoving] = useState<Member | null>(null);
-  function add(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const data = new FormData(e.currentTarget);
-    const name = String(data.get("name")).trim();
-    const email = String(data.get("email")).trim().toLowerCase();
-    if (!name) return setError("Enter the member’s name.");
-    if (members.some((m) => m.email.toLowerCase() === email))
-      return setError("This person is already on the demo team.");
-    setState((st) => ({
-      ...st,
-      members: [
-        ...st.members,
-        {
-          id: makeId("member"),
-          publicationId: publication.id,
-          name,
-          email,
-          role: data.get("role") as Member["role"],
-        },
-      ],
-    }));
-    notify("Sample team member added. No invitation email was sent.");
-    setAdding(false);
-  }
-  return (
-    <Panel className={s.settingsPanel}>
-      <div className={s.sectionHeader}>
-        <h2>Your team</h2>
-        <Button
-          onClick={() => {
-            setError("");
-            setAdding(true);
-          }}
-        >
-          <Icon name="plus" size={14} />
-          Add demo member
-        </Button>
-      </div>
-      <p>Good publications are built together. Explore a sample team.</p>
-      {members.map((member) => (
-        <div className={s.teamRow} key={member.id}>
-          <span className={s.avatar}>{initials(member.name)}</span>
-          <div>
-            <h3>{member.name}</h3>
-            <p>{member.email}</p>
-          </div>
-          {member.role === "Owner" ? (
-            <Badge status="Owned">Owner</Badge>
-          ) : (
-            <>
-              <select
-                className={s.select}
-                aria-label={"Role for " + member.name}
-                value={member.role}
-                onChange={(e) => {
-                  const role = e.target.value as Member["role"];
-                  setState((st) => ({
-                    ...st,
-                    members: st.members.map((m) =>
-                      m.id === member.id && m.publicationId === publication.id ? { ...m, role } : m,
-                    ),
-                  }));
-                  notify("Demo role updated. No server permissions were changed.");
-                }}
-              >
-                <option>Editor</option>
-                <option>Writer</option>
-              </select>
-              <Button
-                variant="ghost"
-                aria-label={"Remove " + member.name}
-                onClick={() => setRemoving(member)}
-              >
-                <Icon name="close" size={14} />
-              </Button>
-            </>
-          )}
-        </div>
-      ))}
-      <DemoNote>
-        Roles here are illustrative. Authentication, real invitations and role enforcement require a
-        backend.
-      </DemoNote>
-      {adding && (
-        <Modal title="Add a demo team member" onClose={() => setAdding(false)}>
-          <form onSubmit={add}>
-            <Field label="Full name">
-              <input name="name" required maxLength={80} />
-            </Field>
-            <Field label="Email address">
-              <input name="email" type="email" required />
-            </Field>
-            <Field label="Publication role">
-              <select name="role">
-                <option>Editor</option>
-                <option>Writer</option>
-              </select>
-            </Field>
-            {error && (
-              <p className={s.error} role="alert">
-                {error}
-              </p>
-            )}
-            <DemoNote>No invitation email is sent.</DemoNote>
-            <div className={s.formActions}>
-              <Button onClick={() => setAdding(false)}>Cancel</Button>
-              <Button type="submit" variant="primary">
-                Add sample member
-              </Button>
-            </div>
-          </form>
-        </Modal>
-      )}
-      {removing && (
-        <Modal title="Remove sample team member?" onClose={() => setRemoving(null)}>
-          <p className={s.muted}>{removing.name} will leave this demo team.</p>
-          <div className={s.formActions}>
-            <Button onClick={() => setRemoving(null)}>Cancel</Button>
-            <Button
-              variant="danger"
-              onClick={() => {
-                setState((st) => ({
-                  ...st,
-                  members: st.members.filter(
-                    (m) => m.id !== removing.id || m.publicationId !== publication.id,
-                  ),
-                }));
-                setRemoving(null);
-                notify("Member removed from the demo team.");
-              }}
-            >
-              Remove member
-            </Button>
-          </div>
-        </Modal>
-      )}
-    </Panel>
-  );
-}
 function NotificationPreferences() {
   const { publication, setState, notify } = useDashboard();
+  const [notifications, setNotifications] = useState(publication.notifications);
+  const [weeklyReport, setWeeklyReport] = useState(publication.weeklyReport);
+  const changed = notifications !== publication.notifications || weeklyReport !== publication.weeklyReport;
   return (
     <Panel className={s.settingsPanel}>
       <h2>Notifications</h2>
-      <p>Choose what you would like to hear about your publication.</p>
+      <p>Choose your notification preferences for this dashboard session.</p>
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          const data = new FormData(e.currentTarget);
+          if (!changed) return;
           setState((st) => ({
             ...st,
             publications: st.publications.map((p) =>
               p.id === publication.id
                 ? {
                     ...p,
-                    notifications: data.has("notifications"),
-                    weeklyReport: data.has("weeklyReport"),
+                    notifications,
+                    weeklyReport,
                   }
                 : p,
             ),
           }));
-          notify("Notification preferences saved in this demo. No delivery service is connected.");
+          notify("Notification preferences saved for this dashboard session.");
         }}
       >
-        <label className={s.notificationRow}>
-          <div>
-            <h3>Publication activity</h3>
-            <p>Updates when your team adds or changes a story.</p>
-          </div>
-          <input type="checkbox" name="notifications" defaultChecked={publication.notifications} />
-        </label>
-        <label className={s.notificationRow}>
-          <div>
-            <h3>Weekly performance report</h3>
-            <p>A look at your audience and stories from the past week.</p>
-          </div>
-          <input type="checkbox" name="weeklyReport" defaultChecked={publication.weeklyReport} />
-        </label>
-        <div className={s.formActions}>
-          <Button type="submit" variant="primary">
-            Save preferences
-          </Button>
+        <div className={s.settingsToggleList}>
+          <SettingsToggle title="Publication activity" description="Updates when your team adds or changes a story."
+            checked={notifications} onChange={(event) => setNotifications(event.target.checked)} />
+          <SettingsToggle title="Weekly performance report" description="A look at your audience and stories from the past week."
+            checked={weeklyReport} onChange={(event) => setWeeklyReport(event.target.checked)} />
+        </div>
+        <div className={s.settingsPreferenceActions}>
+          <Button type="submit" variant="primary" disabled={!changed}>Save preferences</Button>
         </div>
       </form>
     </Panel>
   );
 }
+
+function BillingSettings() {
+  return (
+    <div className={s.settingsStack}>
+      <div className={s.settingsPriceGrid}>
+        {["Free", "Grow", "Scale"].map((plan) => (
+          <Panel className={s.settingsPanel} key={plan}>
+            <h2>{plan}</h2>
+            <p>Plans are unavailable while billing is disconnected.</p>
+          </Panel>
+        ))}
+      </div>
+      <div className={s.settingsPaymentsGrid}>
+        <Panel className={s.settingsPanel}>
+          <h2>Payment method</h2>
+          <p>Billing is unavailable for this workspace.</p>
+        </Panel>
+        <Panel className={s.settingsPanel}>
+          <h2>Invoices</h2>
+          <p>Invoices will appear here when workspace billing is available.</p>
+        </Panel>
+      </div>
+    </div>
+  );
+}
+
+function PaymentsSettings() {
+  const [currency, setCurrency] = useState("USD");
+  const [monthly, setMonthly] = useState("");
+  const [annual, setAnnual] = useState("");
+  const format = new Intl.NumberFormat(undefined, { style: "currency", currency });
+  function price(value: string) {
+    return value && Number.isFinite(Number(value)) && Number(value) >= 0
+      ? format.format(Number(value))
+      : "—";
+  }
+  return (
+    <div className={s.settingsPaymentsGrid}>
+      <Panel className={s.settingsPanel}>
+        <div className={s.settingsSectionHeading}>
+          <h2>Connect payments</h2>
+          <Badge status="Not connected" />
+        </div>
+        <p>Stripe connection is unavailable. Readers can’t be charged through this workspace.</p>
+      </Panel>
+      <Panel className={s.settingsPanel}>
+        <h2>Preview subscription prices</h2>
+        <p>See how prices would appear to readers. Preview values are temporary.</p>
+        <div className={s.settingsPriceGrid}>
+          <Field label="Monthly price">
+            <input type="number" min={0} step="0.01" placeholder="0.00" value={monthly} onChange={(event) => setMonthly(event.target.value)} />
+          </Field>
+          <Field label="Annual price">
+            <input type="number" min={0} step="0.01" placeholder="0.00" value={annual} onChange={(event) => setAnnual(event.target.value)} />
+          </Field>
+          <Field label="Currency">
+            <select value={currency} onChange={(event) => setCurrency(event.target.value)}>
+              {["USD", "EUR", "GBP"].map((code) => <option key={code}>{code}</option>)}
+            </select>
+          </Field>
+        </div>
+        <h3 className={s.settingsPreviewHeading}>What readers would see</h3>
+        <dl className={s.settingsPriceGrid + " " + s.settingsPrices}>
+          <div><dt>Free</dt><dd>{format.format(0)}</dd></div>
+          <div><dt>Monthly</dt><dd>{price(monthly)}</dd></div>
+          <div><dt>Annual</dt><dd>{price(annual)}</dd></div>
+        </dl>
+      </Panel>
+    </div>
+  );
+}
+
 export function SettingsScreen({ initialTab = "general" }: { initialTab?: string }) {
   const { publication } = useDashboard();
-  const [tab, setTab] = useState(initialTab);
+  const [tab, setTab] = useState(
+    tabs.some(({ value }) => value === initialTab) ? initialTab : "general",
+  );
+  if (tab === "general") return <GeneralSettings key={publication.id} onTab={setTab} />;
+
   return (
     <>
-      <PageIntro description="Make this space your own. Manage your publication’s details and preferences." />
-      <div className={s.settingsLayout}>
-        <nav className={s.settingsNav} aria-label="Publication settings">
-          {[
-            { value: "general", label: "General", icon: "settings" },
-            { value: "branding", label: "Branding", icon: "image" },
-            { value: "team", label: "Team", icon: "users" },
-            { value: "notifications", label: "Notifications", icon: "bell" },
-            { value: "welcome-email", label: "Welcome email", icon: "mail" },
-            { value: "subscriber-onboarding", label: "Subscriber onboarding", icon: "users" },
-          ].map((item) => (
-            <button
-              key={item.value}
-              type="button"
-              aria-pressed={tab === item.value}
-              onClick={() => setTab(item.value)}
-            >
-              <Icon name={item.icon} size={16} />
-              {item.label}
-            </button>
-          ))}
-        </nav>
-        {tab === "general" ? (
-          <GeneralSettings key={publication.id} />
-        ) : tab === "branding" ? (
-          <BrandingSettings key={publication.id} />
-        ) : tab === "team" ? (
-          <TeamSettings />
-        ) : tab === "notifications" ? (
-          <NotificationPreferences key={publication.id} />
-        ) : tab === "subscriber-onboarding" ? (
-          <SubscriberOnboardingPanel key={publication.id} publication={publication} />
-        ) : (
-          <WelcomeEmailSettings key={publication.id} publication={publication} />
-        )}
-      </div>
-      <DemoNote>
-        Team, publication activity, and weekly report preferences are sample settings.
-      </DemoNote>
+      <SettingsToolbar tab={tab} onTab={setTab} />
+      {tab === "team" && <TeamSettings key={publication.id} />}
+      {tab === "billing" && <BillingSettings />}
+      {tab === "payments" && <PaymentsSettings key={publication.id} />}
+      {tab === "notifications" && <NotificationPreferences key={publication.id} />}
+      {tab === "subscriber-onboarding" && <SubscriberOnboardingPanel key={publication.id} publication={publication} />}
+      {tab === "welcome-email" && <WelcomeEmailSettings key={publication.id} publication={publication} />}
     </>
   );
 }

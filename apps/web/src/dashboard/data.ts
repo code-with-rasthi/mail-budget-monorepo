@@ -49,6 +49,8 @@ const names = [
   "Ayesha Khan",
   "Noah Williams",
 ];
+export const DEFAULT_EMAIL_TEMPLATE_ID = "aera-newsletter";
+
 const templates: DashboardTemplate[] = [
   {
     id: "cloudline",
@@ -95,28 +97,36 @@ const templates: DashboardTemplate[] = [
     tags: ["Newsletter", "Blog"],
   },
   {
-    id: "weekly-letter",
+    id: DEFAULT_EMAIL_TEMPLATE_ID,
     publicationId: null,
-    name: "Weekly Letter",
-    kind: "Newsletter",
-    style: "letter",
-    description: "Your stories, beautifully delivered.",
-  },
-  {
-    id: "daily-brief",
-    publicationId: null,
-    name: "Daily Brief",
+    name: "Aera Newsletter",
     kind: "Newsletter",
     style: "editorial",
-    description: "A concise briefing for busy readers.",
+    description: "A monochrome editorial digest.",
   },
   {
-    id: "weekend-edit",
-    publicationId: "your-publication",
-    name: "The Weekend Edit",
+    id: "avenue-newsletter",
+    publicationId: null,
+    name: "Avenue Newsletter",
     kind: "Newsletter",
     style: "letter",
-    description: "A personal note and a few good reads.",
+    description: "A warm serif letter for slow mornings.",
+  },
+  {
+    id: "forma-newsletter",
+    publicationId: null,
+    name: "Forma Newsletter",
+    kind: "Newsletter",
+    style: "editorial",
+    description: "A forest-green digest about design, print, and public space.",
+  },
+  {
+    id: "logoipsum-newsletter",
+    publicationId: null,
+    name: "Logoipsum Newsletter",
+    kind: "Newsletter",
+    style: "studio",
+    description: "An editorial digest with burgundy accents.",
   },
 ];
 function posts(publicationId: string, small: boolean): Post[] {
@@ -300,7 +310,6 @@ export function createDashboardState(seeds: SampleSeed[] = DEMO_SEEDS): Dashboar
     activity: full.flatMap((seed) =>
       [
         ["Three stories that matter today was published in the sample library.", "Dec 2"],
-        ["The Weekend Edit was added to your templates.", "Dec 1"],
         ["Your editorial team is ready to collaborate.", "Nov 28"],
       ].map(([text, time], i) => ({
         id: seed.publication.id + "-activity-" + (i + 1),
@@ -310,7 +319,7 @@ export function createDashboardState(seeds: SampleSeed[] = DEMO_SEEDS): Dashboar
       })),
     ),
     selectedWeb: Object.fromEntries(seeds.map((seed) => [seed.publication.id, "cloudline"])),
-    selectedEmail: Object.fromEntries(seeds.map((seed) => [seed.publication.id, "weekly-letter"])),
+    selectedEmail: Object.fromEntries(seeds.map((seed) => [seed.publication.id, DEFAULT_EMAIL_TEMPLATE_ID])),
     websites: Object.fromEntries(
       seeds.map((seed) => [
         seed.publication.id,

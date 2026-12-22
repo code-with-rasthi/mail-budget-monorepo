@@ -35,6 +35,19 @@ export class CatalogService implements OnApplicationBootstrap {
 
   async onApplicationBootstrap() {
     for (const entry of readCatalog()) await this.seed(entry);
+    // Keep existing posts and copies intact, but don't use the retired starter
+    // as the default for new posts, even if it was archived on an earlier run.
+    const retired = { catalogKey: 'weekly-letter', publicationId: null };
+    await this.prisma.$transaction([
+      this.prisma.template.updateMany({
+        where: { ...retired, isArchived: false },
+        data: { isArchived: true },
+      }),
+      this.prisma.emailSettings.updateMany({
+        where: { defaultTemplate: { is: retired } },
+        data: { defaultTemplateId: null },
+      }),
+    ]);
   }
 
   list(kind: 'EMAIL' | 'WEB') {

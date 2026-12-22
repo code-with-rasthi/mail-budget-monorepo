@@ -14,7 +14,7 @@ import { siteUrl } from "@/lib/publication";
 import { DnsTable } from "./dns-table";
 import { SendingSection } from "./sending-domain";
 import { Icon } from "./icon";
-import { Badge, Button, Empty, Field, Modal, PageIntro, Panel } from "./ui";
+import { Badge, Button, Field, Modal, Panel } from "./ui";
 import s from "./dashboard.module.css";
 
 const STATUS_LABEL: Record<ApiDomain["status"], string> = {
@@ -81,29 +81,40 @@ export function DomainsScreen() {
   const verified = domain?.status === "VERIFIED";
 
   return (
-    <>
-      <PageIntro description="Give your publication a web address and an email address that feel like home.">
-        {canManage && list?.available && !domain && (
-          <Button variant="primary" onClick={() => setAdding(true)}>
-            <Icon name="plus" size={15} />
-            Add domain
-          </Button>
-        )}
-      </PageIntro>
-
-      <Panel className={s.domainCard}>
-        <span className={s.softIcon}>
-          <Icon name="globe" size={21} />
-        </span>
-        <div>
-          <h3>{freeAddress}</h3>
-          <p>
-            {verified
-              ? "Free address · Readers are sent on to " + domain.hostname
-              : "Free address · Always included"}
-          </p>
+    <div className={s.domainStack}>
+      <Panel className={s.domainPanel}>
+        <div className={s.domainHeading}>
+          <div>
+            <h2>Website address</h2>
+            <p>Where readers find your publication.</p>
+          </div>
+          {canManage && list?.available && !domain && (
+            <Button variant="primary" onClick={() => setAdding(true)}>
+              <Icon name="plus" size={15} /> Connect domain
+            </Button>
+          )}
         </div>
-        <Badge status="Active" />
+        <div className={s.domainAddress}>
+          <div className={s.domainName}>
+            <span className={s.sitePageIcon}>
+              <Icon name="globe" size={18} />
+            </span>
+            <div>
+              <a href={siteUrl(publication.slug)} target="_blank" rel="noopener noreferrer">
+                {freeAddress}
+              </a>
+              <small>
+                {verified
+                  ? "Free address · Readers are sent on to " + domain.hostname
+                  : "Free address · Always included"}
+              </small>
+            </div>
+          </div>
+          <Badge status="Active" />
+        </div>
+        {list && !list.available && (
+          <p className={s.domainWarning}>Custom domains aren’t available on this server yet.</p>
+        )}
       </Panel>
 
       {loadError && (
@@ -126,27 +137,12 @@ export function DomainsScreen() {
         />
       )}
 
-      {list && !domain && (
-        <Panel>
-          <Empty
-            title="Your own domain, your own home"
-            description={
-              list.available
-                ? "Connect a domain you own, such as news.yourname.com. Your site moves there and the free address forwards readers."
-                : "Custom domains aren’t available on this server yet."
-            }
-          >
-            {canManage && list.available && (
-              <Button onClick={() => setAdding(true)}>Add domain</Button>
-            )}
-          </Empty>
-        </Panel>
-      )}
-
-      {list && (
-        <Panel className={s.domainGuide}>
-          <h2>How connecting a domain works</h2>
-          <ol>
+      {list?.available && !verified && (
+        <Panel className={s.domainPanel}>
+          <div className={s.domainHeading}>
+            <h2>How connecting a domain works</h2>
+          </div>
+          <ol className={s.domainSteps}>
             <li>Add a subdomain you own, such as news.yourname.com or www.yourname.com.</li>
             <li>
               Where your domain is managed (GoDaddy, Namecheap, Cloudflare…), add a CNAME record
@@ -158,7 +154,7 @@ export function DomainsScreen() {
             </li>
           </ol>
           {list.simulated && (
-            <p className={s.info} style={{ marginTop: 15 }}>
+            <p className={s.domainWarning}>
               Development server: verification is simulated and succeeds on the first check. No DNS
               is checked.
             </p>
@@ -168,7 +164,7 @@ export function DomainsScreen() {
 
       <SendingSection canManage={canManage} />
 
-      {!canManage && <p className={s.info}>Only owners and admins can add or remove domains.</p>}
+      {!canManage && <p className={s.domainNote}>Only owners and admins can add or remove domains.</p>}
 
       {adding && (
         <AddDomain
@@ -194,7 +190,7 @@ export function DomainsScreen() {
           }}
         />
       )}
-    </>
+    </div>
   );
 }
 
@@ -234,13 +230,10 @@ function DomainCard({
   const ownership = domain.dnsRecords.filter((r) => r.purpose === "ownership");
 
   return (
-    <Panel className={s.domainSetup}>
-      <div className={s.domainCard} style={{ marginBottom: 0, padding: 0 }}>
-        <span className={s.softIcon}>
-          <Icon name="domain" size={21} />
-        </span>
+    <Panel className={s.domainPanel}>
+      <div className={s.domainHeading}>
         <div>
-          <h3>
+          <h2>
             {verified ? (
               <a href={domain.url} target="_blank" rel="noopener noreferrer">
                 {domain.hostname}
@@ -248,26 +241,26 @@ function DomainCard({
             ) : (
               domain.hostname
             )}
-          </h3>
+          </h2>
           <p>
             {verified
               ? "Your site is live here with HTTPS."
               : (domain.lastError ?? "Waiting for the CNAME record.")}
           </p>
         </div>
-        <Badge status={STATUS_LABEL[domain.status]} />
-        {canManage && (
-          <div className={s.actions}>
-            {!verified && (
-              <Button onClick={() => void check()} disabled={checking}>
-                {checking ? "Checking…" : "Check now"}
-              </Button>
-            )}
+        <div className={s.domainActions}>
+          <Badge status={STATUS_LABEL[domain.status]} />
+          {canManage && !verified && (
+            <Button onClick={() => void check()} disabled={checking}>
+              {checking ? "Checking…" : "Check now"}
+            </Button>
+          )}
+          {canManage && (
             <Button variant="ghost" aria-label={"Remove " + domain.hostname} onClick={onRemove}>
               <Icon name="trash" size={16} />
             </Button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
       {error && (
         <p className={s.error} role="alert">
@@ -275,8 +268,8 @@ function DomainCard({
         </p>
       )}
       {!verified && (
-        <>
-          <h4 className={s.dnsHeading}>Add this record where your domain is managed</h4>
+        <div className={s.domainBody}>
+          <h3 className={s.dnsHeading}>Add this record where your domain is managed</h3>
           <DnsTable
             records={
               routing.length ? routing : [{ type: "CNAME", name: domain.hostname, value: target }]
@@ -284,18 +277,18 @@ function DomainCard({
           />
           {ownership.length > 0 && (
             <>
-              <h4 className={s.dnsHeading}>Optional: speeds up verification</h4>
+              <h3 className={s.dnsHeading}>Optional: speeds up verification</h3>
               <DnsTable records={ownership} />
             </>
           )}
-          <p className={s.info}>
+          <p className={s.domainNote}>
             If your domain uses Cloudflare, set this record to <strong>DNS only</strong> (grey
             cloud). Some providers want only the first part of the name, e.g.{" "}
             <code>{domain.hostname.split(".")[0]}</code>. If a record with that name already exists
             (GoDaddy adds <code>www</code> by default), edit it instead of adding a new one: a name
             can have only one CNAME.
           </p>
-        </>
+        </div>
       )}
     </Panel>
   );

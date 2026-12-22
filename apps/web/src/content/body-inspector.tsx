@@ -1,7 +1,7 @@
 "use client";
 import type { BodyProps, BodyStyle } from "./model";
-import { BODY_HEADING_LEVELS, bodyHeadingLevel } from "./model";
-import { normalizedBodyStyle } from "./render";
+import { BODY_FONTS, BODY_HEADING_LEVELS, DIVIDER_LABEL_LIMIT, bodyHeadingLevel } from "./model";
+import { bodyButtonColors, normalizedBodyStyle } from "./render";
 import { bodyConfig } from "./config";
 import {
   ColorField,
@@ -30,6 +30,11 @@ export function BodyInspector({
   const savedStyle = value.style as Partial<BodyStyle> | undefined;
   const style = normalizedBodyStyle(savedStyle, type === "BodyHeading" ? bodyHeadingLevel(value.level) : undefined);
   const change = (patch: Partial<BodyStyle>) => onChange({ style: { ...savedStyle, ...patch } });
+  const button = bodyButtonColors();
+  const gradient = allowed.has("gradientTo") && savedStyle?.gradientTo !== undefined;
+  const transparent = !gradient && style.background === "transparent";
+  const backgroundOptions = allowed.has("gradientTo") ? ["Solid", "Transparent", "Gradient"] : ["Solid", "Transparent"];
+
   return (
     <fieldset className={styles.bodyInspectorFields} disabled={disabled}>
       {allowed.has("align") && (
@@ -72,6 +77,10 @@ export function BodyInspector({
               onChange={(level) => onChange({ level })}
             />
           </>
+        )}
+        {type === "BodyDivider" && (
+          <TextField label="Label" value={String(value.label ?? "")} placeholder="Optional"
+            onChange={(label) => onChange({ label: label.slice(0, DIVIDER_LABEL_LIMIT) })} />
         )}
         {type === "BodyImage" && (
           <>
@@ -132,6 +141,20 @@ export function BodyInspector({
       </Disclosure>
       {allowed.has("fontSize") && (
         <Disclosure title="Typography" initialOpen>
+          {allowed.has("font") && (
+            <SelectField label="Font family" options={[...BODY_FONTS]} value={style.font ?? "Arial"}
+              onChange={(font) => change({ font: BODY_FONTS.find((family) => family === font) })} />
+          )}
+          {allowed.has("fontWeight") && (
+            <SelectField label="Font weight" options={["Regular", "Bold"]}
+              value={style.fontWeight === 400 ? "Regular" : "Bold"}
+              onChange={(weight) => change({ fontWeight: weight === "Regular" ? 400 : 700 })} />
+          )}
+          {allowed.has("fontStyle") && (
+            <SelectField label="Font style" options={["Regular", "Italic"]}
+              value={style.fontStyle === "italic" ? "Italic" : "Regular"}
+              onChange={(fontStyle) => change({ fontStyle: fontStyle === "Italic" ? "italic" : "normal" })} />
+          )}
           <Numeric
             label="Font size"
             value={style.fontSize}
@@ -153,12 +176,58 @@ export function BodyInspector({
           )}
         </Disclosure>
       )}
+      {allowed.has("buttonFill") && (
+        <Disclosure title="Button colors" initialOpen>
+          <ColorField label="Button fill" value={savedStyle?.buttonFill ?? button.backgroundColor}
+            onChange={(buttonFill) => change({ buttonFill })} />
+          <ColorField label="Button text color" value={savedStyle?.buttonTextColor ?? button.color}
+            onChange={(buttonTextColor) => change({ buttonTextColor })} />
+        </Disclosure>
+      )}
       <Disclosure title="Background" initialOpen>
-        <ColorField
-          label="Background"
-          value={style.background}
-          onChange={(background) => change({ background })}
+        <SelectField
+          label="Fill"
+          options={backgroundOptions}
+          value={gradient ? "Gradient" : transparent ? "Transparent" : "Solid"}
+          onChange={(fill) => change({
+            background: fill === "Transparent" ? "transparent" :
+              style.background === "transparent" ? "#FFFFFF" : style.background,
+            gradientTo: fill === "Gradient" ? style.gradientTo ?? "#E1E6EE" : undefined,
+          })}
         />
+        {!transparent && (
+          <ColorField
+            label={gradient ? "Start color" : "Background"}
+            value={savedStyle?.background ?? style.background}
+            onChange={(background) => change({ background })}
+          />
+        )}
+        {gradient && (
+          <>
+            <ColorField
+              label="End color"
+              value={savedStyle?.gradientTo ?? ""}
+              onChange={(gradientTo) => change({ gradientTo })}
+            />
+            <Numeric label="Gradient angle" value={style.gradientAngle ?? 135} min={0} max={360} unit="°"
+              onChange={(gradientAngle) => change({ gradientAngle })} />
+          </>
+        )}
+        {allowed.has("borderWidth") && (
+          <>
+            <Numeric label="Border width" value={style.borderWidth ?? (type === "BodyDivider" ? 1 : 0)}
+              min={type === "BodyDivider" ? 1 : 0} max={8} unit="px"
+              onChange={(borderWidth) => change({
+                borderWidth,
+                ...(type === "BodyDivider" && !savedStyle?.borderColor ? { borderColor: "#DCE5EF" } : {}),
+              })} />
+            {(!!style.borderWidth || type === "BodyDivider") && (
+              <ColorField label="Border color"
+                value={savedStyle?.borderColor ?? (type === "BodyDivider" ? "#DCE5EF" : "#E4D8D4")}
+                onChange={(borderColor) => change({ borderColor, borderWidth: style.borderWidth ?? 1 })} />
+            )}
+          </>
+        )}
         {allowed.has("radius") && (
           <Numeric
             label="Radius"

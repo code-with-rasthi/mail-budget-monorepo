@@ -670,7 +670,19 @@ test("new builder blocks roundtrip as website documents and are excluded from em
   assert.equal(validDocument(badHtml), false);
   assert.equal(inspectorControls("CustomHtml", {}).has("typography"), false);
 });
-import { gridColumns, gridColumnStyles } from "../shared/grid.ts";
+import { gridColumns, gridColumnStyles, websiteColumnTracks, websiteColumnWidths } from "../shared/grid.ts";
+
+test("website column overrides keep saved breakpoint counts and normalize customized tracks", () => {
+  const legacy = { columns: 4, columnsTablet: 3, columnsMobile: 1 };
+  assert.deepEqual(websiteColumnWidths(legacy, undefined, "tablet"), [33.34, 33.33, 33.33]);
+  const layout = { desktop: [20, 80], mobile: [40, 60] };
+  assert.deepEqual(websiteColumnWidths(legacy, layout, "tablet"), [33.34, 33.33, 33.33]);
+  assert.deepEqual(websiteColumnTracks(layout), {
+    "--column-tracks": "minmax(0,20fr) minmax(0,80fr)",
+    "--column-tracks-tablet": "initial",
+    "--column-tracks-mobile": "minmax(0,40fr) minmax(0,60fr)",
+  });
+});
 
 test("responsive grids support independent desktop, tablet and mobile counts safely", () => {
   const style = { columns: 4, columnsTablet: 2, columnsMobile: 1 };
@@ -1512,7 +1524,7 @@ test("inspector profiles distinguish widgets sharing the same editor icon", () =
 
 test("email inspectors expose only settings supported by the email renderer", () => {
   const emailTypes = Object.keys(inspectorProfiles).filter((type) => type.startsWith("Email"));
-  assert.equal(emailTypes.length, 8);
+  assert.equal(emailTypes.length, 9);
   for (const type of emailTypes) {
     const controls = inspectorControls(type, {
       position: "absolute",

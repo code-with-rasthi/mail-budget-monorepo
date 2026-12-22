@@ -15,6 +15,7 @@ export const subscriberListSchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).max(2_147_483_647).default(0),
   tier: z.enum(['FREE', 'PAID']).optional(),
+  q: z.string().trim().max(254).optional(),
 });
 
 const DAY_MS = 86_400_000;
@@ -205,9 +206,16 @@ export class SubscribersService {
 
   async list(
     publicationId: string,
-    { limit, offset, tier }: z.infer<typeof subscriberListSchema>,
+    { limit, offset, tier, q }: z.infer<typeof subscriberListSchema>,
   ) {
-    const where = { publicationId, tier };
+    const match = q
+      ? { contains: q.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' as const }
+      : undefined;
+    const where = {
+      publicationId,
+      tier,
+      ...(match && { OR: [{ name: match }, { email: match }] }),
+    };
     const [total, items] = await this.prisma.$transaction([
       this.prisma.subscriber.count({ where }),
       this.prisma.subscriber.findMany({

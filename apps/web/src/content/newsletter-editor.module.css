@@ -7,7 +7,6 @@
   max-height: 170px;
   overflow-y: auto;
   padding: 0 8px 10px;
-  scrollbar-width: thin;
 }
 .postList button {
   margin: 2px 0;
@@ -301,6 +300,19 @@
 .columnPicker span {
   margin-right: auto;
 }
+.formattingButton {
+  padding: 8px 10px;
+  border: 1px solid #dfe4ec;
+  border-radius: 6px;
+  background: #f5f7fa;
+  color: #34445d;
+  font-size: 12px;
+}
+.formattingHint {
+  margin: 0;
+  color: #53627a;
+  font-size: 12px;
+}
 .columnPicker button {
   border: 1px solid #e5e7ed;
   background: #f7f7f9;
@@ -533,6 +545,55 @@
 .newsletterShell button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.richTextLinkForm {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(270px, 75vw);
+  padding: 12px;
+  border: 1px solid #dee3ed;
+  border-radius: 8px;
+  background: #fff;
+  color: #29334a;
+  box-shadow: 0 8px 30px #29334a24;
+  font-size: 12px;
+}
+.richTextLinkForm label {
+  display: grid;
+  gap: 5px;
+}
+.richTextLinkForm input {
+  width: 100%;
+  padding: 7px;
+  border: 1px solid #c9d1df;
+  border-radius: 4px;
+}
+.richTextLinkForm::backdrop {
+  background: transparent;
+}
+.richTextLinkForm form > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+.richTextLinkForm button {
+  padding: 5px 8px;
+  border: 1px solid #dee3ed;
+  border-radius: 4px;
+  background: #fff;
+  color: inherit;
+  cursor: pointer;
+}
+.richTextLinkForm button[type="submit"] {
+  background: #29334a;
+  color: #fff;
+}
+.richTextLinkForm [role="alert"] {
+  margin-top: 5px;
+  color: #a23136;
 }
 
 .headerCopyField {

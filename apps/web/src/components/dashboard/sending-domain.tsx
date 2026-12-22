@@ -72,7 +72,6 @@ export function SendingSection({ canManage }: { canManage: boolean }) {
 
   return (
     <>
-      <h2 className={s.sendingHeading}>Email sending</h2>
       {loadError && (
         <p className={s.error} role="alert">
           {loadError}{" "}
@@ -84,21 +83,37 @@ export function SendingSection({ canManage }: { canManage: boolean }) {
       {!data && !loadError && <p className={s.muted}>Loading your email settings…</p>}
 
       {data && (
-        <Panel className={s.domainCard}>
-          <span className={s.softIcon}>
-            <Icon name="mail" size={21} />
-          </span>
-          <div>
-            <h3>
-              {data.sender.name} &lt;{data.sender.address}&gt;
-            </h3>
-            <p>
-              {data.sender.own
-                ? "Newsletters are sent from your own domain."
-                : "Free address · Newsletters are sent from here until your own address is verified."}
-            </p>
+        <Panel className={s.domainPanel}>
+          <div className={s.domainHeading}>
+            <div>
+              <h2>Email sending</h2>
+              <p>The address your newsletters come from.</p>
+            </div>
+            {canManage && data.available && !domain && (
+              <Button variant="primary" onClick={() => setEditing("add")}>
+                <Icon name="plus" size={15} /> Add sending address
+              </Button>
+            )}
           </div>
-          <Badge status="Active" />
+          <div className={s.domainAddress}>
+            <div className={s.domainName}>
+              <span className={s.sitePageIcon}>
+                <Icon name="mail" size={18} />
+              </span>
+              <div>
+                {data.sender.name} &lt;{data.sender.address}&gt;
+                <small>
+                  {data.sender.own
+                    ? "Newsletters are sent from your own domain."
+                    : "Free address · Newsletters are sent from here until your own address is verified."}
+                </small>
+              </div>
+            </div>
+            <Badge status="Active" />
+          </div>
+          {!data.available && (
+            <p className={s.domainWarning}>Email sending isn’t configured on this server yet.</p>
+          )}
         </Panel>
       )}
 
@@ -115,10 +130,12 @@ export function SendingSection({ canManage }: { canManage: boolean }) {
         />
       )}
 
-      {data && !domain && (
-        <Panel className={s.domainGuide}>
-          <h2>Send from your own address</h2>
-          <ol>
+      {data?.available && !domain && (
+        <Panel className={s.domainPanel}>
+          <div className={s.domainHeading}>
+            <h2>Send from your own address</h2>
+          </div>
+          <ol className={s.domainSteps}>
             <li>Enter the address you want to send from, such as hello@yourname.com.</li>
             <li>
               Add the DNS records we show you where your domain is managed. They prove the domain is
@@ -129,19 +146,8 @@ export function SendingSection({ canManage }: { canManage: boolean }) {
               address.
             </li>
           </ol>
-          {canManage && data.available && (
-            <div className={s.formActions} style={{ justifyContent: "flex-start" }}>
-              <Button onClick={() => setEditing("add")}>
-                <Icon name="plus" size={15} />
-                Add sending address
-              </Button>
-            </div>
-          )}
-          {!data.available && (
-            <p className={s.info}>Email sending isn’t configured on this server yet.</p>
-          )}
           {data.simulated && (
-            <p className={s.info} style={{ marginTop: 15 }}>
+            <p className={s.domainWarning}>
               Development server: verification is simulated and succeeds on the first check. No DNS
               is checked and no email leaves this computer.
             </p>
@@ -224,35 +230,34 @@ function SendingDomainCard({
   const bounceDone = bounce.every((r) => r.status === "verified");
 
   return (
-    <Panel className={s.domainSetup}>
-      <div className={s.domainCard} style={{ marginBottom: 0, padding: 0 }}>
-        <span className={s.softIcon}>
-          <Icon name="domain" size={21} />
-        </span>
+    <Panel className={s.domainPanel}>
+      <div className={s.domainHeading}>
         <div>
-          <h3>{domain.address ?? domain.hostname}</h3>
+          <h2>{domain.address ?? domain.hostname}</h2>
           <p>
             {verified
               ? "Verified. Every newsletter is signed by " + domain.hostname + "."
               : (domain.lastError ?? "Waiting for the DKIM records.")}
           </p>
         </div>
-        <Badge status={STATUS_LABEL[domain.status]} />
-        {canManage && (
-          <div className={s.actions}>
-            {!verified && (
-              <Button onClick={() => void check()} disabled={checking}>
-                {checking ? "Checking…" : "Check now"}
+        <div className={s.domainActions}>
+          <Badge status={STATUS_LABEL[domain.status]} />
+          {canManage && !verified && (
+            <Button onClick={() => void check()} disabled={checking}>
+              {checking ? "Checking…" : "Check now"}
+            </Button>
+          )}
+          {canManage && (
+            <>
+              <Button variant="ghost" onClick={onChangeAddress}>
+                Change address
               </Button>
-            )}
-            <Button variant="ghost" onClick={onChangeAddress}>
-              Change address
-            </Button>
-            <Button variant="ghost" aria-label={"Remove " + domain.hostname} onClick={onRemove}>
-              <Icon name="trash" size={16} />
-            </Button>
-          </div>
-        )}
+              <Button variant="ghost" aria-label={"Remove " + domain.hostname} onClick={onRemove}>
+                <Icon name="trash" size={16} />
+              </Button>
+            </>
+          )}
+        </div>
       </div>
       {error && (
         <p className={s.error} role="alert">
@@ -260,31 +265,31 @@ function SendingDomainCard({
         </p>
       )}
       {!verified && (
-        <>
-          <h4 className={s.dnsHeading}>Required: add these 3 records to verify your domain</h4>
+        <div className={s.domainBody}>
+          <h3 className={s.dnsHeading}>Required: add these 3 records to verify your domain</h3>
           <DnsTable records={dkim} />
-        </>
+        </div>
       )}
       {(!verified || !bounceDone) && (
-        <>
-          <h4 className={s.dnsHeading}>Recommended: bounce handling, so mail passes SPF</h4>
+        <div className={s.domainBody}>
+          <h3 className={s.dnsHeading}>Recommended: bounce handling, so mail passes SPF</h3>
           <DnsTable records={bounce} />
-        </>
+        </div>
       )}
       {!verified && (
-        <>
-          <h4 className={s.dnsHeading}>
+        <div className={s.domainBody}>
+          <h3 className={s.dnsHeading}>
             Recommended: a DMARC policy, if your domain doesn’t have one
-          </h4>
+          </h3>
           <DnsTable records={dmarc} />
-          <p className={s.info}>
+          <p className={s.domainNote}>
             If your domain uses Cloudflare, set the CNAME records to <strong>DNS only</strong> (grey
             cloud). Some providers add your domain to the name themselves: then enter only the part
             before <code>.{domain.hostname}</code>. If you already send email from this domain with
             another service, keep its SPF and DMARC records as they are; these records sit on{" "}
             <code>mail.{domain.hostname}</code> and don’t change them.
           </p>
-        </>
+        </div>
       )}
     </Panel>
   );

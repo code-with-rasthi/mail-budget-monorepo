@@ -9,7 +9,9 @@ import { welcomeEmailEditorHref } from "@/lib/editor-routes";
 import { canEditPublication } from "@/dashboard/account";
 import type { Publication } from "@/dashboard/model";
 import { api } from "@/lib/api";
+import { EmailTemplateThumbnail } from "./email-template-thumbnail";
 import { Button, Panel } from "./ui";
+import { SettingsToggle } from "./settings-toggle";
 import s from "./dashboard.module.css";
 
 export function WelcomeEmailSettings({ publication }: { publication: Publication }) {
@@ -68,10 +70,10 @@ export function WelcomeEmailSettings({ publication }: { publication: Publication
   }
 
   return (
-    <div className={s.welcomeSettings}>
+    <div className={s.settingsStack}>
     <Panel className={s.settingsPanel}>
       <h2>Welcome email</h2>
-      <p>Prepare a message for new subscribers. Sending becomes available when email delivery is connected.</p>
+      <p>Prepare a welcome message for new subscribers. Delivery requires a connected email service.</p>
       {!canEdit ? (
         <p>Publication owners and admins can manage the welcome email.</p>
       ) : settings ? (
@@ -80,7 +82,7 @@ export function WelcomeEmailSettings({ publication }: { publication: Publication
           <div className={s.settingsDraftRow}>
             <div>
               <strong>{settings.subject || "Welcome email draft"}</strong>
-              <p className={s.muted}>{welcomeStarter(currentDesign.starter)?.name ?? "Existing message"}</p>
+              <p>{welcomeStarter(currentDesign.starter)?.name ?? "Existing message"}</p>
             </div>
             <div className={s.actions}>
               <Button onClick={() => setPreview(currentDesign)}>Preview</Button>
@@ -88,37 +90,26 @@ export function WelcomeEmailSettings({ publication }: { publication: Publication
             </div>
           </div>
         ) : (
-          <p className={s.muted}>Choose a template below to create your welcome email.</p>
+          <p className={s.settingsPreferenceNote}>Choose a template below to create your welcome email.</p>
         )}
         <form onSubmit={save}>
-          <label className={s.notificationRow}>
-            <span>
-              <strong>Enable welcome email</strong>
-              <small id={id} className={s.settingsHint}>Send the message after a new subscriber signs up.</small>
-            </span>
-            <input
-              type="checkbox"
-              role="switch"
-              className={s.settingsSwitch}
-              aria-label="Enable welcome email"
-              aria-describedby={id}
-              checked={enabled}
-              disabled={saving || (!currentDesign && !settings.enabled)}
-              onChange={(event) => { setEnabled(event.target.checked); setSaved(false); setError(undefined); }}
-            />
-          </label>
-          {error && <p className={s.error} role="alert">{error.message}</p>}
-          <div className={s.formActions}>
+          <div className={s.settingsToggleList}>
+            <SettingsToggle title="Enable welcome email" description="Send the message after a new subscriber signs up."
+              checked={enabled} disabled={saving || (!currentDesign && !settings.enabled)}
+              onChange={(event) => { setEnabled(event.target.checked); setSaved(false); setError(undefined); }} />
+          </div>
+          <div className={s.settingsPreferenceActions}>
+            {saved && <p role="status" className={s.settingsPreferenceSuccess}>Welcome email saved.</p>}
+            {error && <p className={s.settingsError} role="alert">{error.message}</p>}
             <Button type="submit" variant="primary" disabled={saving || enabled === settings.enabled}>
               {saving ? "Saving…" : "Save delivery setting"}
             </Button>
           </div>
-          {saved && <p role="status" className={s.muted}>Welcome email saved.</p>}
         </form>
         </>
       ) : error ? (
         <>
-          <p className={s.error} role="alert">{error.message}</p>
+          <p className={s.settingsError} role="alert">{error.message}</p>
           <Button onClick={() => { setError(undefined); setAttempt((value) => value + 1); }}>
             Try again
           </Button>
@@ -128,20 +119,14 @@ export function WelcomeEmailSettings({ publication }: { publication: Publication
       )}
     </Panel>
     {canShowTemplates && (
-      <section className={s.welcomeTemplateGallery} aria-labelledby={id + "-templates"}>
+      <section className={s.panel + " " + s.settingsPanel + " " + s.welcomeTemplateGallery} aria-labelledby={id + "-templates"}>
         <h2 id={id + "-templates"}>Welcome email templates</h2>
         <div className={s.welcomeTemplateGrid}>
           {templates.map((template) => (
             <article className={s.welcomeTemplateCard} key={template.id}>
               <div className={s.welcomeTemplateVisual} aria-hidden="true">
                 <div className={s.welcomeTemplateThumbnail}>
-                  <iframe
-                    title={template.name + " thumbnail"}
-                    tabIndex={-1}
-                    sandbox=""
-                    referrerPolicy="no-referrer"
-                    srcDoc={template.html}
-                  />
+                  <EmailTemplateThumbnail name={template.name} html={template.html} />
                 </div>
               </div>
               <div className={s.welcomeTemplateInfo}>

@@ -1,0 +1,1461 @@
+{
+  "key": "aera-newsletter",
+  "kind": "EMAIL",
+  "name": "Aera Newsletter",
+  "description": "A monochrome editorial digest with numbered stories, a three-image gallery, and a black masthead.",
+  "design": {
+    "name": "Aera Newsletter",
+    "body": {
+      "root": {
+        "props": {}
+      },
+      "content": [
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "aera-email-intro",
+            "name": "Good morning",
+            "style": {
+              "color": "#414141",
+              "background": "#FFFFFF",
+              "lineHeight": 1.55,
+              "padding": 34,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            },
+            "content": [
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "aera-email-greeting",
+                  "name": "Good morning.",
+                  "html": "Good morning.",
+                  "level": "h1",
+                  "style": {
+                    "color": "#101010",
+                    "background": "transparent",
+                    "lineHeight": 1.2,
+                    "padding": 2,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 34
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "aera-email-opening",
+                  "name": "Introduction",
+                  "html": "<p>This month is about making room in our homes, our cities, and our days. Six short sections, about eight minutes to read.</p>",
+                  "style": {
+                    "color": "#414141",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyDivider",
+                "props": {
+                  "id": "aera-email-contents-line",
+                  "name": "Divider",
+                  "style": {
+                    "color": "#414141",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 8,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14,
+                    "borderColor": "#DDDDDD",
+                    "borderWidth": 1
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "aera-email-contents-0",
+                  "name": "Why empty rooms make us feel calm",
+                  "html": "<p>(01) &nbsp; <strong>Why empty rooms make us feel calm</strong></p>",
+                  "style": {
+                    "color": "#101010",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "aera-email-contents-1",
+                  "name": "Briefly: four things worth knowing",
+                  "html": "<p>(02) &nbsp; <strong>Briefly: four things worth knowing</strong></p>",
+                  "style": {
+                    "color": "#101010",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "aera-email-contents-2",
+                  "name": "Partner: Northline Studio",
+                  "html": "<p>(03) &nbsp; <strong>Partner: Northline Studio</strong></p>",
+                  "style": {
+                    "color": "#101010",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "aera-email-contents-3",
+                  "name": "Seen this month",
+                  "html": "<p>(04) &nbsp; <strong>Seen this month</strong></p>",
+                  "style": {
+                    "color": "#101010",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "aera-email-contents-4",
+                  "name": "Four things we are using",
+                  "html": "<p>(05) &nbsp; <strong>Four things we are using</strong></p>",
+                  "style": {
+                    "color": "#101010",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "aera-email-contents-5",
+                  "name": "Before you go",
+                  "html": "<p>(06) &nbsp; <strong>Before you go</strong></p>",
+                  "style": {
+                    "color": "#101010",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "BodyColumns",
+          "props": {
+            "id": "aera-email-lead",
+            "name": "01 Lead",
+            "columnLayout": {
+              "desktop": [
+                20,
+                80
+              ],
+              "tablet": [
+                20,
+                80
+              ],
+              "mobile": [
+                100
+              ]
+            },
+            "stackOnMobile": true,
+            "style": {
+              "color": "#414141",
+              "background": "#F5F5F4",
+              "lineHeight": 1.55,
+              "padding": 34,
+              "gap": 18,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            },
+            "left": [
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "aera-email-lead-rail",
+                  "name": "Lead label",
+                  "html": "<p>(01)<br><strong>Lead</strong></p>",
+                  "style": {
+                    "color": "#777777",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 12
+                  }
+                }
+              }
+            ],
+            "right": [
+              {
+                "type": "BodyImage",
+                "props": {
+                  "id": "aera-email-lead-photo",
+                  "name": "An empty room with a wide window overlooking the ocean",
+                  "src": "/templates/aera/ocean-view-room.png",
+                  "alt": "An empty room with a wide window overlooking the ocean",
+                  "style": {
+                    "color": "#414141",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 6,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "aera-email-lead-title",
+                  "name": "Why empty rooms make us feel calm",
+                  "html": "Why empty rooms make us feel calm",
+                  "level": "h2",
+                  "style": {
+                    "color": "#101010",
+                    "background": "transparent",
+                    "lineHeight": 1.2,
+                    "padding": 2,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 24
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "aera-email-lead-intro",
+                  "name": "Lead story",
+                  "html": "<p>Designers call it negative space. It gives the eye a place to rest. The same idea works on screens, pages, and calendars.</p><p><strong>Key points</strong></p>",
+                  "style": {
+                    "color": "#414141",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyList",
+                "props": {
+                  "id": "aera-email-lead-points",
+                  "name": "Bullet points",
+                  "html": "<ul><li>Clear one surface before you buy anything new.</li><li>Give the room one view to look toward.</li><li>Leave a little space between the things you keep.</li></ul>",
+                  "style": {
+                    "color": "#414141",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "aera-email-lead-close",
+                  "name": "Why it matters",
+                  "html": "<p><strong>Why it matters:</strong> Most of us add things to feel better. Making more room might work better.</p>",
+                  "style": {
+                    "color": "#414141",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "BodyColumns",
+          "props": {
+            "id": "aera-email-briefly",
+            "name": "02 Briefly",
+            "columnLayout": {
+              "desktop": [
+                20,
+                80
+              ],
+              "tablet": [
+                20,
+                80
+              ],
+              "mobile": [
+                100
+              ]
+            },
+            "stackOnMobile": true,
+            "style": {
+              "color": "#414141",
+              "background": "#FFFFFF",
+              "lineHeight": 1.55,
+              "padding": 34,
+              "gap": 18,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            },
+            "left": [
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "aera-email-briefly-rail",
+                  "name": "Briefly label",
+                  "html": "<p>(02)<br><strong>Briefly</strong></p>",
+                  "style": {
+                    "color": "#777777",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 12
+                  }
+                }
+              }
+            ],
+            "right": [
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "aera-email-brief-0",
+                  "name": "A museum with no walls opens in Lisbon.",
+                  "html": "<p><strong>A museum with no walls opens in Lisbon.</strong><br>The collection sits in a public park and is free to visit.</p>",
+                  "style": {
+                    "color": "#414141",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyDivider",
+                "props": {
+                  "id": "aera-email-brief-line-0",
+                  "name": "Divider",
+                  "style": {
+                    "color": "#414141",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 8,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14,
+                    "borderColor": "#DDDDDD",
+                    "borderWidth": 1
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "aera-email-brief-1",
+                  "name": "The colour of the year is a quiet grey.",
+                  "html": "<p><strong>The colour of the year is a quiet grey.</strong><br>Calm tones are showing up in interiors again this year.</p>",
+                  "style": {
+                    "color": "#414141",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyDivider",
+                "props": {
+                  "id": "aera-email-brief-line-1",
+                  "name": "Divider",
+                  "style": {
+                    "color": "#414141",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 8,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14,
+                    "borderColor": "#DDDDDD",
+                    "borderWidth": 1
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "aera-email-brief-2",
+                  "name": "Libraries are lending tools, not just books.",
+                  "html": "<p><strong>Libraries are lending tools, not just books.</strong><br>Drills, sewing machines, and cameras sit alongside the usual loans.</p>",
+                  "style": {
+                    "color": "#414141",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyDivider",
+                "props": {
+                  "id": "aera-email-brief-line-2",
+                  "name": "Divider",
+                  "style": {
+                    "color": "#414141",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 8,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14,
+                    "borderColor": "#DDDDDD",
+                    "borderWidth": 1
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "aera-email-brief-3",
+                  "name": "Offices are getting smaller and greener.",
+                  "html": "<p><strong>Offices are getting smaller and greener.</strong><br>More room for plants and collaboration, with fewer desks.</p>",
+                  "style": {
+                    "color": "#414141",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "BodyColumns",
+          "props": {
+            "id": "aera-email-partner",
+            "name": "03 Partner",
+            "columnLayout": {
+              "desktop": [
+                20,
+                80
+              ],
+              "tablet": [
+                20,
+                80
+              ],
+              "mobile": [
+                100
+              ]
+            },
+            "stackOnMobile": true,
+            "style": {
+              "color": "#414141",
+              "background": "#F5F5F4",
+              "lineHeight": 1.55,
+              "padding": 34,
+              "gap": 18,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            },
+            "left": [
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "aera-email-partner-rail",
+                  "name": "Partner label",
+                  "html": "<p>(03)<br><strong>Partner</strong></p>",
+                  "style": {
+                    "color": "#777777",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 12
+                  }
+                }
+              }
+            ],
+            "right": [
+              {
+                "type": "BodyImage",
+                "props": {
+                  "id": "aera-email-partner-photo",
+                  "name": "Modern glass buildings seen across a city park",
+                  "src": "/templates/aera/about-city.png",
+                  "alt": "Modern glass buildings seen across a city park",
+                  "style": {
+                    "color": "#414141",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 6,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "aera-email-partner-title",
+                  "name": "Architecture tours for curious minds",
+                  "html": "Architecture tours for curious minds",
+                  "level": "h2",
+                  "style": {
+                    "color": "#101010",
+                    "background": "transparent",
+                    "lineHeight": 1.2,
+                    "padding": 2,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 24
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "aera-email-partner-intro",
+                  "name": "Partner story",
+                  "html": "<p>Northline Studio runs small walking tours of the buildings that shaped modern cities, led by working architects.</p>",
+                  "style": {
+                    "color": "#414141",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyList",
+                "props": {
+                  "id": "aera-email-partner-points",
+                  "name": "Bullet points",
+                  "html": "<ul><li>Small walking groups</li><li>Routes through modern streets and public spaces</li><li>Time for questions at every stop</li></ul>",
+                  "style": {
+                    "color": "#414141",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "BodyColumns",
+          "props": {
+            "id": "aera-email-seen",
+            "name": "04 Seen",
+            "columnLayout": {
+              "desktop": [
+                20,
+                80
+              ],
+              "tablet": [
+                20,
+                80
+              ],
+              "mobile": [
+                100
+              ]
+            },
+            "stackOnMobile": true,
+            "style": {
+              "color": "#414141",
+              "background": "#FFFFFF",
+              "lineHeight": 1.55,
+              "padding": 34,
+              "gap": 18,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            },
+            "left": [
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "aera-email-seen-rail",
+                  "name": "Seen label",
+                  "html": "<p>(04)<br><strong>Seen</strong></p>",
+                  "style": {
+                    "color": "#777777",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 12
+                  }
+                }
+              }
+            ],
+            "right": [
+              {
+                "type": "BodyColumns",
+                "props": {
+                  "id": "aera-email-gallery",
+                  "name": "Three-image gallery",
+                  "columnLayout": {
+                    "desktop": [
+                      33.34,
+                      33.33,
+                      33.33
+                    ],
+                    "tablet": [
+                      33.34,
+                      33.33,
+                      33.33
+                    ],
+                    "mobile": [
+                      100
+                    ]
+                  },
+                  "stackOnMobile": true,
+                  "style": {
+                    "color": "#414141",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 10,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  },
+                  "left": [
+                    {
+                      "type": "BodyImage",
+                      "props": {
+                        "id": "aera-email-gallery-0",
+                        "name": "A new steel sculpture in Oslo.",
+                        "src": "/templates/aera/chrome-sculpture.png",
+                        "alt": "A new steel sculpture in Oslo.",
+                        "style": {
+                          "color": "#414141",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 6,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "aera-email-caption-0",
+                        "name": "Caption",
+                        "html": "<p>A new steel sculpture in Oslo.</p>",
+                        "style": {
+                          "color": "#414141",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 11
+                        }
+                      }
+                    }
+                  ],
+                  "right": [
+                    {
+                      "type": "BodyImage",
+                      "props": {
+                        "id": "aera-email-gallery-1",
+                        "name": "Colour returns to fashion week.",
+                        "src": "/templates/aera/cultural-portrait.png",
+                        "alt": "Colour returns to fashion week.",
+                        "style": {
+                          "color": "#414141",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 6,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "aera-email-caption-1",
+                        "name": "Caption",
+                        "html": "<p>Colour returns to fashion week.</p>",
+                        "style": {
+                          "color": "#414141",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 11
+                        }
+                      }
+                    }
+                  ],
+                  "third": [
+                    {
+                      "type": "BodyImage",
+                      "props": {
+                        "id": "aera-email-gallery-2",
+                        "name": "Glass towers, softer edges.",
+                        "src": "/templates/aera/glass-tower.png",
+                        "alt": "Glass towers, softer edges.",
+                        "style": {
+                          "color": "#414141",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 6,
+                          "align": "left",
+                          "fontSize": 14
+                        }
+                      }
+                    },
+                    {
+                      "type": "BodyText",
+                      "props": {
+                        "id": "aera-email-caption-2",
+                        "name": "Caption",
+                        "html": "<p>Glass towers, softer edges.</p>",
+                        "style": {
+                          "color": "#414141",
+                          "background": "transparent",
+                          "lineHeight": 1.55,
+                          "padding": 0,
+                          "gap": 24,
+                          "radius": 0,
+                          "align": "left",
+                          "fontSize": 11
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "BodyColumns",
+          "props": {
+            "id": "aera-email-using",
+            "name": "05 Using",
+            "columnLayout": {
+              "desktop": [
+                20,
+                80
+              ],
+              "tablet": [
+                20,
+                80
+              ],
+              "mobile": [
+                100
+              ]
+            },
+            "stackOnMobile": true,
+            "style": {
+              "color": "#414141",
+              "background": "#F5F5F4",
+              "lineHeight": 1.55,
+              "padding": 34,
+              "gap": 18,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            },
+            "left": [
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "aera-email-using-rail",
+                  "name": "Using label",
+                  "html": "<p>(05)<br><strong>Using</strong></p>",
+                  "style": {
+                    "color": "#777777",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 12
+                  }
+                }
+              }
+            ],
+            "right": [
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "aera-email-using-title",
+                  "name": "Four things we are using this month",
+                  "html": "Four things we are using this month",
+                  "level": "h2",
+                  "style": {
+                    "color": "#101010",
+                    "background": "transparent",
+                    "lineHeight": 1.2,
+                    "padding": 2,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 24
+                  }
+                }
+              },
+              {
+                "type": "BodyList",
+                "props": {
+                  "id": "aera-email-using-list",
+                  "name": "Bullet points",
+                  "html": "<ul><li><strong>Linen notebook</strong> – plain pages, no dates</li><li><strong>Sunrise lamp</strong> – wake with light instead of noise</li><li><strong>Quiet mode</strong> – one setting that hides every badge</li><li><strong>Ten-minute timer</strong> – tidy one surface a day</li></ul>",
+                  "style": {
+                    "color": "#414141",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "BodyColumns",
+          "props": {
+            "id": "aera-email-before-you-go",
+            "name": "06 Before you go",
+            "columnLayout": {
+              "desktop": [
+                20,
+                80
+              ],
+              "tablet": [
+                20,
+                80
+              ],
+              "mobile": [
+                100
+              ]
+            },
+            "stackOnMobile": true,
+            "style": {
+              "color": "#414141",
+              "background": "#FFFFFF",
+              "lineHeight": 1.55,
+              "padding": 34,
+              "gap": 18,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 14
+            },
+            "left": [
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "aera-email-before-you-go-rail",
+                  "name": "Before you go label",
+                  "html": "<p>(06)<br><strong>Before you go</strong></p>",
+                  "style": {
+                    "color": "#777777",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 12
+                  }
+                }
+              }
+            ],
+            "right": [
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "aera-email-feedback-title",
+                  "name": "Was this edition useful?",
+                  "html": "Was this edition useful?",
+                  "level": "h2",
+                  "style": {
+                    "color": "#101010",
+                    "background": "transparent",
+                    "lineHeight": 1.2,
+                    "padding": 2,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 24
+                  }
+                }
+              },
+              {
+                "type": "BodyColumns",
+                "props": {
+                  "id": "aera-email-feedback-choices",
+                  "name": "Feedback choices",
+                  "columnLayout": {
+                    "desktop": [
+                      33.34,
+                      33.33,
+                      33.33
+                    ],
+                    "tablet": [
+                      33.34,
+                      33.33,
+                      33.33
+                    ],
+                    "mobile": [
+                      100
+                    ]
+                  },
+                  "stackOnMobile": true,
+                  "style": {
+                    "color": "#414141",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 8,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  },
+                  "left": [
+                    {
+                      "type": "BodyContainer",
+                      "props": {
+                        "id": "aera-email-feedback-pill-1",
+                        "name": "Yes, very",
+                        "style": {
+                          "color": "#414141",
+                          "background": "#FFFFFF",
+                          "lineHeight": 1.55,
+                          "padding": 8,
+                          "gap": 24,
+                          "radius": 24,
+                          "align": "left",
+                          "fontSize": 14,
+                          "borderWidth": 1,
+                          "borderColor": "#D8D8D8"
+                        },
+                        "content": [
+                          {
+                            "type": "BodyText",
+                            "props": {
+                              "id": "aera-email-feedback-choice-1",
+                              "name": "Yes, very",
+                              "html": "Yes, very",
+                              "style": {
+                                "color": "#101010",
+                                "background": "transparent",
+                                "lineHeight": 1.55,
+                                "padding": 0,
+                                "gap": 24,
+                                "radius": 0,
+                                "align": "center",
+                                "fontSize": 12
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "right": [
+                    {
+                      "type": "BodyContainer",
+                      "props": {
+                        "id": "aera-email-feedback-pill-2",
+                        "name": "It was OK",
+                        "style": {
+                          "color": "#414141",
+                          "background": "#FFFFFF",
+                          "lineHeight": 1.55,
+                          "padding": 8,
+                          "gap": 24,
+                          "radius": 24,
+                          "align": "left",
+                          "fontSize": 14,
+                          "borderWidth": 1,
+                          "borderColor": "#D8D8D8"
+                        },
+                        "content": [
+                          {
+                            "type": "BodyText",
+                            "props": {
+                              "id": "aera-email-feedback-choice-2",
+                              "name": "It was OK",
+                              "html": "It was OK",
+                              "style": {
+                                "color": "#101010",
+                                "background": "transparent",
+                                "lineHeight": 1.55,
+                                "padding": 0,
+                                "gap": 24,
+                                "radius": 0,
+                                "align": "center",
+                                "fontSize": 12
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "third": [
+                    {
+                      "type": "BodyContainer",
+                      "props": {
+                        "id": "aera-email-feedback-pill-3",
+                        "name": "Not really",
+                        "style": {
+                          "color": "#414141",
+                          "background": "#FFFFFF",
+                          "lineHeight": 1.55,
+                          "padding": 8,
+                          "gap": 24,
+                          "radius": 24,
+                          "align": "left",
+                          "fontSize": 14,
+                          "borderWidth": 1,
+                          "borderColor": "#D8D8D8"
+                        },
+                        "content": [
+                          {
+                            "type": "BodyText",
+                            "props": {
+                              "id": "aera-email-feedback-choice-3",
+                              "name": "Not really",
+                              "html": "Not really",
+                              "style": {
+                                "color": "#101010",
+                                "background": "transparent",
+                                "lineHeight": 1.55,
+                                "padding": 0,
+                                "gap": 24,
+                                "radius": 0,
+                                "align": "center",
+                                "fontSize": 12
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "aera-email-sign-off",
+                  "name": "Sign-off",
+                  "html": "<p>Reply with your choice and tell us what you’d like to see next.</p><p>Until next month,<br><strong>The Aera team</strong></p>",
+                  "style": {
+                    "color": "#414141",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "email": {
+      "root": {
+        "props": {
+          "subject": "Aera — Making room",
+          "preheader": "Six short sections about space, design, and slowing down."
+        }
+      },
+      "content": [
+        {
+          "type": "EmailColumns",
+          "props": {
+            "id": "aera-email-masthead",
+            "name": "AERA masthead",
+            "columnLayout": {
+              "desktop": [
+                65,
+                35
+              ]
+            },
+            "stackOnMobile": false,
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "left",
+              "verticalAlign": "middle",
+              "direction": "Vertical",
+              "gap": 12,
+              "padding": 20,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#29334A",
+              "fontSize": 16,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "#101010",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2,
+              "paddingLeft": 34,
+              "paddingRight": 34
+            },
+            "left": [
+              {
+                "type": "EmailText",
+                "props": {
+                  "id": "aera-email-wordmark",
+                  "name": "AERA",
+                  "text": "AERA",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "left",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Bold",
+                    "color": "#FFFFFF",
+                    "fontSize": 25,
+                    "fontUnit": "Px",
+                    "letterSpacing": 2,
+                    "lineHeight": 1.6,
+                    "background": "#101010",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2
+                  }
+                }
+              }
+            ],
+            "right": [
+              {
+                "type": "EmailText",
+                "props": {
+                  "id": "aera-email-credit",
+                  "name": "Mailbudget credit",
+                  "text": "Powered by\nMailbudget",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "right",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#FFFFFF",
+                    "fontSize": 11,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "#101010",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "EmailArticleBody",
+          "props": {
+            "id": "aera-email-body",
+            "name": "Email body",
+            "showTitle": false,
+            "showMeta": false,
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "left",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 0,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#29334A",
+              "fontSize": 16,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "#FFFFFF",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2
+            }
+          }
+        },
+        {
+          "type": "EmailFooter",
+          "props": {
+            "id": "aera-email-footer",
+            "name": "Aera footer",
+            "text": "You get this email because you subscribed.",
+            "unsubscribeLabel": "Unsubscribe",
+            "unsubscribeUrl": "{{unsubscribe_url}}",
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "left",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 34,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#E5E5E5",
+              "fontSize": 12,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "#101010",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2
+            },
+            "social": [
+              {
+                "type": "EmailSocialLinks",
+                "props": {
+                  "id": "aera-email-socials",
+                  "name": "Social Links",
+                  "display": "Icons only",
+                  "iconTone": "Light",
+                  "iconSize": 15,
+                  "profiles": {
+                    "instagram": "https://www.instagram.com/",
+                    "linkedin": "https://www.linkedin.com/",
+                    "facebook": "https://www.facebook.com/"
+                  },
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "right",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 7,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#FFFFFF",
+                    "fontSize": 16,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "#101010",
+                    "borderColor": "#D0D0D0",
+                    "borderWidth": 1,
+                    "radius": 30,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "version": 1
+}

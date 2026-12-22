@@ -2,7 +2,11 @@
   width: 600px;
   max-width: 100%;
 }
-.liveCanvas.newsletterArtboard.phoneArtboard {
+.liveCanvas.newsletterArtboard.tabletArtboard {
+  width: 768px;
+  max-width: 100%;
+}
+.phoneArtboard {
   width: 375px;
 }
 .slotLabel {
@@ -14,6 +18,43 @@
   color: #929bae;
   font-size: 8px;
 }
+
+.columnWidthsControl {
+  display: grid;
+  gap: 6px;
+}
+.columnWidthRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+.columnWidthActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.columnWidthRow > button,
+.columnWidthActions > button {
+  min-height: 26px;
+  padding: 3px 7px;
+  border: 1px solid #dce2ee;
+  border-radius: 5px;
+  background: #fff;
+  color: #40506b;
+  cursor: pointer;
+  font-size: 11px;
+}
+.columnWidthActions > button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.columnWidthActions > span {
+  font-size: 10px;
+  color: #61708a;
+}
+
 .emailDetails {
   padding: 12px 14px 15px;
   border-bottom: 1px solid #ededee;
@@ -24,7 +65,7 @@
   color: #92949d;
   margin: 0 0 9px;
 }
-.emailDetails label {
+.emailDetails > label {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -32,8 +73,8 @@
   color: #8991a0;
   margin-top: 8px;
 }
-.emailDetails input,
-.emailDetails textarea {
+.emailDetails > label > input,
+.emailDetails > label > textarea {
   display: block;
   width: 100%;
   padding: 7px;
@@ -44,7 +85,7 @@
   border-radius: 4px;
   color: #56627a;
 }
-.emailDetails textarea {
+.emailDetails > label > textarea {
   resize: vertical;
   min-height: 44px;
 }
@@ -216,12 +257,6 @@
   min-height: 0;
   overflow: auto;
   padding: 10px 24px 32px;
-  scrollbar-width: thin;
-  scrollbar-color: #cdd0d7 transparent;
-}
-.liveCanvasArea[data-website-viewport] {
-  /* Fit zoom must not change when page height toggles the vertical scrollbar. */
-  scrollbar-gutter: stable;
 }
 .liveCanvas {
   position: relative;
@@ -683,8 +718,6 @@ body:has(.shell) {
   background: #fff;
   border-right: 1px solid #e6e6e7;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: #ddd transparent;
 }
 .pagesSection {
   padding: 9px 10px 15px;
@@ -1161,8 +1194,6 @@ body:has(.shell) {
   min-height: 0;
   overflow: auto;
   padding: 16px 28px 28px;
-  scrollbar-width: thin;
-  scrollbar-color: #ccc transparent;
 }
 .emptyCanvas {
   display: flex;

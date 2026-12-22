@@ -42,7 +42,7 @@ import { defaultArchive, archiveSearchOptions } from "./archive";
 import { sectionArticles, type ArticleDataSource } from "./article-source";
 import styles from "./website-blocks.module.css";
 import { ArticleWidget } from "../../content/website-blocks";
-import { gridColumnStyles } from "../shared/grid";
+import { gridColumnStyles, websiteColumnTracks } from "../shared/grid";
 import { layoutAlignment } from "../shared/responsive-layout";
 import { resolveResponsiveStyle, WEBSITE_DEVICES } from "../shared/responsive-style";
 import articleStyles from "../../content/article-header.module.css";
@@ -232,6 +232,7 @@ function renderLayout(minEmptyHeight: number): Config<WebsiteProps>["components"
             position: "static",
             display: style.direction === "Grid" ? "grid" : "flex",
             ...gridColumnStyles(style),
+            ...websiteColumnTracks(),
             flexDirection: style.direction === "Horizontal" ? "row" : "column",
             alignItems: "var(--slot-align, stretch)",
             justifyItems: "var(--slot-justify-items, normal)",
@@ -691,22 +692,25 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
     Columns: {
       label: "Columns",
       inline: true,
-      fields: slotFields,
+      fields: { ...slotFields, columnLayout: { type: "custom", render: () => <></> } },
       renderFields: renderExtra,
       defaultProps: {
         name: "Columns",
         style: websiteStyle("Columns", { padding: 0, columns: 2, gap: 22 }),
         content: [],
       },
-      render: ({ content: Content, ...props }) => (
+      render: ({ content: Content, columnLayout, ...props }) => (
         <BlockFrame {...props}>
           <Content
             className={styles.columns}
+            data-custom-columns-tablet={columnLayout?.tablet ? "true" : undefined}
+            data-custom-columns-mobile={columnLayout?.mobile ? "true" : undefined}
             collisionAxis="dynamic"
             minEmptyHeight={100}
             style={
               {
                 ...gridColumnStyles(props.style),
+                ...websiteColumnTracks(columnLayout),
                 gap: props.style.gap,
               } as CSSProperties
             }

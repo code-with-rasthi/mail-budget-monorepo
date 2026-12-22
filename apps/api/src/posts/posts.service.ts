@@ -200,9 +200,20 @@ export class PostsService {
    * the post owns its copy, so later template saves don't change it.
    */
   async create(actor: Membership, input: CreatePostInput) {
+    const selectedDefault =
+      input.emailTemplateId === undefined && input.emailLayout === undefined &&
+      input.body === undefined && input.sendEmail !== false
+        ? await this.prisma.emailSettings.findUnique({
+            where: { publicationId: actor.publicationId },
+            select: { defaultTemplateId: true },
+          })
+        : null;
+    const values = selectedDefault?.defaultTemplateId
+      ? { ...input, emailTemplateId: selectedDefault.defaultTemplateId }
+      : input;
     const authorIds = input.authorIds ?? (await this.defaultAuthorIds(actor));
-    await this.checkReferences(actor, input, [], authorIds);
-    const { authorIds: _a, categoryIds = [], ...fields } = input;
+    await this.checkReferences(actor, values, [], authorIds);
+    const { authorIds: _a, categoryIds = [], ...fields } = values;
     const title = fields.title ?? '';
     const slug =
       fields.slug ?? (await this.freeSlug(actor.publicationId, title));

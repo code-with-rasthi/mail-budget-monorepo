@@ -100,7 +100,11 @@ export function safeNext(value: string | null | undefined, fallback = "/dashboar
 
 /** Where a signed-in user belongs: onboarding until one publication is set up. */
 export function homeFor(me: Me, next: string) {
-  return me.publications.some((p) => p.onboardingCompletedAt)
+  return isInvitationPath(next) || me.publications.some((p) => p.onboardingCompletedAt)
     ? next
     : "/onboarding?next=" + encodeURIComponent(next);
+}
+
+export function isInvitationPath(path: string) {
+  return /^\/invitations\/[A-Za-z0-9_-]{20,200}$/.test(path);
 }

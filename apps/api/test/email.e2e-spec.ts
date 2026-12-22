@@ -18,6 +18,8 @@ import { setupApp } from '../src/setup.js';
 // The web app's renderer is replaced: it runs in another process. What matters here is
 // that its placeholders are filled in per subscriber.
 const renders: RenderInput[] = [];
+// Test files share the send queue, so look renders up by post, not by order.
+const renderOf = (id: string) => renders.findLast((r) => r.post.id === id);
 const fakeRenderer = {
   render: (input: RenderInput) => {
     renders.push(input);
@@ -171,7 +173,7 @@ describe('Newsletters by email (e2e)', () => {
       expect(ada.headers['List-Unsubscribe-Post']).toBe(
         'List-Unsubscribe=One-Click',
       );
-      expect(renders.at(-1)?.post.title).toBe('First issue');
+      expect(renderOf(postId)?.post.title).toBe('First issue');
     });
 
     it('records the send', async () => {
@@ -204,6 +206,18 @@ describe('Newsletters by email (e2e)', () => {
       expect(await prisma.emailSend.count({ where: { postId } })).toBe(1);
     });
 
+    it('leaves out the read online link when the setting is off', async () => {
+      expect(renderOf(postId)?.publicHref).toContain('/articles/');
+      const settings = `${base}/email-settings`;
+      await as.patch(settings, { showReadOnline: false }).expect(200);
+      const id = await publishPost('Email without a link');
+      while (await newsletters.work()) {
+        // until the queue is empty
+      }
+      expect(renderOf(id)).toMatchObject({ publicHref: null });
+      await as.patch(settings, { showReadOnline: true }).expect(200);
+    });
+
     it('sends nothing for a post with email turned off', async () => {
       const id = await publishPost('Web only', { sendEmail: false });
       expect(await prisma.emailSend.count({ where: { postId: id } })).toBe(0);
@@ -221,6 +235,20 @@ describe('Newsletters by email (e2e)', () => {
         messageId: string,
         extra: object = {},
       ) => events.record({ eventType, mail: { messageId }, ...extra });
+
+      // With tracking off, opens and clicks aren't kept.
+      const settings = `${base}/email-settings`;
+      await as
+        .patch(settings, { trackOpens: false, trackClicks: false })
+        .expect(200);
+      await event('Open', ada.messageId!);
+      await event('Click', ada.messageId!, {
+        click: { link: 'https://a.example' },
+      });
+      expect(await prisma.emailEvent.count({ where: { sendId } })).toBe(0);
+      await as
+        .patch(settings, { trackOpens: true, trackClicks: true })
+        .expect(200);
 
       await event('Delivery', ada.messageId!);
       await event('Delivery', ada.messageId!); // SQS can deliver a message twice

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { type MemberRole, type Prisma } from '../generated/prisma/client.js';
-import { permissionsFor } from '../access/permissions.js';
+import { hasPermission, permissionsFor } from '../access/permissions.js';
 import { AssetsService } from '../assets/assets.service.js';
 import { apiError } from '../common/errors.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -8,6 +8,7 @@ import {
   mailingAddressView,
   type CreatePublicationInput,
   type MailingAddress,
+  type UpdateEmailSettings,
   type UpdatePublicationInput,
   type UpdateWelcomeDesign,
   type WelcomeEmailInput,
@@ -37,6 +38,17 @@ const WELCOME_EMAIL_SELECT = {
   welcomeEmailEnabled: true,
   welcomeEmailSubject: true,
   welcomeEmailBody: true,
+} satisfies Prisma.EmailSettingsSelect;
+
+const EMAIL_SETTINGS_SELECT = {
+  fromName: true,
+  fromEmail: true,
+  replyToEmail: true,
+  defaultTemplateId: true,
+  trackOpens: true,
+  trackClicks: true,
+  showReadOnline: true,
+  paywallPreview: true,
 } satisfies Prisma.EmailSettingsSelect;
 
 type WelcomeEmailRow = Prisma.EmailSettingsGetPayload<{
@@ -125,6 +137,39 @@ export class PublicationsService {
     return memberships.map((m) => this.view(m.publication, m.role));
   }
 
+  async overviewForUser(userId: string) {
+    const memberships = await this.prisma.publicationMember.findMany({
+      where: { userId, status: 'ACTIVE', publication: { deletedAt: null } },
+      select: {
+        role: true,
+        publication: {
+          select: {
+            id: true,
+            website: {
+              select: {
+                publishedVersionId: true,
+                template: { select: { catalogKey: true, thumbnailUrl: true } },
+              },
+            },
+            _count: {
+              select: {
+                posts: { where: { deletedAt: null } },
+                subscribers: { where: { status: 'ACTIVE' } },
+              },
+            },
+          },
+        },
+      },
+    });
+    return memberships.map(({ role, publication }) => ({
+      id: publication.id,
+      live: Boolean(publication.website?.publishedVersionId),
+      template: publication.website?.template ?? null,
+      posts: publication._count.posts,
+      subscribers: hasPermission(role, 'analytics.read') ? publication._count.subscribers : null,
+    }));
+  }
+
   async get(publicationId: string, role: MemberRole) {
     const publication = await this.prisma.publication.findUniqueOrThrow({
       where: { id: publicationId },
@@ -175,6 +220,7 @@ export class PublicationsService {
             category: input.category ?? null,
             language: input.language,
             timezone: input.timezone,
+            onboardingCompletedAt: input.onboardingCompleted ? new Date() : undefined,
             createdById: userId,
             members: { create: { userId, role: 'OWNER' } },
             emailSettings: { create: { fromName: input.name } },
@@ -253,6 +299,41 @@ export class PublicationsService {
       select: WELCOME_EMAIL_SELECT,
     });
     return welcomeEmailView(settings);
+  }
+
+  async getEmailSettings(publicationId: string) {
+    const { name, emailSettings } = await this.prisma.publication.findUniqueOrThrow({
+      where: { id: publicationId },
+      select: { name: true, emailSettings: { select: EMAIL_SETTINGS_SELECT } },
+    });
+    return emailSettings ?? {
+      fromName: name, fromEmail: null, replyToEmail: null, defaultTemplateId: null,
+      trackOpens: true, trackClicks: true, showReadOnline: true, paywallPreview: false,
+    };
+  }
+
+  async updateEmailSettings(publicationId: string, input: UpdateEmailSettings) {
+    if (input.defaultTemplateId) {
+      const template = await this.prisma.template.findFirst({
+        where: {
+          id: input.defaultTemplateId, kind: 'EMAIL', isArchived: false,
+          OR: [{ publicationId }, { publicationId: null }],
+        },
+        select: { id: true },
+      });
+      if (!template)
+        throw apiError(400, 'invalid_template', 'Choose a template from this publication or the catalog.');
+    }
+    const { name } = await this.prisma.publication.findUniqueOrThrow({
+      where: { id: publicationId },
+      select: { name: true },
+    });
+    return this.prisma.emailSettings.upsert({
+      where: { publicationId },
+      create: { publicationId, fromName: name, ...input },
+      update: input,
+      select: EMAIL_SETTINGS_SELECT,
+    });
   }
 
   async saveWelcomeEmail(publicationId: string, input: WelcomeEmailInput) {

@@ -1,6 +1,8 @@
 import type { ArticleDocument, BodyData, ContentLibrary } from "./model";
-import { BODY_HEADING_LEVELS, BODY_TYPES, CONTENT_KEY } from "./model.ts";
+import { BODY_HEADING_LEVELS, BODY_TYPES, CONTENT_KEY, DIVIDER_LABEL_LIMIT } from "./model.ts";
 import { renderBody } from "./render.ts";
+import { COLUMN_SLOTS } from "../puck/shared/columns.ts";
+import { newsletterColumnSlots } from "./columns.ts";
 import { validDocument } from "../components/editor/workspace-model.ts";
 import { renderNewsletter } from "../puck/newsletter/render.ts";
 import { validAuthor, withArticleAuthors } from "./authors.ts";
@@ -45,8 +47,14 @@ export function validBody(value: unknown): value is BodyData {
           typeof p.title !== "string" || p.title.length > 200)) return false;
       if (node.type === "BodyButton" && (typeof p.href !== "string" || typeof p.label !== "string"))
         return false;
-      if (node.type === "BodyColumns" && (!walk(p.left, depth + 1) || !walk(p.right, depth + 1)))
-        return false;
+      if (node.type === "BodyDivider" && p.label !== undefined &&
+        (typeof p.label !== "string" || p.label.length > DIVIDER_LABEL_LIMIT)) return false;
+      if (node.type === "BodyColumns") {
+        const active = newsletterColumnSlots(p);
+        if (!COLUMN_SLOTS.every((slot) => active.includes(slot)
+          ? walk(p[slot], depth + 1)
+          : p[slot] === undefined || (Array.isArray(p[slot]) && p[slot].length === 0))) return false;
+      }
       if (node.type === "BodyContainer" && !walk(p.content, depth + 1)) return false;
       return true;
     });

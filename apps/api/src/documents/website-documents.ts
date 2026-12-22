@@ -1,5 +1,6 @@
 import { check, type BlockSpec, type DocumentSpec } from './puck-document.js';
 import { isSafeUrl } from './safe-url.js';
+import { checkColumnLayout } from './column-layout.js';
 
 type Props = Record<string, unknown>;
 type Report = (field: string, message: string) => void;
@@ -219,7 +220,7 @@ export const WEBSITE_SPEC: DocumentSpec = {
   blocks: {
     Section: { slots: ['content'], check: block() },
     Container: { slots: ['content'], check: block() },
-    Columns: { slots: ['content'], check: block() },
+    Columns: { slots: ['content'], check: block((p, r) => checkColumnLayout(p, r)) },
     Slide: { slots: ['content'], check: block() },
     Carousel: {
       slots: ['content'],
