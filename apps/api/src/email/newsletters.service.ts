@@ -8,7 +8,7 @@ import { AssetsService } from '../assets/assets.service.js';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
 import type { Prisma, PostAudience } from '../generated/prisma/client.js';
-import { byline } from '../posts/post-rules.js';
+import { byline, writerDraftScope } from '../posts/post-rules.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { UnsubscribeTokens } from '../subscribers/unsubscribe-tokens.js';
 import { EmailConfig } from './email.config.js';
@@ -186,7 +186,12 @@ export class NewslettersService {
   async sendTest(m: Membership, postId: string) {
     const [post, user] = await Promise.all([
       this.prisma.post.findFirst({
-        where: { id: postId, publicationId: m.publicationId, deletedAt: null },
+        where: {
+          id: postId,
+          publicationId: m.publicationId,
+          deletedAt: null,
+          ...writerDraftScope(m),
+        },
         select: {
           id: true,
           status: true,

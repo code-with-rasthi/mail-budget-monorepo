@@ -200,6 +200,17 @@
 }
 
 /* Buttons and messages */
+.invitationActions {
+  display: grid;
+  gap: 12px;
+}
+.invitationActions a {
+  text-decoration: none;
+}
+.invitationActions a:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
 .primaryButton,
 .secondaryButton {
   display: inline-flex;
@@ -218,6 +229,9 @@
   border: 0;
   background: var(--accent);
   color: #fff;
+}
+.invitationActions .primaryButton {
+  color: var(--ink);
 }
 .primaryButton:hover:not(:disabled) {
   background: var(--accent-hover);

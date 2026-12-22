@@ -114,6 +114,7 @@ describe('Forms (e2e)', () => {
   }
 
   async function invite(user: TestUser, role: string) {
+    await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });
     const res = await as(ada)
       .post(`${base}/invitations`, { email: user.email, role })
       .expect(201);

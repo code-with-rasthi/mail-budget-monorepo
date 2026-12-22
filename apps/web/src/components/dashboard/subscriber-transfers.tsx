@@ -1,0 +1,357 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import {
+  commitSubscriberTransfer, exportSubscriberTransfer, inspectSubscriberCsv,
+  listSubscriberTransfers, previewSubscriberTransfer,
+  type ExportCursor, type TransferExport, type TransferField, type TransferFormat, type TransferInput,
+  type TransferIssue, type TransferMapping, type TransferMode, type TransferPreview,
+  type TransferReceipt, type TransferResult,
+} from "@/dashboard/subscriber-transfers-api";
+import { ApiError } from "@/lib/api";
+import { Button, Field, Modal } from "./ui";
+import s from "./dashboard.module.css";
+import styles from "./subscriber-transfers.module.css";
+
+type Publication = { id: string; name: string; slug: string };
+type Inspection = Awaited<ReturnType<typeof inspectSubscriberCsv>>;
+type Problem = { message: string; signIn: boolean };
+
+const formatLabels = { generic: "Generic CSV", beehiiv: "beehiiv" };
+const fieldLabels: Record<TransferField, string> = {
+  email: "Email address", name: "Name", status: "Status", tier: "Tier",
+  subscribedAt: "Original signup date", source: "Original source", suppression: "Suppression",
+};
+const issueLabels = {
+  invalid: "Invalid data",
+  duplicate: "Duplicate row",
+  conflict: "Conflicting rows for the same address",
+  excluded: "Excluded by source status or tier",
+  review: "Unknown status, tier, suppression value, or date",
+  existing: "Already subscribed",
+  blocked: "Already blocked in this publication",
+  changed: "Subscriber record changed after preview",
+};
+
+function problem(reason: unknown, fallback: string): Problem {
+  return {
+    message: reason instanceof Error ? reason.message : fallback,
+    signIn: reason instanceof ApiError && reason.code === "transfer_sign_in_required",
+  };
+}
+
+function TransferError({ error }: { error?: Problem }) {
+  if (!error) return null;
+  return <p className={s.error} role="alert">{error.message}{error.signIn && (
+    <> <a href="/login?next=%2Fdashboard%2Fsubscribers" target="_blank" rel="noopener noreferrer">Sign in in a new tab</a>, then retry here.</>
+  )}</p>;
+}
+
+function download(csv: string, filename: string) {
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function Formats({ value, onChange }: { value: TransferFormat; onChange: (value: TransferFormat) => void }) {
+  return <Field label="CSV format">
+    <select value={value} onChange={(event) => onChange(event.target.value as TransferFormat)}>
+      {Object.entries(formatLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+    </select>
+  </Field>;
+}
+
+function Issues({ items }: { items: TransferIssue[] }) {
+  const [visible, setVisible] = useState(25);
+  if (!items.length) return null;
+  return <details className={styles.issues}>
+    <summary>Review {items.length.toLocaleString()} skipped rows</summary>
+    <ol>
+      {items.slice(0, visible).map(({ row, code }) => (
+        <li key={row}>Data row {row.toLocaleString()} · {issueLabels[code]}</li>
+      ))}
+    </ol>
+    {visible < items.length && <Button onClick={() => setVisible((count) => count + 50)}>Show more rows</Button>}
+  </details>;
+}
+
+export function SubscriberImportDialog({ publication, close, refresh }: {
+  publication: Publication;
+  close: () => void;
+  refresh: () => void;
+}) {
+  const [format, setFormat] = useState<TransferFormat>("generic");
+  const [mode, setMode] = useState<TransferMode>("audience");
+  const [file, setFile] = useState<File>();
+  const [csv, setCsv] = useState("");
+  const [inspection, setInspection] = useState<Inspection>();
+  const [mapping, setMapping] = useState<TransferMapping>({});
+  const [preview, setPreview] = useState<TransferPreview>();
+  const [result, setResult] = useState<TransferResult>();
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Problem>();
+  const input: TransferInput = { csv, format, mode, mapping };
+
+  async function inspect() {
+    if (!file || busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      if (file.size > 1024 * 1024) throw new Error("Choose a CSV file up to 1 MB.");
+      const bytes = await file.arrayBuffer();
+      let text: string;
+      try {
+        text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      } catch {
+        throw new Error("Save the file as a UTF-8 CSV and try again.");
+      }
+      const inspected = await inspectSubscriberCsv(publication.id, { csv: text, format });
+      setCsv(text);
+      setMapping(inspected.suggested);
+      setInspection(inspected);
+    } catch (reason) {
+      setError(problem(reason, "Couldn’t read the subscriber CSV."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function review() {
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      setPreview(await previewSubscriberTransfer(publication.id, input));
+      setConfirmed(false);
+    } catch (reason) {
+      setError(problem(reason, "Couldn’t preview the subscriber import."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function commit() {
+    if (!preview || !confirmed || busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      setResult(await commitSubscriberTransfer(publication.id, preview.id, input));
+      setCsv("");
+      setFile(undefined);
+      setInspection(undefined);
+      refresh();
+    } catch (reason) {
+      setError(problem(reason, "Couldn’t finish the subscriber import."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <Modal title={mode === "suppression" ? "Import do-not-send list" : "Import subscribers"} wide onClose={() => { if (!busy) close(); }}>
+    <div className={styles.body}>
+      <p>Destination <strong>{publication.name}</strong></p>
+      {!inspection && !result && (
+        <>
+          <fieldset className={s.plainFieldset} disabled={busy}>
+            <div className={styles.mapping}>
+              <Formats value={format} onChange={setFormat} />
+              <Field label="Import type">
+                <select value={mode} onChange={(event) => setMode(event.target.value as TransferMode)}>
+                  <option value="audience">Add free subscribers</option>
+                  <option value="suppression">Apply a do-not-send list</option>
+                </select>
+              </Field>
+              <Field label="CSV file" hint="UTF-8 CSV, up to 1 MB and 10,000 data rows.">
+                <input type="file" accept=".csv,text/csv" onChange={(event) => setFile(event.target.files?.[0])} />
+              </Field>
+            </div>
+          </fieldset>
+          {format === "beehiiv" && mode === "audience" && (
+            <p>In beehiiv, export a segment for this newsletter with Active status and no suppression. <a href="https://www.beehiiv.com/support/article/39295580451095-understanding-your-suppression-list" target="_blank" rel="noopener noreferrer">beehiiv suppression guide</a></p>
+          )}
+          {mode === "suppression" && <p>Use a separate file of addresses that should stop receiving this newsletter. This can block existing readers and keep new addresses out of future imports.</p>}
+          <div className={s.formActions}>
+            {format === "generic" && <Button onClick={() => download(
+              mode === "suppression" ? "email\r\n" : "email,name,original_signup_date\r\n",
+              "subscriber-import-template.csv",
+            )}>Download template</Button>}
+            <Button variant="primary" disabled={!file || busy} onClick={() => void inspect()}>{busy ? "Reading…" : "Map columns"}</Button>
+          </div>
+        </>
+      )}
+      {inspection && !preview && (
+        <>
+          <p>{formatLabels[format]} file · {inspection.total.toLocaleString()} data rows. Check the column mappings.</p>
+          <fieldset className={s.plainFieldset} disabled={busy}>
+            <div className={styles.mapping}>
+              {(Object.entries(fieldLabels) as [TransferField, string][]).map(([field, label]) => (
+                <Field key={field} label={label}>
+                  <select value={mapping[field] ?? ""} onChange={(event) => {
+                    const value = event.target.value;
+                    setMapping((previous) => ({ ...previous, [field]: value === "" ? undefined : Number(value) }));
+                  }}>
+                    <option value="">{field === "email" ? "Choose a column" : "Skip this field"}</option>
+                    {inspection.columns.map((column, index) => (
+                      <option value={index} key={index}>{column || "Unnamed"} · Column {index + 1}</option>
+                    ))}
+                  </select>
+                </Field>
+              ))}
+            </div>
+          </fieldset>
+          <div className={s.tableScroll + " " + styles.sample}>
+            <table className={s.table} aria-label="Sample CSV rows">
+              <thead><tr>{inspection.columns.map((column, index) => <th key={index} scope="col">{column || "Unnamed"}</th>)}</tr></thead>
+              <tbody>{inspection.sample.map((row, index) => (
+                <tr key={index}>{inspection.columns.map((_, column) => <td key={column}>{row[column]}</td>)}</tr>
+              ))}</tbody>
+            </table>
+          </div>
+          <div className={s.formActions}>
+            <Button disabled={busy} onClick={() => { setInspection(undefined); setCsv(""); setFile(undefined); setError(undefined); }}>Change file</Button>
+            <Button variant="primary" disabled={mapping.email === undefined || busy} onClick={() => void review()}>{busy ? "Checking…" : "Preview import"}</Button>
+          </div>
+        </>
+      )}
+      {preview && !result && (
+        <>
+          <dl className={styles.summary}>
+            <div><dt>Rows in file</dt><dd>{preview.total.toLocaleString()}</dd></div>
+            <div><dt>{mode === "suppression" ? "Ready to block" : "Ready to add"}</dt><dd>{preview.ready.toLocaleString()}</dd></div>
+            <div><dt>Skipped</dt><dd>{preview.issues.length.toLocaleString()}</dd></div>
+          </dl>
+          <Issues key={preview.id} items={preview.issues} />
+          {preview.ready > 0 && <label className={styles.confirm}>
+            <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} disabled={busy} />
+            <span>{mode === "suppression"
+              ? "I confirm these addresses should be blocked from receiving this newsletter, including any already active here."
+              : format === "beehiiv"
+                ? "I confirm this is an active, unsuppressed beehiiv segment and these readers opted into this newsletter."
+                : "I confirm these readers opted into this newsletter and this file excludes suppressed addresses."}</span>
+          </label>}
+          <div className={s.formActions}>
+            <Button disabled={busy} onClick={() => { setPreview(undefined); setError(undefined); }}>Edit mapping</Button>
+            <Button variant="primary" disabled={!confirmed || busy || !preview.ready} onClick={() => void commit()}>
+              {busy ? "Applying…" : mode === "suppression" ? "Apply do-not-send list" : "Import subscribers"}
+            </Button>
+          </div>
+        </>
+      )}
+      {result && (
+        <>
+          <p role="status"><strong>{result.applied.toLocaleString()}</strong> {mode === "suppression" ? "blocked" : "added"} · {result.skipped.toLocaleString()} skipped.</p>
+          <Issues key="result" items={[...(preview?.issues ?? []), ...result.issues].sort((a, b) => a.row - b.row)} />
+          <div className={s.formActions}><Button variant="primary" onClick={close}>Done</Button></div>
+        </>
+      )}
+      <TransferError error={error} />
+    </div>
+  </Modal>;
+}
+
+export function SubscriberExportDialog({ publication, close, filters, canExportRecords, notify }: {
+  publication: Publication;
+  close: () => void;
+  filters: Pick<TransferExport, "ids" | "tier" | "q">;
+  canExportRecords: boolean;
+  notify: (message: string) => void;
+}) {
+  const [format, setFormat] = useState<TransferFormat>("generic");
+  const [audience, setAudience] = useState<TransferExport["audience"]>("eligible");
+  const [next, setNext] = useState<ExportCursor>();
+  const [part, setPart] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Problem>();
+
+  async function run() {
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const result = await exportSubscriberTransfer(publication.id, { format, audience, ...filters, cursor: next });
+      const suffix = result.next || next ? "-part-" + part : "";
+      download(result.csv, publication.slug + "-" + (format === "beehiiv" ? "beehiiv" : audience) + "-subscribers" + suffix + ".csv");
+      notify(result.count.toLocaleString() + " subscribers exported." +
+        (result.omitted ? " " + result.omitted.toLocaleString() + " addresses could not be exported safely." : ""));
+      if (result.next) {
+        setNext(result.next);
+        setPart((value) => value + 1);
+      } else {
+        close();
+      }
+    } catch (reason) {
+      setError(problem(reason, "Couldn’t export subscribers."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <Modal title="Export subscribers" onClose={() => { if (!busy) close(); }}>
+    <div className={styles.body}>
+      <p><strong>{publication.name}</strong> · {filters.ids ? filters.ids.length + " selected" : filters.tier ?? "All plans"}{filters.q ? " · Search “" + filters.q + "”" : ""}</p>
+      <fieldset className={s.plainFieldset} disabled={busy || !!next}>
+        <div className={styles.mapping}>
+          <Formats value={format} onChange={(value) => { setFormat(value); if (value === "beehiiv") setAudience("eligible"); }} />
+          <Field label="Audience">
+            <select value={audience} onChange={(event) => setAudience(event.target.value as TransferExport["audience"])}>
+              <option value="eligible">Eligible free subscribers</option>
+              {format === "generic" && canExportRecords && <option value="records">Audience records</option>}
+            </select>
+          </Field>
+        </div>
+      </fieldset>
+      <p>{audience === "records"
+        ? "Includes statuses and addresses that cannot receive email. Use this file for reconciliation."
+        : "Includes active free subscribers who are eligible to receive email."}</p>
+      {audience === "eligible" && filters.tier === "PAID" && <p>Select All or Free on the Subscribers page to export the eligible free audience.</p>}
+      {next && <p role="status">More subscribers match these filters. Download part {part} to continue.</p>}
+      <TransferError error={error} />
+      <div className={s.formActions}>
+        <Button disabled={busy} onClick={close}>Cancel</Button>
+        <Button variant="primary" disabled={busy || (audience === "eligible" && filters.tier === "PAID")} onClick={() => void run()}>
+          {busy ? "Preparing…" : next ? "Download next CSV" : "Download CSV"}
+        </Button>
+      </div>
+    </div>
+  </Modal>;
+}
+
+export function SubscriberTransferHistory({ publication, close }: { publication: Publication; close: () => void }) {
+  const [items, setItems] = useState<TransferReceipt[]>();
+  const [error, setError] = useState<Problem>();
+
+  useEffect(() => {
+    let active = true;
+    listSubscriberTransfers(publication.id).then(
+      (value) => { if (active) setItems(value); },
+      (reason: unknown) => { if (active) setError(problem(reason, "Couldn’t load transfer history.")); },
+    );
+    return () => { active = false; };
+  }, [publication.id]);
+
+  const labels = { audience: "Subscriber import", suppression: "Do-not-send import", export: "Eligible audience export", export_records: "Audience records export" };
+  return <Modal title="Transfer history" wide onClose={close}>
+    <div className={styles.body}>
+      <p><strong>{publication.name}</strong> · Recent completed transfers</p>
+      <TransferError error={error} />
+      {!items && !error && <p role="status">Loading transfers…</p>}
+      {items?.length === 0 && <p>No transfers yet.</p>}
+      {!!items?.length && <div className={s.tableScroll}>
+        <table className={s.table} aria-label="Completed subscriber transfers">
+          <thead><tr><th scope="col">Transfer</th><th scope="col">Format</th><th scope="col">Result</th><th scope="col">Completed</th></tr></thead>
+          <tbody>{items.map(({ id, operation, format, result, completedAt }) => <tr key={id}>
+            <td>{labels[operation]}</td><td>{formatLabels[format]}</td>
+            <td>{result.applied !== undefined
+              ? result.applied + " applied · " + (result.skipped ?? 0) + " skipped"
+              : (result.count ?? 0) + " exported" + (result.omitted ? " · " + result.omitted + " omitted" : "")}</td>
+            <td>{new Date(completedAt).toLocaleString()}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>}
+    </div>
+  </Modal>;
+}

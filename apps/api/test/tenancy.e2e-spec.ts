@@ -4,6 +4,7 @@ import { ThrottlerGuard } from '@nestjs/throttler';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
+import { InvitationMailer } from '../src/members/invitation-mailer.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { setupApp } from '../src/setup.js';
 
@@ -20,6 +21,7 @@ interface TestUser {
 describe('Publications, members, invitations and authors (e2e)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
+  const sendMail = vi.fn<(to: string, subject: string, text: string) => Promise<void>>();
 
   const as = (user: TestUser) => ({
     get: (url: string) =>
@@ -60,6 +62,7 @@ describe('Publications, members, invitations and authors (e2e)', () => {
     user: TestUser,
     role: string,
   ) {
+    await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });
     const invite = await as(owner)
       .post(`/v1/publications/${publicationId}/invitations`, {
         email: user.email,
@@ -81,6 +84,8 @@ describe('Publications, members, invitations and authors (e2e)', () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideGuard(ThrottlerGuard)
       .useValue({ canActivate: () => true })
+      .overrideProvider(InvitationMailer)
+      .useValue({ available: true, send: sendMail })
       .compile();
     app = setupApp(moduleRef.createNestApplication());
     await app.init();
@@ -322,20 +327,23 @@ describe('Publications, members, invitations and authors (e2e)', () => {
   });
 
   describe('invitations', () => {
-    it('lets the invited account join, once', async () => {
+    it('emails the invitation, verifies mailbox control, and lets the invitee join once', async () => {
       const invite = await as(ada)
         .post(`/v1/publications/${pub.id}/invitations`, {
           email: bob.email.toUpperCase(),
           role: 'ADMIN',
+          sendEmail: true,
         })
         .expect(201);
       expect(invite.body).toMatchObject({
         email: bob.email,
         role: 'ADMIN',
         invitedBy: 'ada',
+        emailSent: true,
       });
       expect(invite.body).not.toHaveProperty('tokenHash');
       const token = new URL(invite.body.acceptUrl).pathname.split('/').pop();
+      expect(sendMail).toHaveBeenLastCalledWith(bob.email, 'Mail Budget team invitation', expect.stringContaining(invite.body.acceptUrl));
 
       const pending = await as(ada)
         .get(`/v1/publications/${pub.id}/invitations`)
@@ -347,14 +355,54 @@ describe('Publications, members, invitations and authors (e2e)', () => {
         .post('/v1/invitations/accept', { token })
         .expect(403);
       expect(wrongAccount.body.code).toBe('invitation_email_mismatch');
+      await as(eve).post('/v1/invitations/verification', { token }).expect(403);
+
+      const unverified = await as(bob).post('/v1/invitations/accept', { token }).expect(403);
+      expect(unverified.body.code).toBe('invitation_email_verification_required');
+      await as(bob).get(`/v1/publications/${pub.id}`).expect(404);
+
+      await as(bob).post('/v1/invitations/verification', { token }).expect(200, { alreadyVerified: false });
+      await as(bob).post('/v1/invitations/verification', { token }).expect(429);
+      const [recipient, subject, text] = sendMail.mock.calls.at(-1)!;
+      expect({ recipient, subject }).toEqual({ recipient: bob.email, subject: 'Verify your email for Mail Budget' });
+      const link = new URL(text.split('\n\n')[1]);
+      expect(link.pathname).toBe(new URL(invite.body.acceptUrl).pathname);
+      const verificationToken = new URLSearchParams(link.hash.slice(1)).get('verify');
+      expect(verificationToken).toBeTruthy();
+
+      const anotherLogin = await request(app.getHttpServer())
+        .post('/v1/auth/login')
+        .send({ email: bob.email, password: 'a-long-enough-password' })
+        .expect(200);
+      const cookie = (anotherLogin.headers['set-cookie'] as unknown as string[])[0].split(';')[0];
+      await as({ ...bob, cookie })
+        .post('/v1/invitations/accept', { token, verificationToken })
+        .expect(403);
+
+      await prisma.invitation.update({
+        where: { id: invite.body.id },
+        data: { verificationExpiresAt: new Date(0) },
+      });
+      const expired = await as(bob)
+        .post('/v1/invitations/accept', { token, verificationToken })
+        .expect(403);
+      expect(expired.body.code).toBe('invitation_verification_invalid');
+      await as(bob).post('/v1/invitations/verification', { token }).expect(200);
+      const latestLink = new URL(sendMail.mock.calls.at(-1)![2].split('\n\n')[1]);
+      const freshToken = new URLSearchParams(latestLink.hash.slice(1)).get('verify');
 
       const joined = await as(bob)
-        .post('/v1/invitations/accept', { token })
+        .post('/v1/invitations/accept', { token, verificationToken: freshToken })
         .expect(200);
       expect(joined.body).toMatchObject({
         publicationId: pub.id,
         role: 'ADMIN',
       });
+      const account = await as(bob).get('/v1/auth/me').expect(200);
+      expect(account.body.emailVerified).toBe(true);
+      expect(account.body.publications).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: pub.id, role: 'ADMIN' }),
+      ]));
 
       const reused = await as(bob)
         .post('/v1/invitations/accept', { token })
@@ -404,9 +452,75 @@ describe('Publications, members, invitations and authors (e2e)', () => {
       expect(res.body.code).toBe('cannot_grant_owner');
     });
 
+    it('lets only owners manage a pending owner invitation', async () => {
+      const invitations = `/v1/publications/${pub.id}/invitations`;
+      const ownerInvite = await as(ada)
+        .post(invitations, { email: eve.email, role: 'OWNER' })
+        .expect(201);
+      await as(bob).delete(`${invitations}/${ownerInvite.body.id}`).expect(403);
+      const replacement = await as(bob)
+        .post(invitations, { email: eve.email, role: 'EDITOR' })
+        .expect(403);
+      expect(replacement.body.code).toBe('cannot_manage_owner');
+      const list = await as(ada).get(invitations).expect(200);
+      expect(list.body.items).toContainEqual(expect.objectContaining({
+        id: ownerInvite.body.id,
+        role: 'OWNER',
+      }));
+      await as(ada).delete(`${invitations}/${ownerInvite.body.id}`).expect(204);
+    });
+
     it('adds an editor and a writer for the next tests', async () => {
       await addMember(ada, pub.id, cy, 'EDITOR');
       await addMember(bob, pub.id, dee, 'WRITER'); // admins can invite non-owners
+    });
+  });
+
+  describe('verified invitations for each role', () => {
+    it.each([
+      { role: 'OWNER', team: 201, settings: 200, subscribers: 200, publishing: 200, removal: 204 },
+      { role: 'ADMIN', team: 201, settings: 200, subscribers: 200, publishing: 200, removal: 403 },
+      { role: 'EDITOR', team: 403, settings: 403, subscribers: 403, publishing: 200, removal: 403 },
+      { role: 'WRITER', team: 403, settings: 403, subscribers: 403, publishing: 403, removal: 403 },
+    ])('assigns $role and enforces its publication permissions', async ({
+      role, team, settings, subscribers, publishing, removal,
+    }) => {
+      const invitee = await signUp(`invite-${role.toLowerCase()}`);
+      const { body: publication } = await as(ada)
+        .post('/v1/publications', { name: `${runId} ${role} review` })
+        .expect(201);
+      const base = `/v1/publications/${publication.id}`;
+      const { body: invite } = await as(ada)
+        .post(`${base}/invitations`, { email: invitee.email, role })
+        .expect(201);
+      const token = new URL(invite.acceptUrl).pathname.split('/').pop();
+      await as(invitee).post('/v1/invitations/accept', { token }).expect(403);
+      await as(invitee).post('/v1/invitations/verification', { token }).expect(200);
+      const link = new URL(sendMail.mock.calls.at(-1)![2].split('\n\n')[1]);
+      const verificationToken = new URLSearchParams(link.hash.slice(1)).get('verify');
+      const joined = await as(invitee)
+        .post('/v1/invitations/accept', { token, verificationToken })
+        .expect(200);
+      expect(joined.body).toMatchObject({ publicationId: publication.id, role });
+      await as(invitee).post('/v1/invitations/accept', { token, verificationToken }).expect(404);
+
+      const roster = await as(invitee).get(`${base}/members`).expect(200);
+      expect(roster.body.items).toContainEqual(expect.objectContaining({ userId: invitee.id, role }));
+      await as(invitee).post(`${base}/invitations`, { email: eve.email, role: 'WRITER' }).expect(team);
+      await as(invitee).patch(base, { name: `${runId} ${role} reviewed` }).expect(settings);
+      await as(invitee).get(`${base}/subscribers`).expect(subscribers);
+      await as(invitee).get(`${base}/subscribers/summary`).expect(role === 'WRITER' ? 403 : 200);
+      await as(invitee).post(`${base}/website`).expect(role === 'WRITER' ? 403 : 201);
+
+      const { body: post } = await as(ada).post(`${base}/posts`, {
+        title: 'Ready for publication',
+        body: {
+          root: { props: {} },
+          content: [{ type: 'BodyText', props: { id: 'role-check-text', style: {}, html: '<p>Ready</p>' } }],
+        },
+      }).expect(201);
+      await as(invitee).post(`${base}/posts/${post.id}/publish`, { version: post.version }).expect(publishing);
+      await as(invitee).delete(base).expect(removal);
     });
   });
 
@@ -545,12 +659,9 @@ describe('Publications, members, invitations and authors (e2e)', () => {
     });
 
     it('a writer can only assign and edit their own profile', async () => {
-      const own = await as(cy)
-        .post(`/v1/publications/${pub.id}/authors`, {
-          displayName: 'Dee',
-          userId: dee.id,
-        })
-        .expect(201);
+      const own = await prisma.authorProfile.findUniqueOrThrow({
+        where: { publicationId_userId: { publicationId: pub.id, userId: dee.id } },
+      });
 
       const list = await as(dee)
         .get(`/v1/publications/${pub.id}/authors`)
@@ -559,16 +670,16 @@ describe('Publications, members, invitations and authors (e2e)', () => {
         (a: { assignable: boolean }) => a.assignable,
       );
       expect(assignable.map((a: { id: string }) => a.id)).toEqual([
-        own.body.id,
+        own.id,
       ]);
 
       await as(dee)
-        .patch(`/v1/publications/${pub.id}/authors/${own.body.id}`, {
+        .patch(`/v1/publications/${pub.id}/authors/${own.id}`, {
           bio: 'Hi, I write',
         })
         .expect(200);
       await as(dee)
-        .patch(`/v1/publications/${pub.id}/authors/${own.body.id}`, {
+        .patch(`/v1/publications/${pub.id}/authors/${own.id}`, {
           status: 'ARCHIVED',
         })
         .expect(403);

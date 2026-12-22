@@ -68,6 +68,7 @@ describe('Posts and categories (e2e)', () => {
   }
 
   async function addMember(user: TestUser, role: string) {
+    await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });
     const invite = await as(ada)
       .post(`${base}/invitations`, { email: user.email, role })
       .expect(201);
@@ -176,15 +177,14 @@ describe('Posts and categories (e2e)', () => {
     let postId: string;
 
     it('without an author profile, a draft starts with no byline', async () => {
-      const res = await as(dee)
+      const res = await as(cy)
         .post(`${base}/posts`, { title: 'No byline yet' })
         .expect(201);
       expect(res.body).toMatchObject({ authorIds: [], byline: '' });
-      await as(dee).delete(`${base}/posts/${res.body.id}`).expect(204);
+      await as(cy).delete(`${base}/posts/${res.body.id}`).expect(204);
     });
 
     it('a writer starts a draft with their own byline and a slug from the title', async () => {
-      await authorIdOf(dee); // an admin gives the invited writer a byline
       const res = await as(dee)
         .post(`${base}/posts`, { title: 'Café Weekly: Issue #1' })
         .expect(201);
@@ -277,16 +277,23 @@ describe('Posts and categories (e2e)', () => {
         .expect(200);
     });
 
-    it('a writer cannot edit someone else’s draft', async () => {
+    it('a writer can only list, open, and edit drafts they created', async () => {
       const other = await as(cy)
         .post(`${base}/posts`, { title: 'Editor draft' })
         .expect(201);
+      const mine = await as(dee).get(`${base}/posts`).expect(200);
+      expect(mine.body.items.map((post: { id: string }) => post.id)).toEqual([postId]);
+      await as(dee).get(`${base}/posts/${postId}`).expect(200);
+      await as(dee).get(`${base}/posts/${other.body.id}`).expect(404);
+      await as(cy).get(`${base}/posts/${other.body.id}`).expect(200);
       await as(dee)
         .patch(`${base}/posts/${other.body.id}`, {
           version: 1,
           title: 'mine now',
         })
         .expect(403);
+      await as(dee).post(`${base}/posts/${other.body.id}/request-review`).expect(403);
+      await as(dee).delete(`${base}/posts/${other.body.id}`).expect(403);
     });
 
     it('rejects references to another publication', async () => {
@@ -355,6 +362,9 @@ describe('Posts and categories (e2e)', () => {
         published: { sourceVersion: version },
       });
       expect(res.body.publishedAt).not.toBeNull();
+      await as(dee).get(`${base}/posts/${postId}`).expect(404);
+      const published = await as(dee).get(`${base}/posts?status=PUBLISHED`).expect(200);
+      expect(published.body.items).toEqual([]);
     });
 
     it('later edits stay in the draft until republished', async () => {
@@ -418,10 +428,10 @@ describe('Posts and categories (e2e)', () => {
 
   describe('listing and deleting', () => {
     it('filters, searches and paginates', async () => {
-      const page1 = await as(dee).get(`${base}/posts?limit=2`).expect(200);
+      const page1 = await as(cy).get(`${base}/posts?limit=2`).expect(200);
       expect(page1.body.items).toHaveLength(2);
       expect(page1.body.items[0]).not.toHaveProperty('body'); // summaries only
-      const page2 = await as(dee)
+      const page2 = await as(cy)
         .get(`${base}/posts?limit=2&cursor=${page1.body.nextCursor}`)
         .expect(200);
       const ids = [...page1.body.items, ...page2.body.items].map(
@@ -429,7 +439,7 @@ describe('Posts and categories (e2e)', () => {
       );
       expect(new Set(ids).size).toBe(ids.length);
 
-      const published = await as(dee)
+      const published = await as(cy)
         .get(`${base}/posts?status=PUBLISHED`)
         .expect(200);
       expect(
@@ -437,7 +447,7 @@ describe('Posts and categories (e2e)', () => {
           (p: { status: string }) => p.status === 'PUBLISHED',
         ),
       ).toBe(true);
-      const search = await as(dee).get(`${base}/posts?q=ready to`).expect(200);
+      const search = await as(cy).get(`${base}/posts?q=ready to`).expect(200);
       expect(search.body.items.map((p: { title: string }) => p.title)).toEqual([
         'Ready to go (updated)',
       ]);
