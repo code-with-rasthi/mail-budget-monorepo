@@ -34,9 +34,12 @@ touching the data or email stacks.
 Every email goes through one SES account and the `moneyvaa` configuration set, so all events
 (delivered, bounced, complained, opened, clicked) arrive on the same queue whichever domain sent them.
 
-- **Platform domain** (`moneyvaa.com`, in `MoneyvaaEmail`): sign-in and invitation emails, and
-  newsletters of publications that haven't connected their own domain.
-- **Writers' own domains** (e.g. `penflect.com`): added on the dashboard's Domains screen. The API
+- **Platform domain** (`moneyvaa.com`, in `MoneyvaaEmail`): sign-in and invitation emails.
+- **Newsletter domain** (`news.moneyvaa.com`, in `MoneyvaaEmail`): newsletters of publications that
+  haven't verified a domain of their own, From `<slug>@news.moneyvaa.com`. A separate subdomain, so
+  complaints about one newsletter can't hurt sign-in email.
+- **Writers' own domains** (e.g. `penflect.com`): added on the dashboard's Domains screen, under
+  Email sending, as the address to send from (`hello@penflect.com`). The API
   creates the SES identity at run time, shows the writer the DKIM, MAIL FROM and DMARC records to add
   at their DNS provider, and sends their newsletters from it once SES has verified it. They are not
   in this code, so adding a writer never needs a deploy.
@@ -99,7 +102,9 @@ closes the account when its credits run out. Remaining Free plan credits carry o
    `app.moneyvaa.com` and `*.moneyvaa.com` → `http://localhost:3000`.
 
 5. **Email DNS** — add the `MoneyvaaEmail` outputs to Cloudflare DNS, all **DNS only** (grey
-   cloud): three DKIM CNAMEs, the `mail` MX and SPF TXT, and the `_dmarc` TXT.
+   cloud): for `moneyvaa.com` three DKIM CNAMEs, the `mail` MX and SPF TXT, and the `_dmarc` TXT;
+   for `news.moneyvaa.com` (`Newsletter…` outputs) three more DKIM CNAMEs and the `mail.news` MX
+   and SPF TXT. The root `_dmarc` record covers the subdomain too.
 
 6. **SES production access** — new accounts are in the SES sandbox (only verified recipients,
    200 emails/day). Request production access in the SES console once DKIM shows verified.
@@ -176,9 +181,8 @@ aws logs tail --follow "$(aws logs describe-log-groups --log-group-name-prefix M
 
 - Postgres TLS: `rds.force_ssl` is off because the containers don't ship the RDS CA bundle yet. The
   database is reachable only from the app's tasks inside the VPC.
-- The API doesn't send email, manage writers' sending domains or read the events queue yet; the
-  infrastructure and permissions are ready for it (`SES_CONFIGURATION_SET`,
-  `EMAIL_PLATFORM_DOMAIN`, `EMAIL_EVENTS_QUEUE_URL`, `AWS_REGION` are set).
+- Sign-in, invitation and welcome emails don't go out yet; newsletters do. They can use the same
+  `@nestjs/mail` setup from the platform domain.
 - Sending reputation is shared across the SES account: one writer with many bounces or complaints
   affects everyone. The API must suppress bad addresses and pause misbehaving publications; SES
   tenant isolation or dedicated IPs can come later.

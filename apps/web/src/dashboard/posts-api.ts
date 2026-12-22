@@ -1,3 +1,4 @@
+import { POST_PLACEHOLDER } from "@/puck/website/placeholder-articles";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { listEmailTemplates } from "./email-templates-api";
@@ -119,7 +120,8 @@ export function websiteArticles(rows: PostRow[], publicationId: string): Article
       id: post.id,
       publicationId,
       title: post.title,
-      image: post.coverUrl ?? "",
+      excerpt: post.excerpt,
+      image: post.coverUrl || POST_PLACEHOLDER,
       href: postEditorHref(publicationId, post.id),
       publishedAt: post.publishedAt ?? post.updatedAt,
       author: post.byline,

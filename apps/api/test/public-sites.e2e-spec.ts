@@ -217,7 +217,7 @@ describe('Public sites (e2e)', () => {
     });
     await site(hostname).expect(404); // not verified yet
     await prisma.domain.update({
-      where: { hostname },
+      where: { hostname_purpose: { hostname, purpose: 'WEBSITE' } },
       data: { status: 'VERIFIED', verifiedAt: new Date() },
     });
 

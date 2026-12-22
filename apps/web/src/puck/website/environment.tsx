@@ -15,6 +15,8 @@ export type WebsiteEnvironment = {
   demoArticleHref?: (post: DemoArticle) => string;
   placeholderArticles?: Article[];
   demoArticles?: Article[];
+  /** Sections set to sample articles show the publication's own posts instead. */
+  ownPosts?: boolean;
   publicationId: string;
   editing: boolean;
   published?: boolean;

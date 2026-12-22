@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Membership } from '../access/access.decorators.js';
 import { AssetsService } from '../assets/assets.service.js';
+import { NewslettersService } from '../email/newsletters.service.js';
 import { apiError } from '../common/errors.js';
 import { decodeCursor, toPage } from '../common/pagination.js';
 import { nextFreeSlug, slugFrom } from '../common/slugs.js';
@@ -145,6 +146,7 @@ export class PostsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly assets: AssetsService,
+    private readonly newsletters: NewslettersService,
   ) {}
 
   async list(actor: Membership, query: ListPostsQuery) {
@@ -425,6 +427,19 @@ export class PostsService {
           publishedById: actor.userId,
           reviewRequestedAt: null,
         },
+      });
+      // The first publish emails the post to subscribers when "Send email" is on.
+      await this.newsletters.queueForPublish(tx, {
+        publicationId: actor.publicationId,
+        postId,
+        versionId: snapshot.id,
+        firstPublish: post.publishedAt === null,
+        sendEmail: post.sendEmail,
+        audience: post.audience,
+        subject: post.emailSubject.trim() || post.title,
+        preheader: post.emailPreheader,
+        templateId: post.emailTemplateId,
+        userId: actor.userId,
       });
       return view(await this.findFull(tx, actor.publicationId, postId), this.assets);
     });

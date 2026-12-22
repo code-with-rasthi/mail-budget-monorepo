@@ -21,5 +21,6 @@ import { SubscriberOnboardingService } from './subscriber-onboarding.service.js'
     OnboardingTokens,
     SubscriberOnboardingService,
   ],
+  exports: [UnsubscribeTokens],
 })
 export class SubscribersModule {}

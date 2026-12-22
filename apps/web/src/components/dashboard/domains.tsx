@@ -8,10 +8,11 @@ import {
   listDomains,
   removeDomain,
   type ApiDomain,
-  type DnsRecord,
   type DomainList,
 } from "@/lib/domains";
 import { siteUrl } from "@/lib/publication";
+import { DnsTable } from "./dns-table";
+import { SendingSection } from "./sending-domain";
 import { Icon } from "./icon";
 import { Badge, Button, Empty, Field, Modal, PageIntro, Panel } from "./ui";
 import s from "./dashboard.module.css";
@@ -81,7 +82,7 @@ export function DomainsScreen() {
 
   return (
     <>
-      <PageIntro description="Give your publication an address that feels like home.">
+      <PageIntro description="Give your publication a web address and an email address that feel like home.">
         {canManage && list?.available && !domain && (
           <Button variant="primary" onClick={() => setAdding(true)}>
             <Icon name="plus" size={15} />
@@ -164,6 +165,8 @@ export function DomainsScreen() {
           )}
         </Panel>
       )}
+
+      <SendingSection canManage={canManage} />
 
       {!canManage && <p className={s.info}>Only owners and admins can add or remove domains.</p>}
 
@@ -276,9 +279,7 @@ function DomainCard({
           <h4 className={s.dnsHeading}>Add this record where your domain is managed</h4>
           <DnsTable
             records={
-              routing.length
-                ? routing
-                : [{ type: "CNAME", name: domain.hostname, value: target, purpose: "routing" }]
+              routing.length ? routing : [{ type: "CNAME", name: domain.hostname, value: target }]
             }
           />
           {ownership.length > 0 && (
@@ -297,40 +298,6 @@ function DomainCard({
         </>
       )}
     </Panel>
-  );
-}
-
-function DnsTable({ records }: { records: DnsRecord[] }) {
-  const { notify } = useDashboard();
-  async function copy(text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-      notify("Copied.");
-    } catch {
-      notify("Couldn’t copy. Select the text and copy it instead.");
-    }
-  }
-  return (
-    <div className={s.dnsTable} role="table" aria-label="DNS records">
-      <div role="row" className={s.dnsRow + " " + s.dnsHead}>
-        <span role="columnheader">Type</span>
-        <span role="columnheader">Name</span>
-        <span role="columnheader">Value</span>
-      </div>
-      {records.map((r) => (
-        <div role="row" className={s.dnsRow} key={r.type + r.name}>
-          <span role="cell">{r.type}</span>
-          {[r.name, r.value].map((text) => (
-            <span role="cell" key={text} className={s.dnsValue}>
-              <code>{text}</code>
-              <button type="button" aria-label={"Copy " + text} onClick={() => void copy(text)}>
-                <Icon name="copy" size={14} />
-              </button>
-            </span>
-          ))}
-        </div>
-      ))}
-    </div>
   );
 }
 

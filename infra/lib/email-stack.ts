@@ -30,8 +30,11 @@ export interface EmailStackProps extends StackProps {
  */
 export class EmailStack extends Stack {
   readonly configurationSetName: string;
+  /** Newsletters of publications without a verified domain go out from <slug>@<this>. */
+  readonly newsletterDomain: string;
   readonly eventsQueue: sqs.Queue;
   private readonly identity: ses.EmailIdentity;
+  private readonly newsletterIdentity: ses.EmailIdentity;
   private readonly configurationSet: ses.ConfigurationSet;
 
   constructor(scope: Construct, id: string, props: EmailStackProps) {
@@ -51,6 +54,15 @@ export class EmailStack extends Stack {
       configurationSet: this.configurationSet,
       // Bounces return to mail.<domain>, so SPF passes for our own domain (better delivery).
       mailFromDomain: `mail.${domain}`,
+    });
+
+    // Newsletters get their own subdomain, so their reputation (complaints, bounces) can't
+    // hurt sign-in and invitation emails from the root domain.
+    this.newsletterDomain = `news.${domain}`;
+    this.newsletterIdentity = new ses.EmailIdentity(this, "NewsletterIdentity", {
+      identity: ses.Identity.domain(this.newsletterDomain),
+      configurationSet: this.configurationSet,
+      mailFromDomain: `mail.${this.newsletterDomain}`,
     });
 
     const topic = new sns.Topic(this, "EmailEvents", {
@@ -105,6 +117,20 @@ export class EmailStack extends Stack {
       description: "TXT (DMARC policy; start with p=none and tighten once reports look clean)",
       value: `_dmarc.${domain} -> v=DMARC1; p=none;`,
     });
+    this.newsletterIdentity.dkimRecords.forEach((record, i) => {
+      new CfnOutput(this, `NewsletterDkimRecord${i + 1}`, {
+        description: "CNAME (DKIM signing for newsletters)",
+        value: `${record.name} -> ${record.value}`,
+      });
+    });
+    new CfnOutput(this, "NewsletterMailFromMx", {
+      description: "MX, priority 10 (bounce handling for newsletters)",
+      value: `mail.${this.newsletterDomain} -> feedback-smtp.${this.region}.amazonses.com`,
+    });
+    new CfnOutput(this, "NewsletterMailFromSpf", {
+      description: "TXT (SPF for the newsletters' MAIL FROM domain)",
+      value: `mail.${this.newsletterDomain} -> v=spf1 include:amazonses.com ~all`,
+    });
     new CfnOutput(this, "EventsQueueUrl", { value: this.eventsQueue.queueUrl });
     new CfnOutput(this, "DeadLetterQueueUrl", { value: deadLetters.queueUrl });
   }
@@ -130,7 +156,7 @@ export class EmailStack extends Stack {
 
   /**
    * Lets a role add, check and remove writers' sending domains in SES. The platform's own
-   * domain is excluded from changes, so a bug in the API can't break platform email.
+   * domains are excluded from changes, so a bug in the API can't break platform email.
    */
   grantManageDomains(grantee: iam.IGrantable) {
     const identities = this.formatArn({ service: "ses", resource: "identity", resourceName: "*" });
@@ -168,7 +194,7 @@ export class EmailStack extends Stack {
           "ses:PutEmailIdentityMailFromAttributes",
           "ses:PutEmailIdentityConfigurationSetAttributes",
         ],
-        resources: [this.identity.emailIdentityArn],
+        resources: [this.identity.emailIdentityArn, this.newsletterIdentity.emailIdentityArn],
       }),
     );
   }

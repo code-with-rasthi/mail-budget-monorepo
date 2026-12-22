@@ -17,6 +17,7 @@ import { publishArticle, updateArticleDraft } from "./library";
 import { saveAuthorProfile, upgradeAuthors, withArticleAuthors } from "./authors";
 import { AuthorPicker } from "./author-picker";
 import { CategoryPicker } from "./category-picker";
+import { PostEmailNote } from "./post-email-note";
 import type { AuthorProfile } from "./model";
 import {
   changeContent,
@@ -443,15 +444,14 @@ export function ContentEditor() {
       } else if (remote && !remote.postId) {
         setMessage("Open a post from your Posts list to publish it.");
       } else if (remote) {
+        const emails = article.sendEmail !== false && !remote.everPublished;
         publishRemotePost()
           .then((result) =>
             setMessage(
               result === "review"
                 ? "Sent to an editor for review."
                 : "Post published." +
-                    (article.sendEmail
-                      ? " Email sending isn’t connected yet, so no email was sent."
-                      : ""),
+                    (emails ? " It’s now being emailed to your active subscribers." : ""),
             ),
           )
           .catch((error: Error) => setMessage(error.message));
@@ -1376,7 +1376,9 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                       : "Send for review"
                     : props.remote.live
                       ? "Publish changes"
-                      : "Publish"
+                      : !props.remote.everPublished && article.sendEmail !== false
+                        ? "Publish and email"
+                        : "Publish"
                   : props.recordPublished
                     ? "Update locally"
                     : "Publish locally"}
@@ -1892,10 +1894,13 @@ function NewsletterDetails(props: Extract<InterfaceProps, { welcome?: never }>) 
                 />
                 Email
               </label>
-              {article.sendEmail !== false && (
-                <small>
-                  Email sending isn’t connected yet, so publishing won’t email subscribers for now.
-                </small>
+              {props.remote.postId && (props.remote.everPublished || article.sendEmail !== false) && (
+                <PostEmailNote
+                  key={props.remote.postId}
+                  publicationId={props.remote.publicationId}
+                  postId={props.remote.postId}
+                  published={props.remote.everPublished}
+                />
               )}
             </fieldset>
           ) : (
