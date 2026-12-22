@@ -382,7 +382,7 @@ function Website({
   const design = site.template
     ? catalogCard({ ...site.template, description: null }, samples)
     : null;
-  // Custom domains are still sample data, so the real subdomain is shown.
+  // The free subdomain; once the writer's own domain is live, it forwards readers there.
   const siteHref = siteUrl(publication.slug);
   const address = new URL(siteHref).host;
   const home = site.pages.find((p) => p.type === "HOME") ?? site.pages.find((p) => p.path === "/");

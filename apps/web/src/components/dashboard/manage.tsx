@@ -3,183 +3,22 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { canEditPublication, toPublication, useAccount } from "@/dashboard/account";
 import { useDashboard } from "@/dashboard/store";
-import { initials, makeId, type Domain, type Member, type Publication } from "@/dashboard/model";
+import { initials, makeId, type Member, type Publication } from "@/dashboard/model";
 import { api, type ApiError } from "@/lib/api";
 import { publicationPostsHref } from "@/lib/editor-routes";
-import { CATEGORIES, SITE_DOMAIN, slugify, type ApiPublication, type MailingAddress } from "@/lib/publication";
+import {
+  CATEGORIES,
+  SITE_DOMAIN,
+  slugify,
+  type ApiPublication,
+  type MailingAddress,
+} from "@/lib/publication";
 import { imageProblem, uploadImage } from "@/lib/upload";
 import { Icon } from "./icon";
 import { SubscriberOnboardingPanel } from "./subscriber-onboarding-settings";
 import { WelcomeEmailSettings } from "./welcome-email-settings";
 import { Badge, Button, DemoNote, Empty, Field, Modal, PageIntro, Panel, Search } from "./ui";
 import s from "./dashboard.module.css";
-export function DomainsScreen() {
-  const { publication, domains, setState, notify, record } = useDashboard();
-  const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<Domain | null>(null);
-  const [error, setError] = useState("");
-  function add(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const name = String(new FormData(e.currentTarget).get("domain")).trim().toLowerCase();
-    if (!/^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(name))
-      return setError(
-        "Enter a domain such as journal.example.com, without a protocol, port or path.",
-      );
-    if (domains.some((d) => d.name === name))
-      return setError("This domain is already in your demo publication.");
-    setState((st) => ({
-      ...st,
-      domains: [
-        ...st.domains,
-        { id: makeId("domain"), publicationId: publication.id, name, status: "Pending" },
-      ],
-    }));
-    record("Added " + name + " as a demo domain.");
-    notify("Domain added locally. No DNS or hosting changes were made.");
-    setAdding(false);
-  }
-  return (
-    <>
-      <PageIntro description="Give your publication an address that feels like home.">
-        <Button
-          variant="primary"
-          onClick={() => {
-            setError("");
-            setAdding(true);
-          }}
-        >
-          <Icon name="plus" size={15} />
-          Add demo domain
-        </Button>
-      </PageIntro>
-      <Panel className={s.domainCard}>
-        <span className={s.softIcon}>
-          <Icon name="globe" size={21} />
-        </span>
-        <div>
-          <h3>{publication.slug}.budgetly.example</h3>
-          <p>Reserved sample publication address · No live hosting</p>
-        </div>
-        <Badge status="Preview">Demo address</Badge>
-      </Panel>
-      {domains.map((d) => (
-        <Panel key={d.id} className={s.domainCard}>
-          <span className={s.softIcon}>
-            <Icon name="domain" size={21} />
-          </span>
-          <div>
-            <h3>{d.name}</h3>
-            <p>
-              {d.status === "Pending"
-                ? "Waiting for a simulated verification"
-                : "Simulated result only · DNS has not been checked"}
-            </p>
-          </div>
-          <Badge status={d.status} />
-          <div className={s.actions}>
-            <Button
-              onClick={() => {
-                setState((st) => ({
-                  ...st,
-                  domains: st.domains.map((domain) =>
-                    domain.id === d.id && domain.publicationId === publication.id
-                      ? { ...domain, status: d.status === "Pending" ? "Demo verified" : "Pending" }
-                      : domain,
-                  ),
-                }));
-                notify(
-                  d.status === "Pending"
-                    ? "Demo verification complete. No DNS query or server change occurred."
-                    : "Demo verification reset to pending.",
-                );
-              }}
-            >
-              {d.status === "Pending" ? "Simulate verification" : "Reset demo"}
-            </Button>
-            <Button variant="ghost" aria-label={"Remove " + d.name} onClick={() => setRemoving(d)}>
-              <Icon name="trash" size={16} />
-            </Button>
-          </div>
-        </Panel>
-      ))}
-      {!domains.length && (
-        <Panel>
-          <Empty
-            title="Your own domain, your own home"
-            description="Add a sample custom domain to explore the setup workflow."
-          >
-            <Button onClick={() => setAdding(true)}>Add demo domain</Button>
-          </Empty>
-        </Panel>
-      )}
-      <Panel className={s.domainGuide}>
-        <h2>How a custom domain will connect</h2>
-        <ol>
-          <li>Add a domain you own to your publication.</li>
-          <li>Use DNS records supplied by the future hosting provider.</li>
-          <li>Verify ownership and wait for secure hosting to be provisioned.</li>
-        </ol>
-        <p className={s.info} style={{ marginTop: 15 }}>
-          This demo does not provide production DNS records. Real domain ownership checks, SSL and
-          sender-domain verification require backend and hosting integrations.
-        </p>
-      </Panel>
-      <DemoNote>
-        Custom website domains and verified email sender identities are separate settings.
-      </DemoNote>
-      {adding && (
-        <Modal title="Add a demo domain" onClose={() => setAdding(false)}>
-          <form onSubmit={add}>
-            <Field
-              label="Domain name"
-              hint="Use the hostname only, without https:// or a page path."
-            >
-              <input name="domain" placeholder="journal.example.com" required maxLength={253} />
-            </Field>
-            {error && (
-              <p className={s.error} role="alert">
-                {error}
-              </p>
-            )}
-            <p className={s.info}>
-              Adding a domain creates a local sample record. It does not register, configure or
-              connect a real domain.
-            </p>
-            <div className={s.formActions}>
-              <Button onClick={() => setAdding(false)}>Cancel</Button>
-              <Button type="submit" variant="primary">
-                Add to demo
-              </Button>
-            </div>
-          </form>
-        </Modal>
-      )}
-      {removing && (
-        <Modal title="Remove demo domain?" onClose={() => setRemoving(null)}>
-          <p className={s.muted}>{removing.name} will be removed from this dashboard session.</p>
-          <div className={s.formActions}>
-            <Button onClick={() => setRemoving(null)}>Cancel</Button>
-            <Button
-              variant="danger"
-              onClick={() => {
-                setState((st) => ({
-                  ...st,
-                  domains: st.domains.filter(
-                    (d) => d.id !== removing.id || d.publicationId !== publication.id,
-                  ),
-                }));
-                setRemoving(null);
-                notify("Demo domain removed. No DNS configuration was changed.");
-              }}
-            >
-              Remove domain
-            </Button>
-          </div>
-        </Modal>
-      )}
-    </>
-  );
-}
 /** Merges a publication the API returned into the dashboard state. */
 function useApplyPublication() {
   const { setState } = useDashboard();
@@ -367,7 +206,9 @@ export function PublicationsScreen() {
                 </strong>
                 Subscribers
               </div>
-              <a className={s.textLink} href={publicationPostsHref(p.id)}>View posts</a>
+              <a className={s.textLink} href={publicationPostsHref(p.id)}>
+                View posts
+              </a>
             </div>
             <div className={s.actions}>
               <Link
@@ -560,7 +401,13 @@ const addressFields = [
   { key: "postalCode", label: "Postal code", autoComplete: "postal-code", maxLength: 32 },
   { key: "country", label: "Country", autoComplete: "country-name", maxLength: 80 },
 ] as const;
-const blankAddress: MailingAddress = { street: "", city: "", region: "", postalCode: "", country: "" };
+const blankAddress: MailingAddress = {
+  street: "",
+  city: "",
+  region: "",
+  postalCode: "",
+  country: "",
+};
 
 function MailingAddressSettings() {
   const { publication, notify } = useDashboard();
@@ -579,10 +426,13 @@ function MailingAddressSettings() {
     setBusy(true);
     setError(null);
     try {
-      const updated = await api<ApiPublication>("/publications/" + publication.id + "/mailing-address", {
-        method: "PUT",
-        body: { address: hasAddress ? address : null },
-      });
+      const updated = await api<ApiPublication>(
+        "/publications/" + publication.id + "/mailing-address",
+        {
+          method: "PUT",
+          body: { address: hasAddress ? address : null },
+        },
+      );
       apply(updated);
       setAddress(updated.mailingAddressFields ?? blankAddress);
       notify("Mailing address saved.");
@@ -622,10 +472,23 @@ function MailingAddressSettings() {
           {field(addressFields[0])}
           <div className={s.fieldRow}>{addressFields.slice(1, 3).map(field)}</div>
           <div className={s.fieldRow}>{addressFields.slice(3).map(field)}</div>
-          {error && <p className={s.error} role="alert">{error.message}</p>}
+          {error && (
+            <p className={s.error} role="alert">
+              {error.message}
+            </p>
+          )}
           {editable && (
             <div className={s.formActions}>
-              <Button type="button" disabled={!changed} onClick={() => { setAddress(saved); setError(null); }}>Cancel</Button>
+              <Button
+                type="button"
+                disabled={!changed}
+                onClick={() => {
+                  setAddress(saved);
+                  setError(null);
+                }}
+              >
+                Cancel
+              </Button>
               <Button variant="primary" type="submit" disabled={!changed}>
                 {busy ? "Saving…" : "Save address"}
               </Button>

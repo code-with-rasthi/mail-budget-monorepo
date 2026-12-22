@@ -21,4 +21,10 @@ const data = new DataStack(app, "MoneyvaaData", {
   tunnelSecretArn: context("tunnelSecretArn"),
 });
 const email = new EmailStack(app, "MoneyvaaEmail", { env, domain, terminationProtection: true });
-new AppStack(app, "MoneyvaaApp", { env, data, email, domain });
+new AppStack(app, "MoneyvaaApp", {
+  env,
+  data,
+  email,
+  domain,
+  cloudflareZoneId: (app.node.tryGetContext("cloudflareZoneId") as string | undefined) ?? "",
+});

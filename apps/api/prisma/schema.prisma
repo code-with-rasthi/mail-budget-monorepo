@@ -525,6 +525,8 @@ model Domain {
   purpose       DomainPurpose
   status        DomainStatus  @default(PENDING)
   dnsRecords    Json?         @map("dns_records") // records the user must add, with per-record status
+  providerId    String?       @unique @map("provider_id") // Cloudflare custom hostname id (WEBSITE domains)
+  lastError     String?       @map("last_error") // why verification hasn't succeeded yet, for the writer
   verifiedAt    DateTime?     @map("verified_at") @db.Timestamptz(3)
   lastCheckedAt DateTime?     @map("last_checked_at") @db.Timestamptz(3)
   createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)

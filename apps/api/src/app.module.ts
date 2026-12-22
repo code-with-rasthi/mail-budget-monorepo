@@ -1,5 +1,6 @@
 import { Module, StandardSchemaValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
 import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { PublicationAccessGuard } from './access/publication-access.guard.js';
 import { AuthGuard } from './auth/auth.guard.js';
@@ -8,6 +9,7 @@ import { AuthorsModule } from './authors/authors.module.js';
 import { CategoriesModule } from './categories/categories.module.js';
 import { HttpErrorFilter, validationException } from './common/errors.js';
 import { validateEnv } from './config/env.js';
+import { DomainsModule } from './domains/domains.module.js';
 import { FormsModule } from './forms/forms.module.js';
 import { ImportsModule } from './imports/imports.module.js';
 import { HealthModule } from './health/health.module.js';
@@ -27,6 +29,7 @@ import { WebsiteModule } from './website/website.module.js';
       cache: true,
       validate: validateEnv,
     }),
+    ScheduleModule.forRoot(),
     PrismaModule,
     HealthModule,
     AuthModule,
@@ -39,6 +42,7 @@ import { WebsiteModule } from './website/website.module.js';
     WebsiteModule,
     PublicSitesModule,
     FormsModule,
+    DomainsModule,
     SubscribersModule,
     ImportsModule,
   ],

@@ -64,7 +64,7 @@ closes the account when its credits run out. Remaining Free plan credits carry o
    ```bash
    export AWS_PROFILE=moneyvaa
    aws secretsmanager create-secret --name moneyvaa/app \
-     --secret-string "{\"JWT_SECRET\":\"$(openssl rand -hex 32)\",\"GOOGLE_CLIENT_ID\":\"\",\"GOOGLE_CLIENT_SECRET\":\"\",\"CLOUDINARY_URL\":\"\"}"
+     --secret-string "{\"JWT_SECRET\":\"$(openssl rand -hex 32)\",\"GOOGLE_CLIENT_ID\":\"\",\"GOOGLE_CLIENT_SECRET\":\"\",\"CLOUDINARY_URL\":\"\",\"CLOUDFLARE_API_TOKEN\":\"\"}"
    aws secretsmanager create-secret --name moneyvaa/tunnel --secret-string '{"TUNNEL_TOKEN":""}'
    ```
 
@@ -106,6 +106,36 @@ closes the account when its credits run out. Remaining Free plan credits carry o
 
 7. **Google OAuth** — authorized redirect URI `https://api.moneyvaa.com/v1/auth/google/callback`,
    authorized JavaScript origin `https://app.moneyvaa.com`.
+
+## Writers' own domains (Cloudflare for SaaS)
+
+A writer connects a subdomain they own (`news.example.com`) in Dashboard → Domains and adds one
+CNAME to `sites.moneyvaa.com`. Cloudflare checks the domain and issues its HTTPS certificate on
+its own; the API checks every minute and serves the site on it once both are active. Root
+domains (`example.com`) need Cloudflare's Enterprise apex proxying, so only subdomains are
+accepted. The first 100 custom hostnames are free, then $0.10 each per month.
+
+One-time setup:
+
+1. **Fallback origin route** — in the tunnel's Routes tab add `sites.moneyvaa.com` →
+   `http://localhost:3000`. This creates the proxied `sites` record writers point at.
+2. **Turn on Cloudflare for SaaS** — moneyvaa.com → SSL/TLS → Custom Hostnames → enable, and set
+   the fallback origin to `sites.moneyvaa.com`. Wait until it shows **Active**.
+3. **API token** — My Profile → API Tokens → Create token → custom: permission
+   **Zone · SSL and Certificates · Edit**, zone resources **moneyvaa.com** only. Paste it into
+   `moneyvaa/app` as `CLOUDFLARE_API_TOKEN` (the key must exist, even empty, or the task won't
+   start).
+4. **Zone ID** — moneyvaa.com → Overview → API → Zone ID; put it in `cdk.json` as
+   `cloudflareZoneId` (it isn't secret), then `pnpm cdk deploy MoneyvaaApp` and `pnpm migrate`.
+
+5. **Tunnel catch-all** — requests for a writer's domain reach cloudflared with that domain as the
+   Host, which matches no named route, and the default catch-all answers an empty 404. The
+   dashboard can't edit the catch-all, so point it at the web app through the API with a token
+   that has **Account · Cloudflare Tunnel · Edit** (named routes are kept; `DRY_RUN=1` previews):
+
+   ```bash
+   CF_API_TOKEN=… CF_ACCOUNT_ID=… CF_TUNNEL_ID=… sh scripts/tunnel-catch-all.sh
+   ```
 
 ## Every later deploy
 
