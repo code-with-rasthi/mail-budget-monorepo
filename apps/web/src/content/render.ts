@@ -242,9 +242,13 @@ export function renderBody(
             issues.push({ blockId: p.id, message: `${p.name ?? "YouTube video"}: enter a valid YouTube URL.` });
           html = video ?? "<p>Add a YouTube URL</p>";
         } else if (node.type === "BodyButton") {
+          const blank = !String(p.href ?? "").trim();
+          // A template's button the writer didn't link would lead nowhere on the site.
+          // Emails get the post's address instead: see linkBlankButtons.
+          if (blank && !email) return "";
           const source = contentUrl(p.href, { web: !email || preview, baseUrl });
           const href = source && (resolveHref?.(source) ?? source);
-          if (!href)
+          if (!href && !blank)
             issues.push({ blockId: p.id, message: `${p.name ?? "Button"}: enter a valid link.` });
           const button = bodyButtonColors(p.style);
           html = `<a${href ? ` href="${escapeContent(href)}"` : ""} style="display:inline-block;background-color:${button.backgroundColor};color:${button.color};padding:12px 20px;border-radius:${s.radius}px;text-decoration:none;font-weight:600;">${escapeContent(personalize?.(String(p.label ?? "")) ?? p.label)}</a>`;

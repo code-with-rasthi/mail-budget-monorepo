@@ -652,6 +652,9 @@ export class NewslettersService {
     const host =
       publication.domains[0]?.hostname ??
       `${publication.slug}.${this.siteDomain}`;
+    const postUrl = snapshot.publishOnWeb
+      ? `https://${host}/articles/${encodeURIComponent(snapshot.slug)}`
+      : null;
     const post: RenderPost = {
       id: postId,
       status: meta.live ? 'PUBLISHED' : 'DRAFT',
@@ -692,11 +695,10 @@ export class NewslettersService {
         mailingAddress: publication.emailSettings?.mailingAddress ?? null,
       },
       publicHref:
-        meta.live &&
-        snapshot.publishOnWeb &&
-        (publication.emailSettings?.showReadOnline ?? true)
-          ? `https://${host}/articles/${encodeURIComponent(snapshot.slug)}`
+        meta.live && (publication.emailSettings?.showReadOnline ?? true)
+          ? postUrl
           : null,
+      postUrl,
       baseUrl: this.config.webOrigin,
     };
   }

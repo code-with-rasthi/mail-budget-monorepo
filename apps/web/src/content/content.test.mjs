@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { postChanges, remotePostTarget, templateOps, toArticle } from "./remote-post.ts";
 import { MAX_POST_CATEGORIES, withPostCategory } from "./post-categories.ts";
 import { createDemoArticleDataset, DEMO_PUBLICATION_ID, isDemoArticle } from "./demo/articles.ts";
@@ -253,7 +253,7 @@ import {
   validBody,
   validLibrary,
 } from "./library.ts";
-import { articleEmailTemplate, prepareArticleEmail } from "./email-template.ts";
+import { articleEmailTemplate, linkBlankButtons, prepareArticleEmail } from "./email-template.ts";
 import { emailStyle, renderNewsletter } from "../puck/newsletter/render.ts";
 import {
   blankNewsletterDesign,
@@ -1424,4 +1424,35 @@ test("a real site's sample sections show the publication's own posts", () => {
   assert.equal(preview.sample, true);
   assert.equal(preview.posts.length, 4);
   assert.ok(preview.posts.every((item) => item.id.startsWith("shared-demo-")));
+});
+
+const newsletterCatalog = new URL("../../../api/prisma/catalog/", import.meta.url);
+for (const file of readdirSync(newsletterCatalog).filter((name) => /newsletter|blank/.test(name))) {
+  test(`${file} can be emailed exactly as the template comes`, () => {
+    const { design: source } = JSON.parse(readFileSync(new URL(file, newsletterCatalog), "utf8"));
+    const article = { ...newRecord("ready").draft, body: source.body };
+    const postUrl = "https://publication.example/articles/ready";
+    const send = (url) => prepareArticleEmail(
+      article, source.email, "https://app.example", "2026-12-22T00:00:00Z",
+      { unsubscribeUrl: "{{unsubscribe_url}}", postUrl: url },
+    ).html;
+    const blank = (JSON.stringify(source.body).match(/"href":""/g) ?? []).length;
+    assert.equal(send(postUrl).split(`href="${postUrl}"`).length - 1, blank);
+    const emailOnly = send(null);
+    assert.ok(!emailOnly.includes(postUrl));
+    assert.ok(!/<a(?![^>]*href)/.test(emailOnly));
+    if (blank) assert.ok(!emailOnly.includes("Read the full story"));
+    const web = renderBody(source.body, "web");
+    assert.deepEqual(web.issues, []);
+    if (blank) assert.ok(!web.html.includes("Read the full story"));
+  });
+}
+test("buttons with their own link keep it, and a mistyped link is still reported", () => {
+  const button = (href) => ({ type: "BodyButton", props: { id: "b", name: "Go", label: "Go", href, style: defaultBodyStyle } });
+  const body = { root: { props: {} }, content: [button("https://example.org/shop"), button(" "), button("not a link")] };
+  const linked = linkBlankButtons(body, "https://publication.example/post");
+  assert.deepEqual(linked.content.map((node) => node.props.href),
+    ["https://example.org/shop", "https://publication.example/post", "not a link"]);
+  assert.equal(linkBlankButtons(body, null).content.length, 2);
+  assert.equal(renderBody(linked, "email").issues.length, 1);
 });

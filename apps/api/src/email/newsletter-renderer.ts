@@ -41,7 +41,10 @@ export interface RenderInput {
     mailingAddress: string | null;
   };
   /** "Read online" link, when the post is on the website. */
+  /** The "Read online" link; null when the writer turned it off. */
   publicHref: string | null;
+  /** Where the post is on the website, for buttons without a link; null for email-only posts. */
+  postUrl: string | null;
   /** Origin for the template's bundled images (/templates/...). */
   baseUrl: string;
 }

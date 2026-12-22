@@ -152,6 +152,13 @@ export class EmailStack extends Stack {
         }),
       ],
     });
+    // Read only: the account's sending rate, so newsletters go out as fast as SES allows.
+    // This action doesn't support resource-level permissions.
+    iam.Grant.addToPrincipal({
+      grantee,
+      actions: ["ses:GetAccount"],
+      resourceArns: ["*"],
+    });
   }
 
   /**
