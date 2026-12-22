@@ -16,7 +16,10 @@ interface RenderRequest {
   post: ApiFullPost;
   template: NewsletterData | null;
   publication: EmailFooterPublication;
+  /** The "Read online" link; null when the writer turned it off. */
   publicHref: string | null;
+  /** Where the post is on the website, for buttons without a link; null for email-only posts. */
+  postUrl: string | null;
   baseUrl: string;
 }
 
@@ -44,6 +47,7 @@ export async function POST(request: Request) {
   try {
     const email = prepareArticleEmail(article, template, input.baseUrl, new Date().toISOString(), {
       publication: input.publication,
+      postUrl: input.postUrl,
       unsubscribeUrl: "{{unsubscribe_url}}",
     });
     return Response.json(

@@ -215,6 +215,8 @@ describe('Newsletters by email (e2e)', () => {
         // until the queue is empty
       }
       expect(renderOf(id)).toMatchObject({ publicHref: null });
+      // Buttons without a link still open the post.
+      expect(renderOf(id)?.postUrl).toContain('/articles/');
       await as.patch(settings, { showReadOnline: true }).expect(200);
     });
 
