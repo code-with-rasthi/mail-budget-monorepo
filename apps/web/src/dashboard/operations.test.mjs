@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { previewSubscriberImport, sampleImport } from "./operations.ts";
+import { selectEmailTemplate } from "./email-template-selection.ts";
 import { createDashboardState } from "./data.ts";
 
 test("subscriber imports normalize addresses and reject existing and within-file duplicates", () => {
@@ -171,4 +172,17 @@ test("website menus are found in header and footer documents and edited without 
   assert.equal(normalizeHref("about"), "/about");
   assert.equal(normalizeHref(" https://x.test "), "https://x.test");
   assert.equal(normalizeHref("#top"), "#top");
+});
+
+test("email settings and new posts use the saved design, website companion, then Aera", () => {
+  const aera = { id: "a", catalogKey: "aera-newsletter" };
+  const logo = { id: "l", catalogKey: "logoipsum-newsletter" };
+  const mine = { id: "m", catalogKey: null };
+  const choices = [logo, aera, mine];
+  assert.equal(selectEmailTemplate(choices, "m", "logoipsum").selected, mine);
+  assert.equal(selectEmailTemplate(choices, null, "logoipsum").selected, logo);
+  assert.equal(selectEmailTemplate(choices, "retired", "logoipsum").selected, logo);
+  assert.equal(selectEmailTemplate(choices, null).selected, aera);
+  assert.equal(selectEmailTemplate([mine], null).selected, mine);
+  assert.equal(selectEmailTemplate([], null).selected, undefined);
 });

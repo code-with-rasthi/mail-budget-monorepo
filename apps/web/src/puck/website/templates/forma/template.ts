@@ -1,4 +1,5 @@
 import type { ComponentData } from "@puckeditor/core";
+import type { BlockStyle } from "../../../../components/editor/mock-data";
 import { defaultArchive } from "../../archive.ts";
 import { defaultCarousel, defaultQuery } from "../../model.ts";
 import type { WebsiteTemplate } from "../template-model";
@@ -51,6 +52,8 @@ const brand = (id: string, width?: number) =>
 // Use the standard shared header bar with this publication's wordmark and page links.
 const header = structuredClone(logoipsumHeader);
 const headerBar = header.content[0].props;
+// Center the header content without increasing the bar's total vertical padding.
+Object.assign(headerBar.style as BlockStyle, { paddingTop: 12, paddingBottom: 12 });
 const [standardLogo, standardMenu, standardSubscribe] = headerBar.content as ComponentData[];
 headerBar.content = [
   brand("header-brand", standardLogo.props.style.width),

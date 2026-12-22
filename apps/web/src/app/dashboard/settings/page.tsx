@@ -7,7 +7,7 @@ type Props = { searchParams: Promise<{ tab?: string | string[] }> };
 
 async function SettingsEntry({ searchParams }: Props) {
   const { tab } = await searchParams;
-  const initialTab = tab === "welcome-email" || tab === "subscriber-onboarding" ? tab : "general";
+  const initialTab = typeof tab === "string" ? tab : "general";
   return <SettingsScreen key={initialTab} initialTab={initialTab} />;
 }
 

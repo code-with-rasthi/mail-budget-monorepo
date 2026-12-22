@@ -73,13 +73,15 @@ export function Tabs({
   items,
   value,
   onChange,
+  label = "Filter by category",
 }: {
   items: { label: string; value: string; count?: number }[];
   value: string;
   onChange: (v: string) => void;
+  label?: string;
 }) {
   return (
-    <div className={s.tabs} role="group" aria-label="Filter by category">
+    <div className={s.tabs} role="group" aria-label={label}>
       {items.map((item) => (
         <button
           key={item.value}

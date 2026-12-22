@@ -1,6 +1,4 @@
 "use client";
-import Image from "next/image";
-import Link from "next/link";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { API_URL, api } from "@/lib/api";
 import s from "./auth.module.css";
@@ -11,46 +9,6 @@ export function BrandMark() {
       <path d="M1.2 19.6 8.4 2.2A2.4 2.4 0 0 1 12.8 4l-7.2 17.4a2.4 2.4 0 0 1-4.4-1.8Z" />
       <path d="M24.8 19.6 17.6 2.2A2.4 2.4 0 0 0 13.2 4l7.2 17.4a2.4 2.4 0 0 0 4.4-1.8Z" />
     </svg>
-  );
-}
-
-/** Split screen: the form on the left, a calm product picture on the right. */
-export function AuthShell({ children }: { children: ReactNode }) {
-  return (
-    <div className={s.root}>
-      <main className={s.formSide}>
-        <Link href="/" className={s.brand} aria-label="Mail Budget home">
-          <BrandMark />
-          <strong>Mail Budget</strong>
-        </Link>
-        <div className={s.formWrap}>{children}</div>
-        <p className={s.footnote}>Mail Budget · Newsletters and websites for independent writers</p>
-      </main>
-      <aside className={s.artSide} aria-hidden="true">
-        <div className={s.artCopy}>
-          <h2>
-            Write once.
-            <br />
-            Reach every reader.
-          </h2>
-          <p>Your newsletter, website and audience in one calm place.</p>
-        </div>
-        <div className={s.artCard}>
-          <Image
-            src="/templates/cloudline/previews/hero.webp"
-            alt=""
-            width={1200}
-            height={800}
-            priority
-          />
-        </div>
-        <ul className={s.artPoints}>
-          <li>Beautiful templates for email and web</li>
-          <li>Your own address, ready in minutes</li>
-          <li>Bring your existing subscribers</li>
-        </ul>
-      </aside>
-    </div>
   );
 }
 
@@ -75,7 +33,7 @@ export function GoogleButton({ redirectTo, label }: { redirectTo: string; label:
   return (
     <>
       <a
-        className={s.googleButton}
+        className={s.signInOption}
         aria-disabled={enabled === null}
         href={API_URL + "/v1/auth/google?redirectTo=" + encodeURIComponent(redirectTo)}
       >

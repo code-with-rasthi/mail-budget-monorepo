@@ -9,6 +9,8 @@ import {
   DEFAULT_EMAIL_IMAGE,
   EMAIL_COLUMN_TYPES,
   emailStyle,
+  emailCanvasColor,
+  emailFooterGradient,
   normalizedEmailStyle,
   emailUrl,
   emailWeight,
@@ -16,8 +18,12 @@ import {
 } from "./render";
 import styles from "./newsletter-blocks.module.css";
 import { EmailArticleCanvas, EmailFooterContext, EmailHeaderCopy, EmailHeaderMetadata } from "../../content/email-context";
-import { contentUrl } from "../../content/render";
-import { EMAIL_FOOTER_BRAND, emailFooterContent, emailFooterLogoWidth } from "./footer";
+import { contentUrl, labeledDivider, renderRichText } from "../../content/render";
+import { newsletterRichTextField } from "../../content/newsletter-rich-text";
+import { newsletterColumnWidths } from "../../content/columns";
+import { COLUMN_SLOTS } from "../shared/columns";
+import { EMAIL_FOOTER_BRAND, emailFooterContent, emailFooterInset, emailFooterLogoWidth } from "./footer";
+import { socialIconPath, socialIconSize, socialLinks } from "./social-links";
 
 export const NEWSLETTER_BLOCKS: EditorBlockOption[] = [
   {
@@ -61,13 +67,20 @@ export const NEWSLETTER_BLOCKS: EditorBlockOption[] = [
     kind: "footer",
     name: "Email footer",
     description: "Publication details and unsubscribe link",
+    slots: ["social"],
+  },
+  {
+    type: "EmailSocialLinks",
+    kind: "button",
+    name: "Social Links",
+    description: "Links to your social profiles",
   },
   {
     type: "EmailColumns",
     kind: "columns",
-    name: "Two columns",
-    description: "Two independently editable columns",
-    slots: ["left", "right"],
+    name: "Columns",
+    description: "Adjustable columns for email layout",
+    slots: [...COLUMN_SLOTS],
   },
 ];
 
@@ -97,12 +110,16 @@ function Frame({
   value,
   children,
   divider = false,
+  inset,
+  footer = false,
 }: {
   id: string;
   name: string;
   value: BlockStyle;
   children: ReactNode;
   divider?: boolean;
+  inset?: number;
+  footer?: boolean;
 }) {
   const s = normalizedEmailStyle(value);
   return (
@@ -114,6 +131,8 @@ function Frame({
         ...textStyle(s),
         ...(divider ? { background: s.background } : surface(s)),
         ...paddingStyles(s),
+        marginInline: inset,
+        backgroundImage: footer ? emailFooterGradient(s) : undefined,
       }}
     >
       {children}
@@ -121,13 +140,16 @@ function Frame({
   );
 }
 /* eslint-disable @next/next/no-img-element */
-function FooterContent({ id, text, label, url, logoWidth, editing }: {
+function FooterContent({ id, text, label, url, logoWidth, editing, social, align, hideLogo }: {
   id: string;
   text: ReactNode;
   label: string;
   url: string;
   logoWidth: number;
   editing: boolean;
+  social?: ReactNode;
+  align: string;
+  hideLogo?: boolean;
 }) {
   const context = useContext(EmailFooterContext);
   const footer = emailFooterContent(context?.publication, context?.copy.get(id) ?? (typeof text === "string" ? text : ""));
@@ -135,11 +157,14 @@ function FooterContent({ id, text, label, url, logoWidth, editing }: {
 
   return (
     <>
-      {logo ? (
-        <p className={styles.footerIdentity}>
-          <img src={logo} alt={footer.name} width={logoWidth} className={styles.footerLogo} />
-        </p>
-      ) : footer.name ? <p className={styles.footerIdentity}>{footer.name}</p> : null}
+      <div className={styles.footerTop} data-alignment={align}>
+        {!hideLogo && (logo ? (
+          <p className={styles.footerIdentity}>
+            <img src={logo} alt={footer.name} width={logoWidth} className={styles.footerLogo} />
+          </p>
+        ) : footer.name ? <p className={styles.footerIdentity}>{footer.name}</p> : null)}
+        {social && <div className={styles.footerSocial}>{social}</div>}
+      </div>
       {footer.address && <p className={styles.footerAddress}>{footer.address}</p>}
       {(footer.copy || (!context && typeof text !== "string")) && <p className={styles.copy}>{text}</p>}
       <p className={styles.footerLink}>
@@ -165,8 +190,10 @@ export const newsletterConfig: Config<NewsletterProps, EmailDetails> = {
       subject: "A fresh perspective for your week",
       preheader: "A few good ideas, delivered with care.",
     },
-    fields: { subject: { type: "text" }, preheader: { type: "text" } },
-    render: ({ children }) => <div className={styles.page}>{children}</div>,
+    fields: { subject: { type: "text" }, preheader: { type: "text" }, canvasColor: { type: "text" } },
+    render: ({ children, canvasColor }) => (
+      <div className={styles.page} style={{ backgroundColor: emailCanvasColor(canvasColor) }}>{children}</div>
+    ),
   },
   components: {
     EmailArticleBody: {
@@ -205,22 +232,37 @@ export const newsletterConfig: Config<NewsletterProps, EmailDetails> = {
       },
       render: ({ id, name, text, style }) => (
         <Frame id={id} name={name} value={style}>
-          <EmailHeaderCopy id={id} style={style}>{text as ReactNode}</EmailHeaderCopy>
-          <EmailHeaderMetadata id={id} style={style} />
+          <EmailHeaderMetadata id={id} style={style}>
+            <EmailHeaderCopy id={id} style={style}>{text as ReactNode}</EmailHeaderCopy>
+          </EmailHeaderMetadata>
         </Frame>
       ),
     },
     EmailText: {
       label: "Text",
-      fields: { name: nameField, style: hiddenStyle, text: textField },
+      fields: {
+        name: nameField,
+        style: hiddenStyle,
+        text: textField,
+        inlineContent: {
+          type: "object",
+          objectFields: { html: newsletterRichTextField },
+        },
+      },
       defaultProps: {
         name: "Text",
         text: "Share something your readers will look forward to.",
         style: emailStyle({ padding: 20 }),
       },
-      render: ({ id, name, text, style }) => (
+      render: ({ id, name, text, style, inlineContent }) => (
         <Frame id={id} name={name} value={style}>
-          <p className={styles.copy}>{text as ReactNode}</p>
+          {inlineContent ? (
+            typeof inlineContent.html === "string" ? (
+              <div className={styles.inlineCopy} dangerouslySetInnerHTML={{
+                __html: renderRichText(inlineContent.html, { compactParagraphs: true }),
+              }} />
+            ) : <div className={styles.inlineCopy}>{inlineContent.html}</div>
+          ) : <p className={styles.copy}>{text as ReactNode}</p>}
         </Frame>
       ),
     },
@@ -307,22 +349,23 @@ export const newsletterConfig: Config<NewsletterProps, EmailDetails> = {
     },
     EmailDivider: {
       label: "Divider",
-      fields: { name: nameField, style: hiddenStyle },
+      fields: { name: nameField, style: hiddenStyle, label: { type: "text", label: "Label" } },
       defaultProps: {
         name: "Divider",
         style: emailStyle({ padding: 24, borderWidth: 1 }),
       },
-      render: ({ id, name, style }) => {
+      render: ({ id, name, style, label }) => {
         const s = normalizedEmailStyle(style);
+        const divider = labeledDivider(label, s.borderColor, Math.max(1, s.borderWidth));
         return (
           <Frame id={id} name={name} value={s} divider>
-            <hr
+            {divider ? <div dangerouslySetInnerHTML={{ __html: divider }} /> : <hr
               style={{
                 margin: 0,
                 border: 0,
                 borderTop: `${Math.max(1, s.borderWidth)}px solid ${s.borderColor}`,
               }}
-            />
+            />}
           </Frame>
         );
       },
@@ -335,12 +378,14 @@ export const newsletterConfig: Config<NewsletterProps, EmailDetails> = {
         text: textField,
         unsubscribeLabel: { type: "text" },
         unsubscribeUrl: { type: "text" },
+        social: { type: "slot", label: "Social Links", allow: ["EmailSocialLinks"] },
       },
       defaultProps: {
         name: "Email footer",
         text: "The Budgetly Letter\nYour publication address",
         unsubscribeLabel: "Unsubscribe",
         unsubscribeUrl: "{{unsubscribe_url}}",
+        social: [],
         style: emailStyle({
           fontSize: 12,
           align: "center",
@@ -349,52 +394,95 @@ export const newsletterConfig: Config<NewsletterProps, EmailDetails> = {
           padding: 28,
         }),
       },
-      render: ({ id, name, text, unsubscribeLabel, unsubscribeUrl, style, puck }) => (
-        <Frame id={id} name={name} value={style}>
+      render: ({ id, name, text, unsubscribeLabel, unsubscribeUrl, style, puck, social: Social }) => (
+        <Frame id={id} name={name} value={style} inset={emailFooterInset(style.footerInset)} footer>
           <FooterContent id={id} text={text as ReactNode} label={unsubscribeLabel} url={unsubscribeUrl}
-            logoWidth={emailFooterLogoWidth(style.footerLogoWidth)} editing={puck.isEditing} />
+            logoWidth={emailFooterLogoWidth(style.footerLogoWidth)} editing={puck.isEditing} align={style.align} hideLogo={style.footerLogoHidden}
+            social={Social && <Social minEmptyHeight={0} />} />
         </Frame>
       ),
     },
+    EmailSocialLinks: {
+      label: "Social Links",
+      fields: {
+        name: nameField, style: hiddenStyle, profiles: hiddenStyle,
+        display: hiddenStyle, iconTone: hiddenStyle, iconSize: hiddenStyle,
+      },
+      defaultProps: {
+        name: "Social Links",
+        profiles: {},
+        display: "Icons only",
+        iconTone: "Dark",
+        iconSize: 16,
+        style: emailStyle({ align: "center", fontSize: 13, padding: 0, gap: 8 }),
+      },
+      render: ({ id, name, style, profiles, display, iconTone, iconSize, puck }) => {
+        const s = normalizedEmailStyle(style);
+        const size = socialIconSize(iconSize);
+        return (
+          <div className={styles.socialLinks} data-budgetly-block-id={id} aria-label={name}
+            style={{ ...textStyle(s), ...paddingStyles(s), columnGap: s.gap, justifyContent: { left: "flex-start", center: "center", right: "flex-end" }[s.align] }}>
+            {socialLinks(profiles, puck.isEditing).map(({ id, label, href }) => {
+              const contents = (
+                <>
+                  {display !== "Text only" &&
+                    // A raster asset keeps these icons available in email clients too.
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={socialIconPath(id, iconTone)} alt="" width={size} height={size} />}
+                  {display !== "Icons only" && label}
+                </>
+              );
+              const linkStyle = { border: `${s.borderWidth}px solid ${s.borderColor}`, borderRadius: s.radius };
+              return href ? (
+                <a key={id} href={href} aria-label={label} style={linkStyle}
+                  onClick={puck.isEditing ? (event) => event.preventDefault() : undefined}>{contents}</a>
+              ) : <span key={id} aria-label={label} style={linkStyle}>{contents}</span>;
+            })}
+          </div>
+        );
+      },
+    },
     EmailColumns: {
-      label: "Two columns",
+      label: "Columns",
       fields: {
         name: nameField,
         style: hiddenStyle,
+        leftWidth: hiddenStyle,
+        columnLayout: hiddenStyle,
+        stackOnMobile: hiddenStyle,
         left: { type: "slot", allow: EMAIL_COLUMN_TYPES },
         right: { type: "slot", allow: EMAIL_COLUMN_TYPES },
+        third: { type: "slot", allow: EMAIL_COLUMN_TYPES },
+        fourth: { type: "slot", allow: EMAIL_COLUMN_TYPES },
       },
       defaultProps: {
-        name: "Two columns",
+        name: "Columns",
         style: emailStyle({ padding: 20, gap: 20 }),
         left: [],
         right: [],
+        third: [],
+        fourth: [],
+        leftWidth: 50,
+        stackOnMobile: true,
       },
-      render: ({ id, name, style, left: Left, right: Right }) => {
+      render: ({ id, name, style, left, right, third, fourth, columnLayout, leftWidth, stackOnMobile }) => {
         const s = normalizedEmailStyle(style);
+        const widths = newsletterColumnWidths({ columnLayout, leftWidth });
         return (
           <Frame id={id} name={name} value={s}>
-            <table role="presentation" className={styles.columns}>
+            <table role="presentation" className={styles.columns} data-stack={stackOnMobile !== false}>
               <tbody>
                 <tr>
-                  <td
-                    className={styles.column}
-                    style={{
-                      paddingRight: s.gap / 2,
+                  {[left, right, third, fourth].slice(0, widths.length).map((Column, index) => (
+                    <td key={COLUMN_SLOTS[index]} className={styles.column} style={{
+                      width: `${widths[index]}%`,
+                      paddingLeft: index ? s.gap / 2 : 0,
+                      paddingRight: index < widths.length - 1 ? s.gap / 2 : 0,
                       verticalAlign: s.verticalAlign,
-                    }}
-                  >
-                    <Left minEmptyHeight={100} />
-                  </td>
-                  <td
-                    className={styles.column}
-                    style={{
-                      paddingLeft: s.gap / 2,
-                      verticalAlign: s.verticalAlign,
-                    }}
-                  >
-                    <Right minEmptyHeight={100} />
-                  </td>
+                    }}>
+                      {Column && <Column minEmptyHeight={100} />}
+                    </td>
+                  ))}
                 </tr>
               </tbody>
             </table>

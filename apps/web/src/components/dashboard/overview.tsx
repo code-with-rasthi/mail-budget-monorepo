@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useDashboard } from "@/dashboard/store";
 import { postEditorHref, usePosts } from "@/dashboard/posts-api";
+import { emailRate, useEmailSends } from "@/dashboard/email-sends";
 import type { DashboardTemplate } from "@/dashboard/model";
 import {
   getSubscriberSummary,
@@ -22,8 +23,9 @@ type AudienceLoad =
   | { state: "error"; message: string }
   | { state: "ready"; data: SubscriberSummary };
 
-function useAudienceSummary(publicationId: string, canReadAnalytics: boolean) {
+export function useAudienceSummary(publicationId: string, canReadAnalytics: boolean) {
   const [load, setLoad] = useState<AudienceLoad>({ state: "loading" });
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!canReadAnalytics) return;
     let current = true;
@@ -37,8 +39,14 @@ function useAudienceSummary(publicationId: string, canReadAnalytics: boolean) {
     return () => {
       current = false;
     };
-  }, [publicationId, canReadAnalytics]);
-  return canReadAnalytics ? load : ({ state: "restricted" } as const);
+  }, [publicationId, canReadAnalytics, attempt]);
+  return {
+    audience: canReadAnalytics ? load : ({ state: "restricted" } as const),
+    retry: () => {
+      setLoad({ state: "loading" });
+      setAttempt((value) => value + 1);
+    },
+  };
 }
 
 // Each value holds for a stretch, then slopes to the next, like the design's plateaus.
@@ -56,7 +64,21 @@ function plateauPath(values: number[], top: number, W: number, H: number) {
     .join(" ");
   return { line, area: `${line} L${W} ${H} L0 ${H} Z` };
 }
-function Metrics({ audience }: { audience: AudienceLoad }) {
+export function DashboardMetrics({ audience, showSignupTrend = false }: {
+  audience: AudienceLoad;
+  showSignupTrend?: boolean;
+}) {
+  const { publication } = useDashboard();
+  const sends = useEmailSends(publication.id);
+  const emailNote = !sends
+    ? "From your newsletters"
+    : sends.length
+      ? "Of delivered newsletters"
+      : "No newsletters sent yet";
+  const signupCounts = audience.state === "ready" ? audience.data.growth["30d"].map(({ count }) => count) : [];
+  const trend = showSignupTrend && signupCounts.some((count) => count > 0)
+    ? plateauPath(signupCounts, Math.max(...signupCounts), 300, 44)
+    : null;
   const metrics = [
     {
       label: "Subscribers",
@@ -71,16 +93,32 @@ function Metrics({ audience }: { audience: AudienceLoad }) {
               : "Active subscribers",
     },
     { label: "Website Visitors", value: "—", description: "Visitor tracking pending" },
-    { label: "Average Open Rate", value: "—", description: "Email delivery pending" },
-    { label: "Average Click Rate", value: "—", description: "Email delivery pending" },
+    { label: "Average Open Rate", value: emailRate(sends, "openCount"), description: emailNote },
+    { label: "Average Click Rate", value: emailRate(sends, "clickCount"), description: emailNote },
   ];
   return (
     <div className={s.metrics}>
       {metrics.map(({ label, value, description }) => (
         <Panel className={s.metric} key={label}>
           <p className={s.metricLabel}>{label}</p>
-          <div className={s.metricValue}>{value}</div>
+          <div className={s.metricValue}>
+            {label === "Subscribers" && audience.state === "loading" ? (
+              <span className={s.metricSkeleton} aria-hidden="true" />
+            ) : value}
+          </div>
           <p className={s.metricFoot}>{description}</p>
+          {label === "Subscribers" && trend && (
+            <svg
+              className={s.subscriberTrend}
+              viewBox="0 -2 300 48"
+              preserveAspectRatio="none"
+              role="img"
+              aria-label="New signups over the last 30 days"
+            >
+              <path d={trend.area} fill="var(--dashboard-success-soft)" />
+              <path d={trend.line} fill="none" stroke="var(--dashboard-success)" vectorEffect="non-scaling-stroke" />
+            </svg>
+          )}
         </Panel>
       ))}
     </div>
@@ -113,34 +151,60 @@ const fullDate = new Intl.DateTimeFormat("en-US", {
 });
 const asUtcDate = (day: string) => new Date(day + "T00:00:00Z");
 
-function GrowthChart({ audience }: { audience: AudienceLoad }) {
+function GrowthChart({ audience, retry, canManageSubscribers }: {
+  audience: AudienceLoad;
+  retry: () => void;
+  canManageSubscribers: boolean;
+}) {
   const [period, setPeriod] = useState<SubscriberPeriod>("30d");
   const buckets = audience.state === "ready" ? audience.data.growth[period] : [];
-  const message =
-    audience.state === "error"
-      ? "Subscriber growth could not be loaded."
-      : audience.state === "restricted"
-        ? "Audience analytics are restricted."
-        : audience.state === "loading"
-          ? "Loading subscriber growth…"
-          : "No signups in this period.";
+  const emptyPublication = audience.state === "ready" && audience.data.total === 0;
 
   return (
     <Panel className={s.growthPanel}>
       <div className={s.chartHeader}>
         <h2>Subscriber Growth</h2>
-        <Tabs
-          items={periodTabs}
-          value={period}
-          onChange={(value) => setPeriod(value as SubscriberPeriod)}
-        />
+        {audience.state === "ready" && !emptyPublication && (
+          <Tabs
+            items={periodTabs}
+            value={period}
+            onChange={(value) => setPeriod(value as SubscriberPeriod)}
+          />
+        )}
       </div>
       {buckets.some(({ count }) => count > 0) ? (
         <GrowthPlot key={period} buckets={buckets} period={period} />
+      ) : audience.state === "loading" ? (
+        <div className={s.chartSkeleton} role="status">
+          <span className={s.srOnly}>Loading subscriber growth…</span>
+        </div>
+      ) : audience.state === "restricted" ? (
+        <p className={s.chartMessage}>Audience analytics are restricted.</p>
       ) : (
-        <p className={s.chartMessage} role="status">
-          {message}
-        </p>
+        <div className={s.growthState}>
+          <div className={s.growthArt} aria-hidden="true">
+            {audience.state === "error" ? <Icon name="posts" size={44} /> : <><i /><i /><i /><i /></>}
+          </div>
+          {audience.state === "error" ? (
+            <>
+              <h3>We couldn’t load this chart</h3>
+              <p role="status">Try again to reload subscriber growth.</p>
+              <button type="button" onClick={retry} className={s.growthAction}>Try again</button>
+            </>
+          ) : (
+            <>
+              <h3>No growth to show yet</h3>
+              <p role="status">
+                {emptyPublication
+                  ? "This chart starts when your first subscriber joins."
+                  : "No new subscribers joined in this period."}
+              </p>
+              {emptyPublication && canManageSubscribers && (
+                <Link href="/dashboard/subscribers" className={s.growthAction}>View subscribers</Link>
+              )}
+            </>
+          )}
+        </div>
       )}
     </Panel>
   );
@@ -178,15 +242,15 @@ function GrowthPlot({ buckets, period }: { buckets: SignupBucket[]; period: Subs
           >
             <defs>
               <linearGradient id="growthFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stopColor="#f26b3a" stopOpacity="0.18" />
-                <stop offset="1" stopColor="#f26b3a" stopOpacity="0" />
+                <stop offset="0" stopColor="var(--dashboard-accent)" stopOpacity="0.18" />
+                <stop offset="1" stopColor="var(--dashboard-accent)" stopOpacity="0" />
               </linearGradient>
             </defs>
             <path d={area} fill="url(#growthFill)" />
             <path
               d={line}
               fill="none"
-              stroke="#f26b3a"
+              stroke="var(--dashboard-accent)"
               strokeWidth="3"
               strokeLinejoin="round"
               vectorEffect="non-scaling-stroke"
@@ -257,7 +321,7 @@ export function OverviewScreen() {
   const { publication, templates, activity } = useDashboard();
   const website = useWebsiteOverview(publication.id).load;
   const catalog = useWebCatalog();
-  const audience = useAudienceSummary(
+  const { audience, retry } = useAudienceSummary(
     publication.id,
     publication.permissions?.includes("analytics.read") ?? true,
   );
@@ -304,15 +368,26 @@ export function OverviewScreen() {
           : "/dashboard/website",
     },
   ];
+  const completed = setup.filter((item) => item.done).length;
   return (
     <>
-      <Metrics audience={audience} />
+      <DashboardMetrics audience={audience} />
       <div className={s.overviewGrid}>
-        <GrowthChart audience={audience} />
+        <GrowthChart
+          audience={audience}
+          retry={retry}
+          canManageSubscribers={publication.permissions?.includes("subscribers.manage") ?? true}
+        />
         <Panel className={s.setupPanel}>
           <div className={s.setupHead}>
             <h2>Get set up</h2>
-            <p>Complete Your Publication Setup</p>
+            <p>{completed} of {setup.length} tasks done</p>
+            <progress
+              className={s.setupProgress}
+              value={completed}
+              max={setup.length}
+              aria-label="Publication setup progress"
+            />
           </div>
           {website.state === "error" && (
             <p className={s.muted}>Website setup status could not be loaded.</p>

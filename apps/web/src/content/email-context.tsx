@@ -6,7 +6,7 @@ import { AuthorAvatar } from "./author-avatar";
 import { WebArticleBody } from "./web-body";
 import { contentUrl } from "./render";
 import { ARTICLE_HEADER_DETAILS, emailHeaderFieldStyle, emailHeaderFields } from "../puck/newsletter/article-header";
-import type { ArticleHeaderField, ArticleHeaderStyles, ArticleHeaderVisibility, EmailHeaderImage } from "../puck/newsletter/model";
+import type { ArticleHeaderField, ArticleHeaderStyles, ArticleHeaderVisibility, EmailHeaderImage, ReadOnlinePosition } from "../puck/newsletter/model";
 import { emailFont, emailWeight, normalizedEmailStyle } from "../puck/newsletter/render";
 import type { BlockStyle } from "../components/editor/mock-data";
 import type { EmailFooterPublication } from "../puck/newsletter/footer";
@@ -17,6 +17,7 @@ export const EmailFooterContext = createContext<{ publication: EmailFooterPublic
 export const EmailBodyMountContext = createContext<{ id: string; mount: ReactElement } | null>(null);
 export const ArticleHeaderContext = createContext<{
   imageOnly: boolean;
+  readOnlinePosition: ReadOnlinePosition;
   targetId?: string;
   visibility: ArticleHeaderVisibility;
   styles?: ArticleHeaderStyles;
@@ -48,10 +49,10 @@ export function EmailHeaderCopy({ id, style, children }: { id: string; style: Bl
   );
 }
 
-export function EmailHeaderMetadata({ id, style }: { id: string; style: BlockStyle }) {
+export function EmailHeaderMetadata({ id, style, children }: { id: string; style: BlockStyle; children?: ReactNode }) {
   const config = useContext(ArticleHeaderContext);
   const article = useContext(EmailArticleContext);
-  if (config?.targetId !== id) return null;
+  if (config?.targetId !== id) return children ?? null;
   const fields = emailHeaderFields(article, config.visibility, config.image);
   const cover = contentUrl(fields.cover?.src, { web: true, image: true });
   const href = contentUrl(fields.publicHref, { web: true });
@@ -59,11 +60,20 @@ export function EmailHeaderMetadata({ id, style }: { id: string; style: BlockSty
   const fieldStyle = (field: ArticleHeaderField) =>
     normalizedEmailStyle(emailHeaderFieldStyle(field, style, config.styles));
   const image = fieldStyle("cover");
-  const top = config.imageOnly ? "0" : "12px";
+  const linkFirst = config.readOnlinePosition === "top";
+  const top = config.imageOnly || linkFirst ? "0" : "12px";
   const margins = image.align === "left" ? `${top} auto 0 0` : image.align === "right" ? `${top} 0 0 auto` : `${top} auto 0`;
   const link = headerTextStyle(fieldStyle("readOnline"));
+  const readOnline = href && (
+    <p className={styles.emailByline} style={{ textAlign: link.textAlign }}>
+      <a href={href} data-email-header-field="readOnline" style={{ ...link, textDecoration: "underline" }}
+        onClick={(event) => event.preventDefault()}>Read online</a>
+    </p>
+  );
   return (
     <div className={styles.emailHeaderMetadata}>
+      {linkFirst && readOnline}
+      {children}
       {fields.title && (
         <h1 data-email-header-field="title" style={headerTextStyle(fieldStyle("title"))}>{fields.title}</h1>
       )}
@@ -97,13 +107,7 @@ export function EmailHeaderMetadata({ id, style }: { id: string; style: BlockSty
         <img src={cover} alt={fields.cover?.alt ?? ""} data-email-header-field="cover" className={styles.emailCover}
           style={{ width: image.width, borderRadius: image.radius, margin: margins }} />
       )}
-      {href && (
-        <p className={styles.emailByline} style={{ textAlign: link.textAlign }}>
-          <a href={href} data-email-header-field="readOnline" style={link} onClick={(event) => event.preventDefault()}>
-            Read online
-          </a>
-        </p>
-      )}
+      {!linkFirst && readOnline}
     </div>
   );
 }

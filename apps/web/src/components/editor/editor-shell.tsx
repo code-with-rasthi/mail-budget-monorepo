@@ -64,7 +64,9 @@ import {
   deviceLabel,
   type InspectorTab,
 } from "./responsive-inspector";
-import { StyleInspector } from "./style-inspector";
+import { Disclosure, StyleInspector } from "./style-inspector";
+import { ColumnWidthsControl } from "./column-widths-control";
+import { websiteColumnWidths } from "@/puck/shared/grid";
 import { PageSettingsInspector } from "./page-settings-inspector";
 import {
   pageShowsSitePart,
@@ -138,7 +140,7 @@ const templates: Record<EditorMode, EditorTemplate> = {
   },
   newsletter: {
     id: "newsletter-starter",
-    name: "The Weekly Letter",
+    name: "Saved newsletter",
     tone: "sand",
     description: "A thoughtful newsletter, ready to make yours",
   },
@@ -1197,6 +1199,17 @@ function EditorInterface({
                 extra={
                   !email ? (
                     <>
+                      {selectedItem?.type === "Columns" && (
+                        <Disclosure title={deviceLabel(websiteDevice) + " columns"} initialOpen>
+                          <ColumnWidthsControl
+                            widths={websiteColumnWidths(selectedStyle, selectedItem.props.columnLayout, websiteDevice)}
+                            onChange={(widths) => replaceProps({
+                              columnLayout: { ...selectedItem.props.columnLayout, [websiteDevice]: widths },
+                            })}
+                            help="Changing the number of tracks reflows the existing blocks."
+                          />
+                        </Disclosure>
+                      )}
                       {selectedItem?.type === "SitePart" && (
                         <div
                           className={styles.websiteTools}

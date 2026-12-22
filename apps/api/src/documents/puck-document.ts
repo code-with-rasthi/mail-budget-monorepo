@@ -18,6 +18,8 @@ type Report = (field: string, message: string) => void;
 export interface BlockSpec {
   /** Props that hold nested blocks (Puck slots). */
   slots?: string[];
+  /** Slots added to existing blocks whose older documents may omit them. */
+  optionalSlots?: string[];
   /** Extra checks on this block's props. */
   check?: (
     props: Record<string, unknown>,
@@ -135,6 +137,7 @@ export function documentIssues(
       const required = blockSpec.slots ?? [];
       for (const slot of new Set([
         ...required,
+        ...(blockSpec.optionalSlots ?? []),
         ...(spec.optionalSlots ?? []),
       ])) {
         const children = props[slot];
@@ -176,7 +179,8 @@ export function* allBlocks(
 ): Generator<PuckBlock> {
   for (const block of blocks) {
     yield block;
-    for (const slot of spec.blocks[block.type]?.slots ?? []) {
+    const { slots = [], optionalSlots = [] } = spec.blocks[block.type] ?? {};
+    for (const slot of [...slots, ...optionalSlots]) {
       yield* allBlocks((block.props[slot] as PuckBlock[]) ?? [], spec);
     }
   }

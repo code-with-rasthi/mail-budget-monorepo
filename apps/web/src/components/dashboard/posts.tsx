@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useDashboard } from "@/dashboard/store";
 import type { ApiError } from "@/lib/api";
@@ -15,12 +16,14 @@ import {
   usePosts,
   type PostRow,
 } from "@/dashboard/posts-api";
+import { emailRate, useEmailSends } from "@/dashboard/email-sends";
 import { Icon } from "./icon";
 import { PostEmailStatus } from "./post-email-status";
-import { Badge, Button, ChannelIcons, Empty, Field, Modal, Pagination, Panel, Tabs } from "./ui";
+import { Badge, Button, ChannelIcons, Empty, Field, Modal, Pagination, Panel, Search, Tabs } from "./ui";
 import s from "./dashboard.module.css";
 
 const PAGE_SIZE = 6;
+const audienceLabels = { EVERYONE: "Everyone", FREE: "Free only", PAID: "Paid only" };
 
 export function formatPostDate(iso: string) {
   return new Date(iso).toLocaleDateString("en-GB", {
@@ -88,10 +91,7 @@ function NewPostForm({ publicationId, onClose }: { publicationId: string; onClos
   const [attempt, setAttempt] = useState(0);
   const [chosenTemplate, setChosenTemplate] = useState<string | null>(null);
   const ready = templates.state === "ready" ? templates : null;
-  const defaultTemplate = ready?.companion
-    ?? ready?.catalog.find(({ catalogKey }) => catalogKey === "weekly-letter")
-    ?? ready?.catalog[0]
-    ?? ready?.mine[0];
+  const defaultTemplate = ready?.selected;
   const templateId = chosenTemplate ?? defaultTemplate?.id ?? "";
 
   useEffect(() => {
@@ -141,7 +141,9 @@ function NewPostForm({ publicationId, onClose }: { publicationId: string; onClos
         </Field>
         <Field
           label="Email template"
-          hint={ready?.companion ? ready.companion.name + " matches your website design." : undefined}
+          hint={ready?.publicationDefault
+            ? ready.publicationDefault.name + " is the publication default."
+            : ready?.companion ? ready.companion.name + " matches your website design." : undefined}
         >
           <select
             value={templateId}
@@ -214,7 +216,9 @@ function NewPostForm({ publicationId, onClose }: { publicationId: string; onClos
 export function PostsScreen() {
   const { publication, notify } = useDashboard();
   const { load, reload } = usePosts(publication.id);
+  const sends = useEmailSends(publication.id);
   const [tab, setTab] = useState("All");
+  const [search, setSearch] = useState("");
   const [sort, setSort] = useState("default");
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
@@ -226,7 +230,6 @@ export function PostsScreen() {
   const [changed, setChanged] = useState<Record<string, PostRow | null>>({});
   const canPublish = publication.permissions?.includes("posts.publish") ?? true;
 
-  if (load.state === "loading") return <p className={s.pageStatus}>Loading your posts…</p>;
   if (load.state === "error")
     return (
       <Panel>
@@ -236,10 +239,18 @@ export function PostsScreen() {
       </Panel>
     );
 
-  const rows = load.rows
+  const loading = load.state === "loading";
+  const rows = (load.state === "ready" ? load.rows : [])
     .map((row) => (row.id in changed ? changed[row.id] : row))
     .filter((row): row is PostRow => !!row);
-  const filtered = rows.filter((p) => tab === "All" || p.status === tab);
+  const query = search.trim();
+  const normalizedQuery = query.toLowerCase();
+  const matches = rows.filter((post) =>
+    [post.title, post.excerpt, post.post.byline].some((value) =>
+      value.toLowerCase().includes(normalizedQuery),
+    ),
+  );
+  const filtered = matches.filter((p) => tab === "All" || p.status === tab);
   if (sort === "title") filtered.sort((a, b) => a.title.localeCompare(b.title));
   if (sort === "date") filtered.sort((a, b) => b.date.localeCompare(a.date));
   const currentPage = Math.min(page, Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)));
@@ -269,7 +280,7 @@ export function PostsScreen() {
 
   return (
     <>
-      <div className={s.toolbar}>
+      <div className={`${s.toolbar} ${s.postsToolbar}`}>
         <Tabs
           value={tab}
           onChange={(v) => {
@@ -279,17 +290,35 @@ export function PostsScreen() {
           items={["All", "Published", "Scheduled", "Draft"].map((v) => ({
             value: v,
             label: v === "All" ? "All Posts" : v === "Draft" ? "Drafts" : v,
-            count: rows.filter((p) => v === "All" || p.status === v).length,
+            count: loading ? undefined : matches.filter((p) => v === "All" || p.status === v).length,
           }))}
         />
+        <Search
+          value={search}
+          label="Search posts"
+          placeholder="Search posts…"
+          onChange={(value) => {
+            setSearch(value);
+            setPage(1);
+          }}
+        />
       </div>
-      <Panel>
-        {filtered.length ? (
+      <Panel className={s.postsPanel}>
+        {loading ? (
+          <div className={s.postsSkeleton} role="status">
+            <span className={s.srOnly}>Loading your posts…</span>
+            {Array.from({ length: PAGE_SIZE }, (_, index) => (
+              <div key={index} aria-hidden="true">
+                <span><i /><i /></span><i /><i /><i /><i /><i /><i />
+              </div>
+            ))}
+          </div>
+        ) : filtered.length ? (
           <>
             <div className={s.tableScroll}>
-              <table className={s.table}>
-                <thead>
-                  <tr>
+              <table className={`${s.table} ${s.postsTable}`} role="table" aria-label="Posts">
+                <thead role="rowgroup">
+                  <tr role="row">
                     <th scope="col" aria-sort={sort === "title" ? "ascending" : "none"}>
                       <button onClick={() => setSort("title")}>
                         Title
@@ -297,24 +326,26 @@ export function PostsScreen() {
                       </button>
                     </th>
                     <th scope="col">Status</th>
-                    <th scope="col">Goes to</th>
+                    <th scope="col">Audience</th>
+                    <th scope="col">Sent to</th>
                     <th scope="col" aria-sort={sort === "date" ? "descending" : "none"}>
                       <button onClick={() => setSort("date")}>
                         Date
                         {sort === "date" && <Icon name="down" size={12} />}
                       </button>
                     </th>
+                    <th scope="col">Opens</th>
                     <th scope="col">
                       <span className={s.srOnly}>Actions</span>
                     </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {filtered
                     .slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
                     .map((p) => (
-                      <tr key={p.id}>
-                        <td>
+                      <tr key={p.id} role="row">
+                        <td role="cell">
                           <div className={s.tableTitle + " " + s.postTitle} data-status={p.status}>
                             <button
                               onClick={() => {
@@ -327,17 +358,27 @@ export function PostsScreen() {
                             <small>{p.note || p.post.byline || "Live"}</small>
                           </div>
                         </td>
-                        <td>
+                        <td role="cell">
                           <Badge status={p.status} />
                         </td>
-                        <td>
-                          <ChannelIcons channels={p.channels} />
+                        <td role="cell">
+                          <span className={s.postMobileLabel}>Audience</span>
+                          {p.post.audience ? (audienceLabels[p.post.audience] ?? "—") : "—"}
                         </td>
-                        <td>
+                        <td role="cell">
+                          <span className={s.postMobileLabel}>Sent to</span>
+                          {p.status === "Draft" || !p.channels.length ? "—" : <ChannelIcons channels={p.channels} />}
+                        </td>
+                        <td role="cell">
+                          <span className={s.postMobileLabel}>Date</span>
                           {p.status === "Published" ? "" : "Edited "}
                           {formatPostDate(p.date)}
                         </td>
-                        <td>
+                        <td role="cell">
+                          <span className={s.postMobileLabel}>Opens</span>
+                          <span>{emailRate(sends?.filter((send) => send.postId === p.id) ?? null, "openCount")}</span>
+                        </td>
+                        <td role="cell">
                           <a
                             className={s.editButton}
                             aria-label={"Edit " + p.title}
@@ -362,19 +403,35 @@ export function PostsScreen() {
             )}
           </>
         ) : (
-          <Empty
-            title="No posts yet"
-            description={
-              rows.length
-                ? "No posts match this filter."
-                : "Write your first post. You choose whether it goes to your website, your subscribers’ inboxes, or both."
-            }
-          >
-            {rows.length > 0 && <Button onClick={() => setTab("All")}>Show all posts</Button>}
-            <Button variant="primary" onClick={() => setCreating(true)}>
-              Create post
-            </Button>
-          </Empty>
+          <div className={s.postsEmpty} aria-live="polite">
+            <span aria-hidden="true"><Icon name={query || tab !== "All" ? "search" : "posts"} size={44} /></span>
+            {query || tab !== "All" ? (
+              <>
+                <h3>{query ? `No posts match “${query}”` : "No posts in this filter"}</h3>
+                <p>{query ? "Check the spelling or try fewer words." : "Choose another status to see more posts."}</p>
+                <Button onClick={() => {
+                  if (query) setSearch("");
+                  else setTab("All");
+                  setPage(1);
+                }}>
+                  {query ? "Clear search" : "Show all posts"}
+                </Button>
+              </>
+            ) : (
+              <>
+                <h3>Write your first post</h3>
+                <p>Posts go to your website, your subscribers’ inboxes, or both.</p>
+                <div className={s.postsEmptyActions}>
+                  <Button variant="primary" onClick={() => setCreating(true)}>
+                    <Icon name="plus" size={16} /> New post
+                  </Button>
+                  <Link className={`${s.button} ${s.secondary}`} href="/dashboard/email-templates">
+                    Browse email templates
+                  </Link>
+                </div>
+              </>
+            )}
+          </div>
         )}
       </Panel>
       {creating && <PostComposer onClose={() => setCreating(false)} />}

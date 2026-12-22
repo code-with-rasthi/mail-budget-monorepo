@@ -110,9 +110,12 @@ describe('Templates (e2e)', () => {
       const keys = res.body.items.map(
         (t: { catalogKey: string }) => t.catalogKey,
       );
-      expect(keys).toEqual(
-        expect.arrayContaining(['blank', 'weekly-letter', 'logoipsum-newsletter']),
-      );
+      expect(keys.filter((key: string) => key !== 'blank').sort()).toEqual([
+        'aera-newsletter',
+        'avenue-newsletter',
+        'forma-newsletter',
+        'logoipsum-newsletter',
+      ]);
       expect(res.body.items[0]).not.toHaveProperty('design');
       expect(res.body.items[0].allowedBlockTypes.email).toContain(
         'EmailArticleBody',
@@ -157,6 +160,32 @@ describe('Templates (e2e)', () => {
       await as(ada).get(`/v1/templates/${own.body.id}`).expect(404);
       await as(ada).delete(`${base}/templates/${own.body.id}`).expect(204);
     });
+  });
+
+  it('saves email settings and uses the default template for new posts', async () => {
+    const { body: publication } = await as(ada)
+      .post('/v1/publications', { name: `${runId} Sender defaults` })
+      .expect(201);
+    const workspace = `/v1/publications/${publication.id}`;
+    const settings = workspace + '/email-settings';
+    const { body: catalog } = await as(ada).get('/v1/templates?kind=email').expect(200);
+    const { id } = catalog.items.find((item: { catalogKey: string }) => item.catalogKey === 'forma-newsletter');
+    await as(dee).patch(base + '/email-settings', { fromName: 'Reader' }).expect(403);
+    await as(ada).patch(settings, { fromEmail: 'sender@example.test' }).expect(400);
+    await as(ada).patch(settings, { fromName: 'Name\nBcc: test@example.test' }).expect(400);
+    await as(ada).patch(settings, { defaultTemplateId: pubId }).expect(400);
+    const values = {
+      fromName: 'The Morning', replyToEmail: 'reply@example.test',
+      defaultTemplateId: id, trackClicks: false, showReadOnline: false,
+    };
+    await as(ada).patch(settings, values).expect(200);
+    expect((await as(ada).get(settings).expect(200)).body).toMatchObject(values);
+    const { body: post } = await as(ada).post(workspace + '/posts', { title: 'Morning issue' }).expect(201);
+    expect(post.emailTemplateId).toBe(id);
+    expect(post.emailTemplateVersionId).not.toBeNull();
+    const { body: explicit } = await as(ada)
+      .post(workspace + '/posts', { title: 'No template', emailTemplateId: null }).expect(201);
+    expect(explicit.emailTemplateId).toBeNull();
   });
 
   describe('publication templates', () => {

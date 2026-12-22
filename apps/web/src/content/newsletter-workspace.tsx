@@ -66,6 +66,11 @@ import { openWelcomeDesign, type WelcomeDesign, type WelcomeSettings } from "./w
 import { initialNewsletter } from "../puck/newsletter/document";
 import { newsletterConfig, NEWSLETTER_BLOCKS } from "../puck/newsletter/config";
 import { EMAIL_COLUMN_TYPES } from "../puck/newsletter/render";
+import { EmailLayoutControls } from "./email-layout-controls";
+import { NewsletterLinkProvider } from "./newsletter-rich-text";
+import { newsletterColumnSlots } from "./columns";
+import { PostColumnsControls } from "./post-columns-controls";
+import type { ColumnDevice, ColumnSlot } from "../puck/shared/columns";
 import { websiteTemplates } from "../puck/website/templates/registry";
 import { fallbackArticleLayout } from "../puck/website/defaults";
 import { logoipsumSampleIssue } from "../puck/website/templates/logoipsum/article-preview";
@@ -78,7 +83,7 @@ import {
   UploadsPanel,
 } from "../components/editor/editor-sidebar";
 import { EditorIcon, type IconName } from "../components/editor/editor-icon";
-import { StyleInspector } from "../components/editor/style-inspector";
+import { ColorField, StyleInspector } from "../components/editor/style-inspector";
 import type { BlockStyle, EditorTab } from "../components/editor/mock-data";
 import {
   captureEditorSession,
@@ -142,7 +147,9 @@ function NewsletterDocument({
       }
       height="100dvh"
     >
-      <EditorDragProvider disabled={!writable} scope={scope}>{children}</EditorDragProvider>
+      <NewsletterLinkProvider>
+        <EditorDragProvider disabled={!writable} scope={scope}>{children}</EditorDragProvider>
+      </NewsletterLinkProvider>
     </Puck>
   );
 }
@@ -925,11 +932,11 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
     const inactive = layout ? bodyApi.dispatch : emailApi.dispatch;
     inactive({ type: "setUi", ui: { itemSelector: null, field: { focus: null } } });
   }, [layout, bodyApi.dispatch, emailApi.dispatch]);
-  const moveHistory = useCallback((direction: "back" | "forward") => {
+  const moveHistory = useCallback((direction: "back" | "forward", retainTextFocus = false) => {
     const active = document.activeElement;
     const focus = appState.ui.field.focus;
     history[direction]();
-    if (layout || !focus || !active?.matches(".ProseMirror[contenteditable=true]")) return;
+    if (!retainTextFocus || !focus || !active?.matches(".ProseMirror[contenteditable=true]")) return;
 
     // Puck clears field focus on history navigation. Keep accepting edits when
     // the same rich-text surface still has browser focus after the change.
@@ -937,7 +944,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
       if (document.activeElement === active)
         dispatch({ type: "setUi", ui: { field: { focus } }, recordHistory: false });
     });
-  }, [appState.ui.field.focus, dispatch, history, layout]);
+  }, [appState.ui.field.focus, dispatch, history]);
   useEffect(() => {
     function handleHistory(event: KeyboardEvent) {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.getModifierState("AltGraph")) return;
@@ -948,16 +955,17 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
       if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select")) return;
       event.preventDefault();
       if (!props.writable) return;
-      moveHistory(event.shiftKey || key === "y" ? "forward" : "back");
+      moveHistory(event.shiftKey || key === "y" ? "forward" : "back", true);
     }
     window.addEventListener("keydown", handleHistory, true);
     return () => window.removeEventListener("keydown", handleHistory, true);
   }, [moveHistory, props.writable]);
   const [tab, setTab] = useState<EditorTab>("pages");
   const [panelOpen, setPanelOpen] = useState(true);
-  const [phone, setPhone] = useState(false);
+  const [canvasDevice, setCanvasDevice] = useState<ColumnDevice>("desktop");
+  const phone = canvasDevice === "mobile";
   const [zoom, setZoom] = useState("100%");
-  const [column, setColumn] = useState<"left" | "right">("left");
+  const [column, setColumn] = useState<ColumnSlot>("left");
   const [virtualHeader, setVirtualHeader] = useState(false);
   const pending = useRef<{ id: string; scope: EditorScope } | null>(null);
   const postList = useRef<HTMLDivElement>(null);
@@ -982,6 +990,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
   const headerLayers = props.welcome ? [] : openingBlocks;
   const openingBodyLayers = props.welcome ? openingBlocks : [];
   const footerLayers = current.email.content.slice(bodyIndex).filter(extra);
+  const footerSocial = sections.footer?.props.social ?? [];
   const { visibility, styles: headerStyles, targetId, image: headerImage } = emailArticleHeader(current.email, !!props.welcome);
   const enabledHeaderFields = ARTICLE_HEADER_FIELDS.filter(
     ({ key }) => !props.welcome && visibility[key] && (key !== "headerText" || !!sections.header),
@@ -1071,16 +1080,22 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
     if (selectedItem?.type === "BodyContainer") {
       zone = `${selectedItem.props.id}:content`;
       index = selectedItem.props.content.length;
+    } else if (selectedItem?.type === "EmailFooter" && type === "EmailSocialLinks") {
+      zone = `${selectedItem.props.id}:social`;
+      index = selectedItem.props.social?.length ?? 0;
     } else if (
       selectedItem &&
       (selectedItem.type === "BodyColumns" ||
         (selectedItem.type === "EmailColumns" && EMAIL_COLUMN_TYPES.includes(type)))
     ) {
-      zone = `${selectedItem.props.id}:${column}`;
-      index = selectedItem.props[column].length;
+      const slots = newsletterColumnSlots(selectedItem.props);
+      const slot = slots.includes(column) ? column : slots[0];
+      zone = `${selectedItem.props.id}:${slot}`;
+      index = selectedItem.props[slot]?.length ?? 0;
     } else if (
       selector &&
-      (!layout || selector.zone === "root:default-zone" || EMAIL_COLUMN_TYPES.includes(type))
+      (!layout || selector.zone === "root:default-zone" ||
+        (selector.zone.endsWith(":social") ? type === "EmailSocialLinks" : EMAIL_COLUMN_TYPES.includes(type)))
     ) {
       zone = selector.zone;
       index = selector.index + 1;
@@ -1112,7 +1127,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
             props.layoutEditor.onScope(scope);
             editor.dispatch({
               type: "setUi",
-              ui: { itemSelector: editor.getSelectorForId(layer.id) },
+              ui: { itemSelector: editor.getSelectorForId(layer.id), field: { focus: null } },
             });
           }}
           expandedItems={ui.itemExpanded ?? {}}
@@ -1202,9 +1217,10 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
     selectedItem && ["BodyColumns", "EmailColumns"].includes(selectedItem.type) ? (
       <div className={styles.columnPicker}>
         <span>Add to column</span>
-        {(["left", "right"] as const).map((side) => (
-          <button key={side} aria-pressed={column === side} onClick={() => setColumn(side)}>
-            {side === "left" ? "Left" : "Right"}
+        {newsletterColumnSlots(selectedItem.props).map((slot, index, slots) => (
+          <button key={slot} type="button"
+            aria-pressed={(slots.includes(column) ? column : slots[0]) === slot} onClick={() => setColumn(slot)}>
+            {slots.length === 2 ? (index === 0 ? "Left" : "Right") : `Column ${index + 1}`}
           </button>
         ))}
       </div>
@@ -1227,6 +1243,10 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
       props: { subject: "", preheader: "", ...current.email.root.props, ...patch },
     };
     emailApi.dispatch({ type: "replaceRoot", root });
+  }
+  function updateCanvasColor(canvasColor?: string) {
+    props.layoutEditor.onScope("layout");
+    updateHeader({ canvasColor });
   }
   function selectHeaderField(field: ArticleHeaderField) {
     props.layoutEditor.onHeaderField(field);
@@ -1268,6 +1288,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
     <NewsletterCanvasContext.Provider value={{
       article,
       target: web ? "web" : "email",
+      columnDevice: canvasDevice,
       web: web ? props.webLayout : undefined,
       emailBodyHost: props.layoutEditor.bodyHost,
       onBodyPointerDown: () => {
@@ -1480,6 +1501,19 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                       </label>
                     </section>
                   )}
+                  {!web && (
+                    <section className={shell.emailDetails} aria-label="Canvas styling">
+                      <h2>Canvas styling</h2>
+                      <fieldset className={styles.bodyInspectorFields} disabled={!props.writable}>
+                        <ColorField label="Canvas color" value={current.email.root.props?.canvasColor ?? "#FFFFFF"}
+                          onChange={updateCanvasColor} />
+                        {current.email.root.props?.canvasColor !== undefined && (
+                          <button type="button" className={styles.mediaAction}
+                            onClick={() => updateCanvasColor()}>Reset canvas color</button>
+                        )}
+                      </fieldset>
+                    </section>
+                  )}
                   <section className={shell.layersSection}>
                     <div className={shell.sectionHeading}>
                       <strong>Layers</strong>
@@ -1551,12 +1585,12 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                           item={sections.footer}
                           active={layout && !!selectedItem && selectedItem.props.id === sections.footer?.props.id}
                           onSelect={() => selectSection("footer")}
-                          hasChildren={!!footerLayers.length}
+                          hasChildren={!!(footerLayers.length || footerSocial.length)}
                           initiallyOpen
                           drag={emailDrag}
                         >
                           <EditorDragScope value={emailDrag}>
-                            {renderLayers("layout", footerLayers, true)}
+                            {renderLayers("layout", [...footerLayers, ...footerSocial], true)}
                           </EditorDragScope>
                         </EmailLayerSection>
                       </ul>
@@ -1613,6 +1647,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                       setVirtualHeader(false);
                       props.layoutEditor.onHeaderField(null);
                       if (view === "web") props.layoutEditor.onScope("content");
+                      if (view === "email" && canvasDevice === "tablet") setCanvasDevice("desktop");
                       props.onView(view);
                     }}
                   >
@@ -1642,15 +1677,21 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                 <div className={shell.deviceSwitch} role="group" aria-label="Canvas device">
                   <button
                     aria-label="Desktop canvas"
-                    aria-pressed={!phone}
-                    onClick={() => setPhone(false)}
+                    aria-pressed={canvasDevice === "desktop"}
+                    onClick={() => setCanvasDevice("desktop")}
                   >
                     <EditorIcon name="desktop" size={14} />
                   </button>
+                  {web && (
+                    <button aria-label="Tablet canvas" aria-pressed={canvasDevice === "tablet"}
+                      onClick={() => setCanvasDevice("tablet")}>
+                      <EditorIcon name="tablet" size={14} />
+                    </button>
+                  )}
                   <button
                     aria-label="Phone canvas"
                     aria-pressed={phone}
-                    onClick={() => setPhone(true)}
+                    onClick={() => setCanvasDevice("mobile")}
                   >
                     <EditorIcon name="phone" size={14} />
                   </button>
@@ -1660,7 +1701,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
             <div className={shell.liveCanvasArea} data-budgetly-canvas-scroll>
               <div
                 data-budgetly-canvas
-                className={`${shell.liveCanvas} ${web ? "" : shell.newsletterArtboard} ${phone ? shell.phoneArtboard : ""}`}
+                className={`${shell.liveCanvas} ${web ? "" : shell.newsletterArtboard} ${phone ? shell.phoneArtboard : canvasDevice === "tablet" ? shell.tabletArtboard : ""}`}
                 style={{ zoom: Number.parseInt(zoom) / 100 }}
               >
                 {props.writable ? (
@@ -1715,6 +1756,8 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                     headerStyles,
                   )}
                   disabled={!props.writable}
+                  readOnlinePosition={current.email.root.props?.readOnlinePosition ?? "bottom"}
+                  onReadOnlinePosition={(readOnlinePosition) => updateHeader({ readOnlinePosition })}
                   onChange={(patch: ArticleHeaderFieldStyle) => updateHeader({
                     articleHeaderStyles: {
                       ...headerStyles,
@@ -1746,7 +1789,8 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
               onChange={(patch) => replace({ style: { ...selectedItem.props.style, ...patch } })}
               content={primaryHeader && !props.welcome ? undefined : {
                 name: selectedItem.props.name ?? block.name,
-                ...("text" in selectedItem.props ? { text: String(selectedItem.props.text) } : {}),
+                ...("text" in selectedItem.props && !selectedItem.props.inlineContent
+                  ? { text: String(selectedItem.props.text) } : {}),
                 ...("src" in selectedItem.props ? { src: String(selectedItem.props.src) } : {}),
                 ...("unsubscribeLabel" in selectedItem.props
                   ? {
@@ -1760,6 +1804,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
               extra={
                 <>
                   {columnPicker}
+                  <EmailLayoutControls type={selectedItem.type} value={selectedItem.props} onChange={replace} />
                   {primaryHeader && !props.welcome && metadataControls}
                 </>
               }
@@ -1783,6 +1828,12 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
               )}
               <div className={shell.inspectorScroll}>
                 {selectedItem ? (
+                  <>
+                  {selectedItem.type === "BodyColumns" && (
+                    <fieldset className={styles.bodyInspectorFields} disabled={!props.writable}>
+                      <PostColumnsControls key={selectedItem.props.id} value={selectedItem.props} onChange={replace} />
+                    </fieldset>
+                  )}
                   <BodyInspector
                     key={selectedItem.props.id}
                     type={selectedItem.type as keyof BodyProps}
@@ -1790,6 +1841,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                     onChange={replace}
                     disabled={!props.writable}
                   />
+                  </>
                 ) : (
                   props.welcome ? <div className={styles.details}>
                     <p>Use {"{{first_name}}"} in the message for a personal greeting. Preview uses a sample reader.</p>

@@ -603,6 +603,7 @@ export class NewslettersService {
         emailSettings: {
           select: {
             mailingAddress: true,
+            showReadOnline: true,
             defaultTemplate: { select: { content: true } },
           },
         },
@@ -686,7 +687,9 @@ export class NewslettersService {
         mailingAddress: publication.emailSettings?.mailingAddress ?? null,
       },
       publicHref:
-        meta.live && snapshot.publishOnWeb
+        meta.live &&
+        snapshot.publishOnWeb &&
+        (publication.emailSettings?.showReadOnline ?? true)
           ? `https://${host}/articles/${encodeURIComponent(snapshot.slug)}`
           : null,
       baseUrl: this.config.webOrigin,

@@ -94,9 +94,25 @@ export class EmailEventsService
     if (!messageId) return;
     const delivery = await this.prisma.emailDelivery.findUnique({
       where: { messageId },
-      select: { sendId: true, subscriberId: true },
+      select: {
+        sendId: true,
+        subscriberId: true,
+        send: {
+          select: {
+            publication: {
+              select: {
+                emailSettings: { select: { trackOpens: true, trackClicks: true } },
+              },
+            },
+          },
+        },
+      },
     });
     if (!delivery) return;
+    // Opens and clicks aren't kept for publications that turned tracking off.
+    const tracking = delivery.send.publication.emailSettings;
+    if (event.eventType === 'Open' && tracking?.trackOpens === false) return;
+    if (event.eventType === 'Click' && tracking?.trackClicks === false) return;
     const { sendId, subscriberId } = delivery;
 
     let type: EmailEventType;
