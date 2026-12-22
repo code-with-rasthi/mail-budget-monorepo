@@ -118,6 +118,7 @@ describe('Imports (e2e)', () => {
 
     beforeAll(async () => {
       pub = await newPublication('Defaults');
+      await prisma.user.update({ where: { id: cy.id }, data: { emailVerifiedAt: new Date() } });
       const res = await as(ada)
         .post(`${pub.base}/invitations`, { email: cy.email, role: 'EDITOR' })
         .expect(201);

@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
+import { PrismaService } from '../prisma/prisma.service.js';
 import { IS_PUBLIC } from './auth.decorators.js';
 import { ACCESS_COOKIE } from './cookies.js';
 import { TokenService } from './token.service.js';
@@ -20,6 +21,7 @@ export class AuthGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly tokens: TokenService,
+    private readonly prisma: PrismaService,
   ) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
@@ -36,6 +38,17 @@ export class AuthGuard implements CanActivate {
       bearer(req) ?? (req.cookies?.[ACCESS_COOKIE] as string | undefined);
     const user = token ? await this.tokens.verifyAccessToken(token) : null;
     if (!user) throw new UnauthorizedException();
+
+    const session = await this.prisma.session.findFirst({
+      where: {
+        id: user.sessionId,
+        userId: user.id,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      select: { id: true },
+    });
+    if (!session) throw new UnauthorizedException();
 
     req.user = user;
     return true;

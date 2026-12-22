@@ -125,14 +125,14 @@ function axis(max: number) {
   return { step, top: Math.ceil(max / step) * step || step * 6 };
 }
 const periodTabs: { value: SubscriberPeriod; label: string }[] = [
-  { value: "30d", label: "30d" },
-  { value: "90d", label: "90d" },
+  { value: "30d", label: "1m" },
+  { value: "90d", label: "3m" },
   { value: "12m", label: "12m" },
 ];
 const dateLabel = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
   month: "short",
-  day: "numeric",
+  day: "2-digit",
 });
 const monthLabel = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short" });
 const fullDate = new Intl.DateTimeFormat("en-US", {
@@ -142,6 +142,8 @@ const fullDate = new Intl.DateTimeFormat("en-US", {
   year: "numeric",
 });
 const asUtcDate = (day: string) => new Date(day + "T00:00:00Z");
+const millisecondsPerDay = 86_400_000;
+const growthLabelCount = 12;
 
 function GrowthChart({ audience, retry, canManageSubscribers }: {
   audience: AudienceLoad;
@@ -164,7 +166,7 @@ function GrowthChart({ audience, retry, canManageSubscribers }: {
           />
         )}
       </div>
-      {buckets.some(({ count }) => count > 0) ? (
+      {!emptyPublication && buckets.length > 0 ? (
         <GrowthPlot key={period} buckets={buckets} period={period} />
       ) : audience.state === "loading" ? (
         <div className={s.chartSkeleton} role="status">
@@ -211,13 +213,24 @@ function GrowthPlot({ buckets, period }: { buckets: SignupBucket[]; period: Subs
   const H = 100;
   const { line, area } = plateauPath(values, top, W, H);
   const y = (v: number) => H - (v / top) * H;
-  const labelEvery = Math.ceil(buckets.length / 4);
+  const labelFormat = period === "12m" ? monthLabel : dateLabel;
+  const labels = Array.from({ length: growthLabelCount }, (_, index) => {
+    // Each axis tick takes its date from the same horizontal position as the plotted data.
+    const position = (index + 0.5) * buckets.length / growthLabelCount;
+    const bucketIndex = Math.floor(position);
+    const { start, end } = buckets[bucketIndex];
+    const date = asUtcDate(start);
+    const daysInBucket = (asUtcDate(end).getTime() - date.getTime()) / millisecondsPerDay + 1;
+    const dayOffset = Math.floor((position - bucketIndex) * daysInBucket);
+    date.setUTCDate(date.getUTCDate() + dayOffset);
+    return labelFormat.format(date);
+  });
   return (
     <>
       <div className={s.chart}>
         <div className={s.chartTicks} aria-hidden="true">
           {ticks.map((t) => (
-            <span key={t}>{t}</span>
+            <span key={t}>{String(t).padStart(2, "0")}</span>
           ))}
         </div>
         <div className={s.chartPlot}>
@@ -282,11 +295,10 @@ function GrowthPlot({ buckets, period }: { buckets: SignupBucket[]; period: Subs
           </div>
         </div>
         <div className={s.chartLabels} aria-hidden="true">
-          {buckets.map(({ start }, i) => (
-            <span key={start}>
-              {i % labelEvery === 0 &&
-                (period === "12m" ? monthLabel : dateLabel).format(asUtcDate(start))}
-            </span>
+          {labels.map((label, index) => (
+            <div className={s.chartLabelSlot} key={index}>
+              <span>{label}</span>
+            </div>
           ))}
         </div>
       </div>

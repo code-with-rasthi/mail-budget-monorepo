@@ -37,9 +37,19 @@ export const envSchema = z.object({
   // Signs access tokens (HS256). Generate with: openssl rand -base64 48
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
 
+  // Operators can pause uploads, confirmations, and exports without changing memberships.
+  SUBSCRIBER_TRANSFERS_ENABLED: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((value) => value === 'true'),
+
   // Google sign-in is enabled only when both its id and secret are set.
   GOOGLE_CLIENT_ID: optional,
   GOOGLE_CLIENT_SECRET: optional,
+
+  // Transactional email for team invitations and mailbox verification.
+  RESEND_API_KEY: optional,
+  INVITATION_EMAIL_FROM: optional,
 
   // Media storage, from the Cloudinary console: cloudinary://<api_key>:<api_secret>@<cloud_name>.
   // Uploads are turned off while it is unset.

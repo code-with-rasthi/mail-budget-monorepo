@@ -84,6 +84,7 @@ describe('Templates (e2e)', () => {
       .expect(201);
     pubId = pub.body.id;
     base = `/v1/publications/${pubId}`;
+    await prisma.user.update({ where: { id: dee.id }, data: { emailVerifiedAt: new Date() } });
     const invite = await as(ada)
       .post(`${base}/invitations`, { email: dee.email, role: 'WRITER' })
       .expect(201);
