@@ -173,6 +173,8 @@
   color: #6e6e78;
   flex-shrink: 0;
 }
+.navGroup > a.subnavLink { padding-left: 28px; }
+.collapsed .navGroup > a.subnavLink { padding-left: 0; }
 .navGroup > a:hover {
   background: #f6f6f8;
   color: #1f1f24;

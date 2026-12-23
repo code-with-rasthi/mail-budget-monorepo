@@ -1,0 +1,73 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Button } from "./ui";
+import css from "./segments.module.css";
+import s from "./dashboard.module.css";
+
+export const segmentPath = "/dashboard/subscribers/segments";
+export const newSegmentPath = segmentPath + "/new";
+export const number = (value: number) => value.toLocaleString();
+export const date = (value: string) =>
+  new Date(value).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+export const percent = (value: number | null) =>
+  value === null
+    ? "Unavailable"
+    : value.toLocaleString(undefined, { maximumFractionDigits: 1 }) + "%";
+export const errorMessage = (error: unknown) =>
+  error instanceof Error ? error.message : "Something went wrong. Try again.";
+export const segmentTypes = { DYNAMIC: "Dynamic", STATIC: "Fixed list", MANUAL: "Manual" };
+
+export function useLoad<T>(load: () => Promise<T>) {
+  const [state, setState] = useState<{ data?: T; error?: string }>({});
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let current = true;
+    load()
+      .then((data) => {
+        if (current) setState({ data });
+      })
+      .catch((error: unknown) => {
+        if (current) setState({ error: errorMessage(error) });
+      });
+    return () => {
+      current = false;
+    };
+  }, [load, attempt]);
+  return { ...state, refresh: () => setAttempt((value) => value + 1) };
+}
+
+export function positionSegmentPopover(panel: HTMLElement, trigger: HTMLElement | null) {
+  if (!trigger || !panel.matches(":popover-open")) return;
+  const anchor = trigger.getBoundingClientRect();
+  const { width, height } = panel.getBoundingClientRect();
+  const gap = 6;
+  const edge = 8;
+  const spaceBelow = window.innerHeight - anchor.bottom - gap - edge;
+  const top =
+    height > spaceBelow && anchor.top >= height + gap + edge
+      ? anchor.top - height - gap
+      : Math.min(anchor.bottom + gap, window.innerHeight - height - edge);
+
+  panel.style.left =
+    Math.max(
+      edge,
+      Math.min(anchor.right - width, document.documentElement.clientWidth - width - edge),
+    ) + "px";
+  panel.style.top = Math.max(edge, top) + "px";
+}
+
+export function SegmentProblem({ error, retry }: { error?: string; retry?: () => void }) {
+  return error ? (
+    <div className={css.problem}>
+      <p role="alert" className={s.error}>
+        {error}
+      </p>
+      {retry && <Button onClick={retry}>Try again</Button>}
+    </div>
+  ) : null;
+}

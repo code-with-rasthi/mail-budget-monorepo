@@ -7,6 +7,7 @@ import type { Publication } from "@/dashboard/model";
 import { postEditorHref, usePosts } from "@/dashboard/posts-api";
 import { accountInitials, useAccount } from "@/dashboard/account";
 import { PostComposer } from "./posts";
+import { newSegmentPath, segmentPath } from "./segment-shared";
 import { Icon } from "./icon";
 import { Button, Modal, Search } from "./ui";
 import s from "./dashboard.module.css";
@@ -17,6 +18,7 @@ export const navigation = [
       { label: "Dashboard", href: "/dashboard", icon: "grid" },
       { label: "Posts", href: "/dashboard/posts", icon: "posts" },
       { label: "Subscribers", href: "/dashboard/subscribers", icon: "users" },
+      { label: "Segments", href: newSegmentPath, icon: "users" },
     ],
   },
   {
@@ -228,7 +230,8 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     document.addEventListener("keydown", shortcut);
     return () => document.removeEventListener("keydown", shortcut);
   }, []);
-  const title = pathname === "/dashboard"
+  const segmentsPage = pathname === segmentPath || pathname.startsWith(segmentPath + "/");
+  const title = pathname === newSegmentPath ? "New Segment" : segmentsPage ? "Segments" : pathname === "/dashboard"
     ? "Good Morning!"
     : navigation.flatMap((g) => g.links).find((l) => l.href === pathname)?.label ??
       "Your workspace";
@@ -269,12 +272,13 @@ export function DashboardShell({ children }: { children: ReactNode }) {
           {navigation.map((group) => (
             <div className={s.navGroup} key={group.group}>
               <p>{group.group}</p>
-              {group.links.map((link) => (
+              {group.links.filter((link) => link.label !== "Segments" || publication.role === "Owner" || publication.role === "Admin").map((link) => (
                 <Link
                   href={link.href}
                   key={link.href}
                   title={link.label}
-                  aria-current={pathname === link.href ? "page" : undefined}
+                  className={link.label === "Segments" ? s.subnavLink : undefined}
+                  aria-current={pathname === link.href || (segmentsPage && link.label === "Segments") ? "page" : undefined}
                   onClick={() => mobile.current?.close()}
                 >
                   <Icon name={link.icon} size={17} />
@@ -335,7 +339,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       <dialog className={s.mobileDrawer} ref={mobile} aria-label="Dashboard navigation">
         {renderSidebar({ mobileView: true })}
       </dialog>
-      <div className={`${s.main} ${pageStyle[pathname] ?? ""}`}>
+      <div className={`${s.main} ${segmentsPage ? s.postsMain : pageStyle[pathname] ?? ""}`}>
         <header className={s.header}>
           <div className={s.heading}>
             <Button

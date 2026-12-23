@@ -1,0 +1,30 @@
+# Segments frontend handoff
+
+**Subscribers → Segments** opens the New Segment chooser. The saved list is available from the chooser’s **Segments** back link and **Cancel**.
+
+## Sample mode
+
+Segments uses browser-local sample data by default. The reader list comes from the dashboard’s existing dummy subscriber generator. The sample adapter adds deterministic clicks and locations so engagement and country rules can be tried. The editor labels its counts **Sample data**. Saving, deleting, tagging, importing and exporting a sample segment affect only the local sample data for that publication. The ordinary Subscribers page, sign-in, and existing post editor continue to use the application's shared API. Sample campaign audiences are stored in the browser and are never queued or sent.
+
+Existing CSVs on disk or in a database are separate from frontend sample data. A Manual segment can import a CSV or pasted addresses into the browser demo. Imports provide subscriber details. Engagement figures need measured send and engagement events in API mode.
+
+## Connecting the API
+
+When the replacement Segments endpoints are ready, set `NEXT_PUBLIC_SEGMENTS_DATA_SOURCE=api` in the web environment and restart the dev server or rebuild the web app. The clients use the existing `NEXT_PUBLIC_API_URL` and authenticated `/v1` transport. The switch applies to segments, segment CSV transfers, and campaign targeting together. The browser sample state is separate from API records.
+
+The following table uses paths relative to `/v1/publications/:publicationId`. The TypeScript client types in `apps/web/src/dashboard/segments-api.ts`, `subscriber-transfers-api.ts`, and `posts-api.ts` define the request and response shapes.
+
+| Path | Expected contract |
+| --- | --- |
+| `GET /segments`, `POST /segments` | List and create publication-scoped Dynamic, Static or Manual segments. |
+| `GET /segments/options` | Supply segment rule options scoped to the publication. |
+| `POST /segments/preview?after=…&limit=…` | Accept the rule definition and return total, matches, measured count, reader sample, and next cursor. |
+| `GET /segments/:id`, `PATCH /segments/:id`, `DELETE /segments/:id` | Overview, version-checked edit, and segment deletion. |
+| `GET /segments/:id/members?q=…&after=…` | Searchable, paginated membership. |
+| `POST /segments/:id/recalculate`, `/duplicate`, `/bulk` | Segment refresh, copy, tagging, unsubscribe and subscriber removal. |
+| `POST /subscriber-transfers/inspect`, `/preview`, `/:previewId/commit`, `/export` | Reuse the existing CSV flow. Segment preview, commit and export carry `segmentId`. Exports can carry `segmentColumns`. |
+| `GET /posts/audience/segments`, `POST /posts/audience/preview` | Options and eligible recipient count using the same selection rules as publish. |
+| `POST /posts`, `PATCH /posts/:id` | Accept and return `emailAudience`, `emailIncludeSegments`, and `emailExcludeSegments` as applicable. |
+
+A replacement backend should enforce publication access, import consent and permanent suppression. A Static segment stores a match snapshot. Dynamic segments can recalculate and record membership transitions. Campaign previews and dispatch should share audience eligibility and apply send-time unsubscribe and suppression checks. The separate SES/SNS handoff describes the planned delivery correlation and engagement ingestion.
+

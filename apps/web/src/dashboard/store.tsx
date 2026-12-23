@@ -9,6 +9,8 @@ import {
   type SetStateAction,
 } from "react";
 import { createDashboardState, type SampleSeed } from "./data";
+import { registerDemoSegmentSizes } from "./segment-demo";
+import { useSegmentsApi } from "./segment-source";
 import { makeId, type DashboardState } from "./model";
 import { readSelectedPublication, rememberSelectedPublication } from "./selected-publication";
 interface DashboardContextValue {
@@ -47,6 +49,11 @@ export function DashboardProvider({
       window.history.replaceState(null, "", url.pathname + url.search + url.hash);
     }
   }, [state.selectedId]);
+  useEffect(() => {
+    if (!useSegmentsApi && seeds) registerDemoSegmentSizes(seeds.map(({ publication, size }) => ({
+      publicationId: publication.id, count: size === "full" ? 12480 : 240,
+    })));
+  }, [seeds]);
   const [message, setMessage] = useState("");
   function record(text: string) {
     setState((s) => ({

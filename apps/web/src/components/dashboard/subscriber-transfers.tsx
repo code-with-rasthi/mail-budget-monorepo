@@ -78,14 +78,17 @@ function Issues({ items }: { items: TransferIssue[] }) {
   </details>;
 }
 
-export function SubscriberImportDialog({ publication, close, refresh }: {
+export function SubscriberImportDialog({ publication, close, refresh, segment }: {
   publication: Publication;
   close: () => void;
   refresh: () => void;
+  segment?: { id: string; name: string };
 }) {
   const [format, setFormat] = useState<TransferFormat>("generic");
   const [mode, setMode] = useState<TransferMode>("audience");
   const [file, setFile] = useState<File>();
+  const [method, setMethod] = useState<"csv" | "paste">("csv");
+  const [addresses, setAddresses] = useState("");
   const [csv, setCsv] = useState("");
   const [inspection, setInspection] = useState<Inspection>();
   const [mapping, setMapping] = useState<TransferMapping>({});
@@ -94,22 +97,26 @@ export function SubscriberImportDialog({ publication, close, refresh }: {
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Problem>();
-  const input: TransferInput = { csv, format, mode, mapping };
+  const input: TransferInput = { csv, format: method === "paste" ? "generic" : format, mode, mapping, segmentId: segment?.id };
 
   async function inspect() {
-    if (!file || busy) return;
+    if (busy || (method === "csv" ? !file : !addresses.trim())) return;
     setBusy(true);
     setError(undefined);
     try {
-      if (file.size > 1024 * 1024) throw new Error("Choose a CSV file up to 1 MB.");
-      const bytes = await file.arrayBuffer();
       let text: string;
-      try {
-        text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      } catch {
-        throw new Error("Save the file as a UTF-8 CSV and try again.");
+      if (method === "paste") {
+        const rows = addresses.trim().split(/[\s,;]+/).map((address) => '"' + address.replaceAll('"', '""') + '"');
+        text = ["email", ...rows].join("\n");
+      } else {
+        if (!file || file.size > 1024 * 1024) throw new Error("Choose a CSV file up to 1 MB.");
+        try {
+          text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+        } catch {
+          throw new Error("Save the file as a UTF-8 CSV and try again.");
+        }
       }
-      const inspected = await inspectSubscriberCsv(publication.id, { csv: text, format });
+      const inspected = await inspectSubscriberCsv(publication.id, { csv: text, format: input.format }, segment?.id);
       setCsv(text);
       setMapping(inspected.suggested);
       setInspection(inspected);
@@ -151,41 +158,44 @@ export function SubscriberImportDialog({ publication, close, refresh }: {
     }
   }
 
-  return <Modal title={mode === "suppression" ? "Import do-not-send list" : "Import subscribers"} wide onClose={() => { if (!busy) close(); }}>
+  return <Modal title={segment ? "Add subscribers to segment" : mode === "suppression" ? "Import do-not-send list" : "Import subscribers"} wide onClose={() => { if (!busy) close(); }}>
     <div className={styles.body}>
-      <p>Destination <strong>{publication.name}</strong></p>
+      <p>Destination <strong>{segment?.name ?? publication.name}</strong></p>
       {!inspection && !result && (
         <>
           <fieldset className={s.plainFieldset} disabled={busy}>
             <div className={styles.mapping}>
-              <Formats value={format} onChange={setFormat} />
-              <Field label="Import type">
+              {segment && <Field label="Import method"><select value={method} onChange={(event) => setMethod(event.target.value === "paste" ? "paste" : "csv")}><option value="csv">Upload CSV</option><option value="paste">Paste email addresses</option></select></Field>}
+              {method === "csv" && <Formats value={format} onChange={setFormat} />}
+              {!segment && <Field label="Import type">
                 <select value={mode} onChange={(event) => setMode(event.target.value as TransferMode)}>
                   <option value="audience">Add free subscribers</option>
                   <option value="suppression">Apply a do-not-send list</option>
                 </select>
-              </Field>
-              <Field label="CSV file" hint="UTF-8 CSV, up to 1 MB and 10,000 data rows.">
+              </Field>}
+              {method === "csv" ? <Field label="CSV file" hint="UTF-8 CSV, up to 1 MB and 10,000 data rows.">
                 <input type="file" accept=".csv,text/csv" onChange={(event) => setFile(event.target.files?.[0])} />
-              </Field>
+              </Field> : <Field label="Email addresses" hint="Separate each address with a line break or comma.">
+                <textarea rows={6} value={addresses} maxLength={1024 * 1024} onChange={(event) => setAddresses(event.target.value)} />
+              </Field>}
             </div>
           </fieldset>
-          {format === "beehiiv" && mode === "audience" && (
+          {method === "csv" && format === "beehiiv" && mode === "audience" && (
             <p>In beehiiv, export a segment for this newsletter with Active status and no suppression. <a href="https://www.beehiiv.com/support/article/39295580451095-understanding-your-suppression-list" target="_blank" rel="noopener noreferrer">beehiiv suppression guide</a></p>
           )}
           {mode === "suppression" && <p>Use a separate file of addresses that should stop receiving this newsletter. This can block existing readers and keep new addresses out of future imports.</p>}
           <div className={s.formActions}>
-            {format === "generic" && <Button onClick={() => download(
+            {method === "csv" && format === "generic" && <Button onClick={() => download(
               mode === "suppression" ? "email\r\n" : "email,name,original_signup_date\r\n",
               "subscriber-import-template.csv",
             )}>Download template</Button>}
-            <Button variant="primary" disabled={!file || busy} onClick={() => void inspect()}>{busy ? "Reading…" : "Map columns"}</Button>
+            <Button variant="primary" disabled={busy || (method === "csv" ? !file : !addresses.trim())} onClick={() => void inspect()}>{busy ? "Reading…" : "Map columns"}</Button>
           </div>
         </>
       )}
       {inspection && !preview && (
         <>
-          <p>{formatLabels[format]} file · {inspection.total.toLocaleString()} data rows. Check the column mappings.</p>
+          <p>{method === "paste" ? "Pasted addresses" : formatLabels[format] + " file"} · {inspection.total.toLocaleString()} data rows. Check the column mappings.</p>
           <fieldset className={s.plainFieldset} disabled={busy}>
             <div className={styles.mapping}>
               {(Object.entries(fieldLabels) as [TransferField, string][]).map(([field, label]) => (
@@ -229,7 +239,7 @@ export function SubscriberImportDialog({ publication, close, refresh }: {
             <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} disabled={busy} />
             <span>{mode === "suppression"
               ? "I confirm these addresses should be blocked from receiving this newsletter, including any already active here."
-              : format === "beehiiv"
+              : input.format === "beehiiv"
                 ? "I confirm this is an active, unsuppressed beehiiv segment and these readers opted into this newsletter."
                 : "I confirm these readers opted into this newsletter and this file excludes suppressed addresses."}</span>
           </label>}
@@ -253,15 +263,18 @@ export function SubscriberImportDialog({ publication, close, refresh }: {
   </Modal>;
 }
 
-export function SubscriberExportDialog({ publication, close, filters, canExportRecords, notify }: {
+export function SubscriberExportDialog({ publication, close, filters, canExportRecords, notify, segment }: {
   publication: Publication;
   close: () => void;
-  filters: Pick<TransferExport, "ids" | "tier" | "q">;
+  filters: Pick<TransferExport, "ids" | "tier" | "q" | "segmentId">;
   canExportRecords: boolean;
   notify: (message: string) => void;
+  segment?: { name: string; count: number };
 }) {
   const [format, setFormat] = useState<TransferFormat>("generic");
-  const [audience, setAudience] = useState<TransferExport["audience"]>("eligible");
+  const [audience, setAudience] = useState<TransferExport["audience"]>(filters.segmentId && canExportRecords ? "records" : "eligible");
+  const [columns, setColumns] = useState<NonNullable<TransferExport["segmentColumns"]>>(["identity", "subscription"]);
+  const useSegmentColumns = !!filters.segmentId && format === "generic";
   const [next, setNext] = useState<ExportCursor>();
   const [part, setPart] = useState(1);
   const [busy, setBusy] = useState(false);
@@ -272,7 +285,7 @@ export function SubscriberExportDialog({ publication, close, filters, canExportR
     setBusy(true);
     setError(undefined);
     try {
-      const result = await exportSubscriberTransfer(publication.id, { format, audience, ...filters, cursor: next });
+      const result = await exportSubscriberTransfer(publication.id, { format, audience, ...filters, cursor: next, ...(useSegmentColumns ? { segmentColumns: columns } : {}) });
       const suffix = result.next || next ? "-part-" + part : "";
       download(result.csv, publication.slug + "-" + (format === "beehiiv" ? "beehiiv" : audience) + "-subscribers" + suffix + ".csv");
       notify(result.count.toLocaleString() + " subscribers exported." +
@@ -290,20 +303,32 @@ export function SubscriberExportDialog({ publication, close, filters, canExportR
     }
   }
 
-  return <Modal title="Export subscribers" onClose={() => { if (!busy) close(); }}>
+  const title = segment ? `Export ${segment.count.toLocaleString()} ${segment.count === 1 ? "reader" : "readers"}` : "Export subscribers";
+  return <Modal title={title} onClose={() => { if (!busy) close(); }}>
     <div className={styles.body}>
-      <p><strong>{publication.name}</strong> · {filters.ids ? filters.ids.length + " selected" : filters.tier ?? "All plans"}{filters.q ? " · Search “" + filters.q + "”" : ""}</p>
+      <p><strong>{publication.name}</strong> · {segment ? segment.name : filters.ids ? filters.ids.length + " selected" : filters.tier ?? "All plans"}{filters.q ? " · Search “" + filters.q + "”" : ""}</p>
       <fieldset className={s.plainFieldset} disabled={busy || !!next}>
         <div className={styles.mapping}>
           <Formats value={format} onChange={(value) => { setFormat(value); if (value === "beehiiv") setAudience("eligible"); }} />
           <Field label="Audience">
             <select value={audience} onChange={(event) => setAudience(event.target.value as TransferExport["audience"])}>
               <option value="eligible">Eligible free subscribers</option>
-              {format === "generic" && canExportRecords && <option value="records">Audience records</option>}
+              {format === "generic" && canExportRecords && <option value="records">{filters.segmentId ? "All segment members" : "Audience records"}</option>}
             </select>
           </Field>
         </div>
       </fieldset>
+      {useSegmentColumns && <fieldset className={styles.mapping} disabled={busy || !!next}>
+        <legend>What should be in the file?</legend>
+        {([
+          ["identity", "Name and email address"],
+          ["subscription", "Plan, status and join date"],
+          ["activity", "Opens and clicks from the last 30 days"],
+        ] as const).map(([value, label]) => <label className={s.checkLabel} key={value}>
+          <input type="checkbox" checked={columns.includes(value)} onChange={(event) => setColumns((current) => event.target.checked ? [...current, value] : current.filter((item) => item !== value))} />
+          {label}
+        </label>)}
+      </fieldset>}
       <p>{audience === "records"
         ? "Includes statuses and addresses that cannot receive email. Use this file for reconciliation."
         : "Includes active free subscribers who are eligible to receive email."}</p>
@@ -312,7 +337,7 @@ export function SubscriberExportDialog({ publication, close, filters, canExportR
       <TransferError error={error} />
       <div className={s.formActions}>
         <Button disabled={busy} onClick={close}>Cancel</Button>
-        <Button variant="primary" disabled={busy || (audience === "eligible" && filters.tier === "PAID")} onClick={() => void run()}>
+        <Button variant="primary" disabled={busy || (useSegmentColumns && !columns.length) || (audience === "eligible" && filters.tier === "PAID")} onClick={() => void run()}>
           {busy ? "Preparing…" : next ? "Download next CSV" : "Download CSV"}
         </Button>
       </div>
