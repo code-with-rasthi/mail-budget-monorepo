@@ -50,7 +50,7 @@ export function NavigationRail({
         ))}
       </div>
       <div className={styles.railBottom}>
-        <span className={styles.helpIcon} title="Budgetly editor">
+        <span className={styles.helpIcon} title="Publinn editor">
           <EditorIcon name="help" size={16} />
         </span>
       </div>

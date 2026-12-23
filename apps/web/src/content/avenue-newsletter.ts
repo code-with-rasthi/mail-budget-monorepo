@@ -123,7 +123,7 @@ export const avenueNewsletterTemplate: NewsletterDesign & { id: string; descript
           headerText: false, title: false, subtitle: false, date: false, authors: false,
           readingTime: false, cover: true, readOnline: true,
         },
-        articleHeaderImage: { src: "/templates/email/avenue/masthead.png", alt: "Avenue. Powered by Mailbudget." },
+        articleHeaderImage: { src: "/templates/email/avenue/masthead.png", alt: "Avenue. Powered by Publinn." },
         articleHeaderStyles: {
           cover: { width: 560, radius: 0, align: "center" },
           readOnline: { align: "right", fontSize: 11, color: ink },

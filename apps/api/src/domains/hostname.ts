@@ -14,7 +14,7 @@ export const HOSTNAME_MESSAGES: Record<HostnameProblem, string> = {
   root_domain:
     'Use a subdomain such as www.example.com or news.example.com. Root domains like example.com aren’t supported yet.',
   platform_domain:
-    'This address is part of Mail Budget. Enter a domain you own instead.',
+    'This address is part of Publinn. Enter a domain you own instead.',
   wildcard: 'Wildcard domains aren’t supported. Enter one exact domain.',
 };
 

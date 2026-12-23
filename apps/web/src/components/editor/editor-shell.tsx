@@ -751,8 +751,8 @@ function EditorInterface({
             <Link
               href={remote ? publicationWebsiteHref(remote.publicationId) : "/"}
               className={styles.homeButton}
-              aria-label={remote ? "Back to the dashboard" : "Back to Budgetly"}
-              title={remote ? "Back to the dashboard" : "Back to Budgetly"}
+              aria-label={remote ? "Back to the dashboard" : "Back to Publinn"}
+              title={remote ? "Back to the dashboard" : "Back to Publinn"}
               onClick={(event) => {
                 if (!remote) return flushWorkspace();
                 event.preventDefault();

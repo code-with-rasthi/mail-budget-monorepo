@@ -35,6 +35,7 @@ export const RESERVED_SLUGS = new Set([
   'news',
   'official',
   'preview',
+  'publinn',
   'root',
   'security',
   'settings',

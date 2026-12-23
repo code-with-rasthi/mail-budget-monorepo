@@ -343,7 +343,7 @@ describe('Publications, members, invitations and authors (e2e)', () => {
       });
       expect(invite.body).not.toHaveProperty('tokenHash');
       const token = new URL(invite.body.acceptUrl).pathname.split('/').pop();
-      expect(sendMail).toHaveBeenLastCalledWith(bob.email, 'Mail Budget team invitation', expect.stringContaining(invite.body.acceptUrl));
+      expect(sendMail).toHaveBeenLastCalledWith(bob.email, 'Publinn team invitation', expect.stringContaining(invite.body.acceptUrl));
 
       const pending = await as(ada)
         .get(`/v1/publications/${pub.id}/invitations`)
@@ -364,7 +364,7 @@ describe('Publications, members, invitations and authors (e2e)', () => {
       await as(bob).post('/v1/invitations/verification', { token }).expect(200, { alreadyVerified: false });
       await as(bob).post('/v1/invitations/verification', { token }).expect(429);
       const [recipient, subject, text] = sendMail.mock.calls.at(-1)!;
-      expect({ recipient, subject }).toEqual({ recipient: bob.email, subject: 'Verify your email for Mail Budget' });
+      expect({ recipient, subject }).toEqual({ recipient: bob.email, subject: 'Verify your email for Publinn' });
       const link = new URL(text.split('\n\n')[1]);
       expect(link.pathname).toBe(new URL(invite.body.acceptUrl).pathname);
       const verificationToken = new URLSearchParams(link.hash.slice(1)).get('verify');

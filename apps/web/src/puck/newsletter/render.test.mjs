@@ -73,7 +73,7 @@ test("exports the publication footer with its saved styling and a recipient unsu
   assert.match(html, /href="https:\/\/example\.test\/unsubscribe\?token=sample"[^>]*>Unsubscribe/);
   assert.match(html, /color:#6D2929/);
   assert.match(html, /Thanks for reading/);
-  assert.match(html, /Email Budget/);
+  assert.match(html, /Publinn/);
   assert.doesNotMatch(html, /{{unsubscribe_url}}/);
   assert.deepEqual(data, before);
 

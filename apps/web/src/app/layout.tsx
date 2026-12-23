@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "mail-budget",
+  title: "Publinn",
   description: "Newsletter platform",
 };
 

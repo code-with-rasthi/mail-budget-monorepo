@@ -48,7 +48,7 @@ const MESSAGES = {
   timedOut:
     'We couldn’t verify this domain within 7 days. Check the CNAME record, then select Check now.',
   stopped:
-    'This domain no longer points to Mail Budget, so your site isn’t served on it. Check the CNAME record, then select Check now.',
+    'This domain no longer points to Publinn, so your site isn’t served on it. Check the CNAME record, then select Check now.',
   gone: 'This domain was removed from hosting. Remove it here and add it again.',
 };
 

@@ -14,7 +14,7 @@ The one-time upgrade changes known shipped branding, bundled asset URLs and the 
 
 Article headers now use data-bound breadcrumbs, title, excerpt, author profiles/avatars/date and X/LinkedIn/Facebook sharing above the cover/shared body. See [content usage](content.md) and [backend handoff](backend.md). Untouched legacy article layouts upgrade; authored layouts and the original template/user-copy isolation remain intact.
 
-Cloudline is the first complete website template in Budgetly's Puck experiment. It is assembled from editable blocks and section presets, with sample publication data. The separate newsletter builder and its HTML renderer remain available.
+Cloudline is the first complete website template in Publinn's Puck experiment. It is assembled from editable blocks and section presets, with sample publication data. The separate newsletter builder and its HTML renderer remain available.
 
 ## Try it
 
@@ -163,7 +163,7 @@ Search currently covers the widget's local query results, limited to 24 articles
 
 Services is available at `/templates/cloudline/services` and **Editor → Pages → Services**. Its reusable process/form widgets, single-image service cards and separate **Services HTML test** draft are documented in the [Services guide](services.md).
 
-Open the Budgetly home page and use the **Cloudline AI** template card, or visit:
+Open the Publinn home page and use the **Cloudline AI** template card, or visit:
 
 - `/templates/cloudline` — default Home.
 - `/templates/cloudline/newsletter` — default Newsletter archive.

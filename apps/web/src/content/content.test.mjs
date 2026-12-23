@@ -693,7 +693,7 @@ test("custom column widths preserve the row total and Aera renders its third slo
     assert.ok(html.includes("cultural-portrait.png"));
     assert.ok(html.includes("glass-tower.png"));
   }
-  assert.match(email.html, /Powered by<br \/>Mailbudget/);
+  assert.match(email.html, /Powered by<br \/>Publinn/);
   assert.match(email.html, /{{unsubscribe_url}}/);
   assert.doesNotMatch(email.html, /Forward this email|Advertise with us|Change settings/);
 });
@@ -959,7 +959,7 @@ test("welcome layouts render without an article and safely personalize a mobile 
     assert.match(html, /Sara &lt;help&gt;/);
     assert.match(html, /Welcome &amp; Co/);
     assert.match(html, /1 Test Street/);
-    assert.match(html, /Email Budget/);
+    assert.match(html, /Publinn/);
     assert.match(html, /{{unsubscribe_url}}/);
     assert.match(html, /max-width:600px/);
     assert.match(html, /max-width:620px/);

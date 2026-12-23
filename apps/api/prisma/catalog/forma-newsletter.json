@@ -1706,7 +1706,7 @@
           },
           "articleHeaderImage": {
             "src": "/templates/email/forma/masthead.png",
-            "alt": "FORMA. Powered by Mailbudget."
+            "alt": "FORMA. Powered by Publinn."
           },
           "articleHeaderStyles": {
             "cover": {
@@ -1889,5 +1889,5 @@
       ]
     }
   },
-  "version": 1
+  "version": 2
 }

@@ -7,7 +7,7 @@ export const metadata = { title: "Developer links", robots: { index: false, foll
 export default function DevLinks() {
   return (
     <main className="mx-auto flex max-w-xl flex-col gap-4 p-16">
-      <h1 className="text-3xl font-semibold">Budgetly</h1>
+      <h1 className="text-3xl font-semibold">Publinn</h1>
       <Link className="underline" href="/editor">
         Open the editor interface
       </Link>
