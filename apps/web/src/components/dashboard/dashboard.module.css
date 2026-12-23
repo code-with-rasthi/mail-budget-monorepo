@@ -4847,6 +4847,52 @@
   background: var(--dashboard-canvas);
   color: var(--dashboard-ink);
 }
+.forwardHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.forwardHeading h3 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.forwardSettings {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 16px;
+  align-items: center;
+  padding: 10px 14px;
+  border: 1px solid var(--dashboard-line);
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--dashboard-ink);
+}
+.forwardSettings dt {
+  color: var(--dashboard-muted);
+}
+.forwardResults {
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+}
+.forwardResults li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.forwardResults code {
+  font-size: 12px;
+  color: var(--dashboard-ink);
+  overflow-wrap: anywhere;
+}
+.forwardResults p {
+  flex-basis: 100%;
+  color: var(--dashboard-muted);
+  overflow-wrap: anywhere;
+}
 @media (max-width: 600px) {
   .dnsHead {
     display: none;

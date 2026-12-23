@@ -5,13 +5,15 @@ import { ApiError } from "@/lib/api";
 import {
   addDomain,
   checkDomain,
+  checkForwarding,
   listDomains,
   removeDomain,
   type ApiDomain,
   type DomainList,
+  type Forwarding,
 } from "@/lib/domains";
 import { siteUrl } from "@/lib/publication";
-import { DnsTable } from "./dns-table";
+import { CopyValue, DnsTable } from "./dns-table";
 import { SendingSection } from "./sending-domain";
 import { Icon } from "./icon";
 import { Badge, Button, Field, Modal, Panel } from "./ui";
@@ -129,6 +131,7 @@ export function DomainsScreen() {
 
       {list && domain && (
         <DomainCard
+          key={domain.id}
           domain={domain}
           target={list.target}
           canManage={canManage}
@@ -143,7 +146,10 @@ export function DomainsScreen() {
             <h2>How connecting a domain works</h2>
           </div>
           <ol className={s.domainSteps}>
-            <li>Add a subdomain you own, such as news.yourname.com or www.yourname.com.</li>
+            <li>
+              Enter a domain you own. With a main domain such as yourname.com, your site goes live
+              at www.yourname.com. With a subdomain such as news.yourname.com, it goes live there.
+            </li>
             <li>
               Where your domain is managed (GoDaddy, Namecheap, Cloudflare…), add a CNAME record
               pointing it to <strong>{list.target}</strong>.
@@ -151,6 +157,10 @@ export function DomainsScreen() {
             <li>
               We check it automatically and set up HTTPS. This usually takes a few minutes, and up
               to 24 hours while DNS updates.
+            </li>
+            <li>
+              For a main domain, also forward yourname.com to www.yourname.com at your provider, so
+              both addresses reach your site.
             </li>
           </ol>
           {list.simulated && (
@@ -164,7 +174,9 @@ export function DomainsScreen() {
 
       <SendingSection canManage={canManage} />
 
-      {!canManage && <p className={s.domainNote}>Only owners and admins can add or remove domains.</p>}
+      {!canManage && (
+        <p className={s.domainNote}>Only owners and admins can add or remove domains.</p>
+      )}
 
       {adding && (
         <AddDomain
@@ -172,7 +184,11 @@ export function DomainsScreen() {
           onAdded={(added) => {
             setList((l) => ({ ...l, domains: [...l.domains, added] }));
             record("Added the domain " + added.hostname + ".");
-            notify("Domain added. Now add the CNAME record shown below.");
+            notify(
+              added.mainDomain
+                ? "Your site will be at " + added.hostname + ". Now follow the steps below."
+                : "Domain added. Now add the CNAME record shown below.",
+            );
             setAdding(false);
           }}
         />
@@ -211,10 +227,13 @@ function DomainCard({
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState("");
   const verified = domain.status === "VERIFIED";
+  const { mainDomain } = domain;
+  const forwarding = useForwarding(publication.id, domain);
 
   async function check() {
     setChecking(true);
     setError("");
+    if (mainDomain) void forwarding.check();
     try {
       const updated = await checkDomain(publication.id, domain.id);
       onChange(updated);
@@ -269,7 +288,15 @@ function DomainCard({
       )}
       {!verified && (
         <div className={s.domainBody}>
-          <h3 className={s.dnsHeading}>Add this record where your domain is managed</h3>
+          {mainDomain && (
+            <p className={s.domainNote}>
+              Your site’s address will be <strong>{domain.hostname}</strong>. Most providers can’t
+              connect <strong>{mainDomain}</strong> directly, so you forward it there in step 2.
+            </p>
+          )}
+          <h3 className={s.dnsHeading}>
+            {mainDomain && "Step 1: "}Add this record where your domain is managed
+          </h3>
           <DnsTable
             records={
               routing.length ? routing : [{ type: "CNAME", name: domain.hostname, value: target }]
@@ -290,7 +317,114 @@ function DomainCard({
           </p>
         </div>
       )}
+      {mainDomain && (
+        <ForwardingStep
+          mainDomain={mainDomain}
+          domain={domain}
+          forwarding={forwarding}
+          step={verified ? null : 2}
+        />
+      )}
     </Panel>
+  );
+}
+
+/** Looks up whether the main domain forwards to the site: when the card opens, and on request. */
+function useForwarding(publicationId: string, { id, mainDomain }: ApiDomain) {
+  const [result, setResult] = useState<Forwarding | null>(null);
+  const [error, setError] = useState("");
+  const [checking, setChecking] = useState(mainDomain !== null);
+
+  const run = useCallback(
+    () =>
+      checkForwarding(publicationId, id)
+        .then((fresh) => {
+          setResult(fresh);
+          setError("");
+        })
+        .catch((err) => setError(err instanceof Error ? err.message : "Couldn’t check forwarding."))
+        .finally(() => setChecking(false)),
+    [publicationId, id],
+  );
+  useEffect(() => {
+    if (mainDomain) void run();
+  }, [mainDomain, run]);
+
+  const check = () => {
+    setChecking(true);
+    return run();
+  };
+  return { result, error, checking, check };
+}
+
+/** Recommended, never required: the www. site goes live without it. */
+function ForwardingStep({
+  mainDomain,
+  domain,
+  forwarding: { result, error, checking, check },
+  step,
+}: {
+  mainDomain: string;
+  domain: ApiDomain;
+  forwarding: ReturnType<typeof useForwarding>;
+  step: number | null;
+}) {
+  const working =
+    result !== null && [result.http, result.https].some((r) => r.status === "working");
+  return (
+    <div className={s.domainBody}>
+      <div className={s.forwardHeading}>
+        <h3 className={s.dnsHeading}>
+          {step && "Step " + step + ": "}Forward {mainDomain} to your site (recommended)
+        </h3>
+        <Button onClick={() => void check()} disabled={checking}>
+          {checking ? "Checking…" : "Check forwarding"}
+        </Button>
+      </div>
+      {!working && (
+        <>
+          <p className={s.domainNote}>
+            {domain.hostname} works without this. Until it’s set up, readers who type {mainDomain}{" "}
+            may not reach your site. Look for “forwarding” or “redirect” where your domain is
+            managed, and use these settings:
+          </p>
+          <dl className={s.forwardSettings}>
+            <dt>Forward from</dt>
+            <dd>
+              <CopyValue text={mainDomain} />
+            </dd>
+            <dt>Forward to</dt>
+            <dd>
+              <CopyValue text={domain.url} />
+            </dd>
+            <dt>Type</dt>
+            <dd>Permanent (301)</dd>
+            <dt>Path</dt>
+            <dd>Keep the page path, if your provider offers it</dd>
+          </dl>
+        </>
+      )}
+      {error && (
+        <p className={s.error} role="alert">
+          {error}
+        </p>
+      )}
+      {result ? (
+        <ul className={s.forwardResults} aria-label="Forwarding check" aria-live="polite">
+          {(["http", "https"] as const).map((scheme) => (
+            <li key={scheme}>
+              <code>{scheme + "://" + mainDomain}</code>
+              <Badge status={result[scheme].status === "working" ? "Active" : "Pending"}>
+                {result[scheme].status === "working" ? "Working" : "Not working"}
+              </Badge>
+              {result[scheme].message !== "Working." && <p>{result[scheme].message}</p>}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        checking && <p className={s.domainNote}>Checking whether {mainDomain} forwards…</p>
+      )}
+    </div>
   );
 }
 
@@ -321,12 +455,12 @@ function AddDomain({ onClose, onAdded }: { onClose: () => void; onAdded: (d: Api
       <form onSubmit={submit}>
         <Field
           label="Domain"
-          hint="A subdomain you own, such as news.yourname.com. No https:// or page path."
+          hint="For a main domain such as yourname.com, your site goes live at www.yourname.com. You can also use a subdomain such as news.yourname.com."
           error={fieldError}
         >
           <input
             name="hostname"
-            placeholder="news.yourname.com"
+            placeholder="yourname.com"
             required
             maxLength={253}
             autoComplete="off"
@@ -379,7 +513,9 @@ function RemoveDomain({
     <Modal title="Remove this domain?" onClose={onClose}>
       <p className={s.muted}>
         Your site stops being served at {domain.hostname} and is available again at {freeAddress}.
-        You can then delete the CNAME record at your domain provider.
+        You can then delete the CNAME record
+        {domain.mainDomain && " and the forwarding from " + domain.mainDomain} at your domain
+        provider.
       </p>
       {error && (
         <p className={s.error} role="alert">

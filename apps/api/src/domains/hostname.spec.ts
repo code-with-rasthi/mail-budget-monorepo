@@ -1,4 +1,4 @@
-import { checkHostname } from './hostname.js';
+import { checkHostname, mainDomainOf } from './hostname.js';
 
 const check = (h: string) => checkHostname(h, 'moneyvaa.com');
 
@@ -19,8 +19,49 @@ describe('checkHostname', () => {
     });
   });
 
-  it('rejects root domains', () => {
-    expect(check('example.com')).toEqual({ problem: 'root_domain' });
+  it('turns a main domain into its www. address', () => {
+    for (const [typed, hostname] of [
+      ['example.com', 'www.example.com'],
+      [' Example.COM. ', 'www.example.com'],
+      ['bücher.de', 'www.xn--bcher-kva.de'],
+      ['example.co.uk', 'www.example.co.uk'],
+      ['example.com.au', 'www.example.com.au'],
+      ['example.uk.com', 'www.example.uk.com'], // names sold under a private suffix
+      ['a.b', 'www.a.b'], // an ending the list doesn't know
+    ])
+      expect(check(typed)).toEqual({ hostname });
+  });
+
+  it('keeps www. addresses as typed', () => {
+    for (const hostname of [
+      'www.example.com',
+      'www.example.co.uk',
+      'www.github.io', // for the owner of a private suffix
+    ])
+      expect(check(hostname)).toEqual({ hostname });
+  });
+
+  it('rejects shared endings', () => {
+    for (const ending of [
+      'co.uk',
+      'www.co.uk',
+      'com.au',
+      'uk.com',
+      'github.io',
+    ])
+      expect(check(ending)).toEqual({ problem: 'public_suffix' });
+  });
+
+  it('leaves main domains alone for email sending', () => {
+    for (const hostname of [
+      'example.com',
+      'example.co.uk',
+      'news.example.com',
+      'co.uk',
+    ])
+      expect(
+        checkHostname(hostname, 'moneyvaa.com', { allowRoot: true }),
+      ).toEqual({ hostname });
   });
 
   it('rejects URLs, ports, paths and bad labels', () => {
@@ -33,11 +74,9 @@ describe('checkHostname', () => {
       'news example.com',
       '',
       '10.0.0.1',
-      'a.b',
+      'localdomain',
     ])
-      expect(check(bad)).toEqual({
-        problem: bad === 'a.b' ? 'root_domain' : 'invalid',
-      });
+      expect(check(bad)).toEqual({ problem: 'invalid' });
   });
 
   it('rejects the platform’s own domains and localhost', () => {
@@ -48,5 +87,21 @@ describe('checkHostname', () => {
 
   it('rejects wildcards', () => {
     expect(check('*.example.com')).toEqual({ problem: 'wildcard' });
+  });
+});
+
+describe('mainDomainOf', () => {
+  it('finds the main domain behind a www. site only', () => {
+    for (const [hostname, main] of [
+      ['www.example.com', 'example.com'],
+      ['www.example.co.uk', 'example.co.uk'],
+      ['www.example.uk.com', 'example.uk.com'],
+      ['www.github.io', 'github.io'],
+      ['news.example.com', null],
+      ['www.news.example.com', null],
+      ['example.co.uk', null], // added before main domains were recognised
+      ['www.co.uk', null],
+    ] as const)
+      expect(mainDomainOf(hostname)).toBe(main);
   });
 });

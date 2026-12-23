@@ -3,14 +3,10 @@ import { useDashboard } from "@/dashboard/store";
 import { Icon } from "./icon";
 import s from "./dashboard.module.css";
 
-/** DNS records to add at the writer's domain provider, each value with a copy button. */
-export function DnsTable({
-  records,
-}: {
-  records: { type: string; name: string; value: string; priority?: number; status?: string }[];
-}) {
+/** A value to paste at the writer's domain provider, with a copy button. */
+export function CopyValue({ text }: { text: string }) {
   const { notify } = useDashboard();
-  async function copy(text: string) {
+  async function copy() {
     try {
       await navigator.clipboard.writeText(text);
       notify("Copied.");
@@ -18,6 +14,22 @@ export function DnsTable({
       notify("Couldn’t copy. Select the text and copy it instead.");
     }
   }
+  return (
+    <span className={s.dnsValue}>
+      <code>{text}</code>
+      <button type="button" aria-label={"Copy " + text} onClick={() => void copy()}>
+        <Icon name="copy" size={14} />
+      </button>
+    </span>
+  );
+}
+
+/** DNS records to add at the writer's domain provider, each value with a copy button. */
+export function DnsTable({
+  records,
+}: {
+  records: { type: string; name: string; value: string; priority?: number; status?: string }[];
+}) {
   return (
     <div className={s.dnsTable} role="table" aria-label="DNS records">
       <div role="row" className={s.dnsRow + " " + s.dnsHead}>
@@ -33,11 +45,8 @@ export function DnsTable({
             {r.status === "verified" && <small className={s.dnsFound}> · found</small>}
           </span>
           {[r.name, r.value].map((text) => (
-            <span role="cell" key={text} className={s.dnsValue}>
-              <code>{text}</code>
-              <button type="button" aria-label={"Copy " + text} onClick={() => void copy(text)}>
-                <Icon name="copy" size={14} />
-              </button>
+            <span role="cell" key={text}>
+              <CopyValue text={text} />
             </span>
           ))}
         </div>

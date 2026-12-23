@@ -55,6 +55,18 @@ export class DomainsController {
     return this.domains.check(m.publicationId, domainId);
   }
 
+  /** Checks live whether the main domain forwards to the site. Changes nothing. */
+  @Get(':domainId/forwarding')
+  @RequirePermission('publication.read')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  forwarding(
+    @CurrentMembership() m: Membership,
+    @Param('domainId', { schema: uuidParam }) domainId: string,
+  ) {
+    return this.domains.forwarding(m.publicationId, domainId);
+  }
+
   @Delete(':domainId')
   @HttpCode(204)
   @RequirePermission('domains.manage')

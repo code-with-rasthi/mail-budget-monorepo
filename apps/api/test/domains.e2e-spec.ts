@@ -74,9 +74,10 @@ describe('Custom domains (e2e)', () => {
     });
   });
 
-  it('rejects root domains, platform addresses and malformed names', async () => {
+  it('rejects shared endings, platform addresses and malformed names', async () => {
     for (const [input, code] of [
-      ['example.com', 'invalid_domain'],
+      ['co.uk', 'invalid_domain'],
+      ['mailbudget.app', 'invalid_domain'],
       ['jane.mailbudget.app', 'invalid_domain'],
       ['https://news.example.com/x', 'invalid_domain'],
     ])
@@ -106,11 +107,17 @@ describe('Custom domains (e2e)', () => {
     expect((await site(hostname).expect(404)).body.code).toBe('site_not_found');
   });
 
-  it('allows one domain per publication, and each domain once', async () => {
-    expect(
-      (await as.post(base, { hostname: `www.${runId}.example` }).expect(409))
-        .body.code,
-    ).toBe('domain_limit');
+  it('allows one domain per publication, however it is typed', async () => {
+    for (const typed of [`www.${runId}.example`, `${runId}.example`])
+      expect(
+        (await as.post(base, { hostname: typed }).expect(409)).body.code,
+      ).toBe('domain_limit');
+  });
+
+  it('has nothing to forward for a subdomain', async () => {
+    const [domain] = (await as.get(base).expect(200)).body.domains;
+    expect(domain.mainDomain).toBeNull();
+    await as.get(`${base}/${domain.id}/forwarding`).expect(404);
   });
 
   it('turns the domain on once hosting verifies it', async () => {
@@ -143,5 +150,90 @@ describe('Custom domains (e2e)', () => {
     expect((await as.get(base).expect(200)).body.domains).toEqual([]);
     expect((await site(hostname).expect(404)).body.code).toBe('site_not_found');
     await as.delete(`${base}/${domain.id}`).expect(404);
+  });
+
+  describe('main domains', () => {
+    const main = `${runId}.co.uk`;
+    const www = `www.${main}`;
+    let id: string;
+
+    it('serves a main domain at www., with the CNAME for www.', async () => {
+      const res = await as.post(base, { hostname: main }).expect(201);
+      id = res.body.id;
+      expect(res.body).toMatchObject({
+        hostname: www,
+        mainDomain: main,
+        url: `https://${www}`,
+        status: 'PENDING',
+        dnsRecords: [{ type: 'CNAME', name: www, purpose: 'routing' }],
+      });
+    });
+
+    it('goes live without waiting for forwarding', async () => {
+      const res = await as.post(`${base}/${id}/check`).expect(200);
+      expect(res.body).toMatchObject({ status: 'VERIFIED', mainDomain: main });
+      expect((await site(www).expect(404)).body.code).toBe(
+        'site_not_published',
+      );
+      expect((await site(main).expect(404)).body.code).toBe('site_not_found');
+    });
+
+    it('checks forwarding for http and https, also once live', async () => {
+      const res = await as.get(`${base}/${id}/forwarding`).expect(200);
+      expect(res.body).toEqual({
+        http: { status: 'working', message: 'Working.' },
+        https: { status: 'working', message: 'Working.' },
+      });
+    });
+
+    it('keeps the domain live when forwarding fails', async () => {
+      // The real check, on a name reserved to never exist.
+      const { hosting } = app.get(DomainsService) as unknown as {
+        hosting: { simulated: boolean };
+      };
+      const hostname = `www.${runId}.invalid`;
+      await prisma.domain.update({ where: { id }, data: { hostname } });
+      hosting.simulated = false;
+      try {
+        const res = await as.get(`${base}/${id}/forwarding`).expect(200);
+        expect(res.body.http.status).toBe('not_working');
+        expect(res.body.https.status).toBe('not_working');
+      } finally {
+        hosting.simulated = true;
+        await prisma.domain.update({ where: { id }, data: { hostname: www } });
+      }
+      const [domain] = (await as.get(base).expect(200)).body.domains;
+      expect(domain).toMatchObject({ status: 'VERIFIED', lastError: null });
+    });
+
+    it('reports a taken domain however it is typed, and hides others’ checks', async () => {
+      const other = await as
+        .post('/v1/publications', { name: `${runId} Other` })
+        .expect(201);
+      const otherBase = `/v1/publications/${other.body.id}/domains`;
+      for (const typed of [main, www, main.toUpperCase()]) {
+        const res = await as.post(otherBase, { hostname: typed }).expect(409);
+        expect(res.body.code).toBe('domain_taken');
+      }
+      await as.get(`${otherBase}/${id}/forwarding`).expect(404);
+      await api().get(`${base}/${id}/forwarding`).expect(401);
+    });
+
+    it('sees a main domain that was added as it is before', async () => {
+      await prisma.domain.update({ where: { id }, data: { hostname: main } });
+      const other = await as
+        .post('/v1/publications', { name: `${runId} Third` })
+        .expect(201);
+      const res = await as
+        .post(`/v1/publications/${other.body.id}/domains`, { hostname: main })
+        .expect(409);
+      expect(res.body.code).toBe('domain_taken');
+      // It keeps being served, unchanged.
+      const [domain] = (await as.get(base).expect(200)).body.domains;
+      expect(domain).toMatchObject({ hostname: main, mainDomain: null });
+      expect((await site(main).expect(404)).body.code).toBe(
+        'site_not_published',
+      );
+    });
   });
 });
