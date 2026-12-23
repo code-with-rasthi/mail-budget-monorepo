@@ -114,11 +114,20 @@ closes the account when its credits run out. Remaining Free plan credits carry o
 
 ## Writers' own domains (Cloudflare for SaaS)
 
-A writer connects a subdomain they own (`news.example.com`) in Dashboard → Domains and adds one
-CNAME to `sites.publinn.com`. Cloudflare checks the domain and issues its HTTPS certificate on
-its own; the API checks every minute and serves the site on it once both are active. Root
-domains (`example.com`) need Cloudflare's Enterprise apex proxying, so only subdomains are
-accepted. The first 100 custom hostnames are free, then $0.10 each per month.
+A writer connects a domain they own in Dashboard → Domains and adds one CNAME to
+`sites.publinn.com`. Cloudflare checks the domain and issues its HTTPS certificate on its own; the
+API checks every minute and serves the site on it once both are active. The first 100 custom
+hostnames are free, then $0.10 each per month.
+
+**Main domains** (`example.com`, `example.co.uk`) can't hold that CNAME at most DNS providers, and
+Cloudflare's apex proxying is a paid Enterprise add-on. So a writer who enters one gets the site at
+`www.example.com`, and is asked to forward the main domain to `https://www.example.com` at their own
+provider. Forwarding is recommended, not required: it never holds back or turns off the `www` site.
+The Domains page shows whether it works for `http://` and `https://` separately. The API checks that
+live each time and stores nothing. For this, the API task needs outbound access on ports 80 and 443;
+it only connects to public addresses and doesn't follow redirects
+(`apps/api/src/domains/forwarding.ts`). Which names count as main domains comes from the public
+suffix list in the `tldts` package, so update that package now and then.
 
 One-time setup:
 

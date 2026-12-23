@@ -50,7 +50,7 @@ The API container reads secrets from `apps/api/.env`; nothing secret is copied i
 
 ## Public sites
 
-Each publication's published website is served by the web app at `<slug>.mailbudget.app`, or at a verified custom domain. `apps/web/src/proxy.ts` sends those hosts to the internal `/sites/<host>/…` route, which reads the site from the API's public endpoints (`/v1/public/sites`). Locally, open `http://<slug>.localhost:3000` after publishing a website.
+Each publication's published website is served by the web app at `<slug>.mailbudget.app`, or at a verified custom domain. A main domain such as `example.com` is served at `www.example.com`, and its owner forwards the main domain there (see [infra/README.md](infra/README.md)). `apps/web/src/proxy.ts` sends those hosts to the internal `/sites/<host>/…` route, which reads the site from the API's public endpoints (`/v1/public/sites`). Locally, open `http://<slug>.localhost:3000` after publishing a website.
 
 | Setting                   | Where           | Default                                                                                |
 | ------------------------- | --------------- | -------------------------------------------------------------------------------------- |

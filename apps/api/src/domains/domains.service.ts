@@ -5,7 +5,8 @@ import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
 import { Prisma, type DomainStatus } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { checkHostname, HOSTNAME_MESSAGES } from './hostname.js';
+import { checkForwarding, type Forwarding } from './forwarding.js';
+import { checkHostname, HOSTNAME_MESSAGES, mainDomainOf } from './hostname.js';
 import {
   CloudflareHosting,
   DomainTakenError,
@@ -59,6 +60,10 @@ const MESSAGES = {
  * VERIFIED domains, so this service is what turns a domain on and off. A
  * background sweep keeps checking, so a domain goes live without the writer
  * coming back.
+ *
+ * A main domain (example.com) is served at www.example.com; the writer forwards
+ * the main domain there at their provider. Whether that works is looked up when
+ * asked and never stored, so it can't affect a domain's status.
  */
 @Injectable()
 export class DomainsService {
@@ -118,6 +123,7 @@ export class DomainsService {
       ]);
     }
     const { hostname } = checked;
+    const mainDomain = mainDomainOf(hostname);
     // One website domain per publication for now: the free subdomain redirects to it.
     const existing = await this.prisma.domain.findFirst({
       where: { publicationId, purpose: 'WEBSITE' },
@@ -130,8 +136,12 @@ export class DomainsService {
         'This publication already has a domain. Remove it before adding another.',
       );
     if (
-      await this.prisma.domain.findUnique({
-        where: { hostname_purpose: { hostname, purpose: 'WEBSITE' } },
+      await this.prisma.domain.findFirst({
+        where: {
+          purpose: 'WEBSITE',
+          // Main domains like example.co.uk could once be added as they are.
+          hostname: { in: mainDomain ? [hostname, mainDomain] : [hostname] },
+        },
         select: { id: true },
       })
     )
@@ -181,6 +191,22 @@ export class DomainsService {
       retry: row.status !== 'VERIFIED',
     });
     return this.view(updated);
+  }
+
+  /** Whether the main domain forwards to the www. site right now. */
+  async forwarding(
+    publicationId: string,
+    domainId: string,
+  ): Promise<Forwarding> {
+    const { hostname } = await this.find(publicationId, domainId);
+    const mainDomain = mainDomainOf(hostname);
+    if (!mainDomain)
+      throw apiError(404, 'not_found', 'This domain has nothing to forward.');
+    if (this.hosting?.simulated) {
+      const result = { status: 'working' as const, message: 'Working.' };
+      return { http: result, https: result };
+    }
+    return checkForwarding(mainDomain, hostname);
   }
 
   async remove(publicationId: string, domainId: string) {
@@ -331,6 +357,8 @@ export class DomainsService {
     return {
       ...rest,
       url: `https://${row.hostname}`,
+      /** Set for www. sites: the main domain the writer should forward here. */
+      mainDomain: mainDomainOf(row.hostname),
       dnsRecords: (dnsRecords as DnsRecord[] | null) ?? [],
     };
   }

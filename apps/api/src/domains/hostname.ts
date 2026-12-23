@@ -1,24 +1,48 @@
+import { getDomain, getPublicSuffix } from 'tldts';
+
 /**
- * Checks a writer's custom website domain before anything is sent to
- * Cloudflare. Only subdomains (news.example.com) are accepted: a root domain
- * can't hold the CNAME record that Cloudflare for SaaS relies on.
+ * Checks a domain a writer typed before anything is sent to Cloudflare or SES.
+ *
+ * Websites are never served on a main domain (example.com) itself: most DNS
+ * providers can't put the CNAME that Cloudflare for SaaS relies on there. A
+ * writer who enters one gets their site at www.example.com, and forwards the
+ * main domain to it at their provider (see forwarding.ts).
  */
 export type HostnameProblem =
-  'invalid' | 'root_domain' | 'platform_domain' | 'wildcard';
+  'invalid' | 'public_suffix' | 'platform_domain' | 'wildcard';
 
 const LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
 
 export const HOSTNAME_MESSAGES: Record<HostnameProblem, string> = {
   invalid:
     'Enter a domain such as news.example.com, without https://, a port or a path.',
-  root_domain:
-    'Use a subdomain such as www.example.com or news.example.com. Root domains like example.com aren’t supported yet.',
+  public_suffix:
+    'This is a shared ending, like .com or .co.uk. Enter the full domain you own, such as example.co.uk.',
   platform_domain:
     'This address is part of Publinn. Enter a domain you own instead.',
   wildcard: 'Wildcard domains aren’t supported. Enter one exact domain.',
 };
 
-/** Lower-cased, punycode hostname, or a problem. Accepts a pasted URL's host only. */
+// The public suffix list has two parts. ICANN endings (com, co.uk) come from
+// registries. Private ones (uk.com, github.io) are domains whose owner hands
+// out names below them; those names behave like main domains too.
+const suffixOf = (hostname: string) =>
+  getPublicSuffix(hostname, { allowPrivateDomains: true });
+const isMainDomain = (hostname: string) =>
+  getDomain(hostname, { allowPrivateDomains: true }) === hostname;
+
+/** The main domain a www. site belongs to (www.example.co.uk → example.co.uk), else null. */
+export function mainDomainOf(hostname: string): string | null {
+  if (!hostname.startsWith('www.')) return null;
+  const rest = hostname.slice(4);
+  // The second check covers the owner of a private suffix using www. on it.
+  return isMainDomain(rest) || getDomain(rest) === rest ? rest : null;
+}
+
+/**
+ * Lower-cased, punycode hostname, or a problem. Accepts a pasted URL's host
+ * only. A main domain becomes its www. address, unless allowRoot is set.
+ */
 export function checkHostname(
   input: string,
   platformDomain: string,
@@ -50,6 +74,14 @@ export function checkHostname(
   )
     return { problem: 'platform_domain' };
   // Email sending domains may be roots (example.com): DKIM and MX records work there.
-  if (labels.length < 3 && !allowRoot) return { problem: 'root_domain' };
-  return { hostname };
+  if (allowRoot) return { hostname };
+  if (
+    suffixOf(hostname) === hostname ||
+    (hostname.startsWith('www.') &&
+      getPublicSuffix(hostname) === hostname.slice(4))
+  )
+    return { problem: 'public_suffix' };
+  if (!isMainDomain(hostname) || mainDomainOf(hostname)) return { hostname };
+  const www = `www.${hostname}`;
+  return www.length > 253 ? { problem: 'invalid' } : { hostname: www };
 }
