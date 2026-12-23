@@ -38,6 +38,8 @@ The four default email templates ship with instructions ("Your main story headli
 
 Before a post is published, from the editor or from the Posts list, `publishWarning` in `src/content/sample-content.ts` looks for sample content that was never changed: title, excerpt, email subject and preview text, body text and photos, links to `example.com`, and the email layout's banner, header, footer and social links. The writer sees a list, can go to each item, or can publish anyway. The email layout only counts when publishing will email subscribers; website-only posts and later updates are checked for the title, excerpt, cover and body. Test emails are never checked.
 
+If the publication has no reply-to email, a post that will be emailed on publishing also shows a short note under "Where this post goes" and in the post's details in the Posts list (`src/content/missing-reply-note.tsx`), with a link to the setting. It never blocks publishing.
+
 Detection compares each paragraph, list item and image with the exact samples in `src/content/sample-phrases.ts`, which also holds the samples of every older template version, because existing posts keep the text they started with. Texts of five words or fewer count only inside the template's own block (matched by its layer name). Section labels and lines that are fine to send as they are, such as "In brief", are not samples.
 
 When you change a template's sample text, add the new text to `sample-phrases.ts` and keep the old. `sample-content.test.mjs` fails and lists anything missing. Then regenerate the API catalog with `UPDATE_CATALOG=1 pnpm vitest run src/templates/catalog.spec.ts` in `apps/api`.

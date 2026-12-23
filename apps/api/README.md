@@ -82,7 +82,7 @@ Everything under `/v1/publications/:publicationId/…` goes through `Publication
 | Route | Who | Notes |
 | --- | --- | --- |
 | `GET /v1/publications` | signed in | Your publications, each with your `role` and `permissions` |
-| `POST /v1/publications` `{ name, slug?, … }` | signed in | You become owner; also creates email settings and your author profile. Slug is generated from the name if left out |
+| `POST /v1/publications` `{ name, slug?, … }` | signed in | You become owner; also creates email settings (replies go to your account email until you change `replyToEmail`) and your author profile. Slug is generated from the name if left out |
 | `GET /v1/publications/slug-availability?slug=` | signed in | `{ available, reason?: invalid \| reserved \| taken }` |
 | `GET /v1/publications/:id` | any member | |
 | `PATCH /v1/publications/:id` | owner, admin | Settings, `logoAssetId`, `onboardingStep`, `onboardingCompleted: true` |

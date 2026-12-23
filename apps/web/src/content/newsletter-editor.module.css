@@ -262,6 +262,12 @@
   line-height: 1.6;
   color: #959cad;
 }
+.channels small[role="status"] {
+  color: #465571;
+}
+.channels small a {
+  text-decoration: underline;
+}
 .details textarea {
   resize: vertical;
   min-height: 65px;

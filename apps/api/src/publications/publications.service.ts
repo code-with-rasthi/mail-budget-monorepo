@@ -193,6 +193,8 @@ export class PublicationsService {
   /**
    * Creates a publication with the caller as its owner, default email settings
    * and an author profile for the caller, so they can publish straight away.
+   * Replies go to their account email until they change it: the From address
+   * usually has no inbox. The web app tells them so before they create it.
    */
   async create(userId: string, input: CreatePublicationInput) {
     const user = await this.prisma.user.findUniqueOrThrow({
@@ -223,7 +225,9 @@ export class PublicationsService {
             onboardingCompletedAt: input.onboardingCompleted ? new Date() : undefined,
             createdById: userId,
             members: { create: { userId, role: 'OWNER' } },
-            emailSettings: { create: { fromName: input.name } },
+            emailSettings: {
+              create: { fromName: input.name, replyToEmail: user.email },
+            },
             authorProfiles: {
               create: {
                 userId,

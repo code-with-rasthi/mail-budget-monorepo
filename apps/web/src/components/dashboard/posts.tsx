@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { canEditPublication } from "@/dashboard/account";
 import { useDashboard } from "@/dashboard/store";
 import type { ApiError } from "@/lib/api";
 import {
@@ -17,6 +18,7 @@ import {
   usePosts,
   type PostRow,
 } from "@/dashboard/posts-api";
+import { MissingReplyNote } from "@/content/missing-reply-note";
 import type { PublishWarning } from "@/content/sample-content";
 import { SampleContentDialog } from "@/content/sample-content-dialog";
 import { emailRate, useEmailSends } from "@/dashboard/email-sends";
@@ -496,6 +498,14 @@ export function PostsScreen() {
               published={viewing.status === "Published"}
             />
           )}
+          <div className={s.replyNote}>
+            <MissingReplyNote
+              publicationId={pub}
+              sendEmail={viewing.post.sendEmail}
+              everPublished={!!viewing.post.publishedAt}
+              canEditSettings={canEditPublication(publication)}
+            />
+          </div>
           <p className={s.detailBody}>{viewing.excerpt || "No excerpt added yet."}</p>
           {error && (
             <p className={s.error} role="alert">

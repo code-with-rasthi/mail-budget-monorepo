@@ -29,3 +29,8 @@ export function welcomeEmailEditorHref(publicationId: string, starter?: string) 
 export function publicationWebsiteHref(publicationId: string) {
   return "/dashboard/website?publication=" + encodeURIComponent(publicationId);
 }
+
+/** The Email page of this publication, at its reply-to address. */
+export function emailSettingsHref(publicationId: string) {
+  return "/dashboard/email?" + new URLSearchParams({ publication: publicationId }) + "#reply-to-email";
+}
