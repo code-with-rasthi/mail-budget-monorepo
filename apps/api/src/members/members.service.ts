@@ -33,10 +33,12 @@ const view = (m: MemberRow) => ({
 
 /**
  * Serializes membership changes per publication, so two owners demoting each
- * other at the same moment can't leave it with none.
+ * other at the same moment can't leave it with none. NO KEY: plain FOR UPDATE
+ * would also wait for every transaction that inserted a row in the publication,
+ * such as a long segment calculation.
  */
 export async function lockPublication(tx: Tx, publicationId: string) {
-  await tx.$queryRaw`SELECT id FROM publications WHERE id = ${publicationId}::uuid FOR UPDATE`;
+  await tx.$queryRaw`SELECT id FROM publications WHERE id = ${publicationId}::uuid FOR NO KEY UPDATE`;
 }
 
 @Injectable()

@@ -52,7 +52,7 @@ export class SubscriberOnboardingService {
         SELECT metadata FROM subscribers
         WHERE id = ${subscriberId}::uuid AND publication_id = ${publicationId}::uuid
           AND status = 'ACTIVE'
-        FOR UPDATE
+        FOR NO KEY UPDATE
       `;
       if (!subscriber) throw invalidSession();
       const metadata = jsonObject(subscriber.metadata);

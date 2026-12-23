@@ -1,6 +1,7 @@
 import {
   createSegmentSchema,
   previewQuerySchema,
+  sameRules,
   segmentRulesSchema,
   updateSegmentSchema,
 } from './segments.schemas.js';
@@ -102,5 +103,60 @@ describe('Segment inputs', () => {
           .success,
       ).toBe(false);
     }
+  });
+
+  it('treats only reordered or repeated rules as the same', () => {
+    const named = { field: 'name', operator: 'present' };
+    const from = (...value: string[]) => ({
+      field: 'country',
+      operator: 'oneOf',
+      value,
+    });
+    const build = (...conditions: object[]) =>
+      segmentRulesSchema.parse({
+        match: 'all',
+        conditions,
+        groups: [
+          { match: 'any', conditions: [paid, from('US', 'CA')] },
+          { match: 'all', conditions: [named] },
+        ],
+      });
+    const base = build(paid, named, from('US', 'CA'));
+    expect(sameRules(base, structuredClone(base))).toBe(true);
+    expect(sameRules(build(from('CA', 'US', 'CA'), named, paid), base)).toBe(
+      true,
+    );
+    expect(sameRules(build(paid, paid, named, from('US', 'CA')), base)).toBe(
+      true,
+    );
+    const [first, second] = base.groups;
+    const reordered = {
+      ...base,
+      groups: [
+        second,
+        { ...first, conditions: [...first.conditions].reverse() },
+      ],
+    };
+    expect(sameRules(reordered, base)).toBe(true);
+    for (const different of [
+      { ...base, match: 'any' as const },
+      { ...base, match: 'none' as const },
+      { ...base, groups: [first] },
+      { ...base, groups: [{ ...first, match: 'all' as const }, second] },
+      // The same conditions in the other group.
+      {
+        ...base,
+        groups: [
+          { ...first, conditions: second.conditions },
+          { ...second, conditions: first.conditions },
+        ],
+      },
+      build(paid, named),
+      build(paid, named, from('US')),
+      build({ ...paid, operator: 'isNot' }, named, from('US', 'CA')),
+      build({ ...paid, value: 'FREE' }, named, from('US', 'CA')),
+    ])
+      expect(sameRules(different, base)).toBe(false);
+    expect(sameRules(base, { unreadable: true })).toBe(false);
   });
 });

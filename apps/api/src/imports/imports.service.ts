@@ -11,6 +11,7 @@ import { BODY_SPEC, EMAIL_LAYOUT_SPEC } from '../documents/post-documents.js';
 import { isSafeUrl } from '../documents/safe-url.js';
 import { WEBSITE_SPEC } from '../documents/website-documents.js';
 import { Prisma, type ImportItemKind } from '../generated/prisma/client.js';
+import { lockPublication } from '../members/members.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { WebsiteContent } from '../templates/catalog.js';
 import {
@@ -216,6 +217,9 @@ export class ImportsService {
     try {
       return await this.prisma.$transaction(
         async (tx) => {
+          // Imports publish posts and add templates: take turns with the publish,
+          // template and website checks that use the same lock.
+          await lockPublication(tx, actor.publicationId);
           const importRun = await tx.importRun.create({
             data: {
               publicationId: actor.publicationId,

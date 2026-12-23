@@ -56,7 +56,7 @@ describe('Preview resource bounds', () => {
     await expect(preview(service)).rejects.toThrow('failed query');
   });
   it('limits global concurrency and removes aborted requests from the queue', async () => {
-    const slots = new PreviewSlots();
+    const slots = new PreviewSlots(6, 2);
     for (const pub of ['a', 'a', 'b', 'b', 'c', 'c']) await slots.acquire(pub);
     const controller = new AbortController();
     const queued = slots.acquire('d', controller.signal);
@@ -66,5 +66,20 @@ describe('Preview resource bounds', () => {
     slots.release('a');
     await next;
     for (const pub of ['a', 'b', 'b', 'c', 'c', 'e']) slots.release(pub);
+  });
+
+  it('reports a full connection pool as busy, not as a slow rule', async () => {
+    const error = Object.assign(
+      new Error(
+        'Transaction API error: Unable to start a transaction in the given time.',
+      ),
+      { code: 'P2028' },
+    );
+    const prisma = { $transaction: vi.fn().mockRejectedValue(error) };
+    const service = new SegmentRulesService(prisma as unknown as PrismaService);
+    await expect(preview(service)).rejects.toMatchObject({
+      status: 503,
+      response: { code: 'preview_busy' },
+    });
   });
 });

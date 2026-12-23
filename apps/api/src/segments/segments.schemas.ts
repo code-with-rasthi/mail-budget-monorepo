@@ -178,3 +178,38 @@ export type SegmentRules = z.infer<typeof segmentRulesSchema>;
 export type Condition = z.infer<typeof condition>;
 export type CreateSegmentInput = z.infer<typeof createSegmentSchema>;
 export type UpdateSegmentInput = z.infer<typeof updateSegmentSchema>;
+
+const unordered = (items: unknown[]) =>
+  [...new Set(items.map((item) => JSON.stringify(item)))].sort();
+const unorderedConditions = (items: Condition[]) =>
+  unordered(
+    items.map((item) =>
+      Object.entries(item)
+        .map(([key, value]) => [
+          key,
+          Array.isArray(value) ? unordered(value) : value,
+        ])
+        .sort(([a], [b]) => (a < b ? -1 : 1)),
+    ),
+  );
+const canonical = ({ match, conditions, groups }: SegmentRules) =>
+  JSON.stringify([
+    match,
+    unorderedConditions(conditions),
+    unordered(
+      groups.map((group) => [
+        group.match,
+        unorderedConditions(group.conditions),
+      ]),
+    ),
+  ]);
+
+/**
+ * Whether stored rules match the same subscribers. Only order and repeats are
+ * ignored: treating a real change as equal would leave the membership wrong.
+ */
+export function sameRules(rules: SegmentRules, stored: unknown): boolean {
+  // Stored rules may predate a normalization, such as lower-case references.
+  const { data } = segmentRulesSchema.safeParse(stored);
+  return !!data && canonical(rules) === canonical(data);
+}

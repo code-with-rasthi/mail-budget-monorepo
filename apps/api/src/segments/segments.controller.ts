@@ -1,4 +1,5 @@
 import {
+  applyDecorators,
   Body,
   Controller,
   Delete,
@@ -34,6 +35,19 @@ import {
 import { SegmentsService } from './segments.service.js';
 import { SegmentRulesService } from './segment-rules.service.js';
 
+/** Requests a minute to one route. Each of these evaluates rules. */
+const LimitPerUser = (limit: number) =>
+  applyDecorators(
+    UseGuards(ThrottlerGuard),
+    Throttle({
+      default: {
+        limit,
+        ttl: 60_000,
+        getTracker: (req) => req.membership.userId,
+      },
+    }),
+  );
+
 @Controller('publications/:publicationId/segments')
 @RequirePermission('subscribers.manage')
 export class SegmentsController {
@@ -45,20 +59,13 @@ export class SegmentsController {
   @Get('options')
   @Header('Cache-Control', 'private, no-store')
   options(@CurrentMembership() m: Membership) {
-    return this.rules.options(m.publicationId);
+    return this.segments.options(m.publicationId);
   }
 
   @Post('preview')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
-  @UseGuards(ThrottlerGuard)
-  @Throttle({
-    default: {
-      limit: 60,
-      ttl: 60_000,
-      getTracker: (req) => req.membership.userId,
-    },
-  })
+  @LimitPerUser(60)
   async preview(
     @CurrentMembership() m: Membership,
     @Body({ schema: segmentRulesSchema }) rules: SegmentRules,
@@ -89,11 +96,12 @@ export class SegmentsController {
   }
 
   @Post()
+  @LimitPerUser(30)
   create(
     @CurrentMembership() m: Membership,
     @Body({ schema: createSegmentSchema }) body: CreateSegmentInput,
   ) {
-    return this.segments.create(m.publicationId, m.userId, body);
+    return this.segments.create(m, body);
   }
 
   @Get(':segmentId')
@@ -105,12 +113,24 @@ export class SegmentsController {
   }
 
   @Patch(':segmentId')
+  @LimitPerUser(30)
   update(
     @CurrentMembership() m: Membership,
     @Param('segmentId', { schema: uuidParam }) id: string,
     @Body({ schema: updateSegmentSchema }) body: UpdateSegmentInput,
   ) {
-    return this.segments.update(m.publicationId, id, body);
+    return this.segments.update(m, id, body);
+  }
+
+  @Post(':segmentId/recalculate')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @LimitPerUser(20)
+  recalculate(
+    @CurrentMembership() m: Membership,
+    @Param('segmentId', { schema: uuidParam }) id: string,
+  ) {
+    return this.segments.recalculate(m, id);
   }
 
   @Post(':segmentId/duplicate')
@@ -118,7 +138,7 @@ export class SegmentsController {
     @CurrentMembership() m: Membership,
     @Param('segmentId', { schema: uuidParam }) id: string,
   ) {
-    return this.segments.duplicate(m.publicationId, id, m.userId);
+    return this.segments.duplicate(m, id);
   }
 
   @Delete(':segmentId')
@@ -127,6 +147,6 @@ export class SegmentsController {
     @CurrentMembership() m: Membership,
     @Param('segmentId', { schema: uuidParam }) id: string,
   ) {
-    await this.segments.remove(m.publicationId, id);
+    await this.segments.remove(m, id);
   }
 }

@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { apiError } from '../common/errors.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { PreviewSlots } from './preview-slots.js';
+import { PreviewSlots, previewBusy } from './preview-slots.js';
+import { poolExhausted, timedOut } from './segment-errors.js';
 import { previewQuery } from './segment-query.js';
 import type { PreviewQuery, SegmentRules } from './segments.schemas.js';
 
@@ -25,23 +26,6 @@ function emailedPosts(publicationId: string) {
   };
 }
 
-// Prisma's pg adapter surfaces cancellation either directly or inside the
-// raw-query error metadata. Don't send SQL or driver details to the caller.
-function timedOut(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const { code, originalCode, meta, cause, driverAdapterError } =
-    error as Record<string, unknown>;
-  return (
-    code === '57014' ||
-    code === 'P2028' ||
-    code === 'P2024' ||
-    originalCode === '57014' ||
-    timedOut(meta) ||
-    timedOut(cause) ||
-    timedOut(driverAdapterError)
-  );
-}
-
 type PreviewRow = {
   more: boolean;
   total: number;
@@ -60,30 +44,28 @@ export class SegmentRulesService {
   private readonly slots = new PreviewSlots();
   constructor(private readonly prisma: PrismaService) {}
 
-  async options(publicationId: string) {
-    const [tags, countries, fields, posts] = await Promise.all([
-      this.prisma.tag.findMany({
-        where: { publicationId },
-        select: { name: true },
-        orderBy: { name: 'asc' },
-      }),
-      this.prisma.subscriber.groupBy({
-        by: ['countryCode'],
-        where: { publicationId, countryCode: { not: null } },
-        _count: { _all: true },
-        orderBy: { countryCode: 'asc' },
-      }),
-      this.prisma.subscriberCustomField.findMany({
-        where: { publicationId },
-        select: { id: true, label: true, options: true },
-        orderBy: [{ label: 'asc' }, { id: 'asc' }],
-      }),
-      this.prisma.post.findMany({
-        where: emailedPosts(publicationId),
-        select: { id: true, title: true },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      }),
-    ]);
+  async options(publicationId: string, tx: Prisma.TransactionClient) {
+    const tags = await tx.tag.findMany({
+      where: { publicationId },
+      select: { name: true },
+      orderBy: { name: 'asc' },
+    });
+    const countries = await tx.subscriber.groupBy({
+      by: ['countryCode'],
+      where: { publicationId, countryCode: { not: null } },
+      _count: { _all: true },
+      orderBy: { countryCode: 'asc' },
+    });
+    const fields = await tx.subscriberCustomField.findMany({
+      where: { publicationId },
+      select: { id: true, label: true, options: true },
+      orderBy: [{ label: 'asc' }, { id: 'asc' }],
+    });
+    const posts = await tx.post.findMany({
+      where: emailedPosts(publicationId),
+      select: { id: true, title: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
     return {
       tags: tags.map((tag) => tag.name.trim()),
       countries: countries.map((row) => ({
@@ -168,6 +150,7 @@ export class SegmentRulesService {
       const { more, ...preview } = result;
       return { ...preview, next: more ? preview.sample.at(-1)!.id : null };
     } catch (error) {
+      if (poolExhausted(error)) throw previewBusy();
       if (timedOut(error))
         throw apiError(
           504,

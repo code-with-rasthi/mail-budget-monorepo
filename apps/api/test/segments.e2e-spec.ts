@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { ThrottlerStorage } from '@nestjs/throttler';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
@@ -68,6 +69,16 @@ describe('Segment management', () => {
     }
   });
 
+  beforeEach(() => {
+    // Limits are per user, and one user runs every test here.
+    vi.spyOn(app.get(ThrottlerStorage), 'increment').mockResolvedValue({
+      totalHits: 1,
+      timeToExpire: 60,
+      isBlocked: false,
+      timeToBlockExpire: 0,
+    });
+  });
+
   afterAll(async () => {
     if (!db) return;
     try {
@@ -114,8 +125,8 @@ describe('Segment management', () => {
       type: 'DYNAMIC',
       rules,
       version: 1,
-      calculatedAt: null,
-      recalculateAfter: null,
+      calculatedAt: expect.any(String),
+      recalculateAfter: expect.any(String),
       _count: { members: 0 },
     });
     await api('post', path).send({ name: 'Other', type: 'MANUAL' }).expect(201);
@@ -133,7 +144,7 @@ describe('Segment management', () => {
       .expect(409);
   });
 
-  it('checks versions and invalidates calculations only on a definition change', async () => {
+  it('checks versions and recalculates only on a definition change', async () => {
     const calculatedAt = new Date();
     const { id } = await db.segment.create({
       data: {
@@ -153,6 +164,7 @@ describe('Segment management', () => {
     expect(edit.body).toMatchObject({
       version: 2,
       calculatedAt: calculatedAt.toISOString(),
+      recalculateAfter: calculatedAt.toISOString(),
     });
     const stale = await api('patch', url)
       .send({ name: 'Stale', version: 1 })
@@ -166,9 +178,12 @@ describe('Segment management', () => {
       type: 'STATIC',
       name: 'Edited',
       rules,
-      calculatedAt: null,
+      calculatedAt: expect.any(String),
       recalculateAfter: null,
     });
+    expect(Date.parse(updated.body.calculatedAt)).toBeGreaterThanOrEqual(
+      calculatedAt.getTime(),
+    );
     await api('patch', url).send({ version: 3, type: 'MANUAL' }).expect(400);
   });
 

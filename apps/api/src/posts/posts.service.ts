@@ -367,7 +367,7 @@ export class PostsService {
   async publish(actor: Membership, postId: string, version: number) {
     return this.prisma.$transaction(async (tx) => {
       // Serialize claims on published slugs within the publication.
-      await tx.$queryRaw`SELECT id FROM publications WHERE id = ${actor.publicationId}::uuid FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM publications WHERE id = ${actor.publicationId}::uuid FOR NO KEY UPDATE`;
       await tx.$queryRaw`SELECT id FROM posts WHERE id = ${postId}::uuid FOR UPDATE`;
       const post = await this.findFull(tx, actor.publicationId, postId);
       if (post.version !== version) throw this.conflict(post);
