@@ -96,22 +96,22 @@ function feedbackChoice(id: string, label: string): Block {
 }
 
 const contents = [
-  "The big story: the new rules of public space",
-  "In brief: four things you missed",
+  "The big story: your main headline",
+  "In brief: a line about your short updates",
   "In pictures",
   "Read, watch, listen",
   "Overheard",
 ];
 const briefs = [
-  ["A city that banned billboards, ten years on.", "What residents see when ads give way to windows, signs, and skylines."],
-  ["The studio that only uses recycled paper.", "A small printing studio looks at what it can make with the paper it already has."],
-  ["Finding room in the library.", "Quiet rooms, evening events, and long tables are giving readers reasons to stay."],
-  ["What your favourite font says about you.", "A light-hearted look at the type we reach for and the impressions it leaves."],
+  ["Your first short headline goes here.", "Sum up this story in one sentence, with one fact you have checked."],
+  ["Your second short headline goes here.", "Tell readers what happened and why you noticed it."],
+  ["Your third short headline goes here.", "Add one useful detail, and a link if there is more to read."],
+  ["Your fourth short headline goes here.", "Finish with something lighter, or delete this story."],
 ];
 const recommendations = [
-  ["READ", "Why everyone is talking about slow design", "Forma Journal · 6 min read"],
-  ["WATCH", "Inside the city that turned car parks into parks", "Forma Films · 12 min"],
-  ["LISTEN", "Designers on the one object they would save", "Forma Radio · 28 min"],
+  ["READ", "The title of something worth reading", "Where to find it · how long it takes to read"],
+  ["WATCH", "The title of something worth watching", "Where to find it · how long it takes to watch"],
+  ["LISTEN", "The title of something worth hearing", "Where to find it · how long it takes to hear"],
 ];
 
 export const formaNewsletterTemplate: NewsletterDesign & { id: string; description: string } = {
@@ -123,7 +123,7 @@ export const formaNewsletterTemplate: NewsletterDesign & { id: string; descripti
     content: [
       section("opening", "In this issue", [
         text("intro", "Introduction",
-          "<p><strong>Morning.</strong> This week, streets are making more room for people, a city looks back on a billboard ban, and a small studio makes a case for recycled paper. Here is what’s inside.</p>"),
+          "<p><strong>Morning.</strong> Introduce this issue in two or three sentences. Name your main story, mention one or two others, and give readers a reason to keep reading.</p>"),
         ...contents.flatMap((label, index) => [
           rails("contents-" + index, "0" + (index + 1), [text("contents-copy-" + index, label, "<strong>" + label + "</strong>")], 12),
           ...(index < contents.length - 1 ? [divider("contents-rule-" + index)] : []),
@@ -131,14 +131,14 @@ export const formaNewsletterTemplate: NewsletterDesign & { id: string; descripti
       ]),
       section("public-space", "The big story", [
         photo("public-space-photo", formaAssets.culture, "Two people talk by a window overlooking a city"),
-        heading("public-space-heading", "THE NEW RULES OF PUBLIC SPACE", { padding: 8 }),
-        text("public-space-intro", "Introduction", "<p>Across Europe, cities are rethinking who streets are for. We look at what changes when there is more room to walk, meet, and spend time outside.</p><p><strong>What we saw:</strong></p>"),
+        heading("public-space-heading", "YOUR MAIN STORY HEADLINE", { padding: 8 }),
+        text("public-space-intro", "Introduction", "<p>Write two or three sentences about your main story. Say what happened, who it affects, and what readers will learn from it.</p><p><strong>What we saw:</strong></p>"),
         list("public-space-list", [
-          "Shopfronts open onto places to stop and talk.",
-          "Trees and benches turn a route into a place to spend time.",
-          "Accessibility and deliveries still shape how a street works.",
+          "Add the first thing readers should remember.",
+          "Add a second point that supports your story.",
+          "Add a third point, or delete this line.",
         ]),
-        text("public-space-close", "Why it matters", "<p><strong>Why it matters:</strong> The way we share a street shapes how we live, shop, and meet each other.</p>"),
+        text("public-space-close", "Why it matters", "<p><strong>Why it matters:</strong> Explain in one or two sentences why this story matters to your readers.</p>"),
         storyButton("public-space"),
       ]),
       section("briefs", "In brief", [
@@ -148,11 +148,11 @@ export const formaNewsletterTemplate: NewsletterDesign & { id: string; descripti
           ...(index < briefs.length - 1 ? [divider("brief-rule-" + index, "#7E9E8E")] : []),
         ]),
       ], green),
-      section("print", "Print is not dead", [
+      section("print", "Second story", [
         photo("print-photo", formaAssets.magazine, "Printed pages with a sprig of yellow flowers"),
-        heading("print-heading", "PRINT IS NOT DEAD", { padding: 8 }),
-        text("print-intro", "Introduction", "<p>Small presses are finding new reasons to print. Paper, binding, and the way an issue feels in your hands can be part of the story.</p><p><strong>What caught our eye:</strong></p>"),
-        list("print-list", ["Recycled stocks with texture.", "Small runs made to keep.", "Layouts designed for slower reading."]),
+        heading("print-heading", "YOUR SECOND HEADLINE", { padding: 8 }),
+        text("print-intro", "Introduction", "<p>Write two or three sentences about your second story. Give readers enough to understand it before they click through.</p><p><strong>What caught our eye:</strong></p>"),
+        list("print-list", ["Add one detail that caught your eye.", "Add a second detail you have checked.", "Add a third detail, or delete this line."]),
         storyButton("print"),
       ]),
       section("pictures", "In pictures", [
@@ -163,11 +163,11 @@ export const formaNewsletterTemplate: NewsletterDesign & { id: string; descripti
             id: "forma-gallery", name: "Two-photo gallery",
             left: [
               photo("gallery-art", aeraAssets.sculpture, "Polished steel sculpture in a gallery"),
-              text("gallery-art-caption", "Caption", "<p>A sculpture that changes as you walk around it.</p>", { fontSize: 12, color: muted }),
+              text("gallery-art-caption", "Caption", "<p>Write a caption for your first photo.</p>", { fontSize: 12, color: muted }),
             ],
             right: [
               photo("gallery-reading", logoipsumAssets.reader, "A reader by a sunlit window"),
-              text("gallery-reading-caption", "Caption", "<p>A quiet corner made for reading.</p>", { fontSize: 12, color: muted }),
+              text("gallery-reading-caption", "Caption", "<p>Write a caption for your second photo.</p>", { fontSize: 12, color: muted }),
             ],
             columnLayout: { desktop: [50, 50], tablet: [50, 50], mobile: [100] }, stackOnMobile: true,
             style: { ...plain, gap: 14 },
@@ -186,31 +186,31 @@ export const formaNewsletterTemplate: NewsletterDesign & { id: string; descripti
         ]),
       ]),
       section("overheard", "Overheard", [
-        heading("quote", "“GOOD DESIGN IS AS LITTLE DESIGN AS POSSIBLE.”", { align: "center", color: paper }),
+        heading("quote", "“ADD A SHORT QUOTE YOUR READERS WILL REMEMBER.”", { align: "center", color: paper }),
       ], green, 34),
       section("feedback", "Reader feedback", [
-        heading("feedback-heading", "HOW WAS THIS ISSUE?"),
+        heading("feedback-heading", "ASK YOUR READERS A QUESTION"),
         {
           type: "BodyColumns",
           props: {
             id: "forma-feedback-choices", name: "Reply choices",
-            left: [feedbackChoice("great", "GREAT")],
-            right: [feedbackChoice("fine", "FINE")],
-            third: [feedbackChoice("not-for-me", "NOT FOR ME")],
+            left: [feedbackChoice("great", "REPLY 1")],
+            right: [feedbackChoice("fine", "REPLY 2")],
+            third: [feedbackChoice("not-for-me", "REPLY 3")],
             columnLayout: { desktop: [29, 27, 44], tablet: [29, 27, 44], mobile: [29, 27, 44] },
             stackOnMobile: false, style: { ...plain, gap: 8, padding: 4 },
           },
         },
-        text("reply", "Reply prompt", "<p>Reply with your choice and tell us what you’d like to see next.</p>"),
-        text("signoff", "The Forma desk", "<p>See you next Friday,<br><strong>The Forma desk</strong></p>"),
+        text("reply", "Reply prompt", "<p>Ask readers to reply with one of the answers above, and say how it helps you.</p>"),
+        text("signoff", "Sign-off", "<p>Write your sign-off here,<br><strong>Your name</strong></p>"),
       ]),
     ],
   },
   email: {
     root: {
       props: {
-        subject: "Forma — The new rules of public space",
-        preheader: "Shared streets, the case for print, and design worth making time for.",
+        subject: "Your email subject goes here",
+        preheader: "Write one short line that tells readers what is inside.",
         articleHeader: {
           headerText: false, title: false, subtitle: false, date: false, authors: false,
           readingTime: false, cover: true, readOnline: false,

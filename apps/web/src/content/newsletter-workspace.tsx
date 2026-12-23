@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Puck, createUsePuck, type ComponentData, type Config, type Data, type PuckApi } from "@puckeditor/core";
 import { createPortal } from "react-dom";
 import {
@@ -18,6 +18,8 @@ import { saveAuthorProfile, upgradeAuthors, withArticleAuthors } from "./authors
 import { AuthorPicker } from "./author-picker";
 import { CategoryPicker } from "./category-picker";
 import { PostEmailNote } from "./post-email-note";
+import { publishWarning, type PublishWarning, type SampleTarget } from "./sample-content";
+import { SampleContentDialog } from "./sample-content-dialog";
 import type { AuthorProfile } from "./model";
 import {
   changeContent,
@@ -216,6 +218,11 @@ export function ContentEditor() {
     email: NewsletterData;
   } | null>(null);
   const [message, setMessage] = useState("");
+  const [sampleWarning, setSampleWarning] = useState<(PublishWarning & { publish: () => void }) | null>(null);
+  // `?goto=` is how the Posts list opens the block or field its own warning points at.
+  const [goTo, setGoTo] = useState<SampleTarget | null>(() =>
+    typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("goto"),
+  );
   useEffect(() => {
     if (!state?.writable) return;
     try {
@@ -443,6 +450,21 @@ export function ContentEditor() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   function primary(value: NewsletterDesign) {
+    // Publishing with leftover template text is allowed, but only on purpose.
+    const publishes = !template && (!remote || (!!remote.postId && remote.canPublish));
+    if (publishes) {
+      const warning = publishWarning(
+        { ...article, body: value.body, emailTemplate: value.email },
+        remote ? remote.everPublished : !!record.published,
+      );
+      if (warning) {
+        setSampleWarning({ ...warning, publish: () => publish(value) });
+        return;
+      }
+    }
+    publish(value);
+  }
+  function publish(value: NewsletterDesign) {
     act(() => {
       updateDesign(value);
       if (template) {
@@ -545,8 +567,25 @@ export function ContentEditor() {
           onDownload={download}
           onRemember={remember}
           onView={setView}
+          goTo={goTo}
+          onWent={() => setGoTo(null)}
         />
       </NewsletterDocument>
+      {sampleWarning && (
+        <SampleContentDialog
+          items={sampleWarning.items}
+          emails={sampleWarning.emails}
+          onGoTo={(target) => {
+            setSampleWarning(null);
+            setGoTo(target);
+          }}
+          onContinue={() => {
+            setSampleWarning(null);
+            sampleWarning.publish();
+          }}
+          onClose={() => setSampleWarning(null)}
+        />
+      )}
       {startOpen && (
         <NewsletterStartDialog
           templates={saved}
@@ -634,6 +673,9 @@ type PostEditorProps = {
   onDownload: () => void;
   onRemember: (sessions: DocumentSessions) => void;
   onView: (view: PostView) => void;
+  /** A field or block to select, from the sample content warning. */
+  goTo: SampleTarget | null;
+  onWent: () => void;
 };
 type WelcomeMode = {
   publicationId: string;
@@ -1256,6 +1298,48 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
       ui: { itemSelector: targetId ? emailApi.getSelectorForId(targetId) : null },
     });
   }
+  function goToTarget(target: SampleTarget) {
+    const colon = target.indexOf(":");
+    const scope = target.slice(0, Math.max(0, colon));
+    const id = colon < 0 ? "" : target.slice(colon + 1);
+    const email = scope === "layout" || target === "banner";
+    if (email && web) props.onView?.("email");
+    setVirtualHeader(false);
+    if (target === "banner") selectHeaderField("cover");
+    else {
+      const editor = email ? emailApi : bodyApi;
+      props.layoutEditor.onHeaderField(null);
+      props.layoutEditor.onScope(email ? "layout" : "content");
+      editor.dispatch({
+        type: "setUi",
+        ui: { itemSelector: (id && editor.getSelectorForId(id)) || null, field: { focus: null } },
+      });
+      if (!id) {
+        setTab("pages");
+        setPanelOpen(true);
+      }
+    }
+    // Once the selected layout or panel has rendered.
+    setTimeout(() => {
+      const element = document.querySelector<HTMLElement>(
+        target === "banner" ? '[data-email-header-field="cover"]'
+          : id ? `[data-puck-component="${CSS.escape(id)}"]` : `[data-post-field="${CSS.escape(target)}"]`,
+      );
+      element?.scrollIntoView({ block: "center" });
+      if (!id) element?.focus();
+    }, 100);
+  }
+  const { goTo, onWent } = props;
+  const arrive = useEffectEvent((target: SampleTarget) => {
+    goToTarget(target);
+    onWent?.();
+  });
+  useEffect(() => {
+    if (!goTo) return;
+    // Wait for the closed warning to hand focus back first.
+    const timer = setTimeout(() => arrive(goTo));
+    return () => clearTimeout(timer);
+  }, [goTo]);
   const metadataControls = (
     <fieldset className={styles.articleVisibility}>
       <legend>Show in email header</legend>
@@ -1478,6 +1562,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                       <label>
                         Subject
                         <input
+                          data-post-field="subject"
                           value={props.welcome ? current.email.root.props?.subject ?? "" : props.article.emailSubject}
                           placeholder={props.welcome ? "Welcome to " + props.welcome.publication.name : props.article.title}
                           maxLength={200}
@@ -1490,6 +1575,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                       <label>
                         Preview text
                         <textarea
+                          data-post-field="preheader"
                           value={props.welcome ? current.email.root.props?.preheader ?? "" : props.article.emailPreheader}
                           disabled={!props.writable}
                           maxLength={300}
@@ -1878,6 +1964,7 @@ function NewsletterDetails(props: Extract<InterfaceProps, { welcome?: never }>) 
           <label>
             Post title
             <input
+              data-post-field="title"
               value={article.title}
               maxLength={200}
               disabled={!props.writable}
@@ -1966,6 +2053,7 @@ function NewsletterDetails(props: Extract<InterfaceProps, { welcome?: never }>) 
           <label>
             Cover image URL
             <input
+              data-post-field="cover"
               value={article.image}
               disabled={!props.writable}
               onChange={(event) => props.onArticle({ image: event.target.value })}
@@ -1974,6 +2062,7 @@ function NewsletterDetails(props: Extract<InterfaceProps, { welcome?: never }>) 
           <label>
             Excerpt
             <textarea
+              data-post-field="excerpt"
               value={article.excerpt}
               disabled={!props.writable}
               onChange={(event) => props.onArticle({ excerpt: event.target.value })}

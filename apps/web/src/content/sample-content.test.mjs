@@ -1,0 +1,180 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { aeraNewsletterTemplate } from "./aera-newsletter.ts";
+import { avenueNewsletterTemplate } from "./avenue-newsletter.ts";
+import { formaNewsletterTemplate } from "./forma-newsletter.ts";
+import { logoipsumNewsletterTemplate } from "./logoipsum-newsletter.ts";
+import { newArticleRecord } from "./fixtures.ts";
+import { defaultBodyStyle } from "./model.ts";
+import { documentBlocks, findSampleContent, normalizePhrase, publishWarning } from "./sample-content.ts";
+import { SAMPLE_IMAGES, SAMPLE_LABELS, SAMPLE_PHRASES, SAMPLE_PROFILES, SAMPLE_TITLES } from "./sample-phrases.ts";
+import { blankNewsletterDesign } from "./templates.ts";
+
+const templates = [aeraNewsletterTemplate, avenueNewsletterTemplate, formaNewsletterTemplate, logoipsumNewsletterTemplate];
+
+// Section labels and lines that are fine to send exactly as the template has them.
+const READY = new Set([
+  "Good morning.", "Key points", "Lead", "Briefly", "Partner", "Seen", "Using", "Before you go",
+  "(01)", "(02)", "(03)", "(04)", "(05)", "(06)", "01", "02", "03", "04", "05", "• • •",
+  "A THOUGHT TO KEEP", "In today’s brief:", "WORKPLACE", "PARTNER FEATURE", "TECHNOLOGY",
+  "READER TIP OF THE WEEK", "Quick Hits", "Trending tools", "Everything else today",
+  "Highlights from the week", "What to look for:", "What we saw:", "What caught our eye:",
+  "In pictures", "Read, watch, listen", "Overheard", "IN BRIEF", "IN PICTURES",
+  "READ, WATCH, LISTEN", "READ", "WATCH", "LISTEN", "Read the full story", "Powered by", "Publinn",
+  "You get this email because you subscribed.", "You’re receiving this letter because you subscribed.",
+  "You are receiving this email because you subscribed.",
+  "You’re receiving this because you subscribed to this newsletter.",
+]);
+
+const block = (type, props) => ({ type, props: { id: "mine", name: "Text", style: { ...defaultBodyStyle }, ...props } });
+const post = (content, patch = {}) => ({
+  ...newArticleRecord("post", "2026-12-23").draft,
+  title: "Our spring garden notes", image: "",
+  body: { root: { props: {} }, content },
+  ...patch,
+});
+const both = { web: true, email: true };
+const texts = (article, channels = both) => findSampleContent(article, channels).map(({ label, text }) => [label, text]);
+
+for (const template of templates) {
+  test(`${template.name}: every text and image it comes with is known`, () => {
+    const phrases = new Set(SAMPLE_PHRASES);
+    const labels = new Set(SAMPLE_LABELS.map((pair) => pair.join("\n")));
+    const known = (name, text) => READY.has(text) || phrases.has(text) || labels.has(name + "\n" + text);
+    const { subject, preheader, articleHeaderImage } = template.email.root.props;
+    const missing = [subject, preheader].filter((text) => !SAMPLE_TITLES.includes(text));
+    if (articleHeaderImage) {
+      if (!SAMPLE_IMAGES.includes(articleHeaderImage.src)) missing.push(articleHeaderImage.src);
+      if (!phrases.has(articleHeaderImage.alt)) missing.push(articleHeaderImage.alt);
+    }
+    for (const item of [...documentBlocks(template.body.content), ...documentBlocks(template.email.content)]) {
+      missing.push(...item.phrases.filter((text) => !known(item.name, text)));
+      missing.push(...item.images.flatMap(({ src, alt }) => [
+        ...(SAMPLE_IMAGES.includes(src) ? [] : [src]), ...(known(item.name, normalizePhrase(alt)) ? [] : [alt]),
+      ]));
+      missing.push(...Object.values(item.profiles).filter((url) => !SAMPLE_PROFILES.includes(url)));
+    }
+    assert.deepEqual(missing, [], "Add new sample text to sample-phrases.ts, or to READY if it can be sent as it is.");
+  });
+
+  test(`${template.name}: an untouched post warns about its body, footer and brand`, () => {
+    const article = post(template.body.content, { emailTemplate: template.email });
+    const items = findSampleContent(article, both);
+    const areas = new Set(items.map(({ area }) => area));
+    assert.deepEqual([...areas], ["Email header", "Post body", "Email footer"]);
+    assert.ok(items.some(({ target }) => target === "banner" || target === "layout:aera-email-wordmark"));
+    assert.ok(items.some(({ label, text }) => label.startsWith("Social links") && text === "Instagram, LinkedIn, Facebook"));
+    // Every item leads to something that exists in the post.
+    const ids = new Set([...documentBlocks(article.body.content), ...documentBlocks(template.email.content)].map(({ id }) => id));
+    for (const { target } of items) assert.ok(target === "banner" || ids.has(target.slice(target.indexOf(":") + 1)), target);
+    // Website-only posts show the same body, but no email layout.
+    assert.deepEqual([...new Set(findSampleContent(article, { web: true, email: false }).map(({ area }) => area))], ["Post body"]);
+  });
+
+  test(`${template.name}: nothing is reported once its samples are replaced`, () => {
+    const design = structuredClone(template);
+    const edit = (nodes) => nodes.forEach(({ type, props }) => {
+      if (typeof props.html === "string" && !READY.has(normalizePhrase(props.html))) props.html = "<p>Words of my own.</p>";
+      if (type === "EmailText" && !props.text.includes("Publinn")) props.text = "Garden Notes";
+      if (props.src) Object.assign(props, { src: "https://images.example.org/mine.jpg", alt: "My garden" });
+      if (props.profiles) props.profiles = { instagram: "https://www.instagram.com/gardennotes" };
+      for (const slot of ["left", "right", "third", "fourth", "content", "social"]) if (props[slot]) edit(props[slot]);
+    });
+    edit(design.body.content);
+    edit(design.email.content);
+    if (design.email.root.props.articleHeaderImage)
+      design.email.root.props.articleHeaderImage = { src: "https://images.example.org/banner.png", alt: "Garden Notes" };
+    assert.deepEqual(texts(post(design.body.content, { emailTemplate: design.email })), []);
+  });
+}
+
+test("posts from older template versions are recognised, whatever markup the editor saved", () => {
+  const article = post([
+    block("BodyText", {
+      id: "opening", name: "Issue introduction",
+      html: "<p><strong>Good morning, and welcome to the 2,140 people who joined us this week.</strong><br>I wrote this line.</p>",
+    }),
+    block("BodyList", {
+      id: "tools", name: "Trending tools list",
+      html: "<ul><li><p><strong>Budgetly</strong> – tracks team spending in one shared sheet</p></li><li><p>My own tool</p></li></ul>",
+    }),
+    block("BodyText", { id: "pine", html: "<p>Paper &amp; Pine makes notebooks from recycled paper, bound by hand in small&nbsp;batches. They sit flat on the table while you write.</p>" }),
+    block("BodyHeading", { id: "title", name: "Small teams are beating big ones", html: "✱  Small teams are beating big ones" }),
+    block("BodyText", { id: "sign", name: "Signature", html: "Daniel and the Avenue team" }),
+  ], {
+    emailTemplate: {
+      root: { props: {
+        subject: "", preheader: "", articleHeader: { cover: true },
+        articleHeaderImage: { src: "https://cdn.example.org/mine.png", alt: "Logoipsum. Powered by Mailbudget." },
+      } },
+      content: [
+        { type: "EmailHeader", props: { id: "header", name: "Email header", text: "" } },
+        { type: "EmailArticleBody", props: { id: "body", name: "Body" } },
+        { type: "EmailFooter", props: {
+          id: "footer", name: "Logoipsum footer",
+          text: "You’re receiving this because you subscribed to this newsletter.\n© Logoipsum. All rights reserved.",
+        } },
+      ],
+    },
+  });
+  assert.deepEqual(texts(article), [
+    ["Banner image description", "Logoipsum. Powered by Mailbudget."],
+    ["Text", "Good morning, and welcome to the 2,140 people who joined us this week."],
+    ["Text", "Budgetly – tracks team spending in one shared sheet"],
+    ["Text", "Paper & Pine makes notebooks from recycled paper, bound by hand in small batches. They sit flat on the table while you write."],
+    ["Text", "Small teams are beating big ones"],
+    ["Text", "Daniel and the Avenue team"],
+    ["Text", "© Logoipsum. All rights reserved."],
+  ]);
+});
+
+test("a writer's own words are never reported, even when they resemble a sample", () => {
+  assert.deepEqual(texts(post([
+    block("BodyText", { html: "<p>A new study of 1,200 companies found that small teams ship more.</p><p>FINE</p><p>Your name</p>" }),
+    block("BodyText", { html: "<p>Until next Sunday,</p><p>See you next Friday,</p>" }),
+    block("BodyHeading", { name: "Heading", html: "A new way forward" }),
+    block("BodyText", { html: '<p>Write to us@example.com or see <a href="https://notexample.com/story">this</a> and <a href="https://example.com.au">that</a>.</p>' }),
+    block("BodyButton", { label: "Read the full story", href: "" }),
+    block("BodyImage", { src: "https://images.example.org/ocean.png", alt: "The ocean" }),
+  ], { title: "An untitled post", excerpt: "Small teams, big gardens" })), []);
+});
+
+test("links to example.com, untitled posts and sample details are reported where they can be fixed", () => {
+  const article = post([
+    block("BodyText", { id: "copy", html: '<p>Read <a target="_blank" href="https://www.example.com/story">more</a></p>' }),
+    block("BodyButton", { id: "button", name: "Button", label: "Read more", href: "https://example.com" }),
+  ], { title: "Untitled post", emailSubject: "Small teams are beating big ones", emailPreheader: "My own preview" });
+  assert.deepEqual(findSampleContent(article, both), [
+    { area: "Post details", label: "Title", text: "Untitled post", target: "title" },
+    { area: "Post details", label: "Email subject", text: "Small teams are beating big ones", target: "subject" },
+    { area: "Post body", label: "Link to example.com", text: "Read more", target: "content:copy" },
+    { area: "Post body", label: "Link to example.com", text: "Read more", target: "content:button" },
+  ]);
+});
+
+test("the blank design reports only its header: the footer line is replaced when an email is sent", () => {
+  const { body, email } = blankNewsletterDesign();
+  assert.deepEqual(texts(post(body.content, { emailTemplate: email })), [["Text", "YOUR PUBLICATION"]]);
+  const hidden = { ...email, root: { props: { ...email.root.props, articleHeader: { headerText: false } } } };
+  assert.deepEqual(texts(post(body.content, { emailTemplate: hidden })), []);
+});
+
+test("the publish warning covers exactly what publishing sends out", () => {
+  const { body, email } = avenueNewsletterTemplate;
+  const article = (patch) => post(body.content, { emailTemplate: email, publishOnWeb: true, sendEmail: true, ...patch });
+  const areas = (warning) => new Set(warning.items.map(({ area }) => area));
+
+  const first = publishWarning(article(), false);
+  assert.equal(first.emails, true);
+  assert.ok(areas(first).has("Email header"));
+
+  // Only the first publish is emailed; later ones update the website.
+  const update = publishWarning(article(), true);
+  assert.equal(update.emails, false);
+  assert.deepEqual([...areas(update)], ["Post body"]);
+  assert.equal(publishWarning(article({ sendEmail: false }), false).emails, false);
+  assert.equal(publishWarning(article({ publishOnWeb: false }), true), null);
+
+  const own = post([block("BodyText", { html: "<p>All mine.</p>" })], { publishOnWeb: true, sendEmail: false });
+  assert.equal(publishWarning(own, false), null);
+});
