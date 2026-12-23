@@ -1,6 +1,8 @@
+import { EMAIL_SECTION_TYPES } from "../../puck/newsletter/widgets.ts";
 import type { Data } from "@puckeditor/core";
 import { validBuilderProps } from "../../puck/website/builder-model.ts";
 import { MAX_PAGE_CSS_LENGTH } from "../../puck/website/page-custom-css.ts";
+import { preserveSiteAppearance } from "../../puck/website/site-appearance.ts";
 
 export type WebsitePage = {
   id: string;
@@ -44,7 +46,8 @@ export function updateDocument(workspace: Workspace, view: string, data: Data): 
   if (view === "newsletter") return { ...workspace, newsletter: data };
   if (view.startsWith("part:")) {
     const part = view === "part:header" ? "header" : "footer";
-    return { ...workspace, parts: { ...workspace.parts, [part]: data } };
+    const next = part === "header" ? preserveSiteAppearance(workspace.parts.header, data) : data;
+    return { ...workspace, parts: { ...workspace.parts, [part]: next } };
   }
   return {
     ...workspace,
@@ -237,6 +240,7 @@ const websiteTypes = new Set([
   "SitePart",
 ]);
 const emailTypes = new Set([
+  ...EMAIL_SECTION_TYPES, "EmailSection",
   "EmailArticleBody",
   "EmailHeader",
   "EmailText",
@@ -285,9 +289,10 @@ export function validDocument(value: unknown, email = false): value is Data {
       if (typeof props.id !== "string" || !props.id || ids.has(props.id) || !isRecord(props.style))
         return false;
       ids.add(props.id);
+      if (email && depth > 0 && ["EmailArticleBody", "EmailSection"].includes(block.type)) return false;
       if (!email && !validBuilderProps(block.type, props)) return false;
       if (
-        ["Section", "Container", "Columns", "Slide", "Carousel", "ArticleByline"].includes(
+        ["Section", "Container", "Columns", "Slide", "Carousel", "ArticleByline", "EmailSection", "EmailContainer"].includes(
           block.type,
         ) &&
         !Array.isArray(props.content)
@@ -299,18 +304,19 @@ export function validDocument(value: unknown, email = false): value is Data {
       )
         return false;
       if (
-        ["Heading", "Text", "EmailHeader", "EmailText", "EmailFooter"].includes(block.type) &&
+        ["Heading", "Text", "EmailHeading", "EmailHeader", "EmailText", "EmailFooter"].includes(block.type) &&
         typeof props.text !== "string"
       )
         return false;
       if (
-        block.type === "EmailText" && props.inlineContent !== undefined &&
-        (!isRecord(props.inlineContent) || typeof props.inlineContent.html !== "string")
+        ["Heading", "Text", "EmailHeading", "EmailText"].includes(block.type) && props.inlineContent !== undefined &&
+        (!isRecord(props.inlineContent) || typeof props.inlineContent.html !== "string" || props.inlineContent.html.length > 100000)
       )
         return false;
       if (["Image", "Logo", "EmailImage"].includes(block.type) && typeof props.src !== "string")
         return false;
       if (block.type === "Logo" && typeof props.href !== "string") return false;
+      if (["Image", "EmailImage"].includes(block.type) && props.href !== undefined && typeof props.href !== "string") return false;
       if (["Posts", "Carousel"].includes(block.type) && !isRecord(props.query)) return false;
       if (block.type === "Carousel" && (!isRecord(props.settings) || !Array.isArray(props.videos)))
         return false;

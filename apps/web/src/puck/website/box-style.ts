@@ -5,6 +5,7 @@ import { paddingStyles } from "../shared/padding.ts";
 import { marginStyles } from "../shared/margin.ts";
 import { borderWidthCss } from "../shared/border.ts";
 import { usesLegacyWidgetStyles } from "./widget-style.ts";
+import { siteFontStack } from "./site-appearance.ts";
 
 export function boxStyle(value: BlockStyle): CSSProperties {
   const contentWidth = "calc(100cqw - clamp(var(--site-gutter, 24px), 8cqw, 100px) * 2)";
@@ -50,7 +51,9 @@ export function boxStyle(value: BlockStyle): CSSProperties {
     ...backgroundStyle(value),
     backdropFilter: value.blur ? `blur(${value.blur}px)` : undefined,
     fontFamily:
-      value.font === "Geist" || value.font === "Inter"
+      value.font === "Inter" && value.useSiteFont === false
+        ? siteFontStack("Inter")
+        : value.font === "Geist" || value.font === "Inter"
         ? "var(--font-geist-sans), Arial, sans-serif"
         : value.font === "Anton"
           ? "Anton, Impact, 'Arial Narrow', sans-serif"

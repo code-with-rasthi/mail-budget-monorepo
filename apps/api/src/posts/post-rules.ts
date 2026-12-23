@@ -3,6 +3,17 @@ import { hasPermission } from '../access/permissions.js';
 import type { FieldError } from '../common/errors.js';
 import type { AuthorStatus, PostStatus } from '../generated/prisma/client.js';
 
+/** The versioned email document owns overrides. Older issues use post metadata. */
+export function postEmailFields(post: { title: string; excerpt: string; emailLayout?: unknown }) {
+  const layout = post.emailLayout as { root?: { props?: Record<string, unknown> } } | null | undefined;
+  const root = layout?.root?.props;
+  const subject = typeof root?.subjectOverride === 'string'
+    ? root.subjectOverride.replace(/[\r\n]+/g, ' ').trim()
+    : '';
+  const preheader = typeof root?.preheaderOverride === 'string' ? root.preheaderOverride.trim() : post.excerpt;
+  return { emailSubject: subject || post.title, emailPreheader: preheader };
+}
+
 /**
  * Editors and above edit any post. Writers edit only drafts they created and
  * that were never published; once live, changes go through an editor.

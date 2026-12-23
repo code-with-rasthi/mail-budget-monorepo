@@ -51,6 +51,7 @@ export const RESPONSIVE_GROUPS = {
   Surface: ["blur", "radiusTopLeft", "radiusTopRight", "radiusBottomLeft", "radiusBottomRight"],
   Typography: [
     "font",
+    "useSiteFont",
     "weight",
     "color",
     "textGradient",

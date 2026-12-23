@@ -186,6 +186,17 @@ export function* allBlocks(
   }
 }
 
+/** Text and headings keep a plain fallback for readers of older drafts. */
+export function checkInlineCopy(props: Record<string, unknown>, report: Report) {
+  check.string(props, 'text', report, 100_000);
+  if (props.inlineContent === undefined) return;
+  check.object(props, 'inlineContent', report);
+  if (isObject(props.inlineContent)) {
+    check.string(props.inlineContent, 'html',
+      (field, message) => report(`inlineContent.${field}`, message), 100_000);
+  }
+}
+
 // Small helpers for block checks.
 export const check = {
   string(

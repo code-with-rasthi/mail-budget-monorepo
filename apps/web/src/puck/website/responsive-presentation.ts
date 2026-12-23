@@ -41,6 +41,7 @@ const effects: Record<string, string[]> = {
   left: ["left"],
   zIndex: ["z-index"],
   font: ["font-family"],
+  useSiteFont: ["font-family"],
   weight: ["font-weight"],
   color: ["color"],
   textGradient: textGradientEffects,

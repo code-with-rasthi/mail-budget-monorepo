@@ -1,3 +1,4 @@
+import { banner, emailSection, footerSection } from "../puck/newsletter/post-sections.ts";
 import { defaultBodyStyle, type BodyStyle, type NewsletterDesign } from "./model.ts";
 import { emailStyle } from "../puck/newsletter/render.ts";
 import { aeraAssets } from "../puck/website/templates/aera/assets.ts";
@@ -211,32 +212,23 @@ export const formaNewsletterTemplate: NewsletterDesign & { id: string; descripti
       props: {
         subject: "Forma — The new rules of public space",
         preheader: "Shared streets, the case for print, and design worth making time for.",
-        articleHeader: {
-          headerText: false, title: false, subtitle: false, date: false, authors: false,
-          readingTime: false, cover: true, readOnline: false,
-        },
-        articleHeaderImage: { src: masthead, alt: "FORMA. Powered by Mailbudget." },
-        articleHeaderStyles: { cover: { width: 600, radius: 0, align: "center" } },
+        layoutVersion: 2,
       },
     },
     content: [
-      {
-        type: "EmailHeader",
-        props: { id: "forma-email-header", name: "Email header", text: "", style: emailStyle({ padding: 0 }) },
-      },
+      emailSection("forma-email-header", "Masthead", [
+        banner("forma-banner", masthead, "FORMA. Powered by Mailbudget."),
+      ]),
       {
         type: "EmailArticleBody",
         props: {
-          id: "forma-email-body", name: "Email body", showTitle: false, showMeta: false,
+          id: "forma-email-body", name: "Article Content", showTitle: false, showMeta: false,
           style: emailStyle({ padding: 0 }),
         },
       },
-      {
-        type: "EmailFooter",
-        props: {
-          id: "forma-email-footer", name: "Email footer",
+      footerSection({
+          id: "forma-email-footer",
           text: "You are receiving this email because you subscribed.",
-          unsubscribeLabel: "Unsubscribe", unsubscribeUrl: "{{unsubscribe_url}}",
           style: emailStyle({ background: "#F0F0F0", color: green, fontSize: 12, padding: 30 }),
           social: [{
             type: "EmailSocialLinks",
@@ -246,8 +238,7 @@ export const formaNewsletterTemplate: NewsletterDesign & { id: string; descripti
               style: emailStyle({ align: "right", padding: 0, gap: 6, borderWidth: 1, borderColor: "#A6AEAA", radius: 24 }),
             },
           }],
-        },
-      },
+      }),
     ],
   },
 };

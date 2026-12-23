@@ -29,7 +29,7 @@ import { responsivePresentation } from "./responsive-presentation";
 import { safeClasses } from "../shared/responsive-style";
 import { hasPhonePadding, paddingStyles } from "../shared/padding";
 import { hasPhoneMargin, marginStyles } from "../shared/margin";
-import { useWebsiteEnvironment } from "./environment";
+import { useSiteAppearance, useWebsiteEnvironment } from "./environment";
 import { resolvePageLink } from "./page-links";
 import { boxStyle, websiteStyle, type CarouselSettings, type VideoItem } from "./model";
 import {
@@ -271,13 +271,14 @@ export function MenuWidget({
   layout: "horizontal" | "vertical";
 }) {
   const { editing, pages, pagePath = "/", published, resolveHref } = useWebsiteEnvironment();
+  const appearance = useSiteAppearance();
   const [open, setOpen] = useState(false);
   return (
     <nav
       className={styles.menu}
       data-layout={layout}
       data-legacy={legacy || undefined}
-      style={menuThemeVariables(theme, legacy) as CSSProperties}
+      style={menuThemeVariables(theme, legacy, appearance) as CSSProperties}
       aria-label="Publication navigation"
     >
       {layout === "horizontal" && (
@@ -334,6 +335,7 @@ export function SubscribeWidget({
   hover?: Partial<ButtonHoverStyle>;
 }) {
   const { editing, publicationSlug } = useWebsiteEnvironment();
+  const appearance = useSiteAppearance();
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const button = subscribeButtonPresentation(compact, showIcon, label);
@@ -391,7 +393,7 @@ export function SubscribeWidget({
       data-compact={button.compact || undefined}
       data-legacy={legacy || undefined}
       data-form-layout={resolveSubscribeLayout(layout, legacy, button.compact)}
-      style={subscribeThemeVariables(theme, button.compact, legacy) as CSSProperties}
+      style={subscribeThemeVariables(theme, button.compact, legacy, appearance) as CSSProperties}
     >
       <form onSubmit={subscribe} aria-busy={submitting}>
         <input

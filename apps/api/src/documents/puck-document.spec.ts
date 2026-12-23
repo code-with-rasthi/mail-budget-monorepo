@@ -11,6 +11,56 @@ const body = (content: unknown[]) => ({ root: { props: {} }, content });
 const paths = (doc: unknown, spec = BODY_SPEC) =>
   documentIssues(doc, spec).map((i) => i.path.join('.'));
 
+describe('email header controls', () => {
+  const masthead = {
+    mode: 'color', backgroundColor: '#AABBCC', tintColor: '#334455', strength: 50,
+    logoSource: 'publication', logoSrc: '', logoAlt: '', logoSize: 48, logoAlign: 'center',
+    showLine: true, words: 'Together with', lineLogoSrc: '/partner.png', lineLogoAlt: 'Partner',
+  };
+  const email = (props: Record<string, unknown>) => ({ root: { props: { subject: '', preheader: '' } },
+    content: [{ type: 'EmailImage', props: { id: 'header', name: 'Header', src: '', style, ...props } }],
+  });
+
+  it('accepts a solid header with no photo and keeps URL validation for plain images', () => {
+    expect(paths(email({ masthead }), EMAIL_LAYOUT_SPEC)).toEqual([]);
+    expect(paths(email({ src: 'javascript:alert(1)' }), EMAIL_LAYOUT_SPEC)).toContain('content.0.props.src');
+  });
+
+  it('accepts an optional image destination and rejects unsafe links in email and article images', () => {
+    expect(paths(email({ href: 'https://publication.test/story' }), EMAIL_LAYOUT_SPEC)).toEqual([]);
+    expect(paths(email({ href: 'javascript:alert(1)' }), EMAIL_LAYOUT_SPEC)).toContain('content.0.props.href');
+    const image = (href: string) => body([{ type: 'BodyImage', props: { id: 'image', style, src: '/photo.jpg', alt: 'Photo', href } }]);
+    expect(paths(image('/story'))).toEqual([]);
+    expect(paths(image('javascript:alert(1)'))).toContain('content.0.props.href');
+  });
+
+  it('keeps crop metadata for article and email images and rejects invalid originals', () => {
+    const crop = { src: '/original.jpg', x: 0.125, y: 0.25, width: 0.75, height: 0.75 };
+    const picture = (value: unknown) => body([
+      { type: 'BodyImage', props: { id: 'crop', src: '/crop.jpg', style, alt: 'Photo', crop: value } },
+    ]);
+    expect(paths(picture(crop))).toEqual([]);
+    expect(paths(email({ src: '/crop.jpg', crop }), EMAIL_LAYOUT_SPEC)).toEqual([]);
+    expect(paths(picture({ ...crop, src: '//invalid.test/original.jpg' }))).toContain('content.0.props.crop.src');
+    expect(paths(email({ src: '/crop.jpg', crop: { ...crop, width: -1 } }), EMAIL_LAYOUT_SPEC)).toContain('content.0.props.crop');
+  });
+
+  it('accepts custom opaque picker colors in canvas, header fields, and masthead', () => {
+    const draft = email({ masthead: { ...masthead, backgroundColor: '#2370D5FF', tintColor: '#112233FF' } });
+    const doc = { ...draft, root: { props: { ...draft.root.props, canvasColor: '#2370D5FF',
+      articleHeaderStyles: { title: { color: '#2370D5FF' } } } } };
+    expect(paths(doc, EMAIL_LAYOUT_SPEC)).toEqual([]);
+  });
+
+  it('validates header colors, ranges and image URLs', () => {
+    expect(paths(email({ masthead: { ...masthead, logoSize: 200, strength: -10,
+      backgroundColor: 'red', logoSrc: 'javascript:alert(1)' } }), EMAIL_LAYOUT_SPEC)).toEqual([
+      'content.0.props.masthead.backgroundColor', 'content.0.props.masthead.strength',
+      'content.0.props.masthead.logoSize', 'content.0.props.masthead.logoSrc',
+    ]);
+  });
+});
+
 describe('body documents', () => {
   it('accepts a valid document with nested slots', () => {
     const doc = body([
@@ -98,6 +148,30 @@ describe('email layouts', () => {
     props: { id: type, style, ...props },
   });
   const articleBody = { showTitle: true, showMeta: false };
+
+  it('validates email appearance and explicit inbox overrides', () => {
+    const design = (props: Record<string, unknown>) => ({ root: { props }, content: [block('EmailArticleBody', articleBody)] });
+    expect(paths(design({ subjectOverride: 'Subject', preheaderOverride: '', emailAppearance: {
+      colors: [{ source: '#FFFFFF', value: '#FFF4DB' }], headingFont: 'Outfit', bodyFont: 'Georgia',
+    } }), EMAIL_LAYOUT_SPEC)).toEqual([]);
+    expect(paths(design({ subjectOverride: 'S'.repeat(201), emailAppearance: {
+      colors: [{ source: '#FFFFFF', value: '#FFF4DB' }, { source: '#ffffff', value: 'url(bad)' }], bodyFont: 'unknown',
+    } }), EMAIL_LAYOUT_SPEC)).toEqual([
+      'root.props.subjectOverride', 'root.props.emailAppearance.colors.1', 'root.props.emailAppearance.bodyFont',
+    ]);
+  });
+
+  it('validates inline copy for both text and heading blocks in email sections', () => {
+    const nested = (html: unknown) => body([block('EmailSection', {
+      content: ['EmailText', 'EmailHeading'].map((type) =>
+        block(type, { text: 'Title', inlineContent: { html } })),
+    })]);
+    expect(paths(nested('<strong>Title</strong>'), EMAIL_LAYOUT_SPEC)).toEqual([]);
+    expect(paths(nested(123), EMAIL_LAYOUT_SPEC)).toEqual([
+      'content.0.props.content.0.props.inlineContent.html',
+      'content.0.props.content.1.props.inlineContent.html',
+    ]);
+  });
 
   it('allows the unsubscribe placeholder and checks button links in style', () => {
     const doc = {

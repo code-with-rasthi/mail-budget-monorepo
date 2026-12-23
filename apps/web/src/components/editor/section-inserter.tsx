@@ -13,6 +13,7 @@ import {
 import { createPortal } from "react-dom";
 import type { Overrides } from "@puckeditor/core";
 import { CanvasDragOverlay } from "./editor-drag";
+import { EditorIcon } from "./editor-icon";
 import type { SectionLocation, SectionTarget } from "@/puck/website/section-library";
 import styles from "./section-library.module.css";
 
@@ -93,6 +94,7 @@ function InsertionButton({
     const update = () => {
       const rect = element.getBoundingClientRect();
       const bounds = viewport.getBoundingClientRect();
+      const inset = 12;
       const nextTop = next?.getBoundingClientRect().top;
       // Cloudline's overlapping white panel covers part of the hero's physical bounds.
       const bottom =
@@ -100,11 +102,11 @@ function InsertionButton({
           ? nextTop
           : rect.bottom;
       setPoint(
-        bottom > bounds.top + 10 && bottom < bounds.bottom - 10
+        bounds.width >= inset * 2 && bottom > bounds.top + inset && bottom < bounds.bottom - inset
           ? {
               x: Math.max(
-                bounds.left + 92,
-                Math.min(bounds.right - 92, rect.left + rect.width / 2),
+                bounds.left + inset,
+                Math.min(bounds.right - inset, rect.left + rect.width / 2),
               ),
               y: bottom,
             }
@@ -134,6 +136,7 @@ function InsertionButton({
       className={styles.insertButton}
       style={{ left: point.x, top: point.y }}
       aria-label={`Add section below ${entry.name}`}
+      title="Add section below"
       onPointerEnter={() => context.setLocked(entry.id)}
       onPointerLeave={() => {
         if (document.activeElement !== button.current) context.setLocked(null);
@@ -146,7 +149,7 @@ function InsertionButton({
         context.open({ afterId: entry.id });
       }}
     >
-      <span aria-hidden="true">＋</span> Add section below
+      <EditorIcon name="plus" size={14} />
     </button>,
     document.body,
   );

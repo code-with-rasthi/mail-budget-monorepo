@@ -1,0 +1,167 @@
+import type { ArticleDocument, NewsletterDesign } from "./model";
+import { newsletterColumnSlots } from "./columns.ts";
+import { renderNewsletter } from "../puck/newsletter/render.ts";
+import { hasUnsubscribe } from "../puck/newsletter/widgets.ts";
+import type { EmailFooterPublication } from "../puck/newsletter/footer";
+import type { EmailMasthead } from "../puck/newsletter/masthead";
+
+export const EMAIL_AUDIENCES = {
+  EVERYONE: "All readers",
+  FREE: "Free readers",
+  PAID: "Paid readers",
+} as const;
+
+export type EmailAudience = keyof typeof EMAIL_AUDIENCES;
+export type EmailDispatch = { audience: EmailAudience; warningsAccepted: boolean } & (
+  { when: "now" } | { when: "later"; scheduledAt: string; timeZone: string }
+);
+
+export type EmailDeliveryStatus = {
+  id: string;
+  state: "scheduled" | "sending" | "sent" | "failed" | "cancelled";
+  scheduledAt?: string;
+  timeZone?: string;
+  canCancelUntil?: string;
+  recipientCount?: number;
+  deliveredCount?: number;
+  bouncedCount?: number;
+  message?: string;
+};
+
+/** The editor supplies these operations once the delivery API is available. */
+export type EmailDeliveryActions = {
+  sendTest: (recipients: string[]) => Promise<void>;
+  send: (request: EmailDispatch) => Promise<EmailDeliveryStatus>;
+  getStatus: (id: string) => Promise<EmailDeliveryStatus>;
+  cancel?: (id: string) => Promise<EmailDeliveryStatus>;
+  reschedule?: (id: string, timing: { scheduledAt: string; timeZone: string }) => Promise<EmailDeliveryStatus>;
+};
+
+export type DeliveryCheck = {
+  kind: "links" | "pictures" | "envelope" | "layout";
+  tone: "pass" | "warning" | "blocking";
+  title: string;
+  detail: string;
+  fix?: { label: string; blockId?: string };
+};
+
+function missingDescriptions(design: NewsletterDesign) {
+  const items: { name: string; id: string }[] = [];
+  const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
+  function walk(nodes: unknown) {
+    if (!Array.isArray(nodes)) return;
+    for (const node of nodes as { type: string; props: Record<string, unknown> }[]) {
+      const { type, props } = node;
+      const add = (source: unknown, alt: unknown) => {
+        if (text(source) && !text(alt)) items.push({ name: text(props.name) || "Picture", id: text(props.id) });
+      };
+      if (type === "EmailImage") {
+        const masthead = props.masthead as EmailMasthead | undefined;
+        if (masthead?.mode !== "color") add(props.src, (props.style as { alt?: string } | undefined)?.alt);
+        if (masthead?.logoSource === "custom") add(masthead.logoSrc, masthead.logoAlt);
+        if (masthead?.showLine) add(masthead.lineLogoSrc, masthead.lineLogoAlt);
+      } else if (type === "BodyImage") {
+        add(props.src, props.alt);
+      } else if (type === "EmailArticleBody") {
+        walk(design.body.content);
+      }
+      if (type === "EmailColumns" || type === "BodyColumns") {
+        for (const slot of newsletterColumnSlots(props)) walk(props[slot]);
+      } else if (type === "EmailSection" || type === "EmailContainer" || type === "BodyContainer") {
+        walk(props.content);
+      }
+    }
+  }
+  walk(design.email.content);
+  return items;
+}
+
+export function reviewEmail(design: NewsletterDesign, article: ArticleDocument, publication?: EmailFooterPublication, baseUrl?: string) {
+  const result = renderNewsletter(design.email, {
+    article: { ...article, body: design.body, emailTemplate: design.email }, publication, baseUrl,
+  });
+  // Inspect the renderer's escaped output. This validates link addresses without requesting their destinations.
+  const anchors = result.html.match(/<a\b[^>]*>/gi) ?? [];
+  const linkIssues = result.issues.filter(({ message }) => /link|profile|unsubscribe url/i.test(message));
+  const missingTargets = anchors.filter((tag) => !/\shref="[^"]+"/i.test(tag)).length;
+  const linkWarnings = linkIssues.length + missingTargets;
+  const pictures = missingDescriptions(design);
+  const checks: DeliveryCheck[] = [
+    linkWarnings ? {
+      kind: "links", tone: "warning", title: linkWarnings === 1 ? "One link needs attention" : `${linkWarnings} links need attention`,
+      detail: linkIssues[0]?.message ?? "Add a valid destination to each link.",
+      fix: { label: "Show me", blockId: linkIssues[0]?.blockId },
+    } : {
+      kind: "links", tone: "pass", title: `${anchors.length} ${anchors.length === 1 ? "link address" : "link addresses"} checked`,
+      detail: "Link addresses are valid. Check destinations in preview.",
+    },
+    result.subject.trim() && result.preheader.trim() ? {
+      kind: "envelope", tone: "pass", title: "Subject and preview text are set", detail: result.subject,
+    } : {
+      kind: "envelope", tone: result.subject.trim() ? "warning" : "blocking",
+      title: result.subject.trim() ? "Preview text is missing" : "Add an email subject",
+      detail: "Edit the subject and preview text in the inbox settings.", fix: { label: "Edit" },
+    },
+    pictures.length ? {
+      kind: "pictures", tone: "warning", title: pictures.length === 1 ? "One picture has no description" : `${pictures.length} pictures have no description`,
+      detail: pictures[0].name, fix: { label: "Add it", blockId: pictures[0].id },
+    } : {
+      kind: "pictures", tone: "pass", title: "Pictures have descriptions", detail: "Helps readers who cannot see pictures.",
+    },
+  ];
+  const layoutIssue = result.issues.find((issue) => !linkIssues.includes(issue));
+  if (!hasUnsubscribe(design.email.content) || layoutIssue) {
+    const unsubscribe = hasUnsubscribe(design.email.content);
+    checks.push({ kind: "layout", tone: "blocking", title: "Update your email layout",
+      detail: unsubscribe ? layoutIssue!.message : "Add an Unsubscribe widget to your email.",
+      fix: { label: "Show me", blockId: unsubscribe ? layoutIssue?.blockId : undefined } });
+  }
+  return { subject: result.subject, checks };
+}
+
+export function testRecipients(values: string[]) {
+  const addresses = values.map((value) => value.trim());
+  if (!addresses.length || addresses.some((value) => !/^[^\s@,<>]+@[^\s@,<>]+\.[^\s@,<>]+$/.test(value) || value.length > 254)) {
+    return { error: "Enter a valid email address for each recipient." };
+  }
+  if (new Set(addresses.map((address) => address.toLowerCase())).size !== addresses.length) {
+    return { error: "Enter each email address once." };
+  }
+  return { addresses };
+}
+
+const dateTimeFormatter = (timeZone: string) => new Intl.DateTimeFormat("en-CA", {
+  timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+
+function wallTime(format: Intl.DateTimeFormat, instant: number) {
+  const parts = Object.fromEntries(format.formatToParts(instant).map(({ type, value }) => [type, Number(value)]));
+  return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
+}
+
+export function localDateKey(date: Date, timeZone: string) {
+  return new Date(wallTime(dateTimeFormatter(timeZone), date.valueOf())).toISOString().slice(0, 10);
+}
+
+export function scheduleTime(date: string, time: string, timeZone: string, now = Date.now()) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+    return { error: "Choose a date and time." };
+  }
+  const requested = new Date(`${date}T${time}:00Z`);
+  if (!Number.isFinite(requested.valueOf()) || requested.toISOString().slice(0, 10) !== date) {
+    return { error: "Choose a valid date." };
+  }
+  let format: Intl.DateTimeFormat;
+  try {
+    format = dateTimeFormatter(timeZone);
+  } catch {
+    return { error: "Choose a valid time zone." };
+  }
+  const target = requested.valueOf();
+  const day = 86_400_000;
+  const offsets = new Set([target - day, target, target + day].map((instant) => wallTime(format, instant) - instant));
+  const matches = [...offsets].map((offset) => target - offset).filter((instant) => wallTime(format, instant) === target);
+  if (matches.length !== 1) return { error: "Choose a different time. This time is skipped or repeated in the selected time zone." };
+  if (matches[0] <= now) return { error: "Choose a time in the future." };
+  return { scheduledAt: new Date(matches[0]).toISOString(), timeZone };
+}

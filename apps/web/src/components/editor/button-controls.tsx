@@ -228,6 +228,9 @@ export function ButtonHoverControl({
                 : onChange({ ...value, shadow: next as ButtonHoverStyle["shadow"] })
             }
           />
+          <SelectField label="Motion" value={hover.motion === "lift" ? "Lift up" : "None"}
+            options={["None", "Lift up"]} onChange={(motion) => motion === "Lift up"
+              ? onChange({ ...value, motion: "lift" }) : remove("motion")} />
           <Numeric
             label="Hover transition"
             value={hover.duration}

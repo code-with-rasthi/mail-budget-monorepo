@@ -19,6 +19,8 @@ interface PageSummary {
   path: string;
   title: string;
   version: number;
+  seoTitle?: string | null;
+  seoDescription?: string | null;
 }
 interface Overview {
   id: string;
@@ -103,13 +105,19 @@ export async function loadRemoteWorkspace(
       instanceId: overview.id,
       websiteName: overview.template?.name ?? "Website",
       ...design?.workspaceDefaults,
-      pages: pages.map((p) => ({
-        id: p.id,
-        name: p.title,
-        path: p.path,
-        data: rebindPageIds(p.data, keys),
-        templatePageId: templatePageIds[p.id],
-      })),
+      pages: pages.map((p) => {
+        const data = rebindPageIds(p.data, keys);
+        return {
+          id: p.id, name: p.title, path: p.path, templatePageId: templatePageIds[p.id],
+          data: {
+            ...data,
+            root: {
+              ...data.root,
+              props: { ...data.root.props, seoTitle: p.seoTitle ?? "", seoDescription: p.seoDescription ?? "" },
+            },
+          },
+        };
+      }),
       parts: {
         header: rebindPageIds(header.data, keys),
         footer: rebindPageIds(footer.data, keys),

@@ -178,7 +178,7 @@ function LegacySpacingControl({
           <EditorIcon name="chevron" size={10} />
         </label>
       </div>
-      <div className={styles.paddingInputs}>
+      <div className={`${styles.paddingInputs} ${kind === "padding" ? styles.spacingDiagram : ""}`}>
         {PADDING_SIDES.map((side) => {
           const inherited = device === "phone" && value[`${kind}${side}Mobile`] === undefined;
           const automatic = kind === "margin" && renderedMargins[`margin${side}`] === "auto";
@@ -221,6 +221,7 @@ function LegacySpacingControl({
             </label>
           );
         })}
+        {kind === "padding" && <span className={styles.spacingDiagramContent}>Content</span>}
         <button
           type="button"
           className={styles.paddingLink}

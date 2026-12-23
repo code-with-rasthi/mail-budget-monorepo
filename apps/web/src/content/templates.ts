@@ -1,6 +1,8 @@
+import { emailSection, emailWidget, footerSection } from "../puck/newsletter/post-sections.ts";
+import { hasUnsubscribe } from "../puck/newsletter/widgets.ts";
 import type { BodyData, BodyStyle, ContentLibrary, NewsletterDesign } from "./model";
 import type { Data } from "@puckeditor/core";
-import { defaultBodyStyle } from "./model.ts";
+import { defaultBodyStyle, postEmailFields } from "./model.ts";
 import type { NewsletterData } from "../puck/newsletter/model";
 import { articleEmailTemplate } from "./email-template.ts";
 import { newPostEmailLayout } from "../puck/newsletter/article-header.ts";
@@ -78,28 +80,19 @@ export function newsletterBody(
 }
 export function blankNewsletterDesign(): NewsletterDesign {
   const email: NewsletterData = {
-    root: { props: { subject: "", preheader: "" } },
+    root: { props: { subject: "", preheader: "", layoutVersion: 2 } },
     content: [
-      {
-        type: "EmailHeader",
-        props: {
-          id: "blank-brand",
-          name: "Publication header",
-          text: "YOUR PUBLICATION",
-          style: emailStyle({ fontSize: 14, weight: "Bold", color: "#FF704B", padding: 24 }),
-        },
-      },
-      {
-        type: "EmailFooter",
-        props: {
-          id: "blank-footer",
-          name: "Publication footer",
-          text: "Your publication · Your address",
-          unsubscribeLabel: "Unsubscribe",
-          unsubscribeUrl: "{{unsubscribe_url}}",
-          style: emailStyle({ fontSize: 12, padding: 24, color: "#8A91A0" }),
-        },
-      },
+      emailSection("blank-brand", "Introduction", [
+        emailWidget("EmailPublicationName", "blank-publication", { color: "#FF704B", weight: "Bold" }),
+        emailWidget("EmailPostTitle", "blank-title", { paddingTop: 12 }),
+        emailWidget("EmailExcerpt", "blank-excerpt", { paddingTop: 6 }),
+        emailWidget("EmailAuthors", "blank-authors", { paddingTop: 8 }),
+        emailWidget("EmailDate", "blank-date", { paddingTop: 6 }),
+      ], { padding: 24 }),
+      { type: "EmailArticleBody", props: {
+        id: "shared-article-body", name: "Article Content", showTitle: false, showMeta: false, style: emailStyle(),
+      } },
+      footerSection({ id: "blank-footer", style: emailStyle({ fontSize: 12, padding: 24, color: "#8A91A0" }) }),
     ],
   };
   return {
@@ -130,9 +123,9 @@ export function validateDesign(design: NewsletterDesign) {
     throw new Error("Enter a template name of 1–80 characters.");
   if (!validBody(design.body)) throw new Error("This template has invalid content blocks.");
   if (design.email.content.filter((node) => node.type === "EmailArticleBody").length !== 1)
-    throw new Error("Add exactly one Newsletter body block in Email layout.");
-  if (!design.email.content.some((node) => node.type === "EmailFooter"))
-    throw new Error("Add an email footer with an unsubscribe link.");
+    throw new Error("Include Article Content exactly once in the email layout.");
+  if (!hasUnsubscribe(design.email.content))
+    throw new Error("Add an Unsubscribe widget to the email layout.");
 }
 export function saveNewsletterTemplate(
   library: ContentLibrary,
@@ -245,6 +238,7 @@ export function createPostFromTemplate(
     throw new Error("A post already uses this ID.");
   const draft = {
     ...structuredClone(record.draft),
+    ...postEmailFields(record.draft),
     body: clonePageData(design.body, `${record.id}-body`) as BodyData,
     emailTemplate: newPostEmailLayout(clonePageData(design.email, `${record.id}-email`) as NewsletterData),
     templateId,

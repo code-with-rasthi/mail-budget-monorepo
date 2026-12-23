@@ -13,6 +13,8 @@ import {
 import { createWorkspaceRepository, LEGACY_KEY, type Workspace } from "./workspace-model";
 import { api, type ApiError } from "@/lib/api";
 import { publicationWebsiteHref } from "@/lib/editor-routes";
+import type { WebsiteOverview } from "@/dashboard/website-api";
+import { pageSeo } from "@/puck/website/page-seo";
 import { applyOp, planSync, renamePageId, type SyncOp } from "./remote-sync";
 import {
   loadRemoteWorkspace,
@@ -167,9 +169,10 @@ async function runOp(op: SyncOp): Promise<string | undefined> {
       return;
     }
     case "create": {
+      const { seoTitle, seoDescription } = pageSeo(op.data);
       const page = await api<{ id: string; version: number }>(base + "/pages", {
         method: "POST",
-        body: { title: op.title, path: op.path, data: op.data },
+        body: { title: op.title, path: op.path, data: op.data, seoTitle: seoTitle || null, seoDescription: seoDescription || null },
       });
       r.versions.pages[page.id] = page.version;
       return page.id;
@@ -259,16 +262,20 @@ function renameCreated(created: Record<string, string>) {
   if (live !== snapshot.workspace) emit({ ...snapshot, workspace: live });
 }
 
-/** Saves everything, then publishes the website as it is now. */
-export async function publishRemote(): Promise<void> {
-  if (!remote) return;
+/** Save pending edits before presenting the exact revision to publish. */
+export async function prepareRemotePublish(): Promise<WebsiteOverview> {
+  if (!remote) throw new Error("Open your publication's website to publish.");
   if (timer) clearTimeout(timer);
   await syncRemote();
   if (snapshot?.error) throw new Error(snapshot.error);
+  return api<WebsiteOverview>(websiteUrl(remote.publicationId));
+}
+
+export async function publishRemote(revision: number): Promise<void> {
+  if (!remote) throw new Error("Open your publication's website to publish.");
   const base = websiteUrl(remote.publicationId);
   emit({ ...snapshot!, status: "Publishing…" });
   try {
-    const { revision } = await api<{ revision: number }>(base);
     await api(base + "/publish", { method: "POST", body: { revision } });
     emit({ ...snapshot!, status: "Published", error: undefined });
   } catch (err) {

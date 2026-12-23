@@ -1,4 +1,6 @@
+import { isPaintHex } from "../shared/palette.ts";
 import type { ResponsiveStyle } from "../shared/responsive-style.ts";
+import { resolveSitePaint, type SiteAppearance } from "./site-appearance.ts";
 
 /** Missing version identifies documents authored before neutral widget defaults.
  * Read this at render time; never migrate or rewrite a customer's saved style. */
@@ -59,7 +61,7 @@ export const defaultSubscribeTheme: SubscribeTheme = {
 };
 type Theme = MenuTheme | SubscribeTheme;
 const colour = (input: unknown, fallback: string) =>
-  typeof input === "string" && /^#[a-f\d]{6}$/i.test(input) ? input : fallback;
+  isPaintHex(input) ? input : fallback;
 const number = (input: unknown, fallback: number, min: number, max: number) =>
   typeof input === "number" && Number.isFinite(input)
     ? Math.min(max, Math.max(min, input))
@@ -82,36 +84,35 @@ function normalize<T extends Theme>(input: unknown, defaults: T): T {
 }
 export const normalizeMenuTheme = (value?: unknown) => normalize(value, defaultMenuTheme);
 export const normalizeSubscribeTheme = (value?: unknown) => normalize(value, defaultSubscribeTheme);
-/** Empty theme objects keep the original design's CSS defaults intact. */
-export function menuThemeVariables(
-  theme: unknown,
-  legacy = false,
-): Record<string, string | number> {
-  const values = normalizeMenuTheme(theme);
+function themeVariables<T extends Theme>(name: string, values: T, theme: unknown, legacy: boolean, appearance?: SiteAppearance) {
   const authored = theme && typeof theme === "object" ? (theme as Record<string, unknown>) : {};
+  const resolved = appearance ? resolveSitePaint(values, appearance) : values;
+  // Legacy widgets use their original CSS unless the property has been customized.
   return Object.fromEntries(
-    Object.entries(values)
-      .filter(([key]) => !legacy || authored[key] !== undefined)
+    Object.entries(resolved)
+      .filter(([key, value]) => !legacy || authored[key] !== undefined || value !== values[key as keyof T])
       .map(([key, value]) => [
-        `--menu-${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`,
+        `--${name}-${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`,
         typeof value === "number" ? `${value}px` : value,
       ]),
   );
+}
+
+export function menuThemeVariables(
+  theme: unknown,
+  legacy = false,
+  appearance?: SiteAppearance,
+): Record<string, string | number> {
+  return themeVariables("menu", normalizeMenuTheme(theme), theme, legacy, appearance);
 }
 export function subscribeThemeVariables(
   theme: unknown,
   compact = false,
   legacy = false,
+  appearance?: SiteAppearance,
 ): Record<string, string | number> {
   const values = normalizeSubscribeTheme(theme);
   const authored = theme && typeof theme === "object" ? (theme as Record<string, unknown>) : {};
   if (compact && authored.inputSize === undefined) values.inputSize = 12;
-  return Object.fromEntries(
-    Object.entries(values)
-      .filter(([key]) => !legacy || authored[key] !== undefined)
-      .map(([key, value]) => [
-        `--subscribe-${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`,
-        typeof value === "number" ? `${value}px` : value,
-      ]),
-  );
+  return themeVariables("subscribe", values, theme, legacy, appearance);
 }

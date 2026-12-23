@@ -1,5 +1,5 @@
 import type { MenuTheme, SubscribeTheme, SubscribeLayout } from "./widget-style";
-import type { Slot, RichText } from "@puckeditor/core";
+import type { Slot } from "@puckeditor/core";
 import { defaultBlockStyle, type BlockStyle, type BlockKind } from "../../components/editor/mock-data.ts";
 import type { PostQuery } from "./queries";
 import type { ArticleDataSource } from "./article-source";
@@ -18,6 +18,8 @@ import type { Testimonial, TestimonialTheme } from "./testimonials-model";
 import type { FormAppearance } from "./form-appearance";
 import type { ArticleBodyLayout } from "../../content/web-body";
 import type { ColumnLayout } from "../shared/columns";
+import type { HeadingLevel } from "../shared/heading-levels";
+import type { ImageCrop } from "../shared/image-crop";
 
 type SharedProps = { name: string; style: BlockStyle; anchor?: string };
 export type TeamMember = { name: string; role: string; image: string };
@@ -43,7 +45,7 @@ export type WebsiteProps = {
     frameHeight: number;
     mobileHeight: number;
   };
-  RichText: SharedProps & { html: RichText; accentColor: string };
+  RichText: SharedProps & { html: string; accentColor: string };
   ArticleTitle: SharedProps;
   ArticleMeta: SharedProps & { showCategory?: boolean; showDate?: boolean };
   ArticleCover: SharedProps;
@@ -68,9 +70,9 @@ export type WebsiteProps = {
   ArticleByline: SharedProps & { content: Slot };
   Section: SharedProps & { content: Slot };
   Container: SharedProps & { content: Slot };
-  Heading: SharedProps & { text: RichText; level: "h1" | "h2" | "h3" };
-  Text: SharedProps & { text: RichText };
-  Image: SharedProps & { src: string };
+  Heading: SharedProps & { text: string; inlineContent?: { html: string }; level: HeadingLevel };
+  Text: SharedProps & { text: string; inlineContent?: { html: string }; accentColor?: string };
+  Image: SharedProps & { src: string; href?: string; crop?: ImageCrop };
   Logo: SharedProps & { src: string; href: string };
   Button: SharedProps & {
     pageId?: string;

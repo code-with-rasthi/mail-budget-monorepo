@@ -36,6 +36,7 @@ export function emailHeaderFieldStyle(
 ): Partial<BlockStyle> {
   const base = field === "headerText" ? parent : {
     font: parent?.font,
+    ...(parent?.useEmailFont !== undefined && { useEmailFont: parent.useEmailFont }),
     color: parent?.color,
     align: parent?.align,
     fontSize: field === "title" ? 32 : field === "subtitle" ? 18 : 14,
@@ -45,7 +46,8 @@ export function emailHeaderFieldStyle(
     width: 600,
     radius: 0,
   };
-  return { ...base, ...styles?.[field] };
+  const custom = styles?.[field];
+  return { ...base, ...custom, ...(custom?.font && { useEmailFont: false }) };
 }
 
 export function emailArticleSections(data: NewsletterData) {
@@ -76,7 +78,7 @@ export function emailArticleHeader(data: NewsletterData, imageOnly = false) {
   return {
     imageOnly,
     readOnlinePosition: data.root.props?.readOnlinePosition ?? "bottom",
-    targetId: imageOnly ? header?.props.id : body || data.root.props?.articleHeader ? (header ?? body)?.props.id : undefined,
+    targetId: data.root.props?.layoutVersion === 2 ? undefined : imageOnly ? header?.props.id : body || data.root.props?.articleHeader ? (header ?? body)?.props.id : undefined,
     visibility,
     styles: data.root.props?.articleHeaderStyles,
     image: data.root.props?.articleHeaderImage ?? (imageOnly ? { src: "", alt: "" } : undefined),
@@ -85,7 +87,7 @@ export function emailArticleHeader(data: NewsletterData, imageOnly = false) {
 
 export function newPostEmailLayout(data: NewsletterData): NewsletterData {
   const { body } = emailArticleSections(data);
-  if (data.root.props?.articleHeader || !body) return data;
+  if (data.root.props?.layoutVersion === 2 || data.root.props?.articleHeader || !body) return data;
   return {
     ...data,
     root: {

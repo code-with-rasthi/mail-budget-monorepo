@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { NewsletterDesign, SavedNewsletterTemplate } from "./model";
 import { defaultNewsletterTemplates } from "./template-defaults";
-import { newsletterTemplateHasChanges } from "./templates";
+import { blankNewsletterDesign, newsletterTemplateHasChanges } from "./templates";
 import shell from "../components/editor/editor-shell.module.css";
 import styles from "./newsletter-editor.module.css";
 
@@ -139,6 +139,9 @@ export function NewsletterStartDialog({
           ×
         </button>
       </header>
+      <button className={styles.startBlank} type="button" disabled={disabled} onClick={() => onUse(blankNewsletterDesign())}>
+        ＋ Start from scratch
+      </button>
       <NewsletterTemplateLibrary
         templates={templates}
         onUse={onUse}

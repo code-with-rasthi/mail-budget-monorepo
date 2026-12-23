@@ -1694,36 +1694,56 @@
         "props": {
           "subject": "Forma — The new rules of public space",
           "preheader": "Shared streets, the case for print, and design worth making time for.",
-          "articleHeader": {
-            "headerText": false,
-            "title": false,
-            "subtitle": false,
-            "date": false,
-            "authors": false,
-            "readingTime": false,
-            "cover": true,
-            "readOnline": false
-          },
-          "articleHeaderImage": {
-            "src": "/templates/email/forma/masthead.png",
-            "alt": "FORMA. Powered by Mailbudget."
-          },
-          "articleHeaderStyles": {
-            "cover": {
-              "width": 600,
-              "radius": 0,
-              "align": "center"
-            }
-          }
+          "layoutVersion": 2
         }
       },
       "content": [
         {
-          "type": "EmailHeader",
+          "type": "EmailSection",
           "props": {
             "id": "forma-email-header",
-            "name": "Email header",
-            "text": "",
+            "name": "Masthead",
+            "content": [
+              {
+                "type": "EmailImage",
+                "props": {
+                  "id": "forma-banner",
+                  "name": "Banner",
+                  "src": "/templates/email/forma/masthead.png",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#29334A",
+                    "fontSize": 16,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "FORMA. Powered by Mailbudget.",
+                    "columns": 2
+                  }
+                }
+              }
+            ],
             "style": {
               "width": 552,
               "height": 220,
@@ -1741,7 +1761,7 @@
               "fontUnit": "Px",
               "letterSpacing": 0,
               "lineHeight": 1.6,
-              "background": "#FFFFFF",
+              "background": "transparent",
               "borderColor": "#E6E8ED",
               "borderWidth": 0,
               "radius": 0,
@@ -1761,7 +1781,7 @@
           "type": "EmailArticleBody",
           "props": {
             "id": "forma-email-body",
-            "name": "Email body",
+            "name": "Article Content",
             "showTitle": false,
             "showMeta": false,
             "style": {
@@ -1798,13 +1818,303 @@
           }
         },
         {
-          "type": "EmailFooter",
+          "type": "EmailSection",
           "props": {
             "id": "forma-email-footer",
-            "name": "Email footer",
-            "text": "You are receiving this email because you subscribed.",
-            "unsubscribeLabel": "Unsubscribe",
-            "unsubscribeUrl": "{{unsubscribe_url}}",
+            "name": "Publication details",
+            "content": [
+              {
+                "type": "EmailColumns",
+                "props": {
+                  "id": "forma-email-footer-links",
+                  "name": "Publication and social links",
+                  "left": [
+                    {
+                      "type": "EmailPublicationLogo",
+                      "props": {
+                        "id": "forma-email-footer-logo",
+                        "name": "Publication logo",
+                        "style": {
+                          "width": 120,
+                          "height": 220,
+                          "widthMode": "Fixed",
+                          "heightMode": "Hug",
+                          "align": "left",
+                          "verticalAlign": "top",
+                          "direction": "Vertical",
+                          "gap": 20,
+                          "padding": 0,
+                          "font": "Arial",
+                          "weight": "Regular",
+                          "color": "#214C39",
+                          "fontSize": 12,
+                          "fontUnit": "Px",
+                          "letterSpacing": 0,
+                          "lineHeight": 1.6,
+                          "background": "transparent",
+                          "borderColor": "#E6E8ED",
+                          "borderWidth": 0,
+                          "radius": 0,
+                          "opacity": 100,
+                          "shadow": "None",
+                          "overlay": "#000000",
+                          "overlayOpacity": 0,
+                          "label": "Read the story",
+                          "url": "https://example.com/story",
+                          "fit": "Contain",
+                          "alt": "",
+                          "columns": 2,
+                          "paddingBottom": 8
+                        }
+                      }
+                    }
+                  ],
+                  "right": [
+                    {
+                      "type": "EmailSocialLinks",
+                      "props": {
+                        "id": "forma-email-social",
+                        "name": "Social Links",
+                        "display": "Icons only",
+                        "iconTone": "Dark",
+                        "iconSize": 14,
+                        "profiles": {
+                          "instagram": "https://www.instagram.com/",
+                          "linkedin": "https://www.linkedin.com/",
+                          "facebook": "https://www.facebook.com/"
+                        },
+                        "style": {
+                          "width": 552,
+                          "height": 220,
+                          "widthMode": "Fill",
+                          "heightMode": "Hug",
+                          "align": "right",
+                          "verticalAlign": "top",
+                          "direction": "Vertical",
+                          "gap": 6,
+                          "padding": 0,
+                          "font": "Arial",
+                          "weight": "Regular",
+                          "color": "#29334A",
+                          "fontSize": 16,
+                          "fontUnit": "Px",
+                          "letterSpacing": 0,
+                          "lineHeight": 1.6,
+                          "background": "#FFFFFF",
+                          "borderColor": "#A6AEAA",
+                          "borderWidth": 1,
+                          "radius": 24,
+                          "opacity": 100,
+                          "shadow": "None",
+                          "overlay": "#000000",
+                          "overlayOpacity": 0,
+                          "label": "Read the story",
+                          "url": "https://example.com/story",
+                          "fit": "Contain",
+                          "alt": "",
+                          "columns": 2
+                        }
+                      }
+                    }
+                  ],
+                  "columnLayout": {
+                    "desktop": [
+                      45,
+                      55
+                    ]
+                  },
+                  "stackOnMobile": true,
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "left",
+                    "verticalAlign": "middle",
+                    "direction": "Vertical",
+                    "gap": 12,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#29334A",
+                    "fontSize": 16,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2
+                  }
+                }
+              },
+              {
+                "type": "EmailAddress",
+                "props": {
+                  "id": "forma-email-footer-address",
+                  "name": "Mailing address",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "left",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#214C39",
+                    "fontSize": 12,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingBottom": 8
+                  }
+                }
+              },
+              {
+                "type": "EmailText",
+                "props": {
+                  "id": "forma-email-footer-note",
+                  "name": "Subscription note",
+                  "text": "You are receiving this email because you subscribed.",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "left",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#214C39",
+                    "fontSize": 12,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2
+                  }
+                }
+              },
+              {
+                "type": "EmailUnsubscribe",
+                "props": {
+                  "id": "forma-email-footer-unsubscribe",
+                  "name": "Unsubscribe",
+                  "label": "Unsubscribe",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "left",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#214C39",
+                    "fontSize": 12,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingTop": 12
+                  }
+                }
+              },
+              {
+                "type": "EmailBrand",
+                "props": {
+                  "id": "forma-email-footer-brand",
+                  "name": "Powered by",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "left",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#214C39",
+                    "fontSize": 12,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingTop": 10
+                  }
+                }
+              }
+            ],
             "style": {
               "width": 552,
               "height": 220,
@@ -1835,59 +2145,11 @@
               "fit": "Contain",
               "alt": "",
               "columns": 2
-            },
-            "social": [
-              {
-                "type": "EmailSocialLinks",
-                "props": {
-                  "id": "forma-email-social",
-                  "name": "Social Links",
-                  "display": "Icons only",
-                  "iconTone": "Dark",
-                  "iconSize": 14,
-                  "profiles": {
-                    "instagram": "https://www.instagram.com/",
-                    "linkedin": "https://www.linkedin.com/",
-                    "facebook": "https://www.facebook.com/"
-                  },
-                  "style": {
-                    "width": 552,
-                    "height": 220,
-                    "widthMode": "Fill",
-                    "heightMode": "Hug",
-                    "align": "right",
-                    "verticalAlign": "top",
-                    "direction": "Vertical",
-                    "gap": 6,
-                    "padding": 0,
-                    "font": "Arial",
-                    "weight": "Regular",
-                    "color": "#29334A",
-                    "fontSize": 16,
-                    "fontUnit": "Px",
-                    "letterSpacing": 0,
-                    "lineHeight": 1.6,
-                    "background": "#FFFFFF",
-                    "borderColor": "#A6AEAA",
-                    "borderWidth": 1,
-                    "radius": 24,
-                    "opacity": 100,
-                    "shadow": "None",
-                    "overlay": "#000000",
-                    "overlayOpacity": 0,
-                    "label": "Read the story",
-                    "url": "https://example.com/story",
-                    "fit": "Contain",
-                    "alt": "",
-                    "columns": 2
-                  }
-                }
-              }
-            ]
+            }
           }
         }
       ]
     }
   },
-  "version": 1
+  "version": 2
 }

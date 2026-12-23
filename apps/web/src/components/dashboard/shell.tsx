@@ -16,6 +16,7 @@ export const navigation = [
       { label: "Dashboard", href: "/dashboard", icon: "grid" },
       { label: "Posts", href: "/dashboard/posts", icon: "posts" },
       { label: "Subscribers", href: "/dashboard/subscribers", icon: "users" },
+      { label: "Media", href: "/dashboard/media", icon: "image" },
     ],
   },
   {

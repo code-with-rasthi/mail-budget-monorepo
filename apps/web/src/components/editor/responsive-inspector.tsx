@@ -2,6 +2,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 import type { BlockStyle } from "./mock-data";
 import { EditorIcon } from "./editor-icon";
+import { InspectorSection } from "./inspector-section";
 import {
   RESPONSIVE_GROUPS,
   hasResponsiveOverride,
@@ -11,15 +12,13 @@ import {
 } from "@/puck/shared/responsive-style";
 import styles from "./editor-shell.module.css";
 
-export type InspectorTab = "content" | "style" | "advanced";
 export const ResponsiveInspectorContext = createContext<{
   enabled: boolean;
   device: WebsiteDevice;
   setDevice: (device: WebsiteDevice) => void;
-  tab: InspectorTab;
   raw?: BlockStyle;
   write?: (patch: Partial<BlockStyle>) => void;
-}>({ enabled: false, device: "desktop", setDevice: () => {}, tab: "content" });
+}>({ enabled: false, device: "desktop", setDevice: () => {} });
 export const useResponsiveInspector = () => useContext(ResponsiveInspectorContext);
 export const deviceLabel = (device: WebsiteDevice) =>
   device.charAt(0).toUpperCase() + device.slice(1);
@@ -120,19 +119,53 @@ const visual = new Set([
   "stepHeading",
 ]);
 export function InspectorFields({ fields }: { fields: Partial<Record<string, ReactNode>> }) {
-  const { enabled, tab } = useResponsiveInspector();
+  const groups = new Map<string, [string, ReactNode][]>();
+  for (const [key, field] of Object.entries(fields)) {
+    if (
+      field == null ||
+      [
+        "name",
+        "style",
+        "anchor",
+        "cssClass",
+        "text",
+        "src",
+        "level",
+        "inlineContent",
+        "content",
+        "columnLayout",
+      ].includes(key)
+    )
+      continue;
+    // Slot fields render through the Layers and canvas. Custom fields and
+    // native object/array fields continue using Puck's own editors.
+    const title =
+      key === "hover"
+        ? "When the mouse is over it"
+        : ["icon", "iconStyle", "pageId", "newTab", "href"].includes(key)
+          ? "Link and icon"
+          : visual.has(key)
+            ? "Appearance"
+            : "Widget content";
+    const entries = groups.get(title) ?? [];
+    entries.push([key, field]);
+    groups.set(title, entries);
+  }
   return (
     <>
-      {Object.entries(fields)
-        .filter(([key]) => {
-          if (["name", "style", "anchor", "cssClass", "text", "src", "level"].includes(key))
-            return false;
-          if (!enabled) return true;
-          return tab === (visual.has(key) ? "style" : "content");
-        })
-        .map(([key, field]) => (
-          <div key={key}>{field}</div>
-        ))}
+      {[...groups].map(([title, entries]) => (
+        <InspectorSection
+          key={title}
+          title={title}
+          initiallyOpen={title === "Widget content" || title === "When the mouse is over it"}
+        >
+          <div className={styles.widgetFields}>
+            {entries.map(([key, field]) => (
+              <div key={key}>{field}</div>
+            ))}
+          </div>
+        </InspectorSection>
+      ))}
     </>
   );
 }

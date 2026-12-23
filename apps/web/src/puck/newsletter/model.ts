@@ -3,11 +3,19 @@ import type { BlockStyle } from "@/components/editor/mock-data";
 import type { SocialDisplay, SocialIconTone, SocialProfiles } from "./social-links";
 import type { ColumnLayout } from "../shared/columns";
 
+import type { EmailWidgetType } from "./widgets";
+import type { EmailAppearance } from "./email-appearance";
+import type { EmailMasthead } from "./masthead";
+
 type Shared = { name: string; style: BlockStyle };
-export type NewsletterProps = {
-  EmailHeader: Shared & { text: RichText };
-  EmailText: Shared & { text: RichText; inlineContent?: { html: RichText } };
-  EmailImage: Shared & { src: string };
+export type NewsletterProps = Record<EmailWidgetType, Shared & { label?: string }> & {
+  EmailSection: Shared & { content: Slot };
+  EmailContainer: Shared & { content: Slot };
+  EmailSpacer: Shared & { size: number };
+  EmailHeading: Shared & { text: string; inlineContent?: { html: string } };
+  EmailHeader: Shared & { text: RichText; masthead?: EmailMasthead };
+  EmailText: Shared & { text: RichText; inlineContent?: { html: string } };
+  EmailImage: Shared & { src: string; href?: string; crop?: import("../shared/image-crop").ImageCrop; masthead?: EmailMasthead };
   EmailButton: Shared;
   EmailDivider: Shared & { label?: string };
   EmailFooter: Shared & {
@@ -49,7 +57,11 @@ export type EmailHeaderImage = { src: string; alt: string };
 export type ReadOnlinePosition = "top" | "bottom";
 
 export type EmailDetails = {
+  layoutVersion?: 2;
   canvasColor?: string;
+  emailAppearance?: EmailAppearance;
+  subjectOverride?: string;
+  preheaderOverride?: string;
   readOnlinePosition?: ReadOnlinePosition;
   articleHeaderImage?: EmailHeaderImage;
   articleHeader?: Partial<ArticleHeaderVisibility>;

@@ -1,6 +1,7 @@
-import { check, type BlockSpec, type DocumentSpec } from './puck-document.js';
+import { check, checkInlineCopy, type BlockSpec, type DocumentSpec } from './puck-document.js';
 import { isSafeUrl } from './safe-url.js';
 import { checkColumnLayout } from './column-layout.js';
+import { checkImageCrop } from './image-crop.js';
 
 type Props = Record<string, unknown>;
 type Report = (field: string, message: string) => void;
@@ -231,9 +232,18 @@ export const WEBSITE_SPEC: DocumentSpec = {
       }),
     },
     ArticleByline: { slots: ['content'], check: block() },
-    Heading: { check: block(text('text', RICH_TEXT_MAX)) },
-    Text: { check: block(text('text', RICH_TEXT_MAX)) },
-    Image: { check: block(text('src', 2048)) },
+    Heading: { check: block(checkInlineCopy) },
+    Text: {
+      check: block((p, r) => {
+        checkInlineCopy(p, r);
+        if (p.accentColor !== undefined) check.string(p, 'accentColor', r, 32);
+      }),
+    },
+    Image: { check: block((p, r) => {
+      text('src', 2048)(p, r);
+      if (p.href !== undefined) text('href', 2048)(p, r);
+      checkImageCrop(p, r, false);
+    }) },
     Logo: {
       check: block(
         (p, r) => (text('src', 2048)(p, r), text('href', 2048)(p, r)),

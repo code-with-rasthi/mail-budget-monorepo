@@ -1,3 +1,4 @@
+import { isPaintHex } from "../shared/palette.ts";
 import { validTestimonials } from "./testimonials-model.ts";
 import type { ButtonIconName } from "./button-icons.ts";
 import { withHiddenScrollbars } from "../../lib/preview-scrollbars.ts";
@@ -45,7 +46,7 @@ export const defaultProcess: ProcessOptions = {
   showIcons: true,
 };
 export const safeHex = (value: unknown, fallback: string) =>
-  typeof value === "string" && /^#[a-f\d]{6}$/i.test(value) ? value : fallback;
+  isPaintHex(value) ? value : fallback;
 export const bounded = (value: unknown, fallback: number, min: number, max: number) =>
   typeof value === "number" && Number.isFinite(value)
     ? Math.min(max, Math.max(min, value))

@@ -223,6 +223,8 @@ export type BlockStyle = import("@/puck/shared/responsive-style").ResponsiveStyl
     gap: number;
     padding: number;
     font: string;
+    useSiteFont?: boolean;
+    useEmailFont?: boolean;
     weight: string;
     color: string;
     textGradient?: boolean;

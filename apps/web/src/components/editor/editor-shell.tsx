@@ -28,6 +28,7 @@ import {
 import {
   rebindTemplatePageLinks,
   templatePageTargets,
+  websiteSectionCatalog,
 } from "@/puck/website/templates/template-model";
 import { WebsiteTemplateContext } from "./website-template-context";
 import type { WebsiteCopySummary } from "./website-copies";
@@ -48,10 +49,13 @@ import {
 } from "@/puck/website/environment";
 import { cloneWebsiteBlocks } from "@/puck/website/document-utils";
 import { WebsitePreview } from "./website-preview";
+import { WebsitePublishDialog } from "./website-publish-dialog";
 import { newsletterConfig, NEWSLETTER_BLOCKS } from "@/puck/newsletter/config";
 import { EMAIL_COLUMN_TYPES, renderNewsletter } from "@/puck/newsletter/render";
 import type { NewsletterData } from "@/puck/newsletter/model";
 import { EditorIcon } from "./editor-icon";
+import { SiteAppearanceInspectorContext } from "./site-appearance-context";
+import { saveSiteAppearance, siteAppearance } from "@/puck/website/site-appearance";
 import { EditorSidebar, NavigationRail } from "./editor-sidebar";
 import { EditorDragProvider } from "./editor-drag";
 import { planElementDrop } from "./layer-drop";
@@ -62,17 +66,18 @@ import {
 import {
   deviceIcon,
   deviceLabel,
-  type InspectorTab,
 } from "./responsive-inspector";
 import { Disclosure, StyleInspector } from "./style-inspector";
 import { ColumnWidthsControl } from "./column-widths-control";
 import { websiteColumnWidths } from "@/puck/shared/grid";
 import { PageSettingsInspector } from "./page-settings-inspector";
+import { PageSeoDialog } from "./page-seo-dialog";
+import { pageSeo } from "@/puck/website/page-seo";
 import {
   pageShowsSitePart,
   setPageSitePartVisibility,
 } from "@/puck/website/page-site-parts";
-import type { WebsiteRoot } from "@/puck/website/model";
+import { websiteStyle, type WebsiteRoot } from "@/puck/website/model";
 import { EmailPreview, downloadEmailHtml } from "./email-preview";
 import {
   captureEditorSession,
@@ -93,7 +98,7 @@ import type {
 } from "./mock-data";
 import { EditorLoading } from "./editor-loading";
 import { PageDialog, type PageAction, type PageValues } from "./page-dialog";
-import { defaultPageLayouts } from "./workspace-defaults";
+import { blankWebsitePage, defaultPageLayouts } from "./workspace-defaults";
 import {
   addPage,
   renamePage,
@@ -111,12 +116,11 @@ import {
   downloadDraft,
   restartWorkspace,
   selectWebsiteCopy,
-  publishRemote,
   leaveEditor,
   type RemoteInfo,
 } from "./workspace-store";
-import { EditorMediaContext, type EditorMedia } from "./editor-media";
-import { uploadImage, MAX_IMAGE_BYTES } from "@/lib/upload";
+import { PublicationEditorMediaProvider } from "./editor-media";
+import { replaceImageSource } from "@/puck/shared/image-crop";
 import styles from "./editor-shell.module.css";
 import { useContentLibrary } from "@/content/store";
 import { articlePreviewRecord, emptyContentLibrary } from "@/content/fixtures";
@@ -234,9 +238,11 @@ export function EditorShell() {
           const source =
             action === "duplicate"
               ? saved.pages.find((page) => page.id === id)?.data
-              : defaultPageLayouts(saved.templateId, saved.pages).find(
-                  (layout) => layout.id === values.layout,
-                )?.data;
+              : values.layout === "blank"
+                ? blankWebsitePage()
+                : defaultPageLayouts(saved.templateId, saved.pages).find(
+                    (layout) => layout.id === values.layout,
+                  )?.data;
           if (!source) throw new Error("Choose a starting layout.");
           const data = clonePageData(source, newId);
           data.root.props = { ...data.root.props, title: values.name.trim() };
@@ -250,23 +256,7 @@ export function EditorShell() {
       }}
     />
   );
-  return remote ? <RemoteMedia remote={remote}>{editor}</RemoteMedia> : editor;
-}
-
-/** In API mode, images uploaded in the editor are stored in Cloudinary with the publication. */
-function RemoteMedia({ remote, children }: { remote: RemoteInfo; children: React.ReactNode }) {
-  const media = useMemo<EditorMedia>(
-    () => ({
-      maxBytes: MAX_IMAGE_BYTES,
-      upload: async (file) => {
-        const asset = await uploadImage(remote.publicationId, file);
-        if (!asset.url) throw new Error("Image uploads aren't available right now.");
-        return asset.url;
-      },
-    }),
-    [remote.publicationId],
-  );
-  return <EditorMediaContext.Provider value={media}>{children}</EditorMediaContext.Provider>;
+  return <PublicationEditorMediaProvider publicationId={remote?.publicationId}>{editor}</PublicationEditorMediaProvider>;
 }
 
 function DocumentEditor({
@@ -363,9 +353,9 @@ function EditorInterface({
   const [device, setDevice] = useState<WebsiteDevice | "phone">("desktop");
   const [zoom, setZoom] = useState(mode === "newsletter" ? "100%" : "Fit");
   const [fitZoom, setFitZoom] = useState(1);
-  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("content");
   const [columnTarget, setColumnTarget] = useState<"left" | "right">("left");
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [seoOpen, setSeoOpen] = useState(false);
   const [sectionLibrary, setSectionLibrary] = useState<{
     target: SectionTarget;
     initial?: string;
@@ -434,6 +424,7 @@ function EditorInterface({
     contentLibrary.records[0] ?? articlePreviewRecord
   ).draft;
   const siteParts: SiteParts = workspace.parts;
+  const appearance = useMemo(() => siteAppearance(siteParts.header, workspace.templateId), [siteParts.header, workspace.templateId]);
   const activePage = workspace.pages.find(
     (item) => pageView(item.id) === websiteTarget,
   );
@@ -484,6 +475,12 @@ function EditorInterface({
     : (design ?? { ...templates.website, id: workspace.templateId });
   const sectionDesign = design ?? websiteTemplates.get(DEFAULT_WEBSITE_TEMPLATE);
   const presets = sectionDesign?.presets ?? [];
+  const sectionCatalog = useMemo(
+    () => websiteSectionCatalog(websiteTemplates.list(), design?.id),
+    [design],
+  );
+  const heroPreset = sectionCatalog.find((item) => item.category === "Heroes");
+  const articlesPreset = sectionCatalog.find((item) => item.category === "Articles");
   const page: MockPage = {
     id: email ? "newsletter-template" : (activePage?.id ?? websiteTarget),
     name: email ? "Newsletter template" : documentNames[websiteTarget],
@@ -641,18 +638,52 @@ function EditorInterface({
     setLockedSection(null);
   }
   function applySection(id: string) {
-    if (!sectionLibrary || email || !activePage)
-      throw new Error("Open a website page to add a section.");
-    const preset = sectionDesign?.sections.find((item) => item.id === id);
-    if (!preset) throw new Error("Choose a section template.");
-    const result = insertSections(appState.data, preset.blocks, sectionLibrary.target);
-    pendingSelection.current = { selector: result.selector };
-    dispatch({ type: "setData", data: result.data });
+    if (!sectionLibrary) return;
+    insertSection(id, sectionLibrary.target);
     setSectionLibrary(null);
+  }
+  const defaultSectionTarget: SectionTarget = selectedItem &&
+    sections.some((item) => item.id === selectedItem.props.id)
+      ? { afterId: selectedItem.props.id }
+      : { end: true };
+
+  function insertSection(id: string, target: SectionTarget) {
+    if (email || !activePage)
+      throw new Error("Open a website page to add a section.");
+    const preset = sectionCatalog.find((item) => item.id === id);
+    if (!preset) throw new Error("Choose a section template.");
+    const origin = websiteTemplates.get(preset.templateId);
+    const blocks = rebindTemplatePageLinks(
+      preset.blocks,
+      templatePageTargets(origin, workspace.pages, origin?.id !== design?.id),
+    );
+    addSectionBlocks(blocks, target);
+  }
+  function addSectionBlocks(blocks: ComponentData[], target: SectionTarget) {
+    const result = insertSections(appState.data, blocks, target);
+    dispatch({
+      type: "set",
+      state: { data: result.data, ui: { ...appState.ui, isDragging: false, itemSelector: result.selector } },
+      recordHistory: true,
+    });
     setHoveredSection(null);
     setLockedSection(null);
-    setTab("pages");
-    setPanelOpen(true);
+    requestAnimationFrame(() => canvas.current?.querySelector(
+      `[data-budgetly-block-id="${CSS.escape(result.id)}"]`,
+    )?.scrollIntoView({ block: "nearest", inline: "nearest" }));
+  }
+  function addStarterElement(type: "Image" | "SubscribeForm", name: string) {
+    const props = api.config.components[type]?.defaultProps;
+    if (!props) return;
+    addSectionBlocks([{
+      type: "Section",
+      props: {
+        id: "starter-section",
+        name,
+        style: websiteStyle("Section", { contentWidth: true, padding: 24 }),
+        content: [{ type, props: { ...props, id: "starter-element" } }],
+      },
+    }], { end: true });
   }
   function moveBlock(offset: number) {
     if (!selector) return;
@@ -684,18 +715,7 @@ function EditorInterface({
     pendingSelection.current = { selector: null };
     dispatch({ type: "remove", zone: selector.zone, index: selector.index });
   }
-  const [publishing, setPublishing] = useState(false);
-  async function publish() {
-    if (!remote) return;
-    setPublishing(true);
-    try {
-      await publishRemote();
-    } catch {
-      /* The save notice shows why it didn't publish. */
-    } finally {
-      setPublishing(false);
-    }
-  }
+  const [publishOpen, setPublishOpen] = useState(false);
   function exportEmail() {
     const result = renderNewsletter(appState.data as NewsletterData, {
       article: sampleArticle,
@@ -705,8 +725,36 @@ function EditorInterface({
     else downloadEmailHtml(result.html);
   }
 
+  const zoomOptions = email ? ["75%", "100%", "125%"] : ["25%", "50%", "75%", "100%", "125%", "Fit"];
+  const zoomPercent = Math.round(canvasZoom * 100);
+  function stepZoom(direction: -1 | 1) {
+    const values = zoomOptions.filter((value) => value !== "Fit");
+    const next = direction > 0
+      ? values.find((value) => Number.parseInt(value) > zoomPercent)
+      : values.findLast((value) => Number.parseInt(value) < zoomPercent);
+    if (next) setZoom(next);
+  }
+  const zoomControl = (
+    <div className={styles.zoomControl}>
+      <select aria-label="Canvas zoom" value={zoom} onChange={(event) => setZoom(event.target.value)}>
+        {zoomOptions.map((value) => (
+          <option key={value} value={value}>{value === "Fit" ? `Fit (${zoomPercent}%)` : value}</option>
+        ))}
+      </select>
+      <EditorIcon name="chevron" size={11} />
+    </div>
+  );
+  const saved = ["All changes saved", "Saved on this browser", "Published"].includes(saveLabel);
+  const saveStatus = (
+    <span className={styles.workspaceStatus} data-saved={saved || undefined} role="status">
+      {email ? <span className={styles.previewDot} /> : <EditorIcon name="cloud-check" size={15} />}
+      <span title={saveLabel}>{!email && saved && saveLabel !== "Published" ? "Saved" : saveLabel}</span>
+    </span>
+  );
+
   return (
     <EmailArticleContext.Provider value={sampleArticle}>
+      <SiteAppearanceInspectorContext.Provider value={email ? null : appearance}>
       <WebsiteEnvironmentContext.Provider
         value={{
           articles: remoteArticles?.articles ?? publishedArticles(contentLibrary),
@@ -744,7 +792,7 @@ function EditorInterface({
           }
         >
           <div
-            className={`${styles.shell} ${!panelOpen ? styles.panelCollapsed : ""}`}
+            className={`${styles.shell} ${!email ? styles.websiteShell : ""} ${!panelOpen ? styles.panelCollapsed : ""}`}
           >
             <Link
               href={remote ? publicationWebsiteHref(remote.publicationId) : "/"}
@@ -819,7 +867,7 @@ function EditorInterface({
               <button
                 type="button"
                 className={styles.publishButton}
-                disabled={(!email && !remote) || publishing}
+                disabled={!email && !remote}
                 title={
                   email
                     ? "Download this newsletter as HTML"
@@ -827,9 +875,9 @@ function EditorInterface({
                       ? "Save and publish your website"
                       : "Publishing is available when you open the editor from your dashboard"
                 }
-                onClick={email ? exportEmail : publish}
+                onClick={email ? exportEmail : () => setPublishOpen(true)}
               >
-                {email ? "Export HTML" : publishing ? "Publishing…" : "Publish"}
+                {email ? "Export HTML" : "Publish"}
               </button>
             </div>
             <NavigationRail tab={tab} panelOpen={panelOpen} onTab={selectTab} />
@@ -859,38 +907,11 @@ function EditorInterface({
                 currentWebsiteId={workspace.instanceId}
                 currentWebsiteName={workspace.websiteName}
                 blocks={blocks}
+                onGlobalLayout={
+                  !email ? (target) => onTarget(target, captureEditorSession(api)) : undefined
+                }
                 websiteTools={
-                  !email ? (
-                    <div className={styles.websiteTools}>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onTarget("part:header", captureEditorSession(api))
-                        }
-                      >
-                        Edit global header
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onTarget("part:footer", captureEditorSession(api))
-                        }
-                      >
-                        Edit global footer
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onTarget(
-                            "article-template",
-                            captureEditorSession(api),
-                          )
-                        }
-                      >
-                        Edit article template
-                      </button>
-                    </div>
-                  ) : (
+                  email ? (
                     <div className={styles.websiteTools}>
                       <button
                         type="button"
@@ -914,27 +935,22 @@ function EditorInterface({
                         Use shared body
                       </button>
                     </div>
-                  )
+                  ) : undefined
                 }
 
                 onPreset={!email ? insertPreset : undefined}
                 onSectionLibrary={
+                  !email && activePage ? (initial) => openSectionLibrary(defaultSectionTarget, initial) : undefined
+                }
+                sectionCatalog={sectionCatalog}
+                onSectionInsert={
                   !email && activePage
-                    ? (initial) =>
-                        openSectionLibrary(
-                          selectedItem &&
-                            sections.some(
-                              (item) => item.id === selectedItem.props.id,
-                            )
-                            ? { afterId: selectedItem.props.id }
-                            : { end: true },
-                          initial,
-                        )
+                    ? (id, index) => insertSection(id, index === undefined ? defaultSectionTarget : { pageIndex: index })
                     : undefined
                 }
                 onAsset={
                   !email && selectedItem && "src" in selectedItem.props
-                    ? (src) => replaceProps({ src })
+                    ? (src) => replaceProps(replaceImageSource(src))
                     : undefined
                 }
                 onLayer={selectLayer}
@@ -1033,7 +1049,7 @@ function EditorInterface({
                   <span className={styles.breadcrumbDivider}>/</span>
                   <span>{page.path}</span>
                 </div>
-                <div className={styles.canvasTools}>
+                <div className={styles.canvasTools} role="toolbar" aria-label="Canvas controls">
                   <div className={styles.historyControls}>
                     <button
                       type="button"
@@ -1042,7 +1058,7 @@ function EditorInterface({
                       disabled={!history.hasPast}
                       onClick={history.back}
                     >
-                      ↶
+                      <EditorIcon name="undo" size={16} />
                     </button>
                     <button
                       type="button"
@@ -1051,7 +1067,7 @@ function EditorInterface({
                       disabled={!history.hasFuture}
                       onClick={history.forward}
                     >
-                      ↷
+                      <EditorIcon name="redo" size={16} />
                     </button>
                   </div>
                   <div
@@ -1078,9 +1094,24 @@ function EditorInterface({
                     ))}
                   </div>
                   {!email && (
-                    <span className={styles.canvasWidth}>
-                      {WEBSITE_WIDTHS[websiteDevice]} px
-                    </span>
+                    <>
+                      <div className={styles.zoomStep}>
+                        <button
+                          type="button" aria-label="Zoom out" title="Zoom out"
+                          disabled={zoomPercent <= 25} onClick={() => stepZoom(-1)}
+                        >
+                          <EditorIcon name="minus" size={14} />
+                        </button>
+                        {zoomControl}
+                        <button
+                          type="button" aria-label="Zoom in" title="Zoom in"
+                          disabled={zoomPercent >= 125} onClick={() => stepZoom(1)}
+                        >
+                          <EditorIcon name="plus" size={14} />
+                        </button>
+                      </div>
+                      {saveStatus}
+                    </>
                   )}
                 </div>
               </div>
@@ -1109,41 +1140,37 @@ function EditorInterface({
                       (item) => item.type === "SitePart",
                     ) && (
                       <div className={styles.emptyPageSections}>
-                        <strong>Start building this page</strong>
-                        <p>Choose a section template to get started.</p>
-                        <button
-                          type="button"
-                          onClick={() => openSectionLibrary({ end: true })}
-                        >
-                          ＋ Add first section
+                        <span className={styles.emptyPageIcon}><EditorIcon name="section" size={23} /></span>
+                        <strong>Your page is empty</strong>
+                        <p>Add a section or drag one from Templates.</p>
+                        <div className={styles.emptyPageStarters}>
+                          {heroPreset && <button type="button" onClick={() => insertSection(heroPreset.id, { end: true })}>
+                            <EditorIcon name="section" /> Hero
+                          </button>}
+                          {articlesPreset && <button type="button" onClick={() => insertSection(articlesPreset.id, { end: true })}>
+                            <EditorIcon name="posts" /> Articles
+                          </button>}
+                          <button type="button" onClick={() => addStarterElement("SubscribeForm", "Sign-up form")}>
+                            <EditorIcon name="mail" /> Sign-up form
+                          </button>
+                          <button type="button" onClick={() => addStarterElement("Image", "Picture")}>
+                            <EditorIcon name="image" /> Picture
+                          </button>
+                        </div>
+                        <button type="button" className={styles.browseEmptySections} onClick={() => selectTab("templates")}>
+                          Browse section templates
                         </button>
                       </div>
                     )}
                 </div>
               </div>
-              <footer className={styles.workspaceFooter}>
-                <span className={styles.workspaceStatus}>
-                  <span className={styles.previewDot} />
-                  {saveLabel}
-                </span>
-                <span className={styles.workspaceFooterPage}>
-                  {email ? "Email template" : `${workspace.pages.length} pages`}
-                </span>
-                <div className={styles.zoomControl}>
-                  <select
-                    aria-label="Canvas zoom"
-                    value={zoom}
-                    onChange={(event) => setZoom(event.target.value)}
-                  >
-                    {!email && <option>Fit</option>}
-                    {!email && <option>50%</option>}
-                    <option>75%</option>
-                    <option>100%</option>
-                    <option>125%</option>
-                  </select>
-                  <EditorIcon name="chevron" size={11} />
-                </div>
-              </footer>
+              {email && (
+                <footer className={styles.workspaceFooter}>
+                  {saveStatus}
+                  <span className={styles.workspaceFooterPage}>Email template</span>
+                  {zoomControl}
+                </footer>
+              )}
             </main>
             {selected && selectedStyle ? (
               <StyleInspector
@@ -1154,10 +1181,9 @@ function EditorInterface({
                 responsiveDevice={
                   !email ? { device: websiteDevice, setDevice } : undefined
                 }
-                activeTab={inspectorTab}
-                onTabChange={setInspectorTab}
                 block={selected}
                 blockType={selectedItem!.type}
+                contextLabel={`${selectedItem!.type.replace(/([a-z])([A-Z])/g, "$1 $2")} in ${api.getParentById(selected.id)?.props.name ?? page.name}`}
                 value={selectedStyle}
                 onChange={(patch) =>
                   replaceProps({ style: { ...selectedStyle, ...patch } })
@@ -1168,12 +1194,14 @@ function EditorInterface({
                     typeof selectedItem?.props.anchor === "string"
                       ? selectedItem.props.anchor
                       : "",
-                  ...("text" in selectedItem!.props
+                  ...("text" in selectedItem!.props && !selectedItem!.props.inlineContent
                     ? { text: String(selectedItem!.props.text) }
                     : {}),
                   ...("src" in selectedItem!.props
                     ? { src: String(selectedItem!.props.src) }
                     : {}),
+                  ...(selectedItem!.type === "Image" ? { href: String(selectedItem!.props.href ?? "") } : {}),
+                  ...(selectedItem!.type === "Button" ? { icon: String(selectedItem!.props.icon ?? "none") } : {}),
                   ...("level" in selectedItem!.props
                     ? { level: String(selectedItem!.props.level) }
                     : {}),
@@ -1231,9 +1259,7 @@ function EditorInterface({
                           </button>
                         </div>
                       )}
-                      <div className={styles.widgetFields}>
-                        <Puck.Fields />
-                      </div>
+                      <Puck.Fields />
                     </>
                   ) : undefined
                 }
@@ -1285,6 +1311,11 @@ function EditorInterface({
                 pageName={page.name}
                 saveLabel={saveLabel}
                 pagePath={activePage?.path}
+                appearance={activePage ? appearance : undefined}
+                onAppearanceChange={activePage ? (next) => changeWorkspace((current) => ({
+                  ...current,
+                  parts: { ...current.parts, header: saveSiteAppearance(current.parts.header, next) },
+                })) : undefined}
                 sitePartVisibility={
                   activePage
                     ? {
@@ -1307,6 +1338,8 @@ function EditorInterface({
                         setPageDialog({ action: "rename", id: activePage.id })
                     : undefined
                 }
+                onEditSeo={activePage ? () => setSeoOpen(true) : undefined}
+                allowIndexing={activePage ? pageSeo(appState.data).allowIndexing : undefined}
                 value={appState.data.root.props as Partial<WebsiteRoot>}
                 onApplyCss={
                   activePage
@@ -1358,10 +1391,9 @@ function EditorInterface({
               action={pageDialog.action}
               page={workspace.pages.find((item) => item.id === pageDialog.id)}
               pages={workspace.pages}
-              layouts={defaultPageLayouts(
-                workspace.templateId,
-                workspace.pages,
-              )}
+              layouts={[{ id: "blank", name: "Blank page" }, ...defaultPageLayouts(
+                workspace.templateId, workspace.pages,
+              )]}
               onClose={() => setPageDialog(null)}
               onCommit={(values) =>
                 onPageCommit(
@@ -1391,6 +1423,17 @@ function EditorInterface({
               onClose={() => setPreviewOpen(false)}
             />
           )}
+          {seoOpen && activePage && (
+            <PageSeoDialog value={pageSeo(appState.data)} pageName={activePage.name} path={activePage.path} publicationId={remote?.publicationId}
+              onClose={() => setSeoOpen(false)}
+              onSave={(seo) => {
+                dispatch({
+                  type: "replaceRoot",
+                  root: { ...appState.data.root, props: { title: activePage.name, ...appState.data.root.props, ...seo } },
+                });
+                setSeoOpen(false);
+              }} />
+          )}
           {previewOpen && email && (
             <EmailPreview
               data={appState.data as NewsletterData}
@@ -1399,10 +1442,13 @@ function EditorInterface({
               onClose={() => setPreviewOpen(false)}
             />
           )}
+          {publishOpen && remote && (
+            <WebsitePublishDialog publicationId={remote.publicationId} onClose={() => setPublishOpen(false)} />
+          )}
           <SectionInsertionControl />
           {sectionLibrary && (
             <SectionLibrary
-              design={sectionDesign}
+              items={sectionCatalog}
               location={
                 "afterId" in sectionLibrary.target
                   ? `Add below ${sections.find((item) => item.id === (sectionLibrary.target as { afterId: string }).afterId)?.name ?? "the selected section"}`
@@ -1418,6 +1464,7 @@ function EditorInterface({
           )}
         </SectionInsertionContext.Provider>
       </WebsiteEnvironmentContext.Provider>
+      </SiteAppearanceInspectorContext.Provider>
     </EmailArticleContext.Provider>
   );
 }

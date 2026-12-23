@@ -5,7 +5,7 @@ import {
   documentSchema,
   type PuckDocument,
 } from '../documents/puck-document.js';
-import { BODY_SPEC, EMAIL_LAYOUT_SPEC } from '../documents/post-documents.js';
+import { BODY_SPEC, EMAIL_LAYOUT_SPEC, hasUnsubscribe } from '../documents/post-documents.js';
 
 /** A newsletter template: starter body for new posts plus the email layout around it. */
 export interface NewsletterDesign {
@@ -34,7 +34,7 @@ export const designSchema = z
 
 /**
  * What a saved version must also satisfy, as the editor's `validateDesign`:
- * exactly one Newsletter body block and a footer (it holds the unsubscribe link).
+ * exactly one Article Content block and an unsubscribe widget (or a legacy footer).
  */
 export function saveProblems(design: NewsletterDesign): FieldError[] {
   const problems: FieldError[] = [];
@@ -54,13 +54,13 @@ export function saveProblems(design: NewsletterDesign): FieldError[] {
   if (top.filter((b) => b.type === 'EmailArticleBody').length !== 1) {
     problems.push({
       path: 'email',
-      message: 'Add exactly one Newsletter body block in Email layout',
+      message: 'Include Article Content exactly once in the email layout',
     });
   }
-  if (!top.some((b) => b.type === 'EmailFooter')) {
+  if (!hasUnsubscribe(top)) {
     problems.push({
       path: 'email',
-      message: 'Add an email footer with an unsubscribe link',
+      message: 'Add an Unsubscribe widget to the email layout',
     });
   }
   return problems;

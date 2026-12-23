@@ -4,7 +4,7 @@ import { AssetsService } from '../assets/assets.service.js';
 import { apiError } from '../common/errors.js';
 import { decodeCursor, toPage } from '../common/pagination.js';
 import { nextFreeSlug, slugFrom } from '../common/slugs.js';
-import { EMPTY_BODY } from '../documents/post-documents.js';
+import { EMPTY_BODY, hasUnsubscribe } from '../documents/post-documents.js';
 import type { PuckDocument } from '../documents/puck-document.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -13,6 +13,7 @@ import {
   canAssignAuthor,
   canEditPost,
   newlyAdded,
+  postEmailFields,
   publishProblems,
 } from './post-rules.js';
 import type {
@@ -106,6 +107,10 @@ function view<T extends SummaryRow>(row: T, assets: AssetsService) {
   const categories = categoryRows.map((c) => c.category);
   return {
     ...rest,
+    ...('emailLayout' in row ? postEmailFields({ ...row, emailLayout: row.emailLayout }) : {
+      emailSubject: row.emailSubject || row.title,
+      emailPreheader: row.emailSubject || row.emailPreheader ? row.emailPreheader : row.excerpt,
+    }),
     authorIds: authors.map((a) => a.id),
     authors,
     byline: byline(authors.map((a) => a.displayName)),
@@ -220,7 +225,7 @@ export class PostsService {
       : null;
     const emailLayout = fields.emailLayout !== undefined ? fields.emailLayout : template?.email;
     const emailBody = emailLayout?.content?.find((block) => block.type === 'EmailArticleBody');
-    const layoutWithHeader = emailLayout && emailBody && emailLayout.root.props.articleHeader === undefined
+    const layoutWithHeader = emailLayout && emailBody && emailLayout.root.props.layoutVersion !== 2 && emailLayout.root.props.articleHeader === undefined
       ? {
           ...emailLayout,
           root: {
@@ -237,6 +242,7 @@ export class PostsService {
       const post = await this.prisma.post.create({
         data: {
           ...fields,
+          ...postEmailFields({ title, excerpt: fields.excerpt ?? '', emailLayout: layoutWithHeader }),
           title,
           slug,
           body: (fields.body ??
@@ -294,6 +300,11 @@ export class PostsService {
       return await this.prisma.$transaction(async (tx) => {
         const data: Prisma.PostUncheckedUpdateManyInput = {
           ...fields,
+          ...postEmailFields({
+            title: fields.title ?? current.title,
+            excerpt: fields.excerpt ?? current.excerpt,
+            emailLayout: emailLayout === undefined ? current.emailLayout : emailLayout,
+          }),
           ...(body !== undefined && {
             body: body as unknown as Prisma.InputJsonValue,
           }),
@@ -364,6 +375,13 @@ export class PostsService {
         body: post.body as { content?: unknown[] },
         authors,
       });
+      const email = post.emailLayout as unknown as PuckDocument | null;
+      if (post.sendEmail && email?.root.props.layoutVersion === 2) {
+        if (email.content.filter((item) => item.type === 'EmailArticleBody').length !== 1)
+          problems.push({ path: 'emailLayout', message: 'Include Article Content exactly once' });
+        if (!hasUnsubscribe(email.content))
+          problems.push({ path: 'emailLayout', message: 'Add an Unsubscribe widget to the email layout' });
+      }
       if (problems.length)
         throw apiError(400, 'cannot_publish', problems[0].message, problems);
 
@@ -408,8 +426,7 @@ export class PostsService {
             coverUrl: post.coverUrl,
             body: post.body as Prisma.InputJsonValue,
             bodySchemaVersion: post.bodySchemaVersion,
-            emailSubject: post.emailSubject,
-            emailPreheader: post.emailPreheader,
+            ...postEmailFields(post),
             emailLayout: jsonOrNull(post.emailLayout),
             featured: post.featured,
             readingMinutes: post.readingMinutes,
@@ -435,6 +452,7 @@ export class PostsService {
           publishedAt: post.publishedAt ?? new Date(),
           publishedById: actor.userId,
           reviewRequestedAt: null,
+          ...postEmailFields(post),
         },
       });
       return view(await this.findFull(tx, actor.publicationId, postId), this.assets);

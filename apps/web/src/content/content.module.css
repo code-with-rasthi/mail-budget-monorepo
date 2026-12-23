@@ -49,7 +49,7 @@
   font-style: italic;
 }
 .body a {
-  color: #2370d5;
+  color: var(--email-link-color, #2370d5);
   text-decoration: underline;
 }
 .storyRail {

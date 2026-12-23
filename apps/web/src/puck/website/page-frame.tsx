@@ -4,6 +4,8 @@ import { useId, useMemo, type CSSProperties, type ReactNode } from "react";
 import type { WebsiteRoot } from "./model";
 import { pageSitePartAttributes } from "./page-site-parts";
 import { scopedPageCss } from "./page-custom-css";
+import { useSiteAppearance } from "./environment";
+import { resolveSiteColor, siteFontStack } from "./site-appearance";
 import styles from "./website-blocks.module.css";
 
 export function WebsitePageFrame({
@@ -17,6 +19,7 @@ export function WebsitePageFrame({
   customCss,
 }: Partial<WebsiteRoot> & { children: ReactNode }) {
   const scope = useId();
+  const appearance = useSiteAppearance();
   const css = useMemo(() => scopedPageCss(customCss, scope), [customCss, scope]);
   const page = (
     <div
@@ -28,7 +31,8 @@ export function WebsitePageFrame({
         {
           "--site-content-width": contentWidth + "px",
           "--site-gutter": gutter + "px",
-          background,
+          background: resolveSiteColor(background, appearance),
+          ...(appearance?.bodyFont ? { fontFamily: siteFontStack(appearance.bodyFont) } : {}),
           ...(fullHeight ? { minHeight: "100svh", display: "grid", paddingTop: 0 } : {}),
         } as CSSProperties
       }

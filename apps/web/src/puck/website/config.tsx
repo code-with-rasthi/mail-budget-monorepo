@@ -17,10 +17,10 @@ import { ButtonContent } from "./button-icon";
 import type { ButtonHoverStyle } from "./button-style";
 import { InspectorFields } from "@/components/editor/responsive-inspector";
 /* eslint-disable @next/next/no-img-element */
-import type { CSSProperties, ReactNode } from "react";
+import type { ComponentType, CSSProperties, ReactNode } from "react";
 import { Render, type Config, type Fields } from "@puckeditor/core";
 import { BlockFrame, CarouselWidget, MenuWidget, PostsWidget, SubscribeWidget } from "./widgets";
-import { useWebsiteEnvironment, WebsiteEnvironmentContext } from "./environment";
+import { useSiteAppearance, useWebsiteEnvironment, WebsiteEnvironmentContext } from "./environment";
 import {
   defaultCarousel,
   defaultQuery,
@@ -47,10 +47,16 @@ import { layoutAlignment } from "../shared/responsive-layout";
 import { resolveResponsiveStyle, WEBSITE_DEVICES } from "../shared/responsive-style";
 import articleStyles from "../../content/article-header.module.css";
 import { builderComponents } from "./builder-config";
+import { InlineCopy } from "../../components/editor/inline-copy";
+import { EditorImage } from "../../components/editor/editor-image";
+import { HEADING_LEVEL_OPTIONS, isHeadingLevel } from "../shared/heading-levels";
+import { safeHex } from "./builder-model";
+import { ColorPicker } from "@/components/editor/color-picker";
 import { testimonialComponents } from "./testimonials";
 import { teamCarousel } from "./team-carousel";
 import { WebsiteLink } from "./website-link";
 import { WebsitePageFrame } from "./page-frame";
+import { resolveSiteBlockStyle, resolveSitePaint } from "./site-appearance";
 export { WEBSITE_BLOCKS, websiteStyle } from "./model";
 export type { WebsiteProps, WebsiteBlockType } from "./model";
 export const safeLink = safeWebsiteLink;
@@ -179,6 +185,27 @@ const queryField: Fields<{ query: PostQuery }>["query"] = {
 const renderExtra = ({ fields }: { fields: Partial<Record<string, ReactNode>> }) => (
   <InspectorFields fields={fields} />
 );
+const copyFields = {
+  ...common,
+  text: { type: "textarea" },
+  inlineContent: { type: "custom", render: () => <></> },
+} as const;
+
+function WebsiteCopy({ text, inlineContent, level, accentColor, ...props }:
+  (WebsiteProps["Text"] & { level?: WebsiteProps["Heading"]["level"] }) &
+  Pick<Parameters<typeof BlockFrame>[0], "id" | "puck">) {
+  const { resolveHref } = useWebsiteEnvironment();
+  const tag = isHeadingLevel(level) ? level : "p";
+  return (
+    <BlockFrame {...props}>
+      <InlineCopy id={props.id} editing={props.puck.isEditing} as={tag}
+        className={`${styles.copy} ${styles.gradientCopy}`} resolveHref={resolveHref}
+        style={accentColor ? { "--text-accent": safeHex(accentColor, "inherit") } as CSSProperties : undefined}
+        text={text} html={inlineContent?.html} />
+    </BlockFrame>
+  );
+}
+
 const slotFields = { ...common, content: { type: "slot" } } as const;
 
 function SharedPart({ part, placement }: { part: "header" | "footer"; placement: BlockStyle }) {
@@ -246,7 +273,7 @@ function renderLayout(minEmptyHeight: number): Config<WebsiteProps>["components"
   };
 }
 
-export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
+const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
   root: {
     fields: {
       title: { type: "text" },
@@ -514,11 +541,10 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       label: "Heading",
       inline: true,
       fields: {
-        ...common,
-        text: { type: "textarea", contentEditable: true },
+        ...copyFields,
         level: {
           type: "select",
-          options: ["h1", "h2", "h3"].map((value) => ({ label: value, value })),
+          options: HEADING_LEVEL_OPTIONS,
         },
       },
       renderFields: renderExtra,
@@ -532,27 +558,30 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           lineHeight: 1.2,
         }),
       },
-      render: ({ text, level: Tag, ...props }) => (
-        <BlockFrame {...props}>
-          <Tag className={`${styles.copy} ${styles.gradientCopy}`}>{text as ReactNode}</Tag>
-        </BlockFrame>
-      ),
+      render: (props) => <WebsiteCopy {...props} level={isHeadingLevel(props.level) ? props.level : "h2"} />,
     },
     Text: {
       label: "Text",
       inline: true,
-      fields: { ...common, text: { type: "textarea", contentEditable: true } },
+      fields: {
+        ...copyFields,
+        accentColor: {
+          type: "custom", label: "Bold / highlight colour",
+          render: ({ value, onChange }) => (
+            <div>
+              <ColorPicker label="Bold / highlight colour" value={value ?? "#2370D5"} onChange={onChange} />
+              {value && <button type="button" onClick={() => onChange(undefined)}>Reset</button>}
+            </div>
+          ),
+        },
+      },
       renderFields: renderExtra,
       defaultProps: {
         name: "Text",
         text: "Share a thought, tell a story, or give your readers something to look forward to.",
         style: websiteStyle("Text", { lineHeight: 1.7 }),
       },
-      render: ({ text, ...props }) => (
-        <BlockFrame {...props}>
-          <p className={`${styles.copy} ${styles.gradientCopy}`}>{text as ReactNode}</p>
-        </BlockFrame>
-      ),
+      render: (props) => <WebsiteCopy {...props} />,
     },
     Image: {
       label: "Image",
@@ -568,21 +597,15 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           radius: 12,
         }),
       },
-      render: ({ src, ...props }) => (
-        <BlockFrame {...props}>
-          <img
-            className={styles.image}
-            src={safeImage(src)}
-            alt={props.style.alt}
-            style={{
-              objectFit: imageObjectFit(props.style.fit),
-              borderRadius: "inherit",
-              flex: props.style.heightMode !== "Hug" ? 1 : undefined,
-              minHeight: 0,
-            }}
-          />
-        </BlockFrame>
-      ),
+      render: ({ src, href, ...props }) => {
+        const picture = <EditorImage id={props.id} editing={props.puck.isEditing} className={styles.image} src={safeImage(src)} alt={props.style.alt}
+          style={{ objectFit: imageObjectFit(props.style.fit), borderRadius: "inherit",
+            flex: props.style.heightMode !== "Hug" ? 1 : undefined, minHeight: 0 }} />;
+        return <BlockFrame {...props}>
+          {href ? <WebsiteLink href={href} editing={props.puck.isEditing}
+            className={styles.imageLink}>{picture}</WebsiteLink> : picture}
+        </BlockFrame>;
+      },
     },
     Logo: {
       label: "Logo",
@@ -1253,6 +1276,50 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       render: ({ part, ...props }) => <SitePartBlock part={part} {...props} />,
     },
   },
+};
+
+function WebsiteBlockAppearance({
+  block,
+  blockType,
+  props,
+}: {
+  block: ComponentType<Record<string, unknown>>;
+  blockType: string;
+  props: Record<string, unknown>;
+}) {
+  const appearance = useSiteAppearance();
+  const Block = block;
+  if (!appearance) return <Block {...props} />;
+  const paint = resolveSitePaint({
+    hover: props.hover,
+    iconStyle: props.iconStyle,
+    accentColor: props.accentColor,
+    settings: props.settings,
+    chipStyle: props.chipStyle,
+    stepButtonStyle: props.stepButtonStyle,
+    stepHeading: props.stepHeading,
+    stepProgress: props.stepProgress,
+    ...(blockType === "ProcessSteps" ? { options: props.options } : {}),
+    ...(blockType === "Testimonials" ? { theme: props.theme } : {}),
+
+  }, appearance);
+  return (
+    <Block {...props} {...paint}
+      style={props.style ? resolveSiteBlockStyle(props.style as BlockStyle, appearance, blockType) : props.style}
+    />
+  );
+}
+
+// The same component adapters run in the editor, draft preview and published site.
+export const websiteConfig: typeof baseWebsiteConfig = {
+  ...baseWebsiteConfig,
+  components: Object.fromEntries(Object.entries(baseWebsiteConfig.components).map(([blockType, component]) => {
+    const block = component.render as ComponentType<Record<string, unknown>>;
+    return [blockType, {
+      ...component,
+      render: (props: Record<string, unknown>) => <WebsiteBlockAppearance block={block} blockType={blockType} props={props} />,
+    }];
+  })) as unknown as typeof baseWebsiteConfig.components,
 };
 
 function PageLinkField({ value, onChange }: { value?: string; onChange: (value: string) => void }) {

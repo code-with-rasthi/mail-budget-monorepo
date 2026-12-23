@@ -3,16 +3,387 @@
   --puck-color-azure-06: #ec633f;
   --puck-color-azure-09: #fff1eb;
 }
-.postList {
+.railViews {
+  display: grid;
+  gap: 4px;
+}
+.railViews button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 4px;
+  min-height: 49px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #676973;
+  font-size: 10px;
+}
+.railViews button[aria-pressed="true"] {
+  background: #fff0e9;
+  color: #bd4827;
+}
+.emailDocumentActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px;
+  border-top: 1px solid #ececf0;
+}
+.emailDocumentActions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 8px;
+  border: 1px solid #ececf0;
+  border-radius: 6px;
+  background: #fff;
+  font-size: 11px;
+}
+.emailDocumentActions button:hover:enabled {
+  background: #fff4ef;
+}
+.inboxFields {
+  display: grid;
+  gap: 8px;
+  padding-top: 0;
+}
+.inboxFields label {
+  display: grid;
+  gap: 4px;
+  font-size: var(--inspector-label-size, 12px);
+}
+.inboxFields input,
+.inboxFields textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid #eeedf1;
+  border-radius: 5px;
+  background: #f1f1f1;
+  color: var(--inspector-ink, #102b50);
+  font: inherit;
+}
+.inboxFields textarea {
+  resize: vertical;
+}
+.inboxFields .inboxPreview,
+.fullTemplatesLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: #fff1e9;
+  color: #a53f22;
+  font-size: var(--inspector-label-size, 12px);
+}
+.inboxFrom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.inboxFrom strong {
+  overflow: hidden;
+  padding: 5px 7px;
+  border-radius: 5px;
+  background: #f1f1f1;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.emailFonts {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+.envelopeHint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  font-size: var(--inspector-hint-size, 11px);
+  color: #216345;
+}
+.envelopeHint span[data-long] {
+  color: #925322;
+}
+.envelopeHint button {
+  margin-left: auto;
+  padding: 1px 0;
+  border: 0;
+  background: transparent;
+  color: #9b3d24;
+  text-decoration: underline;
+}
+.inboxDialog {
+  width: min(560px, calc(100vw - 28px));
+  max-height: calc(100dvh - 28px);
+  overflow: auto;
+  border-radius: 14px;
+}
+.inboxDialog form {
+  position: relative;
+  gap: 10px;
+}
+.inboxDialog .inboxClose {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: #f4f4f5;
+  font-size: 16px;
+}
+.inboxDialog .inboxFields label {
+  margin: 0;
+}
+.inboxRows {
+  overflow: hidden;
+  margin: 4px 0 0;
+  padding: 0;
+  border: 1px solid #e5e5eb;
+  border-radius: 8px;
+  list-style: none;
+}
+.inboxRow {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 66px;
+  padding: 9px 12px;
+  color: #2c3039;
+  font-size: 12px;
+}
+.inboxRow + .inboxRow {
+  border-top: 1px solid #e9e9ee;
+}
+.inboxRow[data-current] {
+  background: #fff3ec;
+}
+.inboxAvatar {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #e9edf8;
+  color: #455877;
+  font-weight: 600;
+}
+.inboxRow[data-current] .inboxAvatar {
+  background: #425a46;
+  color: #fff;
+}
+.inboxMessage {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+.inboxMessage > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inboxMessage span:last-child,
+.inboxTime {
+  color: #666978;
+  font-size: 11px;
+}
+.emailInspectorHint {
+  margin: 12px;
+  padding: 10px;
+  border-radius: 6px;
+  background: #fff1e9;
+  color: #80452e;
+}
+.sectionTemplates {
+  display: grid;
+  gap: 9px;
+  padding: 11px 10px 14px;
+}
+.sectionTemplates h2,
+.sectionTemplates h3 {
+  margin: 0;
+  color: #2d2e36;
+  font-size: 12px;
+  font-weight: 650;
+}
+.sectionSearch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: #f5f5f7;
+  color: #71727e;
+}
+.sectionSearch input {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  border: 0;
+  background: transparent;
+}
+.sectionFilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.sectionFilters button {
+  padding: 4px 7px;
+  border: 0;
+  border-radius: 14px;
+  background: #f4f4f5;
+  color: #444751;
+  font-size: 10px;
+}
+.sectionFilters button[aria-pressed="true"] {
+  background: #252831;
+  color: #fff;
+}
+.sectionCategory {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.sectionCategory button {
+  padding: 1px 2px;
+  border: 0;
+  background: transparent;
+  color: #a84224;
+  font-size: 10px;
+}
+.sectionCards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.sectionCard {
+  display: grid;
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  touch-action: none;
+  font-size: 10px;
+}
+.sectionCard:hover:enabled .sectionThumbnail {
+  border-color: #e15c36;
+}
+.sectionCard:disabled {
+  opacity: 0.55;
+}
+.sectionThumbnail {
+  display: grid;
+  min-width: 0;
+  aspect-ratio: 1.8;
+  overflow: hidden;
+  padding: 5px;
+  border: 1px solid #e5e5e9;
+  border-radius: 6px;
+  background: #f7f7f8;
+}
+.sectionThumbnail[data-category="Header"] {
+  padding: 0;
+}
+.sectionThumbnail[data-tone="dark"] {
+  background: #25272c;
+  color: #ffffffa0;
+}
+.sectionImages {
+  display: flex;
+  gap: 3px;
+}
+.sectionImages span {
+  min-width: 0;
+  flex: 1;
+  background-position: center;
+  background-size: cover;
+}
+.sectionLines {
+  display: grid;
+  align-content: center;
+  gap: 5px;
+  padding-inline: 5px;
+  color: #747a88;
+}
+.sectionThumbnail[data-tone="dark"] .sectionLines {
+  color: inherit;
+}
+.sectionLines i {
+  display: block;
+  height: 2px;
+  background: currentColor;
+  opacity: 0.48;
+}
+.sectionLines i:first-child {
+  width: 48%;
+  height: 4px;
+  opacity: 0.9;
+}
+.sectionLines i:last-child {
+  width: 74%;
+}
+.fullTemplatesLink {
+  margin: 8px 10px;
+}
+.sectionTemplates .fullTemplatesLink {
+  margin: 0;
+}
+.startBlank {
+  display: block;
+  margin: 10px auto;
+  border: 1px solid #e2e4ea;
+  border-radius: 6px;
+  padding: 9px 16px;
+  background: white;
+  color: #35465a;
+  font-size: 13px;
+  cursor: pointer;
+}
+.startBlank:hover {
+  background: #fff4ef;
+  border-color: #ff704b;
+}
+.unsubscribeNotice {
+  display: grid;
+  gap: 6px;
+  margin: 10px;
+  border-radius: 6px;
+  padding: 10px;
+  color: #794221;
+  background: #fff4ea;
+  font-size: 12px;
+}
+.unsubscribeNotice button {
+  text-align: left;
+  color: #a4411c;
+  font-weight: 600;
+}
+.templateList {
   max-height: 170px;
   overflow-y: auto;
   padding: 0 8px 10px;
 }
-.postList button {
+.templateList button {
   margin: 2px 0;
   width: 100%;
 }
-.postList span {
+.templateList span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -83,7 +454,7 @@
   display: grid;
   gap: 6px;
 }
-.mediaPicker img {
+.mediaPicker > img {
   width: 100%;
   max-height: 100px;
   object-fit: contain;
@@ -158,6 +529,57 @@
   border: 1px solid #ffddcd;
   border-radius: 5px;
   padding: 9px 14px;
+}
+.emptyEmailIcon {
+  display: inline-grid;
+  place-items: center;
+  width: 49px;
+  height: 49px;
+  margin-bottom: 14px;
+  border-radius: 9px;
+  background: #fff1e9;
+  color: #ba4c29;
+}
+.emptyBody:has(.emailStarters) {
+  padding-block: clamp(22px, 5cqw, 50px);
+  color: #5d5f67;
+}
+.emptyBody:has(.emailStarters) h2 {
+  color: #282a32;
+}
+.emailStarters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(71px, 1fr));
+  gap: 8px;
+  max-width: 465px;
+  margin-inline: auto;
+}
+.emailStarters button {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  min-height: 72px;
+  padding: 7px;
+  border: 1px solid #ececf0;
+  border-radius: 8px;
+  background: #fff;
+  color: #32343a;
+}
+.emailStarters button:hover:enabled {
+  border-color: #f1977b;
+  background: #fff6f1;
+}
+.emailStarters svg {
+  color: #ba4c29;
+}
+.emptyBody .browseSections {
+  margin: 8px auto 0;
+  background: transparent;
+  border: 0;
+  color: #a53f22;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .details {
   padding: 18px 16px;
@@ -300,14 +722,6 @@
 .columnPicker span {
   margin-right: auto;
 }
-.formattingButton {
-  padding: 8px 10px;
-  border: 1px solid #dfe4ec;
-  border-radius: 6px;
-  background: #f5f7fa;
-  color: #34445d;
-  font-size: 12px;
-}
 .formattingHint {
   margin: 0;
   color: #53627a;
@@ -326,7 +740,7 @@
 }
 .bodyFields {
   padding: 12px;
-  font-size: 11px;
+  font-size: var(--inspector-label-size, 12px);
 }
 .bodyInspectorFields {
   min-width: 0;
@@ -337,13 +751,13 @@
 .bodyFields :global(input),
 .bodyFields :global(select),
 .bodyFields :global(textarea) {
-  font-size: 11px !important;
+  font-size: var(--inspector-label-size, 12px) !important;
   border-color: #e5e7ed !important;
   border-radius: 5px !important;
 }
 .bodyFields :global(label) {
-  font-size: 11px !important;
-  color: #7d879a !important;
+  font-size: var(--inspector-label-size, 12px) !important;
+  color: var(--inspector-ink, #102b50) !important;
 }
 .bodyFields :global([contenteditable]) {
   font-size: 13px;
@@ -547,64 +961,31 @@
   cursor: not-allowed;
 }
 
-.richTextLinkForm {
-  position: fixed;
-  inset: auto;
-  margin: 0;
-  width: min(270px, 75vw);
-  padding: 12px;
-  border: 1px solid #dee3ed;
-  border-radius: 8px;
-  background: #fff;
-  color: #29334a;
-  box-shadow: 0 8px 30px #29334a24;
-  font-size: 12px;
-}
-.richTextLinkForm label {
-  display: grid;
-  gap: 5px;
-}
-.richTextLinkForm input {
-  width: 100%;
-  padding: 7px;
-  border: 1px solid #c9d1df;
-  border-radius: 4px;
-}
-.richTextLinkForm::backdrop {
-  background: transparent;
-}
-.richTextLinkForm form > div {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-  margin-top: 8px;
-}
-.richTextLinkForm button {
-  padding: 5px 8px;
-  border: 1px solid #dee3ed;
-  border-radius: 4px;
-  background: #fff;
-  color: inherit;
-  cursor: pointer;
-}
-.richTextLinkForm button[type="submit"] {
-  background: #29334a;
-  color: #fff;
-}
-.richTextLinkForm [role="alert"] {
-  margin-top: 5px;
-  color: #a23136;
-}
-
 .headerCopyField {
+  color: var(--inspector-ink, #102b50);
+  font-size: var(--inspector-label-size, 12px);
   display: grid;
   gap: 6px;
   padding: 4px 12px;
 }
 .headerCopyField textarea {
+  font: inherit;
+  color: inherit;
   min-height: 70px;
   padding: 8px;
   border: 1px solid #dfe2e8;
   border-radius: 5px;
   resize: vertical;
 }
+.publishAlongsideDelivery {
+  min-height: 34px;
+  padding: 0 11px;
+  border: 1px solid #e6e6ec;
+  border-radius: 7px;
+  background: white;
+  color: #4b4e5b;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.publishAlongsideDelivery:hover:enabled { background: #f6f6f8; }

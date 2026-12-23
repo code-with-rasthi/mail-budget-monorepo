@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { renderNewsletter, emailStyle, normalizedEmailStyle, emailUrl } from "./render.ts";
+import { defaultEmailMasthead, emailHeaderBanner, readEmailMasthead } from "./masthead.ts";
+import { customPaletteColor } from "../shared/palette.ts";
+import { darkPreviewSurface, darkPreviewText } from "../../components/editor/email-preview-theme.ts";
 
 const node = (type, props = {}) => ({
   type,
@@ -15,6 +18,102 @@ const footer = () =>
 const document = (content, details = {}) => ({
   root: { props: { subject: "Newsletter", preheader: "Hello", ...details } },
   content,
+});
+
+test("cropped pictures use the saved output and retain the original outside the email markup", () => {
+  const image = node("EmailImage", { src: "https://publication.test/cropped.png", crop: {
+    src: "https://publication.test/original.png", x: 0.25, y: 0, width: 0.75, height: 1,
+  } });
+  const result = renderNewsletter(document([image, footer()]));
+  assert.match(result.html, /src="https:\/\/publication\.test\/cropped\.png"/);
+  assert.doesNotMatch(result.html, /original\.png/);
+  assert.deepEqual(result.issues, []);
+});
+
+test("local raster crops can appear in the editor preview without entering email output", () => {
+  const src = "data:image/png;base64,AAAA";
+  const layout = document([node("EmailImage", { src }), footer()]);
+  assert.ok(renderNewsletter(layout, { allowLocalImages: true }).html.includes(src));
+  const exported = renderNewsletter(layout);
+  assert.ok(!exported.html.includes(src));
+  assert.ok(exported.issues.some(({ blockId }) => blockId === "EmailImage"));
+});
+
+test("image link settings preserve legacy unlinked images and validate authored destinations", () => {
+  const legacy = node("EmailImage", { src: "https://publication.test/image.jpg" });
+  const linked = { ...legacy, props: { ...legacy.props, href: "https://publication.test/story" } };
+  const render = (image) => renderNewsletter(document([image, footer()]));
+  assert.doesNotMatch(render(legacy).html, /<a[^>]+href="https:\/\/example\.com\/story"[^>]*><img/);
+  assert.match(render(linked).html, /<a href="https:\/\/publication\.test\/story"[^>]*><img/);
+  const invalid = render({ ...linked, props: { ...linked.props, href: "javascript:alert(1)" } });
+  assert.ok(invalid.issues.some(({ message }) => message.includes("image link URL")));
+  assert.doesNotMatch(invalid.html, /href="javascript:/);
+});
+
+test("customizes an existing header banner while retaining its source and sibling blocks", () => {
+  const header = node("EmailImage", { src: "/header.png", masthead: { ...defaultEmailMasthead, strength: 72,
+    logoSource: "custom", logoSrc: "/mark.png", logoAlt: "Publication mark", logoSize: 64, logoAlign: "right",
+    words: "Together with", lineLogoSrc: "/partner.png", lineLogoAlt: "Partner" } });
+  const section = node("EmailSection", { name: "Masthead", content: [header, node("EmailText", { text: "Still here" })] });
+  const data = document([section, footer()]);
+  assert.deepEqual(emailHeaderBanner(data), { banner: header, parentId: section.props.id });
+  const { html, issues } = renderNewsletter(data, { baseUrl: "https://publication.test" });
+  assert.deepEqual(issues, []);
+  assert.match(html, /data-email-masthead="photo" background="https:\/\/publication.test\/header.png"[^>]*align="right"/);
+  assert.match(html, /linear-gradient\(rgba\(21,35,21,0.72\)/);
+  assert.match(html, /data-email-logo="header"[^>]*alt="Publication mark" height="64"/);
+  assert.match(html, /Together with <img data-email-logo="attribution"[^>]*alt="Partner"/);
+  assert.match(html, /Still here/);
+});
+
+test("solid headers can omit photos, and legacy banners keep their image markup", () => {
+  const solid = node("EmailImage", { src: "", masthead: { ...defaultEmailMasthead, mode: "color",
+    backgroundColor: "#AABBCC", logoSource: "none", showLine: false } });
+  const legacy = node("EmailImage", { id: "original", name: "Banner", src: "https://publication.test/legacy.png" });
+  const { html, issues } = renderNewsletter(document([solid, legacy, footer()]));
+  assert.deepEqual(issues, []);
+  assert.match(html, /data-email-masthead="color" bgcolor="#AABBCC"/);
+  assert.match(html, /<img src="https:\/\/publication.test\/legacy.png"/);
+  assert.doesNotMatch(html, /linear-gradient|data-email-logo="header"|Powered by/);
+});
+
+test("custom picker colors survive email normalization and export as compatible six-digit colors", () => {
+  const custom = customPaletteColor("#2370D5");
+  const appearance = { colors: [{ source: "#2370D5", value: "#7B3030" }] };
+  const masthead = { ...defaultEmailMasthead, mode: "color", backgroundColor: custom,
+    tintColor: custom, logoSource: "none", showLine: false };
+  const header = node("EmailImage", { src: "", masthead });
+  const text = node("EmailText", { text: "Custom body", style: emailStyle({ color: custom, background: "#2370D5" }) });
+  const layout = document([header, text, footer()], { canvasColor: custom, emailAppearance: appearance });
+  assert.equal(readEmailMasthead(masthead).backgroundColor, custom);
+  assert.equal(normalizedEmailStyle(text.props.style).color, custom);
+  const { html, issues } = renderNewsletter(layout);
+  assert.deepEqual(issues, []);
+  assert.match(html, /data-email-masthead="color" bgcolor="#2370D5"/);
+  assert.match(html, /color:#2370D5/);
+  assert.match(html, /background-color:#7B3030/);
+  assert.doesNotMatch(html, /#2370D5FF/i);
+});
+
+test("rejects unsafe masthead media in the renderer", () => {
+  const { html, issues } = renderNewsletter(document([node("EmailImage", { src: "javascript:photo()", masthead: {
+    ...defaultEmailMasthead, logoSource: "custom", logoSrc: "javascript:logo()", lineLogoSrc: "javascript:line()",
+    words: "Together <with>",
+  } }), footer()]));
+  assert.equal(issues.length, 1);
+  assert.match(html, /Together &lt;with&gt;/);
+  assert.doesNotMatch(html, /javascript:/);
+});
+
+test("dark preview maps light neutral surfaces and preserves saturated backgrounds", () => {
+  assert.deepEqual(darkPreviewSurface([255, 255, 255]), [29, 31, 35]);
+  assert.deepEqual(darkPreviewSurface([240, 91, 56]), [240, 91, 56]);
+  assert.deepEqual(darkPreviewSurface([25, 35, 45]), [25, 35, 45]);
+  const lightInk = darkPreviewText([20, 20, 20], [29, 31, 35]);
+  assert.ok(lightInk.every((channel) => channel >= 145));
+  assert.deepEqual(darkPreviewText([255, 255, 255], [29, 31, 35]), [255, 255, 255]);
+  const darkInk = darkPreviewText([255, 255, 255], [240, 91, 56]);
+  assert.ok(darkInk.every((channel) => channel <= 75));
 });
 
 test("exports escaped content and metadata rather than interpreting it as HTML", () => {
@@ -47,6 +146,32 @@ test("exports inline italics, safely personalizes them, and preserves older plai
   assert.match(html, /An old &lt;em&gt;label&lt;\/em&gt;\./);
   assert.match(html, /<em>Dear Sara &amp; family,<\/em>/);
   assert.doesNotMatch(html, /href="javascript:bad"/);
+});
+
+test("formats only authored email copy, including nested headings, and resolves safe links", () => {
+  const data = document([
+    node("EmailSection", { content: [
+      node("EmailHeading", { text: "Legacy <u>title</u>" }),
+      node("EmailHeading", {
+        text: "Heading fallback",
+        inlineContent: { html: '<p><a href="/story"><strong>Read</strong> <em>this</em></a></p><p><s>old</s></p>' },
+      }),
+      node("EmailText", {
+        text: "Text fallback",
+        inlineContent: { html: '<p><u>Hi {{name}}</u> <a href="javascript:bad">here</a></p>' },
+      }),
+    ] }),
+    footer(),
+  ]);
+  const { html, issues } = renderNewsletter(data, {
+    baseUrl: "https://publication.test",
+    personalize: (text) => text.replace("{{name}}", "A & B"),
+  });
+  assert.deepEqual(issues, []);
+  assert.ok(html.includes("Legacy &lt;u&gt;title&lt;/u&gt;"));
+  assert.match(html, /<h2 [^>]*><a href="https:\/\/publication.test\/story"[^>]*><strong>Read<\/strong> <em>this<\/em><\/a><br><s>old<\/s><\/h2>/);
+  assert.ok(html.includes("<u>Hi A &amp; B</u>"));
+  assert.doesNotMatch(html, /javascript:|fallback/);
 });
 
 test("exports the publication footer with its saved styling and a recipient unsubscribe link", () => {

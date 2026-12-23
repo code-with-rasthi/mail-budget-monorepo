@@ -1,17 +1,23 @@
 "use client";
-/* eslint-disable @next/next/no-img-element */
-import type { CSSProperties, ReactNode } from "react";
+import { puckColorField } from "../components/editor/color-picker";
+import { useSiteAppearanceInspector } from "../components/editor/site-appearance-context";
+import type { CSSProperties } from "react";
 import type { Config, Fields } from "@puckeditor/core";
-import type { BodyProps, BodyStyle } from "./model";
-import { BODY_FONTS, BODY_HEADING_LEVELS, BODY_TYPES, defaultBodyHeadingStyle, defaultBodyStyle } from "./model";
-import { bodyButtonColors, bodyFont, labeledDivider, linearBackground, contentUrl, normalizedBodyStyle, renderBodyVideo, renderRichText } from "./render";
+import type { BodyHeadingLevel, BodyProps, BodyStyle } from "./model";
+import { BODY_FONTS, BODY_TYPES, bodyHeadingLevel, defaultBodyHeadingStyle, defaultBodyStyle } from "./model";
+import { HEADING_LEVEL_OPTIONS } from "../puck/shared/heading-levels";
+import { bodyButtonColors, bodyFont, labeledDivider, linearBackground, contentUrl, contentImageUrl, normalizedBodyStyle, renderBodyVideo } from "./render";
+import { EditorImage } from "../components/editor/editor-image";
 import { DEFAULT_EMAIL_IMAGE } from "../puck/newsletter/render";
 import styles from "./content.module.css";
-import { newsletterRichTextField } from "./newsletter-rich-text";
+import { InlineCopy } from "../components/editor/inline-copy";
 import { NewsletterBodyCanvas, useNewsletterBodyTarget, useNewsletterColumnDevice } from "./canvas";
 import type { EditorBlockOption } from "../components/editor/editor-model";
 import { COLUMN_SLOTS, columnDeviceWidths, columnTrackStyles } from "../puck/shared/columns";
 import { newsletterColumnWidths } from "./columns";
+import { useEmailAppearance } from "../puck/newsletter/email-appearance-context";
+import { emailBodyFont } from "../puck/newsletter/email-appearance";
+import { resolvePaletteColor, resolvePalettePaint } from "../puck/shared/palette";
 
 export const BODY_BLOCKS: EditorBlockOption[] = [
   { type: "BodyText", kind: "text", name: "Text", description: "Write and format your story" },
@@ -57,13 +63,13 @@ const styleField: Extract<Fields<{ style: BodyStyle }>["style"], { type: "object
       { label: "Regular", value: "normal" }, { label: "Italic", value: "italic" },
     ] },
     lineHeight: { type: "number", label: "Line height", min: 1, max: 3, step: 0.1 },
-    color: { type: "text", label: "Text colour" },
-    background: { type: "text", label: "Background colour" },
-    buttonFill: { type: "text", label: "Button fill" },
-    buttonTextColor: { type: "text", label: "Button text color" },
-    gradientTo: { type: "text", label: "Gradient end colour" },
+    color: puckColorField("Text colour"),
+    background: puckColorField("Background colour", true),
+    buttonFill: puckColorField("Button fill"),
+    buttonTextColor: puckColorField("Button text color"),
+    gradientTo: puckColorField("Gradient end colour"),
     gradientAngle: { type: "number", label: "Angle", min: 0, max: 360 },
-    borderColor: { type: "text", label: "Border color" },
+    borderColor: puckColorField("Border color"),
     borderWidth: { type: "number", label: "Border width", min: 0, max: 8 },
     padding: { type: "number", label: "Padding (px)", min: 0, max: 80 },
     radius: { type: "number", label: "Radius (px)", min: 0, max: 40 },
@@ -96,7 +102,7 @@ const textStyleKeys: (keyof BodyStyle)[] = [
 ];
 const textAppearance = appearance(textStyleKeys);
 const headingAppearance = appearance([...textStyleKeys, "fontWeight"]);
-function frameStyle(s: BodyStyle): CSSProperties {
+function frameStyle(s: BodyStyle, fontFamily = bodyFont(s.font)): CSSProperties {
   return {
     padding: s.padding,
     backgroundColor: s.background,
@@ -105,22 +111,25 @@ function frameStyle(s: BodyStyle): CSSProperties {
     lineHeight: s.lineHeight,
     textAlign: s.align,
     borderRadius: s.radius,
-    fontFamily: bodyFont(s.font),
+    fontFamily,
     fontStyle: s.fontStyle,
   };
 }
-function Copy({ html }: { html: ReactNode }) {
-  return typeof html === "string" ? (
-    <div dangerouslySetInnerHTML={{ __html: renderRichText(html) }} />
-  ) : (
-    <div>{html}</div>
-  );
+function useBodyStyle(value: Partial<BodyStyle>, heading?: BodyHeadingLevel) {
+  const emailAppearance = useEmailAppearance();
+  const siteAppearance = useSiteAppearanceInspector();
+  const appearance = emailAppearance ?? siteAppearance ?? undefined;
+  const style = resolvePalettePaint(normalizedBodyStyle(value, heading), appearance);
+  const font = emailBodyFont(style.font, emailAppearance, heading ? "BodyHeading" : "BodyText", true);
+  return { style, css: frameStyle(style, font), appearance };
 }
+const canvasField = { type: "custom" as const, render: () => <></> };
 function Video({ style, url, thumbnail, title, editing }: BodyProps["BodyVideo"] & { editing: boolean }) {
   const target = useNewsletterBodyTarget();
-  const html = renderBodyVideo({ url, thumbnail, title }, target, normalizedBodyStyle(style).radius, 552, undefined, true);
+  const surface = useBodyStyle(style);
+  const html = renderBodyVideo({ url, thumbnail, title }, target, surface.style.radius, 552, undefined, true);
   return (
-    <div style={frameStyle(normalizedBodyStyle(style))} onClick={editing && target === "email" ? (event) => event.preventDefault() : undefined}>
+    <div style={surface.css} onClick={editing && target === "email" ? (event) => event.preventDefault() : undefined}>
       {html ? <div dangerouslySetInnerHTML={{ __html: html }} /> : <p>Add a YouTube URL</p>}
     </div>
   );
@@ -130,11 +139,14 @@ export const bodyConfig: Config<BodyProps> = {
   root: {
     defaultProps: {},
     fields: {},
-    render: ({ children }) => (
-      <NewsletterBodyCanvas>
-        <div className={styles.body}>{children}</div>
-      </NewsletterBodyCanvas>
-    ),
+    render: function BodyRoot({ children }) {
+      const appearance = useEmailAppearance();
+      return (
+        <NewsletterBodyCanvas>
+          <div className={styles.body} style={appearance ? { "--email-link-color": resolvePaletteColor("#2370d5", appearance) } as CSSProperties : undefined}>{children}</div>
+        </NewsletterBodyCanvas>
+      );
+    },
   },
   components: {
     BodyText: {
@@ -142,42 +154,44 @@ export const bodyConfig: Config<BodyProps> = {
       fields: {
         ...common,
         style: textAppearance,
-        html: newsletterRichTextField,
+        html: canvasField,
       },
       defaultProps: {
         name: "Text",
         style: { ...defaultBodyStyle },
         html: "<p>Start writing your story…</p>",
       },
-      render: ({ style, html }) => (
-        <div style={frameStyle(normalizedBodyStyle(style))}>
-          <Copy html={html} />
-        </div>
-      ),
+      render: function BodyText({ id, puck, style, html }) {
+        const surface = useBodyStyle(style);
+        return <div style={surface.css}>
+          <InlineCopy id={id} editing={puck.isEditing} html={html} />
+        </div>;
+      },
     },
     BodyList: {
       label: "Bulleted list",
-      fields: { ...common, style: textAppearance, html: newsletterRichTextField },
+      fields: { ...common, style: textAppearance, html: canvasField },
       defaultProps: {
         name: "Bulleted list",
         style: { ...defaultBodyStyle },
         html: "<ul><li><p>List item</p></li></ul>",
       },
-      render: ({ style, html }) => (
-        <div style={frameStyle(normalizedBodyStyle(style))}>
-          <Copy html={html} />
-        </div>
-      ),
+      render: function BodyList({ id, puck, style, html }) {
+        const surface = useBodyStyle(style);
+        return <div style={surface.css}>
+          <InlineCopy id={id} editing={puck.isEditing} html={html} />
+        </div>;
+      },
     },
     BodyHeading: {
       label: "Heading",
       fields: {
         ...common,
         style: { ...headingAppearance, objectFields: { ...headingAppearance.objectFields, fontSize: fontSizeField } },
-        html: { type: "text", contentEditable: true, label: "Heading" },
+        html: canvasField,
         level: {
           type: "select",
-          options: BODY_HEADING_LEVELS.map((value) => ({ label: value.toUpperCase(), value })),
+          options: HEADING_LEVEL_OPTIONS,
         },
       },
       defaultProps: {
@@ -186,13 +200,13 @@ export const bodyConfig: Config<BodyProps> = {
         html: "A new idea",
         level: "h2",
       },
-      render: ({ style, html, level: Tag }) => {
-        const normalized = normalizedBodyStyle(style, Tag);
+      render: function BodyHeading({ id, puck, style, html, level }) {
+        const Tag = bodyHeadingLevel(level);
+        const surface = useBodyStyle(style, Tag);
         return (
-          <div style={frameStyle(normalized)}>
-            <Tag style={{ fontSize: "inherit", lineHeight: "inherit", fontWeight: normalized.fontWeight, margin: 0 }}>
-              {html as ReactNode}
-            </Tag>
+          <div style={surface.css}>
+            <InlineCopy id={id} editing={puck.isEditing} as={Tag} html={html}
+              style={{ fontSize: "inherit", lineHeight: "inherit", fontWeight: surface.style.fontWeight, margin: 0 }} />
           </div>
         );
       },
@@ -211,19 +225,15 @@ export const bodyConfig: Config<BodyProps> = {
         src: DEFAULT_EMAIL_IMAGE,
         alt: "Describe your image",
       },
-      render: ({ style, src, alt }) => (
-        <div style={frameStyle(normalizedBodyStyle(style))}>
-          {contentUrl(src, { web: true, image: true }) ? (
-            <img
-              src={contentUrl(src, { web: true, image: true })!}
-              alt={alt}
-              style={{ width: "100%", height: "auto", borderRadius: style.radius }}
-            />
-          ) : (
-            <p>Choose an image URL</p>
-          )}
-        </div>
-      ),
+      render: function BodyImage({ id, style, src, alt, href, puck }) {
+        const surface = useBodyStyle(style);
+        const url = contentImageUrl(src, { web: true, allowLocal: true });
+        const link = contentUrl(href, { web: true });
+        const picture = <EditorImage id={id} editing={puck.isEditing} src={url} alt={alt} style={{ width: "100%", height: "auto", borderRadius: style.radius }} fallback={<p>Choose an image URL</p>} />;
+        return <div style={surface.css}>
+          {url && link ? <a href={link} onClick={(event) => { if (puck.isEditing) event.preventDefault(); }}>{picture}</a> : picture}
+        </div>;
+      },
     },
     BodyVideo: {
       label: "YouTube video",
@@ -253,18 +263,19 @@ export const bodyConfig: Config<BodyProps> = {
         label: "Read more",
         href: "https://example.com",
       },
-      render: ({ style, label, href, puck }) => (
-        <div style={frameStyle(normalizedBodyStyle(style))}>
+      render: function BodyButton({ style, label, href, puck }) {
+        const surface = useBodyStyle(style);
+        return <div style={surface.css}>
           <a
             href={contentUrl(href, { web: true }) ?? "#"}
             onClick={puck.isEditing ? (event) => event.preventDefault() : undefined}
             className={styles.bodyButton}
-            style={bodyButtonColors(style)}
+            style={resolvePalettePaint(bodyButtonColors(style), surface.appearance)}
           >
             {label}
           </a>
-        </div>
-      ),
+        </div>;
+      },
     },
     BodyDivider: {
       label: "Divider",
@@ -274,13 +285,13 @@ export const bodyConfig: Config<BodyProps> = {
         style: appearance(["padding", "background", "borderWidth", "borderColor", "font", "fontStyle", "fontSize", "color"]),
       },
       defaultProps: { name: "Divider", style: { ...defaultBodyStyle } },
-      render: ({ style, label }) => {
-        const s = normalizedBodyStyle(style);
-        const stroke = s.borderColor ?? "#dce5ef";
+      render: function BodyDivider({ style, label }) {
+        const { style: s, css, appearance } = useBodyStyle(style);
+        const stroke = s.borderColor ?? resolvePaletteColor("#dce5ef", appearance);
         const width = Math.max(1, s.borderWidth ?? 1);
         const divider = labeledDivider(label, stroke, width);
         return (
-          <div style={frameStyle(s)}>
+          <div style={css}>
             {divider ? <div dangerouslySetInnerHTML={{ __html: divider }} /> :
               <hr style={{ border: 0, borderTop: `${width}px solid ${stroke}` }} />}
           </div>
@@ -303,6 +314,7 @@ export const bodyConfig: Config<BodyProps> = {
       render: function BodyColumns({ style, columnLayout, stackOnMobile, left, right, third, fourth }) {
         const target = useNewsletterBodyTarget();
         const device = useNewsletterColumnDevice();
+        const surface = useBodyStyle(style);
         const widths = newsletterColumnWidths({ columnLayout });
         const responsive = columnLayout !== undefined || (target === "email" && stackOnMobile !== undefined);
         const web = columnDeviceWidths(columnLayout, widths, [100]);
@@ -310,7 +322,7 @@ export const bodyConfig: Config<BodyProps> = {
           ? columnTrackStyles(widths, widths, stackOnMobile === false ? widths : [100])
           : columnTrackStyles(web.desktop, web.tablet, web.mobile);
         return (
-          <div style={frameStyle(normalizedBodyStyle(style))}>
+          <div style={surface.css}>
             <div className={responsive ? styles.responsiveColumns : styles.columns}
               data-channel={target} data-column-device={device} style={{ ...tracks, gap: style.gap } as CSSProperties}>
               {[left, right, third, fourth].slice(0, widths.length).map((Column, index) =>
@@ -328,11 +340,11 @@ export const bodyConfig: Config<BodyProps> = {
         content: { type: "slot", allow: [...BODY_TYPES] },
       },
       defaultProps: { name: "Container", style: { ...defaultBodyStyle }, content: [] },
-      render: ({ style, content: Content }) => {
-        const normalized = normalizedBodyStyle(style);
+      render: function BodyContainer({ style, content: Content }) {
+        const { style: normalized, css } = useBodyStyle(style);
         return (
           <div style={{
-            ...frameStyle(normalized),
+            ...css,
             backgroundImage: linearBackground(normalized),
             border: normalized.borderWidth ? `${normalized.borderWidth}px solid ${normalized.borderColor}` : undefined,
           }}>

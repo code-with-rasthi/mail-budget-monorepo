@@ -21,16 +21,50 @@
   line-height: inherit;
   white-space: pre-wrap;
 }
-.inlineCopy p {
-  margin: 0;
-  font: inherit;
-  color: inherit;
+.page :global(.ProseMirror) a {
+  color: var(--email-link-color, #2370d5);
 }
 .image {
   display: block;
   width: 100%;
   height: auto;
   border: 0;
+}
+.mastheadBanner {
+  display: grid;
+  align-content: center;
+  padding: 0 24px;
+  background-position: center;
+  background-size: cover;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.mastheadBanner img,
+.mastheadCredit img {
+  display: inline-block;
+  width: auto;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.mastheadCredit {
+  margin: 12px 0 0;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.mastheadCredit img {
+  height: 18px;
+  max-width: 160px;
+}
+.widgetPlaceholder {
+  display: inline-block;
+  padding: 3px 8px;
+  border: 1px dashed #c8cdd6;
+  border-radius: 4px;
+  color: #636d80;
+  background: #f6f7fa;
+  font: 12px/1.5 Arial, sans-serif;
+  letter-spacing: normal;
 }
 .missingImage {
   display: grid;

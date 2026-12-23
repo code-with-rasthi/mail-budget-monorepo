@@ -1,4 +1,5 @@
 "use client";
+import { puckColorField as colorField } from "@/components/editor/color-picker";
 import { InspectorFields } from "@/components/editor/responsive-inspector";
 import type { Config, Fields } from "@puckeditor/core";
 import type { ReactNode as Node } from "react";
@@ -9,7 +10,6 @@ import {
   defaultProcess,
   defaultProcessSteps,
   normalizeFormTheme,
-  safeHex,
   type FormTheme,
 } from "./builder-model";
 import { CustomHtmlWidget, FormWidget, ProcessWidget, RichTextWidget } from "./builder-widgets";
@@ -33,33 +33,7 @@ const bool = [
   { label: "Show", value: true },
   { label: "Hide", value: false },
 ];
-const colorField = (label: string): Fields<{ value: string }>["value"] => ({
-  type: "custom",
-  label,
-  render: ({ value, onChange }) => (
-    <div style={{ display: "flex", gap: 8 }}>
-      <input
-        aria-label={`${label} picker`}
-        type="color"
-        value={safeHex(value, "#2370D5")}
-        onChange={(event) => onChange(event.target.value)}
-      />
-      <input
-        aria-label={label}
-        value={value}
-        maxLength={32}
-        onChange={(event) => onChange(event.target.value)}
-        style={{
-          width: "100%",
-          minWidth: 0,
-          border: "1px solid #dce2ec",
-          borderRadius: 5,
-          padding: 6,
-        }}
-      />
-    </div>
-  ),
-});
+
 const codeField = (label: string, limit: number): Fields<{ value: string }>["value"] => ({
   type: "custom",
   label,
@@ -314,7 +288,7 @@ export const builderComponents: Pick<
     inline: true,
     fields: {
       ...common,
-      html: { type: "richtext", contentEditable: true, options: { heading: false } },
+      html: { type: "custom", render: () => <></> },
       accentColor: colorField("Bold / highlight colour"),
     },
     renderFields,

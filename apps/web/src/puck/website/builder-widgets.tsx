@@ -3,8 +3,9 @@ import { useEffect, useRef, useState, type CSSProperties, type ComponentProps } 
 import { ApiError } from "@/lib/api";
 import { submitSubscriberOnboarding } from "@/lib/subscriber-onboarding";
 import { BlockFrame } from "./widgets";
-import { useWebsiteEnvironment } from "./environment";
-import { renderRichText } from "../../content/render";
+import { useSiteAppearance, useWebsiteEnvironment } from "./environment";
+import { resolveSitePaint } from "./site-appearance";
+import { InlineCopy } from "../../components/editor/inline-copy";
 import {
   customHtmlDocument,
   normalizeFormTheme,
@@ -161,7 +162,9 @@ export function FormWidget({
     setSelectedStep(stepId);
   };
 
-  const t = normalizeFormTheme(theme);
+  const appearance = useSiteAppearance();
+  const normalizedTheme = normalizeFormTheme(theme);
+  const t = appearance ? resolveSitePaint(normalizedTheme, appearance) : normalizedTheme;
   const chips = normalizeFormChips(chipStyle, t);
   const navigation = normalizeFormNavigation(stepButtonStyle, t);
   const progress = normalizeFormProgress(stepProgress, t);
@@ -474,11 +477,7 @@ export function RichTextWidget({
         className={`${styles.richText} ${websiteStyles.gradientCopy}`}
         style={{ "--text-accent": safeHex(accentColor, "#2370D5") } as CSSProperties}
       >
-        {typeof html === "string" ? (
-          <div dangerouslySetInnerHTML={{ __html: renderRichText(html, { resolveHref }) }} />
-        ) : (
-          (html as React.ReactNode)
-        )}
+        <InlineCopy id={props.id} editing={props.puck.isEditing} html={html} resolveHref={resolveHref} />
       </div>
     </BlockFrame>
   );

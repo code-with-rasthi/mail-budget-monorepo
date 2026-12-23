@@ -1,7 +1,9 @@
-import type { Data, RichText, Slot } from "@puckeditor/core";
+import type { Data, Slot } from "@puckeditor/core";
 import type { Article } from "../puck/website/queries";
 import type { NewsletterData } from "../puck/newsletter/model";
 import type { ColumnLayout } from "../puck/shared/columns";
+import { HEADING_LEVELS, isHeadingLevel, type HeadingLevel } from "../puck/shared/heading-levels.ts";
+import type { ImageCrop } from "../puck/shared/image-crop";
 
 export const BODY_FONTS = ["Arial", "Georgia", "Times New Roman"] as const;
 export const DIVIDER_LABEL_LIMIT = 80;
@@ -25,8 +27,8 @@ export type BodyStyle = {
   radius: number;
   align: "left" | "center" | "right";
 };
-export const BODY_HEADING_LEVELS = ["h1", "h2", "h3", "h4", "h5", "h6"] as const;
-export type BodyHeadingLevel = (typeof BODY_HEADING_LEVELS)[number];
+export const BODY_HEADING_LEVELS = HEADING_LEVELS;
+export type BodyHeadingLevel = HeadingLevel;
 export const BODY_HEADING_SIZES: Record<BodyHeadingLevel, number> = {
   h1: 32,
   h2: 24,
@@ -37,17 +39,17 @@ export const BODY_HEADING_SIZES: Record<BodyHeadingLevel, number> = {
 };
 
 export function bodyHeadingLevel(value: unknown): BodyHeadingLevel {
-  return BODY_HEADING_LEVELS.find((level) => level === value) ?? "h2";
+  return isHeadingLevel(value) ? value : "h2";
 }
 
 type BodyHeadingStyle = Omit<BodyStyle, "fontSize"> & { fontSize?: number };
 
 type Shared = { name: string; style: BodyStyle };
 export type BodyProps = {
-  BodyText: Shared & { html: RichText };
-  BodyHeading: Omit<Shared, "style"> & { html: RichText; level: BodyHeadingLevel; style: BodyHeadingStyle };
-  BodyList: Shared & { html: RichText };
-  BodyImage: Shared & { src: string; alt: string };
+  BodyText: Shared & { html: string };
+  BodyHeading: Omit<Shared, "style"> & { html: string; level: BodyHeadingLevel; style: BodyHeadingStyle };
+  BodyList: Shared & { html: string };
+  BodyImage: Shared & { src: string; alt: string; href?: string; crop?: ImageCrop };
   BodyVideo: Shared & { url: string; thumbnail: string; title: string };
   BodyButton: Shared & { label: string; href: string };
   BodyDivider: Shared & { label?: string };
@@ -88,6 +90,9 @@ export type ArticleDocument = Article & {
   publishOnWeb?: boolean;
   sendEmail?: boolean;
 };
+
+export { postEmailFields } from "../puck/newsletter/email-envelope.ts";
+
 export type ArticleRecord = {
   id: string;
   draft: ArticleDocument;
