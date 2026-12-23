@@ -3,6 +3,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { api, ApiError, safeNext, type Me, type MePublication } from "@/lib/api";
 import { CATEGORIES, SITE_DOMAIN, slugify } from "@/lib/publication";
+import { replyDefaultNotice } from "@/lib/reply-address";
 import { imageProblem, uploadImage } from "@/lib/upload";
 import { AuthHeading, FormAlert, Loading, SubmitButton, TextField } from "./shell";
 import s from "./auth.module.css";
@@ -85,6 +86,7 @@ export function Onboarding() {
       {step === 1 && (
         <AddressStep
           details={details}
+          email={me.email}
           onBack={() => setStep(0)}
           onDone={(p) => {
             setPublication(p);
@@ -179,10 +181,12 @@ function DetailsStep({
 
 function AddressStep({
   details,
+  email,
   onBack,
   onDone,
 }: {
   details: { name: string; description: string; category: string };
+  email: string;
   onBack: () => void;
   onDone: (p: MePublication) => void;
 }) {
@@ -302,6 +306,9 @@ function AddressStep({
           >
             {note}
           </small>
+        </div>
+        <div className={s.field}>
+          <small>{replyDefaultNotice(email)}</small>
         </div>
         <div className={s.stepActions}>
           <button type="button" className={s.secondaryButton} onClick={onBack} disabled={busy}>

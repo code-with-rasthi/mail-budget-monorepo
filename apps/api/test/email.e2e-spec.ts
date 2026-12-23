@@ -163,6 +163,7 @@ describe('Newsletters by email (e2e)', () => {
         name: `${runId} Letters`,
         address: `${slug}@${newsletterDomain}`,
       });
+      expect(ada.message.replyTo).toMatchObject([{ address: `owner@${runId}.test` }]);
       expect(ada.subject).toBe('News for Ada');
       expect(ada.html).toContain('Hi Ada'); // first name only, escaped
       expect(ada.html).not.toContain('{{');
@@ -436,6 +437,18 @@ describe('Newsletters by email (e2e)', () => {
       const mail = mailbox.assertSent({ to: `owner@${runId}.test` });
       expect(mail.subject).toBe('[Test] Draft issue');
       expect(mail.html).toContain('Hi Owner');
+      expect(mail.message.replyTo).toMatchObject([{ address: `owner@${runId}.test` }]);
+
+      // Without a reply address the email still goes out, just without the header.
+      await as
+        .patch(`${base}/email-settings`, { replyToEmail: null })
+        .expect(200);
+      await as
+        .post(`${base}/posts/${created.body.id}/test-email`)
+        .expect(200);
+      const bare = mailbox.filter({ to: `owner@${runId}.test` }).at(-1)!;
+      expect(bare.subject).toBe('[Test] Draft issue');
+      expect(bare.message.replyTo).toHaveLength(0);
     });
 
     it('goes back to the free address when the domain is removed', async () => {

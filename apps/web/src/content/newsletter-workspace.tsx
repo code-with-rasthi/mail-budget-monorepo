@@ -17,6 +17,7 @@ import { publishArticle, updateArticleDraft } from "./library";
 import { saveAuthorProfile, upgradeAuthors, withArticleAuthors } from "./authors";
 import { AuthorPicker } from "./author-picker";
 import { CategoryPicker } from "./category-picker";
+import { MissingReplyNote } from "./missing-reply-note";
 import { PostEmailNote } from "./post-email-note";
 import { publishWarning, type PublishWarning, type SampleTarget } from "./sample-content";
 import { SampleContentDialog } from "./sample-content-dialog";
@@ -2037,6 +2038,14 @@ function NewsletterDetails(props: Extract<InterfaceProps, { welcome?: never }>) 
                   publicationId={props.remote.publicationId}
                   postId={props.remote.postId}
                   published={props.remote.everPublished}
+                />
+              )}
+              {props.remote.postId && (
+                <MissingReplyNote
+                  publicationId={props.remote.publicationId}
+                  sendEmail={article.sendEmail}
+                  everPublished={props.remote.everPublished}
+                  canEditSettings={props.remote.canEditSettings}
                 />
               )}
             </fieldset>

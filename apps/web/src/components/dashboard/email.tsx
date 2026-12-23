@@ -11,6 +11,7 @@ import { usePosts } from "@/dashboard/posts-api";
 import { useDashboard } from "@/dashboard/store";
 import { initials, type Publication } from "@/dashboard/model";
 import { api } from "@/lib/api";
+import { missingReplyAction, replyAddressHint } from "@/lib/reply-address";
 import { listSendingDomains, sendTestEmail, type SendingDomains } from "@/lib/email-sending";
 import { EmailDocument, type EmailPreviewChoice as Choice, type PreviewSource } from "./email-document";
 import { Icon } from "./icon";
@@ -129,6 +130,12 @@ function PublicationEmail({ publication }: { publication: Publication }) {
     return () => { active = false; };
   }, [attempt, publication.id]);
 
+  // Links from a post end in #reply-to-email, but the field only exists once settings load.
+  const loaded = !!saved;
+  useEffect(() => {
+    if (loaded && window.location.hash === "#reply-to-email") document.getElementById("reply-to-email")?.focus();
+  }, [loaded]);
+
   useEffect(() => {
     let active = true;
     listSendingDomains(publication.id)
@@ -192,6 +199,7 @@ function PublicationEmail({ publication }: { publication: Publication }) {
     draft.replyToEmail !== saved.replyToEmail || draft.trackOpens !== saved.trackOpens ||
     draft.trackClicks !== saved.trackClicks || draft.showReadOnline !== saved.showReadOnline ||
     draft.paywallPreview !== saved.paywallPreview;
+  const noReplyTo = !draft.replyToEmail?.trim();
   const isSender = tab === "sender";
   const dirty = isSender ? senderDirty : draft.defaultTemplateId !== saved.defaultTemplateId;
   const formId = "publication-email-settings";
@@ -307,14 +315,22 @@ function PublicationEmail({ publication }: { publication: Publication }) {
                     <Field label="Sender email">
                       <input value={sending?.sender.address ?? ""} placeholder="Unavailable" readOnly />
                     </Field>
-                    <Field label="Reply-to email">
-                      <input type="email" value={draft.replyToEmail ?? ""} placeholder="name@example.com" maxLength={254}
+                    <Field label="Reply-to email" hint={noReplyTo ? undefined : replyAddressHint(canEdit)}>
+                      <input id="reply-to-email" type="email" aria-describedby={noReplyTo ? "reply-to-warning" : undefined} value={draft.replyToEmail ?? ""} placeholder="name@example.com" maxLength={254}
                         disabled={!canEdit || saving} onChange={(event) => update({ replyToEmail: event.target.value || null })} />
                     </Field>
                     <Field label="Sending domain">
                       <input value={sending?.sender.address.split("@").at(-1) ?? ""} placeholder="Unavailable" readOnly />
                     </Field>
                   </div>
+                  {noReplyTo && (
+                    <div id="reply-to-warning" className={`${s.emailAttention} ${s.replyWarning}`} role="status">
+                      <div>
+                        <strong>Subscribers’ replies may be lost</strong>
+                        <p>Without a reply-to email, replies go to your sender email, which may not have an inbox. {missingReplyAction(canEdit)}</p>
+                      </div>
+                    </div>
+                  )}
                 </Panel>
                 <Panel className={s.emailSettingsCard}>
                   <header><div><h2>Email preferences</h2><p>Defaults for the newsletters you send.</p></div></header>

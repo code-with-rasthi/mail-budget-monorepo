@@ -8,6 +8,7 @@ import { makeId, type Publication } from "@/dashboard/model";
 import { useDashboard } from "@/dashboard/store";
 import { api, type ApiError } from "@/lib/api";
 import { publicationPostsHref } from "@/lib/editor-routes";
+import { replyDefaultNotice } from "@/lib/reply-address";
 import { CATEGORIES, siteUrl, slugify, type ApiPublication } from "@/lib/publication";
 import { Icon } from "./icon";
 import { Badge, Button, Field, Modal, Panel, Search, Tabs } from "./ui";
@@ -342,6 +343,7 @@ function CreatePublication({ onClose, onCreated }: { onClose: () => void; onCrea
           </div>
         </details>
         {error && !slugError && !nameError && <p className={s.error} role="alert">{error.message}</p>}
+        <p className={s.publicationDialogIntro}>{replyDefaultNotice(me.email)}</p>
         <div className={s.formActions}>
           <Button onClick={onClose} disabled={busy}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={busy || !name.trim() || !validAddress || checked?.available === false}>

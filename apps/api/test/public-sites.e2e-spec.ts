@@ -110,6 +110,8 @@ describe('Public sites (e2e)', () => {
       website: { version: 1 },
       posts: [],
     });
+    // The reply address starts as the owner's account email: never on the website.
+    expect(res.text).not.toContain(`owner@${runId}.test`);
     expect(
       res.body.website.pages.map((p: { path: string }) => p.path),
     ).toContain('/');

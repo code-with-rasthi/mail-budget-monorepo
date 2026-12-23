@@ -3803,6 +3803,7 @@
   margin-bottom: 12px;
 }
 .emailSettingsCard p,
+.emailSettingsCard .field small,
 .emailPreference small,
 .emailTemplateInfo p {
   color: var(--dashboard-muted);
@@ -3870,6 +3871,20 @@
 }
 .emailAttention p {
   color: var(--dashboard-action-ink);
+}
+.replyWarning {
+  margin: 14px 0 0;
+}
+.replyNote {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--dashboard-ink);
+}
+.replyNote:empty {
+  display: none;
+}
+.replyNote a {
+  text-decoration: underline;
 }
 .emailNotice {
   color: var(--dashboard-ink);

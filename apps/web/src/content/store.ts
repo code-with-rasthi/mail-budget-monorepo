@@ -41,6 +41,8 @@ export type RemotePost = {
   postId: string | null;
   canEditTemplates: boolean;
   canCreateCategories: boolean;
+  /** Owners and admins change the publication's email settings. */
+  canEditSettings: boolean;
   /** Editors and above publish; writers send posts for review. */
   canPublish: boolean;
   live: boolean;
@@ -197,13 +199,14 @@ export function changeContent(update: (library: ContentLibrary) => ContentLibrar
 
 const remoteInfo = (
   post: ApiFullPost | null,
-  options: Pick<RemotePost, "canPublish" | "canEditTemplates" | "canCreateCategories" | "publicationName" | "publicationSlug" | "emailPublication">,
+  options: Pick<RemotePost, "canPublish" | "canEditTemplates" | "canCreateCategories" | "canEditSettings" | "publicationName" | "publicationSlug" | "emailPublication">,
 ): RemotePost => ({
   publicationId: remote!.publicationId,
   postId: remote!.postId,
   canPublish: options.canPublish,
   canEditTemplates: options.canEditTemplates,
   canCreateCategories: options.canCreateCategories,
+  canEditSettings: options.canEditSettings,
   publicationName: options.publicationName,
   publicationSlug: options.publicationSlug,
   emailPublication: options.emailPublication,
@@ -272,6 +275,7 @@ async function openRemote() {
         canPublish: publication.permissions.includes("posts.publish"),
         canEditTemplates: publication.permissions.includes("templates.edit"),
         canCreateCategories: publication.permissions.includes("categories.manage"),
+        canEditSettings: publication.permissions.includes("publication.update"),
       }),
     });
     if (post) void loadRemoteCategories();
