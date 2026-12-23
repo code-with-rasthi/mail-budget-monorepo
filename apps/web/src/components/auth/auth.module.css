@@ -284,8 +284,26 @@
   font-weight: 500;
   text-decoration: none;
 }
-.switch a:hover {
+.switch a:hover,
+.linkButton:hover,
+.forgotLink:hover {
   text-decoration: underline;
+}
+.linkButton,
+.forgotLink {
+  color: #a74728;
+  font: inherit;
+  font-weight: 500;
+  text-decoration: none;
+}
+.linkButton {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.forgotLink {
+  justify-self: end;
 }
 .loading {
   display: flex;

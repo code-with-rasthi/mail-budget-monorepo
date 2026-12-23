@@ -153,6 +153,9 @@ export function LoginForm() {
             maxLength={128}
             error={error?.field("password")}
           />
+          <Link className={s.forgotLink} href="/forgot-password">
+            Forgot password?
+          </Link>
           <SubmitButton busy={busy}>{busy ? "Logging in…" : "Log in"}</SubmitButton>
         </EmailAuthForm>
       </div>
