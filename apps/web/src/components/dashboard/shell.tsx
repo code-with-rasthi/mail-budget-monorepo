@@ -248,12 +248,12 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     return (
       <>
         <div className={s.brand}>
-          <Link href="/dashboard" aria-label="Mail Budget dashboard">
+          <Link href="/dashboard" aria-label="Publinn dashboard">
             <svg className={s.brandMark} viewBox="0 0 26 22" aria-hidden="true">
               <path d="M1.2 19.6 8.4 2.2A2.4 2.4 0 0 1 12.8 4l-7.2 17.4a2.4 2.4 0 0 1-4.4-1.8Z" />
               <path d="M24.8 19.6 17.6 2.2A2.4 2.4 0 0 0 13.2 4l7.2 17.4a2.4 2.4 0 0 0 4.4-1.8Z" />
             </svg>
-            <strong>Mail Budget</strong>
+            <strong>Publinn</strong>
           </Link>
           <Button
             variant="ghost"

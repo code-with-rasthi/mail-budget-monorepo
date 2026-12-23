@@ -479,7 +479,7 @@
           },
           "articleHeaderImage": {
             "src": "/templates/email/avenue/masthead.png",
-            "alt": "Avenue. Powered by Mailbudget."
+            "alt": "Avenue. Powered by Publinn."
           },
           "articleHeaderStyles": {
             "cover": {
@@ -674,5 +674,5 @@
       ]
     }
   },
-  "version": 2
+  "version": 3
 }

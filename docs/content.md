@@ -12,7 +12,7 @@ Website preview and locally published articles resolve current publication profi
 
 Review the source default layout at `/templates/cloudline/articles/dummy-article-1`, or preview an edited post with **Preview website**. Share buttons use the article URL, not the editor URL. Production public URLs/SEO, member invitations and role enforcement remain backend work.
 
-Open `/content`, or choose **Newsletter** at the bottom of the website editor. Both open the themed Budgetly newsletter workspace: shared navigation rail, collapsible left panel, layers, central canvas and relevant controls on the right. One article record supplies the website and email main body. This remains a local authoring prototype without API delivery.
+Open `/content`, or choose **Newsletter** at the bottom of the website editor. Both open the themed Publinn newsletter workspace: shared navigation rail, collapsible left panel, layers, central canvas and relevant controls on the right. One article record supplies the website and email main body. This remains a local authoring prototype without API delivery.
 
 ## Try the flow
 

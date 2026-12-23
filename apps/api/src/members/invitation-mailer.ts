@@ -31,7 +31,7 @@ export class InvitationMailer {
     try {
       await this.mailer.send({
         from: {
-          name: 'Mail Budget',
+          name: 'Publinn',
           address: `no-reply@${this.config.platformDomain}`,
         },
         to,

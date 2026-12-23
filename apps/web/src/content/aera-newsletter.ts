@@ -205,7 +205,7 @@ export const aeraNewsletterTemplate: NewsletterDesign & { id: string; descriptio
           right: [{
             type: "EmailText",
             props: {
-              id: "aera-email-credit", name: "Mailbudget credit", text: "Powered by\nMailbudget",
+              id: "aera-email-credit", name: "Publinn credit", text: "Powered by\nPublinn",
               style: emailStyle({ padding: 0, background: black, color: white, fontSize: 11, align: "right" }),
             },
           }],

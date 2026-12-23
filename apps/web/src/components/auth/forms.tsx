@@ -120,7 +120,7 @@ export function LoginForm() {
   if (checking) return <Loading label="Checking your session…" />;
   return (
     <>
-      <AuthHeading title="Welcome to Mail Budget!">Publish. Grow. Connect.</AuthHeading>
+      <AuthHeading title="Welcome to Publinn!">Publish. Grow. Connect.</AuthHeading>
       <div className={s.authOptions}>
         {oauthError && !error && <FormAlert>{oauthError}</FormAlert>}
         <GoogleButton
@@ -157,7 +157,7 @@ export function LoginForm() {
         </EmailAuthForm>
       </div>
       <p className={s.switch}>
-        New to Mail Budget?{" "}
+        New to Publinn?{" "}
         <Link href={"/signup" + (params.get("next") ? "?next=" + encodeURIComponent(next) : "")}>
           Create an account
         </Link>

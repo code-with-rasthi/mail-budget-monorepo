@@ -1,5 +1,5 @@
 /**
- * Small client for the Mail Budget API (apps/api). The session lives in
+ * Small client for the Publinn API (apps/api). The session lives in
  * HttpOnly cookies set by the API, so every request sends credentials, and a
  * 401 is retried once after swapping the refresh cookie for fresh tokens.
  */
@@ -56,7 +56,7 @@ export async function api<T>(
     throw new ApiError(
       0,
       "network",
-      "We couldn’t reach Mail Budget. Check your connection and try again.",
+      "We couldn’t reach Publinn. Check your connection and try again.",
     );
   }
   if (res.status === 204) return undefined as T;

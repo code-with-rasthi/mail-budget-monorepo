@@ -402,7 +402,7 @@ export function downloadDraft(raw?: string) {
   const url = URL.createObjectURL(new Blob([content], { type: "application/json" }));
   const link = document.createElement("a");
   link.href = url;
-  link.download = "budgetly-workspace.json";
+  link.download = "publinn-workspace.json";
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

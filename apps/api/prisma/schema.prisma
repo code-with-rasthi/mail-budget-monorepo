@@ -1,4 +1,4 @@
-// Mail Budget database schema.
+// Publinn database schema.
 // Conventions: UUIDv7 ids, snake_case tables and columns, timestamptz everywhere,
 // child rows of a publication are deleted with it.
 

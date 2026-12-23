@@ -438,7 +438,7 @@ export function ContentEditor() {
     );
     const link = document.createElement("a");
     link.href = url;
-    link.download = "budgetly-newsletters.json";
+    link.download = "publinn-newsletters.json";
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -1308,7 +1308,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                 ? props.remote.postId
                   ? "Back to your posts"
                   : "Back to your email templates"
-                : "Back to Budgetly"
+                : "Back to Publinn"
             }
             onClick={(event) => {
               if (props.welcome) {

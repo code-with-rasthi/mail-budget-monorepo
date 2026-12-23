@@ -1,6 +1,6 @@
 # Infrastructure (AWS CDK)
 
-Everything that runs Mail Budget on AWS, written in TypeScript with the AWS Cloud Development Kit.
+Everything that runs Publinn on AWS, written in TypeScript with the AWS Cloud Development Kit.
 `cdk deploy` turns these files into CloudFormation stacks in the account and region named in
 [`cdk.json`](cdk.json) (`ap-southeast-2`, Sydney).
 

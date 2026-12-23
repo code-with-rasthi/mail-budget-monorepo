@@ -1,4 +1,4 @@
-# mail-budget
+# Publinn
 
 Monorepo for the newsletter platform: pnpm workspaces + Turborepo.
 

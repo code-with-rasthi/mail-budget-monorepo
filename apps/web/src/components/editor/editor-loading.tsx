@@ -5,10 +5,10 @@ import styles from "./editor-shell.module.css";
 export function EditorLoading() {
   return (
     <div className={styles.shell} aria-busy="true" aria-label="Loading editor">
-      <Link href="/" className={styles.homeButton} aria-label="Back to Budgetly">
+      <Link href="/" className={styles.homeButton} aria-label="Back to Publinn">
         <EditorIcon name="home" />
       </Link>
-      <header className={styles.header}>Budgetly Starter</header>
+      <header className={styles.header}>Publinn Starter</header>
       <div className={styles.publishToolbar}>
         <span>Website editor</span>
       </div>

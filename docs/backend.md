@@ -1,6 +1,6 @@
 # Backend implementation handoff
 
-Updated: 2026-12-10. Product: Budgetly, a publication platform with website and newsletter builders.
+Updated: 2026-12-10. Product: Publinn, a publication platform with website and newsletter builders.
 
 This is the backend build specification and integration boundary. **The backend features below are proposed work, not implemented endpoints.** `apps/api` currently contains a NestJS scaffold. Editors and public previews currently use browser storage and fixtures. Real invitations, permissions, subscriptions, publishing, domains and email delivery require server implementation.
 

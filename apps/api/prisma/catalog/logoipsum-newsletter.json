@@ -790,7 +790,7 @@
                       "props": {
                         "id": "logoipsum-issue-tools-list",
                         "name": "Trending tools list",
-                        "html": "<ul><li><strong>Focusly</strong> – blocks distracting sites while you do deep work</li><li><strong>Notetaker</strong> – turns meeting recordings into short summaries</li><li><strong>Budgetly</strong> – tracks team spending in one shared sheet</li><li><strong>Slides Lite</strong> – builds a clean deck from a written outline</li></ul>",
+                        "html": "<ul><li><strong>Focusly</strong> – blocks distracting sites while you do deep work</li><li><strong>Notetaker</strong> – turns meeting recordings into short summaries</li><li><strong>Tallysheet</strong> – tracks team spending in one shared sheet</li><li><strong>Slides Lite</strong> – builds a clean deck from a written outline</li></ul>",
                         "style": {
                           "color": "#637085",
                           "background": "transparent",
@@ -984,7 +984,7 @@
           },
           "articleHeaderImage": {
             "src": "/templates/logoipsum/newsletter/logoipsum-newsletter-banner.png",
-            "alt": "Logoipsum. Powered by Mailbudget."
+            "alt": "Logoipsum. Powered by Publinn."
           },
           "articleHeaderStyles": {
             "cover": {
@@ -1184,5 +1184,5 @@
       ]
     }
   },
-  "version": 4
+  "version": 5
 }

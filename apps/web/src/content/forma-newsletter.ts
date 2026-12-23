@@ -215,7 +215,7 @@ export const formaNewsletterTemplate: NewsletterDesign & { id: string; descripti
           headerText: false, title: false, subtitle: false, date: false, authors: false,
           readingTime: false, cover: true, readOnline: false,
         },
-        articleHeaderImage: { src: masthead, alt: "FORMA. Powered by Mailbudget." },
+        articleHeaderImage: { src: masthead, alt: "FORMA. Powered by Publinn." },
         articleHeaderStyles: { cover: { width: 600, radius: 0, align: "center" } },
       },
     },

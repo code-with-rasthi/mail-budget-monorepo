@@ -161,7 +161,7 @@ const body: BodyData = {
       list("logoipsum-issue-tools-list", "Trending tools list", [
         "<strong>Focusly</strong> – blocks distracting sites while you do deep work",
         "<strong>Notetaker</strong> – turns meeting recordings into short summaries",
-        "<strong>Budgetly</strong> – tracks team spending in one shared sheet",
+        "<strong>Tallysheet</strong> – tracks team spending in one shared sheet",
         "<strong>Slides Lite</strong> – builds a clean deck from a written outline",
       ]),
     ]),
@@ -199,7 +199,7 @@ export const logoipsumNewsletterTemplate: NewsletterDesign & { id: string; descr
         },
         articleHeaderImage: {
           src: logoipsumAssets.newsletterBanner,
-          alt: "Logoipsum. Powered by Mailbudget.",
+          alt: "Logoipsum. Powered by Publinn.",
         },
         articleHeaderStyles: {
           cover: { width: 600, radius: 7, align: "center" },

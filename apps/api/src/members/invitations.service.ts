@@ -155,7 +155,7 @@ export class InvitationsService {
       try {
         await this.mailer.send(
           invitation.email,
-          'Mail Budget team invitation',
+          'Publinn team invitation',
           `You have been invited to join a publication as ${invitation.role.toLowerCase()}. Open this link within seven days:\n\n${acceptUrl}`,
         );
         emailSent = true;
@@ -241,7 +241,7 @@ export class InvitationsService {
     try {
       await this.mailer.send(
         invitation.email,
-        'Verify your email for Mail Budget',
+        'Verify your email for Publinn',
         `Open this link in the same browser where you requested it. It expires in 15 minutes:\n\n${link.href}\n\nIf you did not request this email, you can ignore it.`,
       );
     } catch (error) {

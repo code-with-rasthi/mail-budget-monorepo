@@ -74,7 +74,7 @@ export function Onboarding() {
     <>
       {step === 0 && (
         <DetailsStep
-          greeting={firstName ? "Welcome, " + firstName + "!" : "Welcome to Mail Budget!"}
+          greeting={firstName ? "Welcome, " + firstName + "!" : "Welcome to Publinn!"}
           value={details}
           onDone={(v) => {
             setDetails(v);
