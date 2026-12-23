@@ -49,7 +49,7 @@
                       "props": {
                         "id": "logoipsum-issue-opening",
                         "name": "Issue introduction",
-                        "html": "<p><strong>Good morning, and welcome to the 2,140 people who joined us this week.</strong><br />Small teams are quietly beating big ones. New data shows groups of five to eight people ship work twice as often, and large companies are starting to copy them.</p><p><strong>Also today:</strong> a smarter way to plan your week, the first real rules for AI at work, and a ten-minute habit from one of our readers.</p><p><strong>In today’s brief:</strong></p>",
+                        "html": "<p><strong>Good morning. Add a line here to greet your readers.</strong><br />Introduce your main story in two or three sentences. Say what is new, who it affects, and why it is worth reading today.</p><p><strong>Also today:</strong> name two or three other things in this issue, so readers know what else to look for.</p><p><strong>In today’s brief:</strong></p>",
                         "style": {
                           "color": "#637085",
                           "background": "transparent",
@@ -67,7 +67,7 @@
                       "props": {
                         "id": "logoipsum-issue-brief-list",
                         "name": "In today’s brief",
-                        "html": "<ul><li>Small teams are beating big ones</li><li>The new rules of working with AI tools</li><li>A ten-minute habit for better ideas</li><li>Trending tools and everything else today</li></ul>",
+                        "html": "<ul><li>Your main story headline</li><li>Your technology story headline</li><li>Your reader tip headline</li><li>A line about the rest of this issue</li></ul>",
                         "style": {
                           "color": "#637085",
                           "background": "transparent",
@@ -142,8 +142,8 @@
                       "type": "BodyHeading",
                       "props": {
                         "id": "logoipsum-issue-workplace-title",
-                        "name": "Small teams are beating big ones",
-                        "html": "✱  Small teams are beating big ones",
+                        "name": "Your main story headline goes here",
+                        "html": "✱  Your main story headline goes here",
                         "level": "h2",
                         "style": {
                           "color": "#742D2C",
@@ -181,7 +181,7 @@
                       "props": {
                         "id": "logoipsum-issue-workplace-text",
                         "name": "Workplace story",
-                        "html": "<p>A new study of 1,200 companies found that teams of five to eight people ship work about twice as often as larger groups, and lose far less time to meetings.</p><p><strong>Why it matters:</strong> Smaller teams have fewer handoffs and can make decisions closer to the work.</p>",
+                        "html": "<p>Write two or three sentences about your main story. Say what happened, who it affects, and where the information comes from.</p><p><strong>Why it matters:</strong> Explain in one sentence why this story matters to your readers.</p>",
                         "style": {
                           "color": "#637085",
                           "background": "transparent",
@@ -198,8 +198,8 @@
                       "type": "BodyList",
                       "props": {
                         "id": "logoipsum-issue-workplace-takeaways",
-                        "name": "What small teams do differently",
-                        "html": "<ul><li>Give one person clear ownership of each decision.</li><li>Write down the next step so fewer conversations need a meeting.</li><li>Check what shipped at the end of each week.</li></ul>",
+                        "name": "Main story points",
+                        "html": "<ul><li>Add the first thing readers should remember.</li><li>Add a second point that supports your story.</li><li>Add a third point, or delete this line.</li></ul>",
                         "style": {
                           "color": "#637085",
                           "background": "transparent",
@@ -217,7 +217,7 @@
                       "props": {
                         "id": "logoipsum-issue-workplace-closing",
                         "name": "Workplace takeaway",
-                        "html": "<p><strong>Try this:</strong> Give one small team a goal it can own from start to finish, then see how quickly it gets to a useful first version.</p>",
+                        "html": "<p><strong>Try this:</strong> Suggest one small thing readers can do this week, and say what they might notice.</p>",
                         "style": {
                           "color": "#637085",
                           "background": "transparent",
@@ -292,8 +292,8 @@
                       "type": "BodyHeading",
                       "props": {
                         "id": "logoipsum-issue-partner-title",
-                        "name": "Plan your entire week in five minutes",
-                        "html": "✱  Plan your entire week in five minutes",
+                        "name": "Your partner’s headline goes here",
+                        "html": "✱  Your partner’s headline goes here",
                         "level": "h2",
                         "style": {
                           "color": "#742D2C",
@@ -331,7 +331,7 @@
                       "props": {
                         "id": "logoipsum-issue-partner-copy",
                         "name": "Partner feature copy",
-                        "html": "<p>Northwind brings your calendar, priorities, and team check-ins into one place so you can see what matters this week.</p><p><strong>A simpler weekly plan</strong></p>",
+                        "html": "<p>Describe your partner in one or two sentences. Say what they offer and why your readers might like it.</p><p><strong>A short line to introduce the points below</strong></p>",
                         "style": {
                           "color": "#637085",
                           "background": "transparent",
@@ -348,8 +348,8 @@
                       "type": "BodyList",
                       "props": {
                         "id": "logoipsum-issue-partner-list",
-                        "name": "Weekly planning steps",
-                        "html": "<ul><li>Pick the three things that need your attention.</li><li>Set aside time for work that needs focus.</li><li>Share the plan with your team.</li></ul>",
+                        "name": "Partner feature points",
+                        "html": "<ul><li>Add one thing your partner offers.</li><li>Add a second detail that helps readers decide.</li><li>Add a third detail, or delete this line.</li></ul>",
                         "style": {
                           "color": "#637085",
                           "background": "transparent",
@@ -424,8 +424,8 @@
                       "type": "BodyHeading",
                       "props": {
                         "id": "logoipsum-issue-technology-title",
-                        "name": "The new rules of working with AI tools",
-                        "html": "✱  The new rules of working with AI tools",
+                        "name": "Your technology headline goes here",
+                        "html": "✱  Your technology headline goes here",
                         "level": "h2",
                         "style": {
                           "color": "#742D2C",
@@ -463,7 +463,7 @@
                       "props": {
                         "id": "logoipsum-issue-technology-text",
                         "name": "Technology story",
-                        "html": "<p>Companies are writing their first real policies for AI at work. Most now say which tools people can use, what information can be shared, and when a person needs to review the result.</p><p><strong>What to look for:</strong></p>",
+                        "html": "<p>Write two or three sentences about a technology story. Explain what changed in plain words, and how it could affect the way your readers work.</p><p><strong>What to look for:</strong></p>",
                         "style": {
                           "color": "#637085",
                           "background": "transparent",
@@ -480,8 +480,8 @@
                       "type": "BodyList",
                       "props": {
                         "id": "logoipsum-issue-technology-list",
-                        "name": "AI rules at work",
-                        "html": "<ul><li>Use approved tools when working with company information.</li><li>Have a person review anything a customer will see.</li><li>Tell teammates when an AI tool helped produce the work.</li></ul>",
+                        "name": "Technology story points",
+                        "html": "<ul><li>Add the first thing readers should look for.</li><li>Add a second point in one short sentence.</li><li>Add a last point, or delete this line.</li></ul>",
                         "style": {
                           "color": "#637085",
                           "background": "transparent",
@@ -617,8 +617,8 @@
                       "type": "BodyHeading",
                       "props": {
                         "id": "logoipsum-issue-reader-title",
-                        "name": "A ten-minute habit for better ideas",
-                        "html": "✱  A ten-minute habit for better ideas",
+                        "name": "Your reader tip headline goes here",
+                        "html": "✱  Your reader tip headline goes here",
                         "level": "h2",
                         "style": {
                           "color": "#742D2C",
@@ -656,7 +656,7 @@
                       "props": {
                         "id": "logoipsum-issue-reader-intro",
                         "name": "Reader tip introduction",
-                        "html": "<p>This week’s tip comes from reader Sam Ortiz, a product lead in Leeds:</p>",
+                        "html": "<p>Say who sent this week’s tip, with their permission:</p>",
                         "style": {
                           "color": "#637085",
                           "background": "transparent",
@@ -692,7 +692,7 @@
                             "props": {
                               "id": "logoipsum-issue-reader-quote-text",
                               "name": "Quote text",
-                              "html": "“Every morning I write ten ideas on sticky notes before I open my inbox. Most are bad. About one a week is great, and that one is worth the other sixty-nine.”",
+                              "html": "“Add the reader’s tip here, in their own words. Two or three sentences work well. Check the quote with them before you send it.”",
                               "style": {
                                 "color": "#637085",
                                 "background": "transparent",
@@ -713,7 +713,7 @@
                       "props": {
                         "id": "logoipsum-issue-reader-outro",
                         "name": "Reader reply prompt",
-                        "html": "<p>Have a habit that works for you? <strong>Reply to this email</strong> and it could be featured next week.</p>",
+                        "html": "<p>Invite readers to send you a tip. <strong>Ask them to reply to this email</strong> and say how you will use it.</p>",
                         "style": {
                           "color": "#637085",
                           "background": "transparent",
@@ -790,7 +790,7 @@
                       "props": {
                         "id": "logoipsum-issue-tools-list",
                         "name": "Trending tools list",
-                        "html": "<ul><li><strong>Focusly</strong> – blocks distracting sites while you do deep work</li><li><strong>Notetaker</strong> – turns meeting recordings into short summaries</li><li><strong>Tallysheet</strong> – tracks team spending in one shared sheet</li><li><strong>Slides Lite</strong> – builds a clean deck from a written outline</li></ul>",
+                        "html": "<ul><li><strong>First tool</strong> – say what it does and who it helps</li><li><strong>Second tool</strong> – say what problem it solves</li><li><strong>Third tool</strong> – say how you have used it</li><li><strong>Fourth tool</strong> – say why readers might try it</li></ul>",
                         "style": {
                           "color": "#637085",
                           "background": "transparent",
@@ -867,7 +867,7 @@
                       "props": {
                         "id": "logoipsum-issue-digest-text",
                         "name": "Today’s short reads",
-                        "html": "<p><strong>Remote work:</strong> A survey of 5,000 workers found 58% would take a small pay cut to keep working from home.</p><p><strong>Four-day week:</strong> The UK’s largest trial finished its second year, and nine in ten companies kept the shorter week.</p><p><strong>Email:</strong> The average office worker now gets 117 emails a day, about one every four minutes.</p><p><strong>Hiring:</strong> Job posts asking for AI skills tripled this year, mostly in marketing and finance.</p>",
+                        "html": "<p><strong>First topic:</strong> Sum up a short story in one sentence, and link to where you read it.</p><p><strong>Second topic:</strong> Add another short story. Check any numbers before you include them.</p><p><strong>Third topic:</strong> Share one more update your readers would want to know about.</p><p><strong>Fourth topic:</strong> Finish with something lighter, or delete this line.</p>",
                         "style": {
                           "color": "#637085",
                           "background": "transparent",
@@ -944,7 +944,7 @@
                       "props": {
                         "id": "logoipsum-issue-highlights-list",
                         "name": "Weekly highlights",
-                        "html": "<ul><li>Read our last issue: <strong>Why the best managers say less</strong></li><li>This week’s guide: <strong>How to run a 15-minute weekly review</strong></li><li>From the archive: <strong>The meeting that should have been an email</strong></li></ul>",
+                        "html": "<ul><li>Add a link to your last issue: <strong>its headline</strong></li><li>Add a link to a useful guide: <strong>its title</strong></li><li>Add a link to an older post: <strong>its headline</strong></li></ul>",
                         "style": {
                           "color": "#637085",
                           "background": "transparent",
@@ -968,8 +968,8 @@
     "email": {
       "root": {
         "props": {
-          "subject": "Small teams are beating big ones",
-          "preheader": "Small teams, the new rules for AI at work, and a ten-minute habit for better ideas.",
+          "subject": "Your email subject goes here",
+          "preheader": "Write one short line that tells readers what is inside.",
           "canvasColor": "#F6F2F1",
           "readOnlinePosition": "top",
           "articleHeader": {
@@ -1091,8 +1091,8 @@
           "type": "EmailFooter",
           "props": {
             "id": "logoipsum-email-footer",
-            "name": "Logoipsum footer",
-            "text": "You’re receiving this because you subscribed to this newsletter.\n© Logoipsum. All rights reserved.",
+            "name": "Email footer",
+            "text": "You’re receiving this because you subscribed to this newsletter.",
             "unsubscribeLabel": "Unsubscribe",
             "unsubscribeUrl": "{{unsubscribe_url}}",
             "social": [
@@ -1176,13 +1176,12 @@
               "backgroundType": "gradient",
               "gradientTo": "#742D2C",
               "gradientAngle": 135,
-              "footerInset": 18,
-              "footerLogoHidden": true
+              "footerInset": 18
             }
           }
         }
       ]
     }
   },
-  "version": 5
+  "version": 6
 }

@@ -50,7 +50,7 @@
                 "props": {
                   "id": "aera-email-opening",
                   "name": "Introduction",
-                  "html": "<p>This month is about making room in our homes, our cities, and our days. Six short sections, about eight minutes to read.</p>",
+                  "html": "<p>Introduce this edition in two or three sentences. Say what it is about and roughly how long it takes to read.</p>",
                   "style": {
                     "color": "#414141",
                     "background": "transparent",
@@ -86,8 +86,8 @@
                 "type": "BodyText",
                 "props": {
                   "id": "aera-email-contents-0",
-                  "name": "Why empty rooms make us feel calm",
-                  "html": "<p>(01) &nbsp; <strong>Why empty rooms make us feel calm</strong></p>",
+                  "name": "Your main story headline",
+                  "html": "<p>(01) &nbsp; <strong>Your main story headline</strong></p>",
                   "style": {
                     "color": "#101010",
                     "background": "transparent",
@@ -104,8 +104,8 @@
                 "type": "BodyText",
                 "props": {
                   "id": "aera-email-contents-1",
-                  "name": "Briefly: four things worth knowing",
-                  "html": "<p>(02) &nbsp; <strong>Briefly: four things worth knowing</strong></p>",
+                  "name": "Briefly: a line about your short updates",
+                  "html": "<p>(02) &nbsp; <strong>Briefly: a line about your short updates</strong></p>",
                   "style": {
                     "color": "#101010",
                     "background": "transparent",
@@ -122,8 +122,8 @@
                 "type": "BodyText",
                 "props": {
                   "id": "aera-email-contents-2",
-                  "name": "Partner: Northline Studio",
-                  "html": "<p>(03) &nbsp; <strong>Partner: Northline Studio</strong></p>",
+                  "name": "Partner: your partner’s name",
+                  "html": "<p>(03) &nbsp; <strong>Partner: your partner’s name</strong></p>",
                   "style": {
                     "color": "#101010",
                     "background": "transparent",
@@ -140,8 +140,8 @@
                 "type": "BodyText",
                 "props": {
                   "id": "aera-email-contents-3",
-                  "name": "Seen this month",
-                  "html": "<p>(04) &nbsp; <strong>Seen this month</strong></p>",
+                  "name": "Seen: a line about your photos",
+                  "html": "<p>(04) &nbsp; <strong>Seen: a line about your photos</strong></p>",
                   "style": {
                     "color": "#101010",
                     "background": "transparent",
@@ -158,8 +158,8 @@
                 "type": "BodyText",
                 "props": {
                   "id": "aera-email-contents-4",
-                  "name": "Four things we are using",
-                  "html": "<p>(05) &nbsp; <strong>Four things we are using</strong></p>",
+                  "name": "Using: a line about your recommendations",
+                  "html": "<p>(05) &nbsp; <strong>Using: a line about your recommendations</strong></p>",
                   "style": {
                     "color": "#101010",
                     "background": "transparent",
@@ -176,8 +176,8 @@
                 "type": "BodyText",
                 "props": {
                   "id": "aera-email-contents-5",
-                  "name": "Before you go",
-                  "html": "<p>(06) &nbsp; <strong>Before you go</strong></p>",
+                  "name": "Before you go: a line about your closing question",
+                  "html": "<p>(06) &nbsp; <strong>Before you go: a line about your closing question</strong></p>",
                   "style": {
                     "color": "#101010",
                     "background": "transparent",
@@ -266,8 +266,8 @@
                 "type": "BodyHeading",
                 "props": {
                   "id": "aera-email-lead-title",
-                  "name": "Why empty rooms make us feel calm",
-                  "html": "Why empty rooms make us feel calm",
+                  "name": "Your main story headline goes here",
+                  "html": "Your main story headline goes here",
                   "level": "h2",
                   "style": {
                     "color": "#101010",
@@ -286,7 +286,7 @@
                 "props": {
                   "id": "aera-email-lead-intro",
                   "name": "Lead story",
-                  "html": "<p>Designers call it negative space. It gives the eye a place to rest. The same idea works on screens, pages, and calendars.</p><p><strong>Key points</strong></p>",
+                  "html": "<p>Write two or three sentences about your main story. Say what happened, who it affects, and what readers will learn.</p><p><strong>Key points</strong></p>",
                   "style": {
                     "color": "#414141",
                     "background": "transparent",
@@ -304,7 +304,7 @@
                 "props": {
                   "id": "aera-email-lead-points",
                   "name": "Bullet points",
-                  "html": "<ul><li>Clear one surface before you buy anything new.</li><li>Give the room one view to look toward.</li><li>Leave a little space between the things you keep.</li></ul>",
+                  "html": "<ul><li>Add the first thing readers should remember.</li><li>Add a second point that supports your story.</li><li>Add a third point, or delete this line.</li></ul>",
                   "style": {
                     "color": "#414141",
                     "background": "transparent",
@@ -322,7 +322,7 @@
                 "props": {
                   "id": "aera-email-lead-close",
                   "name": "Why it matters",
-                  "html": "<p><strong>Why it matters:</strong> Most of us add things to feel better. Making more room might work better.</p>",
+                  "html": "<p><strong>Why it matters:</strong> Explain in one or two sentences why this story matters to your readers.</p>",
                   "style": {
                     "color": "#414141",
                     "background": "transparent",
@@ -392,8 +392,8 @@
                 "type": "BodyText",
                 "props": {
                   "id": "aera-email-brief-0",
-                  "name": "A museum with no walls opens in Lisbon.",
-                  "html": "<p><strong>A museum with no walls opens in Lisbon.</strong><br>The collection sits in a public park and is free to visit.</p>",
+                  "name": "Your first short headline goes here.",
+                  "html": "<p><strong>Your first short headline goes here.</strong><br>Sum up this story in one sentence, with one fact you have checked.</p>",
                   "style": {
                     "color": "#414141",
                     "background": "transparent",
@@ -429,8 +429,8 @@
                 "type": "BodyText",
                 "props": {
                   "id": "aera-email-brief-1",
-                  "name": "The colour of the year is a quiet grey.",
-                  "html": "<p><strong>The colour of the year is a quiet grey.</strong><br>Calm tones are showing up in interiors again this year.</p>",
+                  "name": "Your second short headline goes here.",
+                  "html": "<p><strong>Your second short headline goes here.</strong><br>Tell readers what happened and why you noticed it.</p>",
                   "style": {
                     "color": "#414141",
                     "background": "transparent",
@@ -466,8 +466,8 @@
                 "type": "BodyText",
                 "props": {
                   "id": "aera-email-brief-2",
-                  "name": "Libraries are lending tools, not just books.",
-                  "html": "<p><strong>Libraries are lending tools, not just books.</strong><br>Drills, sewing machines, and cameras sit alongside the usual loans.</p>",
+                  "name": "Your third short headline goes here.",
+                  "html": "<p><strong>Your third short headline goes here.</strong><br>Add one useful detail, and a link if there is more to read.</p>",
                   "style": {
                     "color": "#414141",
                     "background": "transparent",
@@ -503,8 +503,8 @@
                 "type": "BodyText",
                 "props": {
                   "id": "aera-email-brief-3",
-                  "name": "Offices are getting smaller and greener.",
-                  "html": "<p><strong>Offices are getting smaller and greener.</strong><br>More room for plants and collaboration, with fewer desks.</p>",
+                  "name": "Your fourth short headline goes here.",
+                  "html": "<p><strong>Your fourth short headline goes here.</strong><br>Finish with something lighter, or delete this story.</p>",
                   "style": {
                     "color": "#414141",
                     "background": "transparent",
@@ -593,8 +593,8 @@
                 "type": "BodyHeading",
                 "props": {
                   "id": "aera-email-partner-title",
-                  "name": "Architecture tours for curious minds",
-                  "html": "Architecture tours for curious minds",
+                  "name": "Your partner’s headline goes here",
+                  "html": "Your partner’s headline goes here",
                   "level": "h2",
                   "style": {
                     "color": "#101010",
@@ -613,7 +613,7 @@
                 "props": {
                   "id": "aera-email-partner-intro",
                   "name": "Partner story",
-                  "html": "<p>Northline Studio runs small walking tours of the buildings that shaped modern cities, led by working architects.</p>",
+                  "html": "<p>Describe your partner in one or two sentences. Say what they offer and why your readers might like it.</p>",
                   "style": {
                     "color": "#414141",
                     "background": "transparent",
@@ -631,7 +631,7 @@
                 "props": {
                   "id": "aera-email-partner-points",
                   "name": "Bullet points",
-                  "html": "<ul><li>Small walking groups</li><li>Routes through modern streets and public spaces</li><li>Time for questions at every stop</li></ul>",
+                  "html": "<ul><li>Add one thing your partner offers</li><li>Add a second detail that helps readers decide</li><li>Add a third detail, or delete this line</li></ul>",
                   "style": {
                     "color": "#414141",
                     "background": "transparent",
@@ -733,9 +733,9 @@
                       "type": "BodyImage",
                       "props": {
                         "id": "aera-email-gallery-0",
-                        "name": "A new steel sculpture in Oslo.",
+                        "name": "A polished steel sculpture",
                         "src": "/templates/aera/chrome-sculpture.png",
-                        "alt": "A new steel sculpture in Oslo.",
+                        "alt": "A polished steel sculpture",
                         "style": {
                           "color": "#414141",
                           "background": "transparent",
@@ -753,7 +753,7 @@
                       "props": {
                         "id": "aera-email-caption-0",
                         "name": "Caption",
-                        "html": "<p>A new steel sculpture in Oslo.</p>",
+                        "html": "<p>Write a caption for your first photo.</p>",
                         "style": {
                           "color": "#414141",
                           "background": "transparent",
@@ -772,9 +772,9 @@
                       "type": "BodyImage",
                       "props": {
                         "id": "aera-email-gallery-1",
-                        "name": "Colour returns to fashion week.",
+                        "name": "A person in woven clothes holding a painted bowl",
                         "src": "/templates/aera/cultural-portrait.png",
-                        "alt": "Colour returns to fashion week.",
+                        "alt": "A person in woven clothes holding a painted bowl",
                         "style": {
                           "color": "#414141",
                           "background": "transparent",
@@ -792,7 +792,7 @@
                       "props": {
                         "id": "aera-email-caption-1",
                         "name": "Caption",
-                        "html": "<p>Colour returns to fashion week.</p>",
+                        "html": "<p>Write a caption for your second photo.</p>",
                         "style": {
                           "color": "#414141",
                           "background": "transparent",
@@ -811,9 +811,9 @@
                       "type": "BodyImage",
                       "props": {
                         "id": "aera-email-gallery-2",
-                        "name": "Glass towers, softer edges.",
+                        "name": "Glass towers seen from below",
                         "src": "/templates/aera/glass-tower.png",
-                        "alt": "Glass towers, softer edges.",
+                        "alt": "Glass towers seen from below",
                         "style": {
                           "color": "#414141",
                           "background": "transparent",
@@ -831,7 +831,7 @@
                       "props": {
                         "id": "aera-email-caption-2",
                         "name": "Caption",
-                        "html": "<p>Glass towers, softer edges.</p>",
+                        "html": "<p>Write a caption for your third photo.</p>",
                         "style": {
                           "color": "#414141",
                           "background": "transparent",
@@ -904,8 +904,8 @@
                 "type": "BodyHeading",
                 "props": {
                   "id": "aera-email-using-title",
-                  "name": "Four things we are using this month",
-                  "html": "Four things we are using this month",
+                  "name": "A headline for this list",
+                  "html": "A headline for this list",
                   "level": "h2",
                   "style": {
                     "color": "#101010",
@@ -924,7 +924,7 @@
                 "props": {
                   "id": "aera-email-using-list",
                   "name": "Bullet points",
-                  "html": "<ul><li><strong>Linen notebook</strong> – plain pages, no dates</li><li><strong>Sunrise lamp</strong> – wake with light instead of noise</li><li><strong>Quiet mode</strong> – one setting that hides every badge</li><li><strong>Ten-minute timer</strong> – tidy one surface a day</li></ul>",
+                  "html": "<ul><li><strong>First item</strong> – say what it is and why you like it</li><li><strong>Second item</strong> – say how you use it</li><li><strong>Third item</strong> – say who it is good for</li><li><strong>Fourth item</strong> – add one short tip</li></ul>",
                   "style": {
                     "color": "#414141",
                     "background": "transparent",
@@ -994,8 +994,8 @@
                 "type": "BodyHeading",
                 "props": {
                   "id": "aera-email-feedback-title",
-                  "name": "Was this edition useful?",
-                  "html": "Was this edition useful?",
+                  "name": "Ask your readers a short question",
+                  "html": "Ask your readers a short question",
                   "level": "h2",
                   "style": {
                     "color": "#101010",
@@ -1045,7 +1045,7 @@
                       "type": "BodyContainer",
                       "props": {
                         "id": "aera-email-feedback-pill-1",
-                        "name": "Yes, very",
+                        "name": "First answer",
                         "style": {
                           "color": "#414141",
                           "background": "#FFFFFF",
@@ -1063,8 +1063,8 @@
                             "type": "BodyText",
                             "props": {
                               "id": "aera-email-feedback-choice-1",
-                              "name": "Yes, very",
-                              "html": "Yes, very",
+                              "name": "First answer",
+                              "html": "First answer",
                               "style": {
                                 "color": "#101010",
                                 "background": "transparent",
@@ -1086,7 +1086,7 @@
                       "type": "BodyContainer",
                       "props": {
                         "id": "aera-email-feedback-pill-2",
-                        "name": "It was OK",
+                        "name": "Second answer",
                         "style": {
                           "color": "#414141",
                           "background": "#FFFFFF",
@@ -1104,8 +1104,8 @@
                             "type": "BodyText",
                             "props": {
                               "id": "aera-email-feedback-choice-2",
-                              "name": "It was OK",
-                              "html": "It was OK",
+                              "name": "Second answer",
+                              "html": "Second answer",
                               "style": {
                                 "color": "#101010",
                                 "background": "transparent",
@@ -1127,7 +1127,7 @@
                       "type": "BodyContainer",
                       "props": {
                         "id": "aera-email-feedback-pill-3",
-                        "name": "Not really",
+                        "name": "Third answer",
                         "style": {
                           "color": "#414141",
                           "background": "#FFFFFF",
@@ -1145,8 +1145,8 @@
                             "type": "BodyText",
                             "props": {
                               "id": "aera-email-feedback-choice-3",
-                              "name": "Not really",
-                              "html": "Not really",
+                              "name": "Third answer",
+                              "html": "Third answer",
                               "style": {
                                 "color": "#101010",
                                 "background": "transparent",
@@ -1170,7 +1170,7 @@
                 "props": {
                   "id": "aera-email-sign-off",
                   "name": "Sign-off",
-                  "html": "<p>Reply with your choice and tell us what you’d like to see next.</p><p>Until next month,<br><strong>The Aera team</strong></p>",
+                  "html": "<p>Ask readers to reply with one of the answers above. Then add a line about your next edition.</p><p>Write your sign-off here,<br><strong>Your name</strong></p>",
                   "style": {
                     "color": "#414141",
                     "background": "transparent",
@@ -1191,8 +1191,8 @@
     "email": {
       "root": {
         "props": {
-          "subject": "Aera — Making room",
-          "preheader": "Six short sections about space, design, and slowing down."
+          "subject": "Your email subject goes here",
+          "preheader": "Write one short line that tells readers what is inside."
         }
       },
       "content": [
@@ -1200,7 +1200,7 @@
           "type": "EmailColumns",
           "props": {
             "id": "aera-email-masthead",
-            "name": "AERA masthead",
+            "name": "Masthead",
             "columnLayout": {
               "desktop": [
                 65,
@@ -1246,8 +1246,8 @@
                 "type": "EmailText",
                 "props": {
                   "id": "aera-email-wordmark",
-                  "name": "AERA",
-                  "text": "AERA",
+                  "name": "Publication name",
+                  "text": "YOUR BRAND",
                   "style": {
                     "width": 552,
                     "height": 220,
@@ -1369,7 +1369,7 @@
           "type": "EmailFooter",
           "props": {
             "id": "aera-email-footer",
-            "name": "Aera footer",
+            "name": "Email footer",
             "text": "You get this email because you subscribed.",
             "unsubscribeLabel": "Unsubscribe",
             "unsubscribeUrl": "{{unsubscribe_url}}",
@@ -1457,5 +1457,5 @@
       ]
     }
   },
-  "version": 2
+  "version": 3
 }

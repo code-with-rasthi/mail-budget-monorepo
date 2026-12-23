@@ -7,6 +7,8 @@ import { getEmailSettings } from "./email-settings-api";
 import type { PostStatus } from "./model";
 import type { WebsiteOverview } from "./website-api";
 import type { Article } from "@/puck/website/queries";
+import { toArticle, type ApiFullPost } from "@/content/remote-post";
+import { publishWarning } from "@/content/sample-content";
 
 /** A post as GET /publications/:id/posts lists it (the body is left out). */
 export interface ApiPost {
@@ -49,8 +51,10 @@ export interface PostRow {
 }
 
 export const postsUrl = (publicationId: string) => "/publications/" + publicationId + "/posts";
-export const postEditorHref = (publicationId: string, postId: string) =>
-  "/content?publication=" + publicationId + "&post=" + postId;
+/** `goTo` is a field or block for the editor to open at (a SampleTarget). */
+export const postEditorHref = (publicationId: string, postId: string, goTo?: string) =>
+  "/content?publication=" + publicationId + "&post=" + postId +
+  (goTo ? "&goto=" + encodeURIComponent(goTo) : "");
 
 export function toPostRow(post: ApiPost): PostRow {
   const live = post.status === "PUBLISHED";
@@ -175,6 +179,12 @@ export function updatePost(
     method: "PATCH",
     body: { version: post.version, ...changes },
   });
+}
+
+/** The warning about leftover template content, or null when the post is ready to publish. */
+export async function postPublishWarning(publicationId: string, post: ApiPost) {
+  const full = await api<ApiFullPost>(postsUrl(publicationId) + "/" + post.id);
+  return publishWarning(toArticle(full), !!full.publishedAt);
 }
 
 export function publishPost(publicationId: string, post: ApiPost) {

@@ -590,7 +590,7 @@ test("Logoipsum's sample issue applies email canvas styling around its shared ed
   assert.doesNotMatch(web.html, /logoipsum-newsletter-banner/);
   assert.match(email.html, /href="https:\/\/publication\.example\/templates\/logoipsum\/articles\/demo-art-of-seeing-differently"[^>]*>Read online</);
   assert.ok(email.html.indexOf("Read online") < email.html.indexOf(banner));
-  assert.ok(email.html.indexOf(banner) < email.html.indexOf("Good morning, and welcome to the 2,140 people"));
+  assert.ok(email.html.indexOf(banner) < email.html.indexOf("Good morning. Add a line here"));
   assert.match(email.html, /<table class="email-frame"[^>]*bgcolor="#F6F2F1"/);
   assert.match(email.html, /border:1px solid #DFD0CC/);
   assert.equal(template.email.content[1].props.style.background, "transparent");
@@ -602,7 +602,7 @@ test("Logoipsum's sample issue applies email canvas styling around its shared ed
   assert.match(email.html, /bgcolor="#3B1716" style="[^"]*background-color:#3B1716;background-image:linear-gradient\(135deg, #3B1716, #742D2C\);/);
   assert.ok(web.html.includes("background-image:linear-gradient(135deg, #3B1716, #742D2C)"));
   assert.match(email.html, /background-color:transparent;[^"]*color:#FFFFFF;text-align:center;[^>]*>.*?Quick Hits/);
-  assert.doesNotMatch(email.html, /logo-light\.svg/);
+  assert.match(email.html, /logo-light\.svg" alt="Logoipsum"/); // the footer shows the publication's own logo
   assert.match(email.html, /email-footer-inset[^]*linear-gradient\(135deg, #3B1716, #742D2C\)[^]*<table role="presentation" align="center"[^]*instagram-light\.png[^]*12 Main Street[^]*{{unsubscribe_url}}/);
   const imagesIn = (blocks) => blocks.flatMap((block) =>
     block.type === "BodyContainer" ? imagesIn(block.props.content) : block.type === "BodyImage" ? [block] : [],
@@ -650,10 +650,10 @@ test("Avenue shares its editable dividers and serif headings across email and we
   assert.deepEqual(email.issues, []);
   assert.deepEqual(web.issues, []);
   assert.ok(email.html.indexOf("Read online") < email.html.indexOf("/avenue/masthead.png"));
-  assert.equal((email.html.match(/overflow-wrap:break-word;">Avenue<\/td>/g) ?? []).length, 3);
-  assert.equal((web.html.match(/overflow-wrap:break-word;">Avenue<\/td>/g) ?? []).length, 3);
+  assert.equal((email.html.match(/overflow-wrap:break-word;">•\u00a0•\u00a0•<\/td>/g) ?? []).length, 3);
+  assert.equal((web.html.match(/overflow-wrap:break-word;">•\u00a0•\u00a0•<\/td>/g) ?? []).length, 3);
   for (const html of [email.html, web.html]) {
-    assert.match(html, /font-family:Georgia,serif;font-style:italic;[^>]*>.*Five small changes for a calmer home/);
+    assert.match(html, /font-family:Georgia,serif;font-style:italic;[^>]*>.*Your first story headline goes here/);
     assert.match(html, /bgcolor="#D7C7BC"/);
   }
   assert.match(email.html, /12 Main Street/);

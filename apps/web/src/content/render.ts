@@ -9,7 +9,7 @@ export const escapeContent = (value: unknown) =>
     /[&<>"']/g,
     (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!,
   );
-const decodeEntities = (value: string) =>
+export const decodeEntities = (value: string) =>
   value.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (_, entity: string) => {
     if (entity[0] !== "#")
       return (

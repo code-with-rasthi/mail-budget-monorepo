@@ -8,6 +8,7 @@ import {
   deletePost,
   newPostTemplates,
   postEditorHref,
+  postPublishWarning,
   publishPost,
   requestReview,
   toPostRow,
@@ -16,6 +17,8 @@ import {
   usePosts,
   type PostRow,
 } from "@/dashboard/posts-api";
+import type { PublishWarning } from "@/content/sample-content";
+import { SampleContentDialog } from "@/content/sample-content-dialog";
 import { emailRate, useEmailSends } from "@/dashboard/email-sends";
 import { Icon } from "./icon";
 import { PostEmailStatus } from "./post-email-status";
@@ -224,6 +227,7 @@ export function PostsScreen() {
   const [creating, setCreating] = useState(false);
   const [viewingId, setViewingId] = useState<string | null>(null);
   const [removing, setRemoving] = useState<PostRow | null>(null);
+  const [sampleWarning, setSampleWarning] = useState<(PublishWarning & { row: PostRow }) | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // Rows changed in this session, so the list updates without a reload (null = deleted).
@@ -276,6 +280,28 @@ export function PostsScreen() {
     } finally {
       setBusy(false);
     }
+  }
+
+  const publish = (row: PostRow) =>
+    run(async () => toPostRow(await publishPost(pub, row.post)), "“" + row.title + "” is published.");
+
+  /** Publishes, unless the template's sample content is still there: then the writer decides. */
+  async function checkAndPublish(row: PostRow) {
+    setBusy(true);
+    setError("");
+    try {
+      const warning = await postPublishWarning(pub, row.post);
+      if (warning) {
+        setSampleWarning({ row, ...warning });
+        return;
+      }
+    } catch (err) {
+      setError((err as ApiError).message);
+      return;
+    } finally {
+      setBusy(false);
+    }
+    await publish(row);
   }
 
   return (
@@ -480,12 +506,7 @@ export function PostsScreen() {
             {canPublish && (viewing.status !== "Published" || viewing.note) && (
               <Button
                 disabled={busy}
-                onClick={() =>
-                  run(
-                    async () => toPostRow(await publishPost(pub, viewing.post)),
-                    "“" + viewing.title + "” is published.",
-                  )
-                }
+                onClick={() => void checkAndPublish(viewing)}
               >
                 {viewing.status === "Published"
                   ? "Publish changes"
@@ -537,6 +558,18 @@ export function PostsScreen() {
             </a>
           </div>
         </Modal>
+      )}
+      {sampleWarning && (
+        <SampleContentDialog
+          items={sampleWarning.items}
+          emails={sampleWarning.emails}
+          onGoTo={(target) => window.location.assign(postEditorHref(pub, sampleWarning.row.id, target))}
+          onContinue={() => {
+            setSampleWarning(null);
+            void publish(sampleWarning.row);
+          }}
+          onClose={() => setSampleWarning(null)}
+        />
       )}
       {removing && (
         <Modal title="Delete this post?" onClose={() => setRemoving(null)}>
