@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { apiError } from '../common/errors.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { SegmentRulesService } from './segment-rules.service.js';
 import type {
   CreateSegmentInput,
   UpdateSegmentInput,
@@ -58,7 +59,10 @@ function copyName(name: string, copies: { name: string }[]) {
 
 @Injectable()
 export class SegmentsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly rules: SegmentRulesService,
+  ) {}
 
   list(publicationId: string, q?: string) {
     // Prisma's contains maps to ILIKE. Treat search input as literal text.
@@ -112,6 +116,8 @@ export class SegmentsService {
     createdById: string,
     input: CreateSegmentInput,
   ) {
+    if (input.rules)
+      await this.rules.validateReferences(publicationId, input.rules);
     return this.prisma.segment
       .create({
         data: { publicationId, createdById, ...input },
@@ -140,6 +146,8 @@ export class SegmentsService {
       );
     }
 
+    if (changes.rules)
+      await this.rules.validateReferences(publicationId, changes.rules);
     const changed =
       type !== current.type ||
       (changes.rules && !isDeepStrictEqual(changes.rules, current.rules));

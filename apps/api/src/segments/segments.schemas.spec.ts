@@ -1,5 +1,6 @@
 import {
   createSegmentSchema,
+  previewQuerySchema,
   segmentRulesSchema,
   updateSegmentSchema,
 } from './segments.schemas.js';
@@ -10,6 +11,18 @@ const rules = { match: 'none', conditions: [], groups: [group] };
 const manual = { name: 'Imported', type: 'MANUAL' };
 
 describe('Segment inputs', () => {
+  it('defaults to five preview rows and accepts bounded cursor pages', () => {
+    expect(previewQuerySchema.parse({})).toEqual({ limit: 5 });
+    const after = '123e4567-e89b-42d3-a456-426614174000';
+    expect(previewQuerySchema.parse({ after, limit: '20' })).toEqual({
+      after,
+      limit: 20,
+    });
+    for (const limit of ['0', '2.5', '101']) {
+      expect(previewQuerySchema.safeParse({ limit }).success).toBe(false);
+    }
+  });
+
   it('allows group-only definitions, optional descriptions and partial edits', () => {
     expect(
       createSegmentSchema.parse({ name: ' Paid ', type: 'STATIC', rules }),
@@ -82,6 +95,7 @@ describe('Segment inputs', () => {
       { field: 'clicks', operator: 'gt', value: 3, windowDays: 0 },
       { field: 'openRate', operator: 'gt', value: 101 },
       { field: 'subscribedAt', operator: 'before', value: '2025-02-30' },
+      { field: 'subscribedAt', operator: 'on', value: '0000-01-01' },
     ]) {
       expect(
         segmentRulesSchema.safeParse({ ...rules, conditions: [condition] })

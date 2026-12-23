@@ -1004,6 +1004,10 @@ model EmailSend {
   failedCount    Int             @default(0) @map("failed_count") // rejected before sending
   postVersionId  String?         @map("post_version_id") @db.Uuid // the published snapshot that was emailed; no FK
   fromAddress    String?         @map("from_address") // the From header, fixed when sending starts
+  trackOpens     Boolean?        @map("track_opens") // NULL for unprepared sends and unknown historical settings
+  trackClicks    Boolean?        @map("track_clicks")
+  opensIncomplete Boolean       @default(false) @map("opens_incomplete")
+  clicksIncomplete Boolean      @default(false) @map("clicks_incomplete")
   replyTo        String?         @map("reply_to")
   html           String?         // rendered once, personalised per recipient
   lastError      String?         @map("last_error")
@@ -1037,12 +1041,20 @@ model EmailDelivery {
   error        String?
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   sentAt       DateTime? @map("sent_at") @db.Timestamptz(3)
+  // Rebuildable, per-recipient projection of provider events for segmentation.
+  deliveredAt  DateTime? @map("delivered_at") @db.Timestamptz(3)
+  openedAt     DateTime? @map("opened_at") @db.Timestamptz(3)
+  lastOpenedAt DateTime? @map("last_opened_at") @db.Timestamptz(3)
+  clickedAt    DateTime? @map("clicked_at") @db.Timestamptz(3)
+  bouncedAt    DateTime? @map("bounced_at") @db.Timestamptz(3)
+  complainedAt DateTime? @map("complained_at") @db.Timestamptz(3)
 
   send       EmailSend  @relation(fields: [sendId], references: [id], onDelete: Cascade)
   subscriber Subscriber @relation(fields: [subscriberId], references: [id], onDelete: Cascade)
 
   @@id([sendId, subscriberId])
   @@index([subscriberId])
+  @@index([sentAt, sendId, subscriberId])
   @@map("email_deliveries")
 }
 
@@ -1055,11 +1067,14 @@ model EmailEvent {
   url               String? // clicked link
   providerMessageId String?        @map("provider_message_id")
   occurredAt        DateTime       @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  lastOpenedAt      DateTime?      @map("last_opened_at") @db.Timestamptz(3)
+  receivedAt        DateTime?      @default(now()) @map("received_at") @db.Timestamptz(3)
 
   send       EmailSend  @relation(fields: [sendId], references: [id], onDelete: Cascade)
   subscriber Subscriber @relation(fields: [subscriberId], references: [id], onDelete: Cascade)
 
   @@index([sendId, type])
+  @@index([sendId, subscriberId, type])
   @@index([subscriberId, occurredAt])
   @@map("email_events")
 }

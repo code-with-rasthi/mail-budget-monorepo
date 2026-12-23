@@ -511,6 +511,10 @@ export class NewslettersService {
       throw err; // the web app is down or restarting: try again when the lease runs out
     }
     const sender = await this.senders.senderFor(send.publicationId);
+    const tracking = await this.prisma.emailSettings.findUnique({
+      where: { publicationId: send.publicationId },
+      select: { trackOpens: true, trackClicks: true },
+    });
     const recipients = await this.prisma.subscriber.count({
       where: {
         publicationId: send.publicationId,
@@ -528,6 +532,8 @@ export class NewslettersService {
       where: { id: send.id },
       data: {
         ...prepared,
+        trackOpens: tracking?.trackOpens ?? true,
+        trackClicks: tracking?.trackClicks ?? true,
         previewText: rendered.preheader || null,
         recipientCount: recipients,
       },

@@ -3,12 +3,17 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   Param,
   Patch,
   Post,
   Query,
+  Res,
+  UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import {
   CurrentMembership,
   RequirePermission,
@@ -18,16 +23,62 @@ import { uuidParam } from '../members/members.schemas.js';
 import {
   createSegmentSchema,
   listSegmentsSchema,
+  previewQuerySchema,
+  segmentRulesSchema,
   updateSegmentSchema,
   type CreateSegmentInput,
+  type PreviewQuery,
+  type SegmentRules,
   type UpdateSegmentInput,
 } from './segments.schemas.js';
 import { SegmentsService } from './segments.service.js';
+import { SegmentRulesService } from './segment-rules.service.js';
 
 @Controller('publications/:publicationId/segments')
 @RequirePermission('subscribers.manage')
 export class SegmentsController {
-  constructor(private readonly segments: SegmentsService) {}
+  constructor(
+    private readonly segments: SegmentsService,
+    private readonly rules: SegmentRulesService,
+  ) {}
+
+  @Get('options')
+  @Header('Cache-Control', 'private, no-store')
+  options(@CurrentMembership() m: Membership) {
+    return this.rules.options(m.publicationId);
+  }
+
+  @Post('preview')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({
+    default: {
+      limit: 60,
+      ttl: 60_000,
+      getTracker: (req) => req.membership.userId,
+    },
+  })
+  async preview(
+    @CurrentMembership() m: Membership,
+    @Body({ schema: segmentRulesSchema }) rules: SegmentRules,
+    @Query({ schema: previewQuerySchema }) query: PreviewQuery,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const abort = new AbortController();
+    const cancel = () => abort.abort();
+    response.once('close', cancel);
+    try {
+      return await this.rules.preview(
+        m.publicationId,
+        rules,
+        query,
+        abort.signal,
+      );
+    } finally {
+      response.off('close', cancel);
+    }
+  }
 
   @Get()
   list(

@@ -63,24 +63,29 @@ const condition = z.union([
   }),
   z.strictObject({
     field: z.literal('customField'),
-    reference: text,
+    reference: z.uuid().toLowerCase(),
     operator: z.enum(['has', 'lacks']),
     value: text,
   }),
   z.strictObject({
     field: z.literal('customField'),
-    reference: text,
+    reference: z.uuid().toLowerCase(),
     operator: presence,
   }),
   z.strictObject({
     field: z.enum(['postOpened', 'postClicked']),
     operator: comparison,
-    value: text,
+    value: z.uuid().toLowerCase(),
   }),
   z.strictObject({
     field: z.literal('subscribedAt'),
     operator: z.enum(['on', 'before', 'after']),
-    value: z.iso.date(),
+    value: z.iso
+      .date()
+      .refine(
+        (date) => !date.startsWith('0000-'),
+        'Year must be at least 0001',
+      ),
   }),
   z.strictObject({
     field: z.literal('subscribedAt'),
@@ -163,5 +168,13 @@ export const listSegmentsSchema = z.strictObject({
   q: trimmed.max(254).optional(),
 });
 
+export const previewQuerySchema = z.strictObject({
+  after: z.uuid().toLowerCase().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(5),
+});
+
+export type PreviewQuery = z.infer<typeof previewQuerySchema>;
+export type SegmentRules = z.infer<typeof segmentRulesSchema>;
+export type Condition = z.infer<typeof condition>;
 export type CreateSegmentInput = z.infer<typeof createSegmentSchema>;
 export type UpdateSegmentInput = z.infer<typeof updateSegmentSchema>;
