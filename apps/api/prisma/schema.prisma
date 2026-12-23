@@ -213,6 +213,8 @@ model Publication {
   posts           Post[]
   categories      Category[]
   subscribers     Subscriber[]
+  segments        Segment[]
+  tags            Tag[]
   subscriberTransfers SubscriberTransfer[]
   engagementSegments EngagementSegment[] @ignore
   subscriberCustomFields SubscriberCustomField[]
@@ -755,30 +757,138 @@ model SubscriberCustomField {
 }
 
 model Subscriber {
-  id             String           @id @default(uuid(7)) @db.Uuid
-  publicationId  String           @map("publication_id") @db.Uuid
-  email          String // stored lower-cased
-  name           String?
-  status         SubscriberStatus @default(ACTIVE)
-  tier           SubscriberTier   @default(FREE)
-  source         SubscriberSource @default(WEBSITE)
-  metadata       Json?
-  subscribedAt   DateTime         @default(now()) @map("subscribed_at") @db.Timestamptz(3)
-  confirmedAt    DateTime?        @map("confirmed_at") @db.Timestamptz(3) // double opt-in
-  unsubscribedAt DateTime?        @map("unsubscribed_at") @db.Timestamptz(3)
-  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                 String           @id @default(uuid(7)) @db.Uuid
+  publicationId      String           @map("publication_id") @db.Uuid
+  email              String // stored lower-cased
+  name               String?
+  status             SubscriberStatus @default(ACTIVE)
+  tier               SubscriberTier   @default(FREE)
+  source             SubscriberSource @default(WEBSITE)
+  acquisitionChannel String?          @map("acquisition_channel")
+  countryCode        String?          @map("country_code") @db.VarChar(2) // Uppercase country code, null if unknown
+  region             String?
+  city               String?
+  metadata           Json?
+  subscribedAt       DateTime         @default(now()) @map("subscribed_at") @db.Timestamptz(3)
+  confirmedAt        DateTime?        @map("confirmed_at") @db.Timestamptz(3) // double opt-in
+  unsubscribedAt     DateTime?        @map("unsubscribed_at") @db.Timestamptz(3)
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  publication Publication  @relation(fields: [publicationId], references: [id], onDelete: Cascade)
-  emailEvents EmailEvent[]
-  deliveries  EmailDelivery[]
-  engagementDeliveries EngagementDelivery[] @ignore
+  publication          Publication               @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  emailEvents          EmailEvent[]
+  deliveries           EmailDelivery[]
+  segmentMemberships   SegmentMember[]
+  membershipChanges    SegmentMembershipChange[]
+  tags                 SubscriberTag[]
+  engagementDeliveries EngagementDelivery[]      @ignore
 
   @@unique([publicationId, email])
   @@unique([publicationId, id])
   @@index([publicationId, status, tier])
   @@index([publicationId, subscribedAt])
+  @@index([publicationId, countryCode])
   @@map("subscribers")
+}
+
+// ─── Subscriber segmentation ─────────────────────────────────────────────────
+
+enum SegmentType {
+  DYNAMIC
+  STATIC
+  MANUAL
+}
+
+enum MembershipChangeType {
+  JOINED
+  LEFT
+}
+
+// The migration enforces case-insensitive names per publication for user segments and tags.
+model Segment {
+  id               String      @id @default(uuid(7)) @db.Uuid
+  publicationId    String      @map("publication_id") @db.Uuid
+  systemKey        String?     @map("system_key") // Stable key for a ready-made segment. Copies have no key.
+  name             String      @db.VarChar(120)
+  description      String      @default("") @db.VarChar(1000)
+  type             SegmentType
+  rules            Json?       @db.JsonB // { match, conditions, groups }. Static lists retain rules, manual lists have none.
+  version          Int         @default(1)
+  calculatedAt     DateTime?   @map("calculated_at") @db.Timestamptz(3)
+  recalculateAfter DateTime?   @map("recalculate_after") @db.Timestamptz(3)
+  createdById      String?     @map("created_by_id") @db.Uuid // audit only, no FK
+  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  publication Publication               @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  members     SegmentMember[]
+  changes     SegmentMembershipChange[]
+
+  @@unique([publicationId, id])
+  @@unique([publicationId, systemKey])
+  @@index([publicationId, createdAt])
+  @@index([type, recalculateAfter])
+  @@map("segments")
+}
+
+// Current membership for all three types. Email eligibility is independent of membership.
+model SegmentMember {
+  publicationId String   @map("publication_id") @db.Uuid
+  segmentId     String   @map("segment_id") @db.Uuid
+  subscriberId  String   @map("subscriber_id") @db.Uuid
+  joinedAt      DateTime @default(now()) @map("joined_at") @db.Timestamptz(3)
+
+  segment    Segment    @relation(fields: [publicationId, segmentId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction)
+  subscriber Subscriber @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([publicationId, segmentId, subscriberId])
+  @@index([publicationId, subscriberId])
+  @@map("segment_members")
+}
+
+// Independent of the current membership row so a leave or rejoin preserves prior changes.
+model SegmentMembershipChange {
+  id            BigInt               @id @default(autoincrement())
+  publicationId String               @map("publication_id") @db.Uuid
+  segmentId     String               @map("segment_id") @db.Uuid
+  subscriberId  String               @map("subscriber_id") @db.Uuid
+  type          MembershipChangeType
+  occurredAt    DateTime             @default(now()) @map("occurred_at") @db.Timestamptz(3)
+
+  segment    Segment    @relation(fields: [publicationId, segmentId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction)
+  subscriber Subscriber @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([publicationId, segmentId, occurredAt])
+  @@index([publicationId, subscriberId])
+  @@map("segment_membership_changes")
+}
+
+model Tag {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  publicationId String   @map("publication_id") @db.Uuid
+  name          String   @db.VarChar(80)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  publication Publication     @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  subscribers SubscriberTag[]
+
+  @@unique([publicationId, id])
+  @@map("tags")
+}
+
+model SubscriberTag {
+  publicationId String   @map("publication_id") @db.Uuid
+  subscriberId  String   @map("subscriber_id") @db.Uuid
+  tagId         String   @map("tag_id") @db.Uuid
+  assignedAt    DateTime @default(now()) @map("assigned_at") @db.Timestamptz(3)
+
+  subscriber Subscriber @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction)
+  tag        Tag        @relation(fields: [publicationId, tagId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([publicationId, subscriberId, tagId])
+  @@index([publicationId, tagId, subscriberId])
+  @@map("subscriber_tags")
 }
 
 // Legacy tables remain mapped to preserve stored data and migration history.
