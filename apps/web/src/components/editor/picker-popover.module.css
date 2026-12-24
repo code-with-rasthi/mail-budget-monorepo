@@ -1,0 +1,241 @@
+.popup {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(292px, calc(100vw - 16px));
+  max-height: min(480px, calc(100dvh - 16px));
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid #eaeaec;
+  border-radius: 13px;
+  background: #fff;
+  box-shadow: 0 10px 26px #18273b2e;
+  color: #252628;
+  font:
+    13px/1.4 var(--font-site-inter, Arial),
+    sans-serif;
+}
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.heading strong {
+  font-size: 14px;
+  font-weight: 650;
+}
+.close {
+  border: 0;
+  padding: 0 4px;
+  background: transparent;
+  color: #798398;
+  font: 20px/1 Arial;
+  cursor: pointer;
+}
+.trigger,
+.compactTrigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  width: min(58%, 160px);
+  min-height: var(--inspector-control-height, 32px);
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--inspector-ink, #102b50);
+  background: #f1f1f1;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.trigger > span,
+.compactTrigger > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trigger svg,
+.compactTrigger svg {
+  flex-shrink: 0;
+}
+.compactTrigger {
+  min-height: 26px;
+  width: auto;
+  max-width: 112px;
+  background: transparent;
+}
+.compactTrigger:hover,
+.trigger:hover {
+  background: #ececef;
+}
+.compactTrigger[aria-pressed="true"] {
+  background: #fdf1ea;
+  color: #c4451f;
+}
+.trigger:disabled,
+.compactTrigger:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 9px;
+  border-radius: 7px;
+  background: #f2f2f3;
+  color: #8190a5;
+}
+.search input,
+.field input {
+  width: 100%;
+  min-width: 0;
+  min-height: 35px;
+  border: 0;
+  border-radius: 6px;
+  background: #f2f2f3;
+  color: #122b4c;
+  font: inherit;
+}
+.search input {
+  background: transparent;
+}
+.search input:focus {
+  outline: none;
+}
+.field input {
+  padding: 4px 8px;
+}
+.groupLabel {
+  margin: 10px 0 5px;
+  color: #707277;
+  font-size: 11px;
+  font-weight: 500;
+}
+.options {
+  display: grid;
+  gap: 2px;
+}
+.option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 35px;
+  padding: 5px 8px;
+  text-align: left;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.option span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.option svg {
+  color: #8292ad;
+  flex-shrink: 0;
+}
+.option:hover {
+  background: #f2f2f3;
+}
+.option[aria-pressed="true"] {
+  background: #fdf1ea;
+  color: #c4451f;
+  font-weight: 600;
+}
+.option[aria-pressed="true"] svg:last-child {
+  color: #e76842;
+}
+.empty {
+  margin: 10px 2px 4px;
+  color: #707277;
+}
+.tabs {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 7px;
+  margin: 0 0 8px;
+  background: #f1f1f2;
+}
+.tabs button {
+  flex: 1;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: #102b50;
+  font: inherit;
+  font-size: 12px;
+  padding: 5px 3px;
+  cursor: pointer;
+}
+.tabs button[aria-pressed="true"] {
+  background: #fff;
+  color: #d54c23;
+  border-color: #e6e6e8;
+  font-weight: 600;
+}
+.footer {
+  display: flex;
+  gap: 8px;
+  padding-top: 10px;
+}
+.footer button {
+  flex: 1;
+  min-height: 33px;
+  border-radius: 6px;
+  border: 1px solid #e2e4e9;
+  background: #fff;
+  color: #27282a;
+  font: inherit;
+  cursor: pointer;
+}
+.footer button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.footer .save {
+  background: #ee704b;
+  color: white;
+  border-color: #ee704b;
+  font-weight: 650;
+}
+.switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #ececee;
+}
+.error {
+  margin: 7px 0 0;
+  color: #a92817;
+}
+.field {
+  display: grid;
+  gap: 5px;
+  margin-top: 7px;
+}
+.anchor {
+  margin-top: 5px;
+  color: #606674;
+  font-size: 12px;
+}
+.anchor summary {
+  cursor: pointer;
+}

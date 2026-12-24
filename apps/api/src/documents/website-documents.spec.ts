@@ -11,6 +11,39 @@ const paths = (d: unknown) =>
   documentIssues(d, WEBSITE_SPEC).map((i) => i.path.join('.'));
 
 describe('website documents', () => {
+  it('accepts a styled divider inside a website section and bounds its optional label', () => {
+    const divider = (label: unknown) => ({
+      type: 'Divider', props: { id: 'line', label, style: {
+        dividerStyle: 'dashed', dividerWidth: 60, dividerThickness: 3, dividerColor: '#123456', paddingTop: 20,
+      } },
+    });
+    expect(paths(doc([{ type: 'Section', props: { id: 's', style, content: [divider('Chapter two')] } }]))).toEqual([]);
+    expect(paths(doc([divider(undefined)]))).toEqual([]);
+    expect(paths(doc([divider('a'.repeat(81))]))).toContain('content.0.props.label');
+  });
+
+  it('accepts a cropped image and validates its original source and rectangle', () => {
+    const crop = { src: '/original.png', x: 0, y: 0.25, width: 1, height: 0.75 };
+    const image = (value: Record<string, unknown>) => doc([
+      { type: 'Image', props: { id: 'image', src: '/crop.png', style, crop: value } },
+    ]);
+    expect(paths(image(crop))).toEqual([]);
+    expect(paths(image({ ...crop, height: 1 }))).toContain('content.0.props.crop');
+    expect(paths(image({ ...crop, src: 'javascript:alert(1)' }))).toContain('content.0.props.crop.src');
+  });
+  it('accepts all six website heading levels', () => {
+    const headings = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map((level) => ({
+      type: 'Heading', props: { id: level, text: 'Heading', style, level },
+    }));
+    expect(paths(doc(headings))).toEqual([]);
+  });
+  it('accepts optional image destinations and rejects unsafe links', () => {
+    const image = (href?: unknown) => ({ type: 'Image', props: { id: 'image', style, src: '/photo.jpg', ...(href === undefined ? {} : { href }) } });
+    expect(paths(doc([image()]))).toEqual([]);
+    expect(paths(doc([image('/story')]))).toEqual([]);
+    expect(paths(doc([image('javascript:alert(1)')]))).toContain('content.0.props.href');
+    expect(paths(doc([image(42)]))).toContain('content.0.props.href');
+  });
   it('accepts nested sections and blocks in zones', () => {
     const d = doc(
       [
@@ -28,6 +61,28 @@ describe('website documents', () => {
       { 's:extra': [{ type: 'Text', props: { id: 't', style, text: 'x' } }] },
     );
     expect(documentIssues(d, WEBSITE_SPEC)).toEqual([]);
+  });
+
+  it('accepts legacy plain copy and checks optional rich copy on text and headings', () => {
+    const copy = (type: string, html: unknown) => ({
+      type, props: { id: type, style, text: 'Hi', inlineContent: { html } },
+    });
+    expect(paths(doc([copy('Heading', '<strong>Hi</strong>'), copy('Text', '<s>Hi</s>')]))).toEqual([]);
+    expect(paths(doc([copy('Heading', 42), copy('Text', 'x'.repeat(100_001))]))).toEqual([
+      'content.0.props.inlineContent.html',
+      'content.1.props.inlineContent.html',
+    ]);
+  });
+
+  it('accepts site appearance on a shared header and block font overrides', () => {
+    const header = doc([
+      { type: 'Heading', props: { id: 'h', text: 'Header', style: { font: 'Arial', useSiteFont: false } } },
+    ]);
+    expect(paths({ ...header, root: { props: { ...header.root.props, siteAppearance: {
+      colors: [{ source: '#2370D5', value: '#A43157' }],
+      headingFont: 'Georgia',
+      bodyFont: 'Inter',
+    } } } })).toEqual([]);
   });
 
   it('checks every link and image, however deeply nested', () => {

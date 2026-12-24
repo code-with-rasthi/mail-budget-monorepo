@@ -12,6 +12,7 @@ import { isSafeUrl } from '../documents/safe-url.js';
 import { WEBSITE_SPEC } from '../documents/website-documents.js';
 import { Prisma, type ImportItemKind } from '../generated/prisma/client.js';
 import { lockPublication } from '../members/members.service.js';
+import { postEmailFields } from '../posts/post-rules.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { WebsiteContent } from '../templates/catalog.js';
 import {
@@ -760,6 +761,7 @@ export class ImportsService {
     item: string,
   ): PostFields | { error: string } {
     const title = str(doc.title).trim().slice(0, 200);
+    const excerpt = str(doc.excerpt).trim().slice(0, 1000);
     const rawSlug = str(doc.slug).trim().toLowerCase();
     const slug =
       URL_SLUG.test(rawSlug) && rawSlug.length <= 100
@@ -801,11 +803,10 @@ export class ImportsService {
       category: str(doc.category).trim().slice(0, 50),
       content: {
         title,
-        excerpt: str(doc.excerpt).trim().slice(0, 1000),
+        excerpt,
+        ...postEmailFields({ title, excerpt }),
         coverUrl,
         body: body.doc,
-        emailSubject: str(doc.emailSubject).slice(0, 200),
-        emailPreheader: str(doc.emailPreheader).slice(0, 300),
         emailLayout,
         featured: doc.featured === true,
         publishOnWeb: doc.publishOnWeb !== false,

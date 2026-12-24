@@ -6,6 +6,10 @@ import {
   ButtonIconStyleControl,
 } from "@/components/editor/button-controls";
 import { ColorField, Numeric, SelectField } from "@/components/editor/style-inspector";
+import { ColorMenuField } from "@/components/editor/color-picker";
+import { FontField } from "@/components/editor/font-picker";
+import { type ReactNode } from "react";
+import shell from "@/components/editor/editor-shell.module.css";
 import type { FormTheme } from "./builder-model";
 import {
   normalizeFormChips,
@@ -22,6 +26,7 @@ import {
   type FormStepProgress,
 } from "./form-appearance";
 import styles from "./builder-widgets.module.css";
+import editor from "./form-editor.module.css";
 
 type StyleControl<T> = {
   value?: Partial<T>;
@@ -147,55 +152,6 @@ export function FormChipControls({ value, onChange, theme }: StyleControl<FormCh
   );
 }
 
-export function FormStepButtonControls({
-  value,
-  onChange,
-}: {
-  value?: FormStepButtons;
-  onChange: (value: FormStepButtons) => void;
-}) {
-  return (
-    <div className={styles.fieldEditor}>
-      <label>
-        Back button text
-        <input
-          value={value?.backLabel ?? ""}
-          maxLength={120}
-          placeholder="Back"
-          onChange={(event) => onChange({ ...value, backLabel: event.target.value })}
-        />
-      </label>
-      <ButtonIconPicker
-        compact
-        label="Back icon"
-        value={value?.backIcon}
-        onChange={(backIcon) => onChange({ ...value, backIcon })}
-      />
-      <label>
-        Continue button text
-        <input
-          value={value?.nextLabel ?? ""}
-          maxLength={120}
-          placeholder="Continue"
-          onChange={(event) => onChange({ ...value, nextLabel: event.target.value })}
-        />
-      </label>
-      <ButtonIconPicker
-        compact
-        label="Continue icon"
-        value={value?.nextIcon}
-        onChange={(nextIcon) => onChange({ ...value, nextIcon })}
-      />
-      <ButtonIconPicker
-        compact
-        label="Finish icon"
-        value={value?.finishIcon}
-        onChange={(finishIcon) => onChange({ ...value, finishIcon })}
-      />
-    </div>
-  );
-}
-
 const actionSizes = [
   ["borderWidth", "Border width", 0, 8],
   ["radius", "Corner radius", 0, 99],
@@ -210,19 +166,23 @@ function FormActionControls({
   value,
   style,
   onChange,
+  children,
 }: {
   label: string;
   value?: Partial<FormActionStyle>;
   style: FormActionStyle;
   onChange: (value: Partial<FormActionStyle>) => void;
+  children: ReactNode;
 }) {
   return (
     <details>
       <summary>{label}</summary>
-      <SurfaceField
-        label="Button background"
+      {children}
+      <ColorMenuField
+        label="Color"
         value={value?.background ?? style.background}
         onChange={(background) => onChange({ ...value, background })}
+        allowTransparent
       />
       <ColorField
         label="Button text colour"
@@ -234,18 +194,12 @@ function FormActionControls({
         value={value?.borderColor ?? style.borderColor}
         onChange={(borderColor) => onChange({ ...value, borderColor })}
       />
-      {actionSizes.map(([key, label, min, max]) => (
-        <Numeric
-          key={key}
-          label={label}
-          min={min}
-          max={max}
-          value={style[key]}
-          step={key === "fontWeight" ? 100 : 1}
-          unit={key === "fontWeight" ? undefined : "px"}
-          onChange={(size) => onChange({ ...value, [key]: size })}
-        />
-      ))}
+      <details>
+        <summary>Size and typography</summary>
+        {actionSizes.map(([key, label, min, max]) => <Numeric key={key} label={label} min={min} max={max}
+          value={style[key]} step={key === "fontWeight" ? 100 : 1} unit={key === "fontWeight" ? undefined : "px"}
+          onChange={(size) => onChange({ ...value, [key]: size })} />)}
+      </details>
       <details>
         <summary>Button icon styling</summary>
         <ButtonIconStyleControl
@@ -254,9 +208,9 @@ function FormActionControls({
         />
       </details>
       <details>
-        <summary>Hover and focus styling</summary>
+        <summary>When the mouse is over it</summary>
         <ButtonHoverControl
-          value={value?.hover}
+          value={value?.hover ?? style.hover}
           onChange={(hover) => onChange({ ...value, hover })}
         />
       </details>
@@ -274,8 +228,24 @@ export function FormNavigationControls({
   value,
   onChange,
   theme,
-}: StyleControl<FormNavigationStyle>) {
+  buttons,
+  onButtonsChange,
+  finishText,
+  onFinishText,
+}: StyleControl<FormNavigationStyle> & {
+  buttons?: FormStepButtons;
+  onButtonsChange: (value: FormStepButtons) => void;
+  finishText: string;
+  onFinishText: (value: string) => void;
+}) {
   const style = normalizeFormNavigation(value, theme);
+  const actions = [
+    { section: "Back", style: "back", text: buttons?.backLabel ?? "", placeholder: "Back", icon: "backIcon",
+      setText: (backLabel: string) => onButtonsChange({ ...buttons, backLabel }) },
+    { section: "Continue", style: "primary", text: buttons?.nextLabel ?? "", placeholder: "Continue", icon: "nextIcon",
+      setText: (nextLabel: string) => onButtonsChange({ ...buttons, nextLabel }) },
+    { section: "Finish", style: "finish", text: finishText, placeholder: "Send request", icon: "finishIcon", setText: onFinishText },
+  ] as const;
   return (
     <div className={styles.formControls}>
       <SelectField
@@ -300,18 +270,17 @@ export function FormNavigationControls({
         value={style.gap}
         onChange={(gap) => onChange({ ...value, gap })}
       />
-      <FormActionControls
-        label="Back button"
-        value={value?.back}
-        style={style.back}
-        onChange={(back) => onChange({ ...value, back })}
-      />
-      <FormActionControls
-        label="Continue and Finish buttons"
-        value={value?.primary}
-        style={style.primary}
-        onChange={(primary) => onChange({ ...value, primary })}
-      />
+      {actions.map((action) => <FormActionControls key={action.style} label={`${action.section} button`}
+        value={value?.[action.style]} style={style[action.style]}
+        onChange={(next) => onChange({ ...value, [action.style]: next })}>
+        <label className={`${shell.fieldRow} ${editor.textRow}`}>
+          <span>Text</span>
+          <input aria-label={`${action.section} button text`} value={action.text} placeholder={action.placeholder}
+            maxLength={120} onChange={(event) => action.setText(event.target.value)} />
+        </label>
+        <ButtonIconPicker compact label={`${action.section} icon`} value={buttons?.[action.icon]}
+          onChange={(icon) => onButtonsChange({ ...buttons, [action.icon]: icon })} />
+      </FormActionControls>)}
     </div>
   );
 }
@@ -329,10 +298,11 @@ function StepTypographyControls({
 }) {
   return (
     <>
-      <SelectField
+      <FontField
         label="Font"
         value={style.font}
-        options={[...stepHeadingFonts]}
+        fonts={stepHeadingFonts.filter((font) => font !== "Inherit")}
+        defaultOption={{ value: "Inherit", label: "Inherit" }}
         onChange={(font) =>
           onChange({ ...value, font: stepHeadingFonts.find((item) => item === font) })
         }

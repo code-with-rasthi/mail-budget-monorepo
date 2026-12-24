@@ -16,13 +16,35 @@ describe('newsletter template rules', () => {
     expect(saveProblems(blank())).toEqual([]);
   });
 
-  it('needs exactly one Newsletter body block and a footer', () => {
+  it('needs exactly one Article Content block and an unsubscribe widget', () => {
     const d = blank();
-    d.email.content = d.email.content.filter((b) => b.type === 'EmailHeader');
+    d.email.content = [];
     expect(saveProblems(d).map((p) => p.message)).toEqual([
-      'Add exactly one Newsletter body block in Email layout',
-      'Add an email footer with an unsubscribe link',
+      'Include Article Content exactly once in the email layout',
+      'Add an Unsubscribe widget to the email layout',
     ]);
+  });
+
+  it('requires the unsubscribe widget in an active slot and protects its URL', () => {
+    const d = blank();
+    const link = { type: 'EmailUnsubscribe', props: { id: 'link', style: {} } };
+    const columns = {
+      type: 'EmailColumns',
+      props: {
+        id: 'columns', style: {}, columnLayout: { desktop: [50, 50] },
+        left: [], right: [] as (typeof link)[], third: [link],
+      },
+    };
+    d.email.content[2].props.content = [columns];
+    expect(saveProblems(d)[0].message).toBe('Move the content into a visible column');
+    columns.props.third = [];
+    expect(saveProblems(d).map((p) => p.message)).toEqual([
+      'Add an Unsubscribe widget to the email layout',
+    ]);
+    columns.props.right = [link];
+    expect(saveProblems(d)).toEqual([]);
+    Object.assign(link.props, { href: 'https://example.com' });
+    expect(saveProblems(d)[0].message).toContain('supplied automatically');
   });
 
   it('reports document problems with full paths', () => {

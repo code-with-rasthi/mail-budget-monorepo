@@ -47,8 +47,9 @@ const fields = {
     .nullable(),
   body: documentSchema(BODY_SPEC),
   bodySchemaVersion: z.literal(1),
+  // Accepted from older clients. The email layout owns explicit overrides.
   emailSubject: z.string().max(200),
-  emailPreheader: z.string().max(300),
+  emailPreheader: z.string().max(1000),
   emailLayout: documentSchema(EMAIL_LAYOUT_SPEC).nullable(),
   emailTemplateId: z.uuid().nullable(),
   featured: z.boolean(),

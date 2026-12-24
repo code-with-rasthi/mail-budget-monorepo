@@ -54,6 +54,6 @@ export class EmailConfigModule {}
     SendPacer,
     EmailEventsService,
   ],
-  exports: [NewslettersService, EmailConfigModule, MailModule],
+  exports: [NewslettersService, EmailConfigModule, MailModule, SendPacer],
 })
 export class EmailModule {}

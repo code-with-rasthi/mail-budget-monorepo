@@ -1,6 +1,7 @@
-import { check, type BlockSpec, type DocumentSpec } from './puck-document.js';
+import { check, checkInlineCopy, type BlockSpec, type DocumentSpec } from './puck-document.js';
 import { isSafeUrl } from './safe-url.js';
 import { checkColumnLayout } from './column-layout.js';
+import { checkImageCrop } from './image-crop.js';
 
 type Props = Record<string, unknown>;
 type Report = (field: string, message: string) => void;
@@ -61,6 +62,15 @@ const block =
 
 const text = (field: string, max: number) => (p: Props, r: Report) =>
   check.string(p, field, r, max);
+
+const formCompletion = (p: Props, r: Report) => {
+  if (p.afterSubmit === undefined) return;
+  if (!isObject(p.afterSubmit)) return r('afterSubmit', 'Choose what happens after submission');
+  const report: Report = (field, message) => r(`afterSubmit.${field}`, message);
+  check.oneOf(p.afterSubmit, 'action', report, ['message', 'page']);
+  if (p.afterSubmit.message !== undefined) check.string(p.afterSubmit, 'message', report, 500);
+  if (p.afterSubmit.pageId !== undefined) check.string(p.afterSubmit, 'pageId', report, 120);
+};
 
 const linkItems = (p: Props, r: Report) => {
   const items = p.items;
@@ -231,9 +241,21 @@ export const WEBSITE_SPEC: DocumentSpec = {
       }),
     },
     ArticleByline: { slots: ['content'], check: block() },
-    Heading: { check: block(text('text', RICH_TEXT_MAX)) },
-    Text: { check: block(text('text', RICH_TEXT_MAX)) },
-    Image: { check: block(text('src', 2048)) },
+    Heading: { check: block(checkInlineCopy) },
+    Text: {
+      check: block((p, r) => {
+        checkInlineCopy(p, r);
+        if (p.accentColor !== undefined) check.string(p, 'accentColor', r, 32);
+      }),
+    },
+    Divider: { check: block((p, r) => {
+      if (p.label !== undefined) check.string(p, 'label', r, 80);
+    }) },
+    Image: { check: block((p, r) => {
+      text('src', 2048)(p, r);
+      if (p.href !== undefined) text('href', 2048)(p, r);
+      checkImageCrop(p, r, false);
+    }) },
     Logo: {
       check: block(
         (p, r) => (text('src', 2048)(p, r), text('href', 2048)(p, r)),
@@ -243,7 +265,7 @@ export const WEBSITE_SPEC: DocumentSpec = {
     Menu: { check: block(linkItems) },
     SocialLinks: { check: block(linkItems) },
     Posts: { check: block((p, r) => check.object(p, 'query', r)) },
-    SubscribeForm: { check: block() },
+    SubscribeForm: { check: block(formCompletion) },
     SitePart: {
       check: block((p, r) => check.oneOf(p, 'part', r, ['header', 'footer'])),
     },
@@ -271,6 +293,7 @@ export const WEBSITE_SPEC: DocumentSpec = {
     Form: {
       check: block((p, r) => {
         formFields(p, r);
+        formCompletion(p, r);
         if (p.formMode !== undefined)
           check.oneOf(p, 'formMode', r, ['single-step', 'multi-step']);
         const steps = p.formSteps;

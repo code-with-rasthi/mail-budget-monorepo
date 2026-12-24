@@ -690,8 +690,7 @@ describe('Campaign audiences (e2e)', () => {
 
       const post = await api(owner)
         .post(`${pubA.base}/posts`, {
-          title: 'Iso send',
-          emailSubject: 'Iso Subject',
+          title: 'Iso Subject',
           body: BODY,
           emailIncludeSegments: [segA.id],
         })
@@ -715,8 +714,7 @@ describe('Campaign audiences (e2e)', () => {
 
       const post = await api(owner)
         .post(`${pubA.base}/posts`, {
-          title: 'Worker isolation',
-          emailSubject: 'Worker Iso',
+          title: 'Worker Iso',
           body: BODY,
           emailIncludeSegments: [segA.id],
         })
@@ -924,8 +922,7 @@ describe('Campaign audiences (e2e)', () => {
       // Without segments, no email_send_recipients rows are created and emailAudience overrides audience
       const noSeg = await api(owner)
         .post(`${base}/posts`, {
-          title: 'Paid only no segments',
-          emailSubject: 'NoSeg Paid',
+          title: 'NoSeg Paid',
           body: BODY,
           emailAudience: 'PAID',
         })
@@ -953,8 +950,7 @@ describe('Campaign audiences (e2e)', () => {
       // emailAudience: null falls back to post.audience
       const inherited = await api(owner)
         .post(`${base}/posts`, {
-          title: 'Inherited audience',
-          emailSubject: 'Inherited Paid',
+          title: 'Inherited Paid',
           body: BODY,
           emailAudience: null,
         })
@@ -1061,8 +1057,7 @@ describe('Campaign audiences (e2e)', () => {
 
       const post = await api(owner)
         .post(`${base}/posts`, {
-          title: 'Fixed snapshot post',
-          emailSubject: 'Fixed Snapshot',
+          title: 'Fixed Snapshot',
           body: BODY,
           emailIncludeSegments: [segInc.id],
           emailExcludeSegments: [segExc.id],
@@ -1146,8 +1141,7 @@ describe('Campaign audiences (e2e)', () => {
 
       const post = await api(owner)
         .post(`${base}/posts`, {
-          title: 'Mid-send delete/readd',
-          emailSubject: 'MidSend Once',
+          title: 'MidSend Once',
           body: BODY,
           emailIncludeSegments: [seg.id],
         })
@@ -1202,8 +1196,7 @@ describe('Campaign audiences (e2e)', () => {
 
       const post = await api(owner)
         .post(`${base}/posts`, {
-          title: 'Existing segment snapshot',
-          emailSubject: 'Living Segment Send',
+          title: 'Living Segment Send',
           body: BODY,
           emailIncludeSegments: [seg.id],
         })
@@ -1271,8 +1264,7 @@ describe('Campaign audiences (e2e)', () => {
 
       const post = await api(owner)
         .post(`${base}/posts`, {
-          title: 'Multi batch send',
-          emailSubject: 'Multi Batch Subject',
+          title: 'Multi Batch Subject',
           body: BODY,
           emailIncludeSegments: [seg.id],
         })
@@ -1662,8 +1654,7 @@ describe('Campaign audiences (e2e)', () => {
       });
       const post = await api(owner)
         .post(`${base}/posts`, {
-          title: 'Retryable send',
-          emailSubject: 'Retry Subject',
+          title: 'Retry Subject',
           body: BODY,
           emailIncludeSegments: [seg.id],
         })
@@ -1750,8 +1741,7 @@ describe('Campaign audiences (e2e)', () => {
 
       const post = await api(owner)
         .post(`${base}/posts`, {
-          title: 'Overlap send',
-          emailSubject: 'Overlap Subject',
+          title: 'Overlap Subject',
           body: BODY,
           emailIncludeSegments: [seg.id],
         })

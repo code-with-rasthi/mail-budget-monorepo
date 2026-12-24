@@ -1,10 +1,14 @@
 "use client";
 import { useEffect, useRef, useState, type CSSProperties, type ComponentProps } from "react";
 import { ApiError } from "@/lib/api";
+import { submissionKey, submitSiteForm } from "@/lib/site-forms";
 import { submitSubscriberOnboarding } from "@/lib/subscriber-onboarding";
+import { formCompletionResult, type FormCompletion } from "./form-completion";
+import { buttonHoverPresentation, type ButtonHoverStyle } from "./button-style";
 import { BlockFrame } from "./widgets";
-import { useWebsiteEnvironment } from "./environment";
-import { renderRichText } from "../../content/render";
+import { useSiteAppearance, useWebsiteEnvironment } from "./environment";
+import { resolveSitePaint, SITE_FONTS, siteFontStack, type SiteFont } from "./site-appearance";
+import { InlineCopy } from "../../components/editor/inline-copy";
 import {
   customHtmlDocument,
   normalizeFormTheme,
@@ -114,6 +118,9 @@ export function FormWidget({
   layout,
   theme,
   submitLabel,
+  hover,
+  afterSubmit,
+  font,
   ...props
 }: Frame &
   FormAppearance & {
@@ -123,19 +130,27 @@ export function FormWidget({
     layout: "stacked" | "two-column";
     theme: FormTheme;
     submitLabel: string;
+    hover?: Partial<ButtonHoverStyle>;
+    afterSubmit?: FormCompletion;
+    font?: SiteFont;
   }) {
-  const { editing, published, publicationSlug, onboardingFormBlockId, renderingPart } =
+  const { editing, published, publicationSlug, onboardingFormBlockId, forms, renderingPart, pages } =
     useWebsiteEnvironment();
   const onboardingSlug =
     published && !renderingPart && onboardingFormBlockId === props.id ? publicationSlug : undefined;
+  const formId =
+    published && !renderingPart && !onboardingSlug ? forms?.[props.id] : undefined;
   const [values, setValues] = useState<Record<string, FormValue>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [completed, setCompleted] = useState(false);
+  const [completed, setCompleted] = useState("");
+  const inFlight = useRef(false);
   const [selectedStep, setSelectedStep] = useState<string>();
   const form = useRef<HTMLFormElement>(null);
   const fieldGrid = useRef<HTMLDivElement>(null);
+  const trap = useRef<HTMLInputElement>(null);
+  const attemptKey = useRef("");
   const focusOnStepChange = useRef<string | true | null>(null);
   const multiStep = formMode === "multi-step";
   const steps = multiStep ? groupFormFields(fields, formSteps) : [];
@@ -161,7 +176,9 @@ export function FormWidget({
     setSelectedStep(stepId);
   };
 
-  const t = normalizeFormTheme(theme);
+  const appearance = useSiteAppearance();
+  const normalizedTheme = normalizeFormTheme(theme);
+  const t = appearance ? resolveSitePaint(normalizedTheme, appearance) : normalizedTheme;
   const chips = normalizeFormChips(chipStyle, t);
   const navigation = normalizeFormNavigation(stepButtonStyle, t);
   const progress = normalizeFormProgress(stepProgress, t);
@@ -178,6 +195,7 @@ export function FormWidget({
       ]),
   );
   const change = (id: string, value: FormValue) => {
+    attemptKey.current = "";
     setValues((current) => ({ ...current, [id]: value }));
     setErrors((current) => ({ ...current, [id]: "" }));
     setMessage("");
@@ -193,11 +211,22 @@ export function FormWidget({
     return true;
   };
   const submitText = submitLabel?.trim() || "Send request";
+  const submitHover = buttonHoverPresentation(hover);
   if (completed) {
     return (
       <BlockFrame {...props}>
-        <p role="status" className={styles.response} style={{ color: t.labelColor }}>
-          Thanks! Your preferences are saved.
+        <p
+          role="status"
+          tabIndex={-1}
+          // The form had the focus and is gone now.
+          ref={(element) => element?.focus()}
+          className={styles.response}
+          style={{
+            color: t.labelColor,
+            fontFamily: font && SITE_FONTS.includes(font) ? siteFontStack(font) : undefined,
+          }}
+        >
+          {completed}
         </p>
       </BlockFrame>
     );
@@ -207,12 +236,15 @@ export function FormWidget({
       <form
         ref={form}
         noValidate
+        // Keeps answers out of the address if someone sends before the page has loaded.
+        method="post"
         aria-busy={submitting}
         className={styles.form}
         data-layout={layout}
         style={
           {
             ...variables,
+            ...(font && SITE_FONTS.includes(font) && { fontFamily: siteFontStack(font) }),
             "--button-width": t.buttonWidth === "full" ? "100%" : "auto",
             "--button-align":
               t.buttonAlign === "center"
@@ -224,7 +256,7 @@ export function FormWidget({
         }
         onSubmit={async (event) => {
           event.preventDefault();
-          if (editing || submitting) return;
+          if (editing || inFlight.current) return;
           if (!fields.length) {
             setMessage("Add a form field before testing this form.");
             return;
@@ -235,33 +267,52 @@ export function FormWidget({
             setMessage("");
             return;
           }
-          if (onboardingSlug) {
-            setSubmitting(true);
-            setMessage("Saving your preferences…");
-            try {
-              await submitSubscriberOnboarding(onboardingSlug, values);
-              setCompleted(true);
-              window.location.replace("/");
-            } catch (problem) {
-              if (problem instanceof ApiError) {
-                const issues = Object.fromEntries(
-                  fields.flatMap(({ id }) => {
-                    const message = problem.field(`values.${id}`);
-                    return message ? [[id, message]] : [];
-                  }),
-                );
-                if (!showErrors(issues)) setMessage(problem.message);
-              } else setMessage("We couldn’t save your preferences. Please try again.");
-            } finally {
-              setSubmitting(false);
-            }
+          if (!onboardingSlug && !formId) {
+            setMessage(
+              published
+                ? "This form can’t send messages from here yet."
+                : "Preview only. Your answers look right, but nothing was sent. This form works on your published website.",
+            );
             return;
           }
-          setMessage(
-            published
-              ? "Online inquiries aren’t available yet."
-              : "Demo only — your request was validated, but it was not sent or saved. Backend delivery will be connected later.",
-          );
+          inFlight.current = true;
+          setSubmitting(true);
+          setMessage(onboardingSlug ? "Saving your preferences…" : "Sending…");
+          try {
+            if (onboardingSlug) await submitSubscriberOnboarding(onboardingSlug, values);
+            else
+              await submitSiteForm(formId!, {
+                values,
+                key: (attemptKey.current ||= submissionKey()),
+                trap: trap.current?.value,
+              });
+            const result = formCompletionResult(afterSubmit, pages, onboardingSlug
+              ? { message: "Thanks! Your preferences are saved.", path: "/" }
+              : { message: "Thanks! Your message was sent." });
+            setCompleted(result.message);
+            if (result.path) {
+              if (onboardingSlug) window.location.replace(result.path);
+              else window.location.assign(result.path);
+            }
+          } catch (problem) {
+            if (problem instanceof ApiError) {
+              const issues = Object.fromEntries(
+                fields.flatMap(({ id }) => {
+                  const message = problem.field(`values.${id}`);
+                  return message ? [[id, message]] : [];
+                }),
+              );
+              if (!showErrors(issues)) setMessage(problem.message);
+            } else
+              setMessage(
+                onboardingSlug
+                  ? "We couldn’t save your preferences. Please try again."
+                  : "We couldn’t send your message. Please try again.",
+              );
+          } finally {
+            inFlight.current = false;
+            setSubmitting(false);
+          }
         }}
       >
         {progress.placement === "above" && (
@@ -389,7 +440,16 @@ export function FormWidget({
             );
           })}
         </div>
-        {!fields.length && <p>Add fields in Content to build your form.</p>}
+        {!fields.length && <p>Add fields to build your form.</p>}
+        {formId && (
+          // People never see or reach this field; simple bots fill it in.
+          <div className={websiteStyles.srOnly} aria-hidden="true">
+            <label>
+              Leave this field empty
+              <input ref={trap} name="hp-leave-empty" type="text" tabIndex={-1} autoComplete="off" />
+            </label>
+          </div>
+        )}
         {multiStep ? (
           <div
             className={styles.formActions}
@@ -412,14 +472,15 @@ export function FormWidget({
             <FormStepButton
               primary
               disabled={editing || submitting}
-              style={navigation.primary}
-              inheritHover={!stepButtonStyle?.primary?.background}
+              style={nextStep ? navigation.primary : navigation.finish}
+              inheritHover={!stepButtonStyle?.primary?.background && (!!nextStep || !stepButtonStyle?.finish?.background)}
               label={nextStep ? stepButtons?.nextLabel?.trim() || "Continue" : submitText}
               icon={nextStep ? stepButtons?.nextIcon : stepButtons?.finishIcon}
             />
           </div>
         ) : (
-          <button className={styles.submit} type="submit" disabled={editing || submitting}>
+          <button className={`${styles.submit} ${websiteStyles.buttonInteraction}`} type="submit"
+            disabled={editing || submitting} style={submitHover.variables as CSSProperties} {...submitHover.attributes}>
             {submitLabel || "Send request"}
           </button>
         )}
@@ -474,11 +535,7 @@ export function RichTextWidget({
         className={`${styles.richText} ${websiteStyles.gradientCopy}`}
         style={{ "--text-accent": safeHex(accentColor, "#2370D5") } as CSSProperties}
       >
-        {typeof html === "string" ? (
-          <div dangerouslySetInnerHTML={{ __html: renderRichText(html, { resolveHref }) }} />
-        ) : (
-          (html as React.ReactNode)
-        )}
+        <InlineCopy id={props.id} editing={props.puck.isEditing} html={html} resolveHref={resolveHref} />
       </div>
     </BlockFrame>
   );

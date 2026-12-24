@@ -1,0 +1,62 @@
+.dialog {
+  padding: 24px;
+  border-radius: 16px;
+  color: #23242a;
+  font-family: var(--font-geist-sans), Arial, sans-serif;
+}
+.dialog form { gap: 18px; }
+.heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.heading h2 { font-size: 20px; font-weight: 650; }
+.heading p { margin-top: 3px; color: #666974; }
+.close {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: #f3f3f5;
+  color: #555861;
+  font-size: 18px;
+}
+.preview { display: grid; min-height: 169px; place-items: center; padding: 14px; border-radius: 10px; background: #f4f5f8; }
+.sample { width: min(198px, 100%); padding: 10px; border: 1px solid #e4e5eb; }
+.photos { display: flex; gap: 3px; height: 80px; overflow: hidden; }
+.photos img { flex: 1; min-width: 0; width: 100%; height: 100%; object-fit: cover; }
+.lines { display: grid; gap: 6px; }
+.photos + .lines { margin-top: 8px; }
+.lines i { height: 4px; border-radius: 3px; background: #cbcfdb; }
+.lines i:first-child { width: 69%; height: 6px; background: #9fa7bd; }
+.lines i:last-child { width: 79%; }
+.dialog label { gap: 5px; font-size: 12px; }
+.dialog input:not(.switch) { padding: 8px 10px; border: 1px solid #efeff1; background: #f4f4f6; }
+.dialog .option { flex-direction: row; justify-content: space-between; align-items: center; }
+.option small { display: block; color: #6c6e78; margin-top: 2px; font-weight: 400; }
+.dialog .switch {
+  appearance: none;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  padding: 2px;
+  border: 0;
+  border-radius: 12px;
+  background: #cbd0da;
+  cursor: pointer;
+}
+.switch::before { display: block; width: 16px; height: 16px; border-radius: 50%; background: white; content: ""; }
+.dialog .switch:checked { background: #ee7350; }
+.switch:checked::before { transform: translateX(14px); }
+.reuse { display: grid; gap: 5px; margin: 8px 0; padding: 7px 10px 12px; border-top: 1px solid #eeeef2; }
+.reuse h3 { margin: 0; color: #343540; font-size: 11px; font-weight: 600; }
+.reuse button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  padding: 7px;
+  border: 0;
+  border-radius: 6px;
+  background: #fff1e9;
+  color: #a34226;
+  font-size: 11px;
+}

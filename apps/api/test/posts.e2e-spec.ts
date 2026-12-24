@@ -192,6 +192,8 @@ describe('Posts and categories (e2e)', () => {
         status: 'DRAFT',
         version: 1,
         title: 'Café Weekly: Issue #1',
+        emailSubject: 'Café Weekly: Issue #1',
+        emailPreheader: '',
         slug: 'cafe-weekly-issue-1',
         body: { root: { props: {} }, content: [] },
         byline: 'dee',
@@ -209,12 +211,14 @@ describe('Posts and categories (e2e)', () => {
           body: body(textBlock('t1')),
           excerpt: 'First issue',
           emailSubject: 'Issue #1',
+          emailPreheader: 'Old preview',
         })
         .expect(200);
       expect(res.body).toMatchObject({
         version: 2,
         excerpt: 'First issue',
-        emailSubject: 'Issue #1',
+        emailSubject: 'Café Weekly: Issue #1',
+        emailPreheader: 'First issue',
       });
       expect(res.body.body.content).toHaveLength(1);
     });
@@ -328,11 +332,39 @@ describe('Posts and categories (e2e)', () => {
       const res = await as(dee)
         .post(`${base}/posts`, {
           title: 'Ready to go',
+          excerpt: 'A long preview. '.repeat(30).trim(),
           body: body(textBlock('p1', '<p>v1</p>')),
         })
         .expect(201);
       postId = res.body.id;
       version = res.body.version;
+    });
+
+    it('saves an incomplete email draft and requires unsubscribe only for email publishing', async () => {
+      const post = await as(ada)
+        .post(`${base}/posts`, {
+          title: 'Web only story',
+          body: body(textBlock('story')),
+          sendEmail: true,
+          emailLayout: {
+            root: { props: { layoutVersion: 2 } },
+            content: [{
+              type: 'EmailArticleBody',
+              props: { id: 'article', style, showTitle: false, showMeta: false },
+            }],
+          },
+        })
+        .expect(201);
+      const path = `${base}/posts/${post.body.id}`;
+      const blocked = await as(ada)
+        .post(path + '/publish', { version: post.body.version })
+        .expect(400);
+      expect(JSON.stringify(blocked.body)).toContain('Unsubscribe');
+      const web = await as(ada)
+        .patch(path, { version: post.body.version, sendEmail: false })
+        .expect(200);
+      await as(ada).post(path + '/publish', { version: web.body.version }).expect(200);
+      await as(ada).delete(path).expect(204);
     });
 
     it('contributors cannot publish but can ask for review', async () => {
@@ -357,11 +389,18 @@ describe('Posts and categories (e2e)', () => {
     });
 
     it('publishes an immutable snapshot', async () => {
+      // Simulate an old draft saved before email fields came from the post.
+      await prisma.post.update({
+        where: { id: postId },
+        data: { emailSubject: 'Old subject', emailPreheader: 'Old preview' },
+      });
       const res = await as(cy)
         .post(`${base}/posts/${postId}/publish`, { version })
         .expect(200);
       expect(res.body).toMatchObject({
         status: 'PUBLISHED',
+        emailSubject: 'Ready to go',
+        emailPreheader: 'A long preview. '.repeat(30).trim(),
         reviewRequestedAt: null,
         hasUnpublishedChanges: false,
         published: { sourceVersion: version },
@@ -384,15 +423,20 @@ describe('Posts and categories (e2e)', () => {
         .patch(`${base}/posts/${postId}`, {
           version,
           title: 'Ready to go (updated)',
+          excerpt: '',
           body: body(textBlock('p1', '<p>v2</p>')),
         })
         .expect(200);
       expect(edited.body.hasUnpublishedChanges).toBe(true);
+      expect(edited.body.emailSubject).toBe('Ready to go (updated)');
+      expect(edited.body.emailPreheader).toBe('');
 
       const live = await prisma.postVersion.findUniqueOrThrow({
         where: { id: edited.body.published.versionId },
       });
       expect(live.title).toBe('Ready to go');
+      expect(live.emailSubject).toBe(live.title);
+      expect(live.emailPreheader).toBe('A long preview. '.repeat(30).trim());
       expect(JSON.stringify(live.body)).toContain('v1');
       expect(live.authors).toEqual([
         expect.objectContaining({ displayName: 'dee' }),

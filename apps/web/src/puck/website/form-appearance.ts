@@ -1,6 +1,7 @@
 import { bounded, safeHex, type FormTheme } from "./builder-model.ts";
 import type { ButtonIconName } from "./button-icons.ts";
 import type { ButtonHoverStyle, ButtonIconStyle } from "./button-style.ts";
+import { SITE_FONTS } from "./site-appearance.ts";
 
 export type FormChipStyle = {
   layout: "wrap" | "grid";
@@ -49,6 +50,7 @@ export type FormNavigationStyle = {
   gap?: number;
   back?: Partial<FormActionStyle>;
   primary?: Partial<FormActionStyle>;
+  finish?: Partial<FormActionStyle>;
 };
 
 export type FormStepProgress = {
@@ -62,7 +64,7 @@ export type FormStepProgress = {
   upcoming: string;
 };
 
-export const stepHeadingFonts = ["Inherit", "Geist", "Arial", "Georgia"] as const;
+export const stepHeadingFonts = ["Inherit", ...SITE_FONTS] as const;
 
 export type FormStepTextStyle = {
   font: (typeof stepHeadingFonts)[number];
@@ -158,6 +160,7 @@ export function normalizeFormNavigation(value: FormNavigationStyle | undefined, 
     gap: bounded(value?.gap, theme.gap, 0, 64),
     back: normalizeFormAction(value?.back, theme, false),
     primary: normalizeFormAction(value?.primary, theme, true),
+    finish: normalizeFormAction({ ...value?.primary, ...value?.finish }, theme, true),
   };
 }
 

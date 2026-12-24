@@ -21,18 +21,37 @@ import {
   catalogKindQuerySchema,
   createTemplateSchema,
   revisionSchema,
+  savedEmailSectionSchema,
   templateDraftSchema,
   templateKindQuerySchema,
   updateTemplateSchema,
   type CreateTemplateInput,
+  type SavedEmailSectionInput,
   type TemplateDraftInput,
 } from './templates.schemas.js';
 import { TemplatesService } from './templates.service.js';
+import { SavedEmailSectionsService } from './saved-email-sections.service.js';
 import { z } from 'zod';
 
 const revisionQuerySchema = z.object({
   revision: z.coerce.number().int().positive(),
 });
+
+@Controller('publications/:publicationId/email-sections')
+export class SavedEmailSectionsController {
+  constructor(private readonly sections: SavedEmailSectionsService) {}
+
+  @Get()
+  list(@CurrentMembership() member: Membership) {
+    return this.sections.list(member.publicationId);
+  }
+
+  @Post()
+  @RequirePermission('templates.edit')
+  create(@CurrentMembership() member: Membership, @Body({ schema: savedEmailSectionSchema }) input: SavedEmailSectionInput) {
+    return this.sections.create(member, input);
+  }
+}
 
 /** The product catalog: any signed-in user can browse and copy it. */
 @Controller('templates')

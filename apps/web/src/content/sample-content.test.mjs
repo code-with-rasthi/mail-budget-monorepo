@@ -9,6 +9,10 @@ import { defaultBodyStyle } from "./model.ts";
 import { documentBlocks, findSampleContent, normalizePhrase, publishWarning } from "./sample-content.ts";
 import { SAMPLE_IMAGES, SAMPLE_LABELS, SAMPLE_PHRASES, SAMPLE_PROFILES, SAMPLE_TITLES } from "./sample-phrases.ts";
 import { blankNewsletterDesign } from "./templates.ts";
+import { defaultEmailMasthead } from "../puck/newsletter/masthead.ts";
+import { setPostHeaderVisible } from "../puck/newsletter/post-sections.ts";
+import { prepareArticleEmail } from "./email-template.ts";
+import { FIRST_NAME_PLACEHOLDER } from "../puck/shared/first-name.ts";
 
 const templates = [aeraNewsletterTemplate, avenueNewsletterTemplate, formaNewsletterTemplate, logoipsumNewsletterTemplate];
 
@@ -62,7 +66,7 @@ for (const template of templates) {
     const items = findSampleContent(article, both);
     const areas = new Set(items.map(({ area }) => area));
     assert.deepEqual([...areas], ["Email header", "Post body", "Email footer"]);
-    assert.ok(items.some(({ target }) => target === "banner" || target === "layout:aera-email-wordmark"));
+    assert.ok(items.some(({ target }) => /^layout:.*-(banner|wordmark)$/.test(target)));
     assert.ok(items.some(({ label, text }) => label.startsWith("Social links") && text === "Instagram, LinkedIn, Facebook"));
     // Every item leads to something that exists in the post.
     const ids = new Set([...documentBlocks(article.body.content), ...documentBlocks(template.email.content)].map(({ id }) => id));
@@ -77,6 +81,7 @@ for (const template of templates) {
       if (typeof props.html === "string" && !READY.has(normalizePhrase(props.html))) props.html = "<p>Words of my own.</p>";
       if (type === "EmailText" && !props.text.includes("Publinn")) props.text = "Garden Notes";
       if (props.src) Object.assign(props, { src: "https://images.example.org/mine.jpg", alt: "My garden" });
+      if (type === "EmailImage") props.style.alt = "My garden";
       if (props.profiles) props.profiles = { instagram: "https://www.instagram.com/gardennotes" };
       for (const slot of ["left", "right", "third", "fourth", "content", "social"]) if (props[slot]) edit(props[slot]);
     });
@@ -152,8 +157,18 @@ test("links to example.com, untitled posts and sample details are reported where
   ]);
 });
 
-test("the blank design reports only its header: the footer line is replaced when an email is sent", () => {
+test("the blank design has nothing left to change", () => {
   const { body, email } = blankNewsletterDesign();
+  assert.deepEqual(texts(post(body.content, { emailTemplate: email })), []);
+});
+
+test("an older blank design reports only its header: the footer line is replaced when an email is sent", () => {
+  const { body } = blankNewsletterDesign();
+  const email = { root: { props: { subject: "", preheader: "" } }, content: [
+    { type: "EmailHeader", props: { id: "header", name: "Publication header", text: "YOUR PUBLICATION" } },
+    { type: "EmailArticleBody", props: { id: "body", name: "Newsletter body" } },
+    { type: "EmailFooter", props: { id: "footer", name: "Footer", text: "Your publication · Your address" } },
+  ] };
   assert.deepEqual(texts(post(body.content, { emailTemplate: email })), [["Text", "YOUR PUBLICATION"]]);
   const hidden = { ...email, root: { props: { ...email.root.props, articleHeader: { headerText: false } } } };
   assert.deepEqual(texts(post(body.content, { emailTemplate: hidden })), []);
@@ -177,4 +192,35 @@ test("the publish warning covers exactly what publishing sends out", () => {
 
   const own = post([block("BodyText", { html: "<p>All mine.</p>" })], { publishOnWeb: true, sendEmail: false });
   assert.equal(publishWarning(own, false), null);
+});
+
+test("a header that is hidden, or made with a photo from the header gallery, is not reported", () => {
+  const { body, email } = avenueNewsletterTemplate;
+  const header = (design) => findSampleContent(post(body.content, { emailTemplate: design }), both)
+    .filter(({ area }) => area === "Email header").map(({ label }) => label);
+  assert.deepEqual(header(email), ["Sample image"]);
+  assert.deepEqual(header(setPostHeaderVisible(email, false)), []);
+
+  const gallery = setPostHeaderVisible(blankNewsletterDesign().email, true);
+  assert.deepEqual(gallery.content[0].props.content[0].props.masthead, defaultEmailMasthead);
+  assert.deepEqual(texts(post([], { emailTemplate: gallery })), []);
+});
+
+test("the subject and preview text are not reported twice when they follow the title and excerpt", () => {
+  const items = findSampleContent(post([], {
+    title: "Untitled post", emailSubject: "Untitled post",
+    excerpt: "A few ideas worth making time for.", emailPreheader: "A few ideas worth making time for.",
+  }), both);
+  assert.deepEqual(items.map(({ target }) => target), ["title", "excerpt"]);
+});
+
+test("the sender's email leaves the first name for each subscriber, with the writer's own fallback", () => {
+  const { email } = blankNewsletterDesign();
+  const body = { root: { props: {} }, content: [block("BodyText", {
+    id: "hello", html: '<p>Hi <budgetly-first-name data-owner="hello" data-fallback="kind {{reader}} &amp; friend">Sara</budgetly-first-name>!</p>',
+  })] };
+  const send = (firstName) => prepareArticleEmail(post(body.content, { emailTemplate: email }), email,
+    "https://app.example.org", "2026-12-24", { publication: { name: "Garden Notes" }, firstName }).html;
+  assert.match(send(FIRST_NAME_PLACEHOLDER), /Hi \{\{first_name\|kind reader &amp; friend\}\}!/);
+  assert.match(send(undefined), /Hi kind \{\{reader\}\} &amp; friend!/);
 });

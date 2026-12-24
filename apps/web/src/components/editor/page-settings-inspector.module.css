@@ -1,0 +1,115 @@
+.pageHeading {
+  display: flex;
+  align-items: center;
+  min-height: 60px;
+  padding: 10px var(--inspector-inset, 12px);
+  gap: 10px;
+  border-bottom: 1px solid #e8e8ea;
+}
+.pageIcon {
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  background: #fdf0e9;
+  border-radius: 8px;
+  color: #e86134;
+  flex: none;
+}
+.pageIdentity {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+}
+.pageIdentity strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--inspector-heading, #282930);
+  font-size: var(--inspector-heading-size, 13px);
+  font-weight: 600;
+}
+.pageIdentity > span { color: var(--inspector-muted, #767676); font-size: var(--inspector-hint-size, 11px); }
+.pageHeading .more {
+  border: 0;
+  background: transparent;
+  color: #8191aa;
+  padding: 6px 1px;
+  cursor: pointer;
+  font-size: 10px;
+  letter-spacing: 1px;
+}
+.backgroundButton {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  height: var(--inspector-control-height, 32px);
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: #f1f1f1;
+  color: var(--inspector-ink, #102b50);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.backgroundSwatch {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  border: 1px solid #d7d7df;
+  border-radius: 4px;
+}
+.backgroundButton > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.detailRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px var(--inspector-inset, 12px);
+  border: 0;
+  border-bottom: 1px solid #e8e8ea;
+  background: #fff;
+  color: var(--inspector-heading, #282930);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.detailRow:hover { background: #f8f8f9; }
+.detailValue {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--inspector-muted, #767676);
+}
+.detailValue > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.detailValue svg { color: #8191aa; }
+.selectionHint {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 12px var(--inspector-inset, 12px);
+  padding: 12px;
+  border-radius: 8px;
+  background: #fdf1eb;
+  color: #864027;
+  font-size: var(--inspector-label-size, 12px);
+  line-height: 1.4;
+}
+.selectionHint svg { color: #e65a2d; flex: none; margin-top: 2px; }

@@ -970,43 +970,96 @@
         "props": {
           "subject": "Your email subject goes here",
           "preheader": "Write one short line that tells readers what is inside.",
-          "canvasColor": "#F6F2F1",
-          "readOnlinePosition": "top",
-          "articleHeader": {
-            "headerText": false,
-            "title": false,
-            "subtitle": false,
-            "authors": false,
-            "date": false,
-            "readingTime": false,
-            "cover": true,
-            "readOnline": true
-          },
-          "articleHeaderImage": {
-            "src": "/templates/logoipsum/newsletter/logoipsum-newsletter-banner.png",
-            "alt": "Logoipsum. Powered by Publinn."
-          },
-          "articleHeaderStyles": {
-            "cover": {
-              "width": 600,
-              "radius": 7,
-              "align": "center"
-            },
-            "readOnline": {
-              "align": "right",
-              "fontSize": 12,
-              "color": "#742D2C"
-            }
-          }
+          "layoutVersion": 2,
+          "canvasColor": "#F6F2F1"
         }
       },
       "content": [
         {
-          "type": "EmailHeader",
+          "type": "EmailSection",
           "props": {
             "id": "logoipsum-email-header",
-            "name": "Email header",
-            "text": "",
+            "name": "Masthead",
+            "content": [
+              {
+                "type": "EmailReadOnline",
+                "props": {
+                  "id": "logoipsum-online",
+                  "name": "Read online",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "right",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#742D2C",
+                    "fontSize": 12,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.4,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingBottom": 6
+                  }
+                }
+              },
+              {
+                "type": "EmailImage",
+                "props": {
+                  "id": "logoipsum-banner",
+                  "name": "Banner",
+                  "src": "/templates/logoipsum/newsletter/logoipsum-newsletter-banner.png",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#29334A",
+                    "fontSize": 16,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 7,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "Logoipsum. Powered by Publinn.",
+                    "columns": 2
+                  }
+                }
+              }
+            ],
             "style": {
               "width": 552,
               "height": 220,
@@ -1048,7 +1101,7 @@
           "type": "EmailArticleBody",
           "props": {
             "id": "logoipsum-email-body",
-            "name": "Newsletter body",
+            "name": "Article Content",
             "showTitle": false,
             "showMeta": false,
             "style": {
@@ -1088,14 +1141,50 @@
           }
         },
         {
-          "type": "EmailFooter",
+          "type": "EmailSection",
           "props": {
             "id": "logoipsum-email-footer",
-            "name": "Email footer",
-            "text": "You’re receiving this because you subscribed to this newsletter.",
-            "unsubscribeLabel": "Unsubscribe",
-            "unsubscribeUrl": "{{unsubscribe_url}}",
-            "social": [
+            "name": "Publication details",
+            "content": [
+              {
+                "type": "EmailPublicationLogo",
+                "props": {
+                  "id": "logoipsum-email-footer-logo",
+                  "name": "Publication logo",
+                  "style": {
+                    "width": 120,
+                    "height": 220,
+                    "widthMode": "Fixed",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#FFFFFF",
+                    "fontSize": 11,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingBottom": 8
+                  }
+                }
+              },
               {
                 "type": "EmailSocialLinks",
                 "props": {
@@ -1141,6 +1230,163 @@
                     "columns": 2
                   }
                 }
+              },
+              {
+                "type": "EmailAddress",
+                "props": {
+                  "id": "logoipsum-email-footer-address",
+                  "name": "Mailing address",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#FFFFFF",
+                    "fontSize": 11,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingBottom": 8
+                  }
+                }
+              },
+              {
+                "type": "EmailText",
+                "props": {
+                  "id": "logoipsum-email-footer-note",
+                  "name": "Subscription note",
+                  "text": "You’re receiving this because you subscribed to this newsletter.",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#FFFFFF",
+                    "fontSize": 11,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2
+                  }
+                }
+              },
+              {
+                "type": "EmailUnsubscribe",
+                "props": {
+                  "id": "logoipsum-email-footer-unsubscribe",
+                  "name": "Unsubscribe",
+                  "label": "Unsubscribe",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#FFFFFF",
+                    "fontSize": 11,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingTop": 12
+                  }
+                }
+              },
+              {
+                "type": "EmailBrand",
+                "props": {
+                  "id": "logoipsum-email-footer-brand",
+                  "name": "Powered by",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#FFFFFF",
+                    "fontSize": 11,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingTop": 10
+                  }
+                }
               }
             ],
             "style": {
@@ -1183,5 +1429,5 @@
       ]
     }
   },
-  "version": 6
+  "version": 7
 }

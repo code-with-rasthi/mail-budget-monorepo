@@ -105,6 +105,19 @@
   isolation: isolate;
 }
 
+@container (min-width: 620.01px) and (max-width: 850px) {
+  .divider {
+    --divider-stroke: var(--tablet-divider-stroke);
+    --divider-width: var(--tablet-divider-width);
+  }
+}
+@container (max-width: 620px) {
+  .divider {
+    --divider-stroke: var(--phone-divider-stroke);
+    --divider-width: var(--phone-divider-width);
+  }
+}
+
 .block:global(.forma-edition-content) {
   padding-block: clamp(60px, 8cqw, 112px) clamp(48px, 6cqw, 90px) !important;
   padding-inline: clamp(18px, 2.4cqw, 36px) !important;
@@ -190,9 +203,9 @@
   line-height: inherit;
   white-space: pre-wrap;
 }
-/* Let Puck's text share the heading's lines so the first-line indent applies once. */
-.copy > span[contenteditable]:not(:empty) {
-  display: inline;
+.copy strong,
+.copy b {
+  color: var(--text-accent, inherit);
 }
 /* Aera's split hero titles reach their authored size at the design width. */
 .block:global(.aera-split):has(> h1) {
@@ -253,6 +266,8 @@
   max-width: 100%;
   height: auto;
 }
+.imageLink { display: contents; }
+.imageLink:focus-visible > .image { outline: 2px solid currentColor; outline-offset: -2px; }
 .button {
   color: inherit;
   font: inherit;
@@ -2040,7 +2055,8 @@
     background-color var(--button-hover-duration, 180ms) ease,
     border-color var(--button-hover-duration, 180ms) ease,
     color var(--button-hover-duration, 180ms) ease,
-    box-shadow var(--button-hover-duration, 180ms) ease;
+    box-shadow var(--button-hover-duration, 180ms) ease,
+    translate var(--button-hover-duration, 180ms) ease;
 }
 .buttonFrame[data-button-hover] .buttonIcon,
 :is(.subscribe button, .buttonInteraction)[data-button-hover] :is(.subscribeIcon, .buttonIcon) {
@@ -2048,6 +2064,14 @@
 }
 .buttonFrame[data-button-hover] > .button:hover {
   filter: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .buttonFrame[data-button-hover~="lift"]:has(> .button:focus-visible),
+  :is(.subscribe button, .buttonInteraction)[data-button-hover~="lift"]:focus-visible { translate: 0 -3px; }
+  @media (hover: hover) {
+    .buttonFrame[data-button-hover~="lift"]:hover,
+    :is(.subscribe button, .buttonInteraction)[data-button-hover~="lift"]:hover { translate: 0 -3px; }
+  }
 }
 /* Authored hover colours take priority over inline and responsive normal colours.
    Focus-visible provides the same state for keyboard users; touch gets no sticky hover. */

@@ -8,10 +8,14 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { createUsePuck, type Overrides, type PuckAction } from "@puckeditor/core";
+import { createUsePuck, type PuckAction } from "@puckeditor/core";
+import { pageSectionIndex } from "@/puck/website/section-library";
 import {
+  canvasDropAxis,
+  canvasHandlePosition,
   canvasInsertionIndex,
   layerIndex,
   layerSlots,
@@ -23,8 +27,29 @@ import {
 import styles from "./editor-shell.module.css";
 
 const useDragPuck = createUsePuck();
+
+function dragHit(x: number, y: number) {
+  return document.elementsFromPoint(x, y).find(
+    (element) => !element.closest("[data-budgetly-drag-feedback], [data-puck-overlay-portal]"),
+  );
+}
 type Source = { id: string } | { type: string };
 type Target = { zone: string; index: number; key: string; bounds?: DropRect; line?: DropRect };
+type DropAction = Extract<PuckAction, { type: "insert" | "move" | "reorder" }>;
+type DropDestination = {
+  scope?: string;
+  findDrop: (source: Source, x: number, y: number, hit: Element | undefined) => {
+    target: Target;
+    action: DropAction;
+  } | null;
+  applyDrop: (action: DropAction, announcement: string) => void;
+};
+type DragOptions = {
+  onDrop?: () => void;
+  insertPreset?: (index: number) => void;
+  alternate?: { type: string; destination: DropDestination; onDrop: () => void };
+  insertPageSection?: (index: number) => void;
+};
 const DragContext = createContext<{
   disabled: boolean;
   source: string | null;
@@ -34,7 +59,8 @@ const DragContext = createContext<{
   canInsert: (type: string) => boolean;
   rootIndex: number;
   slots: (id: string) => { key: string; label: string; ids: string[] }[];
-  begin: (event: ReactPointerEvent, source: Source, label: string) => void;
+  destination: DropDestination;
+  begin: (event: ReactPointerEvent, source: Source, label: string, options?: DragOptions) => void;
 } | null>(null);
 
 export function EditorDragProvider({
@@ -57,6 +83,8 @@ export function EditorDragProvider({
     x: number;
     y: number;
     target: Target | null;
+    hint?: string;
+    pageSection: boolean;
   } | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const cleanup = useRef<(() => void) | null>(null);
@@ -67,10 +95,12 @@ export function EditorDragProvider({
     const item = api.getItemById(id);
     return !disabled && !!item && api.getPermissions({ item }).drag;
   };
-  const slots = (id: string) => {
-    const item = api.getItemById(id);
+  // Layer rows render before the drag ref's layout effect runs. Use their
+  // matching document snapshot, including any block inserted this render.
+  const slots = (id: string, source = api) => {
+    const item = source.getSelectorForId(id) && source.getItemById(id);
     return item
-      ? layerSlots(api.config, item).map(({ key, field }) => ({
+      ? layerSlots(source.config, item).map(({ key, field }) => ({
           key,
           label:
             field.label ??
@@ -87,43 +117,42 @@ export function EditorDragProvider({
         }))
       : [];
   };
-  const plan = (source: Source, target: Target | null): PuckAction | null => {
+  const plan = (source: Source, target: Target): DropAction | null => {
     const { api, disabled } = current.current;
-    if (disabled || !target) return null;
+    if (disabled) return null;
     if ("id" in source)
-      return canDrag(source.id)
+      return api.getPermissions({ item: api.getItemById(source.id) }).drag
         ? planLayerDrop(api.appState.data, api.config, source.id, target.zone, target.index)
         : null;
     return api.getPermissions({ type: source.type }).insert
       ? planElementDrop(api.appState.data, api.config, source.type, target.zone, target.index)
       : null;
   };
-  const resolveTarget = (x: number, y: number): Target | null => {
+  const resolveTarget = (
+    source: Source, x: number, y: number, hit: Element | undefined, pageSection = false,
+  ): Target | null => {
     const { api } = current.current;
-    const hit = document
-      .elementsFromPoint(x, y)
-      .find(
-        (element) => !element.closest("[data-budgetly-drag-feedback], [data-puck-overlay-portal]"),
-      );
     if (!hit) return null;
     const surface = hit.closest<HTMLElement>("[data-editor-drag-scope]");
     if (scope && surface?.dataset.editorDragScope !== scope) return null;
+    const sourceType = "type" in source ? source.type : api.getItemById(source.id)?.type;
+    const rootOnly = scope === "layout" && (sourceType === "EmailSection" || sourceType === "EmailArticleBody");
     const slot = hit.closest<HTMLElement>("[data-layer-zone]");
-    if (slot)
+    if (slot && !pageSection)
       return {
         zone: slot.dataset.layerZone!,
         index: Number(slot.dataset.layerIndex),
         key: slot.dataset.layerTarget!,
       };
     const row = hit.closest<HTMLElement>("[data-layer-id]");
-    if (row) {
+    if (row && !pageSection) {
       const id = row.dataset.layerId!,
         node = layerIndex(api.appState.data, api.config).nodes.get(id);
       if (!node) return null;
       const rect = row.getBoundingClientRect(),
         fraction = (y - rect.top) / rect.height,
-        children = slots(id);
-      if (fraction >= 0.25 && fraction <= 0.75 && children.length) {
+        children = slots(id, api);
+      if (!rootOnly && !("id" in source && source.id === id) && fraction >= 0.25 && fraction <= 0.75 && children.length) {
         if (!api.appState.ui.itemExpanded?.[id])
           api.dispatch({
             type: "setUi",
@@ -147,16 +176,25 @@ export function EditorDragProvider({
     // Treat a container's padding and unused height as useful drop areas too.
     const component = hit.closest<HTMLElement>("[data-puck-component]");
     const id = component && canvas.contains(component) ? component.dataset.puckComponent : undefined;
-    const children = id ? slots(id) : [];
-    if (component && id && children.length === 1 && (!zone || !component.contains(zone))) {
+    const children = id ? slots(id, api) : [];
+    if (!pageSection && component && id && children.length === 1 && (!zone || !component.contains(zone))) {
       const bounds = component.getBoundingClientRect();
       if (y > bounds.top + 12 && y < bounds.bottom - 12)
         zone = canvas.querySelector<HTMLElement>(
           `[data-puck-dropzone="${CSS.escape(`${id}:${children[0].key}`)}"]`,
         );
     }
-    if (!zone || !canvas.contains(zone)) zone = canvas.querySelector<HTMLElement>(`[data-puck-dropzone="${ROOT_ZONE}"]`);
-    if (!zone) return null;
+    // A banner can fill a whole section. Its parent still has to be a reachable sibling drop area.
+    if (pageSection || rootOnly || !zone || !canvas.contains(zone))
+      zone = canvas.querySelector<HTMLElement>(`[data-puck-dropzone="${ROOT_ZONE}"]`);
+    // A section can contain Columns even if the particular column under the pointer cannot.
+    if (scope === "layout" && "type" in source) {
+      while (zone && canvas.contains(zone) &&
+        !planElementDrop(api.appState.data, api.config, source.type, zone.dataset.puckDropzone!, 0)) {
+        zone = zone.parentElement?.closest<HTMLElement>("[data-puck-dropzone]") ?? null;
+      }
+    }
+    if (!zone || !canvas.contains(zone)) return null;
     const zoneId = zone.dataset.puckDropzone!,
       index = layerIndex(api.appState.data, api.config),
       items = index.zones.get(zoneId);
@@ -167,15 +205,11 @@ export function EditorDragProvider({
         ?.getBoundingClientRect(),
     );
     if (rects.some((rect) => !rect)) return null;
-    const computed = getComputedStyle(zone),
-      axis =
-        computed.display === "grid"
-          ? "grid"
-          : computed.flexDirection.startsWith("row")
-            ? "horizontal"
-            : "vertical";
-    const insertion = canvasInsertionIndex(rects as DOMRect[], x, y, axis),
-      bounds = zone.getBoundingClientRect();
+    const computed = getComputedStyle(zone);
+    const axis = pageSection ? "vertical" : canvasDropAxis(computed.display, computed.flexDirection);
+    const indexAtPointer = canvasInsertionIndex(rects as DOMRect[], x, y, axis);
+    const insertion = pageSection ? pageSectionIndex(items, indexAtPointer) : indexAtPointer;
+    const bounds = zone.getBoundingClientRect();
     const neighbor = rects[insertion] ?? rects[insertion - 1];
     let line: DropRect;
     if (axis === "horizontal") {
@@ -198,7 +232,7 @@ export function EditorDragProvider({
         bottom: top + 3,
       };
     }
-    return { zone: zoneId, index: insertion, key: `canvas:${zoneId}:${insertion}`, bounds, line };
+    return { zone: zoneId, index: insertion, key: `canvas:${zoneId}:${insertion}`, bounds: pageSection ? undefined : bounds, line };
   };
   useEffect(
     () => () => {
@@ -210,7 +244,26 @@ export function EditorDragProvider({
   useEffect(() => {
     if (disabled) cleanup.current?.();
   }, [disabled]);
-  const begin = (event: ReactPointerEvent, source: Source, label: string) => {
+  const destination: DropDestination = {
+    scope,
+    findDrop(source, x, y, hit) {
+      const target = resolveTarget(source, x, y, hit);
+      if (!target) return null;
+      const action = plan(source, target);
+      return action && { target, action };
+    },
+    applyDrop(action, message) {
+      const { api } = current.current;
+      api.dispatch(action);
+      api.dispatch({
+        type: "setUi",
+        ui: { itemSelector: { zone: action.destinationZone, index: action.destinationIndex } },
+        recordHistory: false,
+      });
+      setAnnouncement(message);
+    },
+  };
+  const begin = (event: ReactPointerEvent, source: Source, label: string, options?: DragOptions) => {
     if (
       event.button !== 0 ||
       ("id" in source
@@ -231,14 +284,47 @@ export function EditorDragProvider({
     origin.setPointerCapture(pointerId);
     const oldCursor = document.body.style.cursor,
       oldSelect = document.body.style.userSelect;
+    const locate = () => {
+      const hit = dragHit(x, y);
+      if (options?.insertPageSection) {
+        const target = resolveTarget(source, x, y, hit, true);
+        return {
+          target,
+          commit: target ? () => {
+            options.insertPageSection?.(target.index);
+            setAnnouncement(`Added ${label}.`);
+          } : undefined,
+        };
+      }
+      const hoveredScope = hit?.closest<HTMLElement>("[data-editor-drag-scope]")?.dataset.editorDragScope;
+      const alternate = options?.alternate;
+      const useAlternate = alternate && "type" in source && hoveredScope === alternate.destination.scope;
+      const receiver = useAlternate ? alternate.destination : destination;
+      const drop = receiver.findDrop(useAlternate ? { type: alternate.type } : source, x, y, hit);
+      const hint = scope && hoveredScope && scope !== hoveredScope && !useAlternate
+        ? scope === "content" ? "Drop inside Article Content" : "Drop in the email layout"
+        : undefined;
+      return {
+        target: drop?.target ?? null,
+        hint,
+        commit: drop ? () => {
+          (useAlternate ? alternate.onDrop : options?.onDrop)?.();
+          if (options?.insertPreset && drop.action.type === "insert" && drop.action.destinationZone === ROOT_ZONE) {
+            options.insertPreset(drop.action.destinationIndex);
+            setAnnouncement(`Added ${label}.`);
+          } else if (!options?.insertPreset) {
+            receiver.applyDrop(drop.action, `${"type" in source ? "Added" : "Moved"} ${label}.`);
+          }
+        } : undefined,
+      };
+    };
     const update = () => {
-      const target = resolveTarget(x, y);
-      setView({ source, label, x, y, target: plan(source, target) ? target : null });
+      const { target, hint } = locate();
+      setView({ source, label, x, y, hint, target, pageSection: !!options?.insertPageSection });
     };
     const finish = (commit = false) => {
       const { api } = current.current;
-      const target = active && commit ? resolveTarget(x, y) : null,
-        action = active && commit ? plan(source, target) : null;
+      const result = active && commit ? locate() : null;
       window.removeEventListener("pointermove", move, true);
       window.removeEventListener("pointerup", up, true);
       window.removeEventListener("pointercancel", cancel, true);
@@ -252,15 +338,8 @@ export function EditorDragProvider({
       setView(null);
       cleanup.current = null;
       if (active) api.dispatch({ type: "setUi", ui: { isDragging: false }, recordHistory: false });
-      if (action && "destinationZone" in action && "destinationIndex" in action) {
-        api.dispatch(action);
-        api.dispatch({
-          type: "setUi",
-          ui: { itemSelector: { zone: action.destinationZone, index: action.destinationIndex } },
-          recordHistory: false,
-        });
-        setAnnouncement(`${"type" in source ? "Added" : "Moved"} ${label}.`);
-      } else if (active) setAnnouncement("Drag cancelled. No blocks changed.");
+      if (result?.commit) result.commit();
+      else if (active) setAnnouncement("Drag cancelled. No blocks changed.");
       suppressClick.current = active;
       suppressOrigin.current = origin;
       clearTimeout(clickTimer.current);
@@ -306,12 +385,7 @@ export function EditorDragProvider({
     };
     const scroll = () => {
       if (active) {
-        const hit = document
-          .elementsFromPoint(x, y)
-          .find(
-            (element) =>
-              !element.closest("[data-budgetly-drag-feedback], [data-puck-overlay-portal]"),
-          );
+        const hit = dragHit(x, y);
         const scroller = hit?.closest<HTMLElement>(
           "[data-budgetly-canvas-scroll], #editor-side-panel",
         );
@@ -345,6 +419,7 @@ export function EditorDragProvider({
         canInsert: (type) => !disabled && api.getPermissions({ type }).insert,
         rootIndex: api.appState.data.content.length,
         slots,
+        destination,
         begin,
       }}
     >
@@ -369,9 +444,9 @@ export function EditorDragProvider({
       </span>
       {view &&
         createPortal(
-          <div data-budgetly-drag-feedback className={styles.dragFeedback}>
+          <div data-budgetly-drag-feedback data-page-section={view.pageSection || undefined} className={styles.dragFeedback}>
             <div className={styles.dragGhost} style={{ left: view.x + 14, top: view.y + 14 }}>
-              {view.label}
+              {view.hint ?? view.label}
             </div>
             {view.target?.bounds && (
               <div className={styles.canvasDropTarget} style={rectStyle(view.target.bounds)} />
@@ -421,12 +496,14 @@ export function DraggableElement({
   onInsert,
   className,
   children,
+  insertPreset,
 }: {
   type: string;
   label: string;
   onInsert: (type: string) => void;
   className: string;
   children: ReactNode;
+  insertPreset?: (index: number) => void;
 }) {
   const api = useDragPuck((state) => state),
     drag = useLayerDrag(),
@@ -438,13 +515,101 @@ export function DraggableElement({
       className={className}
       aria-label={`Add ${label}`}
       title={`Drag to the canvas or click to add ${label}`}
-      onPointerDownCapture={(event) => drag?.begin(event, { type }, label)}
+      onPointerDownCapture={(event) => drag?.begin(event, { type }, label, { insertPreset })}
       onClick={() => onInsert(type)}
     >
       {children}
     </button>
   );
 }
+type HandleProps = {
+  componentId: string;
+  componentType: string;
+  drag: NonNullable<ReturnType<typeof useLayerDrag>>;
+};
+
+function CanvasDragHandle({ componentId, componentType, drag, buttonRef }: HandleProps & {
+  buttonRef?: RefObject<HTMLButtonElement | null>;
+}) {
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      className={styles.canvasDragHandle}
+      data-puck-overlay-portal=""
+      data-anchored={buttonRef ? "" : undefined}
+      aria-label={`Drag ${componentType}`}
+      title="Drag to reorder or move into a container"
+      onPointerDownCapture={(event) => drag.begin(event, { id: componentId }, componentType)}
+      onClick={(event) => event.stopPropagation()}
+    >
+      <svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true" fill="currentColor">
+        {[3, 8, 13].map((y) => (
+          <g key={y}><circle cx="4" cy={y} r="1.5" /><circle cx="10" cy={y} r="1.5" /></g>
+        ))}
+      </svg>
+    </button>
+  );
+}
+
+// The post canvas nests the article editor inside a different Puck preview. Its overlay
+// can belong to the surrounding email layout. Keep the handle with the active editor.
+export function PostCanvasDragHandle({ viewport, scope, ...props }: HandleProps & {
+  viewport: RefObject<HTMLDivElement | null>;
+  scope: "content" | "layout";
+}) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const { componentId } = props;
+  useLayoutEffect(() => {
+    const frame = viewport.current;
+    const button = buttonRef.current;
+    if (!frame || !button) return;
+    let block: HTMLElement | undefined;
+    let pending = 0;
+    const update = () => {
+      pending = 0;
+      const target = Array.from(frame.querySelectorAll<HTMLElement>(
+        `[data-puck-component="${CSS.escape(componentId)}"]`,
+      )).find((node) => node.closest<HTMLElement>("[data-editor-drag-scope]")?.dataset.editorDragScope === scope);
+      if (block !== target) {
+        if (block) resize.unobserve(block);
+        block = target;
+        if (block) resize.observe(block);
+      }
+      const point = block && canvasHandlePosition(
+        block.getBoundingClientRect(), frame.getBoundingClientRect(), button.offsetWidth, button.offsetHeight,
+      );
+      button.style.visibility = point ? "visible" : "hidden";
+      if (point) {
+        button.style.left = point.left + "px";
+        button.style.top = point.top + "px";
+      }
+    };
+    const schedule = () => {
+      if (!pending) pending = requestAnimationFrame(update);
+    };
+    const resize = new ResizeObserver(schedule);
+    resize.observe(frame);
+    const canvas = frame.querySelector("[data-budgetly-canvas]");
+    if (canvas) resize.observe(canvas);
+    // Switching Email/Web or undoing a move may replace the selected DOM element.
+    const mounts = new MutationObserver(schedule);
+    mounts.observe(frame, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-puck-component"] });
+    window.addEventListener("resize", schedule);
+    window.addEventListener("scroll", schedule, true);
+    update();
+    return () => {
+      cancelAnimationFrame(pending);
+      resize.disconnect();
+      mounts.disconnect();
+      window.removeEventListener("resize", schedule);
+      window.removeEventListener("scroll", schedule, true);
+    };
+  }, [componentId, scope, viewport]);
+
+  return <CanvasDragHandle {...props} buttonRef={buttonRef} />;
+}
+
 export function CanvasDragOverlay({
   children,
   isSelected,
@@ -461,25 +626,8 @@ export function CanvasDragOverlay({
     <>
       {children}
       {isSelected && drag?.canDrag(componentId) && (
-        <button
-          type="button"
-          className={styles.canvasDragHandle}
-          aria-label={`Drag ${componentType}`}
-          title="Drag to reorder or move into a container"
-          onPointerDownCapture={(event) => drag.begin(event, { id: componentId }, componentType)}
-          onClick={(event) => event.stopPropagation()}
-        >
-          <svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true" fill="currentColor">
-            <circle cx="4" cy="3" r="1.5" />
-            <circle cx="10" cy="3" r="1.5" />
-            <circle cx="4" cy="8" r="1.5" />
-            <circle cx="10" cy="8" r="1.5" />
-            <circle cx="4" cy="13" r="1.5" />
-            <circle cx="10" cy="13" r="1.5" />
-          </svg>
-        </button>
+        <CanvasDragHandle componentId={componentId} componentType={componentType} drag={drag} />
       )}
     </>
   );
 }
-export const editorDragOverrides: Partial<Overrides> = { componentOverlay: CanvasDragOverlay };

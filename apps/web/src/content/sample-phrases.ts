@@ -7,6 +7,9 @@
 
 /** Paragraphs, list items and image descriptions long enough to recognise on their own. */
 export const SAMPLE_PHRASES: string[] = [
+  // Ready-made email sections
+  "Your story goes here",
+  "Share an idea, a recent discovery, or something your readers can try.",
   // Aera, versions up to December 2026
   "This month is about making room in our homes, our cities, and our days. Six short sections, about eight minutes to read.",
   "(01) Why empty rooms make us feel calm",

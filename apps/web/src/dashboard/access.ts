@@ -40,12 +40,14 @@ export const navigation: { group: string; links: NavLink[] }[] = [
       { label: "Dashboard", href: "/dashboard", icon: "grid" },
       { label: "Posts", href: "/dashboard/posts", icon: "posts", needs: "posts.edit" },
       { label: "Subscribers", href: "/dashboard/subscribers", icon: "users", needs: "subscribers.manage" },
+      { label: "Media", href: "/dashboard/media", icon: "image", needs: "assets.upload" },
     ],
   },
   {
     group: "Website",
     links: [
       { label: "Website", href: "/dashboard/website", icon: "globe", needs: "website.edit" },
+      { label: "Messages", href: "/dashboard/messages", icon: "message", needs: "forms.read" },
       { label: "Web Templates", href: "/dashboard/web-templates", icon: "template", needs: "website.edit" },
     ],
   },

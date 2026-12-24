@@ -5,17 +5,21 @@ import { api } from "../lib/api";
 import { imageProblem, IMAGE_TYPES, uploadImage, type UploadedAsset } from "../lib/upload";
 import { contentUrl } from "./render";
 import styles from "./newsletter-editor.module.css";
+import shell from "../components/editor/editor-shell.module.css";
+import { EditorIcon } from "../components/editor/editor-icon";
 
 type ImageAsset = Pick<UploadedAsset, "id" | "url"> & { originalFilename?: string | null };
 type ImagePage = { items: ImageAsset[]; nextCursor: string | null };
 
-export function PublicationImagePicker({ publicationId, src, onSelect }: {
+export function PublicationImagePicker({ publicationId, src, onSelect, compact = false }: {
   publicationId?: string;
   src: string;
   onSelect: (asset: ImageAsset | null) => void;
+  compact?: boolean;
 }) {
   const inputId = useId();
   const [showLibrary, setShowLibrary] = useState(false);
+  const [showReplace, setShowReplace] = useState(false);
   const [assets, setAssets] = useState<ImageAsset[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -50,8 +54,15 @@ export function PublicationImagePicker({ publicationId, src, onSelect }: {
   const preview = contentUrl(src, { image: true, web: true });
   return (
     <div className={styles.mediaPicker}>
-      {preview && <img src={preview} alt="Selected image" />}
-      {publicationId && (
+      {compact ? <div className={shell.inspectorPicture}>
+        {preview && <img src={preview} alt="Selected image" />}
+        <div>
+          {publicationId && <button type="button" className={shell.inspectorAccentButton} aria-expanded={showReplace}
+            onClick={() => setShowReplace((open) => !open)}><EditorIcon name="image" size={14} />{src ? "Replace picture" : "Choose picture"}</button>}
+          {preview && <small>{preview.split(/[?#]/)[0].split("/").at(-1) || "Picture"}</small>}
+        </div>
+      </div> : preview && <img src={preview} alt="Selected image" />}
+      {publicationId && (!compact || showReplace) && (
         <>
           <label htmlFor={inputId}>{uploading ? "Uploading image…" : "Upload image"}</label>
           <input
@@ -72,6 +83,7 @@ export function PublicationImagePicker({ publicationId, src, onSelect }: {
                 if (!asset.url) throw new Error("The uploaded image couldn't be opened.");
                 if (mounted.current) selected.current(asset);
                 setShowLibrary(false);
+                setShowReplace(false);
               } catch (reason) {
                 setError(reason instanceof Error ? reason.message : "The image couldn't be uploaded.");
               } finally {
@@ -94,6 +106,7 @@ export function PublicationImagePicker({ publicationId, src, onSelect }: {
                     if (asset) {
                       onSelect(asset);
                       setShowLibrary(false);
+                      setShowReplace(false);
                     }
                   }}>
                   <option value="">Choose an uploaded image…</option>
@@ -106,7 +119,7 @@ export function PublicationImagePicker({ publicationId, src, onSelect }: {
           )}
         </>
       )}
-      {src && <button type="button" className={styles.mediaAction} disabled={uploading}
+      {src && (!compact || showReplace) && <button type="button" className={styles.mediaAction} disabled={uploading}
         onClick={() => onSelect(null)}>Remove image</button>}
       {error && <small role="alert">{error}</small>}
     </div>

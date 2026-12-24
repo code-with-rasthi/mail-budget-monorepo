@@ -1,0 +1,112 @@
+.group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border-bottom: 1px solid #e8e8ea;
+}
+.summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 13px var(--inspector-inset, 12px) 10px;
+  list-style: none;
+  color: var(--inspector-heading, #282930);
+  font-size: var(--inspector-heading-size, 13px);
+  font-weight: 600;
+  cursor: pointer;
+}
+.summary::-webkit-details-marker { display: none; }
+.summary svg { color: #8191aa; }
+.group[open] > .summary svg { transform: rotate(180deg); }
+.groupBody {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 var(--inspector-inset, 12px) 13px;
+}
+.hint {
+  margin: 2px 0 0;
+  color: var(--inspector-muted, #767676);
+  font-size: var(--inspector-hint-size, 11px);
+  line-height: 1.4;
+}
+.swatches {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.swatch, .add {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  flex: none;
+  border: 1px solid #24262d1c;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.swatch[aria-expanded="true"], .add[aria-expanded="true"] {
+  outline: 2px solid #ed6f46;
+  outline-offset: 2px;
+}
+.add {
+  background: #fff;
+  border-style: dashed;
+  color: #8191aa;
+}
+.add:disabled, .swatch:disabled { opacity: 0.5; cursor: not-allowed; }
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 65%);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--inspector-ink, #102b50);
+  font-size: var(--inspector-label-size, 12px);
+  font-weight: 400;
+}
+.select, .valueControl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+  min-width: 0;
+  height: var(--inspector-control-height, 32px);
+  border: 0;
+  border-radius: 6px;
+  background: #f1f1f1;
+  color: var(--inspector-ink, #102b50);
+  font: inherit;
+}
+.select select, .valueControl input {
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  padding: 0 9px;
+  font: inherit;
+}
+.select select {
+  appearance: none;
+  padding-right: 25px;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+.select svg {
+  position: absolute;
+  right: 9px;
+  pointer-events: none;
+}
+.valueControl > span {
+  padding-right: 9px;
+  color: var(--inspector-muted, #767676);
+  font-size: var(--inspector-hint-size, 11px);
+}
+.valueControl input { appearance: textfield; }
+.valueControl input::-webkit-inner-spin-button { appearance: none; }

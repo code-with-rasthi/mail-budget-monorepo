@@ -1,3 +1,4 @@
+import { banner, emailSection, emailWidget, footerSection } from "../puck/newsletter/post-sections.ts";
 import { logoipsumAssets } from "../puck/website/templates/logoipsum/assets.ts";
 import { emailStyle } from "../puck/newsletter/render.ts";
 import { defaultBodyStyle, type BodyData, type BodyStyle, type NewsletterDesign } from "./model.ts";
@@ -191,40 +192,20 @@ export const logoipsumNewsletterTemplate: NewsletterDesign & { id: string; descr
       props: {
         subject: "Your email subject goes here",
         preheader: "Write one short line that tells readers what is inside.",
+        layoutVersion: 2,
         canvasColor: canvas,
-        readOnlinePosition: "top",
-        articleHeader: {
-          headerText: false, title: false, subtitle: false, authors: false,
-          date: false, readingTime: false, cover: true, readOnline: true,
-        },
-        articleHeaderImage: {
-          src: logoipsumAssets.newsletterBanner,
-          alt: "Logoipsum. Powered by Publinn.",
-        },
-        articleHeaderStyles: {
-          cover: { width: 600, radius: 7, align: "center" },
-          readOnline: { align: "right", fontSize: 12, color: burgundy },
-        },
       },
     },
     content: [
-      {
-        type: "EmailHeader",
-        props: {
-          id: "logoipsum-email-header",
-          name: "Email header",
-          text: "",
-          style: emailStyle({
-            background: "transparent", padding: 0, paddingTop: 14, paddingBottom: 5,
-            paddingLeft: panelInset, paddingRight: panelInset,
-          }),
-        },
-      },
+      emailSection("logoipsum-email-header", "Masthead", [
+        emailWidget("EmailReadOnline", "logoipsum-online", { align: "right", fontSize: 12, color: burgundy, paddingBottom: 6 }),
+        banner("logoipsum-banner", logoipsumAssets.newsletterBanner, "Logoipsum. Powered by Publinn.", { radius: 7 }),
+      ], { paddingTop: 14, paddingBottom: 5, paddingLeft: panelInset, paddingRight: panelInset }),
       {
         type: "EmailArticleBody",
         props: {
           id: "logoipsum-email-body",
-          name: "Newsletter body",
+          name: "Article Content",
           showTitle: false,
           showMeta: false,
           style: emailStyle({
@@ -233,14 +214,9 @@ export const logoipsumNewsletterTemplate: NewsletterDesign & { id: string; descr
           }),
         },
       },
-      {
-        type: "EmailFooter",
-        props: {
+      footerSection({
           id: "logoipsum-email-footer",
-          name: "Email footer",
           text: "You’re receiving this because you subscribed to this newsletter.",
-          unsubscribeLabel: "Unsubscribe",
-          unsubscribeUrl: "{{unsubscribe_url}}",
           social: [{
             type: "EmailSocialLinks",
             props: {
@@ -265,8 +241,7 @@ export const logoipsumNewsletterTemplate: NewsletterDesign & { id: string; descr
             color: "#FFFFFF", align: "center", padding: 29, fontSize: 11,
             radius: 8, footerInset: panelInset,
           }),
-        },
-      },
+      }),
     ],
   },
 };

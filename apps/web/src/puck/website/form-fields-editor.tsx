@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { createUsePuck, useGetPuck } from "@puckeditor/core";
+import { useGetPuck } from "@puckeditor/core";
 import { ButtonIconPicker } from "@/components/editor/button-controls";
 import { EditorIcon } from "@/components/editor/editor-icon";
 import {
   defaultFormSteps,
-  exampleFormFields,
   fieldsAfterStepChange,
   formStepGroups,
   FORM_TYPES,
@@ -18,7 +17,6 @@ import styles from "./form-editor.module.css";
 
 const MAX_FIELDS = 30;
 const MAX_STEPS = 12;
-const useFormPuck = createUsePuck();
 
 const fieldTypes: Record<FormField["type"], string> = {
   text: "Short text",
@@ -314,14 +312,10 @@ function FieldsList({
                 setFocusField(null);
               }}
             >
-              <span className={styles.itemTitle}>
-                <strong>{label}</strong>
-                <small>
-                  {fieldTypes[field.type]}
-                  {field.required && " · Required"}
-                </small>
-              </span>
-              <EditorIcon name="chevron" size={14} />
+              <EditorIcon name="form" size={13} />
+              <strong className={styles.itemTitle}>{label}</strong>
+              <span className={styles.fieldStatus} data-required={field.required}>{field.required ? "Needed" : "Optional"}</span>
+              <span className={styles.fieldMore} aria-hidden="true">···</span>
             </button>
             <div id={fieldPanel} hidden={!open}>
               {open && (
@@ -433,7 +427,7 @@ function FieldsList({
         onClick={add}
       >
         <EditorIcon name="plus" size={15} />
-        Add field
+        Add a field
       </button>
       {total >= MAX_FIELDS && (
         <small className={styles.empty}>The form has reached its 30-field limit.</small>
@@ -465,21 +459,7 @@ export function FormFieldsEditor({
 
 type FormStructure = { fields: FormField[]; formSteps: FormStep[] };
 
-export function MultiStepFormField({ readOnly }: { readOnly?: boolean }) {
-  const selected = useFormPuck((api) => api.selectedItem);
-  if (selected?.type !== "Form") return <></>;
-  return (
-    <FormStepsEditor
-      key={selected.props.id}
-      blockId={selected.props.id}
-      value={selected.props.fields}
-      steps={selected.props.formSteps}
-      readOnly={readOnly}
-    />
-  );
-}
-
-function FormStepsEditor({
+export function FormStepsEditor({
   blockId,
   value = [],
   steps = defaultFormSteps,
@@ -672,18 +652,6 @@ function FormStepsEditor({
       </button>
       {steps.length >= MAX_STEPS && (
         <small className={styles.empty}>The form has reached its 12-step limit.</small>
-      )}
-      {steps.length >= 2 && !readOnly && (
-        <details className={styles.disclosure}>
-          <summary>Starter example</summary>
-          <small>Loading the example replaces the current fields in this form.</small>
-          <button
-            type="button"
-            onClick={() => update(({ formSteps }) => ({ fields: exampleFormFields(formSteps) }))}
-          >
-            Load Name → Interests example
-          </button>
-        </details>
       )}
     </div>
   );

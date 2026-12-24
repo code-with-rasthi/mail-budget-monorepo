@@ -466,42 +466,95 @@
         "props": {
           "subject": "Your email subject goes here",
           "preheader": "Write one short line that tells readers what is inside.",
-          "readOnlinePosition": "top",
-          "articleHeader": {
-            "headerText": false,
-            "title": false,
-            "subtitle": false,
-            "date": false,
-            "authors": false,
-            "readingTime": false,
-            "cover": true,
-            "readOnline": true
-          },
-          "articleHeaderImage": {
-            "src": "/templates/email/avenue/masthead.png",
-            "alt": "Avenue. Powered by Publinn."
-          },
-          "articleHeaderStyles": {
-            "cover": {
-              "width": 560,
-              "radius": 0,
-              "align": "center"
-            },
-            "readOnline": {
-              "align": "right",
-              "fontSize": 11,
-              "color": "#3D2A20"
-            }
-          }
+          "layoutVersion": 2
         }
       },
       "content": [
         {
-          "type": "EmailHeader",
+          "type": "EmailSection",
           "props": {
             "id": "avenue-email-header",
-            "name": "Email header",
-            "text": "",
+            "name": "Masthead",
+            "content": [
+              {
+                "type": "EmailReadOnline",
+                "props": {
+                  "id": "avenue-online",
+                  "name": "Read online",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "right",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#3D2A20",
+                    "fontSize": 11,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.4,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingBottom": 6
+                  }
+                }
+              },
+              {
+                "type": "EmailImage",
+                "props": {
+                  "id": "avenue-banner",
+                  "name": "Banner",
+                  "src": "/templates/email/avenue/masthead.png",
+                  "style": {
+                    "width": 560,
+                    "height": 220,
+                    "widthMode": "Fixed",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#29334A",
+                    "fontSize": 16,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "Avenue. Powered by Publinn.",
+                    "columns": 2
+                  }
+                }
+              }
+            ],
             "style": {
               "width": 552,
               "height": 220,
@@ -543,7 +596,7 @@
           "type": "EmailArticleBody",
           "props": {
             "id": "avenue-email-body",
-            "name": "Email body",
+            "name": "Article Content",
             "showTitle": false,
             "showMeta": false,
             "style": {
@@ -583,45 +636,50 @@
           }
         },
         {
-          "type": "EmailFooter",
+          "type": "EmailSection",
           "props": {
             "id": "avenue-email-footer",
-            "name": "Email footer",
-            "text": "You’re receiving this letter because you subscribed.",
-            "unsubscribeLabel": "Unsubscribe",
-            "unsubscribeUrl": "{{unsubscribe_url}}",
-            "style": {
-              "width": 552,
-              "height": 220,
-              "widthMode": "Fill",
-              "heightMode": "Hug",
-              "align": "center",
-              "verticalAlign": "top",
-              "direction": "Vertical",
-              "gap": 20,
-              "padding": 25,
-              "font": "Georgia",
-              "weight": "Regular",
-              "color": "#3D2A20",
-              "fontSize": 12,
-              "fontUnit": "Px",
-              "letterSpacing": 0,
-              "lineHeight": 1.6,
-              "background": "#F6F1EB",
-              "borderColor": "#E6E8ED",
-              "borderWidth": 0,
-              "radius": 0,
-              "opacity": 100,
-              "shadow": "None",
-              "overlay": "#000000",
-              "overlayOpacity": 0,
-              "label": "Read the story",
-              "url": "https://example.com/story",
-              "fit": "Contain",
-              "alt": "",
-              "columns": 2
-            },
-            "social": [
+            "name": "Publication details",
+            "content": [
+              {
+                "type": "EmailPublicationLogo",
+                "props": {
+                  "id": "avenue-email-footer-logo",
+                  "name": "Publication logo",
+                  "style": {
+                    "width": 120,
+                    "height": 220,
+                    "widthMode": "Fixed",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Georgia",
+                    "weight": "Regular",
+                    "color": "#3D2A20",
+                    "fontSize": 12,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingBottom": 8
+                  }
+                }
+              },
               {
                 "type": "EmailSocialLinks",
                 "props": {
@@ -667,12 +725,200 @@
                     "columns": 2
                   }
                 }
+              },
+              {
+                "type": "EmailAddress",
+                "props": {
+                  "id": "avenue-email-footer-address",
+                  "name": "Mailing address",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Georgia",
+                    "weight": "Regular",
+                    "color": "#3D2A20",
+                    "fontSize": 12,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingBottom": 8
+                  }
+                }
+              },
+              {
+                "type": "EmailText",
+                "props": {
+                  "id": "avenue-email-footer-note",
+                  "name": "Subscription note",
+                  "text": "You’re receiving this letter because you subscribed.",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Georgia",
+                    "weight": "Regular",
+                    "color": "#3D2A20",
+                    "fontSize": 12,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2
+                  }
+                }
+              },
+              {
+                "type": "EmailUnsubscribe",
+                "props": {
+                  "id": "avenue-email-footer-unsubscribe",
+                  "name": "Unsubscribe",
+                  "label": "Unsubscribe",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Georgia",
+                    "weight": "Regular",
+                    "color": "#3D2A20",
+                    "fontSize": 12,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingTop": 12
+                  }
+                }
+              },
+              {
+                "type": "EmailBrand",
+                "props": {
+                  "id": "avenue-email-footer-brand",
+                  "name": "Powered by",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Georgia",
+                    "weight": "Regular",
+                    "color": "#3D2A20",
+                    "fontSize": 12,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingTop": 10
+                  }
+                }
               }
-            ]
+            ],
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "center",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 25,
+              "font": "Georgia",
+              "weight": "Regular",
+              "color": "#3D2A20",
+              "fontSize": 12,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "#F6F1EB",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2
+            }
           }
         }
       ]
     }
   },
-  "version": 4
+  "version": 5
 }

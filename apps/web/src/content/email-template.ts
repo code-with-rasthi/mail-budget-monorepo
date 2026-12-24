@@ -2,6 +2,7 @@ import type { EmailFooterPublication } from "../puck/newsletter/footer";
 import type { NewsletterData } from "../puck/newsletter/model";
 import { emailStyle, renderNewsletter } from "../puck/newsletter/render.ts";
 import type { ArticleDocument, BodyData } from "./model";
+import { postEmailFields } from "./model.ts";
 import { withArticleAuthors } from "./authors.ts";
 /** Older email starters keep their header/footer; the shared body replaces example story blocks in a copy. */
 export function articleEmailTemplate(source: NewsletterData): NewsletterData {
@@ -52,12 +53,14 @@ export function prepareArticleEmail(
   { postUrl, ...delivery }: {
     publication?: EmailFooterPublication;
     unsubscribeUrl?: string;
+    firstName?: string;
     postUrl?: string | null;
   } = {},
 ) {
+  const emailLayout = articleEmailTemplate(article.emailTemplate ?? template);
   const snapshot = {
-    article: structuredClone(withArticleAuthors(article)),
-    template: articleEmailTemplate(article.emailTemplate ?? template),
+    article: structuredClone({ ...withArticleAuthors(article), ...postEmailFields({ ...article, emailTemplate: emailLayout }) }),
+    template: emailLayout,
     createdAt,
   };
   const result = renderNewsletter(snapshot.template, {
@@ -72,7 +75,7 @@ export function prepareArticleEmail(
   return {
     ...snapshot,
     html: result.html,
-    subject: article.emailSubject || article.title,
-    preheader: article.emailPreheader,
+    subject: result.subject,
+    preheader: result.preheader,
   };
 }

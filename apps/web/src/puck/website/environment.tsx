@@ -1,9 +1,10 @@
 "use client";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useMemo } from "react";
 import type { Data } from "@puckeditor/core";
 import type { Article } from "./queries";
 import type { DemoArticle } from "../../content/demo/articles";
 import type { ArticleDocument, AuthorProfile } from "../../content/model";
+import { readSiteAppearance } from "./site-appearance";
 export type SiteParts = { header: Data; footer: Data };
 export type WebsiteEnvironment = {
   articles: Article[];
@@ -22,6 +23,8 @@ export type WebsiteEnvironment = {
   published?: boolean;
   publicationSlug?: string;
   onboardingFormBlockId?: string | null;
+  /** The published page's forms: block id to form id. */
+  forms?: Record<string, string>;
   resolveHref?: (href: string) => string;
   pagePath?: string;
   parts?: SiteParts;
@@ -39,3 +42,9 @@ export const WebsiteEnvironmentContext = createContext<WebsiteEnvironment>({
   editing: false,
 });
 export const useWebsiteEnvironment = () => useContext(WebsiteEnvironmentContext);
+
+export function useSiteAppearance() {
+  const { parts } = useWebsiteEnvironment();
+  const header = parts?.header;
+  return useMemo(() => readSiteAppearance(header), [header]);
+}

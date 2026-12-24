@@ -11,6 +11,7 @@ import {
 } from '@aws-sdk/client-sqs';
 import { z } from 'zod';
 import type { EmailEventType, Prisma } from '../generated/prisma/client.js';
+import { isMissingTable } from '../prisma/missing-table.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { EmailConfig } from './email.config.js';
 
@@ -47,6 +48,7 @@ function eligibleLink(value: unknown): string | null {
  * records them against the newsletter send and subscriber, matched by SES message id.
  * A hard bounce or a spam complaint stops all further email to that subscriber, also
  * when it comes from their welcome email; nothing else is kept for welcome emails.
+ * The same goes for addresses that receive a publication's form answers.
  * Events for other email (sign-in links, test emails) have no delivery row and are dropped.
  */
 @Injectable()
@@ -250,8 +252,39 @@ export class EmailEventsService
       where: { messageId },
       select: { subscriberId: true },
     });
-    if (welcome)
+    if (welcome) {
       await suppress(this.prisma, welcome.subscriberId, status, now);
+      return;
+    }
+    try {
+      await this.recordFormEmail(messageId, status, now);
+    } catch (err) {
+      // During a deploy: nothing was sent from these tables yet.
+      if (!isMissingTable(err)) throw err;
+    }
+  }
+
+  /** An email about a form answer, or the one asking a receiver to confirm. */
+  private async recordFormEmail(
+    messageId: string,
+    blockedReason: 'BOUNCED' | 'COMPLAINED',
+    now: Date,
+  ) {
+    const query = {
+      where: { messageId },
+      select: { publicationId: true, email: true },
+    };
+    const sent =
+      (await this.prisma.formNotification.findUnique(query)) ??
+      (await this.prisma.formReceiverConfirmation.findUnique(query));
+    if (!sent) return;
+    const blocked = { blockedAt: now, blockedReason };
+    // The Owner may not have a row yet.
+    await this.prisma.formReceiver.upsert({
+      where: { publicationId_email: sent },
+      create: { ...sent, ...blocked },
+      update: blocked,
+    });
   }
 }
 

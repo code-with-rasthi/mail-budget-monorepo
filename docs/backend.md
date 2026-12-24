@@ -11,7 +11,7 @@ The first template is now **Cloudline**, with **Your Publication** demo branding
 1. A publication owns a website, pages, shared header/footer, article layout, newsletter templates, posts, authors and subscribers. A user can belong to multiple publications with different roles.
 2. Default templates are immutable, versioned product assets. Selecting a website template copies its pages, parts and article layout into that publication's website. It never changes the source template or another publication.
 3. Header/footer are shared across pages **within one website**. Posts share that website's article layout. Saved newsletter templates are copied into each post; later template edits do not rewrite existing posts or emails.
-4. Each post has one structured main body. The website article layout renders this body; the selected email layout renders it through its Newsletter body block. Do not scrape the editor DOM or store email HTML as the source article body.
+4. Each post has one structured body. The website article layout and the email’s single Article Content block (`EmailArticleBody`) render that same body. Email layouts with `layoutVersion: 2` use sections, containers and individual widgets around it. The Unsubscribe widget takes its URL from delivery context. Drafts may omit it, but email export, email publishing and saved templates require it. Legacy post layouts convert when opened in the editor. Welcome emails retain their own layout.
 5. Saving a draft, saving a reusable template, publishing on the website and sending an email are separate operations. Sent content must be immutable. Editing a published post does not resend it.
 
 ## Current frontend sources
@@ -141,12 +141,12 @@ Example draft request (shape, not an existing route):
   "coverAssetId": "asset_123",
   "authorIds": ["author_1", "author_2"],
   "categoryIds": ["category_ai"],
-  "emailSubject": "This week's AI update",
-  "emailPreheader": "Three practical ideas.",
   "body": { "schemaVersion": 1, "root": { "props": {} }, "content": [] },
   "emailTemplateVersionId": "template_version_5"
 }
 ```
+
+Post emails use the title as the subject and the excerpt as preview text. The API derives `emailSubject` and `emailPreheader` from those fields, even if an older client supplies custom values.
 
 The frontend currently stores `category` as text and inline `emailTemplate` data; adapt these through a repository/DTO mapping rather than pretending stable category/template version IDs already exist. The server may accept an inline per-post layout draft after validation; published/campaign versions must resolve it into an immutable snapshot. Responses should include ordered public `authors` for rendering and an optional derived legacy byline string.
 
@@ -192,9 +192,47 @@ The Services frontend adds website-only `ProcessSteps`, `Form`, `RichText` and `
 
 Persist form definitions as versioned resources owned by a publication/site, with page/block references and stable field IDs. Duplicating a form must create an independent server form identity. The current maximum is 30 fields, with response strings capped at 5,000 characters. Support the defined field types, required flags, select choices and layout/theme metadata.
 
-Proposed contracts, not existing endpoints: authenticated `GET/POST /forms`, `PATCH /forms/:formId`, paginated `GET /forms/:formId/submissions`, and public `POST /forms/:formId/submissions`. Resolve the publication from the serving host and load the published form schema server-side. Revalidate types, required fields, choice values and size limits; reject unknown fields. Never trust a client-supplied publication, recipient or notification address. Enforce publication-scoped submission access, rate limits, retention and abuse controls. Use idempotency and an outbox for any notification delivery. A service inquiry must not silently subscribe the sender to a newsletter; subscription requires its own explicit consent flow.
+A service inquiry must not silently subscribe the sender to a newsletter; subscription requires its own explicit consent flow. No file uploads or multi-step forms are implemented. Add upload ownership, object storage, allowed sizes/types and server validation before introducing file fields.
 
-No file uploads or multi-step forms are implemented. Add upload ownership, object storage, allowed sizes/types and server validation before introducing file fields. The current form validates locally and explicitly reports that no request was sent or saved.
+### Contact forms and their emails
+
+Publishing a website creates or updates one server form for each `Form` block on a page. The public website gets their IDs as `forms: { [pageId]: { [blockId]: formId } }`. A visitor's answers are checked against the published form, saved, and then emailed to the publication's receivers. Forms marked `subscriberOnboarding` are a separate flow and send no such email.
+
+| Route (under `/v1/publications/:publicationId`)       | Permission                                        | What it does                                                     |
+| ----------------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------- |
+| `GET /forms`, `PATCH /forms/:formId`                  | `forms.read` / `forms.manage`                     | List forms; rename, pause or resume one                          |
+| `GET /forms/:formId/submissions[/:submissionId]`      | `forms.read`                                      | Answers, newest first with a cursor; or one answer               |
+| `DELETE /forms/:formId/submissions/:submissionId`     | `forms.manage`                                    | Delete an answer                                                 |
+| `GET /form-receivers`                                 | `forms.read`                                      | The switch and the receiver list                                 |
+| `PATCH /form-receivers`, `POST /form-receivers`       | `forms.manage`                                    | Switch emails on or off; add an address                          |
+| `POST /form-receivers/:receiverId/confirmation`       | `forms.manage`                                    | Send the confirmation email again                                |
+| `DELETE /form-receivers/:receiverId`                  | `forms.manage`                                    | Remove an address                                                |
+
+Public routes: `POST /v1/public/forms/:formId/submissions` (with `Idempotency-Key`), `POST /v1/public/form-receivers/confirm` and `/stop` (the secret of an emailed link in the body, no sign-in). The links open `/contact-emails/confirm` and `/contact-emails/stop` on the web app with the secret in the URL fragment. Opening a link changes nothing; pressing the button does.
+
+| Table                         | Holds                                                                                            |
+| ----------------------------- | ------------------------------------------------------------------------------------------------ |
+| `form_email_settings`         | Per publication: emails on or off, and whether the Owner is on the list. No row means on and yes |
+| `form_receivers`              | Addresses that were added, confirmed, stopped, blocked or removed                                |
+| `form_receiver_confirmations` | Confirmation links: hash only, single use, valid for 3 days                                      |
+| `form_email_checks`           | One row per answer the worker has looked at, with the outcome                                    |
+| `form_notifications`          | One row per answer and address: state, attempts, provider message ID                             |
+
+Receiver rules:
+
+- At most 10 per publication. The Owner's account address is on the list from the start, without a row, and follows an ownership transfer. Removing it is permanent: a later Owner is not added by itself.
+- An address gets emails once it is the verified account address of an active team member, or once it was confirmed by its link. A member who leaves stops receiving, unless they also confirmed the address by its link.
+- Every notification has a link to stop. A stopped address must confirm again when it is added again.
+- A hard bounce or complaint, from the same SES events as other email, blocks the address for that publication.
+- Limits: 60 seconds between confirmation emails to one receiver, 20 a day per publication, 5 a day per address across all publications.
+
+Notification rules:
+
+- Saving an answer does not depend on email. A worker looks for saved answers of the last 24 hours without a `form_email_checks` row, and queues one email per receiver in one transaction. Answers saved while the tables do not exist yet are emailed after the migration.
+- An email is marked as being sent before it goes out, so a restart never sends it twice. Only failures where the provider surely did not accept it are tried again, up to 5 attempts.
+- At most 100 notification emails an hour per publication. Answers over the limit are saved without an email.
+- Sent from `no-reply@` on the app domain, not the newsletter address, and not counted in newsletter statistics. Reply-To is the visitor's address when they gave a valid one. All visitor text is escaped, and line breaks are taken out of headers.
+- The public form has a hidden field. When it is filled in, the API answers as usual and saves nothing.
 
 Treat authored HTML/CSS as untrusted stored content. Retain the empty iframe sandbox and fixed CSP in public rendering, and never execute it on the server or feed it into the email renderer. Do not add an allow-scripts switch. HTML/CSS bounds and document validation must be enforced server-side as well as in the local prototype.
 

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { publicationEditorHref, publicationEditorTarget } from "../../lib/editor-routes.ts";
 import { readFileSync as readLogoipsumAsset } from "node:fs";
 import { logoipsumTemplate } from "../../puck/website/templates/logoipsum/template.ts";
 import { legacyLogoipsumArticle } from "../../puck/website/templates/logoipsum/article.ts";
@@ -26,12 +27,23 @@ import {
   rebindTemplatePageLinks,
   templatePageTargets,
   upgradeTemplateWorkspace,
+  websiteSectionCatalog,
 } from "../../puck/website/templates/template-model.ts";
 import {
   createWebsiteCopiesRepository,
   saveWebsiteSwitch,
   WEBSITE_COPIES_KEY,
 } from "./website-copies.ts";
+
+test("editor query identifies the publication and requested page separately from local drafts", () => {
+  const publicationId = "00000000-0000-4000-8000-000000000001";
+  const pageId = "00000000-0000-4000-8000-000000000002";
+  const href = publicationEditorHref(publicationId, pageId);
+  assert.deepEqual(publicationEditorTarget(new URLSearchParams(href.split("?")[1])), { publicationId, pageId });
+  assert.deepEqual(publicationEditorTarget(new URLSearchParams({ publication: publicationId, page: "unknown" })), { publicationId, pageId: undefined });
+  assert.equal(publicationEditorTarget(new URLSearchParams({ local: "1", publication: publicationId })), null);
+  assert.equal(publicationEditorTarget(new URLSearchParams("publication=unknown")), null);
+});
 
 function registryFixture(id = "cloudline") {
   const document = (name) => ({
@@ -140,6 +152,22 @@ test("Website registry isolates template masters, scopes presets/assets and reso
   assert.throws(() => createTemplateRegistry([invalid]), /blank/);
 });
 
+test("section catalog lists sections from all designs with unique IDs and the active design first", () => {
+  const registry = createTemplateRegistry([registryFixture(), registryFixture("editorial")]);
+  const catalog = websiteSectionCatalog(registry.list(), "editorial");
+  assert.deepEqual(catalog.map((item) => item.id), ["editorial/hero", "cloudline/hero"]);
+  assert.equal(catalog[0].templateName, registry.get("editorial").name);
+  assert.equal(registry.get("cloudline").sections[0].id, "hero");
+});
+
+test("section links find the destination page by path when imported from another design", () => {
+  const origin = registryFixture();
+  const target = { id: "owned", path: origin.pages[0].path, templatePageId: "different-home" };
+  const sourceId = origin.pages[0].id;
+  assert.equal(templatePageTargets(origin, [target])[sourceId], undefined);
+  assert.equal(templatePageTargets(origin, [target], true)[sourceId], "owned");
+});
+
 test("Website copies detach pages, shared parts, defaults and article layouts; rebind IDs and links", () => {
   const registry = createTemplateRegistry([registryFixture()]),
     master = registry.get("cloudline"),
@@ -233,6 +261,8 @@ test("Website archive restores owned changes and preserves the active website on
   assert.equal(activated, false);
 });
 import {
+  canvasDropAxis,
+  canvasHandlePosition,
   canvasInsertionIndex,
   layerIndex,
   planElementDrop,
@@ -255,6 +285,34 @@ test("Canvas insertions respect column allowlists and reject unknown or stale de
     ["Text", ROOT_ZONE, 100],
   ])
     assert.equal(planElementDrop(data, dragConfig, type, zone, index), null);
+});
+
+test("stacked post blocks use pointer height even when CSS reports the default flex direction", () => {
+  const blocks = [
+    { left: 350, right: 950, top: 320, bottom: 380 },
+    { left: 350, right: 950, top: 380, bottom: 500 },
+  ];
+  for (const [display, direction] of [["block", "row"], ["flex", "column"], ["flow-root", "row"]]) {
+    const axis = canvasDropAxis(display, direction);
+    for (const x of [405, 830]) {
+      assert.equal(canvasInsertionIndex(blocks, x, 323, axis), 0);
+      assert.equal(canvasInsertionIndex(blocks, x, 385, axis), 1);
+      assert.equal(canvasInsertionIndex(blocks, x, 495, axis), 2);
+    }
+  }
+  assert.equal(canvasDropAxis("flex", "row"), "horizontal");
+  assert.equal(canvasDropAxis("inline-flex", "row"), "horizontal");
+  assert.equal(canvasDropAxis("grid", "row"), "grid");
+});
+
+test("the post drag handle stays inside the viewport at the toolbar and scroll edges", () => {
+  const viewport = { left: 300, right: 1000, top: 100, bottom: 670 };
+  const at = (left, top, bottom) => canvasHandlePosition({ left, top, bottom, right: 950 }, viewport, 30, 28);
+  assert.deepEqual(at(357, 115, 288), { left: 324, top: 118 });
+  assert.deepEqual(at(357, 287, 583), { left: 357, top: 256 });
+  assert.deepEqual(at(314, 32, 148), { left: 314, top: 103 });
+  assert.equal(at(357, 32, 98), null);
+  assert.equal(at(357, 675, 800), null);
 });
 
 test("Canvas gaps follow vertical, horizontal and grid positions at scaled coordinates", () => {
@@ -307,6 +365,20 @@ const dragData = () => ({
     }),
     dragNode("Header", "header"),
   ],
+});
+
+test("post layers only accept drops in columns present on the canvas", () => {
+  for (const type of ["EmailColumns", "BodyColumns"]) {
+    const fields = Object.fromEntries(["left", "right", "third", "fourth"].map((key) => [key, { type: "slot" }]));
+    const config = { components: { [type]: { fields }, Text: {} } };
+    const columns = dragNode(type, "cols", { left: [dragNode("Text", "text")], right: [] });
+    const data = { content: [columns] };
+    assert.ok(planLayerDrop(data, config, "text", "cols:right", 0));
+    assert.equal(planLayerDrop(data, config, "text", "cols:third", 0), null);
+    assert.equal(planElementDrop(data, config, "Text", "cols:fourth", 0), null);
+    columns.props.columnLayout = { desktop: [30, 30, 40] };
+    assert.ok(planElementDrop(data, config, "Text", "cols:third", 0));
+  }
 });
 
 test("Layer drops distinguish insertion gaps from final reorder indexes", () => {
@@ -2601,4 +2673,41 @@ test("syncing to the API sends only what changed, in a safe order", async () => 
   // Moving a page sends the order.
   const moved = { ...saved, pages: [saved.pages[0], saved.pages[2], saved.pages[1]] };
   assert.deepEqual(planSync(saved, moved), [{ kind: "order", ids: ["home", "old", "about"] }]);
+});
+
+test("editing page SEO saves both the existing API fields and sharing settings", async () => {
+  const { planSync, applyOp } = await import("./remote-sync.ts");
+  const saved = workspace();
+  const first = saved.pages[0];
+  const data = { ...first.data, root: {
+    props: { ...first.data.root.props, seoTitle: "Reader stories", sharingImageUrl: "https://example.org/cover.jpg", allowIndexing: false },
+  } };
+  const edited = { ...saved, pages: [{ ...first, data }, ...saved.pages.slice(1)] };
+  const ops = planSync(saved, edited);
+  assert.deepEqual(ops, [{ kind: "update", id: first.id, changes: { data, seoTitle: "Reader stories" } }]);
+  assert.deepEqual(planSync(applyOp(saved, ops[0]), edited), []);
+  assert.equal(planSync(edited, saved)[0].changes.seoTitle, null);
+});
+
+test("site appearance saves once per site and survives edits from older header sessions", async () => {
+  const { planSync, applyOp } = await import("./remote-sync.ts");
+  const { readSiteAppearance, saveSiteAppearance } = await import("../../puck/website/site-appearance.ts");
+  const saved = workspace();
+  const appearance = { colors: [{ source: "#2370D5", value: "#A43157" }], headingFont: "Georgia" };
+  const header = saveSiteAppearance(saved.parts.header, appearance);
+  const edited = { ...saved, parts: { ...saved.parts, header } };
+  const ops = planSync(saved, edited);
+  assert.deepEqual(ops, [{ kind: "part", part: "header", data: header }]);
+  assert.deepEqual(planSync(applyOp(saved, ops[0]), edited), []);
+
+  const stale = structuredClone(saved.parts.header);
+  stale.content[0].props.name = "New header";
+  const afterHeaderEdit = updateDocument(edited, "part:header", stale);
+  assert.equal(afterHeaderEdit.parts.header.content[0].props.name, "New header");
+  assert.deepEqual(readSiteAppearance(afterHeaderEdit.parts.header), appearance);
+  const repo = createWorkspaceRepository(memoryStorage());
+  repo.save(afterHeaderEdit);
+  assert.deepEqual(readSiteAppearance(repo.load().workspace.parts.header), appearance);
+  assert.equal(afterHeaderEdit.pages, saved.pages);
+  assert.equal(afterHeaderEdit.newsletter, saved.newsletter);
 });
