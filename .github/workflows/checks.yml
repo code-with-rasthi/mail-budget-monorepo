@@ -1,0 +1,62 @@
+name: Checks
+
+on:
+  pull_request:
+    branches: [develop, prod]
+  push:
+    branches: [develop, prod]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  code:
+    name: Types, lint, tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      # Installing generates the database client, which reads this file.
+      - run: cp apps/api/.env.example apps/api/.env
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+
+  api:
+    name: API with a database
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: mailbudget
+          POSTGRES_PASSWORD: mailbudget
+          POSTGRES_DB: mailbudget
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U mailbudget -d mailbudget"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      # Installing generates the database client, which reads this file.
+      - run: cp apps/api/.env.example apps/api/.env
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @mail-budget/api db:deploy
+      - run: pnpm --filter @mail-budget/api test:e2e

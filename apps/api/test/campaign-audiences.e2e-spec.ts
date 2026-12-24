@@ -2306,7 +2306,7 @@ describe('Campaign audiences (e2e)', () => {
           });
           reachedCommit = rows.length === 1 && post.status === 'PUBLISHED';
           throw new Error('Worker interrupted before commit');
-        })) as typeof transaction);
+        })) as unknown as typeof transaction);
       expect(await newsletters.work()).toBe(false);
       expect(reachedCommit).toBe(true);
       expect(
@@ -2830,14 +2830,14 @@ describe('Campaign audiences (e2e)', () => {
       const execute = db.$executeRaw.bind(db);
       const statements = vi
         .spyOn(db, '$executeRaw')
-        .mockImplementation(async (query, ...values) => {
+        .mockImplementation((async (query: Prisma.Sql, ...values: unknown[]) => {
           const count = await execute(query, ...values);
           if (values.includes('Twentieth rejection')) {
             stored.resolve();
             await allowWorkerA.promise;
           }
           return count;
-        });
+        }) as unknown as typeof execute);
       const workerA = newsletters.work();
       let workerB: Promise<boolean> | undefined;
       try {
