@@ -3,8 +3,10 @@ import { Mailer } from '@nestjs/mail';
 import { Interval } from '@nestjs/schedule';
 import { EmailConfig } from '../email/email.config.js';
 import { SendPacer } from '../email/send-pacer.js';
-import { mailErrorMessage } from '../email/subscriber-mailer.js';
-import { certainlyNotSent } from '../email/welcome-emails.service.js';
+import {
+  certainlyNotSent,
+  mailErrorMessage,
+} from '../email/subscriber-mailer.js';
 import type { FormEmailOutcome, Prisma } from '../generated/prisma/client.js';
 import { isMissingTable } from '../prisma/missing-table.js';
 import { PrismaService } from '../prisma/prisma.service.js';

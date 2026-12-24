@@ -1,4 +1,8 @@
+import type { EmailAudience } from "../content/email-delivery";
 import { api } from "./api";
+import type { EmailSend } from "./email-status";
+
+export { describeEmailSend, type EmailSend } from "./email-status";
 
 /** A DNS record for sending email from the writer's own domain. */
 export interface SendingRecord {
@@ -43,26 +47,6 @@ export interface SendingDomains {
   domain: SendingDomain | null;
 }
 
-export interface EmailSend {
-  id: string;
-  postId: string | null;
-  subject: string;
-  status: "QUEUED" | "SENDING" | "SENT" | "FAILED" | "CANCELED";
-  fromAddress: string | null;
-  recipientCount: number;
-  sentCount: number;
-  failedCount: number;
-  deliveredCount: number;
-  openCount: number;
-  clickCount: number;
-  bounceCount: number;
-  complaintCount: number;
-  lastError: string | null;
-  startedAt: string | null;
-  completedAt: string | null;
-  createdAt: string;
-}
-
 const base = (publicationId: string) => "/publications/" + publicationId + "/sending-domains";
 
 export const listSendingDomains = (publicationId: string) =>
@@ -80,52 +64,44 @@ export const checkSendingDomain = (publicationId: string, domainId: string) =>
 export const removeSendingDomain = (publicationId: string, domainId: string) =>
   api<void>(base(publicationId) + "/" + domainId, { method: "DELETE" });
 
+const sendsUrl = (publicationId: string) => "/publications/" + publicationId + "/email-sends";
+const sendUrl = (publicationId: string, sendId: string) => sendsUrl(publicationId) + "/" + sendId;
+
+/** Emails of a publication or of one post, newest first. Stopped ones are left out. */
 export const listEmailSends = (publicationId: string, postId?: string) =>
-  api<{ sends: EmailSend[] }>(
-    "/publications/" + publicationId + "/email-sends" + (postId ? "?postId=" + postId : ""),
-  );
+  api<{ sends: EmailSend[] }>(sendsUrl(publicationId) + (postId ? "?postId=" + postId : ""));
+
+export const getEmailSend = (publicationId: string, sendId: string) =>
+  api<EmailSend>(sendUrl(publicationId, sendId));
+
+/** How many people each audience has right now. */
+export const getAudienceCounts = (publicationId: string) =>
+  api<Record<EmailAudience, number>>(sendsUrl(publicationId) + "/audiences");
+
+/** Stops an email that hasn't started going out. */
+export const cancelEmailSend = (publicationId: string, sendId: string) =>
+  api<EmailSend>(sendUrl(publicationId, sendId) + "/cancel", { method: "POST" });
+
+export const rescheduleEmailSend = (
+  publicationId: string,
+  sendId: string,
+  timing: { scheduledAt: string; timeZone: string },
+) =>
+  api<EmailSend>(sendUrl(publicationId, sendId) + "/reschedule", { method: "POST", body: timing });
 
 export const retryEmailSend = (publicationId: string, sendId: string) =>
-  api<EmailSend>("/publications/" + publicationId + "/email-sends/" + sendId + "/retry", {
-    method: "POST",
-  });
+  api<EmailSend>(sendUrl(publicationId, sendId) + "/retry", { method: "POST" });
 
+/** Emails a post's saved draft to a few people as a test. */
+export const sendTestEmails = (publicationId: string, postId: string, to: string[]) =>
+  api<{ to: string[]; from: string }>(
+    "/publications/" + publicationId + "/posts/" + postId + "/test-emails",
+    { method: "POST", body: { to } },
+  );
+
+/** Emails the test to the signed-in person only. */
 export const sendTestEmail = (publicationId: string, postId: string) =>
   api<{ to: string; from: string }>(
     "/publications/" + publicationId + "/posts/" + postId + "/test-email",
     { method: "POST" },
   );
-
-/** One line on how a post's email went. `undefined`: still loading; `null`: never emailed. */
-export function describeEmailSend(send: EmailSend | null | undefined, published: boolean) {
-  if (send === undefined) return "Checking email…";
-  if (!send)
-    return published
-      ? "This post was published without emailing subscribers."
-      : "Publishing emails this post to your active subscribers.";
-  const n = (count: number, word: string) => count + " " + word + (count === 1 ? "" : "s");
-  switch (send.status) {
-    case "QUEUED":
-      return "Email queued. It starts going out in a few seconds.";
-    case "SENDING":
-      return (
-        "Emailing subscribers: " +
-        send.sentCount +
-        (send.recipientCount ? " of " + send.recipientCount : "") +
-        " sent so far."
-      );
-    case "SENT":
-      return [
-        "Emailed to " + n(send.sentCount, "subscriber"),
-        send.deliveredCount + " delivered",
-        send.openCount + " opened",
-        send.clickCount + " clicked",
-        ...(send.bounceCount ? [n(send.bounceCount, "bounce")] : []),
-        ...(send.failedCount ? [send.failedCount + " not sent"] : []),
-      ].join(" · ");
-    case "FAILED":
-      return "Email stopped after " + n(send.sentCount, "subscriber") + ".";
-    default:
-      return "Email canceled.";
-  }
-}

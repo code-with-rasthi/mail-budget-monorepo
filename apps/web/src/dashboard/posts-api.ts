@@ -5,6 +5,7 @@ import { listEmailTemplates } from "./email-templates-api";
 import { selectEmailTemplate } from "./email-template-selection";
 import { getEmailSettings } from "./email-settings-api";
 import type { PostStatus } from "./model";
+import { sendTimeText, type PostEmail } from "@/lib/email-status";
 import { getArticleWebsite } from "./website-api";
 import type { Article } from "@/puck/website/queries";
 import { toArticle, type ApiFullPost } from "@/content/remote-post";
@@ -34,7 +35,9 @@ export interface ApiPost {
   authorIds: string[];
   createdById: string | null;
   categories: { id: string; name: string }[];
-  published: { versionId: string; sourceVersion: number; lastPublishedAt: string } | null;
+  published: { versionId: string; sourceVersion: number; lastPublishedAt: string; onWeb: boolean } | null;
+  /** The one time this post was, or will be, emailed. */
+  email: PostEmail;
 }
 
 /** One row of the Posts table. */
@@ -43,15 +46,23 @@ export interface PostRow {
   title: string;
   excerpt: string;
   status: PostStatus;
-  /** What the status badge can't say: "Unpublished", "In review", "Changes not published". */
+  /** What the status badge can't say: "Unpublished", "In review", "Changes not published", when its email goes out. */
   note: string;
   /** ISO date shown in the Date column: when it went live, otherwise the last edit. */
   date: string;
+  /** Where it really went: on the website, in people's inboxes. */
   channels: ("web" | "email")[];
+  /** Publishing would change what is on the website. A post that only goes out by email is sent instead. */
+  canPublish: boolean;
+  /** It can still be emailed, once. */
+  canSend: boolean;
   post: ApiPost;
 }
 
 export const postsUrl = (publicationId: string) => "/publications/" + publicationId + "/posts";
+/** Opens the Send window in the editor. */
+export const postSendHref = (publicationId: string, postId: string) =>
+  postEditorHref(publicationId, postId) + "&send=1";
 /** `goTo` is a field or block for the editor to open at (a SampleTarget). */
 export const postEditorHref = (publicationId: string, postId: string, goTo?: string) =>
   "/content?publication=" + publicationId + "&post=" + postId +
@@ -59,12 +70,18 @@ export const postEditorHref = (publicationId: string, postId: string, goTo?: str
 
 export function toPostRow(post: ApiPost): PostRow {
   const live = post.status === "PUBLISHED";
+  const { email } = post;
+  const changes = live && !!post.published && post.published.sourceVersion !== post.version;
   const note =
-    post.status === "ARCHIVED"
+    email?.state === "scheduled" && email.scheduledAt
+      ? "Email goes out " + sendTimeText(email.scheduledAt)
+      : post.status === "SCHEDULED"
+      ? "Email is about to go out"
+      : post.status === "ARCHIVED"
       ? "Unpublished"
       : post.reviewRequestedAt && !live
         ? "Waiting for review"
-        : live && post.published && post.published.sourceVersion !== post.version
+        : changes
           ? "Changes not published"
           : live
             ? ""
@@ -77,9 +94,11 @@ export function toPostRow(post: ApiPost): PostRow {
     note,
     date: (live && post.publishedAt) || post.updatedAt,
     channels: [
-      ...(post.publishOnWeb ? (["web"] as const) : []),
-      ...(post.sendEmail ? (["email"] as const) : []),
+      ...(live && post.published?.onWeb ? (["web"] as const) : []),
+      ...(email?.state === "sending" || email?.state === "sent" ? (["email"] as const) : []),
     ],
+    canPublish: live ? changes && (post.publishOnWeb || !!post.published?.onWeb) : post.publishOnWeb,
+    canSend: post.sendEmail && (!email || email.state === "failed"),
     post,
   };
 }
@@ -185,13 +204,14 @@ export function updatePost(
 /** The warning about leftover template content, or null when the post is ready to publish. */
 export async function postPublishWarning(publicationId: string, post: ApiPost) {
   const full = await api<ApiFullPost>(postsUrl(publicationId) + "/" + post.id);
-  return publishWarning(toArticle(full), !!full.publishedAt);
+  return publishWarning(toArticle(full));
 }
 
+/** Puts the post on the website. Emailing it is up to the Send window. */
 export function publishPost(publicationId: string, post: ApiPost) {
   return api<ApiPost>(postsUrl(publicationId) + "/" + post.id + "/publish", {
     method: "POST",
-    body: { version: post.version },
+    body: { version: post.version, email: false },
   });
 }
 

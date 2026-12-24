@@ -6,7 +6,7 @@ import { formaNewsletterTemplate } from "./forma-newsletter.ts";
 import { logoipsumNewsletterTemplate } from "./logoipsum-newsletter.ts";
 import { newArticleRecord } from "./fixtures.ts";
 import { defaultBodyStyle } from "./model.ts";
-import { documentBlocks, findSampleContent, normalizePhrase, publishWarning } from "./sample-content.ts";
+import { documentBlocks, findSampleContent, normalizePhrase, publishWarning, sendWarning } from "./sample-content.ts";
 import { SAMPLE_IMAGES, SAMPLE_LABELS, SAMPLE_PHRASES, SAMPLE_PROFILES, SAMPLE_TITLES } from "./sample-phrases.ts";
 import { blankNewsletterDesign } from "./templates.ts";
 import { defaultEmailMasthead } from "../puck/newsletter/masthead.ts";
@@ -174,24 +174,26 @@ test("an older blank design reports only its header: the footer line is replaced
   assert.deepEqual(texts(post(body.content, { emailTemplate: hidden })), []);
 });
 
-test("the publish warning covers exactly what publishing sends out", () => {
+test("publishing checks what the website shows, and sending checks the email too", () => {
   const { body, email } = avenueNewsletterTemplate;
   const article = (patch) => post(body.content, { emailTemplate: email, publishOnWeb: true, sendEmail: true, ...patch });
   const areas = (warning) => new Set(warning.items.map(({ area }) => area));
 
-  const first = publishWarning(article(), false);
-  assert.equal(first.emails, true);
-  assert.ok(areas(first).has("Email header"));
+  // Publishing never emails, so the email's own header and footer don't matter yet.
+  const publish = publishWarning(article());
+  assert.equal(publish.emails, false);
+  assert.deepEqual([...areas(publish)], ["Post body"]);
+  assert.equal(publishWarning(article({ publishOnWeb: false })), null);
 
-  // Only the first publish is emailed; later ones update the website.
-  const update = publishWarning(article(), true);
-  assert.equal(update.emails, false);
-  assert.deepEqual([...areas(update)], ["Post body"]);
-  assert.equal(publishWarning(article({ sendEmail: false }), false).emails, false);
-  assert.equal(publishWarning(article({ publishOnWeb: false }), true), null);
+  const send = sendWarning(article());
+  assert.equal(send.emails, true);
+  assert.ok(areas(send).has("Email header"));
+  assert.ok(areas(send).has("Post body"));
+  assert.ok(areas(sendWarning(article({ publishOnWeb: false }))).has("Post body"));
 
-  const own = post([block("BodyText", { html: "<p>All mine.</p>" })], { publishOnWeb: true, sendEmail: false });
-  assert.equal(publishWarning(own, false), null);
+  const own = post([block("BodyText", { html: "<p>All mine.</p>" })], { publishOnWeb: true });
+  assert.equal(publishWarning(own), null);
+  assert.equal(sendWarning(own), null);
 });
 
 test("a header that is hidden, or made with a photo from the header gallery, is not reported", () => {

@@ -7,8 +7,8 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EmailConfig } from './email.config.js';
 import { SendPacer } from './send-pacer.js';
+import { certainlyNotSent } from './subscriber-mailer.js';
 import {
-  certainlyNotSent,
   tidyPlaceholders,
 } from './welcome-emails.service.js';
 

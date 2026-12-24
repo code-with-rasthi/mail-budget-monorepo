@@ -9,6 +9,7 @@ import {
   Patch,
   Post,
   Query,
+  UseFilters,
   UseGuards,
 } from '@nestjs/common';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
@@ -20,6 +21,12 @@ import {
 } from '../access/access.decorators.js';
 import { hasPermission } from '../access/permissions.js';
 import { uuidParam } from '../members/members.schemas.js';
+import { MissingTableFilter } from '../prisma/missing-table.js';
+import {
+  scheduleSchema,
+  testRecipientsSchema,
+  type ScheduleInput,
+} from './email.schemas.js';
 import { NewslettersService } from './newsletters.service.js';
 import { SenderDomainsService } from './sender-domains.service.js';
 
@@ -107,6 +114,46 @@ export class EmailSendsController {
     return this.newsletters.list(m.publicationId, query.postId);
   }
 
+  /** How many people each choice in the Send window reaches. */
+  @Get('audiences')
+  @Header('Cache-Control', 'private, no-store')
+  @RequirePermission('posts.publish')
+  audiences(@CurrentMembership() m: Membership) {
+    return this.newsletters.audiences(m.publicationId);
+  }
+
+  @Get(':sendId')
+  @Header('Cache-Control', 'private, no-store')
+  @RequirePermission('analytics.read')
+  get(
+    @CurrentMembership() m: Membership,
+    @Param('sendId', { schema: uuidParam }) sendId: string,
+  ) {
+    return this.newsletters.get(m.publicationId, sendId);
+  }
+
+  /** Stops an email that hasn't started going out. */
+  @Post(':sendId/cancel')
+  @HttpCode(200)
+  @RequirePermission('posts.publish')
+  cancel(
+    @CurrentMembership() m: Membership,
+    @Param('sendId', { schema: uuidParam }) sendId: string,
+  ) {
+    return this.newsletters.cancel(m.publicationId, sendId);
+  }
+
+  @Post(':sendId/reschedule')
+  @HttpCode(200)
+  @RequirePermission('posts.publish')
+  reschedule(
+    @CurrentMembership() m: Membership,
+    @Param('sendId', { schema: uuidParam }) sendId: string,
+    @Body({ schema: scheduleSchema }) body: ScheduleInput,
+  ) {
+    return this.newsletters.reschedule(m.publicationId, sendId, body);
+  }
+
   @Post(':sendId/retry')
   @HttpCode(200)
   @RequirePermission('posts.publish')
@@ -133,5 +180,25 @@ export class TestEmailController {
     @Param('postId', { schema: uuidParam }) postId: string,
   ) {
     return this.newsletters.sendTest(m, postId);
+  }
+}
+
+@Controller('publications/:publicationId/posts/:postId/test-emails')
+@UseFilters(MissingTableFilter)
+export class TestEmailsController {
+  constructor(private readonly newsletters: NewslettersService) {}
+
+  /** Emails the current draft to other people too, so only those who may publish can. */
+  @Post()
+  @HttpCode(200)
+  @RequirePermission('posts.publish')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  send(
+    @CurrentMembership() m: Membership,
+    @Param('postId', { schema: uuidParam }) postId: string,
+    @Body({ schema: testRecipientsSchema }) body: { to: string[] },
+  ) {
+    return this.newsletters.sendTests(m, postId, body.to);
   }
 }

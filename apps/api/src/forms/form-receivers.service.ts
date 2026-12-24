@@ -7,7 +7,7 @@ import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
 import { EmailConfig } from '../email/email.config.js';
 import { SendPacer } from '../email/send-pacer.js';
-import { certainlyNotSent } from '../email/welcome-emails.service.js';
+import { certainlyNotSent } from '../email/subscriber-mailer.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { lockPublication } from '../members/members.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';

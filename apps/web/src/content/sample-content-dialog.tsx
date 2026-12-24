@@ -3,12 +3,12 @@ import { useEffect, useRef } from "react";
 import type { SampleItem, SampleTarget } from "./sample-content";
 import styles from "./sample-content-dialog.module.css";
 
-/** Shown before publishing a post that still holds a template's sample content. */
+/** Shown before publishing or emailing a post that still holds a template's sample content. */
 export function SampleContentDialog({
   items, emails, onGoTo, onContinue, onClose,
 }: {
   items: SampleItem[];
-  /** Whether publishing emails subscribers now, or only updates the website. */
+  /** Whether the post is about to be emailed, or only goes on the website. */
   emails: boolean;
   onGoTo: (target: SampleTarget) => void;
   onContinue: () => void;
@@ -63,7 +63,7 @@ export function SampleContentDialog({
       </div>
       <footer>
         <button type="button" onClick={onContinue}>
-          {emails ? "Publish and email anyway" : "Publish anyway"}
+          {emails ? "Continue to Send" : "Publish anyway"}
         </button>
         <button type="button" className={styles.primary} autoFocus onClick={onClose}>Keep editing</button>
       </footer>

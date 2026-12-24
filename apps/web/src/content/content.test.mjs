@@ -15,7 +15,7 @@ import { snapshotEmailSection, isSavedEmailSection, reusableEmailSection, savedS
 import { defaultEmailMasthead, emailHeaderBanner, postHeaderSection } from "../puck/newsletter/masthead.ts";
 import { clonePageData } from "../components/editor/workspace-model.ts";
 import { withoutPostEnvelope } from "../puck/newsletter/email-envelope.ts";
-import { localDateKey, reviewEmail, scheduleTime, testRecipients } from "./email-delivery.ts";
+import { localDateKey, localTimeKey, MAX_TEST_RECIPIENTS, reviewEmail, scheduleTime, testRecipients } from "./email-delivery.ts";
 import { postHasFirstName } from "../puck/shared/first-name.ts";
 
 test("send review checks the current draft and returns editable targets", () => {
@@ -68,6 +68,19 @@ test("test recipients are normalized and reject invalid or duplicate addresses",
   assert.match(testRecipients(["Editor@example.test", "editor@example.test"]).error, /once/);
   assert.match(testRecipients(["editor@example.test,other@example.test"]).error, /valid email/);
   assert.match(testRecipients(["editor@example.test", ""]).error, /valid email/);
+});
+
+test("one test email goes to a few addresses at most", () => {
+  const addresses = Array.from({ length: MAX_TEST_RECIPIENTS + 1 }, (_, i) => `person${i}@example.com`);
+  assert.equal(testRecipients(addresses.slice(1)).addresses.length, MAX_TEST_RECIPIENTS);
+  assert.match(testRecipients(addresses).error, /at most/);
+});
+
+test("a planned time opens again as the same date and time in its own zone", () => {
+  const { scheduledAt } = scheduleTime("2027-03-09", "00:05", "Australia/Sydney", Date.parse("2027-01-01"));
+  const planned = new Date(scheduledAt);
+  assert.equal(localDateKey(planned, "Australia/Sydney"), "2027-03-09");
+  assert.equal(localTimeKey(planned, "Australia/Sydney"), "00:05");
 });
 
 test("schedule uses the chosen time zone and rejects past, skipped, and repeated times", () => {
@@ -1997,4 +2010,12 @@ test("the welcome email settings say who gets it", () => {
   const source = readFileSync(new URL("../components/dashboard/welcome-email-settings.tsx", import.meta.url), "utf8");
   assert.ok(!source.includes("requires a connected email service"));
   assert.ok(source.includes("Imported subscribers do not get it."));
+});
+
+test("opening a post in the editor is not an edit: key order and empty zones do not count", () => {
+  const saved = { title: "A", body: { root: { props: {} }, content: [{ type: "BodyText", props: { id: "a", html: "<p>Hi</p>" } }] } };
+  const reordered = { ...saved, body: { content: [{ props: { html: "<p>Hi</p>", id: "a" }, type: "BodyText" }], root: { props: {} }, zones: {} } };
+  assert.deepEqual(postChanges(saved, reordered, new Set()), {});
+  const edited = { ...saved, body: { ...saved.body, content: [] } };
+  assert.deepEqual(Object.keys(postChanges(saved, edited, new Set())), ["body"]);
 });

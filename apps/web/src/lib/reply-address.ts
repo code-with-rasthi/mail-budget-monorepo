@@ -9,8 +9,8 @@ export const replyAddressHint =
 /** What to do about a missing reply address. Only people who can change it are told. */
 export const missingReplyAction = "Add a reply-to email to get them.";
 
-/** Only a post's first publish emails subscribers, so only then can replies to it be lost. */
+/** Once a post was emailed its reply address can't change anymore. */
 export const mayLoseReplies = (
-  post: { sendEmail?: boolean; everPublished: boolean },
+  post: { sendEmail?: boolean; emailed: boolean },
   replyToEmail: string | null,
-) => post.sendEmail !== false && !post.everPublished && !replyToEmail?.trim();
+) => post.sendEmail !== false && !post.emailed && !replyToEmail?.trim();
