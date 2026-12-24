@@ -133,7 +133,8 @@
   min-width: 0;
   width: 240px;
 }
-a.newSegmentButton {
+a.newSegmentButton,
+button.newSegmentButton {
   min-height: 44px;
   padding-inline: 21px;
   color: #fff;
@@ -146,6 +147,14 @@ a.newSegmentButton {
   gap: 6px;
   padding: 28px 20px;
   text-align: center;
+}
+.emptyAudienceList {
+  min-height: max(350px, calc(100dvh - 104px));
+}
+@media (max-width: 760px) {
+  .emptyAudienceList {
+    min-height: max(350px, calc(100dvh - 110px));
+  }
 }
 .emptyList img {
   width: min(100%, 220px);
@@ -603,29 +612,60 @@ a.newSegmentButton {
 .emptyPrompt {
   display: grid;
   justify-items: center;
-  gap: 14px;
   text-align: center;
-  padding: 30px 14px 12px;
+  padding: 36px 24px 34px;
+}
+.emptyModal {
+  border-radius: 16px;
+  overscroll-behavior: contain;
+}
+.emptyModal::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 .emptyModal > div:first-child {
   display: none;
 }
+.emptyModal > div:last-child {
+  padding: 0;
+}
+.emptyPromptImage {
+  width: min(100%, 220px);
+  height: auto;
+  margin-bottom: 13px;
+}
 .emptyPrompt h2 {
-  margin: 4px 0 0;
   font-size: 20px;
+  line-height: 26px;
 }
-.emptyPrompt p {
-  margin: 0;
-  color: #606068;
+.emptyModal .emptyPrompt p {
+  max-width: 420px;
+  margin-top: 6px;
+  color: #626268;
+  font-size: 14px;
+  line-height: 22px;
 }
-.emptyPromptIcon {
+.emptyPromptActions {
   display: grid;
-  place-items: center;
-  width: 112px;
-  height: 112px;
-  border-radius: 50%;
-  background: #fff0e8;
-  color: #db754f;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(100%, 368px);
+  gap: 12px;
+  margin-top: 39px;
+}
+.emptyPromptActions button {
+  min-height: 46px;
+  padding-inline: 10px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: normal;
+}
+.emptyPrompt a.emptyPromptContinue {
+  min-height: 38px;
+  margin-top: 16px;
+  color: #56565d;
+  font-size: 14px;
+  font-weight: 600;
 }
 .segmentNotice {
   display: grid;

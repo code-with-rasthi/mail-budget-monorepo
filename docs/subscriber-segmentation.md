@@ -15,7 +15,7 @@ Existing CSVs on disk or in a database are separate from frontend sample data. A
 | [Deleted segment](https://www.figma.com/file/7PzoWif5VQPymb0jLMJUhJ#2056419531) | An orange banner appears above the list and confirms that the readers remain in the publication. |
 | [Export finished](https://www.figma.com/file/7PzoWif5VQPymb0jLMJUhJ#2056412927) | The CSV downloads automatically. The success banner shows the filename and has a close button. |
 | [Edit label](https://www.figma.com/file/7PzoWif5VQPymb0jLMJUhJ#2056393132) | The detail page and row menu use **Edit**. |
-| [No subscribers](https://www.figma.com/file/7PzoWif5VQPymb0jLMJUhJ#2056383846) | The prompt offers CSV import and pasted email entry. **I will do it later** opens the full-page chooser. |
+| [No subscribers](https://www.figma.com/file/7PzoWif5VQPymb0jLMJUhJ#2056383846) | **New segment** opens the **Add readers first** prompt when the current data source returns zero readers. It offers CSV import and pasted email entry. **Add segment anyway** opens the full-page chooser. |
 | [Use the default editor](https://www.figma.com/file/7PzoWif5VQPymb0jLMJUhJ#2056409577) | Both draft choices open the existing editor with the audience selected. The final review uses the same count and audience controls. |
 
 The review checks rendered links and image descriptions locally and shows the subject and preview text. Test sends, scheduling and delivery require backend support. A sample audience can be reviewed and edited without dispatching an email.

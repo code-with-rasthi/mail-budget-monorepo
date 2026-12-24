@@ -176,11 +176,29 @@ function SegmentList() {
   const [editing, setEditing] = useState<SegmentPreset>();
   const [action, setAction] = useState<{ segment: Segment; action: SegmentActionName }>();
   const [preset, setPreset] = useState<SegmentPreset>();
-  const [dismissedEmptyPrompt, setDismissedEmptyPrompt] = useState(false);
+  const [emptyPromptOpen, setEmptyPromptOpen] = useState(false);
   const [importMethod, setImportMethod] = useState<"csv" | "paste">();
   const items = list.data?.[0];
   const empty = items?.length === 0;
   const total = list.data?.[1];
+  const loading = !items && !list.error;
+  const noReaders = total === 0;
+  const createLabel = <><Icon name="plus" size={16} /> New segment</>;
+  const newSegmentAction = noReaders || loading ? (
+    <Button
+      variant="primary"
+      className={css.newSegmentButton}
+      disabled={loading}
+      aria-haspopup={noReaders ? "dialog" : undefined}
+      onClick={() => setEmptyPromptOpen(true)}
+    >
+      {createLabel}
+    </Button>
+  ) : (
+    <Link className={`${s.button} ${s.primary} ${css.newSegmentButton}`} href={newSegmentPath}>
+      {createLabel}
+    </Link>
+  );
   const visible = items?.filter(({ name, description }) =>
     (name + " " + description).toLowerCase().includes(search.trim().toLowerCase()),
   );
@@ -211,7 +229,9 @@ function SegmentList() {
           </div>
         </section>
       )}
-      <Panel className={empty ? css.emptyList : `${css.surface} ${css.recordsPanel}`}>
+      <Panel className={empty
+        ? `${css.emptyList}${noReaders ? ` ${css.emptyAudienceList}` : ""}`
+        : `${css.surface} ${css.recordsPanel}`}>
         {!empty && (
           <div className={css.bar}>
             <div>
@@ -225,14 +245,12 @@ function SegmentList() {
               {!!items?.length && (
                 <Search value={search} onChange={setSearch} placeholder="Search segments" />
               )}
-              <Link className={`${s.button} ${s.primary} ${css.newSegmentButton}`} href={newSegmentPath}>
-                <Icon name="plus" size={16} /> New segment
-              </Link>
+              {newSegmentAction}
             </div>
           </div>
         )}
         <SegmentProblem error={list.error} retry={list.refresh} />
-        {!items && !list.error && (
+        {loading && (
           <p role="status" className={s.muted}>
             Loading segments…
           </p>
@@ -248,9 +266,7 @@ function SegmentList() {
             />
             <h2>Make your first segment</h2>
             <p>Put readers into a group, then send them something made just for them.</p>
-            <Link className={`${s.button} ${s.primary} ${css.newSegmentButton}`} href={newSegmentPath}>
-              <Icon name="plus" size={16} /> New segment
-            </Link>
+            {newSegmentAction}
           </>
         )}
         {!!items?.length && (
@@ -309,22 +325,47 @@ function SegmentList() {
         )}
       </Panel>
 
-      {total === 0 && !dismissedEmptyPrompt && !importMethod && (
-        <Modal title="Add readers first" className={`${css.segmentModal} ${css.emptyModal}`} onClose={() => setDismissedEmptyPrompt(true)}>
+      {noReaders && emptyPromptOpen && !importMethod && (
+        <Modal
+          title="Add readers first"
+          className={`${css.segmentModal} ${css.emptyModal}`}
+          onClose={() => setEmptyPromptOpen(false)}
+        >
           <div className={css.emptyPrompt}>
-            <span className={css.emptyPromptIcon} aria-hidden="true"><Icon name="users" size={52} /></span>
+            <Image
+              className={css.emptyPromptImage}
+              src="/images/empty-segments-screen-img.png"
+              alt=""
+              width={330}
+              height={252}
+              unoptimized
+            />
             <h2>Add readers first</h2>
             <p>Once people subscribe, you can group them here by what they open and click.</p>
-            <div className={s.formActions}>
+            <div className={css.emptyPromptActions}>
               <Button variant="primary" onClick={() => setImportMethod("csv")}>Import subscribers</Button>
               <Button onClick={() => setImportMethod("paste")}>Add subscriber</Button>
             </div>
-            <Link className={s.button} href={newSegmentPath}>I will do it later</Link>
+            <Link
+              className={`${s.button} ${css.emptyPromptContinue}`}
+              href={newSegmentPath}
+              onClick={() => setEmptyPromptOpen(false)}
+            >
+              Add segment anyway
+            </Link>
           </div>
         </Modal>
       )}
       {importMethod && (
-        <SubscriberImportDialog publication={publication} initialMethod={importMethod} close={() => setImportMethod(undefined)} refresh={list.refresh} />
+        <SubscriberImportDialog
+          publication={publication}
+          initialMethod={importMethod}
+          close={() => setImportMethod(undefined)}
+          refresh={() => {
+            setEmptyPromptOpen(false);
+            list.refresh();
+          }}
+        />
       )}
       {preset && (
         <PresetOverview
