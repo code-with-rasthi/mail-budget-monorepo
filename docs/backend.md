@@ -101,6 +101,14 @@ All management routes below are authenticated and publication scoped under `/v1/
 
 Global authenticated endpoints: current account, memberships/publications, creating a publication. Global catalog: `GET /v1/templates?kind=website|email|section` with name, category, preview URL, version and allowed block types. Return copied documents on use, never a live reference to catalog data. Don't expose another publication's saved templates as public catalog entries.
 
+### Subscriber CSV transfers
+
+In the Subscribers dashboard, owners and admins can import Generic CSV or beehiiv files, apply a separate do-not-send list, export eligible free readers or audience records, and view recent transfer receipts. Apply the Prisma migration before enabling the dashboard on an existing database. Set `SUBSCRIBER_TRANSFERS_ENABLED=false` and restart the API to pause transfers. Completed receipts remain available.
+
+The API checks publication permissions on every transfer request and the dashboard origin on POST requests. Confirmations and downloads require a sign-in within the last 30 minutes. Previews expire after 30 minutes. The original CSV stays in browser memory between review and confirmation. The database stores a keyed fingerprint, approved row numbers and a receipt. Confirmation commits the bounded batch atomically and can be retried with the same preview. Imports accept up to 1 MiB and 10,000 data rows. Exports return up to 25,000 matching rows per file, with a continuation for larger audiences.
+
+Import a beehiiv segment for the same newsletter using Active status and no suppression. Import source opt-outs separately before starting the first campaign. Do-not-send imports durably block addresses in the publication, including addresses without an existing subscription. A delivery worker must select only active recipients and recheck their status before sending. The transfer flow does not send campaigns or migrate paid entitlements.
+
 Public endpoints, resolved to a publication by verified host/subdomain, must return **published** data only: site/page config, article by slug, archive with search/category/cursor, subscription/confirmation, and unsubscribe. Rate-limit and validate public writes. Profile/canonical URLs must use the publication's resolved public host, not `/editor` or an arbitrary client origin. Render published pages/articles on the server for SEO, Open Graph metadata and social sharing.
 
 Example draft request (shape, not an existing route):
@@ -129,7 +137,7 @@ Use optimistic concurrency (`version` or ETag/If-Match). Reject stale saves with
 
 1. Validate membership, required title/slug/author/body, assets/categories and allowed document schema. Check unique slug and expected revision.
 2. Build a website post revision and/or immutable campaign snapshot. The client chooses web, email or both; one click may orchestrate the two operations, but the results and errors remain distinct.
-3. A campaign captures content, metadata, ordered author snapshots, email layout, template version, sender identity, subscriber segment/snapshot policy, public URL and asset versions. Scheduling uses explicit UTC instants plus user timezone for display.
+3. A campaign captures content, metadata, ordered author snapshots, email layout, template version, sender identity, recipient snapshot policy, public URL and asset versions. Scheduling uses explicit UTC instants plus user timezone for display.
 4. In one transaction create campaign state and an outbox entry. A worker processes the outbox and creates recipient deliveries. Require an idempotency key for user send actions and a unique `(campaignId, subscriberId)` key. At-least-once processing requires deduplication and provider-aware retry handling; do not promise exactly-once delivery.
 5. Revalidate the email renderer on the server. Existing `prepareArticleEmail` and `renderNewsletter` provide the source behavior: structured body, presentation tables, inline styles, absolute hosted images, subject/preheader and validation issues. Resolve unsubscribe/link tokens per recipient, produce a plain-text alternative and preserve final send artifacts. Never accept arbitrary client HTML as trusted output.
 6. Verify sender/domain status; apply publication and provider suppression rules immediately before send. Do not email unsubscribed, bounced or complaint-suppressed recipients. Handle worker retries, cancellation and schedule changes with explicit campaign states and leases.
@@ -157,7 +165,7 @@ Provider-generated DNS records and verification checks must come from the select
 4. **Subscribers and delivery:** consent/subscription confirmation, unsubscribe/suppression, verified sender, one campaign worker and webhooks. Test duplicate sends/retries, stale revisions, scheduled cancellation, unsubscribe during a queued send and profile/template edits after snapshot creation.
 5. **Custom domains and statistics:** ownership/DNS/TLS, free subdomains, delivery/aggregate reporting and audit visibility.
 
-Backend work is ready to start with steps 1–2 while additional website pages are designed. Keep a vertical slice working before adding billing, complex segmentation, automation journeys or advanced analytics. Those are not required by the current frontend MVP.
+Backend work is ready to start with steps 1–2 while additional website pages are designed. Keep a vertical slice working before adding billing, automation journeys or advanced analytics. Those are not required by the current frontend MVP.
 
 ## Services forms and Custom HTML
 

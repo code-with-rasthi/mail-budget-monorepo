@@ -210,7 +210,6 @@ export function SelectField({
             ),
           )}
         </select>
-        <EditorIcon name="chevron" size={12} />
       </span>
     </label>
   );
@@ -424,7 +423,6 @@ export function ImageDimensionField({ label, value, flexible, fixedDefault, min 
         <option>{flexible}</option>
         <option>Fixed</option>
       </select>
-      <EditorIcon name="chevron" size={11} />
     </label>
   </div>;
 }
@@ -907,7 +905,6 @@ function InspectorPanel({
               <option>Px</option>
               {!email && <option>Rem</option>}
             </select>
-            <EditorIcon name="chevron" size={11} />
           </div>
         </div>
         {!has("button") && (
@@ -1250,7 +1247,6 @@ function InspectorPanel({
                   <option key={label}>{label}</option>
                 ))}
               </select>
-              <EditorIcon name="chevron" size={11} />
             </div>
           </div>
         )}
@@ -1284,7 +1280,6 @@ function InspectorPanel({
                   <option key={label}>{label}</option>
                 ))}
               </select>
-              <EditorIcon name="chevron" size={11} />
             </div>
           </div>
         )}

@@ -41,7 +41,6 @@ export function DeviceDropdown({ label = "Style device" }: { label?: string }) {
         <option value="tablet">Tablet</option>
         <option value="mobile">Mobile</option>
       </select>
-      <EditorIcon name="chevron" size={10} />
     </label>
   );
 }

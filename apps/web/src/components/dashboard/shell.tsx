@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useDashboard } from "@/dashboard/store";
+import type { Publication } from "@/dashboard/model";
 import { postEditorHref, usePosts } from "@/dashboard/posts-api";
 import { accountInitials, useAccount } from "@/dashboard/account";
 import { PostComposer } from "./posts";
@@ -42,6 +43,171 @@ export const navigation = [
     ],
   },
 ];
+
+function PublicationAvatar({ publication }: { publication: Publication }) {
+  return (
+    <span className={s.publicationAvatar} aria-hidden="true">
+      {publication.logoUrl ? (
+        // Cloudinary URLs; next/image would need the host configured.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={publication.logoUrl} alt="" />
+      ) : (
+        publication.name.charAt(0).toUpperCase()
+      )}
+    </span>
+  );
+}
+
+function positionPublicationMenu(trigger: HTMLButtonElement, menu: HTMLDivElement) {
+  const anchor = trigger.getBoundingClientRect();
+  const { clientWidth, clientHeight } = document.documentElement;
+  const gap = 8;
+  const width = Math.min(Math.max(anchor.width, 216), clientWidth - gap * 2);
+  const above = anchor.top - gap * 2;
+  const below = clientHeight - anchor.bottom - gap * 2;
+  const opensAbove = above >= 160 || above >= below;
+
+  menu.style.width = `${width}px`;
+  menu.style.left = `${Math.max(gap, Math.min(anchor.left, clientWidth - width - gap))}px`;
+  menu.style.top = opensAbove ? "auto" : `${anchor.bottom + gap}px`;
+  menu.style.bottom = opensAbove ? `${clientHeight - anchor.top + gap}px` : "auto";
+  menu.style.maxHeight = `${Math.min(280, opensAbove ? above : below)}px`;
+}
+
+function PublicationSwitcher({
+  publication,
+  publications,
+  onSelect,
+}: {
+  publication: Publication;
+  publications: Publication[];
+  onSelect: (id: string) => void;
+}) {
+  const menuId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const initialFocus = useRef<"selected" | "first" | "last">("selected");
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+
+    function updatePosition() {
+      if (!trigger.current || !menu.current) return;
+      if (!trigger.current.getClientRects().length) {
+        menu.current.hidePopover();
+        return;
+      }
+      positionPublicationMenu(trigger.current, menu.current);
+    }
+
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+    return () => {
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+    };
+  }, [open]);
+
+  return (
+    <div className={s.publicationSwitch}>
+      <button
+        className={s.publicationTrigger}
+        type="button"
+        ref={trigger}
+        popoverTarget={menuId}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={menuId}
+        aria-label={`Switch publication. Current publication: ${publication.name}`}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+          event.preventDefault();
+          if (menu.current?.matches(":popover-open")) return;
+          initialFocus.current = event.key === "ArrowDown" ? "first" : "last";
+          event.currentTarget.click();
+        }}
+      >
+        <PublicationAvatar publication={publication} />
+        <span className={s.publicationName} aria-hidden="true">
+          <strong>{publication.name}</strong>
+          <small>Switch Publications</small>
+        </span>
+        <Icon name="down" size={16} />
+      </button>
+      <div
+        ref={menu}
+        id={menuId}
+        popover="auto"
+        role="menu"
+        aria-label="Publications"
+        className={s.publicationMenu}
+        onBeforeToggle={(event) => {
+          if (event.newState === "open" && trigger.current) {
+            positionPublicationMenu(trigger.current, event.currentTarget);
+          }
+        }}
+        onToggle={(event) => {
+          const opened = event.newState === "open";
+          setOpen(opened);
+          if (!opened) return;
+
+          const items = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]');
+          const selected = event.currentTarget.querySelector<HTMLButtonElement>('[aria-checked="true"]');
+          if (initialFocus.current === "last") items[items.length - 1]?.focus();
+          else if (initialFocus.current === "selected" && selected) selected.focus();
+          else items[0]?.focus();
+          initialFocus.current = "selected";
+        }}
+        onKeyDown={(event) => {
+          const menu = event.currentTarget;
+          if (event.key === "Escape") {
+            event.preventDefault();
+            menu.hidePopover();
+            trigger.current?.focus();
+          } else if (event.key === "Tab") {
+            // Let the browser move focus in its normal order before closing the menu.
+            requestAnimationFrame(() => menu.hidePopover());
+          } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+            event.preventDefault();
+            const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'));
+            const index = items.findIndex((item) => item === document.activeElement);
+            if (event.key === "Home") items[0]?.focus();
+            else if (event.key === "End") items[items.length - 1]?.focus();
+            else {
+              const step = event.key === "ArrowDown" ? 1 : -1;
+              items[(index + step + items.length) % items.length]?.focus();
+            }
+          }
+        }}
+      >
+        {publications.map((item) => {
+          const selected = publication.id === item.id;
+          return (
+            <button
+              key={item.id}
+              className={s.publicationOption}
+              type="button"
+              role="menuitemradio"
+              aria-checked={selected}
+              tabIndex={-1}
+              onClick={() => {
+                menu.current?.hidePopover();
+                trigger.current?.focus();
+                if (!selected) onSelect(item.id);
+              }}
+            >
+              <PublicationAvatar publication={item} />
+              <span>{item.name}</span>
+              {selected && <Icon name="check" size={16} />}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function DashboardShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { publication, state, setState, message, dismiss, templates } = useDashboard();
@@ -63,11 +229,10 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     document.addEventListener("keydown", shortcut);
     return () => document.removeEventListener("keydown", shortcut);
   }, []);
-  const title =
-    pathname === "/dashboard"
-      ? "Good Morning!"
-      : (navigation.flatMap((g) => g.links).find((l) => l.href === pathname)?.label ??
-        "Your workspace");
+  const title = pathname === "/dashboard"
+    ? "Good Morning!"
+    : navigation.flatMap((g) => g.links).find((l) => l.href === pathname)?.label ??
+      "Your workspace";
   const pageStyle: Record<string, string> = {
     "/dashboard": s.overviewMain,
     "/dashboard/posts": s.postsMain,
@@ -131,43 +296,17 @@ export function DashboardShell({ children }: { children: ReactNode }) {
           <Icon name="plus" size={17} />
           <span>New Post</span>
         </button>
-        <div className={s.publicationSwitch}>
-          <span className={s.publicationAvatar} aria-hidden="true">
-            {publication.logoUrl ? (
-              // Cloudinary URLs; next/image would need the host configured.
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={publication.logoUrl} alt="" />
-            ) : (
-              publication.name.charAt(0).toUpperCase()
-            )}
-          </span>
-          <span className={s.publicationName} aria-hidden="true">
-            <strong>{publication.name}</strong>
-            <small>Switch Publications</small>
-          </span>
-          <Icon name="updown" size={16} />
-          {/* The native select covers the whole card, so it stays keyboard and screen-reader friendly. */}
-          <label>
-            <span className={s.srOnly}>Switch publication</span>
-            <select
-              aria-label="Switch publication"
-              value={state.selectedId}
-              onChange={(e) => {
-                setState((st) => ({ ...st, selectedId: e.target.value }));
-                mobile.current?.close();
-                setNewPost(false);
-                setSearchOpen(false);
-                setSearch("");
-              }}
-            >
-              {state.publications.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
+        <PublicationSwitcher
+          publication={publication}
+          publications={state.publications}
+          onSelect={(id) => {
+            setState((st) => ({ ...st, selectedId: id }));
+            mobile.current?.close();
+            setNewPost(false);
+            setSearchOpen(false);
+            setSearch("");
+          }}
+        />
       </>
     );
   }

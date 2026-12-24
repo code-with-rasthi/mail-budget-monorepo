@@ -1,16 +1,31 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Membership } from '../access/access.decorators.js';
-import { randomToken, TokenService } from '../auth/token.service.js';
+import {
+  randomToken,
+  TokenService,
+  type AuthUser,
+} from '../auth/token.service.js';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { InvitationMailer } from './invitation-mailer.js';
 import { canInviteAs } from './member-rules.js';
 import { lockPublication } from './members.service.js';
-import type { CreateInvitationInput } from './members.schemas.js';
+import type {
+  AcceptInvitationInput,
+  CreateInvitationInput,
+} from './members.schemas.js';
 
 export const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const VERIFICATION_TTL_MS = 15 * 60 * 1000;
+const VERIFICATION_RESEND_MS = 60_000;
+const CLEAR_VERIFICATION = {
+  verificationTokenHash: null,
+  verificationSessionId: null,
+  verificationExpiresAt: null,
+};
 
 const INVITATION_SELECT = {
   id: true,
@@ -55,6 +70,7 @@ export class InvitationsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tokens: TokenService,
+    private readonly mailer: InvitationMailer,
     config: ConfigService<Env, true>,
   ) {
     this.webOrigin = config.get('WEB_ORIGIN', { infer: true });
@@ -66,14 +82,13 @@ export class InvitationsService {
       select: INVITATION_SELECT,
       orderBy: { createdAt: 'desc' },
     });
-    return { items: rows.map(view) };
+    return {
+      items: rows.map(view),
+      emailDeliveryAvailable: this.mailer.available,
+    };
   }
 
-  /**
-   * Creates an invite and returns its link once. Inviting the same email again
-   * replaces the earlier pending invite. Until an email provider is wired up,
-   * the inviter shares `acceptUrl` themselves.
-   */
+  /** Returns the link once. Inviting the same address replaces any pending link. */
   async create(actor: Membership, input: CreateInvitationInput) {
     if (!canInviteAs(actor.role, input.role)) {
       throw apiError(
@@ -82,6 +97,12 @@ export class InvitationsService {
         'Only an owner can invite another owner',
       );
     }
+    if (input.sendEmail && !this.mailer.available)
+      throw apiError(
+        503,
+        'invitation_email_unavailable',
+        'Invitation email is unavailable. Create a link to share instead.',
+      );
     const token = randomToken();
     const invitation = await this.prisma.$transaction(async (tx) => {
       await lockPublication(tx, actor.publicationId);
@@ -99,13 +120,22 @@ export class InvitationsService {
           'This person is already a member',
         );
 
+      const matching = {
+        publicationId: actor.publicationId,
+        email: input.email,
+        ...pending(),
+      };
+      if (!canInviteAs(actor.role, 'OWNER')) {
+        const ownerInvitation = await tx.invitation.findFirst({
+          where: { ...matching, role: 'OWNER' },
+          select: { id: true },
+        });
+        if (ownerInvitation)
+          throw apiError(403, 'cannot_manage_owner', 'Only an owner can replace an owner invitation');
+      }
       await tx.invitation.updateMany({
-        where: {
-          publicationId: actor.publicationId,
-          email: input.email,
-          ...pending(),
-        },
-        data: { revokedAt: new Date() },
+        where: matching,
+        data: { revokedAt: new Date(), ...CLEAR_VERIFICATION },
       });
       return tx.invitation.create({
         data: {
@@ -119,10 +149,21 @@ export class InvitationsService {
         select: INVITATION_SELECT,
       });
     });
-    return {
-      ...view(invitation),
-      acceptUrl: `${this.webOrigin}/invitations/${token}`,
-    };
+    const acceptUrl = this.acceptUrl(token).href;
+    let emailSent = false;
+    if (input.sendEmail) {
+      try {
+        await this.mailer.send(
+          invitation.email,
+          'Mail Budget team invitation',
+          `You have been invited to join a publication as ${invitation.role.toLowerCase()}. Open this link within seven days:\n\n${acceptUrl}`,
+        );
+        emailSent = true;
+      } catch {
+        // The invitation still works. The inviter can share the returned link.
+      }
+    }
+    return { ...view(invitation), acceptUrl, emailSent };
   }
 
   async revoke(actor: Membership, invitationId: string) {
@@ -143,61 +184,116 @@ export class InvitationsService {
         'Only an owner can cancel an owner invitation',
       );
     }
-    await this.prisma.invitation.update({
-      where: { id: invitationId },
-      data: { revokedAt: new Date() },
+    const { count } = await this.prisma.invitation.updateMany({
+      where: { id: invitationId, ...pending() },
+      data: { revokedAt: new Date(), ...CLEAR_VERIFICATION },
     });
+    if (count !== 1)
+      throw apiError(404, 'invitation_not_found', 'Invitation not found');
   }
 
-  /**
-   * Joins the publication. The token must be pending and the signed-in
-   * account's email must match the invited email. Single use: the accept is
-   * conditional on the invite still being pending.
-   */
-  async accept(userId: string, token: string) {
-    return this.prisma.$transaction(async (tx) => {
-      const invitation = await tx.invitation.findUnique({
-        where: { tokenHash: this.tokens.hash(token) },
-        select: {
-          id: true,
-          email: true,
-          role: true,
-          invitedById: true,
-          publicationId: true,
-          acceptedAt: true,
-          revokedAt: true,
-          expiresAt: true,
-          publication: { select: { name: true, deletedAt: true } },
-        },
-      });
-      if (
-        !invitation ||
-        invitation.acceptedAt ||
-        invitation.revokedAt ||
-        invitation.expiresAt <= new Date() ||
-        invitation.publication.deletedAt
-      ) {
-        throw invalidInvitation();
-      }
+  /** Sends proof of mailbox control to the address on the invitation. */
+  async sendVerification(actor: AuthUser, token: string) {
+    const invitation = await this.pendingInvite(this.prisma, token);
+    const user = await this.matchingUser(this.prisma, actor, invitation.email);
+    if (user.emailVerifiedAt) return { alreadyVerified: true };
+    if (!this.mailer.available)
+      throw apiError(
+        503,
+        'invitation_email_unavailable',
+        'Email verification is unavailable. Use a verified Google account with the invited address or contact the inviter.',
+      );
 
-      const user = await tx.user.findUniqueOrThrow({
-        where: { id: userId },
-        select: { email: true },
+    const now = Date.now();
+    const verificationToken = randomToken();
+    const verificationTokenHash = this.tokens.hash(verificationToken);
+    const { count } = await this.prisma.invitation.updateMany({
+      where: {
+        id: invitation.id,
+        ...pending(),
+        OR: [
+          { verificationExpiresAt: null },
+          {
+            verificationExpiresAt: {
+              lte: new Date(now + VERIFICATION_TTL_MS - VERIFICATION_RESEND_MS),
+            },
+          },
+        ],
+      },
+      data: {
+        verificationTokenHash,
+        verificationSessionId: actor.sessionId,
+        verificationExpiresAt: new Date(now + VERIFICATION_TTL_MS),
+      },
+    });
+    if (count !== 1) {
+      await this.pendingInvite(this.prisma, token);
+      throw apiError(
+        429,
+        'invitation_verification_wait',
+        'Wait one minute before requesting another verification email.',
+      );
+    }
+
+    const link = this.acceptUrl(token);
+    // A fragment keeps the verification secret out of web server request URLs.
+    link.hash = new URLSearchParams({ verify: verificationToken }).toString();
+    try {
+      await this.mailer.send(
+        invitation.email,
+        'Verify your email for Mail Budget',
+        `Open this link in the same browser where you requested it. It expires in 15 minutes:\n\n${link.href}\n\nIf you did not request this email, you can ignore it.`,
+      );
+    } catch (error) {
+      await this.prisma.invitation.updateMany({
+        where: { id: invitation.id, verificationTokenHash },
+        data: CLEAR_VERIFICATION,
       });
-      if (user.email !== invitation.email) {
+      throw error;
+    }
+    return { alreadyVerified: false };
+  }
+
+  /** Consumes the invitation and creates membership in one transaction. */
+  async accept(
+    actor: AuthUser,
+    { token, verificationToken }: AcceptInvitationInput,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const { publicationId } = await this.pendingInvite(tx, token);
+      await lockPublication(tx, publicationId);
+      const invitation = await this.pendingInvite(tx, token);
+      const userId = actor.id;
+      const user = await this.matchingUser(tx, actor, invitation.email);
+      if (!user.emailVerifiedAt && !verificationToken)
         throw apiError(
           403,
-          'invitation_email_mismatch',
-          'This invitation was sent to a different email address. Sign in with that address to accept it.',
+          'invitation_email_verification_required',
+          'Verify ownership of your email address to accept this invitation.',
+        );
+
+      const now = new Date();
+      const { count } = await tx.invitation.updateMany({
+        where: {
+          id: invitation.id,
+          ...pending(),
+          ...(!user.emailVerifiedAt &&
+            verificationToken && {
+              verificationTokenHash: this.tokens.hash(verificationToken),
+              verificationSessionId: actor.sessionId,
+              verificationExpiresAt: { gt: now },
+            }),
+        },
+        data: { acceptedAt: now, acceptedById: userId, ...CLEAR_VERIFICATION },
+      });
+      if (count !== 1) {
+        await this.pendingInvite(tx, token);
+        throw apiError(
+          403,
+          'invitation_verification_invalid',
+          'This verification link has expired or belongs to a different browser session. Request a new email.',
         );
       }
-
-      await lockPublication(tx, invitation.publicationId);
-      const { count } = await tx.invitation.updateMany({
-        where: { id: invitation.id, ...pending() },
-        data: { acceptedAt: new Date(), acceptedById: userId },
-      });
-      if (count !== 1) throw invalidInvitation();
 
       const existing = await tx.publicationMember.findUnique({
         where: {
@@ -224,11 +320,83 @@ export class InvitationsService {
           invitedById: invitation.invitedById,
         },
       });
+      if (!user.emailVerifiedAt) {
+        await tx.user.updateMany({
+          where: { id: userId, emailVerifiedAt: null },
+          data: { emailVerifiedAt: now },
+        });
+      }
+      if (invitation.role === 'WRITER') {
+        await tx.authorProfile.upsert({
+          where: { publicationId_userId: { publicationId, userId } },
+          update: {},
+          create: {
+            publicationId,
+            userId,
+            displayName: user.name?.trim() || 'Writer',
+            createdById: userId,
+            updatedById: userId,
+          },
+        });
+      }
       return {
         publicationId: invitation.publicationId,
         publicationName: invitation.publication.name,
         role: invitation.role,
       };
     });
+  }
+
+  private acceptUrl(token: string) {
+    return new URL(`/invitations/${encodeURIComponent(token)}`, this.webOrigin);
+  }
+
+  private async pendingInvite(db: Prisma.TransactionClient, token: string) {
+    const invitation = await db.invitation.findFirst({
+      where: {
+        tokenHash: this.tokens.hash(token),
+        ...pending(),
+        publication: { deletedAt: null },
+      },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        invitedById: true,
+        publicationId: true,
+        publication: { select: { name: true } },
+      },
+    });
+    if (!invitation) throw invalidInvitation();
+    return invitation;
+  }
+
+  private async matchingUser(
+    db: Prisma.TransactionClient,
+    actor: AuthUser,
+    email: string,
+  ) {
+    const user = await db.user.findFirst({
+      where: {
+        id: actor.id,
+        sessions: {
+          some: {
+            id: actor.sessionId,
+            revokedAt: null,
+            expiresAt: { gt: new Date() },
+          },
+        },
+      },
+      select: { email: true, emailVerifiedAt: true, name: true },
+    });
+    if (!user)
+      throw apiError(401, 'unauthorized', 'Sign in to accept the invitation.');
+    if (user.email !== email)
+      throw apiError(
+        403,
+        'invitation_email_mismatch',
+        'Sign in with the email address the invitation was sent to.',
+      );
+    return user;
   }
 }

@@ -175,7 +175,6 @@ function LegacySpacingControl({
             <option value="%">%</option>
             <option value="rem">rem</option>
           </select>
-          <EditorIcon name="chevron" size={10} />
         </label>
       </div>
       <div className={`${styles.paddingInputs} ${kind === "padding" ? styles.spacingDiagram : ""}`}>

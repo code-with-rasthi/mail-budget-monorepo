@@ -91,6 +91,7 @@ describe('Website (e2e)', () => {
       .post('/v1/publications', { name: `${runId} Site` })
       .expect(201);
     base = `/v1/publications/${pub.body.id}`;
+    await prisma.user.update({ where: { id: dee.id }, data: { emailVerifiedAt: new Date() } });
     const invite = await as(ada)
       .post(`${base}/invitations`, { email: dee.email, role: 'WRITER' })
       .expect(201);

@@ -15,6 +15,7 @@ import {
   newlyAdded,
   postEmailFields,
   publishProblems,
+  writerDraftScope,
 } from './post-rules.js';
 import type {
   CreatePostInput,
@@ -159,7 +160,8 @@ export class PostsService {
     const where: Prisma.PostWhereInput = {
       publicationId: actor.publicationId,
       deletedAt: null,
-      ...(query.status && { status: query.status }),
+      ...writerDraftScope(actor),
+      ...(query.status && { AND: { status: query.status } }),
       ...(query.categoryId && {
         categories: { some: { categoryId: query.categoryId } },
       }),
@@ -192,8 +194,11 @@ export class PostsService {
     );
   }
 
-  async get(publicationId: string, postId: string) {
-    return view(await this.findFull(this.prisma, publicationId, postId), this.assets);
+  async get(actor: Membership, postId: string) {
+    return view(
+      await this.findFull(this.prisma, actor.publicationId, postId, writerDraftScope(actor)),
+      this.assets,
+    );
   }
 
   /**
@@ -321,13 +326,20 @@ export class PostsService {
         };
         // Only writes if nobody saved since `version` (optimistic lock).
         const { count } = await tx.post.updateMany({
-          where: { id: postId, version, deletedAt: null },
+          where: {
+            id: postId,
+            publicationId: actor.publicationId,
+            version,
+            deletedAt: null,
+            ...writerDraftScope(actor),
+          },
           data,
         });
-        if (count !== 1)
-          throw this.conflict(
-            await this.findFull(tx, actor.publicationId, postId),
-          );
+        if (count !== 1) {
+          const latest = await this.findFull(tx, actor.publicationId, postId);
+          if (!canEditPost(actor, latest)) throw cannotEdit();
+          throw this.conflict(latest);
+        }
 
         if (authorIds) {
           await tx.postAuthor.deleteMany({ where: { postId } });
@@ -468,26 +480,27 @@ export class PostsService {
       where: { id: postId },
       data: { status: 'ARCHIVED', updatedById: actor.userId },
     });
-    return this.get(actor.publicationId, postId);
+    return this.get(actor, postId);
   }
 
   /** A writer asks an editor to publish. Cleared when the post is published. */
   async requestReview(actor: Membership, postId: string) {
     const post = await this.findFull(this.prisma, actor.publicationId, postId);
     if (!canEditPost(actor, post)) throw cannotEdit();
-    await this.prisma.post.update({
-      where: { id: postId },
+    const { count } = await this.prisma.post.updateMany({
+      where: { id: postId, publicationId: actor.publicationId, deletedAt: null, ...writerDraftScope(actor) },
       data: { reviewRequestedAt: new Date() },
     });
-    return this.get(actor.publicationId, postId);
+    if (count !== 1) throw cannotEdit();
+    return this.get(actor, postId);
   }
 
   /** Soft delete. The slug is freed so a new post can use it. */
   async remove(actor: Membership, postId: string) {
     const post = await this.findFull(this.prisma, actor.publicationId, postId);
     if (!canEditPost(actor, post)) throw cannotEdit();
-    await this.prisma.post.update({
-      where: { id: postId },
+    const { count } = await this.prisma.post.updateMany({
+      where: { id: postId, publicationId: actor.publicationId, deletedAt: null, ...writerDraftScope(actor) },
       data: {
         deletedAt: new Date(),
         status: post.status === 'PUBLISHED' ? 'ARCHIVED' : post.status,
@@ -495,15 +508,17 @@ export class PostsService {
         updatedById: actor.userId,
       },
     });
+    if (count !== 1) throw cannotEdit();
   }
 
   private async findFull(
     db: Tx | PrismaService,
     publicationId: string,
     postId: string,
+    scope: Pick<Prisma.PostWhereInput, 'createdById' | 'status'> = {},
   ) {
     const post = await db.post.findFirst({
-      where: { id: postId, publicationId, deletedAt: null },
+      where: { id: postId, publicationId, deletedAt: null, ...scope },
       select: FULL_SELECT,
     });
     if (!post) throw notFound();

@@ -743,7 +743,6 @@ function EditorInterface({
           <option key={value} value={value}>{value === "Fit" ? `Fit (${zoomPercent}%)` : value}</option>
         ))}
       </select>
-      <EditorIcon name="chevron" size={11} />
     </div>
   );
   const saved = ["All changes saved", "Saved on this browser", "Published"].includes(saveLabel);
@@ -833,7 +832,6 @@ function EditorInterface({
                     ))
                   )}
                 </select>
-                <EditorIcon name="chevron" size={13} />
               </div>
               <button
                 type="button"
