@@ -4,7 +4,8 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { api, ApiError, type Me } from "@/lib/api";
 import type { ApiPublication } from "@/lib/publication";
 import { defaultPublication, type SampleSeed } from "./data";
-import { initials, type Member, type Publication } from "./model";
+import { can, roleLabel } from "./access";
+import { initials, type Publication } from "./model";
 
 interface AccountContextValue {
   me: Me;
@@ -89,19 +90,6 @@ export function useAccount() {
   return context;
 }
 
-const ROLES: Record<string, Member["role"]> = { OWNER: "Owner", WRITER: "Writer" };
-const ROLE_LABELS: Record<string, NonNullable<Publication["role"]>> = {
-  OWNER: "Owner",
-  ADMIN: "Admin",
-  EDITOR: "Editor",
-  WRITER: "Writer",
-};
-
-/** The sample team only knows Owner, Editor and Writer. */
-export function memberRole(apiRole: string): Member["role"] {
-  return ROLES[apiRole.toUpperCase()] ?? "Editor";
-}
-
 /**
  * A publication from the API in the dashboard's shape. Sender and reply-to
  * stay local until email sending is connected.
@@ -126,7 +114,7 @@ export function toPublication(
     category: p.category,
     timezone: p.timezone,
     permissions: p.permissions,
-    role: ROLE_LABELS[p.role.toUpperCase()] ?? "Editor",
+    role: roleLabel(p.role),
     sender: current?.sender ?? p.name,
     replyTo: current?.replyTo ?? me.email,
   };
@@ -137,13 +125,13 @@ export function seedsFor(me: Me, publications: ApiPublication[]): SampleSeed[] {
   return publications.map((p, i) => ({
     publication: toPublication(p, me),
     size: i === 0 ? "full" : "small",
-    owner: { name: me.name ?? me.email, email: me.email, role: memberRole(p.role) },
+    owner: { name: me.name ?? me.email, email: me.email, role: roleLabel(p.role) },
   }));
 }
 
 /** Whether the signed-in person may change a publication's details. */
 export function canEditPublication(p: Publication) {
-  return p.permissions ? p.permissions.includes("publication.update") : true;
+  return can(p, "publication.update");
 }
 
 export function accountInitials(me: Me) {

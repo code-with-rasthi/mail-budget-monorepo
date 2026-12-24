@@ -12,10 +12,12 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import {
   byline,
   canAssignAuthor,
+  canDeletePost,
   canEditPost,
+  deletablePostScope,
+  editablePostScope,
   newlyAdded,
   publishProblems,
-  writerDraftScope,
 } from './post-rules.js';
 import type {
   CreatePostInput,
@@ -139,7 +141,13 @@ const cannotEdit = () =>
   apiError(
     403,
     'forbidden',
-    'Writers can only change their own drafts that have not been published',
+    'Contributors can’t change a post after it has been published. Ask a Member to change it.',
+  );
+const cannotDelete = () =>
+  apiError(
+    403,
+    'forbidden',
+    'Contributors can only delete their own drafts that were never published',
   );
 
 @Injectable()
@@ -157,8 +165,7 @@ export class PostsService {
     const where: Prisma.PostWhereInput = {
       publicationId: actor.publicationId,
       deletedAt: null,
-      ...writerDraftScope(actor),
-      ...(query.status && { AND: { status: query.status } }),
+      ...(query.status && { status: query.status }),
       ...(query.categoryId && {
         categories: { some: { categoryId: query.categoryId } },
       }),
@@ -193,7 +200,7 @@ export class PostsService {
 
   async get(actor: Membership, postId: string) {
     return view(
-      await this.findFull(this.prisma, actor.publicationId, postId, writerDraftScope(actor)),
+      await this.findFull(this.prisma, actor.publicationId, postId),
       this.assets,
     );
   }
@@ -322,7 +329,7 @@ export class PostsService {
             publicationId: actor.publicationId,
             version,
             deletedAt: null,
-            ...writerDraftScope(actor),
+            ...editablePostScope(actor),
           },
           data,
         });
@@ -480,12 +487,12 @@ export class PostsService {
     return this.get(actor, postId);
   }
 
-  /** A writer asks an editor to publish. Cleared when the post is published. */
+  /** A contributor asks a member to publish. Cleared when the post is published. */
   async requestReview(actor: Membership, postId: string) {
     const post = await this.findFull(this.prisma, actor.publicationId, postId);
     if (!canEditPost(actor, post)) throw cannotEdit();
     const { count } = await this.prisma.post.updateMany({
-      where: { id: postId, publicationId: actor.publicationId, deletedAt: null, ...writerDraftScope(actor) },
+      where: { id: postId, publicationId: actor.publicationId, deletedAt: null, ...editablePostScope(actor) },
       data: { reviewRequestedAt: new Date() },
     });
     if (count !== 1) throw cannotEdit();
@@ -495,9 +502,9 @@ export class PostsService {
   /** Soft delete. The slug is freed so a new post can use it. */
   async remove(actor: Membership, postId: string) {
     const post = await this.findFull(this.prisma, actor.publicationId, postId);
-    if (!canEditPost(actor, post)) throw cannotEdit();
+    if (!canDeletePost(actor, post)) throw cannotDelete();
     const { count } = await this.prisma.post.updateMany({
-      where: { id: postId, publicationId: actor.publicationId, deletedAt: null, ...writerDraftScope(actor) },
+      where: { id: postId, publicationId: actor.publicationId, deletedAt: null, ...deletablePostScope(actor) },
       data: {
         deletedAt: new Date(),
         status: post.status === 'PUBLISHED' ? 'ARCHIVED' : post.status,
@@ -505,17 +512,16 @@ export class PostsService {
         updatedById: actor.userId,
       },
     });
-    if (count !== 1) throw cannotEdit();
+    if (count !== 1) throw cannotDelete();
   }
 
   private async findFull(
     db: Tx | PrismaService,
     publicationId: string,
     postId: string,
-    scope: Pick<Prisma.PostWhereInput, 'createdById' | 'status'> = {},
   ) {
     const post = await db.post.findFirst({
-      where: { id: postId, publicationId, deletedAt: null, ...scope },
+      where: { id: postId, publicationId, deletedAt: null },
       select: FULL_SELECT,
     });
     if (!post) throw notFound();
@@ -536,7 +542,7 @@ export class PostsService {
 
   /** Asset, template, category and author ids must belong to this publication. */
   private async checkReferences(
-    actor: Membership,
+    { publicationId }: Membership,
     input: {
       coverAssetId?: string | null;
       emailTemplateId?: string | null;
@@ -545,7 +551,6 @@ export class PostsService {
     previousAuthorIds: string[],
     authorIds: string[] | undefined,
   ) {
-    const { publicationId } = actor;
     if (input.coverAssetId)
       await this.assets.assertUsable(
         publicationId,
@@ -595,10 +600,10 @@ export class PostsService {
           { path: 'authorIds', message },
         ]);
       }
-      // Authors already on the post may stay; only additions need permission.
+      // Authors already on the post may stay; only additions must be active.
       const added = new Set(newlyAdded(previousAuthorIds, authorIds));
       const blocked = profiles.filter(
-        (p) => added.has(p.id) && !canAssignAuthor(actor, p),
+        (p) => added.has(p.id) && !canAssignAuthor(p),
       );
       if (blocked.length) {
         const message = `You can't add ${blocked.map((p) => p.displayName).join(', ')} as an author`;

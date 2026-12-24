@@ -66,6 +66,8 @@ export type AuthorProfile = {
   avatarAssetId?: string | null;
   bio: string;
   userId?: string;
+  /** False when the signed-in person may credit this author but not change the profile. */
+  editable?: boolean;
 };
 export type PostCategory = { id: string; name: string };
 export type ArticleDocument = Article & {

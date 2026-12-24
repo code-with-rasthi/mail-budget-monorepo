@@ -5,7 +5,7 @@ import { listEmailTemplates } from "./email-templates-api";
 import { selectEmailTemplate } from "./email-template-selection";
 import { getEmailSettings } from "./email-settings-api";
 import type { PostStatus } from "./model";
-import type { WebsiteOverview } from "./website-api";
+import { getArticleWebsite } from "./website-api";
 import type { Article } from "@/puck/website/queries";
 import { toArticle, type ApiFullPost } from "@/content/remote-post";
 import { publishWarning } from "@/content/sample-content";
@@ -32,6 +32,7 @@ export interface ApiPost {
   updatedAt: string;
   byline: string;
   authorIds: string[];
+  createdById: string | null;
   categories: { id: string; name: string }[];
   published: { versionId: string; sourceVersion: number; lastPublishedAt: string } | null;
 }
@@ -143,7 +144,7 @@ export function websiteArticles(rows: PostRow[], publicationId: string): Article
 export async function newPostTemplates(publicationId: string) {
   const [templates, website, settings] = await Promise.all([
     listEmailTemplates(publicationId),
-    api<WebsiteOverview>("/publications/" + publicationId + "/website").catch((err: ApiError) => {
+    getArticleWebsite(publicationId).catch((err: ApiError) => {
       if (err.code === "website_not_found") return null;
       throw err;
     }),

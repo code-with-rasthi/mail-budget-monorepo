@@ -7,7 +7,7 @@ import { AssetsService } from '../assets/assets.service.js';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
 import type { Prisma, PostAudience } from '../generated/prisma/client.js';
-import { byline, writerDraftScope } from '../posts/post-rules.js';
+import { byline } from '../posts/post-rules.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { EmailConfig } from './email.config.js';
 import {
@@ -196,7 +196,6 @@ export class NewslettersService {
           id: postId,
           publicationId: m.publicationId,
           deletedAt: null,
-          ...writerDraftScope(m),
         },
         select: {
           id: true,

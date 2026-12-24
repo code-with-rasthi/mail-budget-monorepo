@@ -10,12 +10,10 @@ export function MissingReplyNote({
   publicationId,
   sendEmail,
   everPublished,
-  canEditSettings,
 }: {
   publicationId: string;
   sendEmail?: boolean;
   everPublished: boolean;
-  canEditSettings: boolean;
 }) {
   // Undefined until it is known: a failed check says nothing.
   const [replyToEmail, setReplyToEmail] = useState<string | null>();
@@ -39,7 +37,7 @@ export function MissingReplyNote({
   if (replyToEmail === undefined || !mayLoseReplies({ sendEmail, everPublished }, replyToEmail)) return null;
   return (
     <small role="status">
-      Replies to this email may be lost. {missingReplyAction(canEditSettings)}{" "}
+      Replies to this email may be lost. {missingReplyAction}{" "}
       <Link href={emailSettingsHref(publicationId)} target="_blank">
         Email settings<span className="sr-only"> (opens in a new tab)</span>
       </Link>

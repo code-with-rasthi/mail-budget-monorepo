@@ -204,7 +204,7 @@ describe('Forms (e2e)', () => {
     expect(Object.values(forms[servicesPageId])).toContain(formId);
   });
 
-  it('writers cannot read responses', async () => {
+  it('contributors cannot read responses', async () => {
     await as(dee).get(`${base}/forms`).expect(403);
   });
 
@@ -283,11 +283,11 @@ describe('Forms (e2e)', () => {
       expect(page2.body.items[0].id).not.toBe(page1.body.items[0].id);
     });
 
-    it('owners pause a form; editors cannot', async () => {
-      await as(cy)
+    it('members pause a form; contributors cannot', async () => {
+      await as(dee)
         .patch(`${base}/forms/${formId}`, { acceptingSubmissions: false })
         .expect(403);
-      await as(ada)
+      await as(cy)
         .patch(`${base}/forms/${formId}`, { acceptingSubmissions: false })
         .expect(200);
       const res = await visitor(formId, { values: validValues(fields) }).expect(
@@ -302,15 +302,15 @@ describe('Forms (e2e)', () => {
         .expect(200);
     });
 
-    it('owners delete a response', async () => {
+    it('members delete a response; contributors cannot', async () => {
       const list = await as(ada)
         .get(`${base}/forms/${formId}/submissions`)
         .expect(200);
       const id = list.body.items[0].id;
-      await as(cy)
+      await as(dee)
         .delete(`${base}/forms/${formId}/submissions/${id}`)
         .expect(403);
-      await as(ada)
+      await as(cy)
         .delete(`${base}/forms/${formId}/submissions/${id}`)
         .expect(204);
       await as(ada)

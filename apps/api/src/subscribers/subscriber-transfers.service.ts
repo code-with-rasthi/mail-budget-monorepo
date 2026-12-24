@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Membership } from '../access/access.decorators.js';
-import { hasPermission } from '../access/permissions.js';
+import { hasPermission, type Permission } from '../access/permissions.js';
 import type { AuthUser } from '../auth/token.service.js';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
@@ -30,6 +30,10 @@ function* batches<T>(items: T[]) {
   for (let start = 0; start < items.length; start += BATCH_SIZE)
     yield items.slice(start, start + BATCH_SIZE);
 }
+
+/** Blocking addresses is for admins; adding subscribers is for members too. */
+const importPermission = ({ mode }: ImportInput): Permission =>
+  mode === 'suppression' ? 'subscribers.suppress' : 'subscribers.import';
 
 @Injectable()
 export class SubscriberTransfersService {
@@ -89,7 +93,7 @@ export class SubscriberTransfersService {
     tx: Prisma.TransactionClient,
     membership: Membership,
     user: AuthUser,
-    records = false,
+    permission: Permission,
   ) {
     // Hold the membership and session until the commit finishes. A role change
     // or sign-out that wins the lock takes effect before this transfer can write.
@@ -99,13 +103,7 @@ export class SubscriberTransfersService {
         AND user_id = ${user.id}::uuid AND status = 'ACTIVE'
       FOR SHARE
     `;
-    if (
-      !member ||
-      !hasPermission(
-        member.role,
-        records ? 'subscribers.exportRecords' : 'subscribers.transfer',
-      )
-    )
+    if (!member || !hasPermission(member.role, permission))
       throw apiError(
         403,
         'forbidden',
@@ -150,6 +148,12 @@ export class SubscriberTransfersService {
 
   async preview(membership: Membership, input: ImportInput) {
     this.assertEnabled();
+    if (!hasPermission(membership.role, importPermission(input)))
+      throw apiError(
+        403,
+        'forbidden',
+        'Only Admins and the Owner can apply a do-not-send list.',
+      );
     const { total, candidates, issues } = prepareRows(input);
     const { publicationId, userId } = membership;
     return this.prisma.$transaction(async (tx) => {
@@ -217,7 +221,12 @@ export class SubscriberTransfersService {
     const { publicationId, userId } = membership;
     return this.prisma.$transaction(async (tx) => {
       await this.lockPublication(tx, publicationId);
-      await this.requireRecentAccess(tx, membership, user);
+      await this.requireRecentAccess(
+        tx,
+        membership,
+        user,
+        importPermission(input),
+      );
       const record = await tx.subscriberTransfer.findFirst({
         where: {
           id,
@@ -361,9 +370,15 @@ export class SubscriberTransfersService {
     };
   }
 
-  async history({ publicationId }: Membership) {
+  async history({ publicationId, role }: Membership) {
     const receipts = await this.prisma.subscriberTransfer.findMany({
-      where: { publicationId, completedAt: { not: null } },
+      where: {
+        publicationId,
+        completedAt: { not: null },
+        ...(!hasPermission(role, 'subscribers.export') && {
+          operation: 'audience',
+        }),
+      },
       orderBy: [{ completedAt: 'desc' }, { id: 'desc' }],
       take: 30,
       select: {
@@ -391,7 +406,12 @@ export class SubscriberTransfersService {
     const records = input.audience === 'records';
     return this.prisma.$transaction(async (tx) => {
       await this.lockPublication(tx, publicationId);
-      await this.requireRecentAccess(tx, membership, user, records);
+      await this.requireRecentAccess(
+        tx,
+        membership,
+        user,
+        records ? 'subscribers.exportRecords' : 'subscribers.export',
+      );
       await this.limit(tx, publicationId, ['export', 'export_records'], 4);
       const q = input.q?.replace(/[\\%_]/g, '\\$&');
       const asOf = new Date(

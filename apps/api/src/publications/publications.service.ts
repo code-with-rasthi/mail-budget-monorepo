@@ -98,10 +98,15 @@ function view(
   role: MemberRole,
   urlFor: (storageKey: string) => string | null,
 ) {
+  const mailingAddress = mailingAddressView(emailSettings?.mailingAddress);
   return {
     ...publication,
     logoUrl: logo ? urlFor(logo.storageKey) : null,
-    ...mailingAddressView(emailSettings?.mailingAddress),
+    ...mailingAddress,
+    // The separate fields are for the settings form only.
+    mailingAddressFields: hasPermission(role, 'publication.update')
+      ? mailingAddress.mailingAddressFields
+      : null,
     role,
     permissions: permissionsFor(role),
   };
@@ -257,6 +262,19 @@ export class PublicationsService {
         { path: 'slug', message },
       ]);
     }
+    // The slug is the free website address and part of the sending address.
+    if (input.slug && !hasPermission(role, 'domains.manage')) {
+      const { slug } = await this.prisma.publication.findUniqueOrThrow({
+        where: { id: publicationId },
+        select: { slug: true },
+      });
+      if (input.slug !== slug)
+        throw apiError(
+          403,
+          'forbidden',
+          'Only the Owner and Admins can change the web address',
+        );
+    }
     if (input.logoAssetId)
       await this.assets.assertUsable(
         publicationId,
@@ -305,11 +323,14 @@ export class PublicationsService {
     return welcomeEmailView(settings);
   }
 
-  async getEmailSettings(publicationId: string) {
+  /** Contributors get only what starting a post needs: which template is the default. */
+  async getEmailSettings(publicationId: string, role: MemberRole) {
     const { name, emailSettings } = await this.prisma.publication.findUniqueOrThrow({
       where: { id: publicationId },
       select: { name: true, emailSettings: { select: EMAIL_SETTINGS_SELECT } },
     });
+    if (!hasPermission(role, 'publication.update'))
+      return { defaultTemplateId: emailSettings?.defaultTemplateId ?? null };
     return emailSettings ?? {
       fromName: name, fromEmail: null, replyToEmail: null, defaultTemplateId: null,
       trackOpens: true, trackClicks: true, showReadOnline: true, paywallPreview: false,

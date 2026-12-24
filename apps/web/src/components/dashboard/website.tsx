@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { can } from "@/dashboard/access";
 import { useDashboard } from "@/dashboard/store";
 import {
   findMenus,
@@ -537,15 +538,17 @@ function Website({
                 View live site
               </Link>
             )}
-            <Link href="/dashboard/domains" className={s.button + " " + s.secondary}>
-              {site.published ? "Domain settings" : "Connect domain"}
-            </Link>
+            {can(publication, "domains.manage") && (
+              <Link href="/dashboard/domains" className={s.button + " " + s.secondary}>
+                {site.published ? "Domain settings" : "Connect domain"}
+              </Link>
+            )}
           </div>
         </Panel>
       </div>
       {!canEdit && (
         <p className={s.info}>
-          Only owners, admins and editors can change and publish the website.
+          Only Members, Admins and the Owner can change and publish the website.
         </p>
       )}
       <div className={s.navGrid}>
@@ -630,7 +633,7 @@ function WebsiteSetup({
             </Button>
           </div>
         ) : (
-          <p>Publication owners, admins and editors can create the website.</p>
+          <p>Members, Admins and the Owner can create the website.</p>
         )}
         {error && <p role="alert" className={s.error}>{error}</p>}
       </Panel>

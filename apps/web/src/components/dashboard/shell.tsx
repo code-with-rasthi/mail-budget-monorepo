@@ -3,46 +3,15 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useDashboard } from "@/dashboard/store";
+import { can, canOpen, navigationFor, pageTitle } from "@/dashboard/access";
 import type { Publication } from "@/dashboard/model";
 import { postEditorHref, usePosts } from "@/dashboard/posts-api";
 import { accountInitials, useAccount } from "@/dashboard/account";
+import { NoAccess } from "./no-access";
 import { PostComposer } from "./posts";
 import { Icon } from "./icon";
 import { Button, Modal, Search } from "./ui";
 import s from "./dashboard.module.css";
-export const navigation = [
-  {
-    group: "Main",
-    links: [
-      { label: "Dashboard", href: "/dashboard", icon: "grid" },
-      { label: "Posts", href: "/dashboard/posts", icon: "posts" },
-      { label: "Subscribers", href: "/dashboard/subscribers", icon: "users" },
-    ],
-  },
-  {
-    group: "Website",
-    links: [
-      { label: "Website", href: "/dashboard/website", icon: "globe" },
-      { label: "Web Templates", href: "/dashboard/web-templates", icon: "template" },
-    ],
-  },
-  {
-    group: "Email",
-    links: [
-      { label: "Email", href: "/dashboard/email", icon: "mail" },
-      { label: "Email Templates", href: "/dashboard/email-templates", icon: "template" },
-    ],
-  },
-  {
-    group: "Manage",
-    links: [
-      { label: "Domains", href: "/dashboard/domains", icon: "domain" },
-      { label: "Publications", href: "/dashboard/publications", icon: "publication" },
-      { label: "Settings", href: "/dashboard/settings", icon: "settings" },
-    ],
-  },
-];
-
 function PublicationAvatar({ publication }: { publication: Publication }) {
   return (
     <span className={s.publicationAvatar} aria-hidden="true">
@@ -230,8 +199,9 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   }, []);
   const title = pathname === "/dashboard"
     ? "Good Morning!"
-    : navigation.flatMap((g) => g.links).find((l) => l.href === pathname)?.label ??
-      "Your workspace";
+    : pageTitle(pathname) ?? "Your workspace";
+  const navigation = navigationFor(publication);
+  const allowed = canOpen(publication, pathname);
   const pageStyle: Record<string, string> = {
     "/dashboard": s.overviewMain,
     "/dashboard/posts": s.postsMain,
@@ -318,11 +288,13 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       type: "Post",
       href: postEditorHref(publication.id, post.id),
     })),
-    ...templates.map((t) => ({
-      label: t.name,
-      type: "Template",
-      href: t.kind === "Newsletter" ? "/dashboard/email-templates" : "/dashboard/web-templates",
-    })),
+    ...templates
+      .map((t) => ({
+        label: t.name,
+        type: "Template",
+        href: t.kind === "Newsletter" ? "/dashboard/email-templates" : "/dashboard/web-templates",
+      }))
+      .filter((t) => canOpen(publication, t.href)),
   ]
     .filter((item) => item.label.toLowerCase().includes(search.toLowerCase()))
     .slice(0, 8);
@@ -335,7 +307,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       <dialog className={s.mobileDrawer} ref={mobile} aria-label="Dashboard navigation">
         {renderSidebar({ mobileView: true })}
       </dialog>
-      <div className={`${s.main} ${pageStyle[pathname] ?? ""}`}>
+      <div className={`${s.main} ${(allowed && pageStyle[pathname]) || ""}`}>
         <header className={s.header}>
           <div className={s.heading}>
             <Button
@@ -365,7 +337,9 @@ export function DashboardShell({ children }: { children: ReactNode }) {
           </div>
         </header>
         <main id="dashboard-content" className={s.content} tabIndex={-1}>
-          <div key={publication.id}>{children}</div>
+          <div key={publication.id}>
+            {allowed ? children : <NoAccess publication={publication} />}
+          </div>
         </main>
       </div>
       {message && (
@@ -424,6 +398,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
 
 function AccountMenu() {
   const { me, logout } = useAccount();
+  const { publication } = useDashboard();
   const [open, setOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -468,10 +443,12 @@ function AccountMenu() {
             <strong>{me.name ?? "Your account"}</strong>
             <small>{me.email}</small>
           </div>
-          <Link href="/dashboard/settings" role="menuitem" onClick={() => setOpen(false)}>
-            <Icon name="settings" size={16} />
-            Settings
-          </Link>
+          {can(publication, "publication.update") && (
+            <Link href="/dashboard/settings" role="menuitem" onClick={() => setOpen(false)}>
+              <Icon name="settings" size={16} />
+              Settings
+            </Link>
+          )}
           <button
             type="button"
             role="menuitem"
