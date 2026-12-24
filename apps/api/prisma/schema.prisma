@@ -115,6 +115,14 @@ enum EmailSendStatus {
   CANCELED
 }
 
+enum WelcomeEmailStatus {
+  QUEUED // waiting for its turn, or for its next attempt
+  SENDING // handed to the mail provider; never picked up again, so nobody gets two
+  SENT
+  FAILED
+  CANCELED // unsubscribed, switched off or publication deleted before it was sent
+}
+
 enum EmailEventType {
   DELIVERED
   OPENED
@@ -227,6 +235,7 @@ model Publication {
   posts           Post[]
   categories      Category[]
   subscribers     Subscriber[]
+  welcomeEmails   WelcomeEmail[]
   subscriberTransfers SubscriberTransfer[]
   engagementSegments EngagementSegment[] @ignore
   subscriberCustomFields SubscriberCustomField[]
@@ -786,6 +795,7 @@ model Subscriber {
   publication Publication  @relation(fields: [publicationId], references: [id], onDelete: Cascade)
   emailEvents EmailEvent[]
   deliveries  EmailDelivery[]
+  welcomeEmail WelcomeEmail?
   engagementDeliveries EngagementDelivery[] @ignore
 
   @@unique([publicationId, email])
@@ -951,6 +961,28 @@ model EmailDelivery {
 }
 
 // High-volume table: one row per delivery/open/click/bounce from the email provider.
+// Written with a new website subscriber while the welcome email is on. The subscriber is
+// the key: one welcome email per person, ever. Kept apart from email_sends so it never
+// counts as a newsletter.
+model WelcomeEmail {
+  subscriberId  String             @id @map("subscriber_id") @db.Uuid
+  publicationId String             @map("publication_id") @db.Uuid
+  status        WelcomeEmailStatus @default(QUEUED)
+  attempts      Int                @default(0)
+  nextAttemptAt DateTime           @default(now()) @map("next_attempt_at") @db.Timestamptz(3) // while a worker has it: when its claim runs out
+  messageId     String?            @unique @map("message_id") // SES message id once accepted
+  error         String?
+  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  sentAt        DateTime?          @map("sent_at") @db.Timestamptz(3)
+
+  subscriber  Subscriber  @relation(fields: [subscriberId], references: [id], onDelete: Cascade)
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt]) // the worker picks up what is due
+  @@index([publicationId, status])
+  @@map("welcome_emails")
+}
+
 model EmailEvent {
   id                BigInt         @id @default(autoincrement())
   sendId            String         @map("send_id") @db.Uuid

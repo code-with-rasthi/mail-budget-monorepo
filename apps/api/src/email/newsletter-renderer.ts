@@ -49,6 +49,14 @@ export interface RenderInput {
   baseUrl: string;
 }
 
+/** The publication's welcome email, as saved in Settings > Welcome email. */
+export interface WelcomeRenderInput {
+  /** `design` is null for a welcome email saved before designs existed. */
+  welcome: { subject: string; body: string; design: unknown };
+  publication: RenderInput['publication'];
+  baseUrl: string;
+}
+
 /**
  * The finished email. `{{unsubscribe_url}}` and `{{first_name}}` are left in place and
  * filled in for each subscriber, so a send is rendered once, however many recipients.
@@ -76,7 +84,18 @@ export class NewsletterRenderer {
     this.token = config.get('RENDER_TOKEN', { infer: true });
   }
 
-  async render(input: RenderInput): Promise<RenderedNewsletter> {
+  render(input: RenderInput) {
+    return this.request(input, input.post.title);
+  }
+
+  renderWelcome(input: WelcomeRenderInput) {
+    return this.request(input, input.welcome.subject);
+  }
+
+  private async request(
+    input: RenderInput | WelcomeRenderInput,
+    fallbackSubject: string,
+  ): Promise<RenderedNewsletter> {
     const res = await fetch(this.url, {
       method: 'POST',
       headers: {
@@ -94,7 +113,7 @@ export class NewsletterRenderer {
       throw new Error(`Renderer answered ${res.status}`);
     return {
       html: body.html,
-      subject: body.subject ?? input.post.title,
+      subject: body.subject ?? fallbackSubject,
       preheader: body.preheader ?? '',
     };
   }

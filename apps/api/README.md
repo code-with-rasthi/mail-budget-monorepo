@@ -146,6 +146,19 @@ All under `/v1/publications/:publicationId`.
 
 **Publishing requires** a title, some content, and at least one author whose profile is active. Otherwise the API returns 400 `cannot_publish` with `fieldErrors`.
 
+## Welcome email
+
+Settings > Welcome email is sent once to each new person who subscribes on the publication's website while its switch is on. Imported subscribers never get it.
+
+- `POST /v1/public/sites/:slug/subscribe` writes a `welcome_emails` row in the same transaction as the new subscriber. The subscriber is its key, so there is one per person, ever.
+- `WelcomeEmailsService` (`src/email/`) checks for due rows every 2 seconds, renders the design as it is saved at that moment through the web app, and sends it with the newsletter sender, reply address and unsubscribe links.
+- Before sending it checks again that the subscriber is active, the switch is on and the publication exists; otherwise the row becomes `CANCELED`. Turning the switch off cancels everything still waiting.
+- Failures where SES didn't take the email are tried 5 times over about 36 minutes. Refusals, designs that can't be rendered, and unclear answers such as a timeout become `FAILED` with the reason in `error`.
+- Newsletters and welcome emails share one sending rate (`SendPacer`) and take turns, so a long newsletter doesn't hold welcome emails up.
+- Bounces and complaints update the subscriber. Nothing is added to `email_sends`, so newsletter rates don't change.
+
+Someone who unsubscribed becomes active again when they use the website form, without a second welcome email. Bounced and complained addresses stay off.
+
 ## Newsletter templates
 
 **Catalog:**

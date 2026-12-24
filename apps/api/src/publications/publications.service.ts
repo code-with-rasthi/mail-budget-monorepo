@@ -350,13 +350,16 @@ export class PublicationsService {
       welcomeEmailSubject: input.subject,
       welcomeEmailBody: input.body,
     };
-    const settings = await this.prisma.emailSettings.upsert({
-      where: { publicationId },
-      create: { publicationId, fromName: name, ...values },
-      update: { ...values, welcomeEmailRevision: { increment: 1 } },
-      select: WELCOME_EMAIL_SELECT,
+    return this.prisma.$transaction(async (tx) => {
+      const settings = await tx.emailSettings.upsert({
+        where: { publicationId },
+        create: { publicationId, fromName: name, ...values },
+        update: { ...values, welcomeEmailRevision: { increment: 1 } },
+        select: WELCOME_EMAIL_SELECT,
+      });
+      if (!input.enabled) await this.cancelWaitingWelcomes(tx, publicationId);
+      return welcomeEmailView(settings);
     });
-    return welcomeEmailView(settings);
   }
 
   async getWelcomeDesign(publicationId: string) {
@@ -403,7 +406,16 @@ export class PublicationsService {
         select: WELCOME_DESIGN_SELECT,
       });
       if (!updated) throw apiError(409, 'version_conflict', 'The welcome email changed. Refresh and try again.');
+      if (!enabled) await this.cancelWaitingWelcomes(tx, publicationId);
       return welcomeDesignView(updated);
+    });
+  }
+
+  /** Emails waiting when the switch goes off stay unsent, even if it is soon on again. */
+  private cancelWaitingWelcomes(tx: Prisma.TransactionClient, publicationId: string) {
+    return tx.welcomeEmail.updateMany({
+      where: { publicationId, status: 'QUEUED' },
+      data: { status: 'CANCELED' },
     });
   }
 
