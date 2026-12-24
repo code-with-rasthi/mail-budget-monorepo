@@ -1,12 +1,24 @@
 # Segments frontend handoff
 
-**Subscribers → Segments** opens the New Segment chooser. The saved list is available from the chooser’s **Segments** back link and **Cancel**.
+**Subscribers → Segments** opens the saved segments list. **New segment** opens the chooser, and its **Segments** back link and **Cancel** return to the list.
 
 ## Sample mode
 
 Segments uses browser-local sample data by default. The reader list comes from the dashboard’s existing dummy subscriber generator. The sample adapter adds deterministic clicks and locations so engagement and country rules can be tried. The editor labels its counts **Sample data**. Saving, deleting, tagging, importing and exporting a sample segment affect only the local sample data for that publication. The ordinary Subscribers page, sign-in, and existing post editor continue to use the application's shared API. Sample campaign audiences are stored in the browser and are never queued or sent.
 
 Existing CSVs on disk or in a database are separate from frontend sample data. A Manual segment can import a CSV or pasted addresses into the browser demo. Imports provide subscriber details. Engagement figures need measured send and engagement events in API mode.
+
+## Figma decisions
+
+| Design feedback | App behavior |
+| --- | --- |
+| [Deleted segment](https://www.figma.com/file/7PzoWif5VQPymb0jLMJUhJ#2056419531) | An orange banner appears above the list and confirms that the readers remain in the publication. |
+| [Export finished](https://www.figma.com/file/7PzoWif5VQPymb0jLMJUhJ#2056412927) | The CSV downloads automatically. The success banner shows the filename and has a close button. |
+| [Edit label](https://www.figma.com/file/7PzoWif5VQPymb0jLMJUhJ#2056393132) | The detail page and row menu use **Edit**. |
+| [No subscribers](https://www.figma.com/file/7PzoWif5VQPymb0jLMJUhJ#2056383846) | The prompt offers CSV import and pasted email entry. **I will do it later** opens the full-page chooser. |
+| [Use the default editor](https://www.figma.com/file/7PzoWif5VQPymb0jLMJUhJ#2056409577) | Both draft choices open the existing editor with the audience selected. The final review uses the same count and audience controls. |
+
+The review checks rendered links and image descriptions locally and shows the subject and preview text. Test sends, scheduling and delivery require backend support. A sample audience can be reviewed and edited without dispatching an email.
 
 ## Connecting the API
 

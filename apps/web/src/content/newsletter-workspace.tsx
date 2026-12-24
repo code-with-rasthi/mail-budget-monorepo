@@ -35,6 +35,7 @@ import {
 } from "./store";
 import { postEditorHref, usePosts, websiteArticles, type PostRow } from "@/dashboard/posts-api";
 import { CampaignAudiencePicker } from "@/components/dashboard/campaign-audience";
+import { SegmentSendReview } from "./segment-send-review";
 import { useSegmentsApi } from "@/dashboard/segment-source";
 import { Modal } from "@/components/dashboard/ui";
 import { publicationPostsHref, welcomeEmailSettingsHref } from "@/lib/editor-routes";
@@ -983,6 +984,10 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
   const [zoom, setZoom] = useState("100%");
   const [column, setColumn] = useState<ColumnSlot>("left");
   const [virtualHeader, setVirtualHeader] = useState(false);
+  const [reviewDesign, setReviewDesign] = useState<NewsletterDesign>();
+  const targeted = !!props.remote?.postId && props.remote.canPublish && !props.template &&
+    props.article.sendEmail && (!!props.remote.campaignAudience.emailIncludeSegments.length ||
+    !!props.remote.campaignAudience.emailExcludeSegments.length);
   const pending = useRef<{ id: string; scope: EditorScope } | null>(null);
   const postList = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1404,11 +1409,11 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                   !props.remote.canPublish &&
                   props.remote.inReview)
               }
-              onClick={() => props.onPrimary(current)}
+              onClick={() => targeted ? setReviewDesign(current) : props.onPrimary(current)}
             >
               {props.welcome ? props.welcome.saving ? "Saving…" : "Save welcome email" : props.template
                 ? "Save template"
-                : props.remote
+                : targeted ? (useSegmentsApi ? "Send" : "Review email") : props.remote
                   ? !props.remote.canPublish
                     ? props.remote.inReview
                       ? "In review"
@@ -1867,6 +1872,19 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
             </aside>
           )}
         </div>
+        {reviewDesign && props.remote && (
+          <SegmentSendReview
+            article={article}
+            design={reviewDesign}
+            remote={props.remote}
+            close={() => setReviewDesign(undefined)}
+            preview={() => props.onPreview("email", reviewDesign)}
+            confirm={async () => {
+              props.onDesign?.(reviewDesign);
+              await publishRemotePost();
+            }}
+          />
+        )}
     </NewsletterCanvasContext.Provider>
   );
 }

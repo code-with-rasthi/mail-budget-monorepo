@@ -7,6 +7,7 @@ import s from "./dashboard.module.css";
 
 export const segmentPath = "/dashboard/subscribers/segments";
 export const newSegmentPath = segmentPath + "/new";
+export const segmentNoticeDuration = 10_000;
 export const number = (value: number) => value.toLocaleString();
 export const date = (value: string) =>
   new Date(value).toLocaleDateString(undefined, {

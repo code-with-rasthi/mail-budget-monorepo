@@ -9,8 +9,10 @@ import {
   type TransferReceipt, type TransferResult,
 } from "@/dashboard/subscriber-transfers-api";
 import { ApiError } from "@/lib/api";
+import { slugify } from "@/lib/publication";
 import { Button, Field, Modal } from "./ui";
 import s from "./dashboard.module.css";
+import segmentStyles from "./segments.module.css";
 import styles from "./subscriber-transfers.module.css";
 
 type Publication = { id: string; name: string; slug: string };
@@ -78,16 +80,17 @@ function Issues({ items }: { items: TransferIssue[] }) {
   </details>;
 }
 
-export function SubscriberImportDialog({ publication, close, refresh, segment }: {
+export function SubscriberImportDialog({ publication, close, refresh, segment, initialMethod = "csv" }: {
   publication: Publication;
   close: () => void;
   refresh: () => void;
   segment?: { id: string; name: string };
+  initialMethod?: "csv" | "paste";
 }) {
   const [format, setFormat] = useState<TransferFormat>("generic");
   const [mode, setMode] = useState<TransferMode>("audience");
   const [file, setFile] = useState<File>();
-  const [method, setMethod] = useState<"csv" | "paste">("csv");
+  const [method, setMethod] = useState(initialMethod);
   const [addresses, setAddresses] = useState("");
   const [csv, setCsv] = useState("");
   const [inspection, setInspection] = useState<Inspection>();
@@ -281,14 +284,19 @@ export function SubscriberExportDialog({ publication, close, filters, canExportR
   const [error, setError] = useState<Problem>();
 
   async function run() {
-    if (busy) return;
+    if (busy || (useSegmentColumns && !columns.length)) return;
     setBusy(true);
     setError(undefined);
     try {
       const result = await exportSubscriberTransfer(publication.id, { format, audience, ...filters, cursor: next, ...(useSegmentColumns ? { segmentColumns: columns } : {}) });
       const suffix = result.next || next ? "-part-" + part : "";
-      download(result.csv, publication.slug + "-" + (format === "beehiiv" ? "beehiiv" : audience) + "-subscribers" + suffix + ".csv");
-      notify(result.count.toLocaleString() + " subscribers exported." +
+      const base = segment ? slugify(segment.name) || "segment" : `${publication.slug}-${format === "beehiiv" ? "beehiiv" : audience}-subscribers`;
+      const filename = base + suffix + ".csv";
+      download(result.csv, filename);
+      const detail = segment
+        ? `${result.count.toLocaleString()} ${result.count === 1 ? "reader was" : "readers were"} saved to ${filename}.`
+        : result.count.toLocaleString() + " subscribers exported.";
+      notify(detail +
         (result.omitted ? " " + result.omitted.toLocaleString() + " addresses could not be exported safely." : ""));
       if (result.next) {
         setNext(result.next);
@@ -304,41 +312,51 @@ export function SubscriberExportDialog({ publication, close, filters, canExportR
   }
 
   const title = segment ? `Export ${segment.count.toLocaleString()} ${segment.count === 1 ? "reader" : "readers"}` : "Export subscribers";
-  return <Modal title={title} onClose={() => { if (!busy) close(); }}>
-    <div className={styles.body}>
-      <p><strong>{publication.name}</strong> · {segment ? segment.name : filters.ids ? filters.ids.length + " selected" : filters.tier ?? "All plans"}{filters.q ? " · Search “" + filters.q + "”" : ""}</p>
-      <fieldset className={s.plainFieldset} disabled={busy || !!next}>
-        <div className={styles.mapping}>
-          <Formats value={format} onChange={(value) => { setFormat(value); if (value === "beehiiv") setAudience("eligible"); }} />
-          <Field label="Audience">
-            <select value={audience} onChange={(event) => setAudience(event.target.value as TransferExport["audience"])}>
-              <option value="eligible">Eligible free subscribers</option>
-              {format === "generic" && canExportRecords && <option value="records">{filters.segmentId ? "All segment members" : "Audience records"}</option>}
-            </select>
-          </Field>
-        </div>
-      </fieldset>
-      {useSegmentColumns && <fieldset className={styles.mapping} disabled={busy || !!next}>
+  return <Modal
+    title={title}
+    className={segment ? `${segmentStyles.segmentModal} ${styles.segmentExportModal}` : undefined}
+    onClose={() => { if (!busy) close(); }}
+  >
+    <div className={segment ? `${styles.body} ${styles.segmentExportBody}` : styles.body}>
+      {segment ? (
+        <p className={styles.segmentExportIntro}>You get a CSV file that opens in Excel or Google Sheets.</p>
+      ) : (
+        <>
+          <p><strong>{publication.name}</strong> · {filters.ids ? filters.ids.length + " selected" : filters.tier ?? "All plans"}{filters.q ? " · Search “" + filters.q + "”" : ""}</p>
+          <fieldset className={s.plainFieldset} disabled={busy || !!next}>
+            <div className={styles.mapping}>
+              <Formats value={format} onChange={(value) => { setFormat(value); if (value === "beehiiv") setAudience("eligible"); }} />
+              <Field label="Audience">
+                <select value={audience} onChange={(event) => setAudience(event.target.value as TransferExport["audience"])}>
+                  <option value="eligible">Eligible free subscribers</option>
+                  {format === "generic" && canExportRecords && <option value="records">{filters.segmentId ? "All segment members" : "Audience records"}</option>}
+                </select>
+              </Field>
+            </div>
+          </fieldset>
+        </>
+      )}
+      {useSegmentColumns && <fieldset className={segment ? styles.segmentExportColumns : styles.mapping} disabled={busy || !!next}>
         <legend>What should be in the file?</legend>
         {([
           ["identity", "Name and email address"],
           ["subscription", "Plan, status and join date"],
           ["activity", "Opens and clicks from the last 30 days"],
-        ] as const).map(([value, label]) => <label className={s.checkLabel} key={value}>
+        ] as const).map(([value, label]) => <label className={segment ? styles.segmentExportChoice : s.checkLabel} key={value}>
           <input type="checkbox" checked={columns.includes(value)} onChange={(event) => setColumns((current) => event.target.checked ? [...current, value] : current.filter((item) => item !== value))} />
           {label}
         </label>)}
       </fieldset>}
-      <p>{audience === "records"
+      {(!segment || audience === "eligible") && <p>{audience === "records"
         ? "Includes statuses and addresses that cannot receive email. Use this file for reconciliation."
-        : "Includes active free subscribers who are eligible to receive email."}</p>
+        : "Includes active free subscribers who are eligible to receive email."}</p>}
       {audience === "eligible" && filters.tier === "PAID" && <p>Select All or Free on the Subscribers page to export the eligible free audience.</p>}
       {next && <p role="status">More subscribers match these filters. Download part {part} to continue.</p>}
       <TransferError error={error} />
-      <div className={s.formActions}>
+      <div className={segment ? `${s.formActions} ${styles.segmentExportActions}` : s.formActions}>
         <Button disabled={busy} onClick={close}>Cancel</Button>
         <Button variant="primary" disabled={busy || (useSegmentColumns && !columns.length) || (audience === "eligible" && filters.tier === "PAID")} onClick={() => void run()}>
-          {busy ? "Preparing…" : next ? "Download next CSV" : "Download CSV"}
+          {busy ? "Preparing…" : next ? "Download next CSV" : segment ? "Export file" : "Download CSV"}
         </Button>
       </div>
     </div>

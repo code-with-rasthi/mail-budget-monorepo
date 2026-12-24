@@ -9,12 +9,14 @@ const all = (...conditions: Condition[]): SegmentRules => ({
 export const readySegments = [
   {
     id: "most-engaged",
+    icon: "star",
     name: "Most engaged",
     description: "Opened 4 of your last 5 emails",
     rules: all({ field: "opensLastFive", operator: "gte", value: 4 }),
   },
   {
     id: "slipping-away",
+    icon: "trendingDown",
     name: "Slipping away",
     description: "Opened before, but not in 30 days",
     rules: all(
@@ -24,12 +26,14 @@ export const readySegments = [
   },
   {
     id: "new-readers",
+    icon: "users",
     name: "New readers",
     description: "Joined in the last 30 days",
     rules: all({ field: "subscribedAt", operator: "withinDays", value: 30 }),
   },
   {
     id: "never-opened",
+    icon: "moon",
     name: "Never opened",
     description: "Got your emails but opened none",
     rules: all({ field: "opens", operator: "eq", value: 0 }),
@@ -76,4 +80,4 @@ export const suggestedSegments = [
   },
 ];
 
-export type SegmentPreset = { id: string; name: string; description: string; rules: SegmentRules };
+export type SegmentPreset = { id: string; name: string; description: string; rules: SegmentRules; icon?: string };

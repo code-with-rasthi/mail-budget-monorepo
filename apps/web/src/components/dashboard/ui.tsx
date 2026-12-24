@@ -158,11 +158,13 @@ export function Modal({
   children,
   onClose,
   wide = false,
+  className = "",
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   wide?: boolean;
+  className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -180,7 +182,7 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      className={s.dialog + (wide ? " " + s.wideDialog : "")}
+      className={`${s.dialog}${wide ? " " + s.wideDialog : ""} ${className}`}
       aria-label={title}
       onCancel={(e) => {
         e.preventDefault();

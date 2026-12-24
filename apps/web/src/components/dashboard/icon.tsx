@@ -79,6 +79,9 @@ const paths: Record<string, ReactNode> = {
     </>
   ),
   arrow: <path d="M4 12h16m-6-6 6 6-6 6" />,
+  refresh: <path d="M20 7v5h-5M4 17v-5h5m-4.3-2.5a8 8 0 0 1 13.2-3L20 12M4 12l2.1 5.5a8 8 0 0 0 13.2-3" />,
+  trendingDown: <path d="m3 6 6 6 4-4 8 8m-6 0h6v-6" />,
+  moon: <path d="M20.8 14.2A8.8 8.8 0 0 1 9.8 3.2a9 9 0 1 0 11 11Z" />,
   chevron: <path d="m9 5 7 7-7 7" />,
   down: <path d="m6 9 6 6 6-6" />,
   close: <path d="m6 6 12 12M6 18 18 6" />,

@@ -29,6 +29,10 @@ import css from "./segments.module.css";
 import s from "./dashboard.module.css";
 
 const blankRules: SegmentRules = { match: "all", conditions: [], groups: [] };
+const scratchRules: SegmentRules = {
+  ...blankRules,
+  conditions: [{ field: "clicks", operator: "gte", value: 3, windowDays: 30 }],
+};
 
 export function usePreview(publicationId: string, rules: SegmentRules, enabled: boolean) {
   const signature = JSON.stringify(rules);
@@ -73,22 +77,18 @@ export function usePreview(publicationId: string, rules: SegmentRules, enabled: 
   };
 }
 
+export function ReaderAvatar({ reader }: { reader: Pick<SegmentPreview["sample"][number], "name" | "email"> }) {
+  const initials = reader.name?.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join("")
+    || reader.email.slice(0, 2);
+  return <span className={css.readerAvatar} aria-hidden="true">{initials.toUpperCase()}</span>;
+}
+
 function MatchReaders({ readers }: { readers: SegmentPreview["sample"] }) {
   return (
     <ul className={css.matchPeople}>
-      {readers.map((reader) => {
-        const initials =
-          reader.name
-            ?.trim()
-            .split(/\s+/)
-            .slice(0, 2)
-            .map((word) => word[0])
-            .join("") || reader.email.slice(0, 2);
-        return (
+      {readers.map((reader) => (
           <li key={reader.id}>
-            <span className={css.readerAvatar} aria-hidden="true">
-              {initials.toUpperCase()}
-            </span>
+            <ReaderAvatar reader={reader} />
             <div className={css.readerIdentity}>
               <strong>{reader.name || reader.email}</strong>
               {reader.name && <small>{reader.email}</small>}
@@ -99,8 +99,7 @@ function MatchReaders({ readers }: { readers: SegmentPreview["sample"] }) {
               </small>
             )}
           </li>
-        );
-      })}
+      ))}
     </ul>
   );
 }
@@ -246,7 +245,7 @@ export function SegmentEditor({
   const [name, setName] = useState(segment?.name ?? preset?.name ?? "");
   const [description, setDescription] = useState(segment?.description ?? preset?.description ?? "");
   const [type, setType] = useState<SegmentType>(segment?.type ?? "DYNAMIC");
-  const [rules, setRules] = useState<SegmentRules>(segment?.rules ?? preset?.rules ?? blankRules);
+  const [rules, setRules] = useState<SegmentRules>(segment ? (segment.rules ?? blankRules) : (preset?.rules ?? scratchRules));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => getSegmentOptions(publication.id), [publication.id]);
@@ -370,7 +369,7 @@ export function SegmentEditor({
                   <div className={css.update}>
                     {ruleSummary && <p className={css.ruleSummary}>{ruleSummary}</p>}
                     <label className={css.updateSwitch}>
-                      <Icon name="clock" size={18} />
+                      <Icon name="refresh" size={18} />
                       <span className={css.switchCopy}>
                         <strong>Update automatically</strong>
                         <small>

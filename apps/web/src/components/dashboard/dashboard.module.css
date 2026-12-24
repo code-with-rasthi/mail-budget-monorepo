@@ -158,7 +158,8 @@
   color: #6e6e78;
   margin: 0 0 6px;
 }
-.navGroup > a {
+.navLink,
+.subnav a {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -169,23 +170,40 @@
   font-size: 13px;
   margin: 0;
 }
-.navGroup > a > svg {
+.navLink > svg,
+.subnav a > svg {
   color: #6e6e78;
   flex-shrink: 0;
 }
-.navGroup > a.subnavLink { padding-left: 28px; }
-.collapsed .navGroup > a.subnavLink { padding-left: 0; }
-.navGroup > a:hover {
+.navLink:hover,
+.subnav a:hover {
   background: #f6f6f8;
   color: #1f1f24;
 }
-.navGroup > a[aria-current="page"] {
+.navLink[aria-current="page"],
+.subnav a[aria-current="page"] {
   background: #fff2ec;
   color: var(--accent);
   font-weight: 500;
 }
-.navGroup > a[aria-current="page"] > svg {
+.subnav a[aria-current="page"] {
+  background: #fcf2ee;
+}
+.navLink[aria-current="page"] > svg,
+.subnav a[aria-current="page"] > svg,
+.subscriberNav .navLink[data-section-active="true"],
+.subscriberNav .navLink[data-section-active="true"] > svg {
   color: var(--accent);
+}
+.subnav {
+  list-style: none;
+  border-inline-start: 1px solid var(--line);
+  margin: 3px 0 0 15px;
+  padding: 0 0 0 12px;
+}
+.subnav a {
+  min-height: 34px;
+  padding-block: 6px;
 }
 .publicationSwitch {
   margin-top: auto;
@@ -315,16 +333,23 @@
   margin-bottom: 20px;
 }
 .collapsed .brand strong,
-.collapsed .navGroup > a > span,
+.collapsed .sidebar .navLink > span,
+.collapsed .sidebar .subnav a > span,
 .collapsed .newPost > span,
 .collapsed .sidebar .publicationName,
 .collapsed .sidebar .publicationTrigger > svg,
 .collapsed .navGroup > p {
   display: none;
 }
-.collapsed .navGroup > a {
+.collapsed .sidebar .navLink,
+.collapsed .sidebar .subnav a {
   justify-content: center;
   padding: 10px;
+}
+.collapsed .sidebar .subnav {
+  border: 0;
+  margin: 0;
+  padding: 0;
 }
 .collapsed .navGroup {
   border-bottom: 1px solid var(--line);
@@ -2786,7 +2811,6 @@
     margin-bottom: 25px;
   }
   .mobileDrawer .brand strong,
-  .mobileDrawer .navGroup > a > span,
   .mobileDrawer .newPost > span,
   .mobileDrawer .navGroup > p {
     display: revert;
@@ -2796,7 +2820,7 @@
     padding: 0;
     margin-bottom: 16px;
   }
-  .mobileDrawer .navGroup > a {
+  .mobileDrawer .navLink {
     justify-content: flex-start;
     padding: 8px 12px;
   }
@@ -3054,7 +3078,7 @@
   .sidebar .navGroup {
     margin-bottom: 8px;
   }
-  .sidebar .navGroup > a {
+  .sidebar .navLink {
     min-height: 34px;
     padding-top: 6px;
     padding-bottom: 6px;
