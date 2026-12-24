@@ -35,6 +35,15 @@ export function formatPostDate(iso: string) {
   });
 }
 
+function formatPostListDate(iso: string) {
+  const date = new Date(iso);
+  return date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: date.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
+  });
+}
+
 /** Website and Email checkboxes; a post always goes out on at least one of them. */
 function ChannelChoice({
   web,
@@ -285,6 +294,7 @@ export function PostsScreen() {
     <>
       <div className={`${s.toolbar} ${s.postsToolbar}`}>
         {canPublish ? <Tabs
+          label="Filter posts by status"
           value={tab}
           onChange={(v) => {
             setTab(v);
@@ -347,9 +357,9 @@ export function PostsScreen() {
                   {filtered
                     .slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
                     .map((p) => (
-                      <tr key={p.id} role="row">
+                      <tr key={p.id} role="row" data-status={p.status}>
                         <td role="cell">
-                          <div className={s.tableTitle + " " + s.postTitle} data-status={p.status}>
+                          <div className={`${s.tableTitle} ${s.postTitle}`}>
                             <button
                               onClick={() => {
                                 setError("");
@@ -358,7 +368,7 @@ export function PostsScreen() {
                             >
                               {p.title}
                             </button>
-                            <small>{p.note || p.post.byline || "Live"}</small>
+                            <small>{p.note || p.excerpt || p.post.byline || "Live"}</small>
                           </div>
                         </td>
                         <td role="cell">
@@ -375,7 +385,7 @@ export function PostsScreen() {
                         <td role="cell">
                           <span className={s.postMobileLabel}>Date</span>
                           {p.status === "Published" ? "" : "Edited "}
-                          {formatPostDate(p.date)}
+                          <time dateTime={p.date} title={formatPostDate(p.date)}>{formatPostListDate(p.date)}</time>
                         </td>
                         <td role="cell">
                           <span className={s.postMobileLabel}>Opens</span>

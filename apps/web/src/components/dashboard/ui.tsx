@@ -256,7 +256,7 @@ export function ChannelIcons({ channels }: { channels: ("web" | "email")[] }) {
               title={c === "web" ? "Website" : "Email"}
               aria-label={c === "web" ? "Website" : "Email"}
             >
-              <Icon name={c === "web" ? "globe" : "mail"} size={13} />
+              <Icon name={c === "web" ? "copy" : "mailOpen"} size={18} />
             </span>
           ))}
     </span>

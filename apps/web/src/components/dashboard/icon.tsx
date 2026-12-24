@@ -52,6 +52,7 @@ const paths: Record<string, ReactNode> = {
       <path d="m3 6 9 7 9-7" />
     </>
   ),
+  mailOpen: <path d="M3 11.5a3 3 0 0 1 1-2.2l6-5.3a3 3 0 0 1 4 0l6 5.3a3 3 0 0 1 1 2.2V18a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zm5 5.5h8" />,
   domain: (
     <>
       <path d="m9 15 6-6m-8 4-2 2a4 4 0 0 0 6 6l3-3m-4-12 3-3a4 4 0 0 1 6 6l-2 2" />
