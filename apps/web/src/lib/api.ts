@@ -63,7 +63,8 @@ export async function api<T>(
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => null);
   if (!res.ok) {
-    if (res.status === 429)
+    // The general limiter has no useful message; a limit with its own code does.
+    if (res.status === 429 && (!data?.code || data.code === "rate_limited"))
       throw new ApiError(429, "rate_limited", "Too many attempts. Wait a minute and try again.");
     throw new ApiError(
       res.status,

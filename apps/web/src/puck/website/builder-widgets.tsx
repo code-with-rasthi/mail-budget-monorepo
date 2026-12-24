@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type CSSProperties, type ComponentProps } from "react";
 import { ApiError } from "@/lib/api";
+import { submissionKey, submitSiteForm } from "@/lib/site-forms";
 import { submitSubscriberOnboarding } from "@/lib/subscriber-onboarding";
 import { BlockFrame } from "./widgets";
 import { useWebsiteEnvironment } from "./environment";
@@ -124,18 +125,22 @@ export function FormWidget({
     theme: FormTheme;
     submitLabel: string;
   }) {
-  const { editing, published, publicationSlug, onboardingFormBlockId, renderingPart } =
+  const { editing, published, publicationSlug, onboardingFormBlockId, forms, renderingPart } =
     useWebsiteEnvironment();
   const onboardingSlug =
     published && !renderingPart && onboardingFormBlockId === props.id ? publicationSlug : undefined;
+  const formId =
+    published && !renderingPart && !onboardingSlug ? forms?.[props.id] : undefined;
   const [values, setValues] = useState<Record<string, FormValue>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [completed, setCompleted] = useState(false);
+  const [completed, setCompleted] = useState("");
   const [selectedStep, setSelectedStep] = useState<string>();
   const form = useRef<HTMLFormElement>(null);
   const fieldGrid = useRef<HTMLDivElement>(null);
+  const trap = useRef<HTMLInputElement>(null);
+  const attemptKey = useRef("");
   const focusOnStepChange = useRef<string | true | null>(null);
   const multiStep = formMode === "multi-step";
   const steps = multiStep ? groupFormFields(fields, formSteps) : [];
@@ -178,6 +183,7 @@ export function FormWidget({
       ]),
   );
   const change = (id: string, value: FormValue) => {
+    attemptKey.current = "";
     setValues((current) => ({ ...current, [id]: value }));
     setErrors((current) => ({ ...current, [id]: "" }));
     setMessage("");
@@ -196,8 +202,15 @@ export function FormWidget({
   if (completed) {
     return (
       <BlockFrame {...props}>
-        <p role="status" className={styles.response} style={{ color: t.labelColor }}>
-          Thanks! Your preferences are saved.
+        <p
+          role="status"
+          tabIndex={-1}
+          // The form had the focus and is gone now.
+          ref={(element) => element?.focus()}
+          className={styles.response}
+          style={{ color: t.labelColor }}
+        >
+          {completed}
         </p>
       </BlockFrame>
     );
@@ -207,6 +220,8 @@ export function FormWidget({
       <form
         ref={form}
         noValidate
+        // Keeps answers out of the address if someone sends before the page has loaded.
+        method="post"
         aria-busy={submitting}
         className={styles.form}
         data-layout={layout}
@@ -235,13 +250,22 @@ export function FormWidget({
             setMessage("");
             return;
           }
-          if (onboardingSlug) {
+          if (onboardingSlug || formId) {
             setSubmitting(true);
-            setMessage("Saving your preferences…");
+            setMessage(onboardingSlug ? "Saving your preferences…" : "Sending…");
             try {
-              await submitSubscriberOnboarding(onboardingSlug, values);
-              setCompleted(true);
-              window.location.replace("/");
+              if (onboardingSlug) {
+                await submitSubscriberOnboarding(onboardingSlug, values);
+                setCompleted("Thanks! Your preferences are saved.");
+                window.location.replace("/");
+              } else {
+                await submitSiteForm(formId!, {
+                  values,
+                  key: (attemptKey.current ||= submissionKey()),
+                  trap: trap.current?.value,
+                });
+                setCompleted("Thanks! Your message was sent.");
+              }
             } catch (problem) {
               if (problem instanceof ApiError) {
                 const issues = Object.fromEntries(
@@ -251,7 +275,12 @@ export function FormWidget({
                   }),
                 );
                 if (!showErrors(issues)) setMessage(problem.message);
-              } else setMessage("We couldn’t save your preferences. Please try again.");
+              } else
+                setMessage(
+                  onboardingSlug
+                    ? "We couldn’t save your preferences. Please try again."
+                    : "We couldn’t send your message. Please try again.",
+                );
             } finally {
               setSubmitting(false);
             }
@@ -259,8 +288,8 @@ export function FormWidget({
           }
           setMessage(
             published
-              ? "Online inquiries aren’t available yet."
-              : "Demo only — your request was validated, but it was not sent or saved. Backend delivery will be connected later.",
+              ? "This form can’t send messages from here yet."
+              : "Preview only. Your answers look right, but nothing was sent. This form works on your published website.",
           );
         }}
       >
@@ -390,6 +419,15 @@ export function FormWidget({
           })}
         </div>
         {!fields.length && <p>Add fields in Content to build your form.</p>}
+        {formId && (
+          // People never see or reach this field; simple bots fill it in.
+          <div className={websiteStyles.srOnly} aria-hidden="true">
+            <label>
+              Leave this field empty
+              <input ref={trap} name="hp-leave-empty" type="text" tabIndex={-1} autoComplete="off" />
+            </label>
+          </div>
+        )}
         {multiStep ? (
           <div
             className={styles.formActions}

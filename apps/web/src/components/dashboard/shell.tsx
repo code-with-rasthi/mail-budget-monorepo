@@ -207,6 +207,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     "/dashboard/posts": s.postsMain,
     "/dashboard/subscribers": s.postsMain,
     "/dashboard/website": s.websiteMain,
+    "/dashboard/messages": s.settingsMain,
     "/dashboard/web-templates": s.webTemplatesMain,
     "/dashboard/email": s.emailMain,
     "/dashboard/email-templates": s.emailLibraryMain,
