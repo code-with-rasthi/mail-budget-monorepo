@@ -72,9 +72,9 @@ const links = navigation.flatMap((group) => group.links);
 
 export const pageTitle = (pathname: string) => links.find((link) => link.href === pathname)?.label;
 
-/** Whether the signed-in person may open a dashboard page. Pages without a rule are open to everyone. */
+/** Whether the signed-in person may open a dashboard page. A page below another, such as Segments, follows its rule. */
 export function canOpen(publication: { permissions?: string[] }, pathname: string) {
-  const needs = links.find((link) => link.href === pathname)?.needs;
+  const needs = links.find(({ href }) => href === pathname || (href !== "/dashboard" && pathname.startsWith(href + "/")))?.needs;
   return !needs || can(publication, needs);
 }
 

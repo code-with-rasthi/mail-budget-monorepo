@@ -241,12 +241,14 @@ export function useCampaignAudience(publicationId: string | undefined, audience:
 }
 export type CampaignAudienceState = ReturnType<typeof useCampaignAudience>;
 
-export function CampaignAudienceControl({ publicationId, state, disabled, compact }: {
+export function CampaignAudienceControl({ publicationId, state, disabled, compact, iconClass }: {
   publicationId: string;
   state: CampaignAudienceState;
   disabled?: boolean;
   /** The send review layout: its own heading above a one-line value. */
   compact?: boolean;
+  /** Shows only an icon button with this class, where there is no room for the value. */
+  iconClass?: string;
 }) {
   const { audience, options, saving, saveError, missing, error, count } = state;
   const id = useId();
@@ -278,18 +280,20 @@ export function CampaignAudienceControl({ publicationId, state, disabled, compac
   }
 
   return (
-    <div className={css.audienceControl} data-compact={compact || undefined}>
-      <span>{compact ? "Who gets it" : "To"}</span>
-      <button type="button" ref={trigger} className={css.audienceTrigger} popoverTarget={id}
-        disabled={disabled || saving} aria-label={`Change email audience: ${[label, status, details].filter(Boolean).join(", ")}`}>
-        <span>
-          <strong>{label}</strong>
-          <small>{status}</small>
-          {details && <small>{details}</small>}
-        </span>
-        <Icon name="down" size={14} />
+    <div className={iconClass ? undefined : css.audienceControl} data-compact={compact || undefined}>
+      {!iconClass && <span>{compact ? "Who gets it" : "To"}</span>}
+      <button type="button" ref={trigger} className={iconClass ?? css.audienceTrigger} popoverTarget={id}
+        aria-haspopup="dialog" title={iconClass && "Who gets it"} disabled={disabled || saving} aria-label={`Change email audience: ${[label, status, details].filter(Boolean).join(", ")}`}>
+        {iconClass ? <Icon name="users" size={18} /> : <>
+          <span>
+            <strong>{label}</strong>
+            <small>{status}</small>
+            {details && <small>{details}</small>}
+          </span>
+          <Icon name="down" size={14} />
+        </>}
       </button>
-      {!open && saveError && <div className={css.audienceControlError}><SegmentProblem error={saveError} /></div>}
+      {!open && !iconClass && saveError && <div className={css.audienceControlError}><SegmentProblem error={saveError} /></div>}
       <div className={css.audiencePopover} id={id} ref={panel} popover="auto"
         onToggle={(event) => {
           const opened = event.newState === "open";

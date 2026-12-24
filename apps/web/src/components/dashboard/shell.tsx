@@ -362,7 +362,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       <dialog className={s.mobileDrawer} ref={mobile} aria-label="Dashboard navigation">
         {renderSidebar({ mobileView: true })}
       </dialog>
-      <div className={`${s.main} ${segmentsPage ? s.postsMain : (allowed && pageStyle[pathname]) || ""}`}>
+      <div className={`${s.main} ${(allowed && (segmentsPage ? s.postsMain : pageStyle[pathname])) || ""}`}>
         <header className={s.header}>
           <div className={s.heading}>
             <Button

@@ -1675,6 +1675,8 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
   /** Nothing left to send: the button only opens the email's status. */
   const emailPlanned = !!post?.email && post.email.state !== "failed";
   const canSendTest = canSend && props.writable;
+  /** A sample audience can be reviewed, but never sent to. */
+  const reviewOnly = canSend && !post.email && audience.sample;
   // A post that only goes out by email has nothing to publish here.
   const canPublishHere = !post?.canPublish || article.publishOnWeb !== false || post.onWeb || !canSend;
   function updateHeader(patch: Partial<EmailDetails>) {
@@ -1916,6 +1918,10 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
             >
               <EditorIcon name="play" size={18} />
             </button>
+            {/* On a phone the side panel covers the audience in the inspector. */}
+            {canSend && !emailPlanned && <div className={styles.phoneAudience}>
+              <CampaignAudienceControl publicationId={post.publicationId} state={audience} disabled={!props.writable} iconClass={shell.previewButton} />
+            </div>}
             {canPublishHere && <button
               className={canSend && !emailPlanned ? styles.publishAlongsideDelivery : shell.publishButton}
               disabled={
@@ -1945,7 +1951,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
             </button>}
             {canSend && <button type="button" className={emailPlanned ? styles.publishAlongsideDelivery : shell.publishButton} disabled={props.openingDelivery}
               onClick={() => { audience.refresh(); props.onDelivery?.("review", current); }}>
-              {props.openingDelivery ? "Opening…" : sendButtonLabel(post?.email)}
+              {props.openingDelivery ? "Opening…" : reviewOnly ? "Review" : sendButtonLabel(post?.email)}
             </button>}
           </div>
           <NavigationRail

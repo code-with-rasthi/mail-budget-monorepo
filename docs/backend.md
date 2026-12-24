@@ -2,7 +2,7 @@
 
 Updated: 2026-12-10. Product: Publinn, a publication platform with website and newsletter builders.
 
-This is the backend build specification and integration boundary. **The backend features below are proposed work, not implemented endpoints.** `apps/api` currently contains a NestJS scaffold. Editors and public previews currently use browser storage and fixtures. Real invitations, permissions, subscriptions, publishing, domains and email delivery require server implementation.
+This is the original build plan, kept for its product rules and reasons. **Most of it has since been built in `apps/api`, sometimes differently: when this page and the code disagree, the code is right.**
 
 ## Product rules to preserve
 
