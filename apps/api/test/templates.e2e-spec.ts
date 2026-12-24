@@ -251,14 +251,18 @@ describe('Templates (e2e)', () => {
       saved = res.body.saved;
     });
 
-    it('writers can read templates but not change them', async () => {
+    it('contributors create and edit templates but cannot delete them', async () => {
       await as(dee).get(`${base}/templates/${id}`).expect(200);
-      await as(dee)
-        .put(`${base}/templates/${id}/draft`, { revision, ...saved })
-        .expect(403);
-      await as(dee)
-        .post(`${base}/templates`, { fromTemplateId: blankId })
-        .expect(403);
+      const own = await as(dee)
+        .post(`${base}/templates`, { fromTemplateId: blankId, name: 'By dee' })
+        .expect(201);
+      const url = `${base}/templates/${own.body.id}`;
+      const draft = await as(dee)
+        .put(`${url}/draft`, { revision: own.body.revision, ...own.body.saved, name: 'By dee 2' })
+        .expect(200);
+      await as(dee).post(`${url}/save`, { revision: draft.body.revision }).expect(200);
+      await as(dee).delete(url).expect(403);
+      await as(ada).delete(url).expect(204);
     });
 
     it('autosaves a draft without touching the saved version', async () => {

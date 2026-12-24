@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Membership } from '../access/access.decorators.js';
+import { hasPermission } from '../access/permissions.js';
+import { roleWithArticle } from '../access/roles.js';
 import {
   randomToken,
   TokenService,
@@ -11,8 +13,8 @@ import type { Env } from '../config/env.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { InvitationMailer } from './invitation-mailer.js';
-import { canInviteAs } from './member-rules.js';
-import { lockPublication } from './members.service.js';
+import { CANNOT_GRANT_OWNER, invitedRole } from './member-rules.js';
+import { lockedActor, lockPublication } from './members.service.js';
 import type {
   AcceptInvitationInput,
   CreateInvitationInput,
@@ -44,7 +46,7 @@ type InvitationRow = Prisma.InvitationGetPayload<{
 const view = (i: InvitationRow) => ({
   id: i.id,
   email: i.email,
-  role: i.role,
+  role: invitedRole(i.role),
   invitedBy: i.invitedBy ? (i.invitedBy.name ?? i.invitedBy.email) : null,
   expiresAt: i.expiresAt,
   createdAt: i.createdAt,
@@ -90,12 +92,9 @@ export class InvitationsService {
 
   /** Returns the link once. Inviting the same address replaces any pending link. */
   async create(actor: Membership, input: CreateInvitationInput) {
-    if (!canInviteAs(actor.role, input.role)) {
-      throw apiError(
-        403,
-        'cannot_grant_owner',
-        'Only an owner can invite another owner',
-      );
+    if (input.role === 'OWNER') {
+      const { status, code, message } = CANNOT_GRANT_OWNER;
+      throw apiError(status, code, message);
     }
     if (input.sendEmail && !this.mailer.available)
       throw apiError(
@@ -105,7 +104,9 @@ export class InvitationsService {
       );
     const token = randomToken();
     const invitation = await this.prisma.$transaction(async (tx) => {
-      await lockPublication(tx, actor.publicationId);
+      const { role } = await lockedActor(tx, actor);
+      if (!hasPermission(role, 'members.manage'))
+        throw apiError(403, 'forbidden', 'Only the Owner and Admins can invite people');
       const existing = await tx.publicationMember.findFirst({
         where: {
           publicationId: actor.publicationId,
@@ -125,14 +126,6 @@ export class InvitationsService {
         email: input.email,
         ...pending(),
       };
-      if (!canInviteAs(actor.role, 'OWNER')) {
-        const ownerInvitation = await tx.invitation.findFirst({
-          where: { ...matching, role: 'OWNER' },
-          select: { id: true },
-        });
-        if (ownerInvitation)
-          throw apiError(403, 'cannot_manage_owner', 'Only an owner can replace an owner invitation');
-      }
       await tx.invitation.updateMany({
         where: matching,
         data: { revokedAt: new Date(), ...CLEAR_VERIFICATION },
@@ -156,7 +149,7 @@ export class InvitationsService {
         await this.mailer.send(
           invitation.email,
           'Publinn team invitation',
-          `You have been invited to join a publication as ${invitation.role.toLowerCase()}. Open this link within seven days:\n\n${acceptUrl}`,
+          `You have been invited to join a publication as ${roleWithArticle(invitation.role)}. Open this link within seven days:\n\n${acceptUrl}`,
         );
         emailSent = true;
       } catch {
@@ -167,25 +160,12 @@ export class InvitationsService {
   }
 
   async revoke(actor: Membership, invitationId: string) {
-    const invitation = await this.prisma.invitation.findFirst({
+    const { count } = await this.prisma.invitation.updateMany({
       where: {
         id: invitationId,
         publicationId: actor.publicationId,
         ...pending(),
       },
-      select: { role: true },
-    });
-    if (!invitation)
-      throw apiError(404, 'invitation_not_found', 'Invitation not found');
-    if (!canInviteAs(actor.role, invitation.role)) {
-      throw apiError(
-        403,
-        'cannot_manage_owner',
-        'Only an owner can cancel an owner invitation',
-      );
-    }
-    const { count } = await this.prisma.invitation.updateMany({
-      where: { id: invitationId, ...pending() },
       data: { revokedAt: new Date(), ...CLEAR_VERIFICATION },
     });
     if (count !== 1)
@@ -312,11 +292,12 @@ export class InvitationsService {
           'You are already a member of this publication',
         );
 
+      const role = invitedRole(invitation.role);
       await tx.publicationMember.create({
         data: {
           publicationId: invitation.publicationId,
           userId,
-          role: invitation.role,
+          role,
           invitedById: invitation.invitedById,
         },
       });
@@ -326,14 +307,14 @@ export class InvitationsService {
           data: { emailVerifiedAt: now },
         });
       }
-      if (invitation.role === 'WRITER') {
+      if (role === 'WRITER') {
         await tx.authorProfile.upsert({
           where: { publicationId_userId: { publicationId, userId } },
           update: {},
           create: {
             publicationId,
             userId,
-            displayName: user.name?.trim() || 'Writer',
+            displayName: user.name?.trim() || 'Contributor',
             createdById: userId,
             updatedById: userId,
           },
@@ -342,7 +323,7 @@ export class InvitationsService {
       return {
         publicationId: invitation.publicationId,
         publicationName: invitation.publication.name,
-        role: invitation.role,
+        role,
       };
     });
   }

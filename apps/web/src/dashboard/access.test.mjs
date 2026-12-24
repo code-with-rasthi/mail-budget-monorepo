@@ -1,0 +1,88 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  ASSIGNABLE_ROLES,
+  canDeletePost,
+  canEditPost,
+  canOpen,
+  navigation,
+  navigationFor,
+  ROLE_LABELS,
+  roleLabel,
+  settingsTabsFor,
+} from "./access.ts";
+import { permissionsFor } from "../../../api/src/access/permissions.ts";
+
+const ROLES = { Owner: "OWNER", Admin: "ADMIN", Member: "EDITOR", Contributor: "WRITER" };
+// The API's own matrix, so the menu can't drift from what the API allows.
+const as = (role) => ({ permissions: permissionsFor(ROLES[role]) });
+const menu = (role) => navigationFor(as(role)).flatMap(({ links }) => links.map(({ label }) => label));
+
+test("people see the four role names, never the stored ones", () => {
+  for (const [label, stored] of Object.entries(ROLES)) {
+    assert.equal(ROLE_LABELS[stored], label);
+    assert.equal(roleLabel(stored.toLowerCase()), label);
+  }
+});
+
+test("invitations offer every role except Owner, Contributor first, each with a short line", () => {
+  assert.deepEqual(ASSIGNABLE_ROLES.map(({ label }) => label), ["Contributor", "Member", "Admin"]);
+  for (const { value, label, summary } of ASSIGNABLE_ROLES) {
+    assert.equal(ROLE_LABELS[value], label);
+    assert.ok(summary.length > 10 && summary.length < 80);
+  }
+});
+
+test("each role's menu holds only the pages it can use", () => {
+  const everything = navigation.flatMap(({ links }) => links.map(({ label }) => label));
+  assert.deepEqual(menu("Owner"), everything);
+  assert.deepEqual(menu("Admin"), everything);
+  assert.deepEqual(menu("Member"), everything.filter((label) => label !== "Domains"));
+  assert.deepEqual(menu("Contributor"), ["Dashboard", "Posts", "Email Templates", "Publications"]);
+  // No heading is left without links.
+  assert.ok(navigationFor(as("Contributor")).every(({ links }) => links.length));
+});
+
+test("a hidden page can't be opened by its address either", () => {
+  for (const page of ["subscribers", "website", "web-templates", "email", "domains", "settings"])
+    assert.equal(canOpen(as("Contributor"), "/dashboard/" + page), false, page);
+  for (const page of ["", "/posts", "/email-templates", "/media", "/publications"])
+    assert.equal(canOpen(as("Contributor"), "/dashboard" + page), true, page);
+  assert.equal(canOpen(as("Member"), "/dashboard/domains"), false);
+  assert.equal(canOpen(as("Member"), "/dashboard/settings"), true);
+  // Sample publications have no permissions and show everything.
+  assert.equal(canOpen({}, "/dashboard/domains"), true);
+});
+
+test("every page's permission exists in the API", () => {
+  const known = new Set(as("Owner").permissions);
+  for (const { needs, label } of navigation.flatMap(({ links }) => links))
+    assert.ok(!needs || known.has(needs), label);
+});
+
+test("only the Owner and Admins see the team and billing settings", () => {
+  const tabs = (role) => settingsTabsFor(as(role)).map(({ value }) => value);
+  const forMembers = ["general", "notifications", "welcome-email", "subscriber-onboarding"];
+  assert.deepEqual(tabs("Member"), forMembers);
+  for (const role of ["Owner", "Admin"])
+    assert.deepEqual(tabs(role).filter((tab) => !forMembers.includes(tab)), ["team", "billing", "payments"]);
+});
+
+test("a contributor's posts become view only once published", () => {
+  const draft = { status: "DRAFT", publishedAt: null, createdById: "me" };
+  const live = { ...draft, status: "PUBLISHED", publishedAt: "2026-01-01" };
+  const taken = { ...live, status: "ARCHIVED" };
+  const contributor = as("Contributor");
+  assert.equal(canEditPost(contributor, draft), true);
+  assert.equal(canEditPost(contributor, { ...draft, createdById: "other" }), true);
+  assert.equal(canDeletePost(contributor, draft, "me"), true);
+  assert.equal(canDeletePost(contributor, draft, "other"), false);
+  for (const post of [live, taken]) {
+    assert.equal(canEditPost(contributor, post), false);
+    assert.equal(canDeletePost(contributor, post, "me"), false);
+    for (const role of ["Owner", "Admin", "Member"]) {
+      assert.equal(canEditPost(as(role), post), true);
+      assert.equal(canDeletePost(as(role), post, "someone"), true);
+    }
+  }
+});

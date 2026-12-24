@@ -179,6 +179,37 @@ export class WebsiteService {
     };
   }
 
+  /** What the post editor needs to show a post inside the website. */
+  async articlePreview(publicationId: string) {
+    const website = await this.prisma.website.findUnique({
+      where: { publicationId },
+      select: {
+        id: true,
+        publishedVersionId: true,
+        template: { select: { catalogKey: true, name: true } },
+        templateVersion: { select: { version: true } },
+        pages: {
+          select: { id: true, type: true, path: true, title: true },
+          orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+        },
+        parts: { select: { kind: true, draft: true } },
+      },
+    });
+    if (!website) throw websiteNotFound();
+    const { template, templateVersion, publishedVersionId, parts, ...rest } =
+      website;
+    return {
+      ...rest,
+      published: publishedVersionId !== null,
+      template: template
+        ? { ...template, version: templateVersion?.version ?? null }
+        : null,
+      parts: Object.fromEntries(
+        parts.map(({ kind, draft }) => [partKey(kind), draft]),
+      ),
+    };
+  }
+
   async createBlank(actor: Membership) {
     await this.prisma.$transaction((tx) =>
       this.replaceDrafts(tx, actor, {

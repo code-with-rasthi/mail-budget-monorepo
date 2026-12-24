@@ -27,7 +27,8 @@ import {
 import { PostsService } from './posts.service.js';
 
 /**
- * Writers can read and edit drafts they created. Editors and above can also publish.
+ * Everyone on the team writes and previews posts. Members and above also publish
+ * them; what contributors may change or delete is in post-rules.ts.
  */
 @Controller('publications/:publicationId/posts')
 export class PostsController {

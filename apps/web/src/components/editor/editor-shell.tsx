@@ -150,6 +150,14 @@ export function EditorShell() {
   const state = useWorkspace();
   const [sessions, setSessions] = useState<Record<string, EditorSession>>({});
   if (!state || state.blocked === "loading") return <EditorLoading />;
+  if (state.blocked === "forbidden")
+    return (
+      <main className={styles.recoveryScreen}>
+        <h1>You don’t have access to the website editor</h1>
+        <p>Your role can’t change this website. Ask the Owner or an Admin if you need it.</p>
+        <Link href="/dashboard">Back to the dashboard</Link>
+      </main>
+    );
   if (state.blocked)
     return (
       <main className={styles.recoveryScreen}>

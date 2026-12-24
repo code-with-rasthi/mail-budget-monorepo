@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { can } from "@/dashboard/access";
 import { canEditPublication } from "@/dashboard/account";
 import { getEmailSettings, saveEmailSettings, type EmailSettings, type EmailSettingsUpdate } from "@/dashboard/email-settings-api";
 import { listEmailTemplates, publicationTemplatesUrl, type EmailTemplateSummary } from "@/dashboard/email-templates-api";
@@ -293,9 +294,11 @@ function PublicationEmail({ publication }: { publication: Publication }) {
                     ? `Until it is, newsletters come from ${sending.sender.address}.`
                     : "Publishing a post won’t email subscribers."}</p>
                 </div>
-                <Link href="/dashboard/domains" className={`${s.button} ${s.secondary}`}>
-                  View domains
-                </Link>
+                {can(publication, "domains.manage") && (
+                  <Link href="/dashboard/domains" className={`${s.button} ${s.secondary}`}>
+                    View domains
+                  </Link>
+                )}
               </div>
             )}
             <div className={s.emailSenderGrid}>
@@ -315,7 +318,7 @@ function PublicationEmail({ publication }: { publication: Publication }) {
                     <Field label="Sender email">
                       <input value={sending?.sender.address ?? ""} placeholder="Unavailable" readOnly />
                     </Field>
-                    <Field label="Reply-to email" hint={noReplyTo ? undefined : replyAddressHint(canEdit)}>
+                    <Field label="Reply-to email" hint={noReplyTo ? undefined : replyAddressHint}>
                       <input id="reply-to-email" type="email" aria-describedby={noReplyTo ? "reply-to-warning" : undefined} value={draft.replyToEmail ?? ""} placeholder="name@example.com" maxLength={254}
                         disabled={!canEdit || saving} onChange={(event) => update({ replyToEmail: event.target.value || null })} />
                     </Field>
@@ -327,7 +330,7 @@ function PublicationEmail({ publication }: { publication: Publication }) {
                     <div id="reply-to-warning" className={`${s.emailAttention} ${s.replyWarning}`} role="status">
                       <div>
                         <strong>Subscribers’ replies may be lost</strong>
-                        <p>Without a reply-to email, replies go to your sender email, which may not have an inbox. {missingReplyAction(canEdit)}</p>
+                        <p>Without a reply-to email, replies go to your sender email, which may not have an inbox. {missingReplyAction}</p>
                       </div>
                     </div>
                   )}

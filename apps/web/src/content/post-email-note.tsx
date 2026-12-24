@@ -9,17 +9,20 @@ export function PostEmailNote({
   publicationId,
   postId,
   published,
+  canReadResults,
 }: {
   publicationId: string;
   postId: string;
   published: boolean;
+  /** Contributors don't see how emails went. */
+  canReadResults: boolean;
 }) {
   const [send, setSend] = useState<EmailSend | null | undefined>(undefined);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     // Nothing is sent before the first publish, so there is nothing to look up.
-    if (!published) return;
+    if (!published || !canReadResults) return;
     let active = true;
     const read = () =>
       listEmailSends(publicationId, postId)
@@ -38,9 +41,10 @@ export function PostEmailNote({
       active = false;
       clearInterval(timer);
     };
-  }, [publicationId, postId, published]);
+  }, [publicationId, postId, published, canReadResults]);
 
   if (!published) return <small>{describeEmailSend(null, false)}</small>;
+  if (!canReadResults) return null;
   // Never claim "not emailed" just because the status couldn't be read.
   if (failed && !send) return <small>Couldn’t check this post’s email status.</small>;
   return (

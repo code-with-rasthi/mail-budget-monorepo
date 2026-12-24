@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { can } from "@/dashboard/access";
 import { useDashboard } from "@/dashboard/store";
 import {
   describeEmailSend,
@@ -26,10 +27,12 @@ export function PostEmailStatus({
   const [send, setSend] = useState<EmailSend | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const canPublish = publication.permissions?.includes("posts.publish") ?? true;
+  const canPublish = can(publication, "posts.publish");
+  const canReadResults = can(publication, "analytics.read");
   const inFlight = send?.status === "QUEUED" || send?.status === "SENDING";
 
   useEffect(() => {
+    if (!canReadResults) return;
     let active = true;
     const read = () =>
       listEmailSends(publicationId, postId)
@@ -44,7 +47,7 @@ export function PostEmailStatus({
       active = false;
       clearInterval(timer);
     };
-  }, [publicationId, postId, published]);
+  }, [publicationId, postId, published, canReadResults]);
 
   async function test() {
     setBusy(true);
@@ -74,7 +77,11 @@ export function PostEmailStatus({
 
   return (
     <div className={s.info}>
-      <p>{describeEmailSend(send, published)}</p>
+      {canReadResults ? (
+        <p>{describeEmailSend(send, published)}</p>
+      ) : (
+        !published && <p>{describeEmailSend(null, false)}</p>
+      )}
       {send?.status === "FAILED" && send.lastError && <p>{send.lastError}</p>}
       {error && (
         <p className={s.error} role="alert">

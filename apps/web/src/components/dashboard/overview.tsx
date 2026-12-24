@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { can } from "@/dashboard/access";
 import { useDashboard } from "@/dashboard/store";
 import { postEditorHref, usePosts } from "@/dashboard/posts-api";
 import { emailRate, useEmailSends } from "@/dashboard/email-sends";
@@ -329,8 +330,52 @@ function RecentPosts({ publicationId }: { publicationId: string }) {
     </a>
   ));
 }
+/** What was written and done lately; all a contributor sees on the dashboard. */
+function RecentPanels() {
+  const { publication, activity } = useDashboard();
+  return (
+    <div className={s.bottomGrid}>
+      <Panel className={s.panelPadded}>
+        <div className={s.sectionHeader}>
+          <h2>Recent posts</h2>
+          <Link href="/dashboard/posts">
+            View all
+            <Icon name="arrow" size={13} />
+          </Link>
+        </div>
+        <RecentPosts publicationId={publication.id} />
+      </Panel>
+      <Panel className={s.panelPadded}>
+        <div className={s.sectionHeader}>
+          <h2>Recent activity</h2>
+          <Icon name="clock" size={16} />
+        </div>
+        <div className={s.activityList}>
+          {activity.length ? (
+            activity.slice(0, 3).map((a) => (
+              <div className={s.activityItem} key={a.id}>
+                <span className={s.activityDot} />
+                <div>
+                  <p>{a.text}</p>
+                  <small>{a.time}</small>
+                </div>
+              </div>
+            ))
+          ) : (
+            <p className={s.muted}>Your publication’s activity will appear here.</p>
+          )}
+        </div>
+      </Panel>
+    </div>
+  );
+}
 export function OverviewScreen() {
-  const { publication, templates, activity } = useDashboard();
+  const { publication } = useDashboard();
+  return can(publication, "analytics.read") ? <FullOverview /> : <RecentPanels />;
+}
+
+function FullOverview() {
+  const { publication, templates } = useDashboard();
   const website = useWebsiteOverview(publication.id).load;
   const catalog = useWebCatalog();
   const { audience, retry } = useAudienceSummary(
@@ -448,39 +493,7 @@ export function OverviewScreen() {
           ))}
         </div>
       </section>
-      <div className={s.bottomGrid}>
-        <Panel className={s.panelPadded}>
-          <div className={s.sectionHeader}>
-            <h2>Recent posts</h2>
-            <Link href="/dashboard/posts">
-              View all
-              <Icon name="arrow" size={13} />
-            </Link>
-          </div>
-          <RecentPosts publicationId={publication.id} />
-        </Panel>
-        <Panel className={s.panelPadded}>
-          <div className={s.sectionHeader}>
-            <h2>Recent activity</h2>
-            <Icon name="clock" size={16} />
-          </div>
-          <div className={s.activityList}>
-            {activity.length ? (
-              activity.slice(0, 3).map((a) => (
-                <div className={s.activityItem} key={a.id}>
-                  <span className={s.activityDot} />
-                  <div>
-                    <p>{a.text}</p>
-                    <small>{a.time}</small>
-                  </div>
-                </div>
-              ))
-            ) : (
-              <p className={s.muted}>Your publication’s activity will appear here.</p>
-            )}
-          </div>
-        </Panel>
-      </div>
+      <RecentPanels />
       {preview && <TemplatePreview template={preview} onClose={() => setPreview(null)} live />}
     </>
   );

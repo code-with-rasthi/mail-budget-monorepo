@@ -1,4 +1,5 @@
 import type { MailingAddress } from "@/lib/publication";
+import type { RoleLabel } from "./access";
 
 export type PostStatus = "Published" | "Scheduled" | "Draft";
 export type SubscriberStatus = "Subscribed" | "Unsubscribed" | "Pending";
@@ -20,7 +21,7 @@ export interface Publication {
   /** What the signed-in person may do here, from the API. Absent for sample publications. */
   permissions?: string[];
   /** The signed-in person's role here. */
-  role?: "Owner" | "Admin" | "Editor" | "Writer";
+  role?: RoleLabel;
   notifications: boolean;
   weeklyReport: boolean;
 }
@@ -84,7 +85,7 @@ export interface Member {
   publicationId: string;
   name: string;
   email: string;
-  role: "Owner" | "Editor" | "Writer";
+  role: RoleLabel;
 }
 export interface Activity {
   id: string;

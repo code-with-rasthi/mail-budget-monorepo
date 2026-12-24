@@ -578,7 +578,7 @@ describe('Website (e2e)', () => {
     });
   });
 
-  it('writers cannot apply templates', async () => {
+  it('contributors cannot apply templates', async () => {
     await as(dee)
       .post(`${base}/website/apply-template`, { templateId: cloudlineId })
       .expect(403);
@@ -643,8 +643,8 @@ describe('Website (e2e)', () => {
       homeId = o.pages.find((p: { path: string }) => p.path === '/').id;
     });
 
-    it('any member can read a page with its document', async () => {
-      const res = await as(dee)
+    it('reads a page with its document', async () => {
+      const res = await as(ada)
         .get(`${base}/website/pages/${aboutId}`)
         .expect(200);
       expect(res.body).toMatchObject({
@@ -760,7 +760,7 @@ describe('Website (e2e)', () => {
         .expect(200);
     });
 
-    it('writers cannot change pages', async () => {
+    it('contributors cannot change pages', async () => {
       await as(dee)
         .patch(`${base}/website/pages/${aboutId}`, { version: 2, title: 'x' })
         .expect(403);
@@ -771,7 +771,7 @@ describe('Website (e2e)', () => {
   describe('parts', () => {
     it('saves the header with its own version', async () => {
       const header = (
-        await as(dee).get(`${base}/website/parts/header`).expect(200)
+        await as(ada).get(`${base}/website/parts/header`).expect(200)
       ).body;
       expect(header).toMatchObject({ part: 'header', version: 1 });
       const data = {
@@ -836,7 +836,7 @@ describe('Website (e2e)', () => {
         .post(`${base}/website/publish`, { revision: after.revision })
         .expect(200);
       expect((await live()).pages.map((p) => p.path)).not.toContain('/team');
-      const versions = await as(dee)
+      const versions = await as(ada)
         .get(`${base}/website/versions`)
         .expect(200);
       expect(
@@ -862,7 +862,7 @@ describe('Website (e2e)', () => {
       );
     });
 
-    it('writers cannot publish', async () => {
+    it('contributors cannot publish', async () => {
       const o = await overview();
       await as(dee)
         .post(`${base}/website/publish`, { revision: o.revision })

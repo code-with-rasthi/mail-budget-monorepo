@@ -21,7 +21,7 @@ interface DashboardContextValue {
 }
 const DashboardContext = createContext<DashboardContextValue | null>(null);
 /** Pages that can be linked to for one publication, with `?publication=`. */
-const PUBLICATION_LINKS = ["/dashboard/website", "/dashboard/posts", "/dashboard/email", "/dashboard/settings"];
+const PUBLICATION_LINKS = ["/dashboard", "/dashboard/website", "/dashboard/posts", "/dashboard/email", "/dashboard/settings"];
 
 export function DashboardProvider({
   children,

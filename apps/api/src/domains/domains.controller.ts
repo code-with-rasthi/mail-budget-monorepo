@@ -19,15 +19,15 @@ import { addDomainSchema } from './domains.schemas.js';
 import { DomainsService } from './domains.service.js';
 
 /**
- * A publication's own website domain. Every member can see it; owners and
- * admins add, check and remove it.
+ * A publication's own website domain. Only admins and the owner see, add, check
+ * and remove it.
  */
 @Controller('publications/:publicationId/domains')
 export class DomainsController {
   constructor(private readonly domains: DomainsService) {}
 
   @Get()
-  @RequirePermission('publication.read')
+  @RequirePermission('domains.manage')
   list(@CurrentMembership() m: Membership) {
     return this.domains.list(m.publicationId);
   }
@@ -57,7 +57,7 @@ export class DomainsController {
 
   /** Checks live whether the main domain forwards to the site. Changes nothing. */
   @Get(':domainId/forwarding')
-  @RequirePermission('publication.read')
+  @RequirePermission('domains.manage')
   @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   forwarding(

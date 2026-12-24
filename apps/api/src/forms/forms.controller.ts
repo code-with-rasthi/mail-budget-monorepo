@@ -33,8 +33,7 @@ import { FormsService } from './forms.service.js';
 
 /**
  * The forms on a publication's published website and their responses.
- * Responses hold visitors' personal data: owners, admins and editors read
- * them; owners and admins rename, pause and delete.
+ * Responses hold visitors' personal data, so contributors have no access.
  */
 @Controller('publications/:publicationId/forms')
 export class FormsController {

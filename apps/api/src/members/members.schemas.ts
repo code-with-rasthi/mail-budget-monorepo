@@ -12,6 +12,8 @@ export const updateMemberSchema = z
   );
 export type UpdateMemberInput = z.infer<typeof updateMemberSchema>;
 
+export const transferOwnershipSchema = z.strictObject({ userId: z.uuid() });
+
 export const createInvitationSchema = z.object({
   email: z
     .string()

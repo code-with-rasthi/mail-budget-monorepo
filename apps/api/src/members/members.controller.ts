@@ -22,6 +22,7 @@ import {
   acceptInvitationSchema,
   createInvitationSchema,
   invitationLinkSchema,
+  transferOwnershipSchema,
   updateMemberSchema,
   uuidParam,
   type CreateInvitationInput,
@@ -35,6 +36,7 @@ export class MembersController {
   constructor(private readonly members: MembersService) {}
 
   @Get()
+  @RequirePermission('members.manage')
   list(
     @CurrentMembership() m: Membership,
     @Query({ schema: pageQuerySchema }) page: PageQuery,
@@ -60,6 +62,22 @@ export class MembersController {
     @Param('userId', { schema: uuidParam }) userId: string,
   ) {
     await this.members.remove(m, userId);
+  }
+}
+
+@Controller('publications/:publicationId/transfer-ownership')
+export class OwnershipController {
+  constructor(private readonly members: MembersService) {}
+
+  /** The chosen member becomes the owner; the caller becomes an admin. */
+  @Post()
+  @HttpCode(200)
+  @RequirePermission('publication.transfer')
+  transfer(
+    @CurrentMembership() m: Membership,
+    @Body({ schema: transferOwnershipSchema }) body: { userId: string },
+  ) {
+    return this.members.transferOwnership(m, body.userId);
   }
 }
 

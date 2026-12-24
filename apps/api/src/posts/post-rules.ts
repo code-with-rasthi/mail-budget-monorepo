@@ -3,22 +3,51 @@ import { hasPermission } from '../access/permissions.js';
 import type { FieldError } from '../common/errors.js';
 import type { AuthorStatus, PostStatus } from '../generated/prisma/client.js';
 
+interface PostState {
+  createdById: string | null;
+  status: PostStatus;
+  publishedAt: Date | null;
+}
+
 /**
- * Editors and above edit any post. Writers edit only drafts they created and
- * that were never published; once live, changes go through an editor.
+ * Members and above edit any post. Contributors edit anyone's draft until it
+ * is first published. After that an edit could reach readers without a review:
+ * an email still being sent reads the post's current template.
  */
 export function canEditPost(
   actor: Membership,
-  post: { createdById: string | null; status: PostStatus },
+  post: Pick<PostState, 'status' | 'publishedAt'>,
 ): boolean {
   if (hasPermission(actor.role, 'posts.publish')) return true;
-  return post.createdById === actor.userId && post.status === 'DRAFT';
+  return post.status === 'DRAFT' && post.publishedAt === null;
 }
 
-export function writerDraftScope(actor: Membership) {
+/** canEditPost as a query filter, so a post published meanwhile isn't written. */
+export function editablePostScope(actor: Membership) {
   return hasPermission(actor.role, 'posts.publish')
     ? {}
-    : { createdById: actor.userId, status: 'DRAFT' as const };
+    : { status: 'DRAFT' as const, publishedAt: null };
+}
+
+/** Contributors delete only drafts they created that were never published. */
+export function canDeletePost(actor: Membership, post: PostState): boolean {
+  if (hasPermission(actor.role, 'posts.delete')) return true;
+  return (
+    post.createdById === actor.userId &&
+    post.status === 'DRAFT' &&
+    post.publishedAt === null
+  );
+}
+
+/** canDeletePost as a query filter. */
+export function deletablePostScope(actor: Membership) {
+  return hasPermission(actor.role, 'posts.delete')
+    ? {}
+    : {
+        createdById: actor.userId,
+        status: 'DRAFT' as const,
+        publishedAt: null,
+      };
 }
 
 /** Ids in `next` that weren't in `previous`: only these need to be assignable by the caller. */
@@ -30,16 +59,9 @@ export function newlyAdded(
   return next.filter((id) => !before.has(id));
 }
 
-/** Whether `actor` may put this author profile on a post (same rule as the authors list). */
-export function canAssignAuthor(
-  actor: Membership,
-  author: { userId: string | null; status: AuthorStatus },
-): boolean {
-  if (author.status !== 'ACTIVE') return false;
-  return (
-    hasPermission(actor.role, 'authors.manage') ||
-    author.userId === actor.userId
-  );
+/** Anyone who writes posts may credit any active author of the publication. */
+export function canAssignAuthor(author: { status: AuthorStatus }): boolean {
+  return author.status === 'ACTIVE';
 }
 
 /** What still blocks publishing, as field errors. Empty means it can go live. */

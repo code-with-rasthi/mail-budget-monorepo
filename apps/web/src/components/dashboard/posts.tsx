@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { canEditPublication } from "@/dashboard/account";
+import { can, canDeletePost, canEditPost } from "@/dashboard/access";
+import { useAccount } from "@/dashboard/account";
 import { useDashboard } from "@/dashboard/store";
 import type { ApiError } from "@/lib/api";
 import {
@@ -220,8 +221,10 @@ function NewPostForm({ publicationId, onClose }: { publicationId: string; onClos
 
 export function PostsScreen() {
   const { publication, notify } = useDashboard();
+  const { me } = useAccount();
   const { load, reload } = usePosts(publication.id);
-  const sends = useEmailSends(publication.id);
+  const canReadResults = can(publication, "analytics.read");
+  const sends = useEmailSends(publication.id, canReadResults);
   const [tab, setTab] = useState("All");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState("default");
@@ -234,7 +237,7 @@ export function PostsScreen() {
   const [error, setError] = useState("");
   // Rows changed in this session, so the list updates without a reload (null = deleted).
   const [changed, setChanged] = useState<Record<string, PostRow | null>>({});
-  const canPublish = publication.permissions?.includes("posts.publish") ?? true;
+  const canPublish = can(publication, "posts.publish");
 
   if (load.state === "error")
     return (
@@ -309,7 +312,7 @@ export function PostsScreen() {
   return (
     <>
       <div className={`${s.toolbar} ${s.postsToolbar}`}>
-        {canPublish ? <Tabs
+        <Tabs
           value={tab}
           onChange={(v) => {
             setTab(v);
@@ -320,7 +323,7 @@ export function PostsScreen() {
             label: v === "All" ? "All Posts" : v === "Draft" ? "Drafts" : v,
             count: loading ? undefined : matches.filter((p) => v === "All" || p.status === v).length,
           }))}
-        /> : <h2>My drafts</h2>}
+        />
         <Search
           value={search}
           label="Search posts"
@@ -362,7 +365,7 @@ export function PostsScreen() {
                         {sort === "date" && <Icon name="down" size={12} />}
                       </button>
                     </th>
-                    <th scope="col">Opens</th>
+                    {canReadResults && <th scope="col">Opens</th>}
                     <th scope="col">
                       <span className={s.srOnly}>Actions</span>
                     </th>
@@ -402,14 +405,16 @@ export function PostsScreen() {
                           {p.status === "Published" ? "" : "Edited "}
                           {formatPostDate(p.date)}
                         </td>
-                        <td role="cell">
-                          <span className={s.postMobileLabel}>Opens</span>
-                          <span>{emailRate(sends?.filter((send) => send.postId === p.id) ?? null, "openCount")}</span>
-                        </td>
+                        {canReadResults && (
+                          <td role="cell">
+                            <span className={s.postMobileLabel}>Opens</span>
+                            <span>{emailRate(sends?.filter((send) => send.postId === p.id) ?? null, "openCount")}</span>
+                          </td>
+                        )}
                         <td role="cell">
                           <a
                             className={s.editButton}
-                            aria-label={"Edit " + p.title}
+                            aria-label={(canEditPost(publication, p.post) ? "Edit " : "View ") + p.title}
                             title="Open in the editor"
                             href={postEditorHref(pub, p.id)}
                           >
@@ -482,7 +487,7 @@ export function PostsScreen() {
           <ChannelChoice
             web={viewing.post.publishOnWeb}
             email={viewing.post.sendEmail}
-            disabled={busy}
+            disabled={busy || !canEditPost(publication, viewing.post)}
             onChange={(next) =>
               run(
                 async () => toPostRow(await updatePost(pub, viewing.post, next)),
@@ -498,14 +503,20 @@ export function PostsScreen() {
               published={viewing.status === "Published"}
             />
           )}
-          <div className={s.replyNote}>
-            <MissingReplyNote
-              publicationId={pub}
-              sendEmail={viewing.post.sendEmail}
-              everPublished={!!viewing.post.publishedAt}
-              canEditSettings={canEditPublication(publication)}
-            />
-          </div>
+          {can(publication, "publication.update") && (
+            <div className={s.replyNote}>
+              <MissingReplyNote
+                publicationId={pub}
+                sendEmail={viewing.post.sendEmail}
+                everPublished={!!viewing.post.publishedAt}
+              />
+            </div>
+          )}
+          {!canEditPost(publication, viewing.post) && (
+            <p className={s.info}>
+              This post has been published, so only a Member, an Admin or the Owner can change it.
+            </p>
+          )}
           <p className={s.detailBody}>{viewing.excerpt || "No excerpt added yet."}</p>
           {error && (
             <p className={s.error} role="alert">
@@ -538,30 +549,32 @@ export function PostsScreen() {
                 Unpublish
               </Button>
             )}
-            {!canPublish && viewing.status !== "Published" && !viewing.post.reviewRequestedAt && (
+            {!canPublish && canEditPost(publication, viewing.post) && !viewing.post.reviewRequestedAt && (
               <Button
                 disabled={busy}
                 onClick={() =>
                   run(
                     async () => toPostRow(await requestReview(pub, viewing.post)),
-                    "Sent to an editor for review.",
+                    "Sent for review. A Member can publish it.",
                   )
                 }
               >
                 Send for review
               </Button>
             )}
-            <Button
-              variant="danger"
-              disabled={busy}
-              onClick={() => {
-                setError("");
-                setRemoving(viewing);
-                setViewingId(null);
-              }}
-            >
-              Delete
-            </Button>
+            {canDeletePost(publication, viewing.post, me.id) && (
+              <Button
+                variant="danger"
+                disabled={busy}
+                onClick={() => {
+                  setError("");
+                  setRemoving(viewing);
+                  setViewingId(null);
+                }}
+              >
+                Delete
+              </Button>
+            )}
             <a className={s.button + " " + s.primary} href={postEditorHref(pub, viewing.id)}>
               Open in editor
               <Icon name="edit" size={14} />
