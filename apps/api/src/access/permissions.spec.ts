@@ -34,6 +34,7 @@ const TABLE: Record<Permission, [boolean, boolean, boolean, boolean]> = {
   'subscribers.suppress': [true, true, false, false],
   'subscribers.export': [true, true, false, false],
   'subscribers.exportRecords': [true, true, false, false],
+  'subscribers.remove': [true, true, false, false],
 
   'publication.delete': [true, false, false, false],
   'publication.transfer': [true, false, false, false],

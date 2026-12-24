@@ -17,6 +17,7 @@ The frontend converts pasted email addresses into a one-column CSV with an `emai
 
 | Reader state at preview | Preview result |
 | --- | --- |
+| Not a subscriber yet, on the publication's `do_not_send` list | `blocked` (rows already `excluded` stay `excluded`) |
 | Not a subscriber yet (free / no tier) | Ready |
 | Existing `ACTIVE`, not in this segment | Ready |
 | Existing `ACTIVE`, already in this segment | `existing` |
@@ -27,7 +28,7 @@ The frontend converts pasted email addresses into a one-column CSV with an `emai
 - Preview writes no subscribers, members or history. Its keyed fingerprint binds `segmentId` (while keeping non-segment fingerprints unchanged).
 - Commit rechecks access, receipt, expiry, fingerprint and the locked segment's type, then creates the subscribers that were new at preview and inserts active members into `segment_members` with one `JOINED` row per new member in `segment_membership_changes` using a shared timestamp.
 - Existing subscribers are never modified or reactivated, no welcome email is queued, and the segment's `version`, `calculatedAt` and `rules` stay unchanged.
-- Approved rows that cannot be added at commit time (unsubscribed, deleted, or already added by another import) are reported as `changed`. Anyone who was already a subscriber at preview and is deleted afterwards is never created again: the receipt's `eligible_rows` stores rows of current subscribers as negative numbers, and a commit creates only the positive ones. An address that was new at preview, subscribed afterwards and was then deleted can still be created by the commit. The application has no route that deletes a subscriber today (so this requires direct database changes), and whoever adds subscriber deletion must also invalidate the publication's open import previews (uncompleted `subscriber_transfers` rows).
+- Approved rows that cannot be added at commit time (unsubscribed, deleted, or already added by another import) are reported as `changed`. Anyone who was already a subscriber at preview and is deleted afterwards is never created again: the receipt's `eligible_rows` stores rows of current subscribers as negative numbers, and a commit creates only the positive ones. Bulk deletion of segment members also cancels the publication's open import previews (uncompleted `subscriber_transfers` rows for `audience` and `suppression`) under the publication lock, so an address that was new at preview, subscribed afterwards and was then deleted cannot be recreated by an earlier preview either. See [Segment bulk actions](segment-bulk-actions.md).
 
 ## Export columns
 

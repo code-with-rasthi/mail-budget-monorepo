@@ -235,6 +235,7 @@ model Publication {
   posts           Post[]
   categories      Category[]
   subscribers     Subscriber[]
+  doNotSend       DoNotSend[]
   segments        Segment[]
   tags            Tag[]
   welcomeEmails   WelcomeEmail[]
@@ -813,6 +814,19 @@ model Subscriber {
   @@index([publicationId, subscribedAt])
   @@index([publicationId, countryCode])
   @@map("subscribers")
+}
+
+// Opt-outs that survive subscriber deletion. No address, name or subscriber id is kept.
+model DoNotSend {
+  publicationId String           @map("publication_id") @db.Uuid
+  emailHash     Bytes            @map("email_hash")
+  reason        SubscriberStatus
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@id([publicationId, emailHash])
+  @@map("do_not_send")
 }
 
 // ─── Subscriber segmentation ─────────────────────────────────────────────────

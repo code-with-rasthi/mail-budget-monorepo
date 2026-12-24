@@ -4,11 +4,17 @@ import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
 import { z } from 'zod';
 import { apiError } from '../common/errors.js';
+import type { SubscriberStatus } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SLUG_PATTERN } from '../publications/slug.js';
 import { pathProblem } from '../website/page-paths.js';
 import { ONBOARDING_FORM, savedInterestNames } from './onboarding-fields.js';
 import { OnboardingTokens } from './onboarding-tokens.js';
+import {
+  clearUnsubscribedDoNotSendQuery,
+  lookupDoNotSendQuery,
+  type DoNotSendReason,
+} from './do-not-send.js';
 import { UnsubscribeTokens } from './unsubscribe-tokens.js';
 
 export const subscriberListSchema = z.object({
@@ -110,34 +116,83 @@ export class SubscribersService {
 
   /** The new subscriber, or null when this address was already on the list. */
   private addFromWebsite(publicationId: string, email: string) {
-    return this.prisma.$transaction(async (tx) => {
-      // Deduplicate in PostgreSQL, so of several concurrent submissions only one creates
-      // the subscriber and queues their welcome email.
-      const [created] = await tx.subscriber.createManyAndReturn({
-        data: { publicationId, email, source: 'WEBSITE' },
-        skipDuplicates: true,
-        select: { id: true },
-      });
-      if (!created) {
-        // Someone who unsubscribed may come back; bounced and complained addresses stay
-        // off. subscribedAt stays the same: unsubscribe links are tied to it, so the links
-        // in every email they ever got keep working.
-        await tx.subscriber.updateMany({
-          where: { publicationId, email, status: 'UNSUBSCRIBED' },
-          data: { status: 'ACTIVE', unsubscribedAt: null },
+    return this.prisma.$transaction(
+      async (tx) => {
+        const tryInsert = async () => {
+          const [row] = await tx.subscriber.createManyAndReturn({
+            data: { publicationId, email, source: 'WEBSITE' },
+            skipDuplicates: true,
+            select: { id: true },
+          });
+          return row;
+        };
+        const lockExisting = async () => {
+          const [row] = await tx.$queryRaw<
+            { id: string; status: SubscriberStatus }[]
+          >`
+            SELECT id, status::text AS status FROM subscribers
+            WHERE publication_id = ${publicationId}::uuid AND email = ${email}
+            FOR UPDATE
+          `;
+          return row;
+        };
+
+        // Deduplicate in PostgreSQL, so of several concurrent submissions only one creates
+        // the subscriber and queues their welcome email. Lock any existing subscriber before
+        // reading do_not_send to match bulk delete's lock order.
+        let created = await tryInsert();
+        let existing: { id: string; status: SubscriberStatus } | undefined;
+        if (!created) {
+          existing = await lockExisting();
+          if (!existing) {
+            created = await tryInsert();
+            if (!created) {
+              existing = await lockExisting();
+              if (!existing) return null;
+            }
+          }
+        }
+
+        const [listed] = await tx.$queryRaw<{ reason: DoNotSendReason }[]>(
+          lookupDoNotSendQuery(publicationId, email),
+        );
+        if (listed && listed.reason !== 'UNSUBSCRIBED') {
+          if (created)
+            await tx.subscriber.delete({ where: { id: created.id } });
+          return null;
+        }
+        if (existing) {
+          // Someone who unsubscribed may come back; bounced and complained addresses stay
+          // off. subscribedAt stays the same: unsubscribe links are tied to it, so the links
+          // in every email they ever got keep working.
+          if (existing.status === 'UNSUBSCRIBED') {
+            await tx.subscriber.update({
+              where: { id: existing.id },
+              data: { status: 'ACTIVE', unsubscribedAt: null },
+            });
+            if (listed)
+              await tx.$executeRaw(
+                clearUnsubscribedDoNotSendQuery(publicationId, email),
+              );
+          }
+          return null;
+        }
+        if (listed)
+          await tx.$executeRaw(
+            clearUnsubscribedDoNotSendQuery(publicationId, email),
+          );
+        const settings = await tx.emailSettings.findUnique({
+          where: { publicationId },
+          select: { welcomeEmailEnabled: true },
         });
-        return null;
-      }
-      const settings = await tx.emailSettings.findUnique({
-        where: { publicationId },
-        select: { welcomeEmailEnabled: true },
-      });
-      if (settings?.welcomeEmailEnabled)
-        await tx.welcomeEmail.create({
-          data: { subscriberId: created.id, publicationId },
-        });
-      return created;
-    });
+        if (settings?.welcomeEmailEnabled)
+          await tx.welcomeEmail.create({
+            data: { subscriberId: created!.id, publicationId },
+          });
+        return created!;
+      },
+      { timeout: 35_000 },
+    );
   }
 
   async unsubscribeLink(publicationId: string, subscriberId: string) {

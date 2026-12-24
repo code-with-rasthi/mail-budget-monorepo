@@ -179,6 +179,23 @@ export const previewQuerySchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(100).default(5),
 });
 
+const tagName = trimmed.min(1).max(80);
+
+export const segmentBulkActionSchema = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('tag'), tag: tagName }),
+  z.strictObject({ action: z.literal('untag'), tag: tagName }),
+  z.strictObject({
+    action: z.literal('unsubscribe'),
+    confirmed: z.literal(true),
+  }),
+  z.strictObject({
+    action: z.literal('delete'),
+    confirmed: z.literal(true),
+  }),
+]);
+
+export type SegmentBulkActionInput = z.infer<typeof segmentBulkActionSchema>;
+
 export type SegmentMembersQuery = z.infer<typeof segmentMembersSchema>;
 export type PreviewQuery = z.infer<typeof previewQuerySchema>;
 export type SegmentRules = z.infer<typeof segmentRulesSchema>;

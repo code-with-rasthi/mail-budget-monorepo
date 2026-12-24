@@ -12,6 +12,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { recentActivityQuery } from '../segments/segment-analytics-query.js';
 import { addManualMembersQuery } from '../segments/segment-membership-query.js';
 import { SegmentMembershipService } from '../segments/segment-membership.service.js';
+import { blockedEmailsQuery } from './do-not-send.js';
 import {
   canExportEmail,
   csvLine,
@@ -232,10 +233,30 @@ export class SubscriberTransfersService {
               ).map(({ subscriberId }) => subscriberId)
             : [],
         );
+        const missingEmails =
+          input.mode === 'audience'
+            ? batch
+                .filter(
+                  ({ email, existingOnly }) =>
+                    !existingOnly && !existing.has(email),
+                )
+                .map(({ email }) => email)
+            : [];
+        const doNotSend = new Set(
+          missingEmails.length
+            ? (
+                await tx.$queryRaw<{ email: string }[]>(
+                  blockedEmailsQuery(publicationId, missingEmails),
+                )
+              ).map(({ email }) => email)
+            : [],
+        );
         for (const { row, email, existingOnly } of batch) {
           const reader = existing.get(email);
           if (!reader) {
             if (existingOnly) issues.push({ row, code: 'excluded' });
+            else if (doNotSend.has(email))
+              issues.push({ row, code: 'blocked' });
             else eligible.push(row);
           } else if (reader.status !== 'ACTIVE')
             issues.push({ row, code: 'blocked' });
@@ -334,6 +355,8 @@ export class SubscriberTransfersService {
       const issues: RowIssue[] = [];
       let applied = 0;
       const joinedAt = new Date();
+      // No do_not_send check here: deleting subscribers cancels open previews
+      // under the publication lock, so a preview cannot outlive a delete.
       for (const batch of batches(candidates)) {
         if (input.segmentId) {
           const toCreate = batch.filter(({ row }) => approved.has(row));

@@ -96,6 +96,10 @@ const ROUTES: [Level, Method, string, object?][] = [
   ['members', 'post', '/subscriber-transfers/preview', importBody],
   ['admins', 'post', '/subscriber-transfers/export', { format: 'generic', audience: 'eligible' }],
   ['admins', 'post', '/subscriber-transfers/export', { format: 'generic', audience: 'records' }],
+  ['members', 'post', `/segments/${NOWHERE}/bulk`, { action: 'tag', tag: 'vip' }],
+  ['members', 'post', `/segments/${NOWHERE}/bulk`, { action: 'untag', tag: 'vip' }],
+  ['admins', 'post', `/segments/${NOWHERE}/bulk`, { action: 'unsubscribe', confirmed: true }],
+  ['admins', 'post', `/segments/${NOWHERE}/bulk`, { action: 'delete', confirmed: true }],
   // Domains, content import and team
   ['members', 'get', '/sending-domains'],
   ['admins', 'post', '/sending-domains', {}],

@@ -1,8 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import type { Membership } from '../access/access.decorators.js';
+import { hasPermission, type Permission } from '../access/permissions.js';
 import { requireMembership } from '../access/publication-access.guard.js';
 import { apiError } from '../common/errors.js';
 import { Prisma, type SegmentType } from '../generated/prisma/client.js';
+import { lockPublication } from '../members/members.service.js';
 import type { RateField } from './segment-activity.js';
 import {
   memberActivityQuery,
@@ -13,6 +15,7 @@ import {
   type MemberActivity,
   type PublicationRates,
 } from './segment-analytics-query.js';
+import { runBulkAction } from './segment-bulk-actions.js';
 import { nameTaken } from './segment-errors.js';
 import {
   SEGMENT_SELECT,
@@ -22,6 +25,7 @@ import { SegmentRulesService } from './segment-rules.service.js';
 import {
   sameRules,
   type CreateSegmentInput,
+  type SegmentBulkActionInput,
   type SegmentMembersQuery,
   type UpdateSegmentInput,
 } from './segments.schemas.js';
@@ -272,11 +276,12 @@ export class SegmentsService {
     actor: Membership,
     queue: 'calculation' | 'change',
     work: (tx: Prisma.TransactionClient) => Promise<T>,
+    permission: Permission = 'subscribers.manage',
   ): Promise<T> {
     const { publicationId, userId } = actor;
     return this.membership[queue](publicationId, async (tx) => {
       const authorize = () =>
-        requireMembership(tx, publicationId, userId, 'subscribers.manage');
+        requireMembership(tx, publicationId, userId, permission);
       await authorize();
       const result = await work(tx);
       await authorize();
@@ -450,5 +455,37 @@ export class SegmentsService {
       if (!current) throw notFound();
       await tx.segment.delete({ where: { publicationId, id } });
     });
+  }
+
+  bulkAction(
+    actor: Membership,
+    id: string,
+    input: SegmentBulkActionInput,
+  ): Promise<{ count: number }> {
+    const permission: Permission =
+      input.action === 'tag' || input.action === 'untag'
+        ? 'subscribers.manage'
+        : 'subscribers.remove';
+    if (!hasPermission(actor.role, permission))
+      throw apiError(
+        403,
+        'forbidden',
+        'Your role in this publication does not allow this',
+      );
+    const { publicationId } = actor;
+    return this.write(
+      actor,
+      'calculation',
+      async (tx) => {
+        // Lock the publication before the segment, matching imports and role changes.
+        await lockPublication(tx, publicationId);
+        await requireMembership(tx, publicationId, actor.userId, permission);
+        const current = await this.membership.lock(tx, publicationId, id);
+        if (!current) throw notFound();
+        const count = await runBulkAction(tx, publicationId, id, input);
+        return { count };
+      },
+      permission,
+    );
   }
 }

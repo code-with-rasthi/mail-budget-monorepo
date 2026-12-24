@@ -189,6 +189,12 @@ export class EmailEventsService
 
     const occurredAt = eventTime(timestamp, now);
     await this.prisma.$transaction(async (tx) => {
+      // Lock the subscriber before the delivery (matching bulk delete) so a
+      // concurrent delete waits instead of deadlocking with the event insert.
+      const [subscriber] = subscriberStatus
+        ? await tx.$queryRaw<{ ok: number }[]>`SELECT 1 AS ok FROM subscribers WHERE id = ${subscriberId}::uuid FOR NO KEY UPDATE`
+        : await tx.$queryRaw<{ ok: number }[]>`SELECT 1 AS ok FROM subscribers WHERE id = ${subscriberId}::uuid FOR KEY SHARE`;
+      if (!subscriber) return;
       // Serialize events for one recipient so counts stay unique per person.
       await tx.$queryRaw`SELECT 1 FROM email_deliveries WHERE send_id = ${sendId}::uuid AND subscriber_id = ${subscriberId}::uuid FOR UPDATE`;
       const seen = await tx.emailEvent.findMany({
@@ -263,8 +269,15 @@ function suppress(
   status: 'BOUNCED' | 'COMPLAINED',
   now: Date,
 ) {
-  return tx.subscriber.updateMany({
-    where: { id: subscriberId, status: 'ACTIVE' },
-    data: { status, unsubscribedAt: now },
-  });
+  return tx.$executeRaw`
+    UPDATE subscribers
+    SET status = ${status}::"SubscriberStatus",
+        unsubscribed_at = CASE
+          WHEN status = 'UNSUBSCRIBED'::"SubscriberStatus" THEN unsubscribed_at
+          ELSE ${now}
+        END,
+        updated_at = now()
+    WHERE id = ${subscriberId}::uuid
+      AND status IN ('ACTIVE'::"SubscriberStatus", 'UNSUBSCRIBED'::"SubscriberStatus")
+  `;
 }

@@ -2,6 +2,7 @@ import {
   createSegmentSchema,
   previewQuerySchema,
   sameRules,
+  segmentBulkActionSchema,
   segmentMembersSchema,
   segmentRulesSchema,
   updateSegmentSchema,
@@ -182,5 +183,49 @@ describe('Segment member queries', () => {
     { limit: '10' },
   ])('rejects %j', (query) => {
     expect(segmentMembersSchema.safeParse(query).success).toBe(false);
+  });
+});
+
+describe('Segment bulk actions', () => {
+  it('accepts valid payloads and trims tag names', () => {
+    expect(
+      segmentBulkActionSchema.parse({ action: 'tag', tag: '  VIP  ' }),
+    ).toEqual({ action: 'tag', tag: 'VIP' });
+    expect(
+      segmentBulkActionSchema.parse({ action: 'untag', tag: 'a'.repeat(80) }),
+    ).toEqual({ action: 'untag', tag: 'a'.repeat(80) });
+    expect(
+      segmentBulkActionSchema.parse({ action: 'unsubscribe', confirmed: true }),
+    ).toEqual({ action: 'unsubscribe', confirmed: true });
+    expect(
+      segmentBulkActionSchema.parse({ action: 'delete', confirmed: true }),
+    ).toEqual({ action: 'delete', confirmed: true });
+  });
+
+  it.each([
+    {},
+    { action: 'export' },
+    { action: 'tag' },
+    { action: 'tag', tag: '' },
+    { action: 'tag', tag: '   ' },
+    { action: 'tag', tag: 'a'.repeat(81) },
+    { action: 'tag', tag: 'a\0b' },
+    { action: 'tag', tag: 'vip', confirmed: true },
+    { action: 'tag', tag: 'vip', extra: 1 },
+    { action: 'untag' },
+    { action: 'untag', tag: '   ' },
+    { action: 'untag', tag: 'vip', extra: true },
+    { action: 'unsubscribe' },
+    { action: 'unsubscribe', confirmed: false },
+    { action: 'unsubscribe', confirmed: 'true' },
+    { action: 'unsubscribe', confirmed: true, tag: 'vip' },
+    { action: 'unsubscribe', confirmed: true, extra: 1 },
+    { action: 'delete' },
+    { action: 'delete', confirmed: false },
+    { action: 'delete', tag: 'vip' },
+    { action: 'delete', confirmed: true, tag: 'vip' },
+    { action: 'delete', confirmed: true, extra: 1 },
+  ])('rejects %j', (body) => {
+    expect(segmentBulkActionSchema.safeParse(body).success).toBe(false);
   });
 });

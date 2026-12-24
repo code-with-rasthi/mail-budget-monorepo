@@ -382,42 +382,75 @@ export class NewslettersService {
       });
       if (!batch.length) break;
       // Claim before sending: a crash from here on skips these people rather than
-      // emailing them twice.
-      await this.prisma.emailDelivery.createMany({
-        data: batch.map((s) => ({ sendId, subscriberId: s.id })),
-        skipDuplicates: true,
-      });
+      // emailing them twice. Lock surviving active rows so a concurrent delete
+      // skips the reader instead of failing the foreign key.
+      const claimed = await this.prisma.$queryRaw<{ subscriberId: string }[]>`
+        WITH targets AS MATERIALIZED (
+          SELECT id FROM subscribers
+          WHERE publication_id = ${send.publicationId}::uuid
+            AND status = 'ACTIVE'::"SubscriberStatus"
+            AND id = ANY(${batch.map((s) => s.id)}::uuid[])
+          ORDER BY id
+          FOR KEY SHARE
+        )
+        INSERT INTO email_deliveries (send_id, subscriber_id)
+        SELECT ${sendId}::uuid, id FROM targets
+        ON CONFLICT DO NOTHING
+        RETURNING subscriber_id AS "subscriberId"
+      `;
+      const claimedIds = new Set(claimed.map((row) => row.subscriberId));
       for (const subscriber of batch) {
+        if (!claimedIds.has(subscriber.id)) continue;
         await this.pacer.turn();
+        const active = await this.prisma.subscriber.findFirst({
+          where: { id: subscriber.id, status: 'ACTIVE' },
+          select: { id: true },
+        });
+        if (!active) {
+          await this.prisma.emailDelivery.deleteMany({
+            where: {
+              sendId,
+              subscriberId: subscriber.id,
+              messageId: null,
+              sentAt: null,
+              error: null,
+            },
+          });
+          continue;
+        }
         const result = await this.deliver(send, from, subscriber);
         if (result.ok) {
           streak = 0;
-          await this.prisma.$transaction([
-            this.prisma.emailDelivery.update({
-              where: {
-                sendId_subscriberId: { sendId, subscriberId: subscriber.id },
-              },
-              data: { messageId: result.messageId, sentAt: new Date() },
-            }),
-            this.prisma.emailSend.update({
-              where: { id: sendId },
-              data: { sentCount: { increment: 1 } },
-            }),
-          ]);
+          // Single statement outside a Prisma transaction so waiting behind a
+          // long bulk delete cannot hit Prisma's 5 s transaction timeout.
+          // Reading the CTE in WHERE makes PostgreSQL wait on the delivery row
+          // before locking email_sends.
+          await this.prisma.$executeRaw`
+            WITH updated AS (
+              UPDATE email_deliveries
+              SET message_id = ${result.messageId}, sent_at = now()
+              WHERE send_id = ${sendId}::uuid
+                AND subscriber_id = ${subscriber.id}::uuid
+              RETURNING send_id
+            )
+            UPDATE email_sends
+            SET sent_count = sent_count + 1, updated_at = now()
+            WHERE id = COALESCE((SELECT send_id FROM updated), ${sendId}::uuid)
+          `;
         } else {
           streak++;
-          await this.prisma.$transaction([
-            this.prisma.emailDelivery.update({
-              where: {
-                sendId_subscriberId: { sendId, subscriberId: subscriber.id },
-              },
-              data: { error: result.error.slice(0, 500) },
-            }),
-            this.prisma.emailSend.update({
-              where: { id: sendId },
-              data: { failedCount: { increment: 1 } },
-            }),
-          ]);
+          await this.prisma.$executeRaw`
+            WITH updated AS (
+              UPDATE email_deliveries
+              SET error = ${result.error.slice(0, 500)}
+              WHERE send_id = ${sendId}::uuid
+                AND subscriber_id = ${subscriber.id}::uuid
+              RETURNING send_id
+            )
+            UPDATE email_sends
+            SET failed_count = failed_count + 1, updated_at = now()
+            WHERE id = COALESCE((SELECT send_id FROM updated), ${sendId}::uuid)
+          `;
           if (streak >= FAILURE_STREAK)
             return this.fail(
               sendId,
@@ -427,19 +460,24 @@ export class NewslettersService {
       }
     }
 
-    const recipients = await this.prisma.emailDelivery.count({
-      where: { sendId },
-    });
-    await this.prisma.emailSend.update({
-      where: { id: sendId },
-      data: {
-        status: 'SENT',
-        recipientCount: recipients,
-        completedAt: new Date(),
-        lockedUntil: null,
-      },
-    });
-    this.logger.log(`Send ${sendId} finished: ${recipients} recipients`);
+    const [finished] = await this.prisma.$queryRaw<
+      { recipientCount: number }[]
+    >`
+      UPDATE email_sends
+      SET status = 'SENT'::"EmailSendStatus",
+          recipient_count = GREATEST(
+            (SELECT count(*)::int FROM email_deliveries WHERE send_id = ${sendId}::uuid),
+            sent_count + failed_count
+          ),
+          completed_at = now(),
+          locked_until = NULL,
+          updated_at = now()
+      WHERE id = ${sendId}::uuid
+      RETURNING recipient_count AS "recipientCount"
+    `;
+    this.logger.log(
+      `Send ${sendId} finished: ${finished?.recipientCount ?? 0} recipients`,
+    );
   }
 
   /** Renders the email and fixes its sender. Null when the send can't go out. */

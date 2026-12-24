@@ -25,11 +25,13 @@ import {
   createSegmentSchema,
   listSegmentsSchema,
   previewQuerySchema,
+  segmentBulkActionSchema,
   segmentMembersSchema,
   segmentRulesSchema,
   updateSegmentSchema,
   type CreateSegmentInput,
   type PreviewQuery,
+  type SegmentBulkActionInput,
   type SegmentMembersQuery,
   type SegmentRules,
   type UpdateSegmentInput,
@@ -145,6 +147,18 @@ export class SegmentsController {
     @Param('segmentId', { schema: uuidParam }) id: string,
   ) {
     return this.segments.recalculate(m, id);
+  }
+
+  @Post(':segmentId/bulk')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @LimitPerUser(20)
+  bulk(
+    @CurrentMembership() m: Membership,
+    @Param('segmentId', { schema: uuidParam }) id: string,
+    @Body({ schema: segmentBulkActionSchema }) body: SegmentBulkActionInput,
+  ) {
+    return this.segments.bulkAction(m, id, body);
   }
 
   @Post(':segmentId/duplicate')
