@@ -1,10 +1,5 @@
 import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
-import {
-  MailConnectionError,
-  MailError,
-  MailProviderError,
-} from '@nestjs/mail';
 import { AssetsService } from '../assets/assets.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -12,7 +7,11 @@ import { EmailConfig } from './email.config.js';
 import { NewsletterRenderer, RenderError } from './newsletter-renderer.js';
 import { SendPacer } from './send-pacer.js';
 import { SenderDomainsService } from './sender-domains.service.js';
-import { mailErrorMessage, SubscriberMailer } from './subscriber-mailer.js';
+import {
+  certainlyNotSent,
+  mailErrorMessage,
+  SubscriberMailer,
+} from './subscriber-mailer.js';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -273,27 +272,4 @@ export function tidyPlaceholders(text: string) {
         : '';
     },
   );
-}
-
-const NEVER_CONNECTED = new Set([
-  'ECONNREFUSED',
-  'ENOTFOUND',
-  'EAI_AGAIN',
-  'ENETUNREACH',
-  'EHOSTUNREACH',
-  'UND_ERR_CONNECT_TIMEOUT',
-]);
-
-/**
- * Whether trying again is both useful and safe. A timeout or a dropped connection says
- * nothing about whether SES took the email, so those are not repeated.
- */
-export function certainlyNotSent(err: unknown) {
-  if (err instanceof MailConnectionError) {
-    const cause = err.cause as { code?: string; cause?: { code?: string } };
-    const code = cause?.cause?.code ?? cause?.code;
-    return !err.permanent && !!code && NEVER_CONNECTED.has(code);
-  }
-  if (err instanceof MailProviderError) return !err.permanent; // throttled, or a 5xx
-  return !(err instanceof MailError); // e.g. AWS credentials that couldn't be loaded
 }

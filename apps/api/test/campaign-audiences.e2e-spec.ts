@@ -9,10 +9,12 @@ import { vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import {
   NewsletterRenderer,
+  RenderError,
   type RenderInput,
 } from '../src/email/newsletter-renderer.js';
 import { NewslettersService } from '../src/email/newsletters.service.js';
 import { SendPacer } from '../src/email/send-pacer.js';
+import { SEGMENT_LEASE_OFFSET_MS } from '../src/email/send-state.js';
 import { SubscriberMailer } from '../src/email/subscriber-mailer.js';
 import {
   Prisma,
@@ -190,6 +192,145 @@ describe('Campaign audiences (e2e)', () => {
     });
   }
 
+  function sendRequest(
+    user: TestUser,
+    base: string,
+    postId: string,
+    fields: {
+      audience?: PostAudience;
+      scheduledAt?: string;
+      timeZone?: string;
+    } = {},
+  ) {
+    return api(user).post(`${base}/posts/${postId}/send`, {
+      version: 1,
+      audience: 'EVERYONE',
+      ...fields,
+    });
+  }
+
+  async function due(id: string) {
+    await db.emailSend.update({
+      where: { id },
+      data: { scheduledAt: new Date(Date.now() - 1_000) },
+    });
+  }
+
+  async function sendNow(
+    base: string,
+    postId: string,
+    audience: PostAudience = 'EVERYONE',
+  ) {
+    const { body } = await sendRequest(owner, base, postId, {
+      audience,
+    }).expect(200);
+    await due(body.id);
+  }
+
+  async function expireSegmentLease(sendId: string) {
+    await db.emailSend.update({
+      where: { id: sendId },
+      data: {
+        lockedUntil: new Date(Date.now() + SEGMENT_LEASE_OFFSET_MS - 1_000),
+      },
+    });
+  }
+
+  // PR #52's original claim, with its waiting marker and two-minute lease.
+  function legacyClaim() {
+    const WAITING = new Date('9999-01-01T00:00:00.000Z');
+    const LEASE_MS = 2 * 60_000;
+    return db.$queryRaw<{ id: string }[]>`
+      UPDATE email_sends
+      SET status = 'SENDING',
+          locked_until = now() + ${`${LEASE_MS} milliseconds`}::interval,
+          started_at = coalesce(started_at, now()),
+          updated_at = now()
+      WHERE id = (
+        SELECT id FROM email_sends
+        WHERE (status IN ('QUEUED', 'SENDING')
+            AND (locked_until IS NULL OR locked_until < now()))
+          OR (status = 'QUEUED' AND locked_until = ${WAITING} AND scheduled_at <= now())
+        ORDER BY coalesce(scheduled_at, created_at)
+        LIMIT 1
+        FOR UPDATE SKIP LOCKED
+      )
+      RETURNING id`;
+  }
+
+  async function expectLegacyRetryRefused(
+    publicationId: string,
+    sendId: string,
+  ) {
+    const where = { id: sendId };
+    const readSend = () => db.emailSend.findUniqueOrThrow({ where });
+    const readDeliveries = () =>
+      db.emailDelivery.findMany({
+        where: { sendId },
+        orderBy: { subscriberId: 'asc' },
+      });
+    const readRecipients = () =>
+      db.emailSendRecipient.findMany({
+        where: { sendId },
+        orderBy: { subscriberId: 'asc' },
+      });
+    const before = await Promise.all([
+      readSend(),
+      readDeliveries(),
+      readRecipients(),
+    ]);
+    const [send] = before;
+    expect(send.status).toBe('FAILED');
+    // PR #52's original retry, which clears the lease before deleting failed claims.
+    expect(
+      await db.emailSend.findFirst({
+        where: { ...where, publicationId },
+        select: { id: true },
+      }),
+    ).toEqual(where);
+    await expect(
+      db.$transaction(async (tx) => {
+        const { count } = await tx.emailSend.updateMany({
+          where: { id: sendId, status: 'FAILED' },
+          data: { status: 'QUEUED', lastError: null, lockedUntil: null },
+        });
+        if (!count) throw new Error('The send is not failed');
+        await tx.emailDelivery.deleteMany({
+          where: {
+            sendId,
+            messageId: null,
+            sentAt: null,
+            error: { not: null },
+          },
+        });
+        await tx.emailSend.update({
+          where: { id: sendId },
+          data: {
+            failedCount: await tx.emailDelivery.count({
+              where: { sendId, error: { not: null } },
+            }),
+          },
+          select: { id: true },
+        });
+      }),
+    ).rejects.toThrow(/protected lease/);
+    expect(
+      await Promise.all([readSend(), readDeliveries(), readRecipients()]),
+    ).toEqual(before);
+  }
+
+  async function interruptAfterPrepare(sendId: string) {
+    vi.spyOn(app.get(SendPacer), 'turn').mockRejectedValueOnce(
+      new Error('Worker stopped'),
+    );
+    expect(await newsletters.work()).toBe(false);
+    const prepared = await db.emailSend.findUniqueOrThrow({
+      where: { id: sendId },
+    });
+    expect(prepared.html).not.toBeNull();
+    await expireSegmentLease(sendId);
+  }
+
   async function drainSends() {
     while (await newsletters.work()) {
       // drain queue
@@ -341,6 +482,86 @@ describe('Campaign audiences (e2e)', () => {
         emailIncludeSegments: [segB.id],
         emailExcludeSegments: [],
       });
+    });
+
+    it('refuses saves that introduce email targeting while a send guard is disabled', async () => {
+      const { id: publicationId, base } = await createPublication();
+      const segment = await createSegment(publicationId);
+      const { body: ordinary } = await api(owner)
+        .post(`${base}/posts`, { title: 'Ordinary draft' })
+        .expect(201);
+      const { body: targeted } = await api(owner)
+        .post(`${base}/posts`, {
+          title: 'Targeted draft',
+          emailAudience: 'FREE',
+        })
+        .expect(201);
+
+      await db.$executeRaw`ALTER TABLE email_sends DISABLE TRIGGER check_segment_send_lease`;
+      try {
+        for (const audience of [
+          { emailAudience: 'PAID' },
+          { emailIncludeSegments: [segment.id] },
+          { emailExcludeSegments: [segment.id] },
+        ]) {
+          const created = await api(owner).post(`${base}/posts`, {
+            title: 'Not saved',
+            ...audience,
+          });
+          const updated = await api(owner).patch(
+            `${base}/posts/${ordinary.id}`,
+            { version: 1, ...audience },
+          );
+          for (const response of [created, updated]) {
+            expect(response.status).toBe(503);
+            expect(response.body.code).toBe('audience_unavailable');
+          }
+        }
+        expect(await db.post.count({ where: { publicationId } })).toBe(2);
+        expect(
+          await db.post.findUniqueOrThrow({ where: { id: ordinary.id } }),
+        ).toMatchObject({
+          version: 1,
+          emailAudience: null,
+          emailIncludeSegments: [],
+          emailExcludeSegments: [],
+        });
+
+        await api(owner)
+          .post(`${base}/posts`, { title: 'Another ordinary draft' })
+          .expect(201);
+        await api(owner)
+          .patch(`${base}/posts/${ordinary.id}`, {
+            version: 1,
+            title: 'Ordinary edit',
+          })
+          .expect(200);
+        const { body: cleared } = await api(owner)
+          .patch(`${base}/posts/${targeted.id}`, {
+            version: 1,
+            emailAudience: null,
+            emailIncludeSegments: [],
+            emailExcludeSegments: [],
+          })
+          .expect(200);
+        expect(cleared.emailAudience).toBeNull();
+      } finally {
+        await db.$executeRaw`ALTER TABLE email_sends ENABLE TRIGGER check_segment_send_lease`;
+      }
+
+      await api(owner)
+        .post(`${base}/posts`, {
+          title: 'Allowed',
+          emailIncludeSegments: [segment.id],
+        })
+        .expect(201);
+      const { body: updated } = await api(owner)
+        .patch(`${base}/posts/${ordinary.id}`, {
+          version: 2,
+          emailExcludeSegments: [segment.id],
+        })
+        .expect(200);
+      expect(updated.emailExcludeSegments).toEqual([segment.id]);
     });
 
     it('rejects limits, repeats, unknown keys and bad ids on create, update and preview', async () => {
@@ -678,7 +899,7 @@ describe('Campaign audiences (e2e)', () => {
         ).toEqual(['emailIncludeSegments', 'emailExcludeSegments']);
       }
 
-      // Preview and publish in pubA never count or email pubB's subscriber
+      // Preview and Send in pubA never count or email pubB's subscriber
       const preview = await api(owner)
         .post(`${pubA.base}/posts/audience/preview`, {
           audience: 'EVERYONE',
@@ -695,9 +916,7 @@ describe('Campaign audiences (e2e)', () => {
           emailIncludeSegments: [segA.id],
         })
         .expect(201);
-      await api(owner)
-        .post(`${pubA.base}/posts/${post.body.id}/publish`, { version: 1 })
-        .expect(200);
+      await sendNow(pubA.base, post.body.id);
       await drainSends();
       expect(sentTo('Iso Subject')).toEqual(['a@iso.test']);
     });
@@ -719,13 +938,12 @@ describe('Campaign audiences (e2e)', () => {
           emailIncludeSegments: [segA.id],
         })
         .expect(201);
-      await api(owner)
-        .post(`${pubA.base}/posts/${post.body.id}/publish`, { version: 1 })
-        .expect(200);
+      await sendNow(pubA.base, post.body.id);
 
       const send = await db.emailSend.findFirstOrThrow({
         where: { postId: post.body.id },
       });
+      await interruptAfterPrepare(send.id);
       await db.emailSendRecipient.create({
         data: { sendId: send.id, subscriberId: subB.id },
       });
@@ -879,9 +1097,17 @@ describe('Campaign audiences (e2e)', () => {
             emailExcludeSegments: tc.exc,
           })
           .expect(201);
-        await api(owner)
-          .post(`${base}/posts/${post.body.id}/publish`, { version: 1 })
-          .expect(200);
+        if (!tc.expected.length) {
+          const res = await sendRequest(owner, base, post.body.id, {
+            audience: tc.audience,
+          }).expect(409);
+          expect(res.body.code).toBe('no_recipients');
+          expect(
+            await db.emailSend.count({ where: { postId: post.body.id } }),
+          ).toBe(0);
+          continue;
+        }
+        await sendNow(base, post.body.id, tc.audience);
         await drainSends();
 
         const delivered = sentTo(subject);
@@ -903,7 +1129,7 @@ describe('Campaign audiences (e2e)', () => {
     });
   });
 
-  describe('publishing rules: no segments, republish, sendEmail false', () => {
+  describe('Send and Publish without a segment audience', () => {
     it('handles no-segment sends as before, republishes without resending, and ignores audience when sendEmail is false', async () => {
       const { id: pubId, base } = await createPublication();
       const subFree = await createSubscriber(pubId, {
@@ -919,7 +1145,7 @@ describe('Campaign audiences (e2e)', () => {
         memberIds: [subFree.id],
       });
 
-      // Without segments, no email_send_recipients rows are created and emailAudience overrides audience
+      // Without segments, no email_send_recipients rows are created.
       const noSeg = await api(owner)
         .post(`${base}/posts`, {
           title: 'NoSeg Paid',
@@ -927,9 +1153,14 @@ describe('Campaign audiences (e2e)', () => {
           emailAudience: 'PAID',
         })
         .expect(201);
-      await api(owner)
-        .post(`${base}/posts/${noSeg.body.id}/publish`, { version: 1 })
-        .expect(200);
+      const mismatch = await sendRequest(owner, base, noSeg.body.id).expect(
+        409,
+      );
+      expect(mismatch.body.code).toBe('audience_mismatch');
+      expect(
+        await db.emailSend.count({ where: { postId: noSeg.body.id } }),
+      ).toBe(0);
+      await sendNow(base, noSeg.body.id, 'PAID');
       const noSegSend = await db.emailSend.findFirstOrThrow({
         where: { postId: noSeg.body.id },
       });
@@ -947,7 +1178,7 @@ describe('Campaign audiences (e2e)', () => {
         'paid@rules.test',
       ]);
 
-      // emailAudience: null falls back to post.audience
+      // With no saved email audience, Send uses its requested audience.
       const inherited = await api(owner)
         .post(`${base}/posts`, {
           title: 'Inherited Paid',
@@ -957,11 +1188,9 @@ describe('Campaign audiences (e2e)', () => {
         .expect(201);
       await db.post.update({
         where: { id: inherited.body.id },
-        data: { audience: 'PAID' },
+        data: { audience: 'FREE' },
       });
-      await api(owner)
-        .post(`${base}/posts/${inherited.body.id}/publish`, { version: 1 })
-        .expect(200);
+      await sendNow(base, inherited.body.id, 'PAID');
       await drainSends();
       expect(sentTo('Inherited Paid')).toEqual([
         'late-paid@rules.test',
@@ -983,6 +1212,7 @@ describe('Campaign audiences (e2e)', () => {
       await api(owner)
         .post(`${base}/posts/${noSeg.body.id}/publish`, {
           version: edited.body.version,
+          email: false,
         })
         .expect(200);
       expect(
@@ -1009,7 +1239,7 @@ describe('Campaign audiences (e2e)', () => {
     });
   });
 
-  describe('fixed recipient list after publish', () => {
+  describe('fixed recipient list once sending starts', () => {
     it('emails the snapshotted list even after segment membership, rules or deletion change, while skipping status changes and deletions', async () => {
       const { id: pubId, base } = await createPublication();
       const sKeep = await createSubscriber(pubId, {
@@ -1063,9 +1293,7 @@ describe('Campaign audiences (e2e)', () => {
           emailExcludeSegments: [segExc.id],
         })
         .expect(201);
-      await api(owner)
-        .post(`${base}/posts/${post.body.id}/publish`, { version: 1 })
-        .expect(200);
+      await sendNow(base, post.body.id);
 
       const send = await db.emailSend.findFirstOrThrow({
         where: { postId: post.body.id },
@@ -1073,9 +1301,13 @@ describe('Campaign audiences (e2e)', () => {
       expect(send.recipientCount).toBe(5);
       expect(
         await db.emailSendRecipient.count({ where: { sendId: send.id } }),
+      ).toBe(0);
+      await interruptAfterPrepare(send.id);
+      expect(
+        await db.emailSendRecipient.count({ where: { sendId: send.id } }),
       ).toBe(5);
 
-      // Before worker runs: add new member, remove sRemovedFromSeg, edit rules, then delete both segments!
+      // After preparing: add a member, remove another, change the rules and delete both segments.
       const sLate = await createSubscriber(pubId, {
         email: 'late@fixed.test',
         tier: 'FREE',
@@ -1146,9 +1378,7 @@ describe('Campaign audiences (e2e)', () => {
           emailIncludeSegments: [seg.id],
         })
         .expect(201);
-      await api(owner)
-        .post(`${base}/posts/${post.body.id}/publish`, { version: 1 })
-        .expect(200);
+      await sendNow(base, post.body.id);
 
       const originalSend = subscriberMailer.send.bind(subscriberMailer);
       let recreated = false;
@@ -1173,7 +1403,7 @@ describe('Campaign audiences (e2e)', () => {
       ]);
     });
 
-    it('emails the original list when the segment still exists after adding/removing members and changing rules', async () => {
+    it('uses the queued segment IDs and their latest membership when a scheduled send starts', async () => {
       const { id: pubId, base } = await createPublication();
       const sKeep = await createSubscriber(pubId, {
         email: 'keep@live-seg.test',
@@ -1201,8 +1431,26 @@ describe('Campaign audiences (e2e)', () => {
           emailIncludeSegments: [seg.id],
         })
         .expect(201);
+      const { body: queued } = await sendRequest(owner, base, post.body.id, {
+        scheduledAt: new Date(Date.now() + 86_400_000).toISOString(),
+        timeZone: 'UTC',
+      }).expect(200);
+      expect(queued).toMatchObject({
+        state: 'scheduled',
+        recipientCount: 2,
+        includeSegments: [seg.id],
+      });
+      expect(
+        await db.emailSendRecipient.count({ where: { sendId: queued.id } }),
+      ).toBe(0);
+      const replacement = await createSegment(pubId, {
+        memberIds: [sRemoved.id],
+      });
       await api(owner)
-        .post(`${base}/posts/${post.body.id}/publish`, { version: 1 })
+        .patch(`${base}/posts/${post.body.id}`, {
+          version: 1,
+          emailIncludeSegments: [replacement.id],
+        })
         .expect(200);
 
       // Mutate membership and rules without deleting the segment
@@ -1235,12 +1483,16 @@ describe('Campaign audiences (e2e)', () => {
         .expect(200);
       expect(overview.body.segment._count.members).toBe(1);
 
+      await due(queued.id);
       await drainSends();
-
-      expect(sentTo('Living Segment Send')).toEqual([
-        'keep@live-seg.test',
-        'removed@live-seg.test',
-      ]);
+      expect(sentTo('Living Segment Send')).toEqual(['late@live-seg.test']);
+      expect(
+        await db.emailSend.findUniqueOrThrow({ where: { id: queued.id } }),
+      ).toMatchObject({
+        status: 'SENT',
+        recipientCount: 1,
+        includeSegments: [seg.id],
+      });
     });
 
     it('delivers across several batches with unsubscribed, deleted and already-delivered readers around batch boundaries', async () => {
@@ -1269,13 +1521,12 @@ describe('Campaign audiences (e2e)', () => {
           emailIncludeSegments: [seg.id],
         })
         .expect(201);
-      await api(owner)
-        .post(`${base}/posts/${post.body.id}/publish`, { version: 1 })
-        .expect(200);
+      await sendNow(base, post.body.id);
 
       const send = await db.emailSend.findFirstOrThrow({
         where: { postId: post.body.id },
       });
+      await interruptAfterPrepare(send.id);
       // Match PostgreSQL uuid ordering and place an unsubscribed and a deleted
       // reader directly before and directly after the 50th and 100th reader
       // who still has to be emailed.
@@ -1340,8 +1591,8 @@ describe('Campaign audiences (e2e)', () => {
     });
   });
 
-  describe('deleted segment before publish and concurrent delete race', () => {
-    it('blocks publish with 400 cannot_publish when an included or excluded segment was deleted', async () => {
+  describe('deleted segment before Send and concurrent delete race', () => {
+    it('blocks Send with 400 cannot_publish when an included or excluded segment was deleted', async () => {
       const { id: pubId, base } = await createPublication();
       const sub = await createSubscriber(pubId, { email: 'sub@del.test' });
       const segInc = await createSegment(pubId, {
@@ -1363,9 +1614,9 @@ describe('Campaign audiences (e2e)', () => {
         .expect(201);
       await api(owner).delete(`${base}/segments/${segInc.id}`).expect(204);
 
-      const resInc = await api(owner)
-        .post(`${base}/posts/${postInc.body.id}/publish`, { version: 1 })
-        .expect(400);
+      const resInc = await sendRequest(owner, base, postInc.body.id).expect(
+        400,
+      );
       expect(resInc.body.code).toBe('cannot_publish');
       expect(resInc.body.fieldErrors).toEqual([
         expect.objectContaining({ path: 'emailIncludeSegments' }),
@@ -1389,9 +1640,9 @@ describe('Campaign audiences (e2e)', () => {
         .expect(201);
       await api(owner).delete(`${base}/segments/${segExc.id}`).expect(204);
 
-      const resExc = await api(owner)
-        .post(`${base}/posts/${postExc.body.id}/publish`, { version: 1 })
-        .expect(400);
+      const resExc = await sendRequest(owner, base, postExc.body.id).expect(
+        400,
+      );
       expect(resExc.body.code).toBe('cannot_publish');
       expect(resExc.body.fieldErrors).toEqual([
         expect.objectContaining({ path: 'emailExcludeSegments' }),
@@ -1405,7 +1656,7 @@ describe('Campaign audiences (e2e)', () => {
       ).toBe(0);
     });
 
-    it('blocks publish when a concurrent segment delete wins the row lock', async () => {
+    it('blocks Send when a concurrent segment delete wins the row lock', async () => {
       const { id: pubId, base } = await createPublication();
       const sub = await createSubscriber(pubId, { email: 'race@del.test' });
       const seg = await createSegment(pubId, {
@@ -1428,9 +1679,7 @@ describe('Campaign audiences (e2e)', () => {
             WHERE publication_id = ${pubId}::uuid AND id = ${seg.id}::uuid
             FOR UPDATE
           `;
-          pending = api(owner)
-            .post(`${base}/posts/${post.body.id}/publish`, { version: 1 })
-            .then((res) => res);
+          pending = sendRequest(owner, base, post.body.id).then((res) => res);
           await vi.waitFor(
             async () => {
               const [{ blocked }] = await db.$queryRaw<{ blocked: number }[]>`
@@ -1464,7 +1713,7 @@ describe('Campaign audiences (e2e)', () => {
       }
     });
 
-    it('does not block publish while another transaction holds the segment through SegmentMembershipService.lock', async () => {
+    it('does not block Send while another transaction holds the segment through SegmentMembershipService.lock', async () => {
       const { id: pubId, base } = await createPublication();
       const sub = await createSubscriber(pubId, { email: 'nolock@pub.test' });
       const seg = await createSegment(pubId, {
@@ -1485,9 +1734,9 @@ describe('Campaign audiences (e2e)', () => {
         const outcome = await db.$transaction(async (tx) => {
           const locked = await membership.lock(tx, pubId, seg.id);
           expect(locked?.id).toBe(seg.id);
-          publishPromise = api(owner)
-            .post(`${base}/posts/${post.body.id}/publish`, { version: 1 })
-            .then((res) => res);
+          publishPromise = sendRequest(owner, base, post.body.id).then(
+            (res) => res,
+          );
           return Promise.race([
             publishPromise.then((res) => ({ kind: 'done' as const, res })),
             new Promise<{ kind: 'blocked' }>((resolve) => {
@@ -1497,11 +1746,12 @@ describe('Campaign audiences (e2e)', () => {
         });
         if (outcome.kind === 'blocked') {
           throw new Error(
-            'Publish blocked while SegmentMembershipService.lock held the segment',
+            'Send blocked while SegmentMembershipService.lock held the segment',
           );
         }
         expect(outcome.res.status).toBe(200);
-        expect(outcome.res.body.status).toBe('PUBLISHED');
+        expect(outcome.res.body.status).toBe('QUEUED');
+        await due(outcome.res.body.id);
         await drainSends();
       } finally {
         if (timer) clearTimeout(timer);
@@ -1525,19 +1775,19 @@ describe('Campaign audiences (e2e)', () => {
         .expect(201);
 
       // Lock timeout (55P03) inside the transaction rolls back post update and returns 503 publish_busy
-      vi.spyOn(newsletters, 'queueForPublish').mockRejectedValueOnce(
+      vi.spyOn(newsletters, 'queue').mockRejectedValueOnce(
         Object.assign(new Error('canceling statement due to lock timeout'), {
           code: 'P2010',
           meta: { code: '55P03' },
         }),
       );
-      const contendedRes = await api(owner)
-        .post(`${base}/posts/${post.body.id}/publish`, { version: 1 })
-        .expect(503);
+      const contendedRes = await sendRequest(owner, base, post.body.id).expect(
+        503,
+      );
       expect(contendedRes.body).toMatchObject({
         code: 'publish_busy',
         message:
-          'Something else is changing this publication, so your post was not published. Try again shortly.',
+          'Something else is changing this publication. Try again shortly.',
       });
       expect(
         (await db.post.findUniqueOrThrow({ where: { id: post.body.id } }))
@@ -1555,12 +1805,15 @@ describe('Campaign audiences (e2e)', () => {
         ),
       );
       const expiredRes = await api(owner)
-        .post(`${base}/posts/${post.body.id}/publish`, { version: 1 })
+        .post(`${base}/posts/${post.body.id}/publish`, {
+          version: 1,
+          email: false,
+        })
         .expect(503);
       expect(expiredRes.body).toMatchObject({
         code: 'publish_busy',
         message:
-          'Something else is changing this publication, so your post was not published. Try again shortly.',
+          'Something else is changing this publication. Try again shortly.',
       });
       expect(
         (await db.post.findUniqueOrThrow({ where: { id: post.body.id } }))
@@ -1571,66 +1824,521 @@ describe('Campaign audiences (e2e)', () => {
       ).toBe(0);
     });
 
-    it('rejects with 403 when a Member is demoted while their publish waits on the publication lock', async () => {
-      const { id: pubId, base } = await createPublication([
-        { user: member, role: 'EDITOR' },
-      ]);
-      const sub = await createSubscriber(pubId, { email: 'demote@pub.test' });
-      const seg = await createSegment(pubId, {
-        name: 'Demote Seg',
-        memberIds: [sub.id],
-      });
-      const post = await api(owner)
-        .post(`${base}/posts`, {
-          title: 'Demoted mid-wait',
-          body: BODY,
-          emailIncludeSegments: [seg.id],
-        })
-        .expect(201);
+    it.each(['publish', 'send'])(
+      'rejects with 403 when a Member is demoted while %s waits on the publication lock',
+      async (action) => {
+        const { id: pubId, base } = await createPublication([
+          { user: member, role: 'EDITOR' },
+        ]);
+        const sub = await createSubscriber(pubId, { email: 'demote@pub.test' });
+        const seg = await createSegment(pubId, {
+          name: 'Demote Seg',
+          memberIds: [sub.id],
+        });
+        const post = await api(owner)
+          .post(`${base}/posts`, {
+            title: 'Demoted mid-wait',
+            body: BODY,
+            emailIncludeSegments: [seg.id],
+          })
+          .expect(201);
 
-      let pending: Promise<request.Response> | undefined;
-      try {
-        await db.$transaction(async (tx) => {
-          const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`
+        let pending: Promise<request.Response> | undefined;
+        try {
+          await db.$transaction(async (tx) => {
+            const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`
             SELECT pg_backend_pid() AS pid FROM publications
             WHERE id = ${pubId}::uuid
             FOR NO KEY UPDATE
           `;
-          pending = api(member)
-            .post(`${base}/posts/${post.body.id}/publish`, { version: 1 })
-            .then((res) => res);
-          await vi.waitFor(
-            async () => {
-              const [{ blocked }] = await db.$queryRaw<{ blocked: number }[]>`
+            pending = (
+              action === 'send'
+                ? sendRequest(member, base, post.body.id)
+                : api(member).post(`${base}/posts/${post.body.id}/publish`, {
+                    version: 1,
+                    email: false,
+                  })
+            ).then((res) => res);
+            await vi.waitFor(
+              async () => {
+                const [{ blocked }] = await db.$queryRaw<{ blocked: number }[]>`
                 SELECT count(*)::int AS blocked FROM pg_stat_activity
                 WHERE ${pid}::int = ANY(pg_blocking_pids(pid))
               `;
-              expect(blocked).toBe(1);
-            },
-            { timeout: 2500, interval: 20 },
-          );
-          await tx.publicationMember.update({
-            where: {
-              publicationId_userId: { publicationId: pubId, userId: member.id },
-            },
-            data: { role: 'WRITER' },
+                expect(blocked).toBe(1);
+              },
+              { timeout: 2500, interval: 20 },
+            );
+            await tx.publicationMember.update({
+              where: {
+                publicationId_userId: {
+                  publicationId: pubId,
+                  userId: member.id,
+                },
+              },
+              data: { role: 'WRITER' },
+            });
           });
-        });
 
-        const res = await pending!;
-        expect(res.status).toBe(403);
-        expect(res.body.code).toBe('forbidden');
-        const row = await db.post.findUniqueOrThrow({
-          where: { id: post.body.id },
-        });
-        expect(row.status).toBe('DRAFT');
-        expect(row.publishedAt).toBeNull();
-        expect(
-          await db.emailSend.count({ where: { postId: post.body.id } }),
-        ).toBe(0);
-      } finally {
-        await pending?.catch(() => {});
+          const res = await pending!;
+          expect(res.status).toBe(403);
+          expect(res.body.code).toBe('forbidden');
+          const row = await db.post.findUniqueOrThrow({
+            where: { id: post.body.id },
+          });
+          expect(row.status).toBe('DRAFT');
+          expect(row.publishedAt).toBeNull();
+          expect(
+            await db.emailSend.count({ where: { postId: post.body.id } }),
+          ).toBe(0);
+        } finally {
+          await pending?.catch(() => {});
+        }
+      },
+    );
+  });
+
+  describe('scheduled segment sends', () => {
+    const later = (days: number) =>
+      new Date(Date.now() + days * 86_400_000).toISOString();
+
+    async function target() {
+      const { id, base } = await createPublication();
+      const reader = await createSubscriber(id, {
+        email: 'reader@scheduled.test',
+      });
+      const segment = await createSegment(id, { memberIds: [reader.id] });
+      const { body: post } = await api(owner)
+        .post(`${base}/posts`, {
+          title: 'Scheduled audience',
+          body: BODY,
+          emailIncludeSegments: [segment.id],
+        })
+        .expect(201);
+      return { id, base, reader, segment, postId: post.id as string };
+    }
+
+    it('keeps waiting sends away from the original Send worker and supports reschedule and cancel', async () => {
+      const { base, segment, postId } = await target();
+      const { body: send } = await sendRequest(owner, base, postId, {
+        scheduledAt: later(1),
+        timeZone: 'UTC',
+      }).expect(200);
+      const url = `${base}/email-sends/${send.id}`;
+      const newTime = later(2);
+      const { body: rescheduled } = await api(owner)
+        .post(`${url}/reschedule`, {
+          scheduledAt: newTime,
+          timeZone: 'Asia/Karachi',
+        })
+        .expect(200);
+      expect(rescheduled).toMatchObject({
+        state: 'scheduled',
+        scheduledAt: newTime,
+        timeZone: 'Asia/Karachi',
+        includeSegments: [segment.id],
+        excludeSegments: [],
+      });
+
+      await due(send.id);
+      expect(await legacyClaim()).toEqual([]);
+
+      const { body: cancelled } = await api(owner)
+        .post(`${url}/cancel`)
+        .expect(200);
+      expect(cancelled).toMatchObject({ state: 'cancelled' });
+      expect(
+        await db.post.findUniqueOrThrow({ where: { id: postId } }),
+      ).toMatchObject({
+        status: 'DRAFT',
+        publishedAt: null,
+        scheduledAt: null,
+      });
+      expect(
+        await db.emailSendRecipient.count({ where: { sendId: send.id } }),
+      ).toBe(0);
+      expect(
+        (await api(owner).get(`${base}/segments/${segment.id}`).expect(200))
+          .body.segment.lastEmailedAt,
+      ).toBeNull();
+    });
+
+    it('lets the old worker claim an ordinary send alongside segment sends in every state', async () => {
+      const {
+        id: publicationId,
+        base,
+        reader,
+        segment,
+        postId,
+      } = await target();
+      const { body: waiting } = await sendRequest(owner, base, postId).expect(
+        200,
+      );
+      await due(waiting.id);
+      for (const invalid of [
+        null,
+        new Date(),
+        new Date('9999-01-01T00:00:00Z'),
+      ]) {
+        await expect(
+          db.emailSend.update({
+            where: { id: waiting.id },
+            data: { lockedUntil: invalid },
+          }),
+        ).rejects.toThrow(/protected lease/);
       }
+
+      const segments = {
+        publicationId,
+        includeSegments: [segment.id],
+        audience: 'EVERYONE' as const,
+      };
+      const future = new Date(Date.now() + SEGMENT_LEASE_OFFSET_MS + 60_000);
+      const expired = new Date(Date.now() + SEGMENT_LEASE_OFFSET_MS - 60_000);
+      const fixtures = [
+        { subject: 'Active lease', status: 'SENDING', lockedUntil: future },
+        { subject: 'Expired lease', status: 'SENDING', lockedUntil: expired },
+        { subject: 'Requeued', status: 'QUEUED', lockedUntil: expired },
+        { subject: 'Failed', status: 'FAILED' },
+        { subject: 'Canceled', status: 'CANCELED' },
+        { subject: 'Sent', status: 'SENT' },
+      ] as const;
+      const sends = [];
+      for (const fixture of fixtures) {
+        const send = await db.emailSend.create({
+          data: {
+            ...segments,
+            ...fixture,
+            html: '<p>Ready</p>',
+            fromAddress: '"News" <news@example.test>',
+          },
+        });
+        sends.push(send);
+      }
+      await db.emailSendRecipient.createMany({
+        data: sends
+          .slice(0, 3)
+          .map(({ id }) => ({ sendId: id, subscriberId: reader.id })),
+      });
+
+      const { body: ordinaryPost } = await api(owner)
+        .post(`${base}/posts`, { title: 'Ordinary audience', body: BODY })
+        .expect(201);
+      const { body: ordinary } = await sendRequest(
+        owner,
+        base,
+        ordinaryPost.id,
+      ).expect(200);
+      await due(ordinary.id);
+      expect(await legacyClaim()).toEqual([{ id: ordinary.id }]);
+      expect(await legacyClaim()).toEqual([]);
+
+      await drainSends();
+      expect(sentTo('Scheduled audience')).toEqual([reader.email]);
+      expect(sentTo('Expired lease')).toEqual([reader.email]);
+      expect(sentTo('Requeued')).toEqual([reader.email]);
+      expect(sentTo('Active lease')).toEqual([]);
+      expect(
+        (await db.emailSend.findUniqueOrThrow({ where: { id: sends[0].id } }))
+          .lockedUntil,
+      ).toEqual(future);
+      await expireSegmentLease(sends[0].id);
+      expect(await legacyClaim()).toEqual([]);
+      await drainSends();
+      expect(sentTo('Active lease')).toEqual([reader.email]);
+      await db.emailSend.update({
+        where: { id: ordinary.id },
+        data: { lockedUntil: new Date(0) },
+      });
+      await drainSends();
+      expect(sentTo('Ordinary audience')).toEqual([reader.email]);
+    });
+
+    it('refuses the original Send window insert for a targeted post and its delivery insert for an outsider', async () => {
+      const { id: publicationId, base, reader, postId } = await target();
+      const outsider = await createSubscriber(publicationId, {
+        email: 'outsider@guard.test',
+      });
+
+      for (const audienceOnly of [false, true]) {
+        const id = audienceOnly
+          ? ((
+              await api(owner)
+                .post(`${base}/posts`, {
+                  title: 'Saved tier',
+                  body: BODY,
+                  emailAudience: 'PAID',
+                })
+                .expect(201)
+            ).body.id as string)
+          : postId;
+
+        // The original Send window insert omits segment columns.
+        await expect(
+          db.emailSend.create({
+            data: {
+              publicationId,
+              postId: id,
+              postVersionId: randomUUID(),
+              templateId: null,
+              subject: 'Old Send',
+              previewText: null,
+              audience: 'EVERYONE',
+              recipientCount: 2,
+              status: 'QUEUED',
+              scheduledAt: new Date(),
+              lockedUntil: new Date('9999-01-01T00:00:00Z'),
+              createdById: owner.id,
+              sentById: owner.id,
+              plan: { create: { timeZone: 'UTC' } },
+            },
+          }),
+        ).rejects.toThrow(/audience saved on its post/);
+        expect(await db.emailSend.count({ where: { postId: id } })).toBe(0);
+      }
+
+      const { body: send } = await sendRequest(owner, base, postId).expect(200);
+      await due(send.id);
+      await interruptAfterPrepare(send.id);
+      await expect(db.$executeRaw`
+        INSERT INTO email_deliveries (send_id, subscriber_id)
+        SELECT ${send.id}::uuid, id FROM subscribers
+        WHERE id = ${outsider.id}::uuid AND status = 'ACTIVE'
+        ON CONFLICT DO NOTHING`).rejects.toThrow(/outside this email send/);
+      expect(await db.emailDelivery.count({ where: { sendId: send.id } })).toBe(
+        0,
+      );
+      expect(sentTo('Scheduled audience')).toEqual([]);
+      await drainSends();
+      expect(sentTo('Scheduled audience')).toEqual([reader.email]);
+    });
+
+    it('lets an already-delivered reader reach ON CONFLICT after the recipient list is cleaned', async () => {
+      const { base, postId, reader } = await target();
+      const { body: send } = await sendRequest(owner, base, postId).expect(200);
+      await due(send.id);
+      await drainSends();
+      expect(
+        await db.emailSendRecipient.count({ where: { sendId: send.id } }),
+      ).toBe(0);
+      expect(
+        await db.$executeRaw`
+        INSERT INTO email_deliveries (send_id, subscriber_id)
+        SELECT ${send.id}::uuid, id FROM subscribers
+        WHERE id = ${reader.id}::uuid AND status = 'ACTIVE'
+        ON CONFLICT DO NOTHING`,
+      ).toBe(0);
+      expect(sentTo('Scheduled audience')).toEqual([reader.email]);
+    });
+
+    it('renews a segment lease with the offset once the renewal interval elapses', async () => {
+      const { id: publicationId, base, postId, segment } = await target();
+      const second = await createSubscriber(publicationId, {
+        email: 'second@scheduled.test',
+      });
+      await db.segmentMember.create({
+        data: { publicationId, segmentId: segment.id, subscriberId: second.id },
+      });
+      const { body: send } = await sendRequest(owner, base, postId).expect(200);
+      await due(send.id);
+
+      const start = Date.now();
+      let time = start;
+      const clock = vi.spyOn(Date, 'now').mockImplementation(() => time);
+      const leases: number[] = [];
+      vi.spyOn(app.get(SendPacer), 'turn').mockImplementation(async () => {
+        const current = await db.emailSend.findUniqueOrThrow({
+          where: { id: send.id },
+        });
+        leases.push(current.lockedUntil!.getTime());
+        time = start + 31_000;
+      });
+
+      try {
+        expect(await newsletters.work()).toBe(true);
+        expect(leases).toEqual([
+          start + 120_000 + SEGMENT_LEASE_OFFSET_MS,
+          start + 151_000 + SEGMENT_LEASE_OFFSET_MS,
+        ]);
+        expect(sentTo('Scheduled audience')).toEqual([
+          'reader@scheduled.test',
+          second.email,
+        ]);
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    it('refuses an old retry after preparation failed and lets the new retry start immediately', async () => {
+      const { id, base, reader, postId } = await target();
+      const { body: send } = await sendRequest(owner, base, postId).expect(200);
+      await due(send.id);
+      vi.spyOn(app.get(NewsletterRenderer), 'render').mockRejectedValueOnce(
+        new RenderError('Renderer is down'),
+      );
+      expect(await newsletters.work()).toBe(true);
+      await expectLegacyRetryRefused(id, send.id);
+      expect(await db.emailDelivery.count({ where: { sendId: send.id } })).toBe(
+        0,
+      );
+      expect(
+        await db.emailSendRecipient.count({ where: { sendId: send.id } }),
+      ).toBe(0);
+
+      const { body: retry } = await api(owner)
+        .post(`${base}/email-sends/${send.id}/retry`)
+        .expect(200);
+      expect(retry).toMatchObject({
+        status: 'QUEUED',
+        state: 'sending',
+        undoMs: 0,
+      });
+      await api(owner)
+        .post(`${base}/email-sends/${send.id}/cancel`)
+        .expect(409);
+      await api(owner)
+        .post(`${base}/email-sends/${send.id}/reschedule`, {
+          scheduledAt: later(1),
+          timeZone: 'UTC',
+        })
+        .expect(409);
+      expect(await legacyClaim()).toEqual([]);
+      await drainSends();
+      expect(sentTo('Scheduled audience')).toEqual([reader.email]);
+    });
+
+    it('releases the post when a segment disappears before the scheduled time', async () => {
+      const { base, segment, reader, postId } = await target();
+      const { body: send } = await sendRequest(owner, base, postId, {
+        scheduledAt: later(1),
+        timeZone: 'UTC',
+      }).expect(200);
+      await api(owner).delete(`${base}/segments/${segment.id}`).expect(204);
+      await due(send.id);
+      await drainSends();
+
+      const { body: failed } = await api(owner)
+        .get(`${base}/email-sends/${send.id}`)
+        .expect(200);
+      expect(failed).toMatchObject({
+        status: 'FAILED',
+        canStartOver: true,
+        fromAddress: null,
+        sentCount: 0,
+        lastError: expect.stringContaining('chosen segment was deleted'),
+      });
+      expect(
+        await db.emailSendRecipient.count({ where: { sendId: send.id } }),
+      ).toBe(0);
+      expect(
+        await db.post.findUniqueOrThrow({ where: { id: postId } }),
+      ).toMatchObject({
+        status: 'DRAFT',
+        publishedAt: null,
+        publishedVersionId: null,
+        scheduledAt: null,
+      });
+      expect(sentTo('Scheduled audience')).toEqual([]);
+
+      const changed = await api(owner)
+        .patch(`${base}/posts/${postId}`, {
+          version: 1,
+          emailIncludeSegments: [],
+        })
+        .expect(200);
+      const { body: replacement } = await api(owner)
+        .post(`${base}/posts/${postId}/send`, {
+          version: changed.body.version,
+          audience: 'EVERYONE',
+        })
+        .expect(200);
+      await due(replacement.id);
+      await drainSends();
+      expect(sentTo('Scheduled audience')).toEqual([reader.email]);
+    });
+
+    it('publishes with zero recipients when a segment empties after queueing', async () => {
+      const { id, base, segment, postId } = await target();
+      const { body: send } = await sendRequest(owner, base, postId, {
+        scheduledAt: later(1),
+        timeZone: 'UTC',
+      }).expect(200);
+      expect(
+        (await api(owner).get(`${base}/segments/${segment.id}`).expect(200))
+          .body.segment.lastEmailedAt,
+      ).toBeNull();
+      await db.segmentMember.deleteMany({
+        where: { publicationId: id, segmentId: segment.id },
+      });
+      await due(send.id);
+      await drainSends();
+
+      expect(
+        await db.post.findUniqueOrThrow({ where: { id: postId } }),
+      ).toMatchObject({ status: 'PUBLISHED' });
+      expect(
+        await db.emailSend.findUniqueOrThrow({ where: { id: send.id } }),
+      ).toMatchObject({
+        status: 'SENT',
+        recipientCount: 0,
+        sentCount: 0,
+      });
+      expect(sentTo('Scheduled audience')).toEqual([]);
+    });
+
+    it('rolls the recipient list and publication back together if preparation is interrupted', async () => {
+      const { base, reader, postId } = await target();
+      const { body: send } = await sendRequest(owner, base, postId).expect(200);
+      await due(send.id);
+
+      const transaction = db.$transaction.bind(db);
+      let reachedCommit = false;
+      vi.spyOn(db, '$transaction').mockImplementationOnce((async (
+        prepare: (tx: Prisma.TransactionClient) => Promise<unknown>,
+      ) =>
+        transaction(async (tx) => {
+          await prepare(tx);
+          const rows = await tx.emailSendRecipient.findMany({
+            where: { sendId: send.id },
+          });
+          const post = await tx.post.findUniqueOrThrow({
+            where: { id: postId },
+          });
+          reachedCommit = rows.length === 1 && post.status === 'PUBLISHED';
+          throw new Error('Worker interrupted before commit');
+        })) as typeof transaction);
+      expect(await newsletters.work()).toBe(false);
+      expect(reachedCommit).toBe(true);
+      expect(
+        await db.emailSendRecipient.count({ where: { sendId: send.id } }),
+      ).toBe(0);
+      expect(
+        await db.post.findUniqueOrThrow({ where: { id: postId } }),
+      ).toMatchObject({
+        status: 'SCHEDULED',
+        publishedAt: null,
+        publishedVersionId: null,
+      });
+      expect(
+        await db.emailSend.findUniqueOrThrow({ where: { id: send.id } }),
+      ).toMatchObject({
+        html: null,
+        fromAddress: null,
+        status: 'SENDING',
+      });
+      expect(sentTo('Scheduled audience')).toEqual([]);
+
+      expect(await legacyClaim()).toEqual([]);
+      await expireSegmentLease(send.id);
+      expect(await legacyClaim()).toEqual([]);
+      await drainSends();
+      expect(sentTo('Scheduled audience')).toEqual([reader.email]);
+      expect(
+        await db.emailSend.findUniqueOrThrow({ where: { id: send.id } }),
+      ).toMatchObject({
+        status: 'SENT',
+        recipientCount: 1,
+      });
     });
   });
 
@@ -1659,9 +2367,7 @@ describe('Campaign audiences (e2e)', () => {
           emailIncludeSegments: [seg.id],
         })
         .expect(201);
-      await api(owner)
-        .post(`${base}/posts/${post.body.id}/publish`, { version: 1 })
-        .expect(200);
+      await sendNow(base, post.body.id);
 
       const send = await db.emailSend.findFirstOrThrow({
         where: { postId: post.body.id },
@@ -1694,12 +2400,15 @@ describe('Campaign audiences (e2e)', () => {
       const firstBatchEmails = sentTo('Retry Subject');
       expect(firstBatchEmails).toHaveLength(2);
 
+      await expectLegacyRetryRefused(pubId, send.id);
+
       // Delete the segment, then retry
       await api(owner).delete(`${base}/segments/${seg.id}`).expect(204);
       mailerSpy.mockRestore();
       mailbox.clear();
 
       await api(owner).post(`${base}/email-sends/${send.id}/retry`).expect(200);
+      expect(await legacyClaim()).toEqual([]);
       await drainSends();
 
       const retriedEmails = sentTo('Retry Subject');
@@ -1726,6 +2435,466 @@ describe('Campaign audiences (e2e)', () => {
       ).toBe(0);
     });
 
+    async function dueRaceSend(subject: string, segmented = true) {
+      const { id: publicationId, base } = await createPublication();
+      const readers = Array.from({ length: 21 }, (_, i) => ({
+        id: randomUUID(),
+        publicationId,
+        email: `reader-${i}@send-race.test`,
+      })).sort((a, b) => a.id.localeCompare(b.id));
+      await db.subscriber.createMany({ data: readers });
+      const target = segmented
+        ? {
+            emailIncludeSegments: [
+              (
+                await createSegment(publicationId, {
+                  memberIds: readers.map((reader) => reader.id),
+                })
+              ).id,
+            ],
+          }
+        : {};
+      const { body: post } = await api(owner)
+        .post(`${base}/posts`, {
+          title: subject,
+          body: BODY,
+          ...target,
+        })
+        .expect(201);
+      const { body: send } = await sendRequest(owner, base, post.id).expect(
+        200,
+      );
+      await due(send.id);
+      return { base, publicationId, readers, sendId: send.id as string };
+    }
+
+    it.each([true, false])(
+      'preserves the last worker’s results when retry overlaps finishing (segments: %s)',
+      async (segmented) => {
+        const subject = 'Retry overlap';
+        const { base, readers, sendId } = await dueRaceSend(subject, segmented);
+        const twentiethSending = Promise.withResolvers<void>();
+        const failTwentieth = Promise.withResolvers<void>();
+        const olderFinishing = Promise.withResolvers<void>();
+        const finishOlder = Promise.withResolvers<void>();
+        const firstRetrySending = Promise.withResolvers<void>();
+        const finishRetry = Promise.withResolvers<void>();
+        let retrying = false;
+        const originalSend = subscriberMailer.send.bind(subscriberMailer);
+        vi.spyOn(subscriberMailer, 'send').mockImplementation(
+          async (mail, reader) => {
+            if (reader.id === readers[20].id) return originalSend(mail, reader);
+            if (retrying) {
+              firstRetrySending.resolve();
+              await finishRetry.promise;
+              return originalSend(mail, reader);
+            }
+            if (reader.id === readers[19].id) {
+              twentiethSending.resolve();
+              await failTwentieth.promise;
+            }
+            throw new Error('Reader rejected');
+          },
+        );
+        // The older worker has already read its empty last batch when retry
+        // clears the rejected claims and a new worker starts claiming them.
+        const queryRaw = db.$queryRaw.bind(db);
+        let blockedFinish = false;
+        vi.spyOn(db, '$queryRaw').mockImplementation((async (
+          query: TemplateStringsArray | Prisma.Sql,
+          ...values: unknown[]
+        ) => {
+          if (
+            !blockedFinish &&
+            Array.isArray(query) &&
+            query.join('').includes('WITH finished AS')
+          ) {
+            blockedFinish = true;
+            olderFinishing.resolve();
+            await finishOlder.promise;
+          }
+          return queryRaw(query, ...values);
+        }) as typeof queryRaw);
+        const failing = newsletters.work();
+        let older: Promise<boolean> | undefined;
+        let retry: Promise<boolean> | undefined;
+        try {
+          await twentiethSending.promise;
+          if (segmented) {
+            await expireSegmentLease(sendId);
+          } else {
+            await db.emailSend.update({
+              where: { id: sendId },
+              data: { lockedUntil: new Date(Date.now() - 1_000) },
+            });
+          }
+          older = newsletters.work();
+          await olderFinishing.promise;
+
+          failTwentieth.resolve();
+          expect(await failing).toBe(true);
+          expect(
+            await db.emailSend.findUniqueOrThrow({ where: { id: sendId } }),
+          ).toMatchObject({
+            status: 'FAILED',
+            failedCount: 20,
+          });
+          await api(owner)
+            .post(`${base}/email-sends/${sendId}/retry`)
+            .expect(200);
+          retrying = true;
+          retry = newsletters.work();
+          await firstRetrySending.promise;
+
+          finishOlder.resolve();
+          expect(await older).toBe(true);
+          const intermediate = await db.emailSend.findUniqueOrThrow({
+            where: { id: sendId },
+          });
+          if (segmented) {
+            expect(intermediate.status).toBe('SENDING');
+            expect(
+              await db.emailSendRecipient.count({ where: { sendId } }),
+            ).toBe(21);
+          } else {
+            expect(intermediate).toMatchObject({
+              status: 'SENT',
+              recipientCount: 2,
+            });
+          }
+
+          finishRetry.resolve();
+          expect(await retry).toBe(true);
+          expect(sentTo(subject)).toEqual(
+            readers
+              .map((reader) => reader.email)
+              .sort((a, b) => a.localeCompare(b)),
+          );
+          expect(
+            await db.emailSend.findUniqueOrThrow({ where: { id: sendId } }),
+          ).toMatchObject({
+            status: 'SENT',
+            sentCount: 21,
+            recipientCount: 21,
+            failedCount: 0,
+          });
+          expect(await db.emailSendRecipient.count({ where: { sendId } })).toBe(
+            0,
+          );
+        } finally {
+          failTwentieth.resolve();
+          finishOlder.resolve();
+          finishRetry.resolve();
+          await Promise.allSettled([failing, older, retry]);
+        }
+      },
+      10_000,
+    );
+
+    it('does not finish from a stale recipient snapshot if retry takes the lease mid-statement', async () => {
+      const subject = 'Retry after statement snapshot';
+      const { base, readers, sendId } = await dueRaceSend(subject);
+      await interruptAfterPrepare(sendId);
+      await db.emailDelivery.createMany({
+        data: readers.map((reader) => ({
+          sendId,
+          subscriberId: reader.id,
+          error: 'Refused',
+        })),
+      });
+
+      // Pause the statement after PostgreSQL takes its snapshot, before it can lock the send.
+      await db.$executeRaw`
+        CREATE FUNCTION pause_campaign_finish() RETURNS trigger
+        LANGUAGE plpgsql AS $$
+        BEGIN
+          IF current_query() LIKE '%WITH finished AS%' THEN
+            PERFORM pg_advisory_xact_lock(704288, 2041);
+          END IF;
+          RETURN NULL;
+        END;
+        $$`;
+      await db.$executeRaw`
+        CREATE TRIGGER pause_campaign_finish BEFORE UPDATE ON email_sends
+        FOR EACH STATEMENT EXECUTE FUNCTION pause_campaign_finish()`;
+
+      const lockReady = Promise.withResolvers<number>();
+      const unlock = Promise.withResolvers<void>();
+      const retryAtPacer = Promise.withResolvers<void>();
+      const letRetrySend = Promise.withResolvers<void>();
+      const lock = db.$transaction(
+        async (tx) => {
+          const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pg_backend_pid() AS pid FROM pg_advisory_xact_lock(704288, 2041)
+        `;
+          lockReady.resolve(pid);
+          await unlock.promise;
+        },
+        { timeout: 12_000 },
+      );
+      let older: Promise<boolean> | undefined;
+      let retry: Promise<boolean> | undefined;
+      try {
+        const pid = await lockReady.promise;
+        older = newsletters.work();
+        await vi.waitFor(async () => {
+          const [{ count }] = await db.$queryRaw<{ count: number }[]>`
+            SELECT count(*)::int AS count FROM pg_stat_activity
+            WHERE ${pid}::int = ANY(pg_blocking_pids(pid))
+          `;
+          expect(count).toBe(1);
+        });
+
+        await db.emailSend.update({
+          where: { id: sendId },
+          data: {
+            status: 'FAILED',
+            lockedUntil: null,
+            failedCount: readers.length,
+          },
+        });
+        await api(owner)
+          .post(`${base}/email-sends/${sendId}/retry`)
+          .expect(200);
+        vi.spyOn(app.get(SendPacer), 'turn').mockImplementationOnce(
+          async () => {
+            retryAtPacer.resolve();
+            await letRetrySend.promise;
+          },
+        );
+        retry = newsletters.work();
+        await retryAtPacer.promise;
+
+        unlock.resolve();
+        expect(await older).toBe(true);
+        expect(
+          await db.emailSend.findUniqueOrThrow({ where: { id: sendId } }),
+        ).toMatchObject({
+          status: 'SENDING',
+          sentCount: 0,
+        });
+        letRetrySend.resolve();
+        expect(await retry).toBe(true);
+        expect(sentTo(subject)).toEqual(
+          readers
+            .map((reader) => reader.email)
+            .sort((a, b) => a.localeCompare(b)),
+        );
+        expect(
+          await db.emailSend.findUniqueOrThrow({ where: { id: sendId } }),
+        ).toMatchObject({
+          status: 'SENT',
+          sentCount: 21,
+          recipientCount: 21,
+        });
+      } finally {
+        unlock.resolve();
+        letRetrySend.resolve();
+        await Promise.allSettled([lock, older, retry]);
+        await db.$executeRaw`DROP TRIGGER pause_campaign_finish ON email_sends`;
+        await db.$executeRaw`DROP FUNCTION pause_campaign_finish()`;
+      }
+    }, 15_000);
+
+    it('keeps rejected readers when the twentieth in-flight reader is bulk deleted', async () => {
+      const subject = 'Bulk delete overlap';
+      const { base, publicationId, readers, sendId } =
+        await dueRaceSend(subject);
+      const deleted = readers[19];
+      const deleteSegment = await createSegment(publicationId, {
+        memberIds: [deleted.id],
+      });
+      const twentiethSending = Promise.withResolvers<void>();
+      const failTwentieth = Promise.withResolvers<void>();
+      const originalSend = subscriberMailer.send.bind(subscriberMailer);
+      const mailer = vi
+        .spyOn(subscriberMailer, 'send')
+        .mockImplementation(async (mail, reader) => {
+          if (reader.id === readers[20].id) return originalSend(mail, reader);
+          if (reader.id === deleted.id) {
+            twentiethSending.resolve();
+            await failTwentieth.promise;
+          }
+          throw new Error('Reader rejected');
+        });
+      const workerA = newsletters.work();
+      try {
+        await twentiethSending.promise;
+        await api(owner)
+          .post(`${base}/segments/${deleteSegment.id}/bulk`, {
+            action: 'delete',
+            confirmed: true,
+          })
+          .expect(200);
+        expect(
+          await db.emailDelivery.count({
+            where: { sendId, subscriberId: deleted.id },
+          }),
+        ).toBe(0);
+
+        await expireSegmentLease(sendId);
+        expect(await newsletters.work()).toBe(true);
+        expect(
+          await db.emailSend.findUniqueOrThrow({ where: { id: sendId } }),
+        ).toMatchObject({
+          status: 'SENT',
+          sentCount: 1,
+        });
+        const retained = await db.emailSendRecipient.findMany({
+          where: { sendId },
+          select: { subscriberId: true },
+          orderBy: { subscriberId: 'asc' },
+        });
+        expect(retained.map((row) => row.subscriberId)).toEqual(
+          readers.slice(0, 19).map((reader) => reader.id),
+        );
+
+        failTwentieth.resolve();
+        expect(await workerA).toBe(true);
+        expect(
+          await db.emailSend.findUniqueOrThrow({ where: { id: sendId } }),
+        ).toMatchObject({
+          status: 'FAILED',
+          failedCount: 20,
+        });
+
+        mailer.mockRestore();
+        await api(owner)
+          .post(`${base}/email-sends/${sendId}/retry`)
+          .expect(200);
+        await drainSends();
+        expect(sentTo(subject)).toEqual(
+          readers
+            .filter((reader) => reader.id !== deleted.id)
+            .map((reader) => reader.email)
+            .sort((a, b) => a.localeCompare(b)),
+        );
+        expect(
+          await db.emailSend.findUniqueOrThrow({ where: { id: sendId } }),
+        ).toMatchObject({
+          status: 'SENT',
+          sentCount: 20,
+          recipientCount: 20,
+        });
+      } finally {
+        failTwentieth.resolve();
+        await Promise.allSettled([workerA]);
+      }
+    }, 10_000);
+
+    it('keeps the recipient list when the last reader finishes after the twentieth rejection is stored', async () => {
+      const { id: publicationId, base } = await createPublication();
+      const subscribers = Array.from({ length: 21 }, (_, i) => ({
+        id: randomUUID(),
+        publicationId,
+        email: `atomic-${i}@rejection.test`,
+      })).sort((a, b) => a.id.localeCompare(b.id));
+      await db.subscriber.createMany({ data: subscribers });
+      const segment = await createSegment(publicationId, {
+        memberIds: subscribers.map((subscriber) => subscriber.id),
+      });
+      const { body: post } = await api(owner)
+        .post(`${base}/posts`, {
+          title: 'Atomic failure',
+          body: BODY,
+          emailIncludeSegments: [segment.id],
+        })
+        .expect(201);
+      const { body: send } = await sendRequest(owner, base, post.id).expect(
+        200,
+      );
+      await due(send.id);
+
+      const rejecting = Promise.withResolvers<void>();
+      const reject = Promise.withResolvers<void>();
+      const lastSending = Promise.withResolvers<void>();
+      const lastFinish = Promise.withResolvers<void>();
+      const stored = Promise.withResolvers<void>();
+      const allowWorkerA = Promise.withResolvers<void>();
+      const originalSend = subscriberMailer.send.bind(subscriberMailer);
+      const mailer = vi
+        .spyOn(subscriberMailer, 'send')
+        .mockImplementation(async (mail, reader) => {
+          if (reader.id === subscribers[20].id) {
+            lastSending.resolve();
+            await lastFinish.promise;
+            return originalSend(mail, reader);
+          }
+          if (reader.id === subscribers[19].id) {
+            rejecting.resolve();
+            await reject.promise;
+            throw new Error('Twentieth rejection');
+          }
+          throw new Error('Rejected');
+        });
+      const execute = db.$executeRaw.bind(db);
+      const statements = vi
+        .spyOn(db, '$executeRaw')
+        .mockImplementation(async (query, ...values) => {
+          const count = await execute(query, ...values);
+          if (values.includes('Twentieth rejection')) {
+            stored.resolve();
+            await allowWorkerA.promise;
+          }
+          return count;
+        });
+      const workerA = newsletters.work();
+      let workerB: Promise<boolean> | undefined;
+      try {
+        await rejecting.promise;
+        await expireSegmentLease(send.id);
+        workerB = newsletters.work();
+        await lastSending.promise;
+        reject.resolve();
+        await stored.promise;
+
+        // B completes while A is paused immediately after the result statement.
+        lastFinish.resolve();
+        expect(await workerB).toBe(true);
+        expect(
+          await db.emailSend.findUniqueOrThrow({ where: { id: send.id } }),
+        ).toMatchObject({
+          status: 'FAILED',
+          failedCount: 20,
+          sentCount: 1,
+          lockedUntil: null,
+          lastError: expect.stringContaining('Twentieth rejection'),
+        });
+        expect(
+          await db.emailSendRecipient.count({ where: { sendId: send.id } }),
+        ).toBe(21);
+        expect(sentTo('Atomic failure')).toEqual([subscribers[20].email]);
+
+        allowWorkerA.resolve();
+        await workerA;
+        statements.mockRestore();
+        mailer.mockRestore();
+        mailbox.clear();
+        await api(owner)
+          .post(`${base}/email-sends/${send.id}/retry`)
+          .expect(200);
+        await drainSends();
+        expect(sentTo('Atomic failure')).toEqual(
+          subscribers
+            .slice(0, 20)
+            .map((s) => s.email)
+            .sort((a, b) => a.localeCompare(b)),
+        );
+        expect(
+          await db.emailSend.findUniqueOrThrow({ where: { id: send.id } }),
+        ).toMatchObject({
+          status: 'SENT',
+          sentCount: 21,
+          failedCount: 0,
+        });
+      } finally {
+        reject.resolve();
+        lastFinish.resolve();
+        allowWorkerA.resolve();
+        await Promise.allSettled([workerA, workerB]);
+      }
+    }, 10_000);
+
     it('keeps recipient rows when worker B finishes while worker A holds an unfinished claim, so retry after A fails reaches everyone', async () => {
       const { id: pubId, base } = await createPublication();
       const subs = Array.from({ length: 25 }, (_, i) => ({
@@ -1746,9 +2915,7 @@ describe('Campaign audiences (e2e)', () => {
           emailIncludeSegments: [seg.id],
         })
         .expect(201);
-      await api(owner)
-        .post(`${base}/posts/${post.body.id}/publish`, { version: 1 })
-        .expect(200);
+      await sendNow(base, post.body.id);
       const send = await db.emailSend.findFirstOrThrow({
         where: { postId: post.body.id },
       });
@@ -1768,8 +2935,8 @@ describe('Campaign audiences (e2e)', () => {
         .spyOn(subscriberMailer, 'send')
         .mockImplementation(async (mail, recipient) => {
           calls++;
-          if (calls === 1) return originalSend(mail, recipient);
-          if (calls === 2) {
+          if (calls === 1 || calls > 21) return originalSend(mail, recipient);
+          if (calls === 21) {
             notifyBlocked();
             await gate;
           }
@@ -1781,23 +2948,20 @@ describe('Campaign audiences (e2e)', () => {
         workerA = newsletters.work();
         await blocked;
 
-        // Expire the lease and let worker B take over while A still holds unfinished claims
-        await db.emailSend.update({
-          where: { id: send.id },
-          data: { lockedUntil: new Date(Date.now() - 1000) },
-        });
+        // Let B finish the remaining readers while A's twentieth failure is in flight.
+        await expireSegmentLease(send.id);
         expect(await newsletters.work()).toBe(true);
 
         const afterB = await db.emailSend.findUniqueOrThrow({
           where: { id: send.id },
         });
         expect(afterB.status).toBe('SENT');
-        // Fixed recipient list must still be intact because A has unfinished claims
+        // Keep the unfinished claim and the nineteen earlier rejections.
         expect(
           await db.emailSendRecipient.count({ where: { sendId: send.id } }),
-        ).toBe(25);
+        ).toBe(20);
 
-        // Release worker A so it fails 20 times in a row and marks the send FAILED
+        // A reaches twenty consecutive failures and marks the send FAILED.
         releaseGate();
         await workerA;
 
@@ -1807,10 +2971,10 @@ describe('Campaign audiences (e2e)', () => {
         expect(afterA.status).toBe('FAILED');
         expect(
           await db.emailSendRecipient.count({ where: { sendId: send.id } }),
-        ).toBe(25);
+        ).toBe(20);
 
         const alreadySent = sentTo('Overlap Subject');
-        expect(alreadySent).toHaveLength(1);
+        expect(alreadySent).toHaveLength(5);
 
         // Retry reaches every remaining reader exactly once and removes the list
         mailerSpy.mockRestore();
@@ -1824,8 +2988,8 @@ describe('Campaign audiences (e2e)', () => {
           .filter({ subject: 'Overlap Subject' })
           .map((m) => m.to[0].address)
           .sort((a, b) => a.localeCompare(b));
-        expect(retried).toHaveLength(24);
-        expect(retried).not.toContain(alreadySent[0]);
+        expect(retried).toHaveLength(20);
+        for (const email of alreadySent) expect(retried).not.toContain(email);
         expect(
           [...alreadySent, ...retried].sort((a, b) => a.localeCompare(b)),
         ).toEqual(subs.map((s) => s.email).sort((a, b) => a.localeCompare(b)));
@@ -2013,7 +3177,7 @@ describe('Campaign audiences (e2e)', () => {
         listedAfterDup.find((s) => s.id === dup.body.id)?.lastEmailedAt,
       ).toBeNull();
 
-      // End-to-end publish + worker sets lastEmailedAt on the duplicated segment
+      // Send and deliver to the duplicated segment.
       const livePost = await api(owner)
         .post(`${pubA.base}/posts`, {
           title: 'Live lastEmailedAt',
@@ -2022,9 +3186,7 @@ describe('Campaign audiences (e2e)', () => {
           emailIncludeSegments: [dup.body.id],
         })
         .expect(201);
-      await api(owner)
-        .post(`${pubA.base}/posts/${livePost.body.id}/publish`, { version: 1 })
-        .expect(200);
+      await sendNow(pubA.base, livePost.body.id);
       await drainSends();
       const liveSend = await db.emailSend.findFirstOrThrow({
         where: { postId: livePost.body.id },

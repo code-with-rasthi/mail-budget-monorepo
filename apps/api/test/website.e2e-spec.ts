@@ -900,9 +900,14 @@ describe('Website (e2e)', () => {
     const { body: emailOnly } = await create('Email only story', 'email-only', false);
     await create('Private draft', 'private-draft');
     const publish = (id: string, version: number) =>
-      as(ada).post(`${owner}/posts/${id}/publish`, { version }).expect(200);
+      as(ada).post(`${owner}/posts/${id}/publish`, { version, email: false }).expect(200);
     const { body: livePost } = await publish(story.id, story.version);
-    await publish(emailOnly.id, emailOnly.version);
+    // Published by its email, without a place on the website.
+    await as(ada).post(`${owner}/posts/${emailOnly.id}/publish`, { version: emailOnly.version, email: false }).expect(409);
+    const { body: webFirst } = await as(ada).patch(`${owner}/posts/${emailOnly.id}`, { version: emailOnly.version, publishOnWeb: true }).expect(200);
+    await publish(emailOnly.id, webFirst.version);
+    const { body: offWeb } = await as(ada).patch(`${owner}/posts/${emailOnly.id}`, { version: webFirst.version, publishOnWeb: false }).expect(200);
+    await publish(emailOnly.id, offWeb.version);
 
     const site = (await publicSite().expect(200)).body;
     const page = (path: string) =>

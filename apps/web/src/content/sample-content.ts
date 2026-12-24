@@ -181,14 +181,6 @@ function layoutItems(layout: NewsletterData): SampleItem[] {
   return items;
 }
 
-/** Which readers publishing reaches now. Only the first publish emails subscribers. */
-function publishChannels(
-  post: { publishOnWeb?: boolean; sendEmail?: boolean },
-  everPublished: boolean,
-) {
-  return { web: post.publishOnWeb !== false, email: post.sendEmail !== false && !everPublished };
-}
-
 /**
  * What a post still holds of a template's sample content, compared with the exact samples in
  * sample-phrases.ts, so a writer's own words are never reported. The email layout counts only
@@ -222,10 +214,17 @@ export function findSampleContent(
   ];
 }
 
-/** The warning to show before publishing a post, or null when nothing is left to change. */
-export function publishWarning(article: ArticleDocument, everPublished: boolean) {
-  const channels = publishChannels(article, everPublished);
+const warning = (article: ArticleDocument, channels: { web: boolean; email: boolean }) => {
   const items = findSampleContent(article, channels);
   return items.length ? { emails: channels.email, items } : null;
-}
-export type PublishWarning = NonNullable<ReturnType<typeof publishWarning>>;
+};
+
+/** The warning to show before publishing on the website, or null when nothing is left to change. */
+export const publishWarning = (article: ArticleDocument) =>
+  warning(article, { web: article.publishOnWeb !== false, email: false });
+
+/** The warning to show before emailing a post, which also puts it on its website. */
+export const sendWarning = (article: ArticleDocument) =>
+  warning(article, { web: article.publishOnWeb !== false, email: true });
+
+export type PublishWarning = NonNullable<ReturnType<typeof warning>>;

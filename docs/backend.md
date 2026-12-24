@@ -11,7 +11,7 @@ The first template is now **Cloudline**, with **Your Publication** demo branding
 1. A publication owns a website, pages, shared header/footer, article layout, newsletter templates, posts, authors and subscribers. A user can belong to multiple publications with different roles.
 2. Default templates are immutable, versioned product assets. Selecting a website template copies its pages, parts and article layout into that publication's website. It never changes the source template or another publication.
 3. Header/footer are shared across pages **within one website**. Posts share that website's article layout. Saved newsletter templates are copied into each post; later template edits do not rewrite existing posts or emails.
-4. Each post has one structured body. The website article layout and the email’s single Article Content block (`EmailArticleBody`) render that same body. Email layouts with `layoutVersion: 2` use sections, containers and individual widgets around it. The Unsubscribe widget takes its URL from delivery context. Drafts may omit it, but email export, email publishing and saved templates require it. Legacy post layouts convert when opened in the editor. Welcome emails retain their own layout.
+4. Each post has one structured body. The website article layout and the email’s single Article Content block (`EmailArticleBody`) render that same body. Email layouts with `layoutVersion: 2` use sections, containers and individual widgets around it. The Unsubscribe widget takes its URL from delivery context. Drafts may omit it, but email export, sending and saved templates require it. Legacy post layouts convert when opened in the editor. Welcome emails retain their own layout.
 5. Saving a draft, saving a reusable template, publishing on the website and sending an email are separate operations. Sent content must be immutable. Editing a published post does not resend it.
 
 ## Current frontend sources
@@ -45,7 +45,8 @@ Permission matrix. The source of truth is `apps/api/src/access/permissions.ts`; 
 | --------------------------------------------------------- | ----- | ---------------- | ------ | -------------------------- |
 | Read the publication, posts, categories and authors       | Yes   | Yes              | Yes    | Yes                        |
 | Create, edit, preview and test posts                      | All   | All              | All    | All drafts never published |
-| Publish, unpublish and retry sends                        | Yes   | Yes              | Yes    | Send for review            |
+| Publish, unpublish, send, schedule and stop emails        | Yes   | Yes              | Yes    | Send for review            |
+| Send test emails to other people                          | Yes   | Yes              | Yes    | To themselves only         |
 | Delete posts                                              | All   | All              | All    | Own drafts never published |
 | Create and edit email templates                           | Yes   | Yes              | Yes    | Yes                        |
 | Delete email templates                                    | Yes   | Yes              | Yes    | No                         |
@@ -68,7 +69,7 @@ Permission matrix. The source of truth is `apps/api/src/access/permissions.ts`; 
 
 A publication has one Owner and any number of Admins. Nobody can be invited or promoted to Owner: only the Owner can hand it over with `POST /publications/:id/transfer-ownership`, which makes the old Owner an Admin in the same transaction. An old pending Owner invitation joins as Admin. Publications that already had several Owners keep them all until an Owner changes that.
 
-Contributors cannot edit a post once it has been published, because a queued or retried email can still read the post's current email template. They can view, preview and test it.
+Contributors cannot edit a post once it has been scheduled or published. They can view, preview and test it.
 
 Enforce this on every API operation and queued action. Membership statuses: invited, active, suspended. Invitations are single-use, expiring and tied to the invited email/publication. Preserve at least one active Owner. Record `createdBy`, `updatedBy`, `publishedBy` and `sentBy` separately from visible authors. Cross-publication IDs must fail even when a user belongs to both publications. Reject unauthorized property updates rather than trusting hidden UI controls.
 
@@ -107,7 +108,7 @@ All management routes below are authenticated and publication scoped under `/v1/
 | `GET/POST /posts`, `GET/PATCH /posts/:id`                                       | Metadata/body draft, author IDs, category IDs, email audience/segments; search/filter/pagination |
 | `GET /posts/audience/segments`, `POST /posts/audience/preview`                  | Saved segments with member counts and live recipient count preview for campaign targeting ([campaign-audiences.md](campaign-audiences.md)) |
 | `POST /posts/:id/publish`, `/unpublish`                                         | Publish website snapshot or remove public visibility                                |
-| `POST /posts/:id/campaigns`                                                     | Prepare/schedule a separate immutable send, return campaign/job status              |
+| `POST /posts/:id/send`, `/email-sends`                                          | Email a post now or later, its status and results: see "The Send window"            |
 | `/website`, `/website/pages`, `/website/parts/:part`, `/website/article-layout` | Draft documents and explicit publish operation                                      |
 | `/templates`, `/templates/:id/draft`, `/templates/:id/save`                     | Publication-owned templates, separate working draft and saved version               |
 | `POST /website/apply-template`                                                  | Clone a catalog version; explicit handling of existing website data                 |
@@ -161,6 +162,43 @@ Use optimistic concurrency (`version` or ETag/If-Match). Reject stale saves with
 5. Revalidate the email renderer on the server. Existing `prepareArticleEmail` and `renderNewsletter` provide the source behavior: structured body, presentation tables, inline styles, absolute hosted images, subject/preheader and validation issues. Resolve unsubscribe/link tokens per recipient, produce a plain-text alternative and preserve final send artifacts. Never accept arbitrary client HTML as trusted output.
 6. Verify sender/domain status; apply publication and provider suppression rules immediately before send. Do not email unsubscribed, bounced or complaint-suppressed recipients. Handle worker retries, cancellation and schedule changes with explicit campaign states and leases.
 7. Verify provider webhook signatures; deduplicate event IDs, tolerate out-of-order/repeated events and persist delivery/bounce/complaint changes. Metrics should distinguish delivered/opens/clicks, including known privacy/bot limitations.
+
+### The Send window
+
+**Publish** puts a post on the website and never emails it. **Send** emails a post, and also publishes it on the channels chosen under "Where this post goes" (`publishOnWeb`, `sendEmail`). A post can be emailed once. An email-only post has no Publish button.
+
+| Route (under `/v1/publications/:publicationId`) | Permission       | What it does                                                                                     |
+| ----------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------ |
+| `POST /posts/:id/publish`                       | `posts.publish`  | `{ version, email: false }`. Website only. `409 email_only` for a post that only goes out by email |
+| `POST /posts/:id/send`                          | `posts.publish`  | `{ version, audience, scheduledAt?, timeZone? }`. Without a time it goes out after the undo time |
+| `POST /posts/:id/test-emails`                   | `posts.publish`  | `{ to: [...] }`, up to 5 addresses                                                               |
+| `POST /posts/:id/test-email`                    | `posts.edit`     | A test to the signed-in person only                                                              |
+| `GET /email-sends/audiences`                    | `posts.publish`  | How many active readers each audience has: `EVERYONE`, `FREE`, `PAID`                            |
+| `GET /email-sends`, `GET /email-sends/:id`      | `analytics.read` | Status and counts                                                                                |
+| `POST /email-sends/:id/cancel`                  | `posts.publish`  | Stops it in the undo time or before its scheduled time. `409 send_started` after that            |
+| `POST /email-sends/:id/reschedule`              | `posts.publish`  | `{ scheduledAt, timeZone }`, for a scheduled email only                                          |
+| `POST /email-sends/:id/retry`                   | `posts.publish`  | Continues a failed email with the readers it did not reach                                       |
+
+How a send runs:
+
+- The request locks the post, checks its version, copies it into an immutable `PostVersion` and queues one `email_sends` row with the requested tier and the saved segment IDs. The unique index `email_sends_post_id_once_key` allows one send per post that was not stopped, so double clicks, two tabs or two servers cannot create a second one (`409 already_sent`). A send that failed before its first email is replaced by the next one.
+- "Send now" waits 20 seconds on the server (`UNDO_MS`); a scheduled send waits for its time. Both are rows in the database, so a restart does not lose them. The worker checks for due sends every few seconds. Waiting sends use markers in the year 9999. Segment sends also keep their active and expired leases far ahead so the original worker leaves them alone. During deployment, targeted drafts can be saved after the send guards are installed. See [campaign audiences](campaign-audiences.md) for migration recovery and rollback.
+- When it is due, the worker claims the send in one statement, so either the worker or a cancel wins, never both. It renders the copy and publishes it on its channels. For segment sends, that transaction stores a fixed recipient list from current membership. [Campaign audiences](campaign-audiences.md) covers audience errors and rollback. Up to 5 sends run at the same time, so a long one does not delay a scheduled one.
+- A delivery row is written right before each email. An email whose outcome is unknown, such as a timeout, is never sent again: a reader may miss a post, but does not get it twice.
+
+What happens to a post that changes while its email waits:
+
+- **Edited:** the email and the publication use the copy from the moment Send was pressed. Later edits stay in the draft. To include them, cancel and send again.
+- **Published:** the newer version stays live; the email still contains the copy.
+- **Unpublished, deleted, or Email turned off:** refused with `409 email_pending` until the email is stopped.
+- **Cancelled:** the post goes back to what it was: a draft, unpublished, or live.
+
+Other rules:
+
+- The Send window suggests the publication's time zone, or the device's while the publication is still on the default UTC. The Posts list shows times in the device's time zone and names it.
+- `email_send_plans` holds the chosen time zone and template version, `test_emails` the test emails of the last 24 hours for the limits: 30 an hour per publication and 20 a day per address. Tests to your own address are not limited this way, only by the general request limit. Tests to other addresses also respect the publication’s do-not-send list. Tests never contain a subscriber's unsubscribe link.
+- An editor opened before Send existed gets `409 use_send` when it publishes a post for the first time, because it still promises an email.
+- Delivered and bounced counts come from SES events. Locally emails are only written to the log, so these stay 0.
 
 Use secret storage for provider keys; never place credentials in Puck data, browser storage or public API responses. Signed unsubscribe tokens must be scoped and tamper resistant. Implement appropriate one-click unsubscribe headers/endpoint behavior for production sending and confirm the selected provider's current requirements. Do real inbox compatibility tests in supported email clients; the browser preview is insufficient.
 

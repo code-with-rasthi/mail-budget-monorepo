@@ -7,10 +7,8 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EmailConfig } from './email.config.js';
 import { SendPacer } from './send-pacer.js';
-import {
-  certainlyNotSent,
-  tidyPlaceholders,
-} from './welcome-emails.service.js';
+import { certainlyNotSent } from './subscriber-mailer.js';
+import { tidyPlaceholders } from './welcome-emails.service.js';
 
 describe('tidyPlaceholders', () => {
   it('keeps the placeholders we fill in and removes the others', () => {

@@ -995,3 +995,10 @@
   white-space: nowrap;
 }
 .publishAlongsideDelivery:hover:enabled { background: #f6f6f8; }
+/* On a phone the toolbar has room for Publish and Send only with short labels. */
+@media (max-width: 760px) {
+  .newsletterShell .postToolbar { gap: 4px; padding: 9px 5px; }
+  .newsletterShell .postToolbar button { flex: none; padding: 0 6px; font-size: 11px !important; }
+  .newsletterShell .postToolbar button:first-child { width: 28px; }
+  .labelExtra { display: none; }
+}

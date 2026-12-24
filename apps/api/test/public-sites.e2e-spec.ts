@@ -143,6 +143,7 @@ describe('Public sites (e2e)', () => {
     await as
       .post(`${base}/posts/${created.body.id}/publish`, {
         version: created.body.version,
+        email: false,
       })
       .expect(200);
 
@@ -187,6 +188,7 @@ describe('Public sites (e2e)', () => {
     const live = await as
       .post(`${base}/posts/${created.body.id}/publish`, {
         version: created.body.version,
+        email: false,
       })
       .expect(200);
     const host = `${slug}.mailbudget.app`;

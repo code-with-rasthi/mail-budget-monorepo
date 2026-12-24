@@ -49,7 +49,13 @@ const ROUTES: [Level, Method, string, object?][] = [
   ['everyone', 'delete', `/posts/${NOWHERE}`],
   ['members', 'post', `/posts/${NOWHERE}/publish`, { version: 1 }],
   ['members', 'post', `/posts/${NOWHERE}/unpublish`],
+  ['members', 'post', `/posts/${NOWHERE}/send`, { version: 1, audience: 'EVERYONE' }],
+  ['members', 'post', `/posts/${NOWHERE}/test-emails`, { to: ['role-check@example.test'] }],
   ['members', 'get', '/email-sends'],
+  ['members', 'get', '/email-sends/audiences'],
+  ['members', 'get', `/email-sends/${NOWHERE}`],
+  ['members', 'post', `/email-sends/${NOWHERE}/cancel`],
+  ['members', 'post', `/email-sends/${NOWHERE}/reschedule`, {}],
   ['members', 'post', `/email-sends/${NOWHERE}/retry`],
   // Authors, categories, media, email templates
   ['everyone', 'get', '/authors'],

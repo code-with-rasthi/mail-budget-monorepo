@@ -36,7 +36,7 @@ function segmentMembersQuery(
 
 /**
  * Unique IDs of active subscribers in a campaign audience. Shared by preview
- * and publish so the count and the snapshotted recipient list cannot differ.
+ * and Send so previews, queue counts and snapshots use the same rules.
  *
  * Uses set operations (INTERSECT / EXCEPT) instead of joins or `ANY(array)`
  * subqueries so plans stay linear even right after a table or segment fills
@@ -136,6 +136,37 @@ function missingSegmentErrors(
   return errors;
 }
 
+/** Keep targeted drafts out of databases that older Send workers can still use. */
+export async function requireCampaignSendGuards(
+  db: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  input: {
+    emailAudience?: PostAudience | null;
+    emailIncludeSegments?: string[];
+    emailExcludeSegments?: string[];
+  },
+) {
+  if (
+    !input.emailAudience &&
+    !input.emailIncludeSegments?.length &&
+    !input.emailExcludeSegments?.length
+  )
+    return;
+
+  const [row] = await db.$queryRaw<{ ready: boolean }[]>`
+    SELECT count(*) = 2 AS ready
+    FROM pg_trigger
+    WHERE tgrelid = 'email_sends'::regclass
+      AND tgname IN ('check_email_send_audience', 'check_segment_send_lease')
+      AND tgenabled IN ('O', 'A')
+  `;
+  if (!row.ready)
+    throw apiError(
+      503,
+      'audience_unavailable',
+      'Email targeting is temporarily unavailable. Try again after the update finishes.',
+    );
+}
+
 /** Verifies chosen segments exist in this publication and are not protected presets. */
 export async function validateCampaignSegments(
   db: SegmentLookupDb,
@@ -163,18 +194,16 @@ export async function validateCampaignSegments(
 }
 
 /**
- * Locks chosen segments with FOR KEY SHARE inside the publish transaction so
- * none can be deleted before the fixed recipient list is written. Missing
- * segments block publishing rather than widening the audience.
+ * Holds chosen segments during a send transaction and reports missing segments.
  */
-export async function lockCampaignSegmentsForPublish(
+export async function lockCampaignSegments(
   tx: Prisma.TransactionClient,
   publicationId: string,
   includeSegments: readonly string[],
   excludeSegments: readonly string[],
-): Promise<void> {
+): Promise<FieldError[]> {
   const all = [...new Set([...includeSegments, ...excludeSegments])];
-  if (!all.length) return;
+  if (!all.length) return [];
   const rows = await tx.$queryRaw<{ id: string }[]>`
     SELECT id FROM segments
     WHERE publication_id = ${publicationId}::uuid
@@ -183,13 +212,10 @@ export async function lockCampaignSegmentsForPublish(
     ORDER BY id
     FOR KEY SHARE
   `;
-  const errors = missingSegmentErrors(
+  return missingSegmentErrors(
     new Set(rows.map((row) => row.id)),
     includeSegments,
     excludeSegments,
-    'A chosen segment was deleted. Choose the email audience again before publishing.',
+    'A chosen segment was deleted. Choose the email audience again before sending.',
   );
-  if (errors.length) {
-    throw apiError(400, 'cannot_publish', errors[0].message, errors);
-  }
 }

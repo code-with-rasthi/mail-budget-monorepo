@@ -244,6 +244,7 @@ model Publication {
   engagementSegments EngagementSegment[] @ignore
   subscriberCustomFields SubscriberCustomField[]
   emailSends      EmailSend[]
+  testEmails      TestEmail[]
   forms           Form[]
   importRuns      ImportRun[]
   importedItems   ImportedItem[]
@@ -1188,8 +1189,8 @@ model EmailSend {
   replyTo        String?         @map("reply_to")
   html           String?         // rendered once, personalised per recipient
   lastError      String?         @map("last_error")
-  lockedUntil    DateTime?       @map("locked_until") @db.Timestamptz(3) // a worker owns the send until then
-  scheduledAt    DateTime?       @map("scheduled_at") @db.Timestamptz(3)
+  lockedUntil    DateTime?       @map("locked_until") @db.Timestamptz(3) // Segment leases include SEGMENT_LEASE_OFFSET_MS.
+  scheduledAt    DateTime?       @map("scheduled_at") @db.Timestamptz(3) // the worker waits until then: the chosen time, or the end of the undo time
   startedAt      DateTime?       @map("started_at") @db.Timestamptz(3)
   completedAt    DateTime?       @map("completed_at") @db.Timestamptz(3)
   createdById    String?         @map("created_by_id") @db.Uuid // audit only, no FK
@@ -1203,7 +1204,9 @@ model EmailSend {
   events      EmailEvent[]
   deliveries  EmailDelivery[]
   recipients  EmailSendRecipient[]
+  plan        EmailSendPlan?
 
+  // The migration allows one send per post that isn't CANCELED (a partial unique index).
   @@index([publicationId, createdAt])
   @@index([postId])
   @@index([status, lockedUntil]) // the worker picks up queued and abandoned sends
@@ -1223,6 +1226,34 @@ model EmailSendRecipient {
   @@map("email_send_recipients")
 }
 
+/// What the Send window asked for, besides the send itself. A table of its own, so the
+/// running version keeps reading and writing email_sends while an update is applied.
+model EmailSendPlan {
+  sendId            String  @id @map("send_id") @db.Uuid
+  timeZone          String? @map("time_zone") // the zone the writer chose the time in; null when sent right away
+  templateVersionId String? @map("template_version_id") @db.Uuid // the post's template at that moment; no FK
+
+  send EmailSend @relation(fields: [sendId], references: [id], onDelete: Cascade)
+
+  @@map("email_send_plans")
+}
+
+/// A test email to someone other than the person sending it. The limits are counted from
+/// these rows; they are deleted after a day.
+model TestEmail {
+  id            BigInt   @id @default(autoincrement())
+  publicationId String   @map("publication_id") @db.Uuid
+  userId        String?  @map("user_id") @db.Uuid // audit only, no FK
+  email         String
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@index([publicationId, createdAt])
+  @@index([email, createdAt])
+  @@map("test_emails")
+}
+
 /// One recipient of a send. The row is written before the email goes to SES, so a restart
 /// never emails anyone twice (at worst, one email in flight is skipped).
 model EmailDelivery {
@@ -1231,7 +1262,7 @@ model EmailDelivery {
   messageId    String?   @unique @map("message_id") // SES message id once accepted
   error        String?
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  sentAt       DateTime? @map("sent_at") @db.Timestamptz(3)
+  sentAt       DateTime? @map("sent_at") @db.Timestamptz(3) // with an error: the provider may have taken it, so it is never sent again
   // Rebuildable, per-recipient projection of provider events for segmentation.
   deliveredAt  DateTime? @map("delivered_at") @db.Timestamptz(3)
   openedAt     DateTime? @map("opened_at") @db.Timestamptz(3)

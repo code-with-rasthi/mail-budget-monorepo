@@ -7,6 +7,7 @@ import {
   EmailSendsController,
   SendingDomainsController,
   TestEmailController,
+  TestEmailsController,
 } from './email.controller.js';
 import { EmailEventsService } from './email-events.service.js';
 import { NewsletterRenderer } from './newsletter-renderer.js';
@@ -44,6 +45,7 @@ export class EmailConfigModule {}
     SendingDomainsController,
     EmailSendsController,
     TestEmailController,
+    TestEmailsController,
   ],
   providers: [
     SenderDomainsService,

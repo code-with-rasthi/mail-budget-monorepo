@@ -5,21 +5,21 @@ import { getEmailSettings } from "@/dashboard/email-settings-api";
 import { emailSettingsHref } from "@/lib/editor-routes";
 import { mayLoseReplies, missingReplyAction } from "@/lib/reply-address";
 
-/** Before a post is first emailed: a reminder that replies have nowhere to go. Never blocks publishing. */
+/** Before a post is emailed: a reminder that replies have nowhere to go. Never blocks sending. */
 export function MissingReplyNote({
   publicationId,
   sendEmail,
-  everPublished,
+  emailed,
 }: {
   publicationId: string;
   sendEmail?: boolean;
-  everPublished: boolean;
+  emailed: boolean;
 }) {
   // Undefined until it is known: a failed check says nothing.
   const [replyToEmail, setReplyToEmail] = useState<string | null>();
 
   useEffect(() => {
-    if (everPublished) return;
+    if (emailed) return;
     let active = true;
     const read = () =>
       getEmailSettings(publicationId)
@@ -32,9 +32,9 @@ export function MissingReplyNote({
       active = false;
       window.removeEventListener("focus", read);
     };
-  }, [publicationId, everPublished]);
+  }, [publicationId, emailed]);
 
-  if (replyToEmail === undefined || !mayLoseReplies({ sendEmail, everPublished }, replyToEmail)) return null;
+  if (replyToEmail === undefined || !mayLoseReplies({ sendEmail, emailed }, replyToEmail)) return null;
   return (
     <small role="status">
       Replies to this email may be lost. {missingReplyAction}{" "}

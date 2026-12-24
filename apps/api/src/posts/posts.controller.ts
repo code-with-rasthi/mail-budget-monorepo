@@ -10,6 +10,7 @@ import {
   Patch,
   Post,
   Query,
+  UseFilters,
   UseGuards,
 } from '@nestjs/common';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
@@ -18,16 +19,20 @@ import {
   RequirePermission,
   type Membership,
 } from '../access/access.decorators.js';
+import { MissingTableFilter } from '../prisma/missing-table.js';
 import { uuidParam } from '../members/members.schemas.js';
 import {
   audiencePreviewSchema,
   createPostSchema,
   listPostsQuerySchema,
+  publishPostSchema,
+  sendPostSchema,
   updatePostSchema,
-  versionBodySchema,
   type AudiencePreviewInput,
   type CreatePostInput,
   type ListPostsQuery,
+  type PublishPostInput,
+  type SendPostInput,
   type UpdatePostInput,
 } from './posts.schemas.js';
 import { PostsService } from './posts.service.js';
@@ -112,9 +117,22 @@ export class PostsController {
   publish(
     @CurrentMembership() m: Membership,
     @Param('postId', { schema: uuidParam }) postId: string,
-    @Body({ schema: versionBodySchema }) body: { version: number },
+    @Body({ schema: publishPostSchema }) body: PublishPostInput,
   ) {
-    return this.posts.publish(m, postId, body.version);
+    return this.posts.publish(m, postId, body);
+  }
+
+  /** Emails the post, now or at a chosen time, and publishes it when the email goes out. */
+  @Post(':postId/send')
+  @RequirePermission('posts.publish')
+  @UseFilters(MissingTableFilter)
+  @HttpCode(200)
+  send(
+    @CurrentMembership() m: Membership,
+    @Param('postId', { schema: uuidParam }) postId: string,
+    @Body({ schema: sendPostSchema }) body: SendPostInput,
+  ) {
+    return this.posts.send(m, postId, body);
   }
 
   @Post(':postId/unpublish')
