@@ -8,7 +8,8 @@
     "diff": "cdk diff --all",
     "deploy": "cdk deploy --all",
     "lint": "tsc --noEmit",
-    "migrate": "sh scripts/migrate.sh"
+    "migrate": "sh scripts/migrate.sh",
+    "migrate:before": "node scripts/migrate-before-deploy.mjs"
   },
   "dependencies": {
     "aws-cdk-lib": "2.279.0",
