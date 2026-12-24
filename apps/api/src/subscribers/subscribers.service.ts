@@ -96,22 +96,9 @@ export class SubscribersService {
         onboardingPath = page.path;
     }
 
-    // Deduplicate in PostgreSQL so retries and concurrent submissions leave existing statuses intact.
-    const data = {
-      publicationId: publication.id,
-      email,
-      source: 'WEBSITE' as const,
-    };
-    if (!onboardingPath || !website?.subscriberOnboardingPageId) {
-      await this.prisma.subscriber.createMany({ data, skipDuplicates: true });
-      return null;
-    }
+    const subscriber = await this.addFromWebsite(publication.id, email);
+    if (!onboardingPath || !website?.subscriberOnboardingPageId) return null;
 
-    const [subscriber] = await this.prisma.subscriber.createManyAndReturn({
-      data,
-      skipDuplicates: true,
-      select: { id: true },
-    });
     const token = await this.onboardingTokens.issue({
       // Duplicate signups receive the same response shape without access to the existing record.
       subscriberId: subscriber?.id ?? randomUUID(),
@@ -119,6 +106,38 @@ export class SubscribersService {
       pageId: website.subscriberOnboardingPageId,
     });
     return { path: onboardingPath, token };
+  }
+
+  /** The new subscriber, or null when this address was already on the list. */
+  private addFromWebsite(publicationId: string, email: string) {
+    return this.prisma.$transaction(async (tx) => {
+      // Deduplicate in PostgreSQL, so of several concurrent submissions only one creates
+      // the subscriber and queues their welcome email.
+      const [created] = await tx.subscriber.createManyAndReturn({
+        data: { publicationId, email, source: 'WEBSITE' },
+        skipDuplicates: true,
+        select: { id: true },
+      });
+      if (!created) {
+        // Someone who unsubscribed may come back; bounced and complained addresses stay
+        // off. subscribedAt stays the same: unsubscribe links are tied to it, so the links
+        // in every email they ever got keep working.
+        await tx.subscriber.updateMany({
+          where: { publicationId, email, status: 'UNSUBSCRIBED' },
+          data: { status: 'ACTIVE', unsubscribedAt: null },
+        });
+        return null;
+      }
+      const settings = await tx.emailSettings.findUnique({
+        where: { publicationId },
+        select: { welcomeEmailEnabled: true },
+      });
+      if (settings?.welcomeEmailEnabled)
+        await tx.welcomeEmail.create({
+          data: { subscriberId: created.id, publicationId },
+        });
+      return created;
+    });
   }
 
   async unsubscribeLink(publicationId: string, subscriberId: string) {

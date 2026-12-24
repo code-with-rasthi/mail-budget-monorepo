@@ -11,15 +11,18 @@ import {
 import { EmailEventsService } from './email-events.service.js';
 import { NewsletterRenderer } from './newsletter-renderer.js';
 import { NewslettersService } from './newsletters.service.js';
+import { SendPacer } from './send-pacer.js';
 import { SenderDomainsService } from './sender-domains.service.js';
+import { SubscriberMailer } from './subscriber-mailer.js';
+import { WelcomeEmailsService } from './welcome-emails.service.js';
 
 /** Builds EmailConfig on its own, so the mail transport can be made from it. */
 @Module({ providers: [EmailConfig], exports: [EmailConfig] })
 export class EmailConfigModule {}
 
 /**
- * Newsletters by email: writers' sending domains in SES, sending published posts to
- * subscribers, and the delivery events that come back.
+ * Email to subscribers: writers' sending domains in SES, newsletters, the welcome email,
+ * and the delivery events that come back.
  */
 @Module({
   imports: [
@@ -45,7 +48,10 @@ export class EmailConfigModule {}
   providers: [
     SenderDomainsService,
     NewslettersService,
+    WelcomeEmailsService,
     NewsletterRenderer,
+    SubscriberMailer,
+    SendPacer,
     EmailEventsService,
   ],
   exports: [NewslettersService, EmailConfigModule, MailModule],

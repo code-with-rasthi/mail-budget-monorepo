@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { formatFrom, parseFrom, personalize } from './newsletters.service.js';
+import { formatFrom, parseFrom } from './newsletters.service.js';
 import { fromSes } from './sender-identities.js';
+import { personalize } from './subscriber-mailer.js';
 
 describe('newsletter helpers', () => {
   it('fills in the first name, escaped in HTML only', () => {

@@ -1010,8 +1010,9 @@ describe('Website (e2e)', () => {
     await unsubscribe(token).expect(204);
     const repeated = await prisma.subscriber.findUniqueOrThrow({ where: { id: subscriberId } });
     expect(repeated.unsubscribedAt).toEqual(state.unsubscribedAt);
+    // Someone who unsubscribed can come back through the form.
     await subscribe('reader@example.test').expect(204);
-    expect((await as(ada).get(list).expect(200)).body.items[0].status).toBe('UNSUBSCRIBED');
+    expect((await as(ada).get(list).expect(200)).body.items[0].status).toBe('ACTIVE');
 
     await prisma.subscriber.create({
       data: {
@@ -1022,7 +1023,7 @@ describe('Website (e2e)', () => {
     });
     await as(dee).get(`${base}/subscribers/summary`).expect(403);
     const { body: summary } = await as(ada).get(`${list}/summary`).expect(200);
-    expect(summary).toMatchObject({ active: 1, total: 2 });
+    expect(summary).toMatchObject({ active: 2, total: 2 });
     const counts = (period: string): number[] =>
       summary.growth[period].map(({ count }: { count: number }) => count);
     expect(counts('30d')).toHaveLength(30);
