@@ -74,8 +74,8 @@ export function SegmentSendReview({ article, design, remote, close, preview, con
           <CampaignAudiencePicker
             publicationId={publicationId}
             initial={campaignAudience}
-            onSave={async (selection) => {
-              await saveRemoteCampaignAudience(selection);
+            onSave={async (selection, updateTier, previous) => {
+              await saveRemoteCampaignAudience(selection, updateTier, previous);
               setEditing(false);
             }}
           />

@@ -18,6 +18,11 @@ import {
 import {
   isSegmentNameConflict, nameAlreadyUsed, segmentDescription,
 } from "../components/dashboard/segment-editor-model.ts";
+import {
+  audienceChanges, audienceLabel, missingAudienceSegments, needsWholeTierConfirmation, retargetDraftAudience, sameCampaignAudience,
+} from "./campaign-audience-model.ts";
+import { segmentEmailDraft } from "./segment-email-draft.ts";
+import { postEmailFields } from "../puck/newsletter/email-envelope.ts";
 
 test("subscriber imports normalize addresses and reject existing and within-file duplicates", () => {
   const existing = [{ email: " OlIvIa.RhYe@example.com " }];
@@ -408,4 +413,65 @@ test("segment detail distinguishes saved changes and local calendar activity", (
     older.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }));
   assert.equal(readerTagHue("VIP"), readerTagHue("vip"));
   assert.notEqual(readerTagHue("VIP"), readerTagHue("Engaged"));
+});
+
+test("segment composer creates an email-only draft with the explicit envelope and selected template", () => {
+  const email = { root: { props: { subject: "Template subject", preheader: "Template preview", subjectOverride: "Old subject" } }, content: [] };
+  const draft = segmentEmailDraft({
+    subject: "  A new issue  ", preheader: "  A preview for the inbox  ", templateId: "template",
+    segmentId: "paid-readers-segment", email,
+  });
+  assert.equal(draft.emailTemplateId, "template");
+  assert.equal(draft.sendEmail, true);
+  assert.equal(draft.publishOnWeb, false);
+  assert.equal(draft.emailAudience, "EVERYONE");
+  assert.deepEqual(draft.emailIncludeSegments, ["paid-readers-segment"]);
+  assert.deepEqual(draft.emailExcludeSegments, []);
+  assert.deepEqual(postEmailFields({ ...draft, emailTemplate: draft.emailLayout }), {
+    emailSubject: "A new issue",
+    emailPreheader: "A preview for the inbox",
+  });
+  assert.equal(email.root.props.subjectOverride, "Old subject");
+  const blank = segmentEmailDraft({ subject: "Issue", preheader: "", templateId: "template", segmentId: "segment", email });
+  assert.equal(postEmailFields({ ...blank, emailTemplate: blank.emailLayout }).emailPreheader, "");
+});
+
+test("draft reassignment preserves the tier and exclusions, and fails closed for an excluded target", () => {
+  const saved = {
+    audience: "PAID",
+    emailIncludeSegments: ["previous", "second"],
+    emailExcludeSegments: ["excluded", "suppressed-group"],
+  };
+  const reassigned = retargetDraftAudience(saved, "fresh");
+  assert.deepEqual(reassigned, { ...saved, emailIncludeSegments: ["fresh"] });
+  assert.deepEqual(saved.emailIncludeSegments, ["previous", "second"]);
+  assert.equal(retargetDraftAudience(saved, "EXCLUDED"), null);
+  const update = audienceChanges(reassigned, false);
+  assert.deepEqual(update, { emailIncludeSegments: ["fresh"], emailExcludeSegments: saved.emailExcludeSegments });
+  assert.equal("emailAudience" in update, false);
+  assert.equal(audienceChanges(reassigned).emailAudience, "PAID");
+});
+
+test("audience labels show all filters and flag missing segments without widening", () => {
+  const selection = {
+    audience: "FREE",
+    emailIncludeSegments: ["one", "missing-include", "two"],
+    emailExcludeSegments: ["three", "missing-exclude"],
+  };
+  const options = [
+    { id: "one", name: "Patrons", members: 0 },
+    { id: "two", name: "New readers", members: 4 },
+    { id: "three", name: "Away", members: 20 },
+  ];
+  assert.deepEqual(audienceLabel(selection, options), {
+    label: "Patrons, Unavailable segment, New readers",
+    details: "Free readers · Excluding Away, Unavailable segment",
+  });
+  assert.deepEqual(missingAudienceSegments(selection, options), ["missing-include", "missing-exclude"]);
+  assert.deepEqual(audienceLabel(selection).label, "Selected segment, Selected segment, Selected segment");
+  assert.equal(needsWholeTierConfirmation(selection, { ...selection, emailIncludeSegments: [] }), true);
+  assert.equal(needsWholeTierConfirmation(selection, { ...selection, emailIncludeSegments: ["two"] }), false);
+  assert.equal(sameCampaignAudience(selection, { ...selection, emailIncludeSegments: [...selection.emailIncludeSegments].reverse() }), true);
+  assert.equal(sameCampaignAudience(selection, { ...selection, audience: "PAID" }), false);
+  assert.equal(sameCampaignAudience(selection, { ...selection, emailExcludeSegments: ["three"] }), false);
 });

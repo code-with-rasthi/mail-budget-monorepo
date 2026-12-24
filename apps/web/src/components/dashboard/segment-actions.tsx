@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useCallback, useId, useRef, useState, type ReactNode } from "react";
 import { useDashboard } from "@/dashboard/store";
 import { useSegmentsApi } from "@/dashboard/segment-source";
@@ -14,11 +14,14 @@ import {
   type Segment,
 } from "@/dashboard/segments-api";
 import {
+  campaignAudienceFor,
   listDraftsForSegment,
   postEditorHref,
   updatePost,
 } from "@/dashboard/posts-api";
-import { PostComposer } from "./posts";
+import { campaignTiers, retargetDraftAudience } from "@/dashboard/campaign-audience-model";
+import { useCampaignAudiencePreview } from "./campaign-audience";
+import { SegmentEmailComposer } from "./segment-email-composer";
 import { Icon } from "./icon";
 import { SubscriberExportDialog } from "./subscriber-transfers";
 import {
@@ -346,7 +349,6 @@ function RemoveTagField({
 
 function EmailSegment({ segment, close }: { segment: Segment; close: () => void }) {
   const { publication } = useDashboard();
-  const router = useRouter();
   const [mode, setMode] = useState<"new" | "draft">("new");
   const [writing, setWriting] = useState(false);
   const [draft, setDraft] = useState("");
@@ -360,21 +362,25 @@ function EmailSegment({ segment, close }: { segment: Segment; close: () => void 
   const loadDrafts = useCallback(() => listDraftsForSegment(publication.id), [publication.id]);
   const drafts = useLoad(loadDrafts);
   const items = drafts.data;
-  if (writing) return <PostComposer onClose={close} segment={segment} />;
+  const post = items?.find(({ id }) => id === draft);
+  const target = post ? retargetDraftAudience(campaignAudienceFor(publication.id, post), segment.id) : null;
+  const draftPreview = useCampaignAudiencePreview(publication.id, mode === "draft" ? target : null);
+  if (writing) return <SegmentEmailComposer
+    publicationId={publication.id} publicationName={publication.name} segment={segment}
+    close={close} back={() => setWriting(false)}
+  />;
 
   async function openDraft() {
-    const post = items?.find(({ id }) => id === draft);
-    if (!post || busy) return;
+    if (!post || !target || draftPreview.count === undefined || busy) return;
     setBusy(true);
     setError("");
     try {
       await updatePost(publication.id, post, {
         sendEmail: true,
-        emailAudience: "EVERYONE",
-        emailIncludeSegments: [segment.id],
-        emailExcludeSegments: [],
+        emailIncludeSegments: target.emailIncludeSegments,
+        emailExcludeSegments: target.emailExcludeSegments,
       });
-      router.push(postEditorHref(publication.id, post.id));
+      window.location.assign(postEditorHref(publication.id, post.id));
     } catch (reason) {
       setError(errorMessage(reason));
       setBusy(false);
@@ -393,7 +399,7 @@ function EmailSegment({ segment, close }: { segment: Segment; close: () => void 
           <p className={css.emailCount}>
             {number(overview.data.active)} {useSegmentsApi ? "" : "sample "}
             {overview.data.active === 1 ? "reader" : "readers"}
-            {useSegmentsApi ? " will get this email." : overview.data.active === 1 ? " matches this email audience." : " match this email audience."}
+            {" active in this segment."}
           </p>
         )}
         {!overview.data && !overview.error && <p className={css.emailCount} role="status">Counting readers…</p>}
@@ -444,6 +450,16 @@ function EmailSegment({ segment, close }: { segment: Segment; close: () => void 
               </select>
             </Field>
             {items?.length === 0 && <p>No saved drafts.</p>}
+            {post && !target && <SegmentProblem error={`${segment.name} is excluded from this draft's audience.`} />}
+            {target && (
+              <p className={css.emailNote}>
+                Use {segment.name} as the draft’s only included segment. Use the draft’s plan filter ({campaignTiers[target.audience]}) and exclusions.
+                {draftPreview.count !== undefined &&
+                  ` ${number(draftPreview.count)} eligible ${useSegmentsApi ? "" : "sample "}${draftPreview.count === 1 ? "reader" : "readers"}.`}
+              </p>
+            )}
+            {target && draftPreview.count === undefined && !draftPreview.error && <p role="status">Counting draft recipients…</p>}
+            <SegmentProblem error={draftPreview.error} retry={draftPreview.retry} />
             <SegmentProblem error={drafts.error} retry={drafts.refresh} />
             <SegmentProblem error={error} />
           </>
@@ -457,7 +473,7 @@ function EmailSegment({ segment, close }: { segment: Segment; close: () => void 
           {mode === "new" ? (
             <Button variant="primary" onClick={() => setWriting(true)}>Start writing</Button>
           ) : (
-            <Button variant="primary" disabled={busy || !draft || !items?.length} onClick={() => void openDraft()}>
+            <Button variant="primary" disabled={busy || !target || draftPreview.count === undefined} onClick={() => void openDraft()}>
               {busy ? "Opening…" : "Open draft"}
             </Button>
           )}

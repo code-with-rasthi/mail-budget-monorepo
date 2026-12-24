@@ -35,10 +35,9 @@ import {
   type RemotePost,
 } from "./store";
 import { postEditorHref, usePosts, websiteArticles, type PostRow } from "@/dashboard/posts-api";
-import { CampaignAudiencePicker } from "@/components/dashboard/campaign-audience";
+import { CampaignAudienceControl } from "@/components/dashboard/campaign-audience";
 import { SegmentSendReview } from "./segment-send-review";
 import { useSegmentsApi } from "@/dashboard/segment-source";
-import { Modal } from "@/components/dashboard/ui";
 import { publicationPostsHref, welcomeEmailSettingsHref } from "@/lib/editor-routes";
 import { articleEmailTemplate } from "./email-template";
 import {
@@ -775,18 +774,6 @@ export function WelcomeEmailEditor({ publicationId, starter }: { publicationId: 
     </main>
   );
   return <WelcomeWorkspace path={path + "/welcome-email/design"} href={href} design={design} {...loaded} />;
-}
-
-function PostEmailAudience({ remote }: { remote: RemotePost }) {
-  const [open, setOpen] = useState(false);
-  return <>
-    <button className={shell.previewButton} type="button" aria-label="Who gets it" onClick={() => setOpen(true)}>
-      Who gets it
-    </button>
-    {open && <Modal title="Email audience" onClose={() => setOpen(false)}>
-      <CampaignAudiencePicker publicationId={remote.publicationId} initial={remote.campaignAudience} onSave={saveRemoteCampaignAudience} />
-    </Modal>}
-  </>;
 }
 
 function WelcomeWorkspace({ path, href, publication, settings, design }: {
@@ -1746,9 +1733,6 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
             </div>
           </header>
           <div className={shell.publishToolbar}>
-            {props.remote?.postId && props.remote.canPublish && article.sendEmail && (
-              <PostEmailAudience key={props.remote.postId} remote={props.remote} />
-            )}
             <button
               className={shell.previewButton}
               aria-label={web ? "Preview website" : "Preview email"}
@@ -2218,6 +2202,11 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                           <EditorIcon name="eye" size={13} /> Preview in inbox
                         </button>
                         <div className={styles.inboxFrom}><span>From</span><strong>{sender}</strong></div>
+                        {props.remote?.postId && props.remote.canPublish && article.sendEmail && (
+                          <CampaignAudienceControl key={props.remote.postId}
+                            publicationId={props.remote.publicationId} audience={props.remote.campaignAudience}
+                            disabled={!props.writable} onSave={saveRemoteCampaignAudience} />
+                        )}
                       </div>
                     </InspectorGroup>
                     <PaletteColors scope="email" appearance={appearance} disabled={!props.writable}

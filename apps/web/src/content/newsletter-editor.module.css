@@ -49,13 +49,13 @@
   gap: 8px;
   padding-top: 0;
 }
-.inboxFields label {
+.inboxFields > label {
   display: grid;
   gap: 4px;
   font-size: var(--inspector-label-size, 12px);
 }
-.inboxFields input,
-.inboxFields textarea {
+.inboxFields > label > input,
+.inboxFields > label > textarea {
   width: 100%;
   min-width: 0;
   padding: 6px 8px;
@@ -65,7 +65,7 @@
   color: var(--inspector-ink, #102b50);
   font: inherit;
 }
-.inboxFields textarea {
+.inboxFields > label > textarea {
   resize: vertical;
 }
 .inboxFields .inboxPreview,

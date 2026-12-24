@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useSyncExternalStore } from "react";
 import { api, type ApiError } from "@/lib/api";
+import { sameCampaignAudience } from "@/dashboard/campaign-audience-model";
 import { audienceChanges, campaignAudienceFor, type CampaignAudience } from "@/dashboard/posts-api";
 import { useSegmentsApi } from "@/dashboard/segment-source";
 import { saveDemoAudience } from "@/dashboard/segment-demo";
@@ -376,21 +377,38 @@ export function flushRemotePost() {
   return syncRemote();
 }
 
-export async function saveRemoteCampaignAudience(audience: CampaignAudience) {
+export async function saveRemoteCampaignAudience(
+  audience: CampaignAudience,
+  updateTier = true,
+  previous?: CampaignAudience,
+) {
+  const r = remote;
+  if (!r?.postId || !snapshot?.remote?.canPublish) throw new Error("Open a post to change its email audience.");
   await syncRemote();
-  if (!remote?.postId || !snapshot?.remote?.canPublish) throw new Error("Open a post to change its email audience.");
+  while (r.running) await r.running;
+  if (!snapshot?.remote?.canPublish || remote !== r) throw new Error("The open post changed. Try again.");
   if (snapshot.error) throw new Error(snapshot.error);
+  if (previous && !sameCampaignAudience(previous, snapshot.remote.campaignAudience)) {
+    throw new Error("This draft’s audience changed. Reopen the audience picker to review it.");
+  }
   if (!useSegmentsApi) {
-    saveDemoAudience(remote.publicationId, remote.postId, audience);
+    saveDemoAudience(r.publicationId, r.postId, audience);
     emit({ ...snapshot, remote: { ...snapshot.remote, campaignAudience: audience } });
     return;
   }
-  const post = await api<ApiFullPost>(postUrl(), {
+  const request = api<ApiFullPost>(postUrl(), {
     method: "PATCH",
-    body: { version: remote.version, ...audienceChanges(audience) },
+    body: { version: r.version, ...audienceChanges(audience, updateTier) },
   });
-  remote.version = post.version;
-  emit({ ...snapshot, remote: remoteInfo(post, snapshot.remote) });
+  r.running = request.then(() => undefined, () => undefined);
+  try {
+    const post = await request;
+    r.version = post.version;
+    emit({ ...snapshot!, remote: remoteInfo(post, snapshot!.remote!) });
+  } finally {
+    r.running = null;
+    if (r.again) void syncRemote();
+  }
 }
 
 /** Publishes the saved draft, or sends it for review when the person can't publish. */
