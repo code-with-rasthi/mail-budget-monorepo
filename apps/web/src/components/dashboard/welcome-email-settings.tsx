@@ -28,6 +28,8 @@ export function WelcomeEmailSettings({ publication }: { publication: Publication
   const { name, logoUrl, mailingAddress } = publication;
   const canShowTemplates = canEdit && !!settings;
   const currentDesign = useMemo(() => settings ? openWelcomeDesign(settings, name) : null, [settings, name]);
+  // Nothing to send yet. A switch that is already on can still be turned off.
+  const locked = !!settings && !currentDesign && !settings.enabled;
   const templates = useMemo(() => {
     if (!canShowTemplates) return [];
     const previewContext = {
@@ -95,9 +97,10 @@ export function WelcomeEmailSettings({ publication }: { publication: Publication
         <form onSubmit={save}>
           <div className={s.settingsToggleList}>
             <SettingsToggle title="Enable welcome email" description="Send it a few seconds after someone subscribes."
-              checked={enabled} disabled={saving || (!currentDesign && !settings.enabled)}
+              checked={enabled} disabled={saving || locked}
               onChange={(event) => { setEnabled(event.target.checked); setSaved(false); setError(undefined); }} />
           </div>
+          {locked && <p className={s.settingsPreferenceNote}>Save a welcome email first to turn this on.</p>}
           <div className={s.settingsPreferenceActions}>
             {saved && <p role="status" className={s.settingsPreferenceSuccess}>Welcome email saved.</p>}
             {error && <p className={s.settingsError} role="alert">{error.message}</p>}
