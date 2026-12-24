@@ -9,9 +9,14 @@ import { postEditorHref, usePosts } from "@/dashboard/posts-api";
 import { accountInitials, useAccount } from "@/dashboard/account";
 import { NoAccess } from "./no-access";
 import { PostComposer } from "./posts";
+import { newSegmentPath, segmentPath } from "./segment-shared";
 import { Icon } from "./icon";
 import { Button, Modal, Search } from "./ui";
 import s from "./dashboard.module.css";
+
+const subscribersPath = "/dashboard/subscribers";
+const segmentsLink = { label: "Segments", href: segmentPath };
+
 function PublicationAvatar({ publication }: { publication: Publication }) {
   return (
     <span className={s.publicationAvatar} aria-hidden="true">
@@ -178,7 +183,7 @@ function PublicationSwitcher({
 
 export function DashboardShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { publication, state, setState, message, dismiss, templates } = useDashboard();
+  const { publication, state, setState, heading, notification, dismiss, templates } = useDashboard();
   const [newPost, setNewPost] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [search, setSearch] = useState("");
@@ -197,7 +202,10 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     document.addEventListener("keydown", shortcut);
     return () => document.removeEventListener("keydown", shortcut);
   }, []);
-  const title = pathname === "/dashboard"
+  const segmentsPage = pathname === segmentPath || pathname.startsWith(segmentPath + "/");
+  const subscribersPage = pathname === subscribersPath;
+  const canManageSegments = can(publication, "subscribers.manage");
+  const title = heading?.path === pathname ? heading.title : pathname === newSegmentPath ? "New Segment" : segmentsPage ? "Segments" : pathname === "/dashboard"
     ? "Good Morning!"
     : pageTitle(pathname) ?? "Your workspace";
   const navigation = navigationFor(publication);
@@ -205,7 +213,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   const pageStyle: Record<string, string> = {
     "/dashboard": s.overviewMain,
     "/dashboard/posts": s.postsMain,
-    "/dashboard/subscribers": s.postsMain,
+    [subscribersPath]: s.postsMain,
     "/dashboard/website": s.websiteMain,
     "/dashboard/messages": s.settingsMain,
     "/dashboard/web-templates": s.webTemplatesMain,
@@ -216,6 +224,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     "/dashboard/settings": s.settingsMain,
   };
   function renderSidebar({ mobileView = false }: { mobileView?: boolean }) {
+    const compact = collapsed && !mobileView;
     return (
       <>
         <div className={s.brand}>
@@ -240,11 +249,55 @@ export function DashboardShell({ children }: { children: ReactNode }) {
           {navigation.map((group) => (
             <div className={s.navGroup} key={group.group}>
               <p>{group.group}</p>
-              {group.links.map((link) => (
+              {group.links.map((link) => link.href === subscribersPath ? (
+                <div className={s.subscriberNav} key={link.href}>
+                  <Link
+                    href={subscribersPath}
+                    title={link.label}
+                    aria-current={compact && subscribersPage ? "page" : undefined}
+                    className={s.navLink}
+                    data-section-active={subscribersPage || segmentsPage}
+                    onClick={() => mobile.current?.close()}
+                  >
+                    <Icon name={link.icon} size={17} />
+                    <span>{link.label}</span>
+                  </Link>
+                  {(!compact || canManageSegments) && (
+                    <ul className={s.subnav} aria-label="Subscribers pages">
+                      {!compact && (
+                        <li>
+                          <Link
+                            href={subscribersPath}
+                            aria-current={subscribersPage ? "page" : undefined}
+                            onClick={() => mobile.current?.close()}
+                          >
+                            <span>All subscribers</span>
+                          </Link>
+                        </li>
+                      )}
+                      {canManageSegments && (
+                        <li>
+                          <Link
+                            href={segmentsLink.href}
+                            title={segmentsLink.label}
+                            aria-label={segmentsLink.label}
+                            aria-current={segmentsPage ? "page" : undefined}
+                            onClick={() => mobile.current?.close()}
+                          >
+                            {compact && <Icon name="list" size={17} />}
+                            <span>{segmentsLink.label}</span>
+                          </Link>
+                        </li>
+                      )}
+                    </ul>
+                  )}
+                </div>
+              ) : (
                 <Link
                   href={link.href}
                   key={link.href}
                   title={link.label}
+                  className={s.navLink}
                   aria-current={pathname === link.href ? "page" : undefined}
                   onClick={() => mobile.current?.close()}
                 >
@@ -281,9 +334,10 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     );
   }
   const matches = [
-    ...navigation
-      .flatMap((g) => g.links)
-      .map((l) => ({ label: l.label, type: "Page", href: l.href })),
+    ...[
+      ...navigation.flatMap((g) => g.links),
+      ...(canManageSegments ? [segmentsLink] : []),
+    ].map(({ label, href }) => ({ label, type: "Page", href })),
     ...posts.map((post) => ({
       label: post.title,
       type: "Post",
@@ -308,7 +362,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       <dialog className={s.mobileDrawer} ref={mobile} aria-label="Dashboard navigation">
         {renderSidebar({ mobileView: true })}
       </dialog>
-      <div className={`${s.main} ${(allowed && pageStyle[pathname]) || ""}`}>
+      <div className={`${s.main} ${(allowed && (segmentsPage ? s.postsMain : pageStyle[pathname])) || ""}`}>
         <header className={s.header}>
           <div className={s.heading}>
             <Button
@@ -343,12 +397,12 @@ export function DashboardShell({ children }: { children: ReactNode }) {
           </div>
         </main>
       </div>
-      {message && (
+      {notification && !notification.path && (
         <div className={s.toast} role="status">
           <span className={s.toastIcon}>
             <Icon name="check" size={17} />
           </span>
-          <p>{message}</p>
+          <p>{notification.message}</p>
           <Button variant="ghost" aria-label="Dismiss notification" onClick={dismiss}>
             <Icon name="close" size={16} />
           </Button>

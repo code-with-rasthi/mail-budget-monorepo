@@ -58,6 +58,11 @@ const paths: Record<string, ReactNode> = {
       <path d="m3 6 9 7 9-7" />
     </>
   ),
+  mailWarning: <path d="M21 12V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h9m-10-12 8 6 8-6m0 8v3m0 3h.01" />,
+  cursorClick: <path d="m8 7 12 6-6 2-2.5 6L8 7Zm-4 5H2m5-7L5 3m6 1V2m4 4 2-2" />,
+  openRate: <path d="M5 19V11m7 8V6m7 13v-5M3 21h18" />,
+  userPlus: <path d="M15 21v-3a6 6 0 0 0-12 0v3m17-14v6m-3-3h6M12 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />,
+  mailOpen: <path d="M3 11.5a3 3 0 0 1 1-2.2l6-5.3a3 3 0 0 1 4 0l6 5.3a3 3 0 0 1 1 2.2V18a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zm5 5.5h8" />,
   domain: (
     <>
       <path d="m9 15 6-6m-8 4-2 2a4 4 0 0 0 6 6l3-3m-4-12 3-3a4 4 0 0 1 6 6l-2 2" />
@@ -85,6 +90,9 @@ const paths: Record<string, ReactNode> = {
     </>
   ),
   arrow: <path d="M4 12h16m-6-6 6 6-6 6" />,
+  refresh: <path d="M20 7v5h-5M4 17v-5h5m-4.3-2.5a8 8 0 0 1 13.2-3L20 12M4 12l2.1 5.5a8 8 0 0 0 13.2-3" />,
+  trendingDown: <path d="m3 6 6 6 4-4 8 8m-6 0h6v-6" />,
+  moon: <path d="M20.8 14.2A8.8 8.8 0 0 1 9.8 3.2a9 9 0 1 0 11 11Z" />,
   chevron: <path d="m9 5 7 7-7 7" />,
   down: <path d="m6 9 6 6 6-6" />,
   close: <path d="m6 6 12 12M6 18 18 6" />,
@@ -118,6 +126,8 @@ const paths: Record<string, ReactNode> = {
       <path d="M12 16V3m-5 5 5-5 5 5M4 16v5h16v-5" />
     </>
   ),
+  download: <path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5" />,
+  tag: <path d="M3 3h8l10 10-8 8L3 11V3Zm4.5 4.5h.01" />,
   external: (
     <>
       <path d="M14 3h7v7m0-7L10 14M10 3H3v18h18v-7" />

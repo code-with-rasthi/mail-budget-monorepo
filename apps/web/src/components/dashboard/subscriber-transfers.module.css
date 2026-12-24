@@ -61,3 +61,103 @@
   flex: none;
   margin-block-start: 4px;
 }
+
+.segmentExportModal {
+  border-radius: 16px;
+}
+.segmentExportModal > div:first-child {
+  padding: 22px 24px 4px;
+}
+.segmentExportModal > div:first-child > button {
+  width: 30px;
+  min-height: 30px;
+  padding: 5px;
+  background: var(--dashboard-canvas);
+  color: #52525a;
+}
+.segmentExportModal > div:last-child {
+  padding-inline: 24px;
+}
+.segmentExportBody {
+  gap: 17px;
+}
+.segmentExportIntro {
+  color: #626268;
+  font-size: 14px;
+  line-height: 20px;
+}
+.segmentExportColumns {
+  display: grid;
+  gap: 5px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.segmentExportColumns legend {
+  margin-block-end: 8px;
+  padding: 0;
+  color: #29292d;
+  font-size: 14px;
+  font-weight: 500;
+}
+.segmentExportChoice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+  color: #505056;
+  font-size: 14px;
+  line-height: 20px;
+  cursor: pointer;
+}
+.segmentExportChoice input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: inherit;
+}
+.segmentExportChoice:has(input:disabled) {
+  opacity: .6;
+  cursor: not-allowed;
+}
+@media (forced-colors: none) {
+  .segmentExportChoice input {
+    appearance: none;
+    display: grid;
+    place-items: center;
+    border: 1px solid #a8aebb;
+    border-radius: 5px;
+    background: var(--dashboard-card);
+  }
+  .segmentExportChoice input:checked {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+  .segmentExportChoice input:checked::before {
+    content: "";
+    width: 9px;
+    height: 5px;
+    border-left: 2px solid #fff;
+    border-bottom: 2px solid #fff;
+    transform: translateY(-1px) rotate(-45deg);
+  }
+}
+@media (pointer: coarse) {
+  .segmentExportChoice {
+    min-height: 44px;
+  }
+}
+.segmentExportModal .segmentExportActions {
+  gap: 12px;
+  margin-top: 0;
+}
+.segmentExportModal .segmentExportActions button {
+  min-height: 46px;
+  padding-inline: 24px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}

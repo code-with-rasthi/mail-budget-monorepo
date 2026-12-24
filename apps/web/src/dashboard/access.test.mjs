@@ -51,6 +51,11 @@ test("a hidden page can't be opened by its address either", () => {
   assert.equal(canOpen(as("Member"), "/dashboard/domains"), false);
   assert.equal(canOpen(as("Member"), "/dashboard/settings"), true);
   assert.equal(canOpen(as("Member"), "/dashboard/messages"), true);
+  // Pages below another follow its rule.
+  for (const page of ["segments", "segments/new"]) {
+    assert.equal(canOpen(as("Contributor"), "/dashboard/subscribers/" + page), false, page);
+    assert.equal(canOpen(as("Member"), "/dashboard/subscribers/" + page), true, page);
+  }
   // Sample publications have no permissions and show everything.
   assert.equal(canOpen({}, "/dashboard/domains"), true);
 });

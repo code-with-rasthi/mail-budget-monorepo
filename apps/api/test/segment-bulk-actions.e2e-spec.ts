@@ -2170,7 +2170,7 @@ describe('Segment bulk actions (e2e)', () => {
           }).expect(200);
         }
         return delivery;
-      }) as typeof originalFindUnique);
+      }) as unknown as typeof originalFindUnique);
 
       // SES event arriving while subscriber is deleted finishes cleanly without throwing.
       await expect(

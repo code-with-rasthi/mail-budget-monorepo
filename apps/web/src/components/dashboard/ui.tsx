@@ -45,11 +45,13 @@ export function Search({
   onChange,
   placeholder = "Search…",
   label,
+  disabled = false,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   label?: string;
+  disabled?: boolean;
 }) {
   return (
     <div className={s.search}>
@@ -57,12 +59,13 @@ export function Search({
       <input
         aria-label={label ?? placeholder}
         type="search"
+        disabled={disabled}
         value={value}
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
       />
       {value && (
-        <button type="button" aria-label="Clear search" onClick={() => onChange("")}>
+        <button type="button" aria-label="Clear search" disabled={disabled} onClick={() => onChange("")}>
           <Icon name="close" size={14} />
         </button>
       )}
@@ -158,11 +161,13 @@ export function Modal({
   children,
   onClose,
   wide = false,
+  className = "",
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   wide?: boolean;
+  className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -180,7 +185,7 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      className={s.dialog + (wide ? " " + s.wideDialog : "")}
+      className={`${s.dialog}${wide ? " " + s.wideDialog : ""} ${className}`}
       aria-label={title}
       onCancel={(e) => {
         e.preventDefault();
@@ -254,7 +259,7 @@ export function ChannelIcons({ channels }: { channels: ("web" | "email")[] }) {
               title={c === "web" ? "Website" : "Email"}
               aria-label={c === "web" ? "Website" : "Email"}
             >
-              <Icon name={c === "web" ? "globe" : "mail"} size={13} />
+              <Icon name={c === "web" ? "copy" : "mailOpen"} size={18} />
             </span>
           ))}
     </span>

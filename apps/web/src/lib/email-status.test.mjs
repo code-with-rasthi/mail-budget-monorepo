@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { describeEmailSend, sendButtonLabel, sendTimeText, suggestedTimeZone, toDeliveryStatus } from "./email-status.ts";
 
 const send = (patch) => ({
-  id: "s1", postId: "p1", subject: "Hello", audience: "FREE", status: "SENT", state: "sent",
+  id: "s1", postId: "p1", subject: "Hello", audience: "FREE", includeSegments: ["vip"], excludeSegments: ["new"], status: "SENT", state: "sent",
   scheduledAt: null, timeZone: null, undoMs: 0, canStartOver: false, fromAddress: "news@example.com",
   recipientCount: 3, sentCount: 3, failedCount: 0, deliveredCount: 2, openCount: 1, clickCount: 0,
   bounceCount: 1, complaintCount: 0, lastError: null, startedAt: null, completedAt: null,
@@ -16,6 +16,7 @@ test("a sent email shows its real numbers", () => {
   assert.deepEqual([status.recipientCount, status.deliveredCount, status.bouncedCount], [3, 2, 1]);
   assert.equal(status.canCancelUntil, undefined);
   assert.equal(status.message, undefined);
+  assert.deepEqual(status.audience, { audience: "FREE", emailIncludeSegments: ["vip"], emailExcludeSegments: ["new"] });
 });
 
 test("nothing is counted before the email starts, and the undo time follows this device's clock", () => {

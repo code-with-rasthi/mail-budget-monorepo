@@ -1,6 +1,8 @@
 import { POST_PLACEHOLDER } from "@/puck/website/placeholder-articles";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
+import { useSegmentsApi } from "./segment-source";
+import { demoCampaignCount, demoList, demoSavedAudience, saveDemoAudience } from "./segment-demo";
 import { listEmailTemplates } from "./email-templates-api";
 import { selectEmailTemplate } from "./email-template-selection";
 import { getEmailSettings } from "./email-settings-api";
@@ -8,6 +10,9 @@ import type { PostStatus } from "./model";
 import { deviceTimeZone, sendTimeText, type PostEmail } from "@/lib/email-status";
 import { getArticleWebsite } from "./website-api";
 import type { Article } from "@/puck/website/queries";
+import type { NewsletterData } from "@/puck/newsletter/model";
+import { audienceChanges, type AudienceSegment, type CampaignAudience } from "./campaign-audience-model";
+export { audienceChanges, type CampaignAudience } from "./campaign-audience-model";
 import { toArticle, type ApiFullPost } from "@/content/remote-post";
 import { publishWarning } from "@/content/sample-content";
 
@@ -27,6 +32,9 @@ export interface ApiPost {
   sendEmail: boolean;
   publishOnWeb: boolean;
   audience?: "EVERYONE" | "FREE" | "PAID";
+  emailAudience?: CampaignAudience["audience"] | null;
+  emailIncludeSegments?: string[];
+  emailExcludeSegments?: string[];
   reviewRequestedAt: string | null;
   publishedAt: string | null;
   createdAt: string;
@@ -127,7 +135,7 @@ export function usePosts(publicationId: string | undefined, enabled = true) {
       }
       return posts;
     })()
-      .then((posts) => active && setResult({ publicationId, load: { state: "ready", rows: posts.map(toPostRow) } }))
+      .then((posts) => active && setResult({ publicationId, load: { state: "ready", rows: posts.map((post) => toPostRow(withSampleAudience(publicationId, post))) } }))
       .catch((err: ApiError) => active && setResult({ publicationId, load: { state: "error", message: err.message } }));
     return () => {
       active = false;
@@ -177,7 +185,7 @@ export async function newPostTemplates(publicationId: string) {
   return { ...templates, ...selection };
 }
 
-export function createPost(
+export async function createPost(
   publicationId: string,
   fields: {
     title: string;
@@ -185,20 +193,73 @@ export function createPost(
     publishOnWeb: boolean;
     sendEmail: boolean;
     emailTemplateId: string;
+    emailLayout?: NewsletterData;
+    emailAudience?: CampaignAudience["audience"];
+    emailIncludeSegments?: string[];
+    emailExcludeSegments?: string[];
   },
 ) {
-  return api<ApiPost>(postsUrl(publicationId), { method: "POST", body: fields });
+  if (useSegmentsApi) return api<ApiPost>(postsUrl(publicationId), { method: "POST", body: fields });
+  const { emailAudience, emailIncludeSegments, emailExcludeSegments, ...body } = fields;
+  const post = await api<ApiPost>(postsUrl(publicationId), { method: "POST", body });
+  if (emailAudience !== undefined || emailIncludeSegments !== undefined || emailExcludeSegments !== undefined) {
+    saveDemoAudience(publicationId, post.id, audienceOf({ ...post, emailAudience, emailIncludeSegments, emailExcludeSegments }));
+  }
+  return withSampleAudience(publicationId, post);
 }
 
-export function updatePost(
+export async function updatePost(
   publicationId: string,
   post: ApiPost,
-  changes: Partial<Pick<ApiPost, "title" | "excerpt" | "publishOnWeb" | "sendEmail">>,
+  changes: Partial<Pick<ApiPost, "title" | "excerpt" | "publishOnWeb" | "sendEmail" | "emailAudience" | "emailIncludeSegments" | "emailExcludeSegments">>,
 ) {
-  return api<ApiPost>(postsUrl(publicationId) + "/" + post.id, {
-    method: "PATCH",
-    body: { version: post.version, ...changes },
-  });
+  const url = postsUrl(publicationId) + "/" + post.id;
+  if (useSegmentsApi) return api<ApiPost>(url, { method: "PATCH", body: { version: post.version, ...changes } });
+  const { emailAudience, emailIncludeSegments, emailExcludeSegments, ...body } = changes;
+  const updated = Object.keys(body).length
+    ? await api<ApiPost>(url, { method: "PATCH", body: { version: post.version, ...body } })
+    : post;
+  if (emailAudience !== undefined || emailIncludeSegments !== undefined || emailExcludeSegments !== undefined) {
+    const current = campaignAudienceFor(publicationId, post);
+    saveDemoAudience(publicationId, post.id, {
+      audience: emailAudience ?? current.audience,
+      emailIncludeSegments: emailIncludeSegments ?? current.emailIncludeSegments,
+      emailExcludeSegments: emailExcludeSegments ?? current.emailExcludeSegments,
+    });
+  }
+  return withSampleAudience(publicationId, updated);
+}
+
+export function audienceOf(post: Pick<ApiPost, "audience" | "emailAudience" | "emailIncludeSegments" | "emailExcludeSegments">): CampaignAudience {
+  return {
+    audience: post.emailAudience ?? post.audience ?? "EVERYONE",
+    emailIncludeSegments: post.emailIncludeSegments ?? [],
+    emailExcludeSegments: post.emailExcludeSegments ?? [],
+  };
+}
+export function campaignAudienceFor(publicationId: string, post: Pick<ApiPost, "id" | "audience" | "emailAudience" | "emailIncludeSegments" | "emailExcludeSegments">) {
+  return (!useSegmentsApi && typeof window !== "undefined" ? demoSavedAudience(publicationId, post.id) : undefined) ?? audienceOf(post);
+}
+function withSampleAudience(publicationId: string, post: ApiPost) {
+  return useSegmentsApi ? post : { ...post, ...audienceChanges(campaignAudienceFor(publicationId, post)) };
+}
+export async function listAudienceSegments(publicationId: string): Promise<AudienceSegment[]> {
+  if (!useSegmentsApi) return demoList(publicationId).map(({ id, name, _count }) => ({ id, name, members: _count.members }));
+  return api<AudienceSegment[]>(postsUrl(publicationId) + "/audience/segments");
+}
+export async function previewCampaignAudience(publicationId: string, body: CampaignAudience) {
+  if (!useSegmentsApi) return demoCampaignCount(publicationId, body);
+  return api<{ count: number }>(postsUrl(publicationId) + "/audience/preview", { method: "POST", body });
+}
+export async function listDraftsForSegment(publicationId: string) {
+  const items: ApiPost[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: { items: ApiPost[]; nextCursor: string | null } = await api(postsUrl(publicationId) + "?status=DRAFT&limit=100" + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
+    items.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return items.map((post) => withSampleAudience(publicationId, post));
 }
 
 /** The warning about leftover template content, or null when the post is ready to publish. */

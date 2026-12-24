@@ -6,6 +6,9 @@ export interface EmailSend {
   postId: string | null;
   subject: string;
   audience: EmailAudience;
+  /** The segments it was sent with, which the open draft may no longer have. */
+  includeSegments: string[];
+  excludeSegments: string[];
   status: "QUEUED" | "SENDING" | "SENT" | "FAILED" | "CANCELED";
   /** What to show. An email that can still be stopped already counts as sending. */
   state: EmailDeliveryStatus["state"];
@@ -76,7 +79,7 @@ export function toDeliveryStatus(send: EmailSend, now = Date.now()): EmailDelive
     id: send.id,
     state: send.state,
     subject: send.subject,
-    audience: send.audience,
+    audience: { audience: send.audience, emailIncludeSegments: send.includeSegments, emailExcludeSegments: send.excludeSegments },
     recipientCount: send.recipientCount,
     ...(send.scheduledAt ? { scheduledAt: send.scheduledAt } : {}),
     ...(send.timeZone ? { timeZone: send.timeZone } : {}),

@@ -169,7 +169,7 @@ function posts(publicationId: string, small: boolean): Post[] {
     channels: index === 5 || index === 11 ? [] : index === 3 ? ["email"] : ["web", "email"],
   }));
 }
-function subscribers(publicationId: string, count: number): Subscriber[] {
+export function createSampleSubscribers(publicationId: string, count: number): Subscriber[] {
   return Array.from({ length: count }, (_, i) => ({
     id: publicationId + "-subscriber-" + i,
     publicationId,
@@ -281,7 +281,7 @@ export function createDashboardState(seeds: SampleSeed[] = DEMO_SEEDS): Dashboar
       ? seeds.flatMap((seed) => posts(seed.publication.id, seed.size === "small"))
       : [],
     subscribers: seeds.flatMap((seed) =>
-      subscribers(seed.publication.id, seed.size === "full" ? 12480 : 240),
+      createSampleSubscribers(seed.publication.id, seed.size === "full" ? 12480 : 240),
     ),
     assets: full.flatMap((seed) => assets(seed.publication.id)),
     templates: templates.map((t) =>
