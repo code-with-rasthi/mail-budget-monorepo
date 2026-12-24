@@ -156,8 +156,24 @@ One-time setup:
 ```bash
 pnpm cdk diff --all
 pnpm cdk deploy MoneyvaaApp   # new images; the new task joins the tunnel before the old one stops
-pnpm migrate                  # only when the release adds Prisma migrations
 ```
+
+When the release adds Prisma migrations, run them before the new version starts, so it never runs
+without its tables. The old version keeps serving visitors meanwhile, so this is only safe for
+migrations that just add things. Pick a release name, such as `send-window`, and use it throughout:
+
+```bash
+aws rds create-db-snapshot --db-instance-identifier <DatabaseId> --db-snapshot-identifier before-<release>
+pnpm cdk deploy MoneyvaaApp --exclusively --method=prepare-change-set --change-set-name <release>   # builds, starts nothing
+aws rds wait db-snapshot-available --db-snapshot-identifier before-<release>
+pnpm migrate:before <release> --check   # changes nothing
+pnpm migrate:before <release>           # stop here if this fails
+aws cloudformation execute-change-set --stack-name MoneyvaaApp --change-set-name <release>
+aws cloudformation wait stack-update-complete --stack-name MoneyvaaApp
+```
+
+`pnpm migrate` runs the image that is already deployed, so use it only after a deploy. The snapshot
+stays until someone deletes it.
 
 A deployment whose new task fails its health checks rolls back on its own (ECS circuit breaker).
 After changing a secret, restart the app to pick it up:
