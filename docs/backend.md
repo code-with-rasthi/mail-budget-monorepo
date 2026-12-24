@@ -191,6 +191,7 @@ What happens to a post that changes while its email waits:
 
 Other rules:
 
+- The Send window suggests the publication's time zone, or the device's while the publication is still on the default UTC. The Posts list shows times in the device's time zone and names it.
 - `email_send_plans` holds the chosen time zone and template version, `test_emails` the test emails of the last 24 hours for the limits: 30 an hour per publication and 20 a day per address. Tests to your own address are not limited this way, only by the general request limit. Bounced, complained and suppressed addresses are refused. Tests never contain a subscriber's unsubscribe link.
 - An editor opened before Send existed gets `409 use_send` when it publishes a post for the first time, because it still promises an email.
 - Delivered and bounced counts come from SES events. Locally emails are only written to the log, so these stay 0.

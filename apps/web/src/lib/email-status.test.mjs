@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { describeEmailSend, sendButtonLabel, toDeliveryStatus } from "./email-status.ts";
+import { describeEmailSend, sendButtonLabel, sendTimeText, suggestedTimeZone, toDeliveryStatus } from "./email-status.ts";
 
 const send = (patch) => ({
   id: "s1", postId: "p1", subject: "Hello", audience: "FREE", status: "SENT", state: "sent",
@@ -33,6 +33,13 @@ test("a scheduled email carries its time and zone", () => {
   assert.equal(status.scheduledAt, "2027-01-01T22:00:00.000Z");
   assert.equal(status.timeZone, "Australia/Sydney");
   assert.match(describeEmailSend(planned), /2 Jan 2027.*09:00.*Australia\/Sydney/);
+});
+
+test("a publication still on UTC gets this device's time zone suggested", () => {
+  const zone = (publication) => suggestedTimeZone(publication, "Asia/Kolkata");
+  assert.equal(zone("Australia/Sydney"), "Australia/Sydney");
+  assert.deepEqual(["UTC", "Etc/UTC", undefined, "Not/AZone"].map(zone), Array(4).fill("Asia/Kolkata"));
+  assert.match(sendTimeText("2026-12-25T22:00:00.000Z", "Asia/Kolkata"), /26 Dec 2026.*03:30 \(Asia\/Kolkata\)/);
 });
 
 test("a failed email says why, and whether it can start over", () => {

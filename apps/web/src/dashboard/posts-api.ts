@@ -5,7 +5,7 @@ import { listEmailTemplates } from "./email-templates-api";
 import { selectEmailTemplate } from "./email-template-selection";
 import { getEmailSettings } from "./email-settings-api";
 import type { PostStatus } from "./model";
-import { sendTimeText, type PostEmail } from "@/lib/email-status";
+import { deviceTimeZone, sendTimeText, type PostEmail } from "@/lib/email-status";
 import { getArticleWebsite } from "./website-api";
 import type { Article } from "@/puck/website/queries";
 import { toArticle, type ApiFullPost } from "@/content/remote-post";
@@ -74,7 +74,7 @@ export function toPostRow(post: ApiPost): PostRow {
   const changes = live && !!post.published && post.published.sourceVersion !== post.version;
   const note =
     email?.state === "scheduled" && email.scheduledAt
-      ? "Email goes out " + sendTimeText(email.scheduledAt)
+      ? "Email goes out " + sendTimeText(email.scheduledAt, deviceTimeZone())
       : post.status === "SCHEDULED"
       ? "Email is about to go out"
       : post.status === "ARCHIVED"

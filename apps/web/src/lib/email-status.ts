@@ -41,6 +41,21 @@ export type PostEmail = {
 const count = (value: number, word: string) =>
   value.toLocaleString("en") + " " + word + (value === 1 ? "" : "s");
 
+export const deviceTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+/**
+ * The time zone to suggest for scheduling: the publication's own. Every publication starts
+ * on UTC, so that means nobody chose one, and this device's is the better guess.
+ */
+export function suggestedTimeZone(publicationZone: string | undefined, deviceZone = deviceTimeZone()) {
+  try {
+    const zone = publicationZone && new Intl.DateTimeFormat("en", { timeZone: publicationZone }).resolvedOptions().timeZone;
+    return zone && zone !== "UTC" ? zone : deviceZone;
+  } catch {
+    return deviceZone;
+  }
+}
+
 /** "Fri, 25 Dec 2026, 09:00 (Australia/Sydney)" */
 export function sendTimeText(scheduledAt: string, timeZone?: string | null) {
   const text = new Date(scheduledAt).toLocaleString("en-GB", {

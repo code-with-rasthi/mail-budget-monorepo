@@ -7,6 +7,7 @@ import {
   EMAIL_AUDIENCES, localDateKey, localTimeKey, MAX_TEST_RECIPIENTS, reviewEmail, scheduleTime, testRecipients,
   type DeliveryCheck, type EmailAudience, type EmailDeliveryActions, type EmailDeliveryStatus, type EmailDispatch,
 } from "./email-delivery";
+import { deviceTimeZone, suggestedTimeZone } from "../lib/email-status";
 import type { ArticleDocument, NewsletterDesign } from "./model";
 import type { EmailFooterPublication } from "../puck/newsletter/footer";
 import shell from "../components/editor/editor-shell.module.css";
@@ -45,14 +46,8 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
   const [acceptedWarnings, setAcceptedWarnings] = useState(false);
   const [addresses, setAddresses] = useState([testAddress]);
   const [testFrom, setTestFrom] = useState<"review" | "editor">(initial === "test" ? "editor" : "review");
-  const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  const [zone, setZone] = useState(() => {
-    try {
-      return timeZone ? new Intl.DateTimeFormat(undefined, { timeZone }).resolvedOptions().timeZone : localZone;
-    } catch {
-      return localZone;
-    }
-  });
+  const localZone = deviceTimeZone();
+  const [zone, setZone] = useState(() => suggestedTimeZone(timeZone));
   const [date, setDate] = useState(() => localDateKey(new Date(Date.now() + 86_400_000), zone));
   const [time, setTime] = useState("09:00");
   const [when, setWhen] = useState<"now" | "later">("later");

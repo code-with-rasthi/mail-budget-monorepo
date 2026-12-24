@@ -66,7 +66,7 @@ export type RemotePost = {
   onWeb: boolean;
   /** The one time this post was, or will be, emailed. */
   email: PostEmail;
-  /** The publication's time zone, suggested when scheduling. */
+  /** The publication's time zone, suggested when scheduling unless it is still UTC. */
   timeZone: string;
   /** Live, but the draft has edits that aren't published yet. */
   changesNotLive: boolean;
