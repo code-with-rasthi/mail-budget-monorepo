@@ -212,10 +212,12 @@ describe('Auth (e2e)', () => {
         .expect(200);
       const newRefresh = cookieValue(refreshed, 'mb_refresh')!;
       expect(newRefresh).not.toBe(refresh);
-      await http()
+      const late = await http()
         .post('/v1/auth/refresh')
         .set('Cookie', `mb_refresh=${refresh}`)
         .expect(401);
+      // A late duplicate must not wipe the cookies the first request just renewed.
+      expect(cookiesOf(late)).toEqual([]);
 
       // Logout revokes the session.
       await http()
