@@ -32,8 +32,12 @@ import {
 } from './website.schemas.js';
 import { WebsiteService } from './website.service.js';
 
-/** Any member can read the website drafts; owners, admins and editors change and publish them. */
+/**
+ * Members and above read, change and publish the website. Contributors get only
+ * what previewing a post needs (article-preview).
+ */
 @Controller('publications/:publicationId/website')
+@RequirePermission('website.edit')
 export class WebsiteController {
   constructor(private readonly website: WebsiteService) {}
 
@@ -43,13 +47,11 @@ export class WebsiteController {
   }
 
   @Post()
-  @RequirePermission('website.edit')
   createBlank(@CurrentMembership() m: Membership) {
     return this.website.createBlank(m);
   }
 
   @Post('apply-template')
-  @RequirePermission('website.edit')
   @HttpCode(200)
   applyTemplate(
     @CurrentMembership() m: Membership,
@@ -60,13 +62,19 @@ export class WebsiteController {
   }
 
   @Post('publish')
-  @RequirePermission('website.edit')
   @HttpCode(200)
   publish(
     @CurrentMembership() m: Membership,
     @Body({ schema: publishWebsiteSchema }) body: { revision: number },
   ) {
     return this.website.publish(m, body.revision);
+  }
+
+  /** The article layout, header and footer around a post, with page links but no page content. */
+  @Get('article-preview')
+  @RequirePermission('posts.edit')
+  articlePreview(@CurrentMembership() m: Membership) {
+    return this.website.articlePreview(m.publicationId);
   }
 
   @Get('versions')
@@ -100,7 +108,6 @@ export class WebsiteController {
   }
 
   @Post('pages')
-  @RequirePermission('website.edit')
   createPage(
     @CurrentMembership() m: Membership,
     @Body({ schema: createPageSchema }) body: CreatePageInput,
@@ -109,7 +116,6 @@ export class WebsiteController {
   }
 
   @Put('pages/order')
-  @RequirePermission('website.edit')
   reorder(
     @CurrentMembership() m: Membership,
     @Body({ schema: reorderPagesSchema }) body: { pageIds: string[] },
@@ -126,7 +132,6 @@ export class WebsiteController {
   }
 
   @Patch('pages/:pageId')
-  @RequirePermission('website.edit')
   updatePage(
     @CurrentMembership() m: Membership,
     @Param('pageId', { schema: uuidParam }) pageId: string,
@@ -136,7 +141,6 @@ export class WebsiteController {
   }
 
   @Delete('pages/:pageId')
-  @RequirePermission('website.edit')
   @HttpCode(204)
   async deletePage(
     @CurrentMembership() m: Membership,
@@ -154,7 +158,6 @@ export class WebsiteController {
   }
 
   @Put('parts/:part')
-  @RequirePermission('website.edit')
   updatePart(
     @CurrentMembership() m: Membership,
     @Param('part', { schema: partParam }) part: PartKey,

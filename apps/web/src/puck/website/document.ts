@@ -23,7 +23,7 @@ export const starterWebsite: WebsiteData = {
             props: {
               id: "eyebrow",
               name: "Publication name",
-              text: "THE BUDGETLY LETTER",
+              text: "THE PUBLINN LETTER",
               style: websiteStyle("Text", {
                 fontSize: 11,
                 letterSpacing: 2,

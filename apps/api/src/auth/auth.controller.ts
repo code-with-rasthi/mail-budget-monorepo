@@ -216,16 +216,13 @@ export class AuthController {
   ) {
     const token = req.cookies?.[REFRESH_COOKIE] as string | undefined;
     if (!token) throw new UnauthorizedException('Not signed in');
-    try {
-      setSessionCookies(
-        res,
-        await this.auth.refresh(token),
-        this.secureCookies,
-      );
-    } catch (err) {
-      clearSessionCookies(res, this.secureCookies);
-      throw err;
-    }
+    // On failure the cookies stay: another request may have just renewed them, and
+    // clearing them here would sign the person out. A dead cookie does no harm.
+    setSessionCookies(
+      res,
+      await this.auth.refresh(token),
+      this.secureCookies,
+    );
     return { ok: true };
   }
 

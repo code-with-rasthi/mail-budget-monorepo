@@ -33,8 +33,7 @@ import { FormsService } from './forms.service.js';
 
 /**
  * The forms on a publication's published website and their responses.
- * Responses hold visitors' personal data: owners, admins and editors read
- * them; owners and admins rename, pause and delete.
+ * Responses hold visitors' personal data, so contributors have no access.
  */
 @Controller('publications/:publicationId/forms')
 export class FormsController {
@@ -77,6 +76,16 @@ export class FormsController {
     return this.forms.submissions(m.publicationId, formId, query);
   }
 
+  @Get(':formId/submissions/:submissionId')
+  @RequirePermission('forms.read')
+  submission(
+    @CurrentMembership() m: Membership,
+    @Param('formId', { schema: uuidParam }) formId: string,
+    @Param('submissionId', { schema: uuidParam }) submissionId: string,
+  ) {
+    return this.forms.submission(m.publicationId, formId, submissionId);
+  }
+
   @Delete(':formId/submissions/:submissionId')
   @RequirePermission('forms.manage')
   @HttpCode(204)
@@ -101,7 +110,7 @@ export class PublicFormsController {
   async submit(
     @Param('formId', { schema: uuidParam }) formId: string,
     @Body({ schema: submitFormSchema })
-    body: { values: Record<string, unknown> },
+    body: { values: Record<string, unknown>; trap?: string },
     @Headers('idempotency-key') rawKey: string | undefined,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
@@ -115,6 +124,7 @@ export class PublicFormsController {
       );
     const result = await this.forms.submit(formId, body.values, {
       idempotencyKey: key.data,
+      trap: body.trap,
       ip: req.ip,
       userAgent: req.headers['user-agent'],
     });

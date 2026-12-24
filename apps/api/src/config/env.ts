@@ -47,9 +47,28 @@ export const envSchema = z.object({
   GOOGLE_CLIENT_ID: optional,
   GOOGLE_CLIENT_SECRET: optional,
 
-  // Transactional email for team invitations and mailbox verification.
-  RESEND_API_KEY: optional,
-  INVITATION_EMAIL_FROM: optional,
+  // Writers' own website domains via Cloudflare for SaaS. The token needs only
+  // "SSL and Certificates: Edit" on the zone. Without both, domains are
+  // simulated outside production and unavailable in production.
+  CLOUDFLARE_API_TOKEN: optional,
+  CLOUDFLARE_ZONE_ID: optional,
+  // Hostname writers point their CNAME at; defaults to sites.<SITE_DOMAIN>.
+  CUSTOM_DOMAIN_TARGET: optional,
+
+  // Email through Amazon SES. With SES_CONFIGURATION_SET set, emails go to SES (credentials
+  // come from the task role); without it they're only logged outside production and
+  // unavailable in production.
+  AWS_REGION: optional,
+  SES_CONFIGURATION_SET: optional,
+  // Newsletters of publications without a verified domain of their own are sent from
+  // <slug>@<this>. Defaults to news.<SITE_DOMAIN>, kept apart from sign-in email.
+  NEWSLETTER_FROM_DOMAIN: optional,
+  // SES delivery, bounce, complaint, open and click events (SNS -> SQS). Unset: not read.
+  EMAIL_EVENTS_QUEUE_URL: optional,
+  // The web app renders newsletters (same renderer as the editor's preview). The token
+  // keeps that internal route private; the web app must have the same RENDER_TOKEN.
+  RENDER_URL: z.url().default('http://localhost:3000/internal/render-email'),
+  RENDER_TOKEN: optional,
 
   // Media storage, from the Cloudinary console: cloudinary://<api_key>:<api_secret>@<cloud_name>.
   // Uploads are turned off while it is unset.

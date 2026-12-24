@@ -1,328 +1,533 @@
 "use client";
-
-import { useState, type FormEvent } from "react";
-import { makeId, type Domain } from "@/dashboard/model";
+import { useCallback, useEffect, useState } from "react";
 import { useDashboard } from "@/dashboard/store";
+import { ApiError } from "@/lib/api";
+import {
+  addDomain,
+  checkDomain,
+  checkForwarding,
+  listDomains,
+  removeDomain,
+  type ApiDomain,
+  type DomainList,
+  type Forwarding,
+} from "@/lib/domains";
 import { siteUrl } from "@/lib/publication";
+import { CopyValue, DnsTable } from "./dns-table";
+import { SendingSection } from "./sending-domain";
 import { Icon } from "./icon";
 import { Badge, Button, Field, Modal, Panel } from "./ui";
 import s from "./dashboard.module.css";
 
-const purposes = {
-  website: {
-    title: "Website",
-    description: "Give your publication’s website a custom address.",
-    records: [
-      { type: "CNAME", host: "www", value: "sites.mailbudget.example" },
-      { type: "TXT", host: "_site-verification", value: "sample-site-verification" },
-    ],
-  },
-  email: {
-    title: "Email sending",
-    description: "Send newsletters from an address on your own domain.",
-    records: [
-      { type: "CNAME", host: "mail-preview", value: "send.mailbudget.example" },
-      { type: "TXT", host: "_sender-verification", value: "sample-sender-verification" },
-    ],
-  },
+const STATUS_LABEL: Record<ApiDomain["status"], string> = {
+  PENDING: "Pending",
+  VERIFIED: "Active",
+  FAILED: "Failed",
 };
+// While a domain waits for DNS, the page re-reads it this often (the API checks every minute).
+const POLL_MS = 20_000;
 
-const addedDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
-
+/** A writer's own website domain, connected through one CNAME record. */
 export function DomainsScreen() {
-  const { publication } = useDashboard();
-  return <PublicationDomains key={publication.id} />;
-}
-
-function PublicationDomains() {
-  const { publication, domains, setState, notify, record } = useDashboard();
+  const { publication, notify, record } = useDashboard();
+  const canManage = publication.permissions
+    ? publication.permissions.includes("domains.manage")
+    : true;
+  // Kept with the publication it belongs to, so switching publications shows "Loading…".
+  const [loaded, setLoaded] = useState<{ publicationId: string; list: DomainList } | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const list = loaded?.publicationId === publication.id ? loaded.list : null;
+  const setList = (update: (l: DomainList) => DomainList) =>
+    setLoaded((cur) => cur && { ...cur, list: update(cur.list) });
   const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<Domain | null>(null);
-  const [error, setError] = useState("");
-  const [selectedId, setSelectedId] = useState<string>();
-  const [failedChecks, setFailedChecks] = useState<Set<string>>(() => new Set());
-  const site = new URL(siteUrl(publication.slug));
-  const canManage = publication.permissions?.includes("domains.manage") ?? true;
-  const selected = domains.find((domain) => domain.id === selectedId)
-    ?? domains.find((domain) => domain.status === "Pending");
-  const failed = selected?.status === "Pending" && failedChecks.has(selected.id);
+  const [removing, setRemoving] = useState<ApiDomain | null>(null);
+  const freeAddress = new URL(siteUrl(publication.slug)).host;
 
-  function openConnect() {
-    setError("");
-    setAdding(true);
-  }
-
-  function add(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const name = String(form.get("domain")).trim().toLowerCase();
-    if (!/^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(name)) {
-      setError("Enter a domain such as journal.example.com, without a protocol, port or path.");
-      return;
-    }
-    if (name === site.hostname || domains.some((domain) => domain.name === name)) {
-      setError("This domain is already listed for your publication.");
-      return;
-    }
-    const domain: Domain = {
-      id: makeId("domain"),
-      publicationId: publication.id,
-      name,
-      purpose: form.get("purpose") === "email" ? "email" : "website",
-      status: "Pending",
-      addedAt: new Date().toISOString(),
-    };
-    setState((state) => ({ ...state, domains: [...state.domains, domain] }));
-    setSelectedId(domain.id);
-    setAdding(false);
-    record("Added " + name + " as a demo domain.");
-    notify("Demo domain added for this dashboard session.");
-  }
-
-  function setStatus(domain: Domain, status: Domain["status"]) {
-    setState((state) => ({
-      ...state,
-      domains: state.domains.map((entry) =>
-        entry.id === domain.id && entry.publicationId === publication.id
-          ? { ...entry, status }
-          : entry,
-      ),
-    }));
-    setFailedChecks((previous) => {
-      const next = new Set(previous);
-      next.delete(domain.id);
-      return next;
-    });
-  }
-
-  async function copyAddress() {
+  const load = useCallback(async () => {
     try {
-      await navigator.clipboard.writeText(site.href);
-      notify("Publication address copied.");
-    } catch {
-      notify("Couldn’t copy the address. You can copy it from the link.");
+      const fresh = await listDomains(publication.id);
+      setLoaded({ publicationId: publication.id, list: fresh });
+      setLoadError("");
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Couldn’t load your domains.");
     }
-  }
+  }, [publication.id]);
 
-  const connectButton = canManage && (
-    <Button variant="primary" onClick={openConnect}>
-      <Icon name="plus" size={15} /> Connect domain
-    </Button>
-  );
-  const builtInAddress = (
-    <div className={s.domainName}>
-      <span className={s.sitePageIcon}><Icon name="globe" size={18} /></span>
-      <div>
-        <a href={site.href} target="_blank" rel="noreferrer">{site.host}</a>
-        <small>Built-in publication address</small>
-      </div>
-    </div>
-  );
-  const copyButton = (
-    <Button variant="ghost" onClick={copyAddress} aria-label="Copy publication address">
-      <Icon name="copy" size={16} />
-    </Button>
-  );
-  const setup = selected && (
-    <DomainSetup
-      domain={selected}
-      failed={failed}
-      canManage={canManage}
-      onCheck={() => setFailedChecks((previous) => new Set(previous).add(selected.id))}
-      onVerify={() => {
-        setStatus(selected, "Demo verified");
-        setSelectedId(selected.id);
-        notify("Demo verification complete.");
-      }}
-      onReset={() => setStatus(selected, "Pending")}
-    />
-  );
+  useEffect(() => {
+    let active = true;
+    listDomains(publication.id)
+      .then((fresh) => active && setLoaded({ publicationId: publication.id, list: fresh }))
+      .catch(
+        (err) =>
+          active &&
+          setLoadError(err instanceof Error ? err.message : "Couldn’t load your domains."),
+      );
+    return () => {
+      active = false;
+    };
+  }, [publication.id]);
+
+  const waiting = list?.domains.some((d) => d.status !== "VERIFIED") ?? false;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  }, [waiting, load]);
+
+  const replace = (domain: ApiDomain) =>
+    setList((l) => ({ ...l, domains: l.domains.map((d) => (d.id === domain.id ? domain : d)) }));
+
+  const domain = list?.domains[0] ?? null;
+  const verified = domain?.status === "VERIFIED";
 
   return (
     <div className={s.domainStack}>
-      {failed && setup}
-      {domains.length ? (
+      <Panel className={s.domainPanel}>
+        <div className={s.domainHeading}>
+          <div>
+            <h2>Website address</h2>
+            <p>Where readers find your publication.</p>
+          </div>
+          {canManage && list?.available && !domain && (
+            <Button variant="primary" onClick={() => setAdding(true)}>
+              <Icon name="plus" size={15} /> Connect domain
+            </Button>
+          )}
+        </div>
+        <div className={s.domainAddress}>
+          <div className={s.domainName}>
+            <span className={s.sitePageIcon}>
+              <Icon name="globe" size={18} />
+            </span>
+            <div>
+              <a href={siteUrl(publication.slug)} target="_blank" rel="noopener noreferrer">
+                {freeAddress}
+              </a>
+              <small>
+                {verified
+                  ? "Free address · Readers are sent on to " + domain.hostname
+                  : "Free address · Always included"}
+              </small>
+            </div>
+          </div>
+          <Badge status="Active" />
+        </div>
+        {list && !list.available && (
+          <p className={s.domainWarning}>Custom domains aren’t available on this server yet.</p>
+        )}
+      </Panel>
+
+      {loadError && (
+        <p className={s.error} role="alert">
+          {loadError}{" "}
+          <button type="button" className={s.linkButton} onClick={() => void load()}>
+            Try again
+          </button>
+        </p>
+      )}
+      {!list && !loadError && <p className={s.muted}>Loading your domains…</p>}
+
+      {list && domain && (
+        <DomainCard
+          key={domain.id}
+          domain={domain}
+          target={list.target}
+          canManage={canManage}
+          onChange={replace}
+          onRemove={() => setRemoving(domain)}
+        />
+      )}
+
+      {list?.available && !verified && (
         <Panel className={s.domainPanel}>
           <div className={s.domainHeading}>
-            <div>
-              <h2>Your domains</h2>
-              <p>Manage addresses for your website and newsletter.</p>
-            </div>
-            {connectButton}
+            <h2>How connecting a domain works</h2>
           </div>
-          <div className={s.tableScroll}>
-            <table className={s.table + " " + s.domainTable} role="table" aria-label="Your domains">
-              <thead role="rowgroup">
-                <tr role="row">
-                  <th role="columnheader" scope="col">Domain</th>
-                  <th role="columnheader" scope="col">Used for</th>
-                  <th role="columnheader" scope="col">Status</th>
-                  <th role="columnheader" scope="col">SSL</th>
-                  <th role="columnheader" scope="col">Added</th>
-                  <th role="columnheader" scope="col">Actions</th>
-                </tr>
-              </thead>
-              <tbody role="rowgroup">
-                {domains.map((domain) => (
-                  <tr key={domain.id} role="row">
-                    <th role="rowheader" scope="row">
-                      <div className={s.domainName}>
-                        <span className={s.sitePageIcon}>
-                          <Icon name={domain.purpose === "email" ? "mail" : "globe"} size={18} />
-                        </span>
-                        <div>{domain.name}<small>Custom domain demo</small></div>
-                      </div>
-                    </th>
-                    <td role="cell" data-label="Used for">{purposes[domain.purpose ?? "website"].title}</td>
-                    <td role="cell" data-label="Status"><Badge status={domain.status === "Pending" ? "Demo pending" : domain.status} /></td>
-                    <td role="cell" data-label="SSL">—</td>
-                    <td role="cell" data-label="Added">{domain.addedAt ? addedDate.format(new Date(domain.addedAt)) : "—"}</td>
-                    <td role="cell">
-                      <div className={s.domainActions}>
-                        <Button onClick={() => setSelectedId(domain.id)} aria-label={`View records for ${domain.name}`}>
-                          View records
-                        </Button>
-                        {canManage && (
-                          <Button variant="ghost" aria-label={`Remove ${domain.name}`} onClick={() => setRemoving(domain)}>
-                            <Icon name="trash" size={16} />
-                          </Button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-                <tr role="row">
-                  <th role="rowheader" scope="row">{builtInAddress}</th>
-                  <td role="cell" data-label="Used for">Website</td>
-                  <td role="cell" data-label="Status"><Badge status="Built-in" /></td>
-                  <td role="cell" data-label="SSL">{site.protocol === "https:" ? "HTTPS" : "—"}</td>
-                  <td role="cell" data-label="Added">—</td>
-                  <td role="cell">{copyButton}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+          <ol className={s.domainSteps}>
+            <li>
+              Enter a domain you own. With a main domain such as yourname.com, your site goes live
+              at www.yourname.com. With a subdomain such as news.yourname.com, it goes live there.
+            </li>
+            <li>
+              Where your domain is managed (GoDaddy, Namecheap, Cloudflare…), add a CNAME record
+              pointing it to <strong>{list.target}</strong>.
+            </li>
+            <li>
+              We check it automatically and set up HTTPS. This usually takes a few minutes, and up
+              to 24 hours while DNS updates.
+            </li>
+            <li>
+              For a main domain, also forward yourname.com to www.yourname.com at your provider, so
+              both addresses reach your site.
+            </li>
+          </ol>
+          {list.simulated && (
+            <p className={s.domainWarning}>
+              Development server: verification is simulated and succeeds on the first check. No DNS
+              is checked.
+            </p>
+          )}
         </Panel>
-      ) : (
-        <>
-          <Panel className={s.domainPanel}>
-            <div className={s.empty + " " + s.domainEmpty}>
-              <span className={s.emptyIcon}><Icon name="globe" size={24} /></span>
-              <h2>Use your own domain</h2>
-              <p>Preview how to connect a custom address for your website or newsletter.</p>
-              {connectButton}
-            </div>
-          </Panel>
-          <Panel className={s.domainPanel}>
-            <div className={s.domainHeading}>
-              <h2>Your built-in address</h2>
-            </div>
-            <div className={s.domainAddress}>{builtInAddress}{copyButton}</div>
-          </Panel>
-        </>
       )}
-      {!failed && setup}
-      {canManage && adding && (
-        <Modal title="Connect a domain" onClose={() => setAdding(false)}>
-          <form onSubmit={add}>
-            <Field label="Domain name" hint="Enter the hostname only." error={error}>
-              <input name="domain" placeholder="journal.example.com" required maxLength={253} autoCapitalize="none" spellCheck={false} />
-            </Field>
-            <fieldset className={s.domainPurposes}>
-              <legend>What will you use it for?</legend>
-              {Object.entries(purposes).map(([purpose, { title, description }]) => (
-                <label key={purpose}>
-                  <input type="radio" name="purpose" value={purpose} defaultChecked={purpose === "website"} />
-                  <span><strong>{title}</strong><small>{description}</small></span>
-                </label>
-              ))}
-            </fieldset>
-            <p className={s.domainNote}>Custom domains and DNS checks use sample data in this dashboard session.</p>
-            <div className={s.formActions}>
-              <Button onClick={() => setAdding(false)}>Cancel</Button>
-              <Button type="submit" variant="primary">Continue</Button>
-            </div>
-          </form>
-        </Modal>
+
+      <SendingSection canManage={canManage} />
+
+      {!canManage && (
+        <p className={s.domainNote}>Only Admins and the Owner can add or remove domains.</p>
       )}
-      {canManage && removing && (
-        <Modal title="Remove demo domain?" onClose={() => setRemoving(null)}>
-          <p className={s.domainNote}>{removing.name} will be removed from this dashboard session.</p>
-          <div className={s.formActions}>
-            <Button onClick={() => setRemoving(null)}>Cancel</Button>
-            <Button variant="danger" onClick={() => {
-              setState((state) => ({
-                ...state,
-                domains: state.domains.filter((domain) =>
-                  domain.id !== removing.id || domain.publicationId !== publication.id,
-                ),
-              }));
-              setRemoving(null);
-              notify("Demo domain removed.");
-            }}>Remove domain</Button>
-          </div>
-        </Modal>
+
+      {adding && (
+        <AddDomain
+          onClose={() => setAdding(false)}
+          onAdded={(added) => {
+            setList((l) => ({ ...l, domains: [...l.domains, added] }));
+            record("Added the domain " + added.hostname + ".");
+            notify(
+              added.mainDomain
+                ? "Your site will be at " + added.hostname + ". Now follow the steps below."
+                : "Domain added. Now add the CNAME record shown below.",
+            );
+            setAdding(false);
+          }}
+        />
+      )}
+      {removing && (
+        <RemoveDomain
+          domain={removing}
+          freeAddress={freeAddress}
+          onClose={() => setRemoving(null)}
+          onRemoved={() => {
+            setList((l) => ({ ...l, domains: l.domains.filter((d) => d.id !== removing.id) }));
+            record("Removed the domain " + removing.hostname + ".");
+            notify(removing.hostname + " was removed.");
+            setRemoving(null);
+          }}
+        />
       )}
     </div>
   );
 }
 
-function DomainSetup({ domain, failed, canManage, onCheck, onVerify, onReset }: {
-  domain: Domain;
-  failed: boolean;
+function DomainCard({
+  domain,
+  target,
+  canManage,
+  onChange,
+  onRemove,
+}: {
+  domain: ApiDomain;
+  target: string;
   canManage: boolean;
-  onCheck: () => void;
-  onVerify: () => void;
-  onReset: () => void;
+  onChange: (d: ApiDomain) => void;
+  onRemove: () => void;
 }) {
-  const verified = domain.status === "Demo verified";
-  const { records } = purposes[domain.purpose ?? "website"];
+  const { publication, notify } = useDashboard();
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState("");
+  const verified = domain.status === "VERIFIED";
+  const { mainDomain } = domain;
+  const forwarding = useForwarding(publication.id, domain);
+
+  async function check() {
+    setChecking(true);
+    setError("");
+    if (mainDomain) void forwarding.check();
+    try {
+      const updated = await checkDomain(publication.id, domain.id);
+      onChange(updated);
+      if (updated.status === "VERIFIED" && !verified) notify(domain.hostname + " is live.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn’t check the domain.");
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  const routing = domain.dnsRecords.filter((r) => r.purpose === "routing");
+  const ownership = domain.dnsRecords.filter((r) => r.purpose === "ownership");
 
   return (
     <Panel className={s.domainPanel}>
       <div className={s.domainHeading}>
         <div>
-          <h2>{verified ? "Sample records for " : "Finish setting up "}{domain.name}</h2>
-          <p>These sample records illustrate the setup flow for a custom domain.</p>
-        </div>
-        {canManage && (
-          <div className={s.domainActions}>
+          <h2>
             {verified ? (
-              <Button onClick={onReset}>Reset demo</Button>
+              <a href={domain.url} target="_blank" rel="noopener noreferrer">
+                {domain.hostname}
+              </a>
             ) : (
-              <Button variant="primary" onClick={failed ? onVerify : onCheck}>
-                {failed ? "Check again" : "Check demo records"}
-              </Button>
+              domain.hostname
             )}
-          </div>
-        )}
+          </h2>
+          <p>
+            {verified
+              ? "Your site is live here with HTTPS."
+              : (domain.lastError ?? "Waiting for the CNAME record.")}
+          </p>
+        </div>
+        <div className={s.domainActions}>
+          <Badge status={STATUS_LABEL[domain.status]} />
+          {canManage && !verified && (
+            <Button onClick={() => void check()} disabled={checking}>
+              {checking ? "Checking…" : "Check now"}
+            </Button>
+          )}
+          {canManage && (
+            <Button variant="ghost" aria-label={"Remove " + domain.hostname} onClick={onRemove}>
+              <Icon name="trash" size={16} />
+            </Button>
+          )}
+        </div>
       </div>
-      {failed && <p className={s.domainWarning} role="status">Demo check found 1 of {records.length} records.</p>}
-      {verified && <p className={s.domainSuccess} role="status">Demo check found all sample records.</p>}
-      <div className={s.tableScroll} tabIndex={0} role="region" aria-label="DNS records table">
-        <table className={s.table + " " + s.domainRecords} aria-label="Sample DNS records">
-          <thead>
-            <tr>
-              <th scope="col">Type</th>
-              <th scope="col">Host</th>
-              <th scope="col">{failed ? "What we need" : "Value"}</th>
-              {failed && <th scope="col">What we found</th>}
-              <th scope="col">Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {records.map(({ type, host, value }, index) => (
-              <tr key={host}>
-                <td>{type}</td>
-                <td><code>{host}</code></td>
-                <td><code>{value}</code></td>
-                {failed && <td>{index === 0 ? <code>{value}</code> : "No sample record"}</td>}
-                <td><Badge status={verified || (failed && index === 0) ? "Found" : failed ? "Missing" : "Unchecked"} /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {error && (
+        <p className={s.error} role="alert">
+          {error}
+        </p>
+      )}
+      {!verified && (
+        <div className={s.domainBody}>
+          {mainDomain && (
+            <p className={s.domainNote}>
+              Your site’s address will be <strong>{domain.hostname}</strong>. Most providers can’t
+              connect <strong>{mainDomain}</strong> directly, so you forward it there in step 2.
+            </p>
+          )}
+          <h3 className={s.dnsHeading}>
+            {mainDomain && "Step 1: "}Add this record where your domain is managed
+          </h3>
+          <DnsTable
+            records={
+              routing.length ? routing : [{ type: "CNAME", name: domain.hostname, value: target }]
+            }
+          />
+          {ownership.length > 0 && (
+            <>
+              <h3 className={s.dnsHeading}>Optional: speeds up verification</h3>
+              <DnsTable records={ownership} />
+            </>
+          )}
+          <p className={s.domainNote}>
+            If your domain uses Cloudflare, set this record to <strong>DNS only</strong> (grey
+            cloud). Some providers want only the first part of the name, e.g.{" "}
+            <code>{domain.hostname.split(".")[0]}</code>. If a record with that name already exists
+            (GoDaddy adds <code>www</code> by default), edit it instead of adding a new one: a name
+            can have only one CNAME.
+          </p>
+        </div>
+      )}
+      {mainDomain && (
+        <ForwardingStep
+          mainDomain={mainDomain}
+          domain={domain}
+          forwarding={forwarding}
+          step={verified ? null : 2}
+        />
+      )}
     </Panel>
+  );
+}
+
+/** Looks up whether the main domain forwards to the site: when the card opens, and on request. */
+function useForwarding(publicationId: string, { id, mainDomain }: ApiDomain) {
+  const [result, setResult] = useState<Forwarding | null>(null);
+  const [error, setError] = useState("");
+  const [checking, setChecking] = useState(mainDomain !== null);
+
+  const run = useCallback(
+    () =>
+      checkForwarding(publicationId, id)
+        .then((fresh) => {
+          setResult(fresh);
+          setError("");
+        })
+        .catch((err) => setError(err instanceof Error ? err.message : "Couldn’t check forwarding."))
+        .finally(() => setChecking(false)),
+    [publicationId, id],
+  );
+  useEffect(() => {
+    if (mainDomain) void run();
+  }, [mainDomain, run]);
+
+  const check = () => {
+    setChecking(true);
+    return run();
+  };
+  return { result, error, checking, check };
+}
+
+/** Recommended, never required: the www. site goes live without it. */
+function ForwardingStep({
+  mainDomain,
+  domain,
+  forwarding: { result, error, checking, check },
+  step,
+}: {
+  mainDomain: string;
+  domain: ApiDomain;
+  forwarding: ReturnType<typeof useForwarding>;
+  step: number | null;
+}) {
+  const working =
+    result !== null && [result.http, result.https].some((r) => r.status === "working");
+  return (
+    <div className={s.domainBody}>
+      <div className={s.forwardHeading}>
+        <h3 className={s.dnsHeading}>
+          {step && "Step " + step + ": "}Forward {mainDomain} to your site (recommended)
+        </h3>
+        <Button onClick={() => void check()} disabled={checking}>
+          {checking ? "Checking…" : "Check forwarding"}
+        </Button>
+      </div>
+      {!working && (
+        <>
+          <p className={s.domainNote}>
+            {domain.hostname} works without this. Until it’s set up, readers who type {mainDomain}{" "}
+            may not reach your site. Look for “forwarding” or “redirect” where your domain is
+            managed, and use these settings:
+          </p>
+          <dl className={s.forwardSettings}>
+            <dt>Forward from</dt>
+            <dd>
+              <CopyValue text={mainDomain} />
+            </dd>
+            <dt>Forward to</dt>
+            <dd>
+              <CopyValue text={domain.url} />
+            </dd>
+            <dt>Type</dt>
+            <dd>Permanent (301)</dd>
+            <dt>Path</dt>
+            <dd>Keep the page path, if your provider offers it</dd>
+          </dl>
+        </>
+      )}
+      {error && (
+        <p className={s.error} role="alert">
+          {error}
+        </p>
+      )}
+      {result ? (
+        <ul className={s.forwardResults} aria-label="Forwarding check" aria-live="polite">
+          {(["http", "https"] as const).map((scheme) => (
+            <li key={scheme}>
+              <code>{scheme + "://" + mainDomain}</code>
+              <Badge status={result[scheme].status === "working" ? "Active" : "Pending"}>
+                {result[scheme].status === "working" ? "Working" : "Not working"}
+              </Badge>
+              {result[scheme].message !== "Working." && <p>{result[scheme].message}</p>}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        checking && <p className={s.domainNote}>Checking whether {mainDomain} forwards…</p>
+      )}
+    </div>
+  );
+}
+
+function AddDomain({ onClose, onAdded }: { onClose: () => void; onAdded: (d: ApiDomain) => void }) {
+  const { publication } = useDashboard();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const hostname = String(new FormData(e.currentTarget).get("hostname") ?? "").trim();
+    setBusy(true);
+    setError(null);
+    try {
+      onAdded(await addDomain(publication.id, hostname));
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err : new ApiError(0, "error", "Couldn’t add the domain."),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const fieldError = error?.field("hostname");
+  return (
+    <Modal title="Add your domain" onClose={onClose}>
+      <form onSubmit={submit}>
+        <Field
+          label="Domain"
+          hint="For a main domain such as yourname.com, your site goes live at www.yourname.com. You can also use a subdomain such as news.yourname.com."
+          error={fieldError}
+        >
+          <input
+            name="hostname"
+            placeholder="yourname.com"
+            required
+            maxLength={253}
+            autoComplete="off"
+            spellCheck={false}
+            autoFocus
+          />
+        </Field>
+        {error && !fieldError && (
+          <p className={s.error} role="alert">
+            {error.message}
+          </p>
+        )}
+        <div className={s.formActions}>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" disabled={busy}>
+            {busy ? "Adding…" : "Add domain"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function RemoveDomain({
+  domain,
+  freeAddress,
+  onClose,
+  onRemoved,
+}: {
+  domain: ApiDomain;
+  freeAddress: string;
+  onClose: () => void;
+  onRemoved: () => void;
+}) {
+  const { publication } = useDashboard();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function remove() {
+    setBusy(true);
+    setError("");
+    try {
+      await removeDomain(publication.id, domain.id);
+      onRemoved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn’t remove the domain.");
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title="Remove this domain?" onClose={onClose}>
+      <p className={s.muted}>
+        Your site stops being served at {domain.hostname} and is available again at {freeAddress}.
+        You can then delete the CNAME record
+        {domain.mainDomain && " and the forwarding from " + domain.mainDomain} at your domain
+        provider.
+      </p>
+      {error && (
+        <p className={s.error} role="alert">
+          {error}
+        </p>
+      )}
+      <div className={s.formActions}>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="danger" onClick={() => void remove()} disabled={busy}>
+          {busy ? "Removing…" : "Remove domain"}
+        </Button>
+      </div>
+    </Modal>
   );
 }

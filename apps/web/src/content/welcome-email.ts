@@ -1,6 +1,8 @@
 import type { BlockStyle } from "../components/editor/mock-data";
-import { emailStyle } from "../puck/newsletter/render.ts";
+import { emailStyle, renderNewsletter } from "../puck/newsletter/render.ts";
+import type { EmailFooterPublication } from "../puck/newsletter/footer";
 import type { NewsletterData } from "../puck/newsletter/model";
+import { linkBlankButtons } from "./email-template.ts";
 import { defaultBodyStyle, type BodyData, type NewsletterDesign } from "./model.ts";
 import { escapeContent } from "./render.ts";
 
@@ -18,6 +20,8 @@ export type WelcomeSettings = {
   design: WelcomeDesign | null;
   revision: number;
 };
+/** The saved welcome email itself, without the switch. */
+export type SavedWelcomeEmail = Pick<WelcomeSettings, "subject" | "body" | "design">;
 
 export function welcomeStarter(value: unknown) {
   return welcomeStarters.find(({ id }) => id === value);
@@ -298,7 +302,7 @@ export function createWelcomeDesign(starter: WelcomeStarter, publicationName: st
   return { name: option.name, starter, body, email };
 }
 
-export function openWelcomeDesign(settings: WelcomeSettings, publicationName: string, starter?: string): WelcomeDesign | null {
+export function openWelcomeDesign(settings: SavedWelcomeEmail, publicationName: string, starter?: string): WelcomeDesign | null {
   const option = welcomeStarter(starter);
   if (option) return createWelcomeDesign(option.id, publicationName);
   if (settings.design) {
@@ -335,4 +339,25 @@ export function openWelcomeDesign(settings: WelcomeSettings, publicationName: st
     body,
     email: welcomeLayout("blank", settings.subject, publicationName),
   };
+}
+
+/**
+ * The email new subscribers get. {{first_name}} and {{unsubscribe_url}} stay in place for
+ * the API to fill in. Throws when the saved design can't be sent as it is.
+ */
+export function renderWelcomeEmail(
+  saved: SavedWelcomeEmail,
+  publication: EmailFooterPublication,
+  baseUrl: string,
+) {
+  const design = openWelcomeDesign(saved, publication.name);
+  if (!design) throw new Error("The welcome email has no subject or message.");
+  const { html, issues } = renderNewsletter(design.email, {
+    body: linkBlankButtons(design.body), // a button without a link would lead nowhere
+    baseUrl,
+    publication,
+    unsubscribeUrl: "{{unsubscribe_url}}",
+  });
+  if (issues.length) throw new Error(issues.map(({ message }) => message).join(" "));
+  return { html, subject: saved.subject, preheader: String(design.email.root.props?.preheader ?? "") };
 }

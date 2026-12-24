@@ -22,7 +22,9 @@ Select the inquiry Form. Its Fields editor supports adding, removing, duplicatin
 
 Appearance covers input background/text/placeholder/border/focus colours, label colour/size/weight, spacing, field height/padding/radius, error colour and button colour/hover/size/radius/width/alignment. The block's shared Layout controls set the outer width and spacing. Field labels remain left aligned when the outer block is centred.
 
-Inputs are disabled on the editing canvas so blocks can be selected. Open **Preview website** to test required, email, URL and choice validation. Successful submission explicitly reports a demo result. Values live only in React state: nothing is sent or saved. The prototype has no form API, uploads, multi-step flow or submission inbox. See [backend requirements](backend.md).
+Inputs are disabled on the editing canvas so blocks can be selected. Open **Preview website** to test required, email, URL and choice validation; a preview never sends anything. On the published website the form sends the answers to the API, which saves them and emails the receivers. The visitor sees that the message was sent, or a clear reason why it was not. Answers and receivers are on the dashboard's **Messages** page.
+
+A form only works on a website page. A Form placed in the header, the footer or the article layout has no server form, and tells the visitor that it can't send messages from there. File uploads and multi-step forms do not exist. See [backend rules](backend.md#contact-forms-and-their-emails).
 
 ## Custom HTML test
 

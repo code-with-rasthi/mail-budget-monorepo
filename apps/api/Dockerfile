@@ -1,4 +1,4 @@
-# Mail Budget API image. Build from the repo root:
+# Publinn API image. Build from the repo root:
 #   docker build -f apps/api/Dockerfile -t mail-budget-api .
 # Targets:
 #   runtime (default) - the API server on port 4000

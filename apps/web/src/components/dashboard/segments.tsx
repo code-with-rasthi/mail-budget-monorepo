@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { can } from "@/dashboard/access";
 import { useDashboard } from "@/dashboard/store";
 import {
   getSegment,
@@ -49,13 +50,13 @@ const status: Record<SegmentMember["status"], string> = {
 
 function Access({ children }: { children: ReactNode }) {
   const { publication } = useDashboard();
-  return publication.role === "Owner" || publication.role === "Admin" ? (
+  return can(publication, "subscribers.manage") ? (
     children
   ) : (
     <Panel>
       <Empty
         title="Segments require subscriber access"
-        description="An owner or admin can manage segments for this publication."
+        description="A Member, an Admin or the Owner can manage segments for this publication."
       />
     </Panel>
   );

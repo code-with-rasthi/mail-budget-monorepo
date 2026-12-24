@@ -2318,7 +2318,7 @@ body:has(.shell) {
   max-width: 600px;
   margin: 100px auto;
   padding: 24px;
-  color: #172b4d;
+  color: var(--foreground);
   line-height: 1.6;
 }
 .recoveryScreen button {

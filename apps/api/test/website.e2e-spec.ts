@@ -578,7 +578,7 @@ describe('Website (e2e)', () => {
     });
   });
 
-  it('writers cannot apply templates', async () => {
+  it('contributors cannot apply templates', async () => {
     await as(dee)
       .post(`${base}/website/apply-template`, { templateId: cloudlineId })
       .expect(403);
@@ -643,8 +643,8 @@ describe('Website (e2e)', () => {
       homeId = o.pages.find((p: { path: string }) => p.path === '/').id;
     });
 
-    it('any member can read a page with its document', async () => {
-      const res = await as(dee)
+    it('reads a page with its document', async () => {
+      const res = await as(ada)
         .get(`${base}/website/pages/${aboutId}`)
         .expect(200);
       expect(res.body).toMatchObject({
@@ -760,7 +760,7 @@ describe('Website (e2e)', () => {
         .expect(200);
     });
 
-    it('writers cannot change pages', async () => {
+    it('contributors cannot change pages', async () => {
       await as(dee)
         .patch(`${base}/website/pages/${aboutId}`, { version: 2, title: 'x' })
         .expect(403);
@@ -771,7 +771,7 @@ describe('Website (e2e)', () => {
   describe('parts', () => {
     it('saves the header with its own version', async () => {
       const header = (
-        await as(dee).get(`${base}/website/parts/header`).expect(200)
+        await as(ada).get(`${base}/website/parts/header`).expect(200)
       ).body;
       expect(header).toMatchObject({ part: 'header', version: 1 });
       const data = {
@@ -836,7 +836,7 @@ describe('Website (e2e)', () => {
         .post(`${base}/website/publish`, { revision: after.revision })
         .expect(200);
       expect((await live()).pages.map((p) => p.path)).not.toContain('/team');
-      const versions = await as(dee)
+      const versions = await as(ada)
         .get(`${base}/website/versions`)
         .expect(200);
       expect(
@@ -862,7 +862,7 @@ describe('Website (e2e)', () => {
       );
     });
 
-    it('writers cannot publish', async () => {
+    it('contributors cannot publish', async () => {
       const o = await overview();
       await as(dee)
         .post(`${base}/website/publish`, { revision: o.revision })
@@ -900,9 +900,14 @@ describe('Website (e2e)', () => {
     const { body: emailOnly } = await create('Email only story', 'email-only', false);
     await create('Private draft', 'private-draft');
     const publish = (id: string, version: number) =>
-      as(ada).post(`${owner}/posts/${id}/publish`, { version }).expect(200);
+      as(ada).post(`${owner}/posts/${id}/publish`, { version, email: false }).expect(200);
     const { body: livePost } = await publish(story.id, story.version);
-    await publish(emailOnly.id, emailOnly.version);
+    // Published by its email, without a place on the website.
+    await as(ada).post(`${owner}/posts/${emailOnly.id}/publish`, { version: emailOnly.version, email: false }).expect(409);
+    const { body: webFirst } = await as(ada).patch(`${owner}/posts/${emailOnly.id}`, { version: emailOnly.version, publishOnWeb: true }).expect(200);
+    await publish(emailOnly.id, webFirst.version);
+    const { body: offWeb } = await as(ada).patch(`${owner}/posts/${emailOnly.id}`, { version: webFirst.version, publishOnWeb: false }).expect(200);
+    await publish(emailOnly.id, offWeb.version);
 
     const site = (await publicSite().expect(200)).body;
     const page = (path: string) =>
@@ -1010,8 +1015,9 @@ describe('Website (e2e)', () => {
     await unsubscribe(token).expect(204);
     const repeated = await prisma.subscriber.findUniqueOrThrow({ where: { id: subscriberId } });
     expect(repeated.unsubscribedAt).toEqual(state.unsubscribedAt);
+    // Someone who unsubscribed can come back through the form.
     await subscribe('reader@example.test').expect(204);
-    expect((await as(ada).get(list).expect(200)).body.items[0].status).toBe('UNSUBSCRIBED');
+    expect((await as(ada).get(list).expect(200)).body.items[0].status).toBe('ACTIVE');
 
     await prisma.subscriber.create({
       data: {
@@ -1022,7 +1028,7 @@ describe('Website (e2e)', () => {
     });
     await as(dee).get(`${base}/subscribers/summary`).expect(403);
     const { body: summary } = await as(ada).get(`${list}/summary`).expect(200);
-    expect(summary).toMatchObject({ active: 1, total: 2 });
+    expect(summary).toMatchObject({ active: 2, total: 2 });
     const counts = (period: string): number[] =>
       summary.growth[period].map(({ count }: { count: number }) => count);
     expect(counts('30d')).toHaveLength(30);

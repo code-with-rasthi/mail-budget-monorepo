@@ -93,7 +93,7 @@ export class PublicationsController {
   @Get(':publicationId/email-settings')
   @Header('Cache-Control', 'private, no-store')
   getEmailSettings(@CurrentMembership() m: Membership) {
-    return this.publications.getEmailSettings(m.publicationId);
+    return this.publications.getEmailSettings(m.publicationId, m.role);
   }
 
   @Patch(':publicationId/email-settings')

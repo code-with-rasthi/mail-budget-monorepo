@@ -96,6 +96,23 @@ export class PublicUnsubscribeController {
   ) {
     return this.subscribers.unsubscribe(token);
   }
+
+  /**
+   * RFC 8058 one-click unsubscribe: Gmail, Yahoo and Apple Mail POST here (form body
+   * "List-Unsubscribe=One-Click") from the List-Unsubscribe header of a newsletter.
+   * Not throttled per IP: mail providers send these from a few shared addresses.
+   */
+  @Post('one-click')
+  @Public()
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(200)
+  async oneClick(
+    @Query({ schema: unsubscribeSchema.loose() })
+    { token }: z.infer<typeof unsubscribeSchema>,
+  ) {
+    await this.subscribers.unsubscribe(token);
+    return { unsubscribed: true };
+  }
 }
 
 @Controller('publications/:publicationId/subscribers')

@@ -14,7 +14,7 @@ export const initialNewsletter: NewsletterData = {
       props: {
         id: "email-header",
         name: "Publication header",
-        text: "THE BUDGETLY LETTER",
+        text: "THE PUBLINN LETTER",
         style: emailStyle({
           fontSize: 13,
           weight: "Bold",
@@ -145,7 +145,7 @@ export const initialNewsletter: NewsletterData = {
       props: {
         id: "email-footer",
         name: "Publication footer",
-        text: "The Budgetly Letter\nYour publication address",
+        text: "The Publinn Letter\nYour publication address",
         unsubscribeLabel: "Unsubscribe",
         unsubscribeUrl: "{{unsubscribe_url}}",
         style: emailStyle({

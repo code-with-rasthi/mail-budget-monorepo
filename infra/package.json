@@ -1,0 +1,24 @@
+{
+  "name": "@mail-budget/infra",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "cdk": "cdk",
+    "synth": "cdk synth",
+    "diff": "cdk diff --all",
+    "deploy": "cdk deploy --all",
+    "lint": "tsc --noEmit",
+    "migrate": "sh scripts/migrate.sh",
+    "migrate:before": "node scripts/migrate-before-deploy.mjs"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "2.279.0",
+    "constructs": "10.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "aws-cdk": "2.1151.0",
+    "tsx": "^4.23.16",
+    "typescript": "^6.0.2"
+  }
+}

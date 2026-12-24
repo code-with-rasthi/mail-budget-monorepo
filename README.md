@@ -1,4 +1,4 @@
-# mail-budget
+# Publinn
 
 Monorepo for the newsletter platform: pnpm workspaces + Turborepo.
 
@@ -50,13 +50,17 @@ The API container reads secrets from `apps/api/.env`; nothing secret is copied i
 
 ## Public sites
 
-Each publication's published website is served by the web app at `<slug>.mailbudget.app`, or at a verified custom domain. `apps/web/src/proxy.ts` sends those hosts to the internal `/sites/<host>/…` route, which reads the site from the API's public endpoints (`/v1/public/sites`). Locally, open `http://<slug>.localhost:3000` after publishing a website.
+Each publication's published website is served by the web app at `<slug>.mailbudget.app`, or at a verified custom domain. A main domain such as `example.com` is served at `www.example.com`, and its owner forwards the main domain there (see [infra/README.md](infra/README.md)). `apps/web/src/proxy.ts` sends those hosts to the internal `/sites/<host>/…` route, which reads the site from the API's public endpoints (`/v1/public/sites`). Locally, open `http://<slug>.localhost:3000` after publishing a website.
 
 | Setting                   | Where           | Default                                                                                |
 | ------------------------- | --------------- | -------------------------------------------------------------------------------------- |
 | `SITE_DOMAIN`             | API             | `mailbudget.app` (plus `localhost` outside production)                                 |
 | `NEXT_PUBLIC_SITE_DOMAIN` | web, build time | `mailbudget.app`                                                                       |
 | `API_INTERNAL_URL`        | web, run time   | `NEXT_PUBLIC_API_URL`; set it when the web server reaches the API at a private address |
+
+## AWS
+
+Production runs on AWS in Sydney (ECS Fargate behind a Cloudflare Tunnel, RDS Postgres, SES for email). The infrastructure is code in [`infra/`](infra/README.md) (AWS CDK); its README covers the first deploy, later deploys and costs.
 
 ## Commands
 

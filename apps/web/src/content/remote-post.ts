@@ -1,3 +1,4 @@
+import type { PostEmail } from "../lib/email-status";
 import type { NewsletterData } from "../puck/newsletter/model";
 import { postEmailFields } from "./model.ts";
 import type {
@@ -48,6 +49,8 @@ export interface ApiAuthor {
   status?: string;
   /** From GET /authors: whether the signed-in person may put this author on a post. */
   assignable?: boolean;
+  /** Whether they may change this profile. */
+  editable?: boolean;
 }
 
 /** A post as GET /publications/:id/posts/:postId returns it. */
@@ -78,7 +81,9 @@ export interface ApiFullPost {
   authorIds: string[];
   authors: ApiAuthor[];
   categories: PostCategory[];
-  published: { versionId: string; sourceVersion: number; lastPublishedAt: string } | null;
+  published: { versionId: string; sourceVersion: number; lastPublishedAt: string; onWeb: boolean } | null;
+  /** The one time this post was, or will be, emailed. */
+  email: PostEmail;
 }
 
 export function toAuthorProfile(author: ApiAuthor): AuthorProfile {
@@ -90,6 +95,7 @@ export function toAuthorProfile(author: ApiAuthor): AuthorProfile {
     avatarAssetId: author.avatarAssetId,
     bio: author.bio ?? "",
     ...(author.userId ? { userId: author.userId } : {}),
+    ...(author.editable === false ? { editable: false } : {}),
   };
 }
 
@@ -121,7 +127,19 @@ export function toArticle(post: ApiFullPost): ArticleDocument {
   };
 }
 
-const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+/** Another key order, from the database, or the empty `zones` the editor adds is no change to the post. */
+const sorted = (value: unknown) =>
+  JSON.stringify(value, (_, item) =>
+    item && typeof item === "object" && !Array.isArray(item)
+      ? Object.fromEntries(
+          Object.entries(item)
+            .filter(([key, entry]) => key !== "zones" || Object.keys(entry ?? {}).length)
+            .sort(([a], [b]) => (a < b ? -1 : 1)),
+        )
+      : item,
+  );
+const same = (a: unknown, b: unknown) =>
+  a === b || JSON.stringify(a) === JSON.stringify(b) || sorted(a) === sorted(b);
 
 /**
  * The PATCH fields that differ between the last saved article and the current one.

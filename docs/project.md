@@ -1,6 +1,6 @@
-# Budgetly
+# Publinn
 
-Budgetly is an MVP newsletter platform. Users will create publications, customize website and email templates, publish articles on the web, and send articles to subscribers. Subscriber statistics, custom domains, publication subdomains, and verified senders are future capabilities.
+Publinn is an MVP newsletter platform. Users will create publications, customize website and email templates, publish articles on the web, and send articles to subscribers. Subscriber statistics, custom domains, publication subdomains, and verified senders are future capabilities.
 
 ## Foundation
 

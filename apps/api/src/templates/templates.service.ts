@@ -156,7 +156,7 @@ export class TemplatesService {
     this.assertSavable(design);
 
     return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM publications WHERE id = ${publicationId}::uuid FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM publications WHERE id = ${publicationId}::uuid FOR NO KEY UPDATE`;
       const count = await tx.template.count({
         where: { publicationId, isArchived: false },
       });

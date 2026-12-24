@@ -1,11 +1,21 @@
 "use client";
 import { useEffect, useSyncExternalStore } from "react";
 import { api, type ApiError } from "@/lib/api";
-import { audienceChanges, campaignAudienceFor, type CampaignAudience } from "@/dashboard/posts-api";
+import { audienceChanges, campaignAudienceFor, targetsSegments, type CampaignAudience } from "@/dashboard/posts-api";
 import { useSegmentsApi } from "@/dashboard/segment-source";
 import { saveDemoAudience } from "@/dashboard/segment-demo";
 import type { ApiPublication } from "@/lib/publication";
+import {
+  cancelEmailSend,
+  getEmailSend,
+  listEmailSends,
+  rescheduleEmailSend,
+  retryEmailSend,
+  sendTestEmails,
+} from "@/lib/email-sending";
+import { toDeliveryStatus, type EmailSend, type PostEmail } from "@/lib/email-status";
 import type { EmailFooterPublication } from "../puck/newsletter/footer";
+import type { EmailDeliveryActions, EmailDispatch } from "./email-delivery";
 import {
   CONTENT_KEY,
   type ArticleDocument,
@@ -44,10 +54,24 @@ export type RemotePost = {
   postId: string | null;
   canEditTemplates: boolean;
   canCreateCategories: boolean;
-  /** Editors and above publish; writers send posts for review. */
+  /** Members and above change the publication's email settings. */
+  canEditSettings: boolean;
+  /** Contributors see the post inside the website, but not the website's other pages. */
+  canEditWebsite: boolean;
+  /** How emails went: not for contributors. */
+  canReadResults: boolean;
+  /** Members and above publish; contributors send posts for review. */
   canPublish: boolean;
   campaignAudience: CampaignAudience;
+  /** Published before, so a contributor can only look at it. */
+  viewOnly: boolean;
   live: boolean;
+  /** The live version is on the website, not only in people's inboxes. */
+  onWeb: boolean;
+  /** The one time this post was, or will be, emailed. */
+  email: PostEmail;
+  /** The publication's time zone, suggested when scheduling unless it is still UTC. */
+  timeZone: string;
   /** Live, but the draft has edits that aren't published yet. */
   changesNotLive: boolean;
   inReview: boolean;
@@ -197,9 +221,12 @@ export function changeContent(update: (library: ContentLibrary) => ContentLibrar
   }
 }
 
+const isViewOnly = (post: ApiFullPost | null, canPublish: boolean) =>
+  !!post && !canPublish && (post.status !== "DRAFT" || !!post.publishedAt);
+
 const remoteInfo = (
   post: ApiFullPost | null,
-  options: Pick<RemotePost, "canPublish" | "canEditTemplates" | "canCreateCategories" | "publicationName" | "publicationSlug" | "emailPublication">,
+  options: Pick<RemotePost, "canPublish" | "canEditTemplates" | "canCreateCategories" | "canEditSettings" | "canEditWebsite" | "canReadResults" | "publicationName" | "publicationSlug" | "emailPublication" | "timeZone">,
 ): RemotePost => ({
   publicationId: remote!.publicationId,
   postId: remote!.postId,
@@ -207,10 +234,17 @@ const remoteInfo = (
   campaignAudience: campaignAudienceFor(remote!.publicationId, post ?? { id: "" }),
   canEditTemplates: options.canEditTemplates,
   canCreateCategories: options.canCreateCategories,
+  canEditSettings: options.canEditSettings,
+  canEditWebsite: options.canEditWebsite,
+  canReadResults: options.canReadResults,
+  viewOnly: isViewOnly(post, options.canPublish),
   publicationName: options.publicationName,
   publicationSlug: options.publicationSlug,
   emailPublication: options.emailPublication,
+  timeZone: options.timeZone,
   live: post?.status === "PUBLISHED",
+  onWeb: post?.status === "PUBLISHED" && !!post.published?.onWeb,
+  email: post?.email ?? null,
   changesNotLive:
     post?.status === "PUBLISHED" &&
     !!post.published &&
@@ -257,6 +291,8 @@ async function openRemote() {
         placeholder: false,
       };
     }
+    const canPublish = publication.permissions.includes("posts.publish");
+    const viewOnly = isViewOnly(post, canPublish);
     emit({
       library: {
         version: 1,
@@ -265,15 +301,19 @@ async function openRemote() {
         templates: remote!.savedTemplates,
         activeNewsletter: post ? "post:" + post.id : "template:" + templateId,
       },
-      status: "All changes saved",
-      writable: true,
+      status: viewOnly ? "View only" : "All changes saved",
+      writable: !viewOnly,
       remote: remoteInfo(post, {
         publicationName: publication.name,
         publicationSlug: publication.slug,
+        timeZone: publication.timezone,
         emailPublication: { name: publication.name, logoUrl: publication.logoUrl, mailingAddress: publication.mailingAddress },
-        canPublish: publication.permissions.includes("posts.publish"),
+        canPublish,
         canEditTemplates: publication.permissions.includes("templates.edit"),
         canCreateCategories: publication.permissions.includes("categories.manage"),
+        canEditSettings: publication.permissions.includes("publication.update"),
+        canEditWebsite: publication.permissions.includes("website.edit"),
+        canReadResults: publication.permissions.includes("analytics.read"),
       }),
     });
     if (post) void loadRemoteCategories();
@@ -393,14 +433,14 @@ export async function saveRemoteCampaignAudience(audience: CampaignAudience) {
   emit({ ...snapshot, remote: remoteInfo(post, snapshot.remote) });
 }
 
-/** Publishes the saved draft, or sends it for review when the person can't publish. */
+/** Publishes the saved draft on the website without emailing it, or sends it for review when the person can't publish. */
 export async function publishRemotePost(): Promise<"published" | "review"> {
   await syncRemote();
   if (snapshot!.error) throw new Error(snapshot!.error);
   const canPublish = snapshot!.remote!.canPublish;
   const post = await api<ApiFullPost>(postUrl() + (canPublish ? "/publish" : "/request-review"), {
     method: "POST",
-    body: canPublish ? { version: remote!.version } : undefined,
+    body: canPublish ? { version: remote!.version, email: false } : undefined,
   });
   remote!.version = post.version;
   const library = snapshot!.library;
@@ -414,6 +454,75 @@ export async function publishRemotePost(): Promise<"published" | "review"> {
     remote: remoteInfo(post, snapshot!.remote!),
   });
   return canPublish ? "published" : "review";
+}
+
+/** Reads how far the post's email and publishing are. The draft being edited stays as it is. */
+export async function refreshRemotePost() {
+  const r = remote;
+  if (!r?.postId || !snapshot?.remote) return;
+  const { version } = r;
+  const post = await api<ApiFullPost>(postUrl()).catch(() => null);
+  // An answer from before a save that ran meanwhile would be out of date.
+  if (!post || remote !== r || r.running || r.version !== version) return;
+  emit({ ...snapshot, remote: remoteInfo(post, snapshot.remote) });
+}
+
+/** Saves the draft and queues its one email. */
+async function sendRemotePost(request: EmailDispatch): Promise<EmailSend> {
+  await syncRemote();
+  if (snapshot!.error) throw new Error(snapshot!.error);
+  const { campaignAudience } = snapshot!.remote!;
+  if (!useSegmentsApi && targetsSegments(campaignAudience))
+    throw new Error("This post is for sample segments, so it can’t be emailed yet. Clear its segments to send it.");
+  // The API only sends to the audience saved on the post.
+  if (useSegmentsApi && campaignAudience.audience !== request.audience)
+    await saveRemoteCampaignAudience({ ...campaignAudience, audience: request.audience });
+  const { publicationId, postId, version } = remote!;
+  try {
+    return await api<EmailSend>(postUrl() + "/send", {
+      method: "POST",
+      body: {
+        version,
+        audience: request.audience,
+        ...(request.when === "later" && {
+          scheduledAt: request.scheduledAt,
+          timeZone: request.timeZone,
+        }),
+      },
+    });
+  } catch (error) {
+    // Sent from another tab or by someone else, or the first answer got lost: show that email.
+    const sent = (error as ApiError).code === "already_sent" &&
+      (await listEmailSends(publicationId, postId!).catch(() => null))?.sends[0];
+    if (sent) return sent;
+    throw error;
+  }
+}
+
+/** What the Send window does with the open post. Each change also updates the editor's buttons. */
+export const deliveryActions: EmailDeliveryActions = {
+  sendTest: async (recipients) => {
+    await syncRemote();
+    if (snapshot!.error) throw new Error(snapshot!.error);
+    await sendTestEmails(remote!.publicationId, remote!.postId!, recipients);
+  },
+  send: (request) => emailChanged(sendRemotePost(request)),
+  getStatus: async (id) => {
+    const send = await getEmailSend(remote!.publicationId, id);
+    if (send.state !== snapshot?.remote?.email?.state) void refreshRemotePost();
+    return toDeliveryStatus(send);
+  },
+  cancel: (id) => emailChanged(cancelEmailSend(remote!.publicationId, id)),
+  reschedule: (id, timing) => emailChanged(rescheduleEmailSend(remote!.publicationId, id, timing)),
+  retry: (id) => emailChanged(retryEmailSend(remote!.publicationId, id)),
+};
+
+async function emailChanged(operation: Promise<EmailSend>) {
+  try {
+    return toDeliveryStatus(await operation);
+  } finally {
+    void refreshRemotePost();
+  }
 }
 
 /** Creates a new API post from a newsletter design and returns its id. */

@@ -1,5 +1,7 @@
+import { refreshSession } from "./session-refresh";
+
 /**
- * Small client for the Mail Budget API (apps/api). The session lives in
+ * Small client for the Publinn API (apps/api). The session lives in
  * HttpOnly cookies set by the API, so every request sends credentials, and a
  * 401 is retried once after swapping the refresh cookie for fresh tokens.
  */
@@ -46,23 +48,23 @@ export async function api<T>(
   try {
     res = await send();
     if (res.status === 401 && !NO_REFRESH.includes(path)) {
-      const refreshed = await fetch(API_URL + "/v1/auth/refresh", {
-        method: "POST",
-        credentials: "include",
-      });
-      if (refreshed.ok) res = await send();
+      const session = await refreshSession(API_URL);
+      if (session === "renewed") res = await send();
+      // Don't report a 401 for this: callers would send the person to the login page.
+      if (session === "unavailable") throw new Error("Couldn't renew the session");
     }
   } catch {
     throw new ApiError(
       0,
       "network",
-      "We couldn’t reach Mail Budget. Check your connection and try again.",
+      "We couldn’t reach Publinn. Check your connection and try again.",
     );
   }
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => null);
   if (!res.ok) {
-    if (res.status === 429)
+    // The general limiter has no useful message; a limit with its own code does.
+    if (res.status === 429 && (!data?.code || data.code === "rate_limited"))
       throw new ApiError(429, "rate_limited", "Too many attempts. Wait a minute and try again.");
     throw new ApiError(
       res.status,

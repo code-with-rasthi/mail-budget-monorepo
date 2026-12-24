@@ -21,7 +21,7 @@
                 "props": {
                   "id": "forma-intro",
                   "name": "Introduction",
-                  "html": "<p><strong>Morning.</strong> This week, streets are making more room for people, a city looks back on a billboard ban, and a small studio makes a case for recycled paper. Here is what’s inside.</p>",
+                  "html": "<p><strong>Morning.</strong> Introduce this issue in two or three sentences. Name your main story, mention one or two others, and give readers a reason to keep reading.</p>",
                   "style": {
                     "color": "#141816",
                     "background": "transparent",
@@ -64,8 +64,8 @@
                       "type": "BodyText",
                       "props": {
                         "id": "forma-contents-copy-0",
-                        "name": "The big story: the new rules of public space",
-                        "html": "<strong>The big story: the new rules of public space</strong>",
+                        "name": "The big story: your main headline",
+                        "html": "<strong>The big story: your main headline</strong>",
                         "style": {
                           "color": "#141816",
                           "background": "transparent",
@@ -155,8 +155,8 @@
                       "type": "BodyText",
                       "props": {
                         "id": "forma-contents-copy-1",
-                        "name": "In brief: four things you missed",
-                        "html": "<strong>In brief: four things you missed</strong>",
+                        "name": "In brief: a line about your short updates",
+                        "html": "<strong>In brief: a line about your short updates</strong>",
                         "style": {
                           "color": "#141816",
                           "background": "transparent",
@@ -512,8 +512,8 @@
                 "type": "BodyHeading",
                 "props": {
                   "id": "forma-public-space-heading",
-                  "name": "THE NEW RULES OF PUBLIC SPACE",
-                  "html": "THE NEW RULES OF PUBLIC SPACE",
+                  "name": "YOUR MAIN STORY HEADLINE",
+                  "html": "YOUR MAIN STORY HEADLINE",
                   "level": "h2",
                   "style": {
                     "color": "#141816",
@@ -533,7 +533,7 @@
                 "props": {
                   "id": "forma-public-space-intro",
                   "name": "Introduction",
-                  "html": "<p>Across Europe, cities are rethinking who streets are for. We look at what changes when there is more room to walk, meet, and spend time outside.</p><p><strong>What we saw:</strong></p>",
+                  "html": "<p>Write two or three sentences about your main story. Say what happened, who it affects, and what readers will learn from it.</p><p><strong>What we saw:</strong></p>",
                   "style": {
                     "color": "#141816",
                     "background": "transparent",
@@ -551,7 +551,7 @@
                 "props": {
                   "id": "forma-public-space-list",
                   "name": "Story highlights",
-                  "html": "<ul><li>Shopfronts open onto places to stop and talk.</li><li>Trees and benches turn a route into a place to spend time.</li><li>Accessibility and deliveries still shape how a street works.</li></ul>",
+                  "html": "<ul><li>Add the first thing readers should remember.</li><li>Add a second point that supports your story.</li><li>Add a third point, or delete this line.</li></ul>",
                   "style": {
                     "color": "#56605B",
                     "background": "transparent",
@@ -569,7 +569,7 @@
                 "props": {
                   "id": "forma-public-space-close",
                   "name": "Why it matters",
-                  "html": "<p><strong>Why it matters:</strong> The way we share a street shapes how we live, shop, and meet each other.</p>",
+                  "html": "<p><strong>Why it matters:</strong> Explain in one or two sentences why this story matters to your readers.</p>",
                   "style": {
                     "color": "#141816",
                     "background": "transparent",
@@ -646,8 +646,8 @@
                 "type": "BodyText",
                 "props": {
                   "id": "forma-brief-0",
-                  "name": "A city that banned billboards, ten years on.",
-                  "html": "<p><strong>A city that banned billboards, ten years on.</strong><br>What residents see when ads give way to windows, signs, and skylines.</p>",
+                  "name": "Your first short headline goes here.",
+                  "html": "<p><strong>Your first short headline goes here.</strong><br>Sum up this story in one sentence, with one fact you have checked.</p>",
                   "style": {
                     "color": "#EDF4F0",
                     "background": "transparent",
@@ -683,8 +683,8 @@
                 "type": "BodyText",
                 "props": {
                   "id": "forma-brief-1",
-                  "name": "The studio that only uses recycled paper.",
-                  "html": "<p><strong>The studio that only uses recycled paper.</strong><br>A small printing studio looks at what it can make with the paper it already has.</p>",
+                  "name": "Your second short headline goes here.",
+                  "html": "<p><strong>Your second short headline goes here.</strong><br>Tell readers what happened and why you noticed it.</p>",
                   "style": {
                     "color": "#EDF4F0",
                     "background": "transparent",
@@ -720,8 +720,8 @@
                 "type": "BodyText",
                 "props": {
                   "id": "forma-brief-2",
-                  "name": "Finding room in the library.",
-                  "html": "<p><strong>Finding room in the library.</strong><br>Quiet rooms, evening events, and long tables are giving readers reasons to stay.</p>",
+                  "name": "Your third short headline goes here.",
+                  "html": "<p><strong>Your third short headline goes here.</strong><br>Add one useful detail, and a link if there is more to read.</p>",
                   "style": {
                     "color": "#EDF4F0",
                     "background": "transparent",
@@ -757,8 +757,8 @@
                 "type": "BodyText",
                 "props": {
                   "id": "forma-brief-3",
-                  "name": "What your favourite font says about you.",
-                  "html": "<p><strong>What your favourite font says about you.</strong><br>A light-hearted look at the type we reach for and the impressions it leaves.</p>",
+                  "name": "Your fourth short headline goes here.",
+                  "html": "<p><strong>Your fourth short headline goes here.</strong><br>Finish with something lighter, or delete this story.</p>",
                   "style": {
                     "color": "#EDF4F0",
                     "background": "transparent",
@@ -788,7 +788,7 @@
           "type": "BodyContainer",
           "props": {
             "id": "forma-print",
-            "name": "Print is not dead",
+            "name": "Second story",
             "content": [
               {
                 "type": "BodyImage",
@@ -813,8 +813,8 @@
                 "type": "BodyHeading",
                 "props": {
                   "id": "forma-print-heading",
-                  "name": "PRINT IS NOT DEAD",
-                  "html": "PRINT IS NOT DEAD",
+                  "name": "YOUR SECOND HEADLINE",
+                  "html": "YOUR SECOND HEADLINE",
                   "level": "h2",
                   "style": {
                     "color": "#141816",
@@ -834,7 +834,7 @@
                 "props": {
                   "id": "forma-print-intro",
                   "name": "Introduction",
-                  "html": "<p>Small presses are finding new reasons to print. Paper, binding, and the way an issue feels in your hands can be part of the story.</p><p><strong>What caught our eye:</strong></p>",
+                  "html": "<p>Write two or three sentences about your second story. Give readers enough to understand it before they click through.</p><p><strong>What caught our eye:</strong></p>",
                   "style": {
                     "color": "#141816",
                     "background": "transparent",
@@ -852,7 +852,7 @@
                 "props": {
                   "id": "forma-print-list",
                   "name": "Story highlights",
-                  "html": "<ul><li>Recycled stocks with texture.</li><li>Small runs made to keep.</li><li>Layouts designed for slower reading.</li></ul>",
+                  "html": "<ul><li>Add one detail that caught your eye.</li><li>Add a second detail you have checked.</li><li>Add a third detail, or delete this line.</li></ul>",
                   "style": {
                     "color": "#56605B",
                     "background": "transparent",
@@ -955,7 +955,7 @@
                       "props": {
                         "id": "forma-gallery-art-caption",
                         "name": "Caption",
-                        "html": "<p>A sculpture that changes as you walk around it.</p>",
+                        "html": "<p>Write a caption for your first photo.</p>",
                         "style": {
                           "color": "#56605B",
                           "background": "transparent",
@@ -994,7 +994,7 @@
                       "props": {
                         "id": "forma-gallery-reading-caption",
                         "name": "Caption",
-                        "html": "<p>A quiet corner made for reading.</p>",
+                        "html": "<p>Write a caption for your second photo.</p>",
                         "style": {
                           "color": "#56605B",
                           "background": "transparent",
@@ -1124,8 +1124,8 @@
                       "type": "BodyText",
                       "props": {
                         "id": "forma-recommendation-title-0",
-                        "name": "Why everyone is talking about slow design",
-                        "html": "<strong>Why everyone is talking about slow design</strong>",
+                        "name": "The title of something worth reading",
+                        "html": "<strong>The title of something worth reading</strong>",
                         "style": {
                           "color": "#141816",
                           "background": "transparent",
@@ -1143,7 +1143,7 @@
                       "props": {
                         "id": "forma-recommendation-detail-0",
                         "name": "Source and length",
-                        "html": "Forma Journal · 6 min read",
+                        "html": "Where to find it · how long it takes to read",
                         "style": {
                           "color": "#56605B",
                           "background": "transparent",
@@ -1233,8 +1233,8 @@
                       "type": "BodyText",
                       "props": {
                         "id": "forma-recommendation-title-1",
-                        "name": "Inside the city that turned car parks into parks",
-                        "html": "<strong>Inside the city that turned car parks into parks</strong>",
+                        "name": "The title of something worth watching",
+                        "html": "<strong>The title of something worth watching</strong>",
                         "style": {
                           "color": "#141816",
                           "background": "transparent",
@@ -1252,7 +1252,7 @@
                       "props": {
                         "id": "forma-recommendation-detail-1",
                         "name": "Source and length",
-                        "html": "Forma Films · 12 min",
+                        "html": "Where to find it · how long it takes to watch",
                         "style": {
                           "color": "#56605B",
                           "background": "transparent",
@@ -1342,8 +1342,8 @@
                       "type": "BodyText",
                       "props": {
                         "id": "forma-recommendation-title-2",
-                        "name": "Designers on the one object they would save",
-                        "html": "<strong>Designers on the one object they would save</strong>",
+                        "name": "The title of something worth hearing",
+                        "html": "<strong>The title of something worth hearing</strong>",
                         "style": {
                           "color": "#141816",
                           "background": "transparent",
@@ -1361,7 +1361,7 @@
                       "props": {
                         "id": "forma-recommendation-detail-2",
                         "name": "Source and length",
-                        "html": "Forma Radio · 28 min",
+                        "html": "Where to find it · how long it takes to hear",
                         "style": {
                           "color": "#56605B",
                           "background": "transparent",
@@ -1425,8 +1425,8 @@
                 "type": "BodyHeading",
                 "props": {
                   "id": "forma-quote",
-                  "name": "“GOOD DESIGN IS AS LITTLE DESIGN AS POSSIBLE.”",
-                  "html": "“GOOD DESIGN IS AS LITTLE DESIGN AS POSSIBLE.”",
+                  "name": "“ADD A SHORT QUOTE YOUR READERS WILL REMEMBER.”",
+                  "html": "“ADD A SHORT QUOTE YOUR READERS WILL REMEMBER.”",
                   "level": "h2",
                   "style": {
                     "color": "#FFFFFF",
@@ -1464,8 +1464,8 @@
                 "type": "BodyHeading",
                 "props": {
                   "id": "forma-feedback-heading",
-                  "name": "HOW WAS THIS ISSUE?",
-                  "html": "HOW WAS THIS ISSUE?",
+                  "name": "ASK YOUR READERS A QUESTION",
+                  "html": "ASK YOUR READERS A QUESTION",
                   "level": "h2",
                   "style": {
                     "color": "#141816",
@@ -1490,7 +1490,7 @@
                       "type": "BodyContainer",
                       "props": {
                         "id": "forma-choice-great",
-                        "name": "GREAT",
+                        "name": "REPLY 1",
                         "style": {
                           "color": "#141816",
                           "background": "#FFFFFF",
@@ -1508,8 +1508,8 @@
                             "type": "BodyText",
                             "props": {
                               "id": "forma-choice-great-label",
-                              "name": "GREAT",
-                              "html": "GREAT",
+                              "name": "REPLY 1",
+                              "html": "REPLY 1",
                               "style": {
                                 "color": "#214C39",
                                 "background": "transparent",
@@ -1531,7 +1531,7 @@
                       "type": "BodyContainer",
                       "props": {
                         "id": "forma-choice-fine",
-                        "name": "FINE",
+                        "name": "REPLY 2",
                         "style": {
                           "color": "#141816",
                           "background": "#FFFFFF",
@@ -1549,8 +1549,8 @@
                             "type": "BodyText",
                             "props": {
                               "id": "forma-choice-fine-label",
-                              "name": "FINE",
-                              "html": "FINE",
+                              "name": "REPLY 2",
+                              "html": "REPLY 2",
                               "style": {
                                 "color": "#214C39",
                                 "background": "transparent",
@@ -1572,7 +1572,7 @@
                       "type": "BodyContainer",
                       "props": {
                         "id": "forma-choice-not-for-me",
-                        "name": "NOT FOR ME",
+                        "name": "REPLY 3",
                         "style": {
                           "color": "#141816",
                           "background": "#FFFFFF",
@@ -1590,8 +1590,8 @@
                             "type": "BodyText",
                             "props": {
                               "id": "forma-choice-not-for-me-label",
-                              "name": "NOT FOR ME",
-                              "html": "NOT FOR ME",
+                              "name": "REPLY 3",
+                              "html": "REPLY 3",
                               "style": {
                                 "color": "#214C39",
                                 "background": "transparent",
@@ -1643,7 +1643,7 @@
                 "props": {
                   "id": "forma-reply",
                   "name": "Reply prompt",
-                  "html": "<p>Reply with your choice and tell us what you’d like to see next.</p>",
+                  "html": "<p>Ask readers to reply with one of the answers above, and say how it helps you.</p>",
                   "style": {
                     "color": "#141816",
                     "background": "transparent",
@@ -1660,8 +1660,8 @@
                 "type": "BodyText",
                 "props": {
                   "id": "forma-signoff",
-                  "name": "The Forma desk",
-                  "html": "<p>See you next Friday,<br><strong>The Forma desk</strong></p>",
+                  "name": "Sign-off",
+                  "html": "<p>Write your sign-off here,<br><strong>Your name</strong></p>",
                   "style": {
                     "color": "#141816",
                     "background": "transparent",
@@ -1692,8 +1692,8 @@
     "email": {
       "root": {
         "props": {
-          "subject": "Forma — The new rules of public space",
-          "preheader": "Shared streets, the case for print, and design worth making time for.",
+          "subject": "Your email subject goes here",
+          "preheader": "Write one short line that tells readers what is inside.",
           "layoutVersion": 2
         }
       },
@@ -1738,7 +1738,7 @@
                     "label": "Read the story",
                     "url": "https://example.com/story",
                     "fit": "Contain",
-                    "alt": "FORMA. Powered by Mailbudget.",
+                    "alt": "FORMA. Powered by Publinn.",
                     "columns": 2
                   }
                 }
@@ -2151,5 +2151,5 @@
       ]
     }
   },
-  "version": 2
+  "version": 4
 }

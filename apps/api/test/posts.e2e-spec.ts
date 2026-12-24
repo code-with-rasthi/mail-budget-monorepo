@@ -30,8 +30,8 @@ describe('Posts and categories (e2e)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
   let ada: TestUser; // owner
-  let cy: TestUser; // editor
-  let dee: TestUser; // writer
+  let cy: TestUser; // member
+  let dee: TestUser; // contributor
   let pubId: string;
   let base: string;
 
@@ -120,7 +120,7 @@ describe('Posts and categories (e2e)', () => {
   describe('categories', () => {
     let techId: string;
 
-    it('editors create categories with generated, unique slugs', async () => {
+    it('members create categories with generated, unique slugs', async () => {
       const first = await as(cy)
         .post(`${base}/categories`, { name: 'Tech News' })
         .expect(201);
@@ -139,7 +139,7 @@ describe('Posts and categories (e2e)', () => {
       expect(taken.body.code).toBe('slug_taken');
     });
 
-    it('writers can read but not manage categories', async () => {
+    it('contributors can read but not manage categories', async () => {
       const list = await as(dee).get(`${base}/categories`).expect(200);
       expect(list.body.items).toContainEqual(
         expect.objectContaining({ name: 'Tech News', postCount: 0 }),
@@ -184,7 +184,7 @@ describe('Posts and categories (e2e)', () => {
       await as(cy).delete(`${base}/posts/${res.body.id}`).expect(204);
     });
 
-    it('a writer starts a draft with their own byline and a slug from the title', async () => {
+    it('a contributor starts a draft with their own byline and a slug from the title', async () => {
       const res = await as(dee)
         .post(`${base}/posts`, { title: 'Café Weekly: Issue #1' })
         .expect(201);
@@ -257,9 +257,12 @@ describe('Posts and categories (e2e)', () => {
         .expect(200);
     });
 
-    it('a writer cannot add someone else as author; an editor can', async () => {
+    it('a contributor credits other active authors, but not archived ones', async () => {
       const cyAuthor = await authorIdOf(cy);
       const deeAuthor = await authorIdOf(dee);
+      const archive = (status: string) =>
+        as(cy).patch(`${base}/authors/${cyAuthor}`, { status }).expect(200);
+      await archive('ARCHIVED');
       const blocked = await as(dee)
         .patch(`${base}/posts/${postId}`, {
           version: 3,
@@ -267,37 +270,39 @@ describe('Posts and categories (e2e)', () => {
         })
         .expect(403);
       expect(blocked.body.code).toBe('author_not_assignable');
+      await archive('ACTIVE');
 
-      const res = await as(cy)
+      const res = await as(dee)
         .patch(`${base}/posts/${postId}`, {
           version: 3,
           authorIds: [deeAuthor, cyAuthor],
         })
         .expect(200);
       expect(res.body.byline).toBe('dee & cy');
-      // The writer can still save the post that now has a co-author they couldn't add themselves.
       await as(dee)
         .patch(`${base}/posts/${postId}`, { version: 4, title: 'Issue #1' })
         .expect(200);
     });
 
-    it('a writer can only list, open, and edit drafts they created', async () => {
+    it('a contributor edits other people’s drafts but deletes only their own', async () => {
       const other = await as(cy)
-        .post(`${base}/posts`, { title: 'Editor draft' })
+        .post(`${base}/posts`, { title: 'Member draft' })
         .expect(201);
-      const mine = await as(dee).get(`${base}/posts`).expect(200);
-      expect(mine.body.items.map((post: { id: string }) => post.id)).toEqual([postId]);
-      await as(dee).get(`${base}/posts/${postId}`).expect(200);
-      await as(dee).get(`${base}/posts/${other.body.id}`).expect(404);
-      await as(cy).get(`${base}/posts/${other.body.id}`).expect(200);
+      const all = await as(dee).get(`${base}/posts`).expect(200);
+      expect(all.body.items.map((post: { id: string }) => post.id).sort()).toEqual(
+        [postId, other.body.id].sort(),
+      );
+      await as(dee).get(`${base}/posts/${other.body.id}`).expect(200);
       await as(dee)
         .patch(`${base}/posts/${other.body.id}`, {
           version: 1,
-          title: 'mine now',
+          title: 'Edited together',
         })
-        .expect(403);
-      await as(dee).post(`${base}/posts/${other.body.id}/request-review`).expect(403);
+        .expect(200);
+      await as(dee).post(`${base}/posts/${other.body.id}/request-review`).expect(200);
       await as(dee).delete(`${base}/posts/${other.body.id}`).expect(403);
+      const own = await as(dee).post(`${base}/posts`, { title: 'Mine to delete' }).expect(201);
+      await as(dee).delete(`${base}/posts/${own.body.id}`).expect(204);
     });
 
     it('rejects references to another publication', async () => {
@@ -352,19 +357,19 @@ describe('Posts and categories (e2e)', () => {
         .expect(201);
       const path = `${base}/posts/${post.body.id}`;
       const blocked = await as(ada)
-        .post(path + '/publish', { version: post.body.version })
+        .post(path + '/publish', { version: post.body.version, email: false })
         .expect(400);
       expect(JSON.stringify(blocked.body)).toContain('Unsubscribe');
       const web = await as(ada)
         .patch(path, { version: post.body.version, sendEmail: false })
         .expect(200);
-      await as(ada).post(path + '/publish', { version: web.body.version }).expect(200);
+      await as(ada).post(path + '/publish', { version: web.body.version, email: false }).expect(200);
       await as(ada).delete(path).expect(204);
     });
 
-    it('writers cannot publish but can ask for review', async () => {
+    it('contributors cannot publish but can ask for review', async () => {
       await as(dee)
-        .post(`${base}/posts/${postId}/publish`, { version })
+        .post(`${base}/posts/${postId}/publish`, { version, email: false })
         .expect(403);
       const res = await as(dee)
         .post(`${base}/posts/${postId}/request-review`)
@@ -378,7 +383,7 @@ describe('Posts and categories (e2e)', () => {
 
     it('publishing needs the current version', async () => {
       const res = await as(cy)
-        .post(`${base}/posts/${postId}/publish`, { version: version + 5 })
+        .post(`${base}/posts/${postId}/publish`, { version: version + 5, email: false })
         .expect(409);
       expect(res.body.code).toBe('version_conflict');
     });
@@ -390,7 +395,7 @@ describe('Posts and categories (e2e)', () => {
         data: { emailSubject: 'Old subject', emailPreheader: 'Old preview' },
       });
       const res = await as(cy)
-        .post(`${base}/posts/${postId}/publish`, { version })
+        .post(`${base}/posts/${postId}/publish`, { version, email: false })
         .expect(200);
       expect(res.body).toMatchObject({
         status: 'PUBLISHED',
@@ -401,15 +406,19 @@ describe('Posts and categories (e2e)', () => {
         published: { sourceVersion: version },
       });
       expect(res.body.publishedAt).not.toBeNull();
-      await as(dee).get(`${base}/posts/${postId}`).expect(404);
       const published = await as(dee).get(`${base}/posts?status=PUBLISHED`).expect(200);
-      expect(published.body.items).toEqual([]);
+      expect(published.body.items.map((p: { id: string }) => p.id)).toEqual([postId]);
     });
 
     it('later edits stay in the draft until republished', async () => {
+      // A contributor's own post is read-only for them once it has been live.
+      await as(dee).get(`${base}/posts/${postId}`).expect(200);
       await as(dee)
         .patch(`${base}/posts/${postId}`, { version, title: 'Sneaky' })
-        .expect(403); // writer: live post
+        .expect(403);
+      await as(dee).post(`${base}/posts/${postId}/request-review`).expect(403);
+      await as(dee).post(`${base}/posts/${postId}/unpublish`).expect(403);
+      await as(dee).delete(`${base}/posts/${postId}`).expect(403);
       const edited = await as(cy)
         .patch(`${base}/posts/${postId}`, {
           version,
@@ -437,7 +446,7 @@ describe('Posts and categories (e2e)', () => {
 
     it('unpublish, then publishing the same version again reuses its snapshot', async () => {
       const republished = await as(cy)
-        .post(`${base}/posts/${postId}/publish`, { version })
+        .post(`${base}/posts/${postId}/publish`, { version, email: false })
         .expect(200);
       const versionId = republished.body.published.versionId;
       const firstPublishedAt = republished.body.publishedAt;
@@ -446,10 +455,14 @@ describe('Posts and categories (e2e)', () => {
         .post(`${base}/posts/${postId}/unpublish`)
         .expect(200);
       expect(off.body.status).toBe('ARCHIVED');
+      await as(dee)
+        .patch(`${base}/posts/${postId}`, { version, title: 'Sneaky' })
+        .expect(403);
+      await as(dee).delete(`${base}/posts/${postId}`).expect(403);
       await as(cy).post(`${base}/posts/${postId}/unpublish`).expect(409);
 
       const again = await as(cy)
-        .post(`${base}/posts/${postId}/publish`, { version })
+        .post(`${base}/posts/${postId}/publish`, { version, email: false })
         .expect(200);
       expect(again.body.published.versionId).toBe(versionId);
       expect(again.body.publishedAt).toBe(firstPublishedAt);
@@ -461,7 +474,7 @@ describe('Posts and categories (e2e)', () => {
         .post(`${base}/posts`, { title: '', authorIds: [] })
         .expect(201);
       const res = await as(cy)
-        .post(`${base}/posts/${empty.body.id}/publish`, { version: 1 })
+        .post(`${base}/posts/${empty.body.id}/publish`, { version: 1, email: false })
         .expect(400);
       expect(res.body.code).toBe('cannot_publish');
       expect(res.body.fieldErrors.map((e: { path: string }) => e.path)).toEqual(

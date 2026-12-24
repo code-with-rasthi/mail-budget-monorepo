@@ -1,119 +1,99 @@
-import { canInviteAs, checkMemberChange } from './member-rules.js';
+import {
+  checkMemberChange,
+  invitedRole,
+  type MemberChange,
+} from './member-rules.js';
 
-const owner = { userId: 'o1', role: 'OWNER' as const };
-const admin = { userId: 'a1', role: 'ADMIN' as const };
-const writer = { userId: 'w1', role: 'WRITER' as const };
-const active = (
-  userId: string,
-  role: 'OWNER' | 'ADMIN' | 'EDITOR' | 'WRITER',
-) => ({ userId, role, status: 'ACTIVE' as const });
+type Role = 'OWNER' | 'ADMIN' | 'EDITOR' | 'WRITER';
+const actor = (role: Role) => ({ userId: 'me', role });
+const other = (role: Role, status: 'ACTIVE' | 'SUSPENDED' = 'ACTIVE') => ({
+  userId: 'other',
+  role,
+  status,
+});
+const self = (role: Role) => ({
+  userId: 'me',
+  role,
+  status: 'ACTIVE' as const,
+});
+const check = (
+  who: Role,
+  target: ReturnType<typeof other>,
+  change: MemberChange,
+  activeOwners = 1,
+) => checkMemberChange(actor(who), target, change, activeOwners)?.code ?? null;
+
+const toAdmin = { kind: 'role', to: 'ADMIN' } as const;
+const toMember = { kind: 'role', to: 'EDITOR' } as const;
+const toOwner = { kind: 'role', to: 'OWNER' } as const;
+const suspend = { kind: 'status', to: 'SUSPENDED' } as const;
+const remove = { kind: 'remove' } as const;
 
 describe('checkMemberChange', () => {
-  it('lets an owner change anyone, including other owners', () => {
-    expect(
-      checkMemberChange(
-        owner,
-        active('o2', 'OWNER'),
-        { kind: 'role', to: 'EDITOR' },
-        2,
-      ),
-    ).toBeNull();
-    expect(
-      checkMemberChange(
-        owner,
-        active('e1', 'EDITOR'),
-        { kind: 'role', to: 'OWNER' },
-        1,
-      ),
-    ).toBeNull();
+  // who, whose role, what the rule says for: make admin, make member, suspend, remove
+  it.each([
+    ['OWNER', 'ADMIN', null],
+    ['OWNER', 'EDITOR', null],
+    ['OWNER', 'WRITER', null],
+    ['ADMIN', 'OWNER', 'cannot_manage_owner'],
+    ['ADMIN', 'ADMIN', null],
+    ['ADMIN', 'EDITOR', null],
+    ['ADMIN', 'WRITER', null],
+    ['EDITOR', 'OWNER', 'forbidden'],
+    ['EDITOR', 'ADMIN', 'forbidden'],
+    ['EDITOR', 'EDITOR', 'forbidden'],
+    ['EDITOR', 'WRITER', 'forbidden'],
+    ['WRITER', 'OWNER', 'forbidden'],
+    ['WRITER', 'ADMIN', 'forbidden'],
+    ['WRITER', 'EDITOR', 'forbidden'],
+    ['WRITER', 'WRITER', 'forbidden'],
+  ] as const)('%s changing %s → %s', (who, target, expected) => {
+    for (const change of [toAdmin, toMember, suspend, remove])
+      expect(check(who, other(target), change, 2)).toBe(expected);
   });
 
-  it('lets an admin manage non-owners but not owners', () => {
-    expect(
-      checkMemberChange(
-        admin,
-        active('e1', 'EDITOR'),
-        { kind: 'role', to: 'ADMIN' },
-        1,
-      ),
-    ).toBeNull();
-    expect(
-      checkMemberChange(admin, active('o1', 'OWNER'), { kind: 'remove' }, 2)
-        ?.code,
-    ).toBe('cannot_manage_owner');
-    expect(
-      checkMemberChange(
-        admin,
-        active('e1', 'EDITOR'),
-        { kind: 'role', to: 'OWNER' },
-        1,
-      )?.code,
-    ).toBe('cannot_grant_owner');
-  });
+  it.each(['OWNER', 'ADMIN'] as const)(
+    'does not let %s make someone an owner',
+    (who) => {
+      for (const target of ['ADMIN', 'EDITOR', 'WRITER'] as const)
+        expect(check(who, other(target), toOwner)).toBe('cannot_grant_owner');
+    },
+  );
 
-  it('stops writers and editors managing others, but lets anyone leave', () => {
-    expect(
-      checkMemberChange(writer, active('e1', 'EDITOR'), { kind: 'remove' }, 1)
-        ?.code,
-    ).toBe('forbidden');
-    expect(
-      checkMemberChange(
-        writer,
-        active('w1', 'WRITER'),
-        { kind: 'role', to: 'ADMIN' },
-        1,
-      )?.code,
-    ).toBe('forbidden');
-    expect(
-      checkMemberChange(writer, active('w1', 'WRITER'), { kind: 'remove' }, 1),
-    ).toBeNull();
+  it('lets anyone leave except the last owner', () => {
+    for (const role of ['ADMIN', 'EDITOR', 'WRITER'] as const)
+      expect(check(role, self(role), remove)).toBeNull();
+    expect(check('OWNER', self('OWNER'), remove, 1)).toBe('last_owner');
+    expect(check('OWNER', self('OWNER'), remove, 2)).toBeNull();
   });
 
   it('protects the last active owner', () => {
-    for (const change of [
-      { kind: 'role', to: 'ADMIN' },
-      { kind: 'status', to: 'SUSPENDED' },
-      { kind: 'remove' },
-    ] as const) {
-      expect(
-        checkMemberChange(owner, active('o1', 'OWNER'), change, 1)?.code,
-      ).not.toBeNull();
-    }
-    expect(
-      checkMemberChange(owner, active('o1', 'OWNER'), { kind: 'remove' }, 1)
-        ?.code,
-    ).toBe('last_owner');
-    expect(
-      checkMemberChange(owner, active('o1', 'OWNER'), { kind: 'remove' }, 2),
-    ).toBeNull();
-    // A suspended owner doesn't count, and changing them doesn't hit the rule.
-    expect(
-      checkMemberChange(
-        owner,
-        { userId: 'o2', role: 'OWNER', status: 'SUSPENDED' },
-        { kind: 'remove' },
-        1,
-      ),
-    ).toBeNull();
+    for (const change of [toAdmin, remove])
+      expect(check('OWNER', self('OWNER'), change)).toBe('last_owner');
+  });
+
+  it('keeps publications with several owners working', () => {
+    expect(check('OWNER', other('OWNER'), toAdmin, 2)).toBeNull();
+    expect(check('OWNER', self('OWNER'), toAdmin, 2)).toBeNull();
+    // A suspended owner doesn't count as the last one.
+    expect(check('OWNER', other('OWNER', 'SUSPENDED'), remove, 1)).toBeNull();
   });
 
   it('does not let anyone suspend themselves', () => {
-    expect(
-      checkMemberChange(
-        admin,
-        active('a1', 'ADMIN'),
-        { kind: 'status', to: 'SUSPENDED' },
-        1,
-      )?.code,
-    ).toBe('cannot_suspend_self');
+    expect(check('ADMIN', self('ADMIN'), suspend)).toBe('cannot_suspend_self');
+  });
+
+  it('does not let people raise their own role', () => {
+    expect(check('WRITER', self('WRITER'), toAdmin)).toBe('forbidden');
+    expect(check('EDITOR', self('EDITOR'), toAdmin)).toBe('forbidden');
+    expect(check('ADMIN', self('ADMIN'), toOwner)).toBe('cannot_grant_owner');
   });
 });
 
-describe('canInviteAs', () => {
-  it('lets owners invite anyone and admins anyone but owners', () => {
-    expect(canInviteAs('OWNER', 'OWNER')).toBe(true);
-    expect(canInviteAs('ADMIN', 'ADMIN')).toBe(true);
-    expect(canInviteAs('ADMIN', 'OWNER')).toBe(false);
-    expect(canInviteAs('EDITOR', 'WRITER')).toBe(false);
+describe('invitedRole', () => {
+  it('turns an old owner invitation into an admin one', () => {
+    expect(invitedRole('OWNER')).toBe('ADMIN');
+    for (const role of ['ADMIN', 'EDITOR', 'WRITER'] as const)
+      expect(invitedRole(role)).toBe(role);
   });
 });
