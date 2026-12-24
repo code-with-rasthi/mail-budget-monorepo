@@ -82,53 +82,53 @@ const body: BodyData = {
   content: [
     panel("logoipsum-issue-intro", "Today’s brief", [
       copy("logoipsum-issue-opening", "Issue introduction",
-        "<p><strong>Good morning, and welcome to the 2,140 people who joined us this week.</strong><br />Small teams are quietly beating big ones. New data shows groups of five to eight people ship work twice as often, and large companies are starting to copy them.</p><p><strong>Also today:</strong> a smarter way to plan your week, the first real rules for AI at work, and a ten-minute habit from one of our readers.</p><p><strong>In today’s brief:</strong></p>"),
+        "<p><strong>Good morning. Add a line here to greet your readers.</strong><br />Introduce your main story in two or three sentences. Say what is new, who it affects, and why it is worth reading today.</p><p><strong>Also today:</strong> name two or three other things in this issue, so readers know what else to look for.</p><p><strong>In today’s brief:</strong></p>"),
       list("logoipsum-issue-brief-list", "In today’s brief", [
-        "Small teams are beating big ones",
-        "The new rules of working with AI tools",
-        "A ten-minute habit for better ideas",
-        "Trending tools and everything else today",
+        "Your main story headline",
+        "Your technology story headline",
+        "Your reader tip headline",
+        "A line about the rest of this issue",
       ]),
     ]),
     panel("logoipsum-issue-workplace", "Workplace", [
       label("logoipsum-issue-workplace-label", "WORKPLACE"),
-      title("logoipsum-issue-workplace-title", "Small teams are beating big ones"),
+      title("logoipsum-issue-workplace-title", "Your main story headline goes here"),
       image("logoipsum-issue-workplace-image", "Workplace photo", logoipsumAssets.newsletterWorkplace,
         "Colleagues behind office windows with a city reflected in the glass"),
       copy("logoipsum-issue-workplace-text", "Workplace story",
-        "<p>A new study of 1,200 companies found that teams of five to eight people ship work about twice as often as larger groups, and lose far less time to meetings.</p><p><strong>Why it matters:</strong> Smaller teams have fewer handoffs and can make decisions closer to the work.</p>"),
-      list("logoipsum-issue-workplace-takeaways", "What small teams do differently", [
-        "Give one person clear ownership of each decision.",
-        "Write down the next step so fewer conversations need a meeting.",
-        "Check what shipped at the end of each week.",
+        "<p>Write two or three sentences about your main story. Say what happened, who it affects, and where the information comes from.</p><p><strong>Why it matters:</strong> Explain in one sentence why this story matters to your readers.</p>"),
+      list("logoipsum-issue-workplace-takeaways", "Main story points", [
+        "Add the first thing readers should remember.",
+        "Add a second point that supports your story.",
+        "Add a third point, or delete this line.",
       ]),
       copy("logoipsum-issue-workplace-closing", "Workplace takeaway",
-        "<p><strong>Try this:</strong> Give one small team a goal it can own from start to finish, then see how quickly it gets to a useful first version.</p>"),
+        "<p><strong>Try this:</strong> Suggest one small thing readers can do this week, and say what they might notice.</p>"),
     ]),
     panel("logoipsum-issue-partner", "Partner feature", [
       label("logoipsum-issue-partner-label", "PARTNER FEATURE"),
-      title("logoipsum-issue-partner-title", "Plan your entire week in five minutes"),
+      title("logoipsum-issue-partner-title", "Your partner’s headline goes here"),
       image("logoipsum-issue-partner-image", "Glass office towers", logoipsumAssets.glassOfficeTowers,
         "A street-level view of glass office towers"),
       copy("logoipsum-issue-partner-copy", "Partner feature copy",
-        "<p>Northwind brings your calendar, priorities, and team check-ins into one place so you can see what matters this week.</p><p><strong>A simpler weekly plan</strong></p>"),
-      list("logoipsum-issue-partner-list", "Weekly planning steps", [
-        "Pick the three things that need your attention.",
-        "Set aside time for work that needs focus.",
-        "Share the plan with your team.",
+        "<p>Describe your partner in one or two sentences. Say what they offer and why your readers might like it.</p><p><strong>A short line to introduce the points below</strong></p>"),
+      list("logoipsum-issue-partner-list", "Partner feature points", [
+        "Add one thing your partner offers.",
+        "Add a second detail that helps readers decide.",
+        "Add a third detail, or delete this line.",
       ]),
     ]),
     panel("logoipsum-issue-technology", "Technology", [
       label("logoipsum-issue-technology-label", "TECHNOLOGY"),
-      title("logoipsum-issue-technology-title", "The new rules of working with AI tools"),
+      title("logoipsum-issue-technology-title", "Your technology headline goes here"),
       image("logoipsum-issue-technology-image", "AI tools photo", logoipsumAssets.newsletterTechnology,
         "A person wearing a virtual reality headset beside a laptop and sticky notes"),
       copy("logoipsum-issue-technology-text", "Technology story",
-        "<p>Companies are writing their first real policies for AI at work. Most now say which tools people can use, what information can be shared, and when a person needs to review the result.</p><p><strong>What to look for:</strong></p>"),
-      list("logoipsum-issue-technology-list", "AI rules at work", [
-        "Use approved tools when working with company information.",
-        "Have a person review anything a customer will see.",
-        "Tell teammates when an AI tool helped produce the work.",
+        "<p>Write two or three sentences about a technology story. Explain what changed in plain words, and how it could affect the way your readers work.</p><p><strong>What to look for:</strong></p>"),
+      list("logoipsum-issue-technology-list", "Technology story points", [
+        "Add the first thing readers should look for.",
+        "Add a second point in one short sentence.",
+        "Add a last point, or delete this line.",
       ]),
     ]),
     panel("logoipsum-issue-quick-hits", "Quick Hits", [{
@@ -140,43 +140,43 @@ const body: BodyData = {
     }], { background: deepBurgundy, gradientTo: burgundy, gradientAngle: 135, borderWidth: 0, padding: 28 }),
     panel("logoipsum-issue-reader-tip", "Reader tip of the week", [
       label("logoipsum-issue-reader-label", "READER TIP OF THE WEEK"),
-      title("logoipsum-issue-reader-title", "A ten-minute habit for better ideas"),
+      title("logoipsum-issue-reader-title", "Your reader tip headline goes here"),
       image("logoipsum-issue-reader-image", "Ideas photo", logoipsumAssets.newsletterIdeas,
         "A light bulb in front of a wall of colourful sticky notes"),
       copy("logoipsum-issue-reader-intro", "Reader tip introduction",
-        "<p>This week’s tip comes from reader Sam Ortiz, a product lead in Leeds:</p>"),
+        "<p>Say who sent this week’s tip, with their permission:</p>"),
       {
         type: "BodyContainer",
         props: {
           id: "logoipsum-issue-reader-quote", name: "Reader quote",
           style: { ...copyStyle, background: canvas, borderColor: "#DFD0CC", borderWidth: 1, padding: 12, radius: 5 },
           content: [copy("logoipsum-issue-reader-quote-text", "Quote text",
-            "“Every morning I write ten ideas on sticky notes before I open my inbox. Most are bad. About one a week is great, and that one is worth the other sixty-nine.”")],
+            "“Add the reader’s tip here, in their own words. Two or three sentences work well. Check the quote with them before you send it.”")],
         },
       },
       copy("logoipsum-issue-reader-outro", "Reader reply prompt",
-        "<p>Have a habit that works for you? <strong>Reply to this email</strong> and it could be featured next week.</p>"),
+        "<p>Invite readers to send you a tip. <strong>Ask them to reply to this email</strong> and say how you will use it.</p>"),
     ]),
     panel("logoipsum-issue-tools", "Trending tools", [
       title("logoipsum-issue-tools-title", "Trending tools"),
       list("logoipsum-issue-tools-list", "Trending tools list", [
-        "<strong>Focusly</strong> – blocks distracting sites while you do deep work",
-        "<strong>Notetaker</strong> – turns meeting recordings into short summaries",
-        "<strong>Budgetly</strong> – tracks team spending in one shared sheet",
-        "<strong>Slides Lite</strong> – builds a clean deck from a written outline",
+        "<strong>First tool</strong> – say what it does and who it helps",
+        "<strong>Second tool</strong> – say what problem it solves",
+        "<strong>Third tool</strong> – say how you have used it",
+        "<strong>Fourth tool</strong> – say why readers might try it",
       ]),
     ]),
     panel("logoipsum-issue-digest", "Everything else today", [
       title("logoipsum-issue-digest-title", "Everything else today"),
       copy("logoipsum-issue-digest-text", "Today’s short reads",
-        "<p><strong>Remote work:</strong> A survey of 5,000 workers found 58% would take a small pay cut to keep working from home.</p><p><strong>Four-day week:</strong> The UK’s largest trial finished its second year, and nine in ten companies kept the shorter week.</p><p><strong>Email:</strong> The average office worker now gets 117 emails a day, about one every four minutes.</p><p><strong>Hiring:</strong> Job posts asking for AI skills tripled this year, mostly in marketing and finance.</p>"),
+        "<p><strong>First topic:</strong> Sum up a short story in one sentence, and link to where you read it.</p><p><strong>Second topic:</strong> Add another short story. Check any numbers before you include them.</p><p><strong>Third topic:</strong> Share one more update your readers would want to know about.</p><p><strong>Fourth topic:</strong> Finish with something lighter, or delete this line.</p>"),
     ]),
     panel("logoipsum-issue-highlights", "Highlights from the week", [
       title("logoipsum-issue-highlights-title", "Highlights from the week"),
       list("logoipsum-issue-highlights-list", "Weekly highlights", [
-        "Read our last issue: <strong>Why the best managers say less</strong>",
-        "This week’s guide: <strong>How to run a 15-minute weekly review</strong>",
-        "From the archive: <strong>The meeting that should have been an email</strong>",
+        "Add a link to your last issue: <strong>its headline</strong>",
+        "Add a link to a useful guide: <strong>its title</strong>",
+        "Add a link to an older post: <strong>its headline</strong>",
       ]),
     ]),
   ],
@@ -190,8 +190,8 @@ export const logoipsumNewsletterTemplate: NewsletterDesign & { id: string; descr
   email: {
     root: {
       props: {
-        subject: "Small teams are beating big ones",
-        preheader: "Small teams, the new rules for AI at work, and a ten-minute habit for better ideas.",
+        subject: "Your email subject goes here",
+        preheader: "Write one short line that tells readers what is inside.",
         layoutVersion: 2,
         canvasColor: canvas,
       },
@@ -199,7 +199,7 @@ export const logoipsumNewsletterTemplate: NewsletterDesign & { id: string; descr
     content: [
       emailSection("logoipsum-email-header", "Masthead", [
         emailWidget("EmailReadOnline", "logoipsum-online", { align: "right", fontSize: 12, color: burgundy, paddingBottom: 6 }),
-        banner("logoipsum-banner", logoipsumAssets.newsletterBanner, "Logoipsum. Powered by Mailbudget.", { radius: 7 }),
+        banner("logoipsum-banner", logoipsumAssets.newsletterBanner, "Logoipsum. Powered by Publinn.", { radius: 7 }),
       ], { paddingTop: 14, paddingBottom: 5, paddingLeft: panelInset, paddingRight: panelInset }),
       {
         type: "EmailArticleBody",
@@ -216,8 +216,7 @@ export const logoipsumNewsletterTemplate: NewsletterDesign & { id: string; descr
       },
       footerSection({
           id: "logoipsum-email-footer",
-
-          text: "You’re receiving this because you subscribed to this newsletter.\n© Logoipsum. All rights reserved.",
+          text: "You’re receiving this because you subscribed to this newsletter.",
           social: [{
             type: "EmailSocialLinks",
             props: {
@@ -240,7 +239,7 @@ export const logoipsumNewsletterTemplate: NewsletterDesign & { id: string; descr
           style: emailStyle({
             background: deepBurgundy, backgroundType: "gradient", gradientTo: burgundy, gradientAngle: 135,
             color: "#FFFFFF", align: "center", padding: 29, fontSize: 11,
-            radius: 8, footerInset: panelInset, footerLogoHidden: true,
+            radius: 8, footerInset: panelInset,
           }),
       }),
     ],

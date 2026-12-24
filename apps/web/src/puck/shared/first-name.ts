@@ -2,6 +2,8 @@ export const FIRST_NAME_TAG = "budgetly-first-name";
 export const FIRST_NAME_FALLBACK = "there";
 export const FIRST_NAME_LIMIT = 80;
 export const FIRST_NAME_SAMPLE = "Sara";
+/** Rendering with this as the name leaves the field for the API to fill in for each subscriber. */
+export const FIRST_NAME_PLACEHOLDER = "{{first_name}}";
 
 export const firstNameMarkup = /<budgetly-first-name\b([^>]*)>([\s\S]*?)<\/budgetly-first-name\s*>/gi;
 

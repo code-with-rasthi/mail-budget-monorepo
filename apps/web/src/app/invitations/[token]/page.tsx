@@ -3,7 +3,7 @@ import { OnboardingShell } from "@/components/auth/onboarding-shell";
 
 export const instant = false;
 export const metadata = {
-  title: "Publication invitation · Mail Budget",
+  title: "Publication invitation · Publinn",
   robots: { index: false },
   referrer: "no-referrer",
 } as const;

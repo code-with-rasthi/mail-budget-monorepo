@@ -55,7 +55,7 @@ export function AcceptTeamInvitation({ token }: { token: string }) {
         body: { token, ...(verificationToken ? { verificationToken } : {}) },
       });
       rememberSelectedPublication(publicationId);
-      window.location.replace("/dashboard/settings?tab=team&publication=" + encodeURIComponent(publicationId));
+      window.location.replace("/dashboard?publication=" + encodeURIComponent(publicationId));
     } catch (problem) {
       const issue = problem as ApiError;
       setError(issue.message);

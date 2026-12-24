@@ -1,4 +1,4 @@
-# Mail Budget web app image (dashboard, editors and public sites). Build from the repo root:
+# Publinn web app image (dashboard, editors and public sites). Build from the repo root:
 #   docker build -f apps/web/Dockerfile -t mail-budget-web \
 #     --build-arg NEXT_PUBLIC_API_URL=https://api.mailbudget.app .
 # NEXT_PUBLIC_* values are inlined into the browser code at build time, so they are build

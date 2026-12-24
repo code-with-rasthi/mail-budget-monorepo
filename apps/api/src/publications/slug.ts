@@ -35,10 +35,12 @@ export const RESERVED_SLUGS = new Set([
   'news',
   'official',
   'preview',
+  'publinn',
   'root',
   'security',
   'settings',
   'signup',
+  'sites', // CNAME target for writers' own domains (sites.<SITE_DOMAIN>)
   'smtp',
   'staff',
   'staging',

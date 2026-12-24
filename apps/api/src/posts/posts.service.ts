@@ -1,25 +1,47 @@
 import { Injectable } from '@nestjs/common';
 import type { Membership } from '../access/access.decorators.js';
+import { hasPermission } from '../access/permissions.js';
 import { AssetsService } from '../assets/assets.service.js';
+import { NewslettersService } from '../email/newsletters.service.js';
+import { alreadySent, isWaiting, sendState } from '../email/send-state.js';
 import { apiError } from '../common/errors.js';
 import { decodeCursor, toPage } from '../common/pagination.js';
 import { nextFreeSlug, slugFrom } from '../common/slugs.js';
 import { EMPTY_BODY, hasUnsubscribe, visibleEmailBlocks } from '../documents/post-documents.js';
 import type { PuckDocument } from '../documents/puck-document.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { lockedActor } from '../members/members.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import {
+  audienceSegmentsQuery,
+  campaignAudienceCountQuery,
+  requireCampaignSendGuards,
+  validateCampaignSegments,
+} from '../segments/campaign-audience.js';
+import { SegmentMembershipService } from '../segments/segment-membership.service.js';
 import {
   byline,
   canAssignAuthor,
+  canDeletePost,
   canEditPost,
+  deletablePostScope,
+  editablePostScope,
   newlyAdded,
   postEmailFields,
   publishProblems,
-  writerDraftScope,
 } from './post-rules.js';
+import {
+  lockPost,
+  lockPostRow,
+  publishedSlugTaken,
+  publishLockTransaction,
+} from './post-publishing.js';
 import type {
+  AudiencePreviewInput,
   CreatePostInput,
   ListPostsQuery,
+  PublishPostInput,
+  SendPostInput,
   UpdatePostInput,
 } from './posts.schemas.js';
 
@@ -51,7 +73,15 @@ const RELATIONS = {
       sourceVersion: true,
       createdAt: true,
       publishedById: true,
+      publishOnWeb: true,
     },
+  },
+  // The one time this post was, or will be, emailed.
+  emailSends: {
+    where: { status: { not: 'CANCELED' } },
+    orderBy: { createdAt: 'desc' },
+    take: 1,
+    select: { id: true, status: true, lockedUntil: true, fromAddress: true },
   },
 } satisfies Prisma.PostSelect;
 
@@ -75,7 +105,11 @@ const SUMMARY_SELECT = {
   sendEmail: true,
   publishOnWeb: true,
   audience: true,
+  emailAudience: true,
+  emailIncludeSegments: true,
+  emailExcludeSegments: true,
   reviewRequestedAt: true,
+  scheduledAt: true,
   publishedAt: true,
   createdById: true,
   updatedById: true,
@@ -92,6 +126,7 @@ const FULL_SELECT = {
 } satisfies Prisma.PostSelect;
 
 type SummaryRow = Prisma.PostGetPayload<{ select: typeof SUMMARY_SELECT }>;
+type FullRow = Prisma.PostGetPayload<{ select: typeof FULL_SELECT }>;
 
 /** The post as the API returns it: draft fields, ordered bylines/categories and publish state. */
 function view<T extends SummaryRow>(row: T, assets: AssetsService) {
@@ -99,6 +134,8 @@ function view<T extends SummaryRow>(row: T, assets: AssetsService) {
     authors: authorRows,
     categories: categoryRows,
     publishedVersion,
+    emailSends: [send],
+    scheduledAt,
     ...rest
   } = row;
   const authors = authorRows.map(({ author: { avatar, ...author } }) => ({
@@ -123,6 +160,15 @@ function view<T extends SummaryRow>(row: T, assets: AssetsService) {
           sourceVersion: publishedVersion.sourceVersion,
           lastPublishedAt: publishedVersion.createdAt,
           publishedById: publishedVersion.publishedById,
+          onWeb: publishedVersion.publishOnWeb !== false,
+        }
+      : null,
+    // Null while the post was never emailed. How the email went is in /email-sends.
+    email: send
+      ? {
+          sendId: send.id,
+          state: sendState(send, !!scheduledAt),
+          scheduledAt: isWaiting(send) ? scheduledAt : null,
         }
       : null,
     // True when the live version is older than the draft.
@@ -143,7 +189,34 @@ const cannotEdit = () =>
   apiError(
     403,
     'forbidden',
-    'Writers can only change their own drafts that have not been published',
+    'Contributors can’t change a post after it has been scheduled or published. Ask a Member to change it.',
+  );
+const cannotDelete = () =>
+  apiError(
+    403,
+    'forbidden',
+    'Contributors can only delete their own drafts that were never published',
+  );
+const cannotSetEmailAudience = () =>
+  apiError(
+    403,
+    'forbidden',
+    'Contributors can’t change the email audience. Ask a Member to change it.',
+  );
+const setsEmailAudience = (input: {
+  emailAudience?: unknown;
+  emailIncludeSegments?: unknown;
+  emailExcludeSegments?: unknown;
+}) =>
+  input.emailAudience !== undefined ||
+  input.emailIncludeSegments !== undefined ||
+  input.emailExcludeSegments !== undefined;
+
+const emailPending = (action: string) =>
+  apiError(
+    409,
+    'email_pending',
+    `This post’s email hasn’t gone out yet. Stop it in the Send window first, then ${action}.`,
   );
 
 @Injectable()
@@ -151,7 +224,37 @@ export class PostsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly assets: AssetsService,
+    private readonly newsletters: NewslettersService,
+    private readonly membership: SegmentMembershipService,
   ) {}
+
+  audienceSegments(publicationId: string) {
+    return this.membership.read(publicationId, (tx) =>
+      tx.$queryRaw<{ id: string; name: string; members: number }[]>(
+        audienceSegmentsQuery(publicationId),
+      ),
+    );
+  }
+
+  previewAudience(publicationId: string, input: AudiencePreviewInput) {
+    return this.membership.read(publicationId, async (tx) => {
+      await validateCampaignSegments(
+        tx,
+        publicationId,
+        input.emailIncludeSegments,
+        input.emailExcludeSegments,
+      );
+      const [row] = await tx.$queryRaw<{ count: number }[]>(
+        campaignAudienceCountQuery(
+          publicationId,
+          input.audience,
+          input.emailIncludeSegments,
+          input.emailExcludeSegments,
+        ),
+      );
+      return { count: row?.count ?? 0 };
+    });
+  }
 
   async list(actor: Membership, query: ListPostsQuery) {
     const after = query.cursor
@@ -160,8 +263,7 @@ export class PostsService {
     const where: Prisma.PostWhereInput = {
       publicationId: actor.publicationId,
       deletedAt: null,
-      ...writerDraftScope(actor),
-      ...(query.status && { AND: { status: query.status } }),
+      ...(query.status && { status: query.status }),
       ...(query.categoryId && {
         categories: { some: { categoryId: query.categoryId } },
       }),
@@ -196,7 +298,7 @@ export class PostsService {
 
   async get(actor: Membership, postId: string) {
     return view(
-      await this.findFull(this.prisma, actor.publicationId, postId, writerDraftScope(actor)),
+      await this.findFull(this.prisma, actor.publicationId, postId),
       this.assets,
     );
   }
@@ -208,6 +310,8 @@ export class PostsService {
    * the post owns its copy, so later template saves don't change it.
    */
   async create(actor: Membership, input: CreatePostInput) {
+    if (setsEmailAudience(input) && !hasPermission(actor.role, 'posts.publish'))
+      throw cannotSetEmailAudience();
     const selectedDefault =
       input.emailTemplateId === undefined && input.emailLayout === undefined &&
       input.body === undefined && input.sendEmail !== false
@@ -285,6 +389,8 @@ export class PostsService {
    * post so the editor can offer to merge or reload without losing work.
    */
   async update(actor: Membership, postId: string, input: UpdatePostInput) {
+    if (setsEmailAudience(input) && !hasPermission(actor.role, 'posts.publish'))
+      throw cannotSetEmailAudience();
     const { version, authorIds, categoryIds, body, emailLayout, ...fields } =
       input;
     const current = await this.findFull(
@@ -294,6 +400,11 @@ export class PostsService {
     );
     if (!canEditPost(actor, current)) throw cannotEdit();
     if (current.version !== version) throw this.conflict(current);
+    if (
+      input.sendEmail === false &&
+      (await this.newsletters.isPending(this.prisma, postId))
+    )
+      throw emailPending('turn Email off');
     await this.checkReferences(
       actor,
       input,
@@ -331,7 +442,7 @@ export class PostsService {
             publicationId: actor.publicationId,
             version,
             deletedAt: null,
-            ...writerDraftScope(actor),
+            ...editablePostScope(actor),
           },
           data,
         });
@@ -372,90 +483,33 @@ export class PostsService {
    * Makes `version` of the draft live: copies it into an immutable
    * PostVersion (with author and category names as they are now) and points
    * the post at it. Publishing a version that was published before reuses it.
+   * This never emails the post; `send` does.
    */
-  async publish(actor: Membership, postId: string, version: number) {
-    return this.prisma.$transaction(async (tx) => {
-      // Serialize claims on published slugs within the publication.
-      await tx.$queryRaw`SELECT id FROM publications WHERE id = ${actor.publicationId}::uuid FOR UPDATE`;
-      await tx.$queryRaw`SELECT id FROM posts WHERE id = ${postId}::uuid FOR UPDATE`;
+  async publish(actor: Membership, postId: string, input: PublishPostInput) {
+    return this.publishTransaction(actor, postId, async (tx) => {
       const post = await this.findFull(tx, actor.publicationId, postId);
-      if (post.version !== version) throw this.conflict(post);
-
-      const authors = post.authors.map((a) => a.author);
-      const problems = publishProblems({
-        title: post.title,
-        body: post.body as { content?: unknown[] },
-        authors,
-      });
-      const email = post.emailLayout as unknown as PuckDocument | null;
-      if (post.sendEmail && email?.root.props.layoutVersion === 2) {
-        if (email.content.filter((item) => item.type === 'EmailArticleBody').length !== 1)
-          problems.push({ path: 'emailLayout', message: 'Include Article Content exactly once' });
-        if (!hasUnsubscribe(visibleEmailBlocks(email)))
-          problems.push({ path: 'emailLayout', message: 'Add an Unsubscribe widget to the email layout' });
-      }
-      if (problems.length)
-        throw apiError(400, 'cannot_publish', problems[0].message, problems);
-
-      const visibility = { publishOnWeb: post.publishOnWeb, audience: post.audience };
-      if (visibility.publishOnWeb && visibility.audience === 'EVERYONE') {
-        const conflict = await tx.post.findFirst({
-          where: {
-            id: { not: postId },
-            publicationId: actor.publicationId,
-            deletedAt: null,
-            status: 'PUBLISHED',
-            publishedVersion: { is: { slug: post.slug, ...visibility } },
-          },
-          select: { id: true },
-        });
-        if (conflict)
-          throw apiError(409, 'published_slug_taken', 'A published article already uses this URL', [
-            { path: 'slug', message: 'Choose a different article URL' },
-          ]);
-      }
-
-      const existing = await tx.postVersion.findUnique({
-        where: {
-          postId_sourceVersion: { postId, sourceVersion: post.version },
-        },
-        select: { id: true, publishOnWeb: true, audience: true },
-      });
-      // Publishing an exact legacy revision can establish its missing visibility.
-      if (existing && (existing.publishOnWeb === null || existing.audience === null))
-        await tx.postVersion.update({ where: { id: existing.id }, data: visibility });
-      const snapshot =
-        existing ??
-        (await tx.postVersion.create({
-          data: {
-            postId,
-            sourceVersion: post.version,
-            ...visibility,
-            title: post.title,
-            slug: post.slug,
-            excerpt: post.excerpt,
-            coverAssetId: post.coverAssetId,
-            coverUrl: post.coverUrl,
-            body: post.body as Prisma.InputJsonValue,
-            bodySchemaVersion: post.bodySchemaVersion,
-            ...postEmailFields(post),
-            emailLayout: jsonOrNull(post.emailLayout),
-            featured: post.featured,
-            readingMinutes: post.readingMinutes,
-            seoTitle: post.seoTitle,
-            seoDescription: post.seoDescription,
-            authors: authors.map(({ id, displayName, bio, avatarAssetId }) => ({
-              id,
-              displayName,
-              bio,
-              avatarAssetId,
-            })),
-            categories: post.categories.map((c) => c.category),
-            publishedById: actor.userId,
-          },
-          select: { id: true },
-        }));
-
+      if (post.version !== input.version) throw this.conflict(post);
+      this.checkPublishable(post);
+      if (!post.publishedAt && !post.publishOnWeb)
+        throw apiError(
+          409,
+          'email_only',
+          'This post only goes out by email. Use Send to email it.',
+        );
+      // An editor opened before Send existed still promises that publishing emails the post.
+      if (
+        input.email === undefined &&
+        !post.publishedAt &&
+        post.sendEmail &&
+        !post.emailSends.length
+      )
+        throw apiError(
+          409,
+          'use_send',
+          'Posts are now emailed with the Send button. Reload this page, then choose Send to email the post, or Publish to only put it on your website.',
+        );
+      await this.checkPublishedSlug(tx, actor, post);
+      const snapshot = await this.snapshot(tx, actor, post);
       await tx.post.update({
         where: { id: postId },
         data: {
@@ -471,24 +525,113 @@ export class PostsService {
     });
   }
 
+  /**
+   * Emails `version` of the post, now (after a short undo time) or at a chosen time. The
+   * post is copied when this is called: later edits stay in the draft. The newsletter
+   * worker publishes that copy on the post's channels right before the email goes out.
+   */
+  async send(actor: Membership, postId: string, input: SendPostInput) {
+    const scheduledAt = input.scheduledAt ? new Date(input.scheduledAt) : null;
+    this.newsletters.requireSending();
+    const check = (post: FullRow) => {
+      this.newsletters.checkNotSent(post.emailSends[0]);
+      if (post.version !== input.version) throw this.conflict(post);
+      if (!post.sendEmail)
+        throw apiError(
+          409,
+          'email_off',
+          'Turn on Email under “Where this post goes” first.',
+        );
+      this.checkPublishable(post);
+    };
+    check(await this.findFull(this.prisma, actor.publicationId, postId));
+    // A design that can't be built is reported now, not when the email is due.
+    await this.newsletters.checkRender(actor.publicationId, postId);
+
+    const sendId = await this.publishTransaction(actor, postId, async (tx) => {
+      const post = await this.findFull(tx, actor.publicationId, postId);
+      check(post);
+      if (post.emailAudience !== null && post.emailAudience !== input.audience)
+        throw apiError(
+          409,
+          'audience_mismatch',
+          'Choose the same audience in the Send window or change the audience saved on the post.',
+        );
+      await this.checkPublishedSlug(tx, actor, post);
+      const snapshot = await this.snapshot(tx, actor, post);
+      const { emailSubject, emailPreheader } = postEmailFields(post);
+      const id = await this.newsletters.queue(tx, {
+        publicationId: actor.publicationId,
+        postId,
+        versionId: snapshot.id,
+        templateId: post.emailTemplateId,
+        templateVersionId: post.emailTemplateVersionId,
+        subject: emailSubject,
+        preheader: emailPreheader,
+        audience: input.audience,
+        includeSegments: post.emailIncludeSegments,
+        excludeSegments: post.emailExcludeSegments,
+        scheduledAt,
+        timeZone: input.timeZone ?? null,
+        userId: actor.userId,
+      });
+      await tx.post.update({
+        where: { id: postId },
+        data: {
+          scheduledAt,
+          ...(post.status !== 'PUBLISHED' && { status: 'SCHEDULED' }),
+        },
+      });
+      return id;
+    }).catch((err: unknown) => {
+      // The database's own guard against a second send.
+      throw isUnique(err) ? alreadySent() : err;
+    });
+    return this.newsletters.get(actor.publicationId, sendId);
+  }
+
+  private publishTransaction<T>(
+    actor: Membership,
+    postId: string,
+    action: (tx: Tx) => Promise<T>,
+  ): Promise<T> {
+    return publishLockTransaction(this.prisma, async (tx) => {
+      const current = await lockedActor(tx, actor);
+      if (!hasPermission(current.role, 'posts.publish'))
+        throw apiError(
+          403,
+          'forbidden',
+          'Your role in this publication does not allow this',
+        );
+      await lockPostRow(tx, postId);
+      return action(tx);
+    });
+  }
+
   /** Takes the post off the website. The draft and published history stay. */
   async unpublish(actor: Membership, postId: string) {
-    const post = await this.findFull(this.prisma, actor.publicationId, postId);
-    if (post.status !== 'PUBLISHED')
-      throw apiError(409, 'not_published', 'This post is not published');
-    await this.prisma.post.update({
-      where: { id: postId },
-      data: { status: 'ARCHIVED', updatedById: actor.userId },
+    await publishLockTransaction(this.prisma, async (tx) => {
+      await lockPost(tx, actor.publicationId, postId);
+      const post = await this.findFull(tx, actor.publicationId, postId);
+      if (post.status !== 'PUBLISHED')
+        throw apiError(409, 'not_published', 'This post is not published');
+      // Its email would put it back on the website.
+      if (await this.newsletters.isPending(tx, postId))
+        throw emailPending('unpublish the post');
+      await tx.post.update({
+        where: { id: postId },
+        data: { status: 'ARCHIVED', updatedById: actor.userId },
+      });
     });
     return this.get(actor, postId);
   }
 
-  /** A writer asks an editor to publish. Cleared when the post is published. */
+  /** A contributor asks a member to publish. Cleared when the post is published. */
   async requestReview(actor: Membership, postId: string) {
     const post = await this.findFull(this.prisma, actor.publicationId, postId);
     if (!canEditPost(actor, post)) throw cannotEdit();
     const { count } = await this.prisma.post.updateMany({
-      where: { id: postId, publicationId: actor.publicationId, deletedAt: null, ...writerDraftScope(actor) },
+      where: { id: postId, publicationId: actor.publicationId, deletedAt: null, ...editablePostScope(actor) },
       data: { reviewRequestedAt: new Date() },
     });
     if (count !== 1) throw cannotEdit();
@@ -497,28 +640,103 @@ export class PostsService {
 
   /** Soft delete. The slug is freed so a new post can use it. */
   async remove(actor: Membership, postId: string) {
-    const post = await this.findFull(this.prisma, actor.publicationId, postId);
-    if (!canEditPost(actor, post)) throw cannotEdit();
-    const { count } = await this.prisma.post.updateMany({
-      where: { id: postId, publicationId: actor.publicationId, deletedAt: null, ...writerDraftScope(actor) },
-      data: {
-        deletedAt: new Date(),
-        status: post.status === 'PUBLISHED' ? 'ARCHIVED' : post.status,
-        slug: `${post.slug.slice(0, 80)}-deleted-${postId.slice(-12)}`,
-        updatedById: actor.userId,
-      },
+    await publishLockTransaction(this.prisma, async (tx) => {
+      await lockPost(tx, actor.publicationId, postId);
+      const post = await this.findFull(tx, actor.publicationId, postId);
+      if (!canDeletePost(actor, post)) throw cannotDelete();
+      if (await this.newsletters.isPending(tx, postId))
+        throw emailPending('delete the post');
+      const { count } = await tx.post.updateMany({
+        where: { id: postId, publicationId: actor.publicationId, deletedAt: null, ...deletablePostScope(actor) },
+        data: {
+          deletedAt: new Date(),
+          status: post.status === 'PUBLISHED' ? 'ARCHIVED' : post.status,
+          slug: `${post.slug.slice(0, 80)}-deleted-${postId.slice(-12)}`,
+          updatedById: actor.userId,
+        },
+      });
+      if (count !== 1) throw cannotDelete();
     });
-    if (count !== 1) throw cannotEdit();
+  }
+
+  /** What still blocks the post from reaching readers, as one error. */
+  private checkPublishable(post: FullRow) {
+    const problems = publishProblems({
+      title: post.title,
+      body: post.body as { content?: unknown[] },
+      authors: post.authors.map((a) => a.author),
+    });
+    const email = post.emailLayout as unknown as PuckDocument | null;
+    if (post.sendEmail && email?.root.props.layoutVersion === 2) {
+      if (email.content.filter((item) => item.type === 'EmailArticleBody').length !== 1)
+        problems.push({ path: 'emailLayout', message: 'Include Article Content exactly once' });
+      if (!hasUnsubscribe(visibleEmailBlocks(email)))
+        problems.push({ path: 'emailLayout', message: 'Add an Unsubscribe widget to the email layout' });
+    }
+    if (problems.length)
+      throw apiError(400, 'cannot_publish', problems[0].message, problems);
+  }
+
+  private async checkPublishedSlug(tx: Tx, { publicationId }: Membership, post: FullRow) {
+    if (await publishedSlugTaken(tx, { ...post, publicationId }))
+      throw apiError(409, 'published_slug_taken', 'A published article already uses this URL', [
+        { path: 'slug', message: 'Choose a different article URL' },
+      ]);
+  }
+
+  /** The immutable copy of the draft's current version. */
+  private async snapshot(tx: Tx, actor: Membership, post: FullRow) {
+    const visibility = { publishOnWeb: post.publishOnWeb, audience: post.audience };
+    const existing = await tx.postVersion.findUnique({
+      where: {
+        postId_sourceVersion: { postId: post.id, sourceVersion: post.version },
+      },
+      select: { id: true, publishOnWeb: true, audience: true },
+    });
+    // Publishing an exact legacy revision can establish its missing visibility.
+    if (existing && (existing.publishOnWeb === null || existing.audience === null))
+      await tx.postVersion.update({ where: { id: existing.id }, data: visibility });
+    return (
+      existing ??
+      tx.postVersion.create({
+        data: {
+          postId: post.id,
+          sourceVersion: post.version,
+          ...visibility,
+          title: post.title,
+          slug: post.slug,
+          excerpt: post.excerpt,
+          coverAssetId: post.coverAssetId,
+          coverUrl: post.coverUrl,
+          body: post.body as Prisma.InputJsonValue,
+          bodySchemaVersion: post.bodySchemaVersion,
+          ...postEmailFields(post),
+          emailLayout: jsonOrNull(post.emailLayout),
+          featured: post.featured,
+          readingMinutes: post.readingMinutes,
+          seoTitle: post.seoTitle,
+          seoDescription: post.seoDescription,
+          authors: post.authors.map(({ author: { id, displayName, bio, avatarAssetId } }) => ({
+            id,
+            displayName,
+            bio,
+            avatarAssetId,
+          })),
+          categories: post.categories.map((c) => c.category),
+          publishedById: actor.userId,
+        },
+        select: { id: true },
+      })
+    );
   }
 
   private async findFull(
     db: Tx | PrismaService,
     publicationId: string,
     postId: string,
-    scope: Pick<Prisma.PostWhereInput, 'createdById' | 'status'> = {},
   ) {
     const post = await db.post.findFirst({
-      where: { id: postId, publicationId, deletedAt: null, ...scope },
+      where: { id: postId, publicationId, deletedAt: null },
       select: FULL_SELECT,
     });
     if (!post) throw notFound();
@@ -526,7 +744,7 @@ export class PostsService {
   }
 
   private conflict(
-    current: Prisma.PostGetPayload<{ select: typeof FULL_SELECT }>,
+    current: FullRow,
   ) {
     return apiError(
       409,
@@ -539,16 +757,25 @@ export class PostsService {
 
   /** Asset, template, category and author ids must belong to this publication. */
   private async checkReferences(
-    actor: Membership,
+    { publicationId }: Membership,
     input: {
       coverAssetId?: string | null;
       emailTemplateId?: string | null;
       categoryIds?: string[];
+      emailAudience?: CreatePostInput['emailAudience'];
+      emailIncludeSegments?: string[];
+      emailExcludeSegments?: string[];
     },
     previousAuthorIds: string[],
     authorIds: string[] | undefined,
   ) {
-    const { publicationId } = actor;
+    await requireCampaignSendGuards(this.prisma, input);
+    await validateCampaignSegments(
+      this.prisma,
+      publicationId,
+      input.emailIncludeSegments,
+      input.emailExcludeSegments,
+    );
     if (input.coverAssetId)
       await this.assets.assertUsable(
         publicationId,
@@ -598,10 +825,10 @@ export class PostsService {
           { path: 'authorIds', message },
         ]);
       }
-      // Authors already on the post may stay; only additions need permission.
+      // Authors already on the post may stay; only additions must be active.
       const added = new Set(newlyAdded(previousAuthorIds, authorIds));
       const blocked = profiles.filter(
-        (p) => added.has(p.id) && !canAssignAuthor(actor, p),
+        (p) => added.has(p.id) && !canAssignAuthor(p),
       );
       if (blocked.length) {
         const message = `You can't add ${blocked.map((p) => p.displayName).join(', ')} as an author`;

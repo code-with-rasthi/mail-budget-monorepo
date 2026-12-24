@@ -12,7 +12,7 @@ Website preview and locally published articles resolve current publication profi
 
 Review the source default layout at `/templates/cloudline/articles/dummy-article-1`, or preview an edited post with **Preview website**. Share buttons use the article URL, not the editor URL. Production public URLs/SEO, member invitations and role enforcement remain backend work.
 
-Open `/content`, or choose **Newsletter** at the bottom of the website editor. Both open the themed Budgetly newsletter workspace: shared navigation rail, collapsible left panel, layers, central canvas and relevant controls on the right. One article record supplies the website and email main body. This remains a local authoring prototype without API delivery.
+Open `/content`, or choose **Newsletter** at the bottom of the website editor. Both open the themed Publinn newsletter workspace: shared navigation rail, collapsible left panel, layers, central canvas and relevant controls on the right. One article record supplies the website and email main body. This remains a local authoring prototype without API delivery.
 
 ## Try the flow
 
@@ -31,6 +31,18 @@ Article drafts, copied email layouts, My templates and the selected document sav
 **Edit** opens a saved template's working draft. Draft edits autosave across refresh; **Save template** explicitly commits the reusable version. New posts start from that saved version. Previously created posts and sent/prepared email payloads retain their own copied data. Harmless Puck metadata such as generated root IDs does not create a Draft changes indicator.
 
 The existing workspace newsletter design is imported once into My templates without overwriting its original document or any article. Its old story blocks become editable shared-body blocks; header/footer remain in the email layout. An existing Newsletter body block uses the current sample body as its initial editable content. Library cards use lightweight layout illustrations; clicking their preview opens the actual rendered email.
+
+### Sample text and the publish warning
+
+The four default email templates ship with instructions ("Your main story headline goes here") instead of finished stories, so nobody mistakes them for real content. Avenue, Forma and Logoipsum still use a banner image with the template's name in it, because an email header cannot show the publication's own logo yet.
+
+Before a post is published, from the editor or from the Posts list, `publishWarning` in `src/content/sample-content.ts` looks for sample content on the website, and before the Send window opens `sendWarning` also checks the email. They look for what was never changed: title, excerpt, email subject and preview text, body text and photos, links to `example.com`, and the email layout's banner, header, footer and social links. The writer sees a list, can go to each item, or can continue anyway. Publishing checks the title, excerpt, cover and body; sending also checks the email layout, subject and preview text. Test emails are never checked.
+
+If the publication has no reply-to email, a post that is not emailed yet also shows a short note under "Where this post goes", in the Send window and in the post's details in the Posts list (`src/content/missing-reply-note.tsx`), with a link to the setting. It never blocks sending.
+
+Detection compares each paragraph, list item and image with the exact samples in `src/content/sample-phrases.ts`, which also holds the samples of every older template version, because existing posts keep the text they started with. Texts of five words or fewer count only inside the template's own block (matched by its layer name). Section labels and lines that are fine to send as they are, such as "In brief", are not samples.
+
+When you change a template's sample text, add the new text to `sample-phrases.ts` and keep the old. `sample-content.test.mjs` fails and lists anything missing. Then regenerate the API catalog with `UPDATE_CATALOG=1 pnpm vitest run src/templates/catalog.spec.ts` in `apps/api`.
 
 ## Website layout
 

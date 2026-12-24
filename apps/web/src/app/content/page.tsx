@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { isEditorId, publicationPostsHref } from "@/lib/editor-routes";
 import { ContentEditor, WelcomeEmailEditor } from "@/content/editor";
 export const metadata = {
-  title: "Write articles · Budgetly",
+  title: "Write articles · Publinn",
   robots: { index: false, follow: false },
 };
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };

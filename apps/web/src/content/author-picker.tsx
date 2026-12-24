@@ -87,7 +87,7 @@ export function AuthorPicker({
       {error && <p role="alert">{error}</p>}
       {manage && (
         <AuthorManager
-          profiles={available}
+          profiles={available.filter((profile) => profile.editable !== false)}
           publicationId={article.publicationId}
           onSave={onSave}
           remotePublicationId={remotePublicationId}

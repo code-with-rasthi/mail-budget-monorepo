@@ -156,6 +156,14 @@ export function EditorShell({ target }: { target: PublicationEditorTarget | null
   const state = useWorkspace(target);
   const [sessions, setSessions] = useState<Record<string, EditorSession>>({});
   if (!state || state.blocked === "loading") return <EditorLoading />;
+  if (state.blocked === "forbidden")
+    return (
+      <main className={styles.recoveryScreen}>
+        <h1>You don’t have access to the website editor</h1>
+        <p>Your role can’t change this website. Ask the Owner or an Admin if you need it.</p>
+        <Link href="/dashboard">Back to the dashboard</Link>
+      </main>
+    );
   if (state.blocked)
     return (
       <main className={styles.recoveryScreen}>
@@ -761,6 +769,8 @@ function EditorInterface({
       <WebsiteEnvironmentContext.Provider
         value={{
           articles: remoteArticles?.articles ?? publishedArticles(contentLibrary),
+          // Samples fill the design until there is a real post to show, as on the live site.
+          ownPosts: !!remoteArticles?.articles.length,
           article: sampleArticle,
           authorProfiles: remote ? undefined : contentLibrary.authors,
           publicationId: remoteArticles?.publicationId ?? "flywill",
@@ -800,8 +810,8 @@ function EditorInterface({
             <Link
               href={remote ? publicationWebsiteHref(remote.publicationId) : "/"}
               className={styles.homeButton}
-              aria-label={remote ? "Back to the dashboard" : "Back to Budgetly"}
-              title={remote ? "Back to the dashboard" : "Back to Budgetly"}
+              aria-label={remote ? "Back to the dashboard" : "Back to Publinn"}
+              title={remote ? "Back to the dashboard" : "Back to Publinn"}
               onClick={(event) => {
                 if (!remote) return flushWorkspace();
                 event.preventDefault();

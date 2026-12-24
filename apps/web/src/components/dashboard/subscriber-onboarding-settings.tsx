@@ -84,7 +84,7 @@ export function SubscriberOnboardingPanel({ publication }: { publication: Public
         <h2>Subscriber onboarding</h2>
         <p>Prepare a short form to learn about new subscribers.</p>
         {!canEdit ? (
-          <p>Publication owners and admins can manage subscriber onboarding.</p>
+          <p>Members, Admins and the Owner can manage subscriber onboarding.</p>
         ) : settings ? (
           <>
             <div className={s.settingsToggleList}>

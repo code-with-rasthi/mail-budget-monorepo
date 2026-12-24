@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
-import { toPublication, useAccount } from "@/dashboard/account";
+import { canEditPublication, toPublication, useAccount } from "@/dashboard/account";
 import { DEFAULT_EMAIL_TEMPLATE_ID } from "@/dashboard/data";
 import { makeId, type Publication } from "@/dashboard/model";
 import { useDashboard } from "@/dashboard/store";
 import { api, type ApiError } from "@/lib/api";
 import { publicationPostsHref } from "@/lib/editor-routes";
+import { replyDefaultNotice } from "@/lib/reply-address";
 import { CATEGORIES, siteUrl, slugify, type ApiPublication } from "@/lib/publication";
 import { Icon } from "./icon";
 import { Badge, Button, Field, Modal, Panel, Search, Tabs } from "./ui";
@@ -219,7 +220,9 @@ function PublicationCard({ publication, overview, selected, onOpen }: {
           <Link href="/dashboard" className={s.button + " " + (selected ? s.secondary : s.soft)} onClick={onOpen}>
             {selected ? "Currently open" : "Open"}
           </Link>
-          <Link href={settingsHref} className={s.button + " " + s.secondary} onClick={onOpen}>Settings</Link>
+          {canEditPublication(publication) && (
+            <Link href={settingsHref} className={s.button + " " + s.secondary} onClick={onOpen}>Settings</Link>
+          )}
         </div>
       </div>
     </Panel>
@@ -342,6 +345,7 @@ function CreatePublication({ onClose, onCreated }: { onClose: () => void; onCrea
           </div>
         </details>
         {error && !slugError && !nameError && <p className={s.error} role="alert">{error.message}</p>}
+        <p className={s.publicationDialogIntro}>{replyDefaultNotice(me.email)}</p>
         <div className={s.formActions}>
           <Button onClick={onClose} disabled={busy}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={busy || !name.trim() || !validAddress || checked?.available === false}>

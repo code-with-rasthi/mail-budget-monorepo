@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { initials, type Publication } from "@/dashboard/model";
+import { can } from "@/dashboard/access";
 import { useDashboard } from "@/dashboard/store";
 import {
   getSubscriberInterests,
@@ -271,8 +272,8 @@ function PublicationSubscribers({ publication }: { publication: Publication }) {
   const [attempt, setAttempt] = useState(0);
   const [viewing, setViewing] = useState<Subscriber>();
   const [transfer, setTransfer] = useState<{ kind: "import" | "export" | "history"; ids?: string[] }>();
-  const canTransfer = publication.permissions?.includes("subscribers.transfer") ?? true;
-  const canExportRecords = publication.permissions?.includes("subscribers.exportRecords") ?? true;
+  const canImport = can(publication, "subscribers.import");
+  const canExport = can(publication, "subscribers.export");
   const query = search.trim();
   const { audience, retry } = useAudienceSummary(
     publication.id,
@@ -304,11 +305,15 @@ function PublicationSubscribers({ publication }: { publication: Publication }) {
         }} />
         <div className={s.actions}>
           <Button onClick={refresh}>Refresh</Button>
-          {canTransfer && <>
-            <Button onClick={() => setTransfer({ kind: "history" })}>Transfer history</Button>
-            <Button onClick={() => setTransfer({ kind: "export" })}>Export</Button>
+          {canImport && (
+            <Button onClick={() => setTransfer({ kind: "history" })}>
+              {canExport ? "Transfer history" : "Import history"}
+            </Button>
+          )}
+          {canExport && <Button onClick={() => setTransfer({ kind: "export" })}>Export</Button>}
+          {canImport && (
             <Button variant="primary" onClick={() => setTransfer({ kind: "import" })}>Import subscribers</Button>
-          </>}
+          )}
         </div>
       </div>
       <SubscriberRows
@@ -319,7 +324,7 @@ function PublicationSubscribers({ publication }: { publication: Publication }) {
         page={page}
         onPageChange={setPage}
         onView={setViewing}
-        onExport={canTransfer ? (ids) => setTransfer({ kind: "export", ids }) : undefined}
+        onExport={canExport ? (ids) => setTransfer({ kind: "export", ids }) : undefined}
         onReset={() => {
           if (query) setSearch("");
           else setTier(undefined);
@@ -338,7 +343,7 @@ function PublicationSubscribers({ publication }: { publication: Publication }) {
       {transfer?.kind === "export" && <SubscriberExportDialog
         publication={publication}
         filters={{ tier, q: query || undefined, ids: transfer.ids }}
-        canExportRecords={canExportRecords}
+        canExportRecords={can(publication, "subscribers.exportRecords")}
         close={() => setTransfer(undefined)}
         notify={notify}
       />}
@@ -350,8 +355,5 @@ function PublicationSubscribers({ publication }: { publication: Publication }) {
 
 export function SubscribersScreen() {
   const { publication } = useDashboard();
-  if (publication.permissions && !publication.permissions.includes("subscribers.manage")) {
-    return <Empty title="Subscribers are restricted" description="Ask a publication owner or admin for access." />;
-  }
   return <PublicationSubscribers key={publication.id} publication={publication} />;
 }

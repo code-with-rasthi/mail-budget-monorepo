@@ -3,7 +3,7 @@ import { Loading } from "@/components/auth/shell";
 import { LoginForm } from "@/components/auth/forms";
 import { OnboardingShell } from "@/components/auth/onboarding-shell";
 
-export const metadata = { title: "Log in · Mail Budget" };
+export const metadata = { title: "Log in · Publinn" };
 
 export default function Page() {
   return (

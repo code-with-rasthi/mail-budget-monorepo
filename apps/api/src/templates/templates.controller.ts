@@ -71,7 +71,7 @@ export class CatalogController {
   }
 }
 
-/** A publication's own newsletter templates. Any member can read (to start posts); editors and above change them. */
+/** A publication's own newsletter templates. Everyone who writes posts creates and edits them. */
 @Controller('publications/:publicationId/templates')
 export class TemplatesController {
   constructor(private readonly templates: TemplatesService) {}
@@ -152,7 +152,7 @@ export class TemplatesController {
   }
 
   @Delete(':templateId')
-  @RequirePermission('templates.edit')
+  @RequirePermission('templates.delete')
   @HttpCode(204)
   async remove(
     @CurrentMembership() m: Membership,

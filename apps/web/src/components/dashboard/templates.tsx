@@ -423,7 +423,7 @@ export function WebTemplatesScreen() {
             </p>
           )}
           {!canUse && (
-            <p className={s.info}>Only owners, admins and editors can change the website design.</p>
+            <p className={s.info}>Only Members, Admins and the Owner can change the website design.</p>
           )}
           {current && !explore && (
             <div className={s.featuredTemplate}>

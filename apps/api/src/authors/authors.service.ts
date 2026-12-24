@@ -5,6 +5,7 @@ import { AssetsService } from '../assets/assets.service.js';
 import { apiError } from '../common/errors.js';
 import type { AuthorStatus, Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { canAssignAuthor } from '../posts/post-rules.js';
 import {
   SELF_EDITABLE,
   type CreateAuthorInput,
@@ -27,15 +28,12 @@ type AuthorRow = Prisma.AuthorProfileGetPayload<{
   select: typeof AUTHOR_SELECT;
 }>;
 
-/**
- * Editors and above can put any active profile on a post; a writer only
- * their own linked one. The web app uses `assignable` to build the picker.
- */
-function assignable(actor: Membership, author: AuthorRow) {
+/** Contributors change guest authors and their own profile, not other team members' ones. */
+function editable(actor: Membership, author: { userId: string | null }) {
   return (
-    author.status === 'ACTIVE' &&
-    (hasPermission(actor.role, 'authors.manage') ||
-      author.userId === actor.userId)
+    hasPermission(actor.role, 'authors.manage') ||
+    author.userId === null ||
+    author.userId === actor.userId
   );
 }
 
@@ -44,7 +42,9 @@ const view = (actor: Membership, assets: AssetsService) => (row: AuthorRow) => {
   return {
     ...author,
     avatarUrl: avatar?.status === 'READY' && !avatar.deletedAt ? assets.urlFor(avatar.storageKey) : null,
-    assignable: assignable(actor, row),
+    // The web app builds the author picker and author manager from these.
+    assignable: canAssignAuthor(row),
+    editable: editable(actor, row),
   };
 };
 
@@ -67,6 +67,7 @@ export class AuthorsService {
   }
 
   async create(actor: Membership, input: CreateAuthorInput) {
+    if (input.userId) this.assertCanLink(actor);
     await this.checkReferences(actor.publicationId, input);
     try {
       const author = await this.prisma.authorProfile.create({
@@ -95,22 +96,31 @@ export class AuthorsService {
     if (!author) throw notFound();
 
     if (!hasPermission(actor.role, 'authors.manage')) {
-      const ownProfile = author.userId === actor.userId;
+      if (input.userId) this.assertCanLink(actor);
       const onlySelfFields = Object.keys(input).every((k) =>
         SELF_EDITABLE.has(k as keyof UpdateAuthorInput),
       );
-      if (!ownProfile || !onlySelfFields) {
+      if (
+        !editable(actor, author) ||
+        (author.userId !== null && !onlySelfFields)
+      ) {
         throw apiError(
           403,
           'forbidden',
-          'Writers can only edit the name, bio and photo of their own profile',
+          'Contributors can edit guest authors, and the name, bio and photo of their own profile',
         );
       }
     }
     await this.checkReferences(actor.publicationId, input);
     try {
       const updated = await this.prisma.authorProfile.update({
-        where: { id: authorId },
+        where: {
+          id: authorId,
+          // Don't write if the profile was linked to someone after the check above.
+          ...(!hasPermission(actor.role, 'authors.manage') && {
+            userId: author.userId,
+          }),
+        },
         data: { ...input, updatedById: actor.userId },
         select: AUTHOR_SELECT,
       });
@@ -118,6 +128,15 @@ export class AuthorsService {
     } catch (err) {
       throw this.mapUniqueError(err);
     }
+  }
+
+  private assertCanLink(actor: Membership) {
+    if (hasPermission(actor.role, 'authors.manage')) return;
+    throw apiError(
+      403,
+      'forbidden',
+      'Contributors can’t link an author profile to a team member',
+    );
   }
 
   private async checkReferences(
@@ -148,6 +167,7 @@ export class AuthorsService {
   }
 
   private mapUniqueError(err: unknown) {
+    if ((err as { code?: string }).code === 'P2025') return notFound();
     if ((err as { code?: string }).code === 'P2002') {
       const message = 'This member already has an author profile';
       return apiError(409, 'author_profile_exists', message, [

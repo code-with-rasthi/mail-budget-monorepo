@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { can } from "@/dashboard/access";
 import { canEditPublication } from "@/dashboard/account";
 import { getEmailSettings, saveEmailSettings, type EmailSettings, type EmailSettingsUpdate } from "@/dashboard/email-settings-api";
 import { listEmailTemplates, publicationTemplatesUrl, type EmailTemplateSummary } from "@/dashboard/email-templates-api";
@@ -11,35 +12,53 @@ import { usePosts } from "@/dashboard/posts-api";
 import { useDashboard } from "@/dashboard/store";
 import { initials, type Publication } from "@/dashboard/model";
 import { api } from "@/lib/api";
+import { missingReplyAction, replyAddressHint } from "@/lib/reply-address";
+import { listSendingDomains, sendTestEmail, type SendingDomains } from "@/lib/email-sending";
 import { EmailDocument, type EmailPreviewChoice as Choice, type PreviewSource } from "./email-document";
 import { Icon } from "./icon";
 import { Badge, Button, Field, Modal, Panel, Tabs } from "./ui";
 import s from "./dashboard.module.css";
 
-function TestPreview({ publication, template, onClose }: {
+function TestPreview({ publication, template, canSend, onClose }: {
   publication: Publication;
+  canSend: boolean;
   template?: Choice;
   onClose: () => void;
 }) {
+  const { notify } = useDashboard();
   const { load } = usePosts(publication.id);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
   const posts = load.state === "ready" ? load.rows.filter((post) => post.post.sendEmail) : [];
   const [choice, setChoice] = useState("");
-  const [result, setResult] = useState<{ address: string; source: PreviewSource }>();
+  const [result, setResult] = useState<PreviewSource>();
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const address = String(new FormData(event.currentTarget).get("recipient")).trim();
-    if (choice) setResult({ address, source: { postId: choice } });
-    else if (template) setResult({ address, source: { template } });
+    if (choice) setResult({ postId: choice });
+    else if (template) setResult({ template });
+  }
+
+  async function sendToMe() {
+    setSending(true);
+    setError("");
+    try {
+      const sent = await sendTestEmail(publication.id, choice);
+      notify("Test email sent to " + sent.to + ".");
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn’t send the test email.");
+      setSending(false);
+    }
   }
 
   return (
-    <Modal title="Preview test email" onClose={onClose} wide={!!result}>
+    <Modal title="Test email" onClose={onClose} wide={!!result}>
       {result ? (
         <>
-          <p className={s.muted}>Preview for {result.address}. No email was sent.</p>
+          <p className={s.muted}>This is a preview. No email was sent.</p>
           <div className={s.emailTestFrame}>
-            <EmailDocument title="Test email preview" source={result.source} publication={publication} />
+            <EmailDocument title="Test email preview" source={result} publication={publication} />
           </div>
           <div className={s.formActions}>
             <Button onClick={() => setResult(undefined)}>Back</Button>
@@ -49,19 +68,26 @@ function TestPreview({ publication, template, onClose }: {
       ) : (
         <form onSubmit={submit} className={s.emailTestForm}>
           <p>Check how your email looks before readers get it.</p>
-          <Field label="Send to">
-            <input type="email" name="recipient" placeholder="you@example.com" maxLength={254} required />
-          </Field>
           <Field label="Use content from">
             <select value={choice} onChange={(event) => setChoice(event.target.value)}>
               <option value="">{template ? "Default template" : "Choose an email post"}</option>
               {posts.map((post) => <option key={post.id} value={post.id}>{post.title} ({post.status.toLowerCase()})</option>)}
             </select>
           </Field>
-          <p className={s.emailNotice}>Email delivery is not connected. This test opens a preview in your browser.</p>
+          <p className={s.emailNotice}>
+            {choice
+              ? "“Send to me” emails this post to your own account address only."
+              : "Choose a post to email yourself a test. The default template can only be previewed."}
+          </p>
+          {error && <p className={s.error} role="alert">{error}</p>}
           <div className={s.formActions}>
             <Button onClick={onClose}>Cancel</Button>
-            <Button variant="primary" type="submit" disabled={!choice && !template}>Preview test</Button>
+            <Button type="submit" disabled={!choice && !template}>Preview</Button>
+            {canSend && (
+              <Button variant="primary" onClick={() => void sendToMe()} disabled={!choice || sending}>
+                {sending ? "Sending…" : "Send to me"}
+              </Button>
+            )}
           </div>
         </form>
       )}
@@ -83,6 +109,7 @@ function PublicationEmail({ publication }: { publication: Publication }) {
   const [device, setDevice] = useState<"desktop" | "mobile">("mobile");
   const [saved, setSaved] = useState<EmailSettings>();
   const [draft, setDraft] = useState<EmailSettings>();
+  const [sending, setSending] = useState<SendingDomains>();
   const [choices, setChoices] = useState<Choice[]>();
   const [templateError, setTemplateError] = useState("");
   const [loadError, setLoadError] = useState("");
@@ -103,6 +130,20 @@ function PublicationEmail({ publication }: { publication: Publication }) {
       .catch((error: Error) => { if (active) setLoadError(error.message); });
     return () => { active = false; };
   }, [attempt, publication.id]);
+
+  // Links from a post end in #reply-to-email, but the field only exists once settings load.
+  const loaded = !!saved;
+  useEffect(() => {
+    if (loaded && window.location.hash === "#reply-to-email") document.getElementById("reply-to-email")?.focus();
+  }, [loaded]);
+
+  useEffect(() => {
+    let active = true;
+    listSendingDomains(publication.id)
+      .then((value) => { if (active) setSending(value); })
+      .catch(() => {}); // the sender fields then say it couldn't be loaded
+    return () => { active = false; };
+  }, [publication.id]);
 
   useEffect(() => {
     let active = true;
@@ -159,6 +200,7 @@ function PublicationEmail({ publication }: { publication: Publication }) {
     draft.replyToEmail !== saved.replyToEmail || draft.trackOpens !== saved.trackOpens ||
     draft.trackClicks !== saved.trackClicks || draft.showReadOnline !== saved.showReadOnline ||
     draft.paywallPreview !== saved.paywallPreview;
+  const noReplyTo = !draft.replyToEmail?.trim();
   const isSender = tab === "sender";
   const dirty = isSender ? senderDirty : draft.defaultTemplateId !== saved.defaultTemplateId;
   const formId = "publication-email-settings";
@@ -232,7 +274,7 @@ function PublicationEmail({ publication }: { publication: Publication }) {
           { value: "template", label: "Default template" },
         ]} />
         <div className={s.actions}>
-          <Button onClick={() => setTest(true)}>Preview test email</Button>
+          <Button onClick={() => setTest(true)}>Test email</Button>
           {canEdit && (
             <Button type="submit" form={formId} variant="primary" disabled={saving || openingDesign || !dirty}>
               {saving ? "Saving…" : "Save changes"}
@@ -244,15 +286,19 @@ function PublicationEmail({ publication }: { publication: Publication }) {
       <form id={formId} onSubmit={save}>
         {isSender ? (
           <>
-            {!draft.fromEmail && (
+            {sending && (!sending.available || (sending.domain && !sending.sender.own)) && (
               <div className={s.emailAttention}>
                 <div>
-                  <strong>Sending domain not verified</strong>
-                  <p>Email delivery is not connected.</p>
+                  <strong>{sending.available ? "Your sending domain isn’t verified yet" : "Email sending isn’t configured on this server"}</strong>
+                  <p>{sending.available
+                    ? `Until it is, newsletters come from ${sending.sender.address}.`
+                    : "Posts can’t be emailed until it is."}</p>
                 </div>
-                <Link href="/dashboard/domains" className={`${s.button} ${s.secondary}`}>
-                  View domains
-                </Link>
+                {can(publication, "domains.manage") && (
+                  <Link href="/dashboard/domains" className={`${s.button} ${s.secondary}`}>
+                    View domains
+                  </Link>
+                )}
               </div>
             )}
             <div className={s.emailSenderGrid}>
@@ -260,9 +306,9 @@ function PublicationEmail({ publication }: { publication: Publication }) {
                 <Panel className={s.emailSettingsCard}>
                   <header>
                     <div><h2>Sender details</h2><p>What readers see in their inbox.</p></div>
-                    <Badge status={draft.fromEmail ? "Published" : "Pending"}>
-                      {draft.fromEmail ? "Domain verified" : "Not verified"}
-                    </Badge>
+                    {sending?.available && (
+                      <Badge status="Published">{sending.sender.own ? "Your own domain" : "Free address"}</Badge>
+                    )}
                   </header>
                   <div className={s.fieldRow}>
                     <Field label="Sender name">
@@ -270,21 +316,29 @@ function PublicationEmail({ publication }: { publication: Publication }) {
                         onChange={(event) => update({ fromName: event.target.value })} />
                     </Field>
                     <Field label="Sender email">
-                      <input value={draft.fromEmail ?? ""} placeholder="Not configured" readOnly />
+                      <input value={sending?.sender.address ?? ""} placeholder="Unavailable" readOnly />
                     </Field>
-                    <Field label="Reply-to email">
-                      <input type="email" value={draft.replyToEmail ?? ""} placeholder="name@example.com" maxLength={254}
+                    <Field label="Reply-to email" hint={noReplyTo ? undefined : replyAddressHint}>
+                      <input id="reply-to-email" type="email" aria-describedby={noReplyTo ? "reply-to-warning" : undefined} value={draft.replyToEmail ?? ""} placeholder="name@example.com" maxLength={254}
                         disabled={!canEdit || saving} onChange={(event) => update({ replyToEmail: event.target.value || null })} />
                     </Field>
                     <Field label="Sending domain">
-                      <input value={draft.fromEmail?.split("@").at(-1) ?? ""} placeholder="Not verified" readOnly />
+                      <input value={sending?.sender.address.split("@").at(-1) ?? ""} placeholder="Unavailable" readOnly />
                     </Field>
                   </div>
+                  {noReplyTo && (
+                    <div id="reply-to-warning" className={`${s.emailAttention} ${s.replyWarning}`} role="status">
+                      <div>
+                        <strong>Subscribers’ replies may be lost</strong>
+                        <p>Without a reply-to email, replies go to your sender email, which may not have an inbox. {missingReplyAction}</p>
+                      </div>
+                    </div>
+                  )}
                 </Panel>
                 <Panel className={s.emailSettingsCard}>
                   <header><div><h2>Email preferences</h2><p>Defaults for the newsletters you send.</p></div></header>
                   {[
-                    { label: "Track opens and clicks", hint: "Measure reader engagement when delivery is available.",
+                    { label: "Track opens and clicks", hint: "Count who opens your emails and clicks their links.",
                       checked: draft.trackOpens && draft.trackClicks, set: (checked: boolean) => update({ trackOpens: checked, trackClicks: checked }) },
                     { label: "Read online link", hint: "Let readers open the email on your website.",
                       checked: draft.showReadOnline, set: (checked: boolean) => update({ showReadOnline: checked }) },
@@ -386,7 +440,8 @@ function PublicationEmail({ publication }: { publication: Publication }) {
           </>
         )}
       </form>
-      {test && <TestPreview publication={publication} template={selectedTemplate} onClose={() => setTest(false)} />}
+      {test && <TestPreview publication={publication} template={selectedTemplate}
+        canSend={!!sending?.available && (publication.permissions?.includes("posts.edit") ?? true)} onClose={() => setTest(false)} />}
       {preview && (
         <Modal title={preview.name + " preview"} onClose={() => setPreview(undefined)} wide>
           <div className={s.emailTestFrame}>

@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { postChanges, remotePostTarget, templateOps, toArticle } from "./remote-post.ts";
 import { MAX_POST_CATEGORIES, withPostCategory } from "./post-categories.ts";
 import { createDemoArticleDataset, DEMO_PUBLICATION_ID, isDemoArticle } from "./demo/articles.ts";
-import { articlesForSource } from "../puck/website/article-source.ts";
+import { articlesForSource, sectionArticles } from "../puck/website/article-source.ts";
 import { cloudlinePreviewLibrary, localDraftLibrary, newArticleRecord } from "./fixtures.ts";
 import { queryArticles } from "../puck/website/queries.ts";
 import { upgradeContentBranding } from "../puck/website/templates/cloudline/branding.ts";
@@ -15,7 +15,7 @@ import { snapshotEmailSection, isSavedEmailSection, reusableEmailSection, savedS
 import { defaultEmailMasthead, emailHeaderBanner, postHeaderSection } from "../puck/newsletter/masthead.ts";
 import { clonePageData } from "../components/editor/workspace-model.ts";
 import { withoutPostEnvelope } from "../puck/newsletter/email-envelope.ts";
-import { localDateKey, reviewEmail, scheduleTime, testRecipients } from "./email-delivery.ts";
+import { localDateKey, localTimeKey, MAX_TEST_RECIPIENTS, reviewEmail, scheduleTime, testRecipients } from "./email-delivery.ts";
 import { postHasFirstName } from "../puck/shared/first-name.ts";
 
 test("send review checks the current draft and returns editable targets", () => {
@@ -68,6 +68,19 @@ test("test recipients are normalized and reject invalid or duplicate addresses",
   assert.match(testRecipients(["Editor@example.test", "editor@example.test"]).error, /once/);
   assert.match(testRecipients(["editor@example.test,other@example.test"]).error, /valid email/);
   assert.match(testRecipients(["editor@example.test", ""]).error, /valid email/);
+});
+
+test("one test email goes to a few addresses at most", () => {
+  const addresses = Array.from({ length: MAX_TEST_RECIPIENTS + 1 }, (_, i) => `person${i}@example.com`);
+  assert.equal(testRecipients(addresses.slice(1)).addresses.length, MAX_TEST_RECIPIENTS);
+  assert.match(testRecipients(addresses).error, /at most/);
+});
+
+test("a planned time opens again as the same date and time in its own zone", () => {
+  const { scheduledAt } = scheduleTime("2027-03-09", "00:05", "Australia/Sydney", Date.parse("2027-01-01"));
+  const planned = new Date(scheduledAt);
+  assert.equal(localDateKey(planned, "Australia/Sydney"), "2027-03-09");
+  assert.equal(localTimeKey(planned, "Australia/Sydney"), "00:05");
 });
 
 test("schedule uses the chosen time zone and rejects past, skipped, and repeated times", () => {
@@ -174,7 +187,7 @@ import {
 import { articleShareLinks } from "./article-links.ts";
 import { upgradeArticleLayout } from "./article-layout.ts";
 import { BODY_HEADING_SIZES, defaultBodyStyle, CONTENT_KEY } from "./model.ts";
-import { createWelcomeDesign, openWelcomeDesign, welcomePersonalization, welcomeStarters } from "./welcome-email.ts";
+import { createWelcomeDesign, openWelcomeDesign, renderWelcomeEmail, welcomePersonalization, welcomeStarters } from "./welcome-email.ts";
 
 test("shared demo articles provide complete, varied and template-independent content", () => {
   const dataset = createDemoArticleDataset();
@@ -403,7 +416,7 @@ import {
   validBody,
   validLibrary,
 } from "./library.ts";
-import { articleEmailTemplate, prepareArticleEmail } from "./email-template.ts";
+import { articleEmailTemplate, linkBlankButtons, prepareArticleEmail } from "./email-template.ts";
 import { emailWidget, postHeaderLayout, postSections, setPostHeaderVisible } from "../puck/newsletter/post-sections.ts";
 import { hasUnsubscribe } from "../puck/newsletter/widgets.ts";
 import { emailStyle, renderNewsletter } from "../puck/newsletter/render.ts";
@@ -873,7 +886,7 @@ test("Logoipsum's sample issue applies email canvas styling around its shared ed
   assert.doesNotMatch(web.html, /logoipsum-newsletter-banner/);
   assert.match(email.html, /href="https:\/\/publication\.example\/templates\/logoipsum\/articles\/demo-art-of-seeing-differently"[^>]*>Read online</);
   assert.ok(email.html.indexOf("Read online") < email.html.indexOf(banner));
-  assert.ok(email.html.indexOf(banner) < email.html.indexOf("Good morning, and welcome to the 2,140 people"));
+  assert.ok(email.html.indexOf(banner) < email.html.indexOf("Good morning. Add a line here"));
   assert.match(email.html, /<table class="email-frame"[^>]*bgcolor="#F6F2F1"/);
   assert.match(email.html, /border:1px solid #DFD0CC/);
   assert.equal(template.email.content[1].props.style.background, "transparent");
@@ -885,7 +898,7 @@ test("Logoipsum's sample issue applies email canvas styling around its shared ed
   assert.match(email.html, /bgcolor="#3B1716" style="[^"]*background-color:#3B1716;background-image:linear-gradient\(135deg, #3B1716, #742D2C\);/);
   assert.ok(web.html.includes("background-image:linear-gradient(135deg, #3B1716, #742D2C)"));
   assert.match(email.html, /background-color:transparent;[^"]*color:#FFFFFF;text-align:center;[^>]*>.*?Quick Hits/);
-  assert.doesNotMatch(email.html, /logo-light\.svg/);
+  assert.match(email.html, /logo-light\.svg" alt="Logoipsum"/); // the footer shows the publication's own logo
   assert.match(email.html, /email-footer-inset[^]*linear-gradient\(135deg, #3B1716, #742D2C\)[^]*<table role="presentation" align="center"[^]*instagram-light\.png[^]*12 Main Street[^]*{{unsubscribe_url}}/);
   const imagesIn = (blocks) => blocks.flatMap((block) =>
     block.type === "BodyContainer" ? imagesIn(block.props.content) : block.type === "BodyImage" ? [block] : [],
@@ -955,10 +968,10 @@ test("Avenue shares its editable dividers and serif headings across email and we
   assert.deepEqual(email.issues, []);
   assert.deepEqual(web.issues, []);
   assert.ok(email.html.indexOf("Read online") < email.html.indexOf("/avenue/masthead.png"));
-  assert.equal((email.html.match(/overflow-wrap:break-word;">Avenue<\/td>/g) ?? []).length, 3);
-  assert.equal((web.html.match(/overflow-wrap:break-word;">Avenue<\/td>/g) ?? []).length, 3);
+  assert.equal((email.html.match(/overflow-wrap:break-word;">•\u00a0•\u00a0•<\/td>/g) ?? []).length, 3);
+  assert.equal((web.html.match(/overflow-wrap:break-word;">•\u00a0•\u00a0•<\/td>/g) ?? []).length, 3);
   for (const html of [email.html, web.html]) {
-    assert.match(html, /font-family:Georgia,serif;font-style:italic;[^>]*>.*Five small changes for a calmer home/);
+    assert.match(html, /font-family:Georgia,serif;font-style:italic;[^>]*>.*Your first story headline goes here/);
     assert.match(html, /bgcolor="#D7C7BC"/);
   }
   assert.match(email.html, /12 Main Street/);
@@ -998,7 +1011,7 @@ test("custom column widths preserve the row total and Aera renders its third slo
     assert.ok(html.includes("cultural-portrait.png"));
     assert.ok(html.includes("glass-tower.png"));
   }
-  assert.match(email.html, /Powered by<br \/>Mailbudget/);
+  assert.match(email.html, /Powered by<br \/>Publinn/);
   assert.match(email.html, /{{unsubscribe_url}}/);
   assert.doesNotMatch(email.html, /Forward this email|Advertise with us|Change settings/);
 });
@@ -1434,7 +1447,7 @@ test("welcome layouts render without an article and safely personalize a mobile 
     assert.match(html, /Sara &lt;help&gt;/);
     assert.match(html, /Welcome &amp; Co/);
     assert.match(html, /1 Test Street/);
-    assert.match(html, /Email Budget/);
+    assert.match(html, /Publinn/);
     assert.match(html, /{{unsubscribe_url}}/);
     assert.match(html, /max-width:600px/);
     assert.match(html, /max-width:620px/);
@@ -1893,4 +1906,116 @@ test("email template edits become draft, save and discard calls for the API", ()
       templateId: "01a2743d-052d-774a-bf74-f3abe0b567a3",
     },
   );
+});
+
+test("a real site's sample sections show the publication's own posts", () => {
+  const post = (id, publishedAt, featured = false) => ({
+    id, publicationId: "pub", title: id, image: "/i.svg", href: "/articles/" + id, publishedAt,
+    author: "A", readingMinutes: 1, category: "", featured, status: "published",
+  });
+  const older = post("older", "2026-12-21T00:00:00Z");
+  const newer = post("newer", "2026-12-22T00:00:00Z");
+  const query = { source: "latest", count: 4, order: "newest", category: "", ids: [] };
+  const env = { articles: [older, newer], publicationId: "pub", ownPosts: true };
+  const ids = (source, patch = {}, environment = env) =>
+    sectionArticles(source, { ...query, ...patch }, environment).posts.map((item) => item.id);
+
+  for (const source of ["shared-demo", "demo", "placeholder"]) {
+    assert.deepEqual(ids(source), ["newer", "older"]);
+    // Nothing featured, or only sample posts hand-picked: the latest posts instead.
+    assert.deepEqual(ids(source, { source: "featured" }), ["newer", "older"]);
+    assert.deepEqual(ids(source, { source: "manual", ids: ["shared-demo-04"] }), ["newer", "older"]);
+    assert.deepEqual(ids(source, { source: "related" }, { ...env, article: newer }), ["older"]);
+    assert.deepEqual(ids(source, {}, { ...env, articles: [] }), []);
+    assert.equal(sectionArticles(source, query, env).sample, false);
+  }
+  const featured = { ...env, articles: [post("star", "2026-12-20T00:00:00Z", true), newer] };
+  assert.deepEqual(ids("shared-demo", { source: "featured" }, featured), ["star"]);
+  // A writer's own choice is kept as is, and template previews still show samples.
+  assert.deepEqual(ids("publication", { source: "featured" }), []);
+  const preview = sectionArticles("shared-demo", query, { ...env, ownPosts: false });
+  assert.equal(preview.sample, true);
+  assert.equal(preview.posts.length, 4);
+  assert.ok(preview.posts.every((item) => item.id.startsWith("shared-demo-")));
+});
+
+const newsletterCatalog = new URL("../../../api/prisma/catalog/", import.meta.url);
+for (const file of readdirSync(newsletterCatalog).filter((name) => /newsletter|blank/.test(name))) {
+  test(`${file} can be emailed exactly as the template comes`, () => {
+    const { design: source } = JSON.parse(readFileSync(new URL(file, newsletterCatalog), "utf8"));
+    const article = { ...newRecord("ready").draft, body: source.body };
+    const postUrl = "https://publication.example/articles/ready";
+    const send = (url) => prepareArticleEmail(
+      article, source.email, "https://app.example", "2026-12-22T00:00:00Z",
+      { unsubscribeUrl: "{{unsubscribe_url}}", postUrl: url },
+    ).html;
+    const blank = (JSON.stringify(source.body).match(/"href":""/g) ?? []).length;
+    assert.equal(send(postUrl).split(`href="${postUrl}"`).length - 1, blank);
+    const emailOnly = send(null);
+    assert.ok(!emailOnly.includes(postUrl));
+    assert.ok(!/<a(?![^>]*href)/.test(emailOnly));
+    if (blank) assert.ok(!emailOnly.includes("Read the full story"));
+    const web = renderBody(source.body, "web");
+    assert.deepEqual(web.issues, []);
+    if (blank) assert.ok(!web.html.includes("Read the full story"));
+  });
+}
+test("buttons with their own link keep it, and a mistyped link is still reported", () => {
+  const button = (href) => ({ type: "BodyButton", props: { id: "b", name: "Go", label: "Go", href, style: defaultBodyStyle } });
+  const body = { root: { props: {} }, content: [button("https://example.org/shop"), button(" "), button("not a link")] };
+  const linked = linkBlankButtons(body, "https://publication.example/post");
+  assert.deepEqual(linked.content.map((node) => node.props.href),
+    ["https://example.org/shop", "https://publication.example/post", "not a link"]);
+  assert.equal(linkBlankButtons(body, null).content.length, 2);
+  assert.equal(renderBody(linked, "email").issues.length, 1);
+});
+
+test("the welcome email is rendered for sending with absolute images and the API's placeholders", () => {
+  const publication = { name: "Morning Post", logoUrl: "/logo.png", mailingAddress: "18 Test Lane" };
+  const baseUrl = "https://app.example";
+  for (const { id } of welcomeStarters) {
+    const design = createWelcomeDesign(id, publication.name);
+    const saved = { subject: "Hello {{first_name}}", body: "", design };
+    const { html, subject } = renderWelcomeEmail(saved, publication, baseUrl);
+    assert.equal(subject, "Hello {{first_name}}");
+    assert.deepEqual([...new Set(html.match(/\{\{[^}]*\}\}/g))].sort(), ["{{first_name}}", "{{unsubscribe_url}}"]);
+    const images = [...html.matchAll(/<img[^>]+src="([^"]+)"/g)].map((match) => match[1]);
+    assert.ok(images.length > 1);
+    for (const src of images) assert.ok(src.startsWith("https://"), src);
+    assert.ok(html.includes("18 Test Lane"));
+  }
+});
+
+test("older welcome emails with only a subject and message can still be sent", () => {
+  const saved = { subject: "Hi", body: "Hello {{first_name}}\n\nThanks & bye", design: null };
+  const { html } = renderWelcomeEmail(saved, { name: "Morning Post" }, "https://app.example");
+  assert.ok(html.includes("Hello {{first_name}}"));
+  assert.ok(html.includes("Thanks &amp; bye"));
+  assert.ok(html.includes('href="{{unsubscribe_url}}"'));
+  assert.throws(() => renderWelcomeEmail({ ...saved, subject: "", body: "" }, { name: "Morning Post" }, "https://app.example"));
+});
+
+test("a welcome email leaves out buttons without a link and reports broken ones", () => {
+  const design = createWelcomeDesign("logoipsum", "Morning Post");
+  const button = (href) => ({ type: "BodyButton", props: { id: "b", name: "Go", label: "Start reading", href, style: defaultBodyStyle } });
+  const send = (href) => renderWelcomeEmail(
+    { subject: "Hi", body: "", design: { ...design, body: { root: { props: {} }, content: [button(href)] } } },
+    { name: "Morning Post" }, "https://app.example").html;
+  assert.ok(!send("").includes("Start reading"));
+  assert.ok(send("https://example.org/a").includes("Start reading"));
+  assert.throws(() => send("not a link"), /valid link/);
+});
+
+test("the welcome email settings say who gets it", () => {
+  const source = readFileSync(new URL("../components/dashboard/welcome-email-settings.tsx", import.meta.url), "utf8");
+  assert.ok(!source.includes("requires a connected email service"));
+  assert.ok(source.includes("Imported subscribers do not get it."));
+});
+
+test("opening a post in the editor is not an edit: key order and empty zones do not count", () => {
+  const saved = { title: "A", body: { root: { props: {} }, content: [{ type: "BodyText", props: { id: "a", html: "<p>Hi</p>" } }] } };
+  const reordered = { ...saved, body: { content: [{ props: { html: "<p>Hi</p>", id: "a" }, type: "BodyText" }], root: { props: {} }, zones: {} } };
+  assert.deepEqual(postChanges(saved, reordered, new Set()), {});
+  const edited = { ...saved, body: { ...saved.body, content: [] } };
+  assert.deepEqual(Object.keys(postChanges(saved, edited, new Set())), ["body"]);
 });

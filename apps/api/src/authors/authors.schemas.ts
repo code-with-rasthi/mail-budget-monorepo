@@ -21,7 +21,7 @@ export type CreateAuthorInput = z.infer<typeof createAuthorSchema>;
 export const updateAuthorSchema = z.object(fields).partial().strict();
 export type UpdateAuthorInput = z.infer<typeof updateAuthorSchema>;
 
-/** What a writer may change on their own linked profile. */
+/** What a contributor may change on their own linked profile. */
 export const SELF_EDITABLE: ReadonlySet<keyof UpdateAuthorInput> = new Set([
   'displayName',
   'bio',

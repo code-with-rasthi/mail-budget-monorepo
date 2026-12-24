@@ -103,7 +103,7 @@ export function footerSection(props: Partial<NewsletterProps["EmailFooter"]> & {
     children.push(...social as Node[]);
   }
   children.push(emailWidget("EmailAddress", id + "-address", gap));
-  if (copy && !["Your publication · Your address", "The Budgetly Letter\nYour publication address"].includes(copy)) {
+  if (copy && !["Your publication · Your address", "The Budgetly Letter\nYour publication address", "The Publinn Letter\nYour publication address"].includes(copy)) {
     children.push({ type: "EmailText", props: {
       id: id + "-note", name: "Subscription note", text: copy,
       style: emailStyle({ background: "transparent", padding: 0, ...type }),

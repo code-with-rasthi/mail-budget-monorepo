@@ -1,4 +1,4 @@
-// Mail Budget database schema.
+// Publinn database schema.
 // Conventions: UUIDv7 ids, snake_case tables and columns, timestamptz everywhere,
 // child rows of a publication are deleted with it.
 
@@ -115,6 +115,14 @@ enum EmailSendStatus {
   CANCELED
 }
 
+enum WelcomeEmailStatus {
+  QUEUED // waiting for its turn, or for its next attempt
+  SENDING // handed to the mail provider; never picked up again, so nobody gets two
+  SENT
+  FAILED
+  CANCELED // unsubscribed, switched off or publication deleted before it was sent
+}
+
 enum EmailEventType {
   DELIVERED
   OPENED
@@ -140,6 +148,7 @@ model User {
 
   accounts            OAuthAccount[]
   sessions            Session[]
+  passwordReset       PasswordReset?
   memberships         PublicationMember[]
   templates           Template[]
   authorProfiles      AuthorProfile[]
@@ -182,6 +191,19 @@ model Session {
   @@map("sessions")
 }
 
+// The latest password reset link of a user. A new request replaces the row, using
+// the link deletes it. Only a hash of the token is stored.
+model PasswordReset {
+  userId      String   @id @map("user_id") @db.Uuid
+  tokenHash   String   @unique @map("token_hash")
+  requestedAt DateTime @map("requested_at") @db.Timestamptz(3)
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("password_resets")
+}
+
 // ─── Publications ────────────────────────────────────────────────────────────
 
 model Publication {
@@ -214,14 +236,23 @@ model Publication {
   posts           Post[]
   categories      Category[]
   subscribers     Subscriber[]
+  doNotSend       DoNotSend[]
+  segments        Segment[]
+  tags            Tag[]
+  welcomeEmails   WelcomeEmail[]
   subscriberTransfers SubscriberTransfer[]
   engagementSegments EngagementSegment[] @ignore
   subscriberCustomFields SubscriberCustomField[]
   emailSends      EmailSend[]
+  testEmails      TestEmail[]
   forms           Form[]
   importRuns      ImportRun[]
   importedItems   ImportedItem[]
   formSubmissions FormSubmission[]
+  formEmailSettings FormEmailSettings?
+  formReceivers   FormReceiver[]
+  formReceiverConfirmations FormReceiverConfirmation[]
+  formNotifications FormNotification[]
 
   @@map("publications")
 }
@@ -542,10 +573,12 @@ model WebsiteVersion {
 model Domain {
   id            String        @id @default(uuid(7)) @db.Uuid
   publicationId String        @map("publication_id") @db.Uuid
-  hostname      String        @unique
+  hostname      String // unique per purpose: news.example.com can be both a site and a sender
   purpose       DomainPurpose
   status        DomainStatus  @default(PENDING)
   dnsRecords    Json?         @map("dns_records") // records the user must add, with per-record status
+  providerId    String?       @unique @map("provider_id") // Cloudflare custom hostname id (WEBSITE domains)
+  lastError     String?       @map("last_error") // why verification hasn't succeeded yet, for the writer
   verifiedAt    DateTime?     @map("verified_at") @db.Timestamptz(3)
   lastCheckedAt DateTime?     @map("last_checked_at") @db.Timestamptz(3)
   createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -553,6 +586,7 @@ model Domain {
 
   publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
 
+  @@unique([hostname, purpose])
   @@index([publicationId])
   @@map("domains")
 }
@@ -617,11 +651,124 @@ model FormSubmission {
   publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
   form        Form        @relation(fields: [formId], references: [id], onDelete: Cascade)
   formVersion FormVersion @relation(fields: [formVersionId], references: [id], onDelete: NoAction)
+  emailCheck    FormEmailCheck?
+  notifications FormNotification[]
 
   @@unique([formId, idempotencyKey])
   @@index([formId, createdAt])
   @@index([publicationId, createdAt])
+  @@index([createdAt]) // the email worker looks for new answers of every publication
   @@map("form_submissions")
+}
+
+// Emails about new form answers. No row means the defaults: on, and sent to the Owner.
+model FormEmailSettings {
+  publicationId String   @id @map("publication_id") @db.Uuid
+  enabled       Boolean  @default(true)
+  // Whoever is the Owner now receives them. Off for good once someone removes the Owner from the list.
+  includeOwner  Boolean  @default(true) @map("include_owner")
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@map("form_email_settings")
+}
+
+// What we know about one address of a publication's receiver list. Rows stay after an
+// address is removed, so a bounce, a complaint or the removal itself isn't forgotten.
+// The Owner is on the list without a row (see FormEmailSettings.includeOwner).
+model FormReceiver {
+  id            String             @id @default(uuid(7)) @db.Uuid
+  publicationId String             @map("publication_id") @db.Uuid
+  email         String // stored lower-cased
+  // Set for a team member's address: only used while they are an active member. No FK:
+  // a deleted account must not turn into an outside address that keeps receiving.
+  userId        String?            @map("user_id") @db.Uuid
+  addedAt       DateTime?          @map("added_at") @db.Timestamptz(3) // null: not added by hand, or removed
+  removedAt     DateTime?          @map("removed_at") @db.Timestamptz(3)
+  confirmedAt   DateTime?          @map("confirmed_at") @db.Timestamptz(3) // through an emailed link
+  stoppedAt     DateTime?          @map("stopped_at") @db.Timestamptz(3) // through the link in an email
+  blockedAt     DateTime?          @map("blocked_at") @db.Timestamptz(3)
+  blockedReason FormReceiverBlock? @map("blocked_reason")
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@unique([publicationId, email])
+  @@index([email])
+  @@map("form_receivers")
+}
+
+enum FormReceiverBlock {
+  BOUNCED
+  COMPLAINED
+}
+
+// One row per confirmation email: the link (hashed, until it is used or replaced), and
+// the record the limits per publication and per address are counted from.
+model FormReceiverConfirmation {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  publicationId String   @map("publication_id") @db.Uuid
+  email         String
+  userId        String?  @map("user_id") @db.Uuid // the member it was sent to; the link stops working if they leave
+  tokenHash     String?  @unique @map("token_hash")
+  expiresAt     DateTime @map("expires_at") @db.Timestamptz(3)
+  messageId     String?  @unique @map("message_id") // SES message id, for bounces
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@index([publicationId, createdAt])
+  @@index([email, createdAt])
+  @@map("form_receiver_confirmations")
+}
+
+enum FormEmailOutcome {
+  QUEUED
+  OFF // emails were switched off
+  NO_RECEIVERS
+  LIMITED // over the hourly cap
+}
+
+// An answer whose emails have been decided. Answers without a row are new to the worker.
+model FormEmailCheck {
+  submissionId String           @id @map("submission_id") @db.Uuid
+  outcome      FormEmailOutcome
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  submission FormSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@map("form_email_checks")
+}
+
+enum FormNotificationStatus {
+  QUEUED // waiting for its turn, or for its next attempt
+  SENDING // handed to the mail provider; never picked up again, so nobody gets two
+  SENT
+  FAILED
+  CANCELED // the answer, the receiver or the switch was gone before it was sent
+}
+
+// One email about one answer to one receiver.
+model FormNotification {
+  id            String                 @id @default(uuid(7)) @db.Uuid
+  publicationId String                 @map("publication_id") @db.Uuid
+  submissionId  String?                @map("submission_id") @db.Uuid // null once the answer is deleted
+  email         String
+  status        FormNotificationStatus @default(QUEUED)
+  attempts      Int                    @default(0)
+  nextAttemptAt DateTime               @default(now()) @map("next_attempt_at") @db.Timestamptz(3) // while a worker has it: when its claim runs out
+  messageId     String?                @unique @map("message_id") // SES message id once accepted
+  error         String?
+  createdAt     DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  sentAt        DateTime?              @map("sent_at") @db.Timestamptz(3)
+
+  publication Publication     @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  submission  FormSubmission? @relation(fields: [submissionId], references: [id], onDelete: SetNull)
+
+  @@unique([submissionId, email])
+  @@index([status, nextAttemptAt]) // the worker picks up what is due
+  @@index([publicationId, createdAt]) // the hourly cap
+  @@map("form_notifications")
 }
 
 // ─── Posts ───────────────────────────────────────────────────────────────────
@@ -646,9 +793,13 @@ model Post {
   emailLayout            Json?        @map("email_layout") // this post's own copy of its email layout
   featured               Boolean      @default(false)
   readingMinutes         Int?         @map("reading_minutes")
-  status                 PostStatus   @default(DRAFT)
-  audience               PostAudience @default(EVERYONE)
-  sendEmail              Boolean      @default(true) @map("send_email")
+  status                 PostStatus    @default(DRAFT)
+  audience               PostAudience  @default(EVERYONE)
+  emailAudience          PostAudience? @map("email_audience")
+  // No FKs to segments: a draft keeps a deleted segment's id so publish can block instead of widening the audience.
+  emailIncludeSegments   String[]      @default([]) @map("email_include_segments") @db.Uuid
+  emailExcludeSegments   String[]      @default([]) @map("email_exclude_segments") @db.Uuid
+  sendEmail              Boolean       @default(true) @map("send_email")
   publishOnWeb           Boolean      @default(true) @map("publish_on_web")
   seoTitle               String?      @map("seo_title")
   seoDescription         String?      @map("seo_description")
@@ -767,29 +918,152 @@ model SubscriberCustomField {
 }
 
 model Subscriber {
-  id             String           @id @default(uuid(7)) @db.Uuid
-  publicationId  String           @map("publication_id") @db.Uuid
-  email          String // stored lower-cased
-  name           String?
-  status         SubscriberStatus @default(ACTIVE)
-  tier           SubscriberTier   @default(FREE)
-  source         SubscriberSource @default(WEBSITE)
-  metadata       Json?
-  subscribedAt   DateTime         @default(now()) @map("subscribed_at") @db.Timestamptz(3)
-  confirmedAt    DateTime?        @map("confirmed_at") @db.Timestamptz(3) // double opt-in
-  unsubscribedAt DateTime?        @map("unsubscribed_at") @db.Timestamptz(3)
-  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                 String           @id @default(uuid(7)) @db.Uuid
+  publicationId      String           @map("publication_id") @db.Uuid
+  email              String // stored lower-cased
+  name               String?
+  status             SubscriberStatus @default(ACTIVE)
+  tier               SubscriberTier   @default(FREE)
+  source             SubscriberSource @default(WEBSITE)
+  acquisitionChannel String?          @map("acquisition_channel")
+  countryCode        String?          @map("country_code") @db.VarChar(2) // Uppercase country code, null if unknown
+  region             String?
+  city               String?
+  metadata           Json?
+  subscribedAt       DateTime         @default(now()) @map("subscribed_at") @db.Timestamptz(3)
+  confirmedAt        DateTime?        @map("confirmed_at") @db.Timestamptz(3) // double opt-in
+  unsubscribedAt     DateTime?        @map("unsubscribed_at") @db.Timestamptz(3)
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  publication Publication  @relation(fields: [publicationId], references: [id], onDelete: Cascade)
-  emailEvents EmailEvent[]
-  engagementDeliveries EngagementDelivery[] @ignore
+  publication          Publication               @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  emailEvents          EmailEvent[]
+  deliveries           EmailDelivery[]
+  welcomeEmail         WelcomeEmail?
+  segmentMemberships   SegmentMember[]
+  membershipChanges    SegmentMembershipChange[]
+  tags                 SubscriberTag[]
+  engagementDeliveries EngagementDelivery[]      @ignore
 
   @@unique([publicationId, email])
   @@unique([publicationId, id])
   @@index([publicationId, status, tier])
   @@index([publicationId, subscribedAt])
+  @@index([publicationId, countryCode])
   @@map("subscribers")
+}
+
+// Opt-outs that survive subscriber deletion. No address, name or subscriber id is kept.
+model DoNotSend {
+  publicationId String           @map("publication_id") @db.Uuid
+  emailHash     Bytes            @map("email_hash")
+  reason        SubscriberStatus
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@id([publicationId, emailHash])
+  @@map("do_not_send")
+}
+
+// ─── Subscriber segmentation ─────────────────────────────────────────────────
+
+enum SegmentType {
+  DYNAMIC
+  STATIC
+  MANUAL
+}
+
+enum MembershipChangeType {
+  JOINED
+  LEFT
+}
+
+// The migration enforces case-insensitive names per publication for user segments and tags.
+model Segment {
+  id               String      @id @default(uuid(7)) @db.Uuid
+  publicationId    String      @map("publication_id") @db.Uuid
+  systemKey        String?     @map("system_key") // Stable key for a ready-made segment. Copies have no key.
+  name             String      @db.VarChar(120)
+  description      String      @default("") @db.VarChar(1000)
+  type             SegmentType
+  rules            Json?       @db.JsonB // { match, conditions, groups }. Static lists retain rules, manual lists have none.
+  version          Int         @default(1)
+  calculatedAt     DateTime?   @map("calculated_at") @db.Timestamptz(3)
+  recalculateAfter DateTime?   @map("recalculate_after") @db.Timestamptz(3)
+  createdById      String?     @map("created_by_id") @db.Uuid // audit only, no FK
+  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  publication Publication               @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  members     SegmentMember[]
+  changes     SegmentMembershipChange[]
+
+  @@unique([publicationId, id])
+  @@unique([publicationId, systemKey])
+  @@index([publicationId, createdAt])
+  @@index([type, recalculateAfter])
+  @@map("segments")
+}
+
+// Current membership for all three types. Email eligibility is independent of membership.
+model SegmentMember {
+  publicationId String   @map("publication_id") @db.Uuid
+  segmentId     String   @map("segment_id") @db.Uuid
+  subscriberId  String   @map("subscriber_id") @db.Uuid
+  joinedAt      DateTime @default(now()) @map("joined_at") @db.Timestamptz(3)
+
+  segment    Segment    @relation(fields: [publicationId, segmentId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction)
+  subscriber Subscriber @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([publicationId, segmentId, subscriberId])
+  @@index([publicationId, subscriberId])
+  @@map("segment_members")
+}
+
+// Independent of the current membership row so a leave or rejoin preserves prior changes.
+model SegmentMembershipChange {
+  id            BigInt               @id @default(autoincrement())
+  publicationId String               @map("publication_id") @db.Uuid
+  segmentId     String               @map("segment_id") @db.Uuid
+  subscriberId  String               @map("subscriber_id") @db.Uuid
+  type          MembershipChangeType
+  occurredAt    DateTime             @default(now()) @map("occurred_at") @db.Timestamptz(3)
+
+  segment    Segment    @relation(fields: [publicationId, segmentId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction)
+  subscriber Subscriber @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([publicationId, segmentId, occurredAt])
+  @@index([publicationId, subscriberId])
+  @@map("segment_membership_changes")
+}
+
+model Tag {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  publicationId String   @map("publication_id") @db.Uuid
+  name          String   @db.VarChar(80)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  publication Publication     @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  subscribers SubscriberTag[]
+
+  @@unique([publicationId, id])
+  @@map("tags")
+}
+
+model SubscriberTag {
+  publicationId String   @map("publication_id") @db.Uuid
+  subscriberId  String   @map("subscriber_id") @db.Uuid
+  tagId         String   @map("tag_id") @db.Uuid
+  assignedAt    DateTime @default(now()) @map("assigned_at") @db.Timestamptz(3)
+
+  subscriber Subscriber @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction)
+  tag        Tag        @relation(fields: [publicationId, tagId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([publicationId, subscriberId, tagId])
+  @@index([publicationId, tagId, subscriberId])
+  @@map("subscriber_tags")
 }
 
 // Legacy tables remain mapped to preserve stored data and migration history.
@@ -893,14 +1167,30 @@ model EmailSend {
   templateId     String?         @map("template_id") @db.Uuid
   subject        String
   previewText    String?         @map("preview_text")
-  audience       PostAudience
-  status         EmailSendStatus @default(QUEUED)
+  audience        PostAudience
+  // No FKs to segments: a send keeps the ids it targeted even after a segment is deleted.
+  includeSegments String[]        @default([]) @map("include_segments") @db.Uuid
+  excludeSegments String[]        @default([]) @map("exclude_segments") @db.Uuid
+  status          EmailSendStatus @default(QUEUED)
   recipientCount Int             @default(0) @map("recipient_count")
   deliveredCount Int             @default(0) @map("delivered_count")
   openCount      Int             @default(0) @map("open_count")
   clickCount     Int             @default(0) @map("click_count")
   bounceCount    Int             @default(0) @map("bounce_count")
-  scheduledAt    DateTime?       @map("scheduled_at") @db.Timestamptz(3)
+  complaintCount Int             @default(0) @map("complaint_count")
+  sentCount      Int             @default(0) @map("sent_count") // accepted by SES
+  failedCount    Int             @default(0) @map("failed_count") // rejected before sending
+  postVersionId  String?         @map("post_version_id") @db.Uuid // the published snapshot that was emailed; no FK
+  fromAddress    String?         @map("from_address") // the From header, fixed when sending starts
+  trackOpens     Boolean?        @map("track_opens") // NULL for unprepared sends and unknown historical settings
+  trackClicks    Boolean?        @map("track_clicks")
+  opensIncomplete Boolean       @default(false) @map("opens_incomplete")
+  clicksIncomplete Boolean      @default(false) @map("clicks_incomplete")
+  replyTo        String?         @map("reply_to")
+  html           String?         // rendered once, personalised per recipient
+  lastError      String?         @map("last_error")
+  lockedUntil    DateTime?       @map("locked_until") @db.Timestamptz(3) // Segment leases include SEGMENT_LEASE_OFFSET_MS.
+  scheduledAt    DateTime?       @map("scheduled_at") @db.Timestamptz(3) // the worker waits until then: the chosen time, or the end of the undo time
   startedAt      DateTime?       @map("started_at") @db.Timestamptz(3)
   completedAt    DateTime?       @map("completed_at") @db.Timestamptz(3)
   createdById    String?         @map("created_by_id") @db.Uuid // audit only, no FK
@@ -912,13 +1202,107 @@ model EmailSend {
   post        Post?        @relation(fields: [postId], references: [id], onDelete: SetNull)
   template    Template?    @relation(fields: [templateId], references: [id], onDelete: SetNull)
   events      EmailEvent[]
+  deliveries  EmailDelivery[]
+  recipients  EmailSendRecipient[]
+  plan        EmailSendPlan?
 
+  // The migration allows one send per post that isn't CANCELED (a partial unique index).
   @@index([publicationId, createdAt])
   @@index([postId])
+  @@index([status, lockedUntil]) // the worker picks up queued and abandoned sends
   @@map("email_sends")
 }
 
+// Fixed recipient list for a send that targets segments.
+// No foreign key on subscriber_id on purpose: a deleted reader simply no longer
+// matches when the worker joins subscribers, and bulk deletes do not get slower.
+model EmailSendRecipient {
+  sendId       String @map("send_id") @db.Uuid
+  subscriberId String @map("subscriber_id") @db.Uuid
+
+  send EmailSend @relation(fields: [sendId], references: [id], onDelete: Cascade)
+
+  @@id([sendId, subscriberId])
+  @@map("email_send_recipients")
+}
+
+/// What the Send window asked for, besides the send itself. A table of its own, so the
+/// running version keeps reading and writing email_sends while an update is applied.
+model EmailSendPlan {
+  sendId            String  @id @map("send_id") @db.Uuid
+  timeZone          String? @map("time_zone") // the zone the writer chose the time in; null when sent right away
+  templateVersionId String? @map("template_version_id") @db.Uuid // the post's template at that moment; no FK
+
+  send EmailSend @relation(fields: [sendId], references: [id], onDelete: Cascade)
+
+  @@map("email_send_plans")
+}
+
+/// A test email to someone other than the person sending it. The limits are counted from
+/// these rows; they are deleted after a day.
+model TestEmail {
+  id            BigInt   @id @default(autoincrement())
+  publicationId String   @map("publication_id") @db.Uuid
+  userId        String?  @map("user_id") @db.Uuid // audit only, no FK
+  email         String
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@index([publicationId, createdAt])
+  @@index([email, createdAt])
+  @@map("test_emails")
+}
+
+/// One recipient of a send. The row is written before the email goes to SES, so a restart
+/// never emails anyone twice (at worst, one email in flight is skipped).
+model EmailDelivery {
+  sendId       String    @map("send_id") @db.Uuid
+  subscriberId String    @map("subscriber_id") @db.Uuid
+  messageId    String?   @unique @map("message_id") // SES message id once accepted
+  error        String?
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  sentAt       DateTime? @map("sent_at") @db.Timestamptz(3) // with an error: the provider may have taken it, so it is never sent again
+  // Rebuildable, per-recipient projection of provider events for segmentation.
+  deliveredAt  DateTime? @map("delivered_at") @db.Timestamptz(3)
+  openedAt     DateTime? @map("opened_at") @db.Timestamptz(3)
+  lastOpenedAt DateTime? @map("last_opened_at") @db.Timestamptz(3)
+  clickedAt    DateTime? @map("clicked_at") @db.Timestamptz(3)
+  bouncedAt    DateTime? @map("bounced_at") @db.Timestamptz(3)
+  complainedAt DateTime? @map("complained_at") @db.Timestamptz(3)
+
+  send       EmailSend  @relation(fields: [sendId], references: [id], onDelete: Cascade)
+  subscriber Subscriber @relation(fields: [subscriberId], references: [id], onDelete: Cascade)
+
+  @@id([sendId, subscriberId])
+  @@index([subscriberId])
+  @@index([sentAt, sendId, subscriberId])
+  @@map("email_deliveries")
+}
+
 // High-volume table: one row per delivery/open/click/bounce from the email provider.
+// Written with a new website subscriber while the welcome email is on. The subscriber is
+// the key: one welcome email per person, ever. Kept apart from email_sends so it never
+// counts as a newsletter.
+model WelcomeEmail {
+  subscriberId  String             @id @map("subscriber_id") @db.Uuid
+  publicationId String             @map("publication_id") @db.Uuid
+  status        WelcomeEmailStatus @default(QUEUED)
+  attempts      Int                @default(0)
+  nextAttemptAt DateTime           @default(now()) @map("next_attempt_at") @db.Timestamptz(3) // while a worker has it: when its claim runs out
+  messageId     String?            @unique @map("message_id") // SES message id once accepted
+  error         String?
+  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  sentAt        DateTime?          @map("sent_at") @db.Timestamptz(3)
+
+  subscriber  Subscriber  @relation(fields: [subscriberId], references: [id], onDelete: Cascade)
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt]) // the worker picks up what is due
+  @@index([publicationId, status])
+  @@map("welcome_emails")
+}
+
 model EmailEvent {
   id                BigInt         @id @default(autoincrement())
   sendId            String         @map("send_id") @db.Uuid
@@ -927,11 +1311,14 @@ model EmailEvent {
   url               String? // clicked link
   providerMessageId String?        @map("provider_message_id")
   occurredAt        DateTime       @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  lastOpenedAt      DateTime?      @map("last_opened_at") @db.Timestamptz(3)
+  receivedAt        DateTime?      @default(now()) @map("received_at") @db.Timestamptz(3)
 
   send       EmailSend  @relation(fields: [sendId], references: [id], onDelete: Cascade)
   subscriber Subscriber @relation(fields: [subscriberId], references: [id], onDelete: Cascade)
 
   @@index([sendId, type])
+  @@index([sendId, subscriberId, type])
   @@index([subscriberId, occurredAt])
   @@map("email_events")
 }

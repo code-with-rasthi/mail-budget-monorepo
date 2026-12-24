@@ -1,6 +1,6 @@
 # Customer publication dashboard
 
-The customer workspace starts at **/dashboard**, with every management screen under **/dashboard/**. The existing home page at **/** is unchanged and reserved for the future Budgetly marketing site.
+The customer workspace starts at **/dashboard**, with every management screen under **/dashboard/**. The existing home page at **/** is unchanged and reserved for the future Publinn marketing site.
 
 ## Routes and workflows
 

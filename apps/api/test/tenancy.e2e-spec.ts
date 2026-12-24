@@ -4,7 +4,10 @@ import { ThrottlerGuard } from '@nestjs/throttler';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
+import { randomToken, TokenService } from '../src/auth/token.service.js';
 import { InvitationMailer } from '../src/members/invitation-mailer.js';
+import { InvitationsService } from '../src/members/invitations.service.js';
+import { MembersService } from '../src/members/members.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { setupApp } from '../src/setup.js';
 
@@ -75,8 +78,8 @@ describe('Publications, members, invitations and authors (e2e)', () => {
 
   let ada: TestUser; // owner
   let bob: TestUser; // will be admin
-  let cy: TestUser; // will be editor
-  let dee: TestUser; // will be writer
+  let cy: TestUser; // will be member
+  let dee: TestUser; // will be contributor
   let eve: TestUser; // outsider
   let pub: { id: string; slug: string };
 
@@ -343,7 +346,7 @@ describe('Publications, members, invitations and authors (e2e)', () => {
       });
       expect(invite.body).not.toHaveProperty('tokenHash');
       const token = new URL(invite.body.acceptUrl).pathname.split('/').pop();
-      expect(sendMail).toHaveBeenLastCalledWith(bob.email, 'Mail Budget team invitation', expect.stringContaining(invite.body.acceptUrl));
+      expect(sendMail).toHaveBeenLastCalledWith(bob.email, 'Publinn team invitation', expect.stringContaining(invite.body.acceptUrl));
 
       const pending = await as(ada)
         .get(`/v1/publications/${pub.id}/invitations`)
@@ -364,7 +367,7 @@ describe('Publications, members, invitations and authors (e2e)', () => {
       await as(bob).post('/v1/invitations/verification', { token }).expect(200, { alreadyVerified: false });
       await as(bob).post('/v1/invitations/verification', { token }).expect(429);
       const [recipient, subject, text] = sendMail.mock.calls.at(-1)!;
-      expect({ recipient, subject }).toEqual({ recipient: bob.email, subject: 'Verify your email for Mail Budget' });
+      expect({ recipient, subject }).toEqual({ recipient: bob.email, subject: 'Verify your email for Publinn' });
       const link = new URL(text.split('\n\n')[1]);
       expect(link.pathname).toBe(new URL(invite.body.acceptUrl).pathname);
       const verificationToken = new URLSearchParams(link.hash.slice(1)).get('verify');
@@ -442,35 +445,65 @@ describe('Publications, members, invitations and authors (e2e)', () => {
       expect(res.body.code).toBe('already_member');
     });
 
-    it('does not let an admin invite an owner', async () => {
-      const res = await as(bob)
-        .post(`/v1/publications/${pub.id}/invitations`, {
-          email: eve.email,
-          role: 'OWNER',
-        })
-        .expect(403);
-      expect(res.body.code).toBe('cannot_grant_owner');
+    it('does not let anyone invite an owner', async () => {
+      for (const user of [ada, bob]) {
+        const res = await as(user)
+          .post(`/v1/publications/${pub.id}/invitations`, {
+            email: eve.email,
+            role: 'OWNER',
+          })
+          .expect(403);
+        expect(res.body.code).toBe('cannot_grant_owner');
+      }
     });
 
-    it('lets only owners manage a pending owner invitation', async () => {
-      const invitations = `/v1/publications/${pub.id}/invitations`;
-      const ownerInvite = await as(ada)
-        .post(invitations, { email: eve.email, role: 'OWNER' })
-        .expect(201);
-      await as(bob).delete(`${invitations}/${ownerInvite.body.id}`).expect(403);
-      const replacement = await as(bob)
-        .post(invitations, { email: eve.email, role: 'EDITOR' })
-        .expect(403);
-      expect(replacement.body.code).toBe('cannot_manage_owner');
-      const list = await as(ada).get(invitations).expect(200);
-      expect(list.body.items).toContainEqual(expect.objectContaining({
-        id: ownerInvite.body.id,
-        role: 'OWNER',
-      }));
-      await as(ada).delete(`${invitations}/${ownerInvite.body.id}`).expect(204);
+    describe('an owner invitation sent before the one-owner rule', () => {
+      const oldInvite = async (email: string) => {
+        const token = randomToken();
+        const { id } = await prisma.invitation.create({
+          data: {
+            publicationId: pub.id,
+            email,
+            role: 'OWNER',
+            tokenHash: app.get(TokenService).hash(token),
+            invitedById: ada.id,
+            expiresAt: new Date(Date.now() + 60_000),
+          },
+        });
+        return { id, token };
+      };
+
+      it('is listed as an admin invitation that admins can cancel or replace', async () => {
+        const invitations = `/v1/publications/${pub.id}/invitations`;
+        const first = await oldInvite(eve.email);
+        const list = await as(bob).get(invitations).expect(200);
+        expect(list.body.items).toContainEqual(
+          expect.objectContaining({ id: first.id, role: 'ADMIN' }),
+        );
+        await as(bob).delete(`${invitations}/${first.id}`).expect(204);
+
+        const second = await oldInvite(eve.email);
+        const replacement = await as(bob)
+          .post(invitations, { email: eve.email, role: 'EDITOR' })
+          .expect(201);
+        await as(eve).post('/v1/invitations/accept', { token: second.token }).expect(404);
+        await as(bob).delete(`${invitations}/${replacement.body.id}`).expect(204);
+      });
+
+      it('joins as an admin', async () => {
+        const late = await signUp('late-owner');
+        await prisma.user.update({ where: { id: late.id }, data: { emailVerifiedAt: new Date() } });
+        const { token } = await oldInvite(late.email);
+        const joined = await as(late).post('/v1/invitations/accept', { token }).expect(200);
+        expect(joined.body.role).toBe('ADMIN');
+        expect(
+          await prisma.publicationMember.count({ where: { publicationId: pub.id, role: 'OWNER' } }),
+        ).toBe(1);
+        await as(late).delete(`/v1/publications/${pub.id}/members/${late.id}`).expect(204);
+      });
     });
 
-    it('adds an editor and a writer for the next tests', async () => {
+    it('adds a member and a contributor for the next tests', async () => {
       await addMember(ada, pub.id, cy, 'EDITOR');
       await addMember(bob, pub.id, dee, 'WRITER'); // admins can invite non-owners
     });
@@ -478,9 +511,8 @@ describe('Publications, members, invitations and authors (e2e)', () => {
 
   describe('verified invitations for each role', () => {
     it.each([
-      { role: 'OWNER', team: 201, settings: 200, subscribers: 200, publishing: 200, removal: 204 },
       { role: 'ADMIN', team: 201, settings: 200, subscribers: 200, publishing: 200, removal: 403 },
-      { role: 'EDITOR', team: 403, settings: 403, subscribers: 403, publishing: 200, removal: 403 },
+      { role: 'EDITOR', team: 403, settings: 200, subscribers: 200, publishing: 200, removal: 403 },
       { role: 'WRITER', team: 403, settings: 403, subscribers: 403, publishing: 403, removal: 403 },
     ])('assigns $role and enforces its publication permissions', async ({
       role, team, settings, subscribers, publishing, removal,
@@ -504,7 +536,8 @@ describe('Publications, members, invitations and authors (e2e)', () => {
       expect(joined.body).toMatchObject({ publicationId: publication.id, role });
       await as(invitee).post('/v1/invitations/accept', { token, verificationToken }).expect(404);
 
-      const roster = await as(invitee).get(`${base}/members`).expect(200);
+      await as(invitee).get(`${base}/members`).expect(team === 201 ? 200 : 403);
+      const roster = await as(ada).get(`${base}/members`).expect(200);
       expect(roster.body.items).toContainEqual(expect.objectContaining({ userId: invitee.id, role }));
       await as(invitee).post(`${base}/invitations`, { email: eve.email, role: 'WRITER' }).expect(team);
       await as(invitee).patch(base, { name: `${runId} ${role} reviewed` }).expect(settings);
@@ -519,14 +552,14 @@ describe('Publications, members, invitations and authors (e2e)', () => {
           content: [{ type: 'BodyText', props: { id: 'role-check-text', style: {}, html: '<p>Ready</p>' } }],
         },
       }).expect(201);
-      await as(invitee).post(`${base}/posts/${post.id}/publish`, { version: post.version }).expect(publishing);
+      await as(invitee).post(`${base}/posts/${post.id}/publish`, { version: post.version, email: false }).expect(publishing);
       await as(invitee).delete(base).expect(removal);
     });
   });
 
   describe('members and roles', () => {
     it('lists members with cursor pagination', async () => {
-      const first = await as(dee)
+      const first = await as(bob)
         .get(`/v1/publications/${pub.id}/members?limit=2`)
         .expect(200);
       expect(first.body.items.map((m: { email: string }) => m.email)).toEqual([
@@ -537,7 +570,7 @@ describe('Publications, members, invitations and authors (e2e)', () => {
         role: 'OWNER',
         status: 'ACTIVE',
       });
-      const second = await as(dee)
+      const second = await as(bob)
         .get(
           `/v1/publications/${pub.id}/members?limit=2&cursor=${first.body.nextCursor}`,
         )
@@ -550,10 +583,10 @@ describe('Publications, members, invitations and authors (e2e)', () => {
     });
 
     it('enforces the permission matrix', async () => {
-      const editorPatch = await as(cy)
+      const contributorPatch = await as(dee)
         .patch(`/v1/publications/${pub.id}`, { name: 'Nope' })
         .expect(403);
-      expect(editorPatch.body.code).toBe('forbidden');
+      expect(contributorPatch.body.code).toBe('forbidden');
       await as(cy)
         .post(`/v1/publications/${pub.id}/invitations`, { email: eve.email })
         .expect(403);
@@ -572,32 +605,38 @@ describe('Publications, members, invitations and authors (e2e)', () => {
       expect(res.body.code).toBe('cannot_manage_owner');
     });
 
-    it('protects the last owner, then allows leaving once there is another', async () => {
-      const leave = await as(ada)
-        .delete(`/v1/publications/${pub.id}/members/${ada.id}`)
-        .expect(409);
+    it('protects the only owner, and nobody can be made a second one', async () => {
+      const members = `/v1/publications/${pub.id}/members`;
+      const leave = await as(ada).delete(`${members}/${ada.id}`).expect(409);
       expect(leave.body.code).toBe('last_owner');
-      await as(ada)
-        .patch(`/v1/publications/${pub.id}/members/${ada.id}`, {
-          role: 'ADMIN',
-        })
-        .expect(409);
+      await as(ada).patch(`${members}/${ada.id}`, { role: 'ADMIN' }).expect(409);
+      for (const user of [ada, bob]) {
+        const res = await as(user).patch(`${members}/${cy.id}`, { role: 'OWNER' }).expect(403);
+        expect(res.body.code).toBe('cannot_grant_owner');
+      }
+    });
 
-      await as(ada)
-        .patch(`/v1/publications/${pub.id}/members/${bob.id}`, {
-          role: 'OWNER',
-        })
-        .expect(200);
-      await as(bob)
-        .patch(`/v1/publications/${pub.id}/members/${ada.id}`, {
-          role: 'ADMIN',
-        })
-        .expect(200);
-      await as(bob)
-        .patch(`/v1/publications/${pub.id}/members/${ada.id}`, {
-          role: 'OWNER',
-        })
-        .expect(200);
+    it('lets admins make, change and remove other admins', async () => {
+      const members = `/v1/publications/${pub.id}/members`;
+      const extra = await signUp('extra-admin');
+      await addMember(bob, pub.id, extra, 'ADMIN'); // an admin invites an admin
+      await as(bob).patch(`${members}/${cy.id}`, { role: 'ADMIN' }).expect(200);
+      await as(extra).patch(`${members}/${cy.id}`, { role: 'EDITOR' }).expect(200);
+      await as(bob).delete(`${members}/${extra.id}`).expect(204);
+      await as(bob).delete(`${members}/${ada.id}`).expect(403);
+    });
+
+    it('uses the role someone has now, not the one they had when the request arrived', async () => {
+      const service = app.get(MembersService);
+      const stale = { publicationId: pub.id, userId: cy.id, role: 'ADMIN' as const };
+      await expect(service.update(stale, dee.id, { role: 'ADMIN' })).rejects.toMatchObject({ status: 403 });
+      await expect(service.remove(stale, dee.id)).rejects.toMatchObject({ status: 403 });
+      await expect(
+        service.transferOwnership({ ...stale, userId: bob.id, role: 'OWNER' }, cy.id),
+      ).rejects.toMatchObject({ status: 403 });
+      await expect(
+        app.get(InvitationsService).create(stale, { email: eve.email, role: 'ADMIN', sendEmail: false }),
+      ).rejects.toMatchObject({ status: 403 });
     });
 
     it('a suspended member loses access until reactivated', async () => {
@@ -617,17 +656,99 @@ describe('Publications, members, invitations and authors (e2e)', () => {
       await as(dee).get(`/v1/publications/${pub.id}`).expect(200);
     });
 
-    it('a writer can leave but not remove others', async () => {
+    it('a contributor can leave but not remove others', async () => {
       await as(dee)
         .delete(`/v1/publications/${pub.id}/members/${cy.id}`)
         .expect(403);
     });
   });
 
+  describe('transferring ownership', () => {
+    const roles = async () => {
+      const rows = await prisma.publicationMember.findMany({
+        where: { publicationId: pub.id },
+        select: { userId: true, role: true },
+      });
+      return Object.fromEntries(rows.map((row) => [row.userId, row.role]));
+    };
+    const transfer = (from: TestUser, to: { id: string }) =>
+      as(from).post(`/v1/publications/${pub.id}/transfer-ownership`, { userId: to.id });
+
+    it('is only for the owner, and only to someone active on the team', async () => {
+      for (const user of [bob, cy, dee]) await transfer(user, bob).expect(403);
+      await transfer(eve, bob).expect(404);
+      expect((await transfer(ada, eve).expect(404)).body.code).toBe('member_not_found');
+      expect((await transfer(ada, ada).expect(409)).body.code).toBe('already_owner');
+
+      const member = `/v1/publications/${pub.id}/members/${dee.id}`;
+      await as(ada).patch(member, { status: 'SUSPENDED' }).expect(200);
+      expect((await transfer(ada, dee).expect(409)).body.code).toBe('member_not_active');
+      await as(ada).patch(member, { status: 'ACTIVE' }).expect(200);
+      expect((await roles())[ada.id]).toBe('OWNER');
+    });
+
+    it('swaps the owner and an admin, and can be handed back', async () => {
+      const res = await transfer(ada, bob).expect(200);
+      expect(res.body).toMatchObject({
+        owner: { userId: bob.id, role: 'OWNER' },
+        previousOwner: { userId: ada.id, role: 'ADMIN' },
+      });
+      await as(ada).delete(`/v1/publications/${pub.id}`).expect(403);
+      await transfer(ada, cy).expect(403);
+      await transfer(bob, ada).expect(200);
+      expect(await roles()).toMatchObject({ [ada.id]: 'OWNER', [bob.id]: 'ADMIN' });
+    });
+
+    it('leaves exactly one owner when two transfers arrive together', async () => {
+      const results = await Promise.all([transfer(ada, bob), transfer(ada, cy)]);
+      expect(results.map((r) => r.status).sort()).toEqual([200, 403]);
+      const owners = Object.entries(await roles()).filter(([, role]) => role === 'OWNER');
+      expect(owners).toHaveLength(1);
+      const winner = owners[0][0] === bob.id ? bob : cy;
+      await transfer(winner, ada).expect(200);
+      await as(ada).patch(`/v1/publications/${pub.id}/members/${cy.id}`, { role: 'EDITOR' }).expect(200);
+      expect(await roles()).toMatchObject({ [ada.id]: 'OWNER', [bob.id]: 'ADMIN', [cy.id]: 'EDITOR' });
+    });
+
+    it('does not make someone the owner while they are being removed', async () => {
+      const temp = await signUp('leaving');
+      await addMember(ada, pub.id, temp, 'ADMIN');
+      const [moved, removed] = await Promise.all([
+        transfer(ada, temp),
+        as(bob).delete(`/v1/publications/${pub.id}/members/${temp.id}`),
+      ]);
+      // Whichever came first wins; there is always exactly one owner.
+      expect([[200, 403], [404, 204]]).toContainEqual([moved.status, removed.status]);
+      expect(Object.values(await roles()).filter((role) => role === 'OWNER')).toHaveLength(1);
+      if (moved.status === 200) {
+        await transfer(temp, ada).expect(200);
+        await as(ada).delete(`/v1/publications/${pub.id}/members/${temp.id}`).expect(204);
+      }
+    });
+
+    it('a publication that already has two owners keeps working', async () => {
+      const members = `/v1/publications/${pub.id}/members`;
+      const makeSecondOwner = () =>
+        prisma.publicationMember.update({
+          where: { publicationId_userId: { publicationId: pub.id, userId: cy.id } },
+          data: { role: 'OWNER' },
+        });
+      await makeSecondOwner();
+      await as(cy).get(`/v1/publications/${pub.id}`).expect(200);
+      await as(bob).patch(`${members}/${cy.id}`, { role: 'EDITOR' }).expect(403);
+      expect((await transfer(ada, cy).expect(409)).body.code).toBe('already_owner');
+      // Each can step down or be changed by the other, until one is left.
+      await as(cy).patch(`${members}/${cy.id}`, { role: 'ADMIN' }).expect(200);
+      await makeSecondOwner();
+      await as(ada).patch(`${members}/${cy.id}`, { role: 'EDITOR' }).expect(200);
+      await as(ada).patch(`${members}/${ada.id}`, { role: 'ADMIN' }).expect(409);
+    });
+  });
+
   describe('author profiles', () => {
     let guestId: string;
 
-    it('lets an editor create a guest author, and rejects bad links', async () => {
+    it('lets a member create a guest author, and rejects bad links', async () => {
       const guest = await as(cy)
         .post(`/v1/publications/${pub.id}/authors`, {
           displayName: 'Guest Writer',
@@ -658,7 +779,7 @@ describe('Publications, members, invitations and authors (e2e)', () => {
       expect(duplicate.body.code).toBe('author_profile_exists');
     });
 
-    it('a writer can only assign and edit their own profile', async () => {
+    it('a contributor credits anyone, and edits guests and their own profile', async () => {
       const own = await prisma.authorProfile.findUniqueOrThrow({
         where: { publicationId_userId: { publicationId: pub.id, userId: dee.id } },
       });
@@ -669,9 +790,9 @@ describe('Publications, members, invitations and authors (e2e)', () => {
       const assignable = list.body.items.filter(
         (a: { assignable: boolean }) => a.assignable,
       );
-      expect(assignable.map((a: { id: string }) => a.id)).toEqual([
-        own.id,
-      ]);
+      expect(assignable).toHaveLength(list.body.items.length);
+      const editable = list.body.items.filter((a: { editable: boolean }) => a.editable);
+      expect(editable.map((a: { id: string }) => a.id).sort()).toEqual([own.id, guestId].sort());
 
       await as(dee)
         .patch(`/v1/publications/${pub.id}/authors/${own.id}`, {
@@ -685,11 +806,23 @@ describe('Publications, members, invitations and authors (e2e)', () => {
         .expect(403);
       await as(dee)
         .patch(`/v1/publications/${pub.id}/authors/${guestId}`, {
-          bio: 'hijack',
+          bio: 'Visiting us this month',
         })
+        .expect(200);
+      const adas = list.body.items.find((a: { userId: string }) => a.userId === ada.id);
+      await as(dee)
+        .patch(`/v1/publications/${pub.id}/authors/${adas.id}`, { bio: 'hijack' })
+        .expect(403);
+      const guest = await as(dee)
+        .post(`/v1/publications/${pub.id}/authors`, { displayName: 'Second guest' })
+        .expect(201);
+      expect(guest.body).toMatchObject({ userId: null, assignable: true, editable: true });
+      // Only members and above connect a profile to someone's account.
+      await as(dee)
+        .post(`/v1/publications/${pub.id}/authors`, { displayName: 'Cy', userId: cy.id })
         .expect(403);
       await as(dee)
-        .post(`/v1/publications/${pub.id}/authors`, { displayName: 'Fake' })
+        .patch(`/v1/publications/${pub.id}/authors/${guest.body.id}`, { userId: cy.id })
         .expect(403);
     });
 

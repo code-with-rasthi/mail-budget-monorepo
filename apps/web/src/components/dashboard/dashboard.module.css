@@ -590,7 +590,8 @@
   background: #fff6d9;
   color: #e0a800;
 }
-.badge[data-status="Unsubscribed"] {
+.badge[data-status="Unsubscribed"],
+.badge[data-status="Failed"] {
   background: #fdecec;
   color: #e5484d;
 }
@@ -2464,6 +2465,15 @@
   flex-direction: column;
   gap: 20px;
 }
+.linkButton {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
 .settingsPanel {
   padding: 26px;
   max-width: 800px;
@@ -3933,6 +3943,7 @@
   margin-bottom: 12px;
 }
 .emailSettingsCard p,
+.emailSettingsCard .field small,
 .emailPreference small,
 .emailTemplateInfo p {
   color: var(--dashboard-muted);
@@ -4000,6 +4011,20 @@
 }
 .emailAttention p {
   color: var(--dashboard-action-ink);
+}
+.replyWarning {
+  margin: 14px 0 0;
+}
+.replyNote {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--dashboard-ink);
+}
+.replyNote:empty {
+  display: none;
+}
+.replyNote a {
+  text-decoration: underline;
 }
 .emailNotice {
   color: var(--dashboard-ink);
@@ -4439,6 +4464,21 @@
 .settingsPriceGrid .field {
   margin: 0;
 }
+.settingsRoles {
+  display: grid;
+  gap: 4px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--dashboard-muted);
+}
+.settingsRoles strong {
+  font-weight: 600;
+}
+.settingsRoles [data-selected="true"] {
+  color: var(--dashboard-ink);
+}
 .settingsTeamTable {
   width: 100%;
   min-width: 560px;
@@ -4857,12 +4897,10 @@
   color: var(--dashboard-muted);
   font-size: 12px;
 }
-.domainPanel .badge:is([data-status="Demo pending"], [data-status="Missing"]),
 .domainWarning {
   background: var(--dashboard-warning-soft);
   color: var(--dashboard-warning);
 }
-.domainPanel .badge:is([data-status="Demo verified"], [data-status="Found"]),
 .domainSuccess {
   background: var(--dashboard-success-soft);
   color: var(--dashboard-success);
@@ -4881,6 +4919,158 @@
 .domainEmpty .emptyIcon {
   background: var(--dashboard-accent-soft);
   color: var(--dashboard-accent-ink);
+}
+.domainBody {
+  display: grid;
+  gap: 10px;
+  padding: 0 var(--domain-inset) var(--domain-inset);
+}
+.domainSteps {
+  list-style: decimal;
+  display: grid;
+  gap: 8px;
+  padding: 0 var(--domain-inset) var(--domain-inset) calc(var(--domain-inset) + 18px);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dashboard-muted);
+}
+.domainSteps strong,
+.domainNote strong {
+  color: var(--dashboard-ink);
+  overflow-wrap: anywhere;
+}
+.domainHeading h2 a:hover {
+  text-decoration: underline;
+}
+.domainPanel > .domainWarning,
+.domainPanel > .error {
+  margin: 0 var(--domain-inset) var(--domain-inset);
+}
+.domainPanel .badge[data-status="Active"] {
+  background: var(--dashboard-success-soft);
+  color: var(--dashboard-success);
+}
+.domainPanel .badge[data-status="Pending"] {
+  background: var(--dashboard-warning-soft);
+  color: var(--dashboard-warning);
+}
+.domainPanel .badge[data-status="Failed"] {
+  background: var(--dashboard-danger-soft);
+  color: var(--dashboard-danger);
+}
+.dnsHeading {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dashboard-ink);
+}
+.dnsTable {
+  border: 1px solid var(--dashboard-line);
+  border-radius: 8px;
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--dashboard-ink);
+}
+.dnsRow {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  padding: 10px 14px;
+}
+.dnsRow + .dnsRow {
+  border-top: 1px solid var(--dashboard-line);
+}
+.dnsHead {
+  background: var(--dashboard-canvas);
+  color: var(--dashboard-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.dnsRow small {
+  display: block;
+  font-size: 12px;
+  color: var(--dashboard-muted);
+}
+.dnsRow small.dnsFound {
+  color: var(--dashboard-success);
+}
+.dnsValue {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.dnsValue code {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.dnsValue button {
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--dashboard-muted);
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 6px;
+}
+.dnsValue button:hover {
+  background: var(--dashboard-canvas);
+  color: var(--dashboard-ink);
+}
+.forwardHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.forwardHeading h3 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.forwardSettings {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 16px;
+  align-items: center;
+  padding: 10px 14px;
+  border: 1px solid var(--dashboard-line);
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--dashboard-ink);
+}
+.forwardSettings dt {
+  color: var(--dashboard-muted);
+}
+.forwardResults {
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+}
+.forwardResults li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.forwardResults code {
+  font-size: 12px;
+  color: var(--dashboard-ink);
+  overflow-wrap: anywhere;
+}
+.forwardResults p {
+  flex-basis: 100%;
+  color: var(--dashboard-muted);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .dnsHead {
+    display: none;
+  }
+  .dnsRow {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
 }
 .domainPurposes {
   display: grid;

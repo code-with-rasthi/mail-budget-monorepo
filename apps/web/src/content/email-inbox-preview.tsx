@@ -21,7 +21,7 @@ export function EmailEnvelopeFields({ value, automatic, preheaderLimit, onChange
     <>
       <label>
         Subject
-        <input value={subject} maxLength={EMAIL_SUBJECT_LIMIT} disabled={disabled}
+        <input data-post-field="subject" value={subject} maxLength={EMAIL_SUBJECT_LIMIT} disabled={disabled}
           onChange={(event) => onChange({ ...value, subject: event.target.value })} />
       </label>
       {(showLength || (automatic && value.subject !== undefined)) && (
@@ -34,7 +34,7 @@ export function EmailEnvelopeFields({ value, automatic, preheaderLimit, onChange
       )}
       <label>
         Preview text
-        <textarea value={value.preheader ?? automatic?.preheader ?? ""} rows={showLength ? 1 : 2} maxLength={preheaderLimit}
+        <textarea data-post-field="preheader" value={value.preheader ?? automatic?.preheader ?? ""} rows={showLength ? 1 : 2} maxLength={preheaderLimit}
           disabled={disabled} onChange={(event) => onChange({ ...value, preheader: event.target.value })} />
       </label>
       {automatic && value.preheader !== undefined && (

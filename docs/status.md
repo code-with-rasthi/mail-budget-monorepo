@@ -311,7 +311,7 @@ Validation: all 65 tests passed, including the opened revision-5 starter and pro
 
 ## Default template review links
 
-The Budgetly home page now has a Cloudline template card linking to `/templates/cloudline` (Home) and `/templates/cloudline/newsletter` (Newsletter archive). Both routes render cloned default Puck documents and shared parts directly from code. They do not load the editor workspace or consult local storage. A preview toolbar links between completed pages, back to Budgetly and to the existing editor.
+The Publinn home page now has a Cloudline template card linking to `/templates/cloudline` (Home) and `/templates/cloudline/newsletter` (Newsletter archive). Both routes render cloned default Puck documents and shared parts directly from code. They do not load the editor workspace or consult local storage. A preview toolbar links between completed pages, back to Publinn and to the existing editor.
 
 Default header/footer navigation is bound using the same helper as new editor workspaces. Completed internal links stay within the preview routes, logos return to the preview Home, and Home's default View all articles buttons open the archive. Cross-page Academy/section links preserve their anchors. Links to unfinished page IDs show a dismissible notice. Both preview routes are marked noindex. Existing customer drafts are not changed or reseeded.
 
@@ -343,7 +343,7 @@ Validation: all 81 tests passed, including shared rendering, rich-text/URL valid
 
 ## Themed newsletter editor and reusable templates
 
-The previous default-Puck `/content` screen is replaced by the Budgetly editor layout from the supplied references: matching rail, collapsible posts/templates/layers panel, centered email canvas, Undo/Redo, zoom/devices and themed property inspector. Website → Newsletter switches to this same interface. Content and Email layout panes share one active Puck provider, with separate per-document session histories. The website editor's existing interface remains available through the bottom Website control.
+The previous default-Puck `/content` screen is replaced by the Publinn editor layout from the supplied references: matching rail, collapsible posts/templates/layers panel, centered email canvas, Undo/Redo, zoom/devices and themed property inspector. Website → Newsletter switches to this same interface. Content and Email layout panes share one active Puck provider, with separate per-document session histories. The website editor's existing interface remains available through the bottom Website control.
 
 New post opens Blank, Default templates and My templates. Weekly Letter is the current default; Customize creates an owned copy. Save as template captures body and email layout together. Saved templates have independently autosaved working drafts and an explicit Save template action; starting a post uses the committed version. Each new post receives cloned content, IDs and email layout. Its changes leave the reusable source and other posts intact. Selected document and authored data survive refresh. Existing newsletter designs import once; original workspace/page/article data is retained.
 

@@ -1,31 +1,47 @@
-import { MemberRole } from '../generated/prisma/client.js';
+import type { MemberRole } from '../generated/prisma/client.js';
+
+const EVERYONE = ['OWNER', 'ADMIN', 'EDITOR', 'WRITER'] as const;
+const MEMBERS = ['OWNER', 'ADMIN', 'EDITOR'] as const;
+const ADMINS = ['OWNER', 'ADMIN'] as const;
+const OWNER = ['OWNER'] as const;
 
 /**
  * The permission matrix from docs/backend.md. Routes ask for a permission,
  * never a role, so changing who can do what is a one-line edit here.
- * Rules that depend on the target (a writer editing only their own drafts or
- * byline, an admin not touching owners) are checked in the service.
+ * People see EDITOR as "Member" and WRITER as "Contributor" (see roles.ts).
+ * Rules that depend on the target (a contributor and a published post, an
+ * admin and the owner) are checked in the service.
  */
 const MATRIX = {
-  'publication.read': ['OWNER', 'ADMIN', 'EDITOR', 'WRITER'],
-  'publication.update': ['OWNER', 'ADMIN'],
-  'publication.delete': ['OWNER'],
-  'members.manage': ['OWNER', 'ADMIN'], // admins: non-owner roles only
-  'authors.manage': ['OWNER', 'ADMIN', 'EDITOR'], // writers: own linked profile only
-  'posts.edit': ['OWNER', 'ADMIN', 'EDITOR', 'WRITER'], // writers: own drafts only
-  'posts.publish': ['OWNER', 'ADMIN', 'EDITOR'], // writers submit for review
-  'categories.manage': ['OWNER', 'ADMIN', 'EDITOR'],
-  'forms.read': ['OWNER', 'ADMIN', 'EDITOR'], // responses contain visitors' personal data
-  'forms.manage': ['OWNER', 'ADMIN'],
-  'imports.run': ['OWNER', 'ADMIN'],
-  'website.edit': ['OWNER', 'ADMIN', 'EDITOR'],
-  'templates.edit': ['OWNER', 'ADMIN', 'EDITOR'],
-  'subscribers.manage': ['OWNER', 'ADMIN'],
-  'subscribers.transfer': ['OWNER', 'ADMIN'],
-  'subscribers.exportRecords': ['OWNER', 'ADMIN'],
-  'analytics.read': ['OWNER', 'ADMIN', 'EDITOR'],
-  'domains.manage': ['OWNER', 'ADMIN'],
-  'assets.upload': ['OWNER', 'ADMIN', 'EDITOR', 'WRITER'], // logos, covers, avatars
+  'publication.read': EVERYONE,
+  'posts.edit': EVERYONE, // contributors: only posts that were never published
+  'templates.edit': EVERYONE, // email templates; website templates need website.edit
+  'authors.guests': EVERYONE, // add and edit guest authors (no login)
+  'assets.upload': EVERYONE, // logos, covers, avatars
+
+  'publication.update': MEMBERS,
+  'posts.publish': MEMBERS,
+  'posts.delete': MEMBERS, // any post; contributors delete their own unpublished drafts
+  'templates.delete': MEMBERS, // removing the default template changes the email settings
+  'authors.manage': MEMBERS, // any profile, and linking one to a team member
+  'categories.manage': MEMBERS,
+  'forms.read': MEMBERS, // responses contain visitors' personal data
+  'forms.manage': MEMBERS,
+  'website.edit': MEMBERS,
+  'subscribers.manage': MEMBERS,
+  'subscribers.import': MEMBERS,
+  'analytics.read': MEMBERS,
+
+  'members.manage': ADMINS, // never the owner
+  'imports.run': ADMINS,
+  'domains.manage': ADMINS,
+  'subscribers.suppress': ADMINS, // import a do-not-send list
+  'subscribers.export': ADMINS,
+  'subscribers.exportRecords': ADMINS,
+  'subscribers.remove': ADMINS, // bulk-unsubscribe or permanently delete subscribers
+
+  'publication.delete': OWNER,
+  'publication.transfer': OWNER,
 } as const satisfies Record<string, readonly MemberRole[]>;
 
 export type Permission = keyof typeof MATRIX;

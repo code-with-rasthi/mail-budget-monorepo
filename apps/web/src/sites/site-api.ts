@@ -1,6 +1,7 @@
 import { cacheLife, cacheTag } from "next/cache";
 import type { Data } from "@puckeditor/core";
 import { API_URL } from "@/lib/api";
+import type { PublishedForms } from "@/lib/site-forms";
 
 /**
  * Reads published sites from the API's public endpoints, on the server. The
@@ -42,9 +43,9 @@ export type PublicSite = {
   website: {
     version: number;
     onboarding: { pageId: string; formBlockId: string } | null;
-    forms?: Record<string, Record<string, string>>;
     pages: PublicPage[];
     parts: { header: Data | null; footer: Data | null; articleLayout: Data | null };
+    forms?: PublishedForms;
   };
   posts: PublicPost[];
 };

@@ -1,30 +1,21 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { canEditPublication, toPublication, useAccount } from "@/dashboard/account";
+import { can, isSettingsTab, settingsTabsFor } from "@/dashboard/access";
+import { canEditPublication } from "@/dashboard/account";
+import { useApplyPublication } from "@/dashboard/apply-publication";
 import { useDashboard } from "@/dashboard/store";
 import { type Publication } from "@/dashboard/model";
 import { api, type ApiError } from "@/lib/api";
 import { CATEGORIES, siteUrl, type ApiPublication, type MailingAddress } from "@/lib/publication";
 import { imageProblem, uploadImage } from "@/lib/upload";
+import { NoAccess } from "./no-access";
 import { SubscriberOnboardingPanel } from "./subscriber-onboarding-settings";
 import { SettingsToggle } from "./settings-toggle";
 import { WelcomeEmailSettings } from "./welcome-email-settings";
 import { TeamSettings } from "./team-settings";
 import { Badge, Button, Field, Modal, Panel, Tabs } from "./ui";
 import s from "./dashboard.module.css";
-/** Merges a publication the API returned into the dashboard state. */
-function useApplyPublication() {
-  const { setState } = useDashboard();
-  const { me } = useAccount();
-  return (updated: ApiPublication) =>
-    setState((st) => ({
-      ...st,
-      publications: st.publications.map((p) =>
-        p.id === updated.id ? toPublication(updated, me, p) : p,
-      ),
-    }));
-}
-
 /** The uploaded logo, or the publication's initials. */
 function PublicationMark({ publication }: { publication: Publication }) {
   return (
@@ -40,33 +31,15 @@ function PublicationMark({ publication }: { publication: Publication }) {
   );
 }
 
-function ReadOnlyNote({ publication }: { publication: Publication }) {
-  return (
-    <p className={s.info}>
-      Only owners and admins can change these settings. You’re{" "}
-      {publication.role === "Editor" ? "an" : "a"} {publication.role?.toLowerCase()} here.
-    </p>
-  );
-}
-
-const tabs = [
-  { value: "general", label: "General" },
-  { value: "team", label: "Team" },
-  { value: "billing", label: "Plan & billing" },
-  { value: "payments", label: "Payments" },
-  { value: "notifications", label: "Notifications" },
-  { value: "welcome-email", label: "Welcome email" },
-  { value: "subscriber-onboarding", label: "Subscriber onboarding" },
-];
-
 function SettingsToolbar({ tab, onTab, children }: {
   tab: string;
   onTab: (tab: string) => void;
   children?: React.ReactNode;
 }) {
+  const { publication } = useDashboard();
   return (
     <div className={s.settingsToolbar}>
-      <Tabs items={tabs} value={tab} onChange={onTab} label="Publication settings" />
+      <Tabs items={settingsTabsFor(publication)} value={tab} onChange={onTab} label="Publication settings" />
       {children}
     </div>
   );
@@ -90,6 +63,8 @@ function GeneralSettings({ onTab }: { onTab: (tab: string) => void }) {
   const { publication, setState, notify, record } = useDashboard();
   const apply = useApplyPublication();
   const editable = canEditPublication(publication);
+  // The web address belongs with domains, which Members don't manage.
+  const canChangeAddress = can(publication, "domains.manage");
   const saved = settingsValues(publication);
   const [draft, setDraft] = useState(saved);
   const [error, setError] = useState<ApiError>();
@@ -108,7 +83,7 @@ function GeneralSettings({ onTab }: { onTab: (tab: string) => void }) {
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!editable || !dirty || nameError || busy) return;
-    const { sender, replyTo, ...details } = draft;
+    const { sender, replyTo, slug, ...details } = draft;
     setBusy(true);
     setError(undefined);
     try {
@@ -118,7 +93,7 @@ function GeneralSettings({ onTab }: { onTab: (tab: string) => void }) {
           ...details,
           name: details.name.trim(),
           description: details.description.trim() || null,
-          slug: details.slug.trim().toLowerCase(),
+          ...(canChangeAddress && { slug: slug.trim().toLowerCase() }),
           category: details.category || null,
         },
       });
@@ -172,7 +147,6 @@ function GeneralSettings({ onTab }: { onTab: (tab: string) => void }) {
           <Panel className={s.settingsPanel}>
             <h2>Publication details</h2>
             <p>Shown on your website and in your emails.</p>
-            {!editable && <ReadOnlyNote publication={publication} />}
             <form id="publication-details" onSubmit={save}>
               <fieldset className={s.plainFieldset + " " + s.fieldStack} disabled={!editable || busy}>
                 <Field label="Publication name" error={nameError}>
@@ -198,30 +172,23 @@ function GeneralSettings({ onTab }: { onTab: (tab: string) => void }) {
                     </select>
                   </Field>
                 </div>
-                <details className={s.settingsAdvanced} open={slugError ? true : undefined}
+                {canChangeAddress && <details className={s.settingsAdvanced} open={slugError ? true : undefined}
                   onInvalid={(event) => { event.currentTarget.open = true; }}>
-                  <summary>Website address and sender details</summary>
+                  <summary>Website address</summary>
                   <div className={s.fieldStack}>
                     <Field label="Website address" error={slugError}
                       hint={new URL(siteUrl(publication.slug)).host + " · Changing the address breaks old links."}>
                       <input required minLength={3} maxLength={40} pattern="[a-z0-9]+(-[a-z0-9]+)*" value={draft.slug}
                         aria-invalid={!!slugError || undefined} onChange={(event) => change("slug", event.target.value.toLowerCase())} />
                     </Field>
-                    <div className={s.fieldRow}>
-                      <Field label="Email sender name" hint="Dashboard preview value.">
-                        <input maxLength={100} value={draft.sender} onChange={(event) => change("sender", event.target.value)} />
-                      </Field>
-                      <Field label="Reply-to address" hint="Dashboard preview value.">
-                        <input type="email" maxLength={200} value={draft.replyTo} onChange={(event) => change("replyTo", event.target.value)} />
-                      </Field>
-                    </div>
+                    <p>Your sender name and reply-to address are in <Link className={s.textLink} href="/dashboard/email">Email settings</Link>.</p>
                   </div>
-                </details>
+                </details>}
                 {error && <p className={s.settingsError} role="alert">{error.message}</p>}
               </fieldset>
             </form>
           </Panel>
-          {(publication.permissions?.includes("publication.delete") ?? publication.role === "Owner") && (
+          {can(publication, "publication.delete") && (
             <Panel className={s.settingsDelete}>
               <div>
                 <h2>Delete publication</h2>
@@ -419,7 +386,6 @@ function BrandingSettings() {
     <Panel className={s.settingsPanel + " " + s.settingsLogo}>
       <h2>Logo</h2>
       <p>PNG, JPG, WebP or GIF up to 5 MB. A square image works best.</p>
-      {!editable && <ReadOnlyNote publication={publication} />}
       <form onSubmit={save}>
         <fieldset className={s.plainFieldset} disabled={!editable || busy}>
           <div className={s.brandingPreview}>
@@ -595,16 +561,18 @@ function PaymentsSettings() {
 export function SettingsScreen({ initialTab = "general" }: { initialTab?: string }) {
   const { publication } = useDashboard();
   const [tab, setTab] = useState(
-    tabs.some(({ value }) => value === initialTab) ? initialTab : "general",
+    isSettingsTab(initialTab) ? initialTab : "general",
   );
+  const allowed = settingsTabsFor(publication).some(({ value }) => value === tab);
   if (tab === "general") return <GeneralSettings key={publication.id} onTab={setTab} />;
 
   return (
     <>
       <SettingsToolbar tab={tab} onTab={setTab} />
-      {tab === "team" && <TeamSettings key={publication.id} />}
-      {tab === "billing" && <BillingSettings />}
-      {tab === "payments" && <PaymentsSettings key={publication.id} />}
+      {!allowed && <NoAccess publication={publication} />}
+      {allowed && tab === "team" && <TeamSettings key={publication.id} />}
+      {allowed && tab === "billing" && <BillingSettings />}
+      {allowed && tab === "payments" && <PaymentsSettings key={publication.id} />}
       {tab === "notifications" && <NotificationPreferences key={publication.id} />}
       {tab === "subscriber-onboarding" && <SubscriberOnboardingPanel key={publication.id} publication={publication} />}
       {tab === "welcome-email" && <WelcomeEmailSettings key={publication.id} publication={publication} />}

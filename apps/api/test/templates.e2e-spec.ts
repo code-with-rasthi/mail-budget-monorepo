@@ -189,10 +189,13 @@ describe('Templates (e2e)', () => {
       expect(templates.body.items.some((item: { id: string }) => item.id === created.body.id)).toBe(false);
     });
 
-    it('requires template editing permission and rejects non-section or unsafe content', async () => {
+    it('is open to everyone in the publication, and rejects non-section or unsafe content', async () => {
       const path = `${base}/email-sections`;
       await request(app.getHttpServer()).get(path).expect(401);
-      await as(dee).post(path, makeSection()).expect(403);
+      await as(dee).post(path, makeSection()).expect(201);
+      const { body: other } = await as(ada).post('/v1/publications', { name: `${runId} Not dee's` }).expect(201);
+      await as(dee).get(`/v1/publications/${other.id}/email-sections`).expect(404);
+      await as(dee).post(`/v1/publications/${other.id}/email-sections`, makeSection()).expect(404);
       const payload = makeSection();
       await as(ada).post(path, { ...payload, section: { ...payload.section, type: 'EmailArticleBody' } }).expect(400);
       await as(ada).post(path, { ...payload, section: { ...payload.section, props: { ...payload.section.props, content: [
@@ -228,6 +231,44 @@ describe('Templates (e2e)', () => {
     expect(explicit.emailTemplateId).toBeNull();
   });
 
+  describe('reply address', () => {
+    const create = async (name: string) => {
+      const { body } = await as(ada)
+        .post('/v1/publications', { name: `${runId} ${name}` })
+        .expect(201);
+      return { id: body.id as string, settings: `/v1/publications/${body.id}/email-settings` };
+    };
+    const replyTo = async (settings: string) =>
+      (await as(ada).get(settings).expect(200)).body.replyToEmail;
+
+    it('starts as the account email of whoever creates the publication', async () => {
+      const { body: me } = await as(ada).get('/v1/auth/me').expect(200);
+      const { settings } = await create('Replies');
+      expect(await replyTo(settings)).toBe(me.email);
+    });
+
+    it('can be changed or cleared, and stays empty once cleared', async () => {
+      const { settings } = await create('Cleared replies');
+      await as(ada).patch(settings, { replyToEmail: 'desk@example.test' }).expect(200);
+      expect(await replyTo(settings)).toBe('desk@example.test');
+      await as(ada).patch(settings, { replyToEmail: null }).expect(200);
+      expect(await replyTo(settings)).toBeNull();
+      await as(ada).patch(settings, { fromName: 'New name' }).expect(200);
+      expect(await replyTo(settings)).toBeNull();
+    });
+
+    it('is not filled in for publications that already existed', async () => {
+      const { id, settings } = await create('Older');
+      // Made before the default: no address, or no settings row at all.
+      await prisma.emailSettings.update({ where: { publicationId: id }, data: { replyToEmail: null } });
+      expect(await replyTo(settings)).toBeNull();
+      await prisma.emailSettings.delete({ where: { publicationId: id } });
+      expect(await replyTo(settings)).toBeNull();
+      await as(ada).patch(settings, { trackOpens: false }).expect(200);
+      expect(await replyTo(settings)).toBeNull();
+    });
+  });
+
   describe('publication templates', () => {
     let id: string;
     let revision: number;
@@ -252,14 +293,18 @@ describe('Templates (e2e)', () => {
       saved = res.body.saved;
     });
 
-    it('writers can read templates but not change them', async () => {
+    it('contributors create and edit templates but cannot delete them', async () => {
       await as(dee).get(`${base}/templates/${id}`).expect(200);
-      await as(dee)
-        .put(`${base}/templates/${id}/draft`, { revision, ...saved })
-        .expect(403);
-      await as(dee)
-        .post(`${base}/templates`, { fromTemplateId: blankId })
-        .expect(403);
+      const own = await as(dee)
+        .post(`${base}/templates`, { fromTemplateId: blankId, name: 'By dee' })
+        .expect(201);
+      const url = `${base}/templates/${own.body.id}`;
+      const draft = await as(dee)
+        .put(`${url}/draft`, { revision: own.body.revision, ...own.body.saved, name: 'By dee 2' })
+        .expect(200);
+      await as(dee).post(`${url}/save`, { revision: draft.body.revision }).expect(200);
+      await as(dee).delete(url).expect(403);
+      await as(ada).delete(url).expect(204);
     });
 
     it('autosaves a draft without touching the saved version', async () => {
