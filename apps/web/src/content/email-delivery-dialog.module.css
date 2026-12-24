@@ -28,7 +28,6 @@
   color: #51535d;
   font-size: 18px;
 }
-.dialog .previewNote { padding: 7px 10px; border-radius: 6px; background: #f0f2f8; color: #4a526a; font-size: 11px; }
 .dialog .error { color: #a5361f; font-weight: 500; }
 .checks { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .checks li {
@@ -123,6 +122,9 @@
   background: #fff2e9;
   font-size: 12px;
 }
+.notes { display: grid; gap: 6px; font-size: 12px; }
+.notes:empty { display: none; }
+.notes a { color: #a74b2b; font-weight: 600; }
 .stop, .progress { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; padding: 10px; border-radius: 7px; background: #f4f4f6; font-size: 12px; }
 .centered { text-align: center; overflow-wrap: anywhere; }
 .actions { margin-top: 3px; }
@@ -141,4 +143,5 @@
   .checks li { grid-template-columns: 25px minmax(0, 1fr); }
   .checks li > button { grid-column: 2; justify-self: start; }
   .actions { flex-wrap: wrap; }
+  .audienceFields { grid-template-columns: minmax(0, 1fr); }
 }

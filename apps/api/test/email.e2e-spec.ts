@@ -74,7 +74,7 @@ describe('Newsletters by email (e2e)', () => {
     delete: (url: string) => api().delete(url).set('Cookie', cookie),
   };
 
-  async function publishPost(title: string, fields: object = {}) {
+  async function sendPost(title: string, fields: object = {}) {
     const created = await as
       .post(`${base}/posts`, {
         title,
@@ -83,11 +83,17 @@ describe('Newsletters by email (e2e)', () => {
         ...fields,
       })
       .expect(201);
-    await as
-      .post(`${base}/posts/${created.body.id}/publish`, {
+    const sent = await as
+      .post(`${base}/posts/${created.body.id}/send`, {
         version: created.body.version,
+        audience: 'EVERYONE',
       })
       .expect(200);
+    // Skip the undo time.
+    await prisma.emailSend.update({
+      where: { id: sent.body.id },
+      data: { scheduledAt: new Date(Date.now() - 1000) },
+    });
     return created.body.id as string;
   }
 
@@ -148,7 +154,7 @@ describe('Newsletters by email (e2e)', () => {
 
     beforeAll(async () => {
       mailbox.clear();
-      postId = await publishPost('First issue');
+      postId = await sendPost('First issue');
       // Leftover sends from other test files' publications would be picked up too.
       while (await newsletters.work()) {
         /* drain */
@@ -211,6 +217,7 @@ describe('Newsletters by email (e2e)', () => {
       await as
         .post(`${base}/posts/${postId}/publish`, {
           version: edited.body.version,
+          email: false,
         })
         .expect(200);
       expect(await prisma.emailSend.count({ where: { postId } })).toBe(1);
@@ -220,7 +227,7 @@ describe('Newsletters by email (e2e)', () => {
       expect(renderOf(postId)?.publicHref).toContain('/articles/');
       const settings = `${base}/email-settings`;
       await as.patch(settings, { showReadOnline: false }).expect(200);
-      const id = await publishPost('Email without a link');
+      const id = await sendPost('Email without a link');
       while (await newsletters.work()) {
         // until the queue is empty
       }
@@ -231,8 +238,15 @@ describe('Newsletters by email (e2e)', () => {
     });
 
     it('sends nothing for a post with email turned off', async () => {
-      const id = await publishPost('Web only', { sendEmail: false });
-      expect(await prisma.emailSend.count({ where: { postId: id } })).toBe(0);
+      const { body: post } = await as
+        .post(`${base}/posts`, { title: 'Web only', body, sendEmail: false })
+        .expect(201);
+      const version = post.version;
+      await as
+        .post(`${base}/posts/${post.id}/send`, { version, audience: 'EVERYONE' })
+        .expect(409);
+      await as.post(`${base}/posts/${post.id}/publish`, { version }).expect(200);
+      expect(await prisma.emailSend.count({ where: { postId: post.id } })).toBe(0);
     });
 
     it('counts delivery and opens once per person, and stops emailing hard bounces', async () => {

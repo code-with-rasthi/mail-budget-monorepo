@@ -292,7 +292,7 @@ function PublicationEmail({ publication }: { publication: Publication }) {
                   <strong>{sending.available ? "Your sending domain isn’t verified yet" : "Email sending isn’t configured on this server"}</strong>
                   <p>{sending.available
                     ? `Until it is, newsletters come from ${sending.sender.address}.`
-                    : "Publishing a post won’t email subscribers."}</p>
+                    : "Posts can’t be emailed until it is."}</p>
                 </div>
                 {can(publication, "domains.manage") && (
                   <Link href="/dashboard/domains" className={`${s.button} ${s.secondary}`}>

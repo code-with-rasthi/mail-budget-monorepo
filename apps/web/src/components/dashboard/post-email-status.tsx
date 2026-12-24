@@ -17,11 +17,12 @@ const POLL_MS = 5_000;
 export function PostEmailStatus({
   publicationId,
   postId,
-  published,
+  emailed,
 }: {
   publicationId: string;
   postId: string;
-  published: boolean;
+  /** An email exists: planned, going out or done. */
+  emailed: boolean;
 }) {
   const { notify, publication } = useDashboard();
   const [send, setSend] = useState<EmailSend | null | undefined>(undefined);
@@ -29,7 +30,7 @@ export function PostEmailStatus({
   const [error, setError] = useState("");
   const canPublish = can(publication, "posts.publish");
   const canReadResults = can(publication, "analytics.read");
-  const inFlight = send?.status === "QUEUED" || send?.status === "SENDING";
+  const settled = send && send.state !== "failed" && send.state !== "scheduled";
 
   useEffect(() => {
     if (!canReadResults) return;
@@ -37,9 +38,9 @@ export function PostEmailStatus({
     const read = () =>
       listEmailSends(publicationId, postId)
         .then(({ sends }) => active && setSend(sends[0] ?? null))
-        .catch(() => active && setSend(null));
+        .catch(() => {}); // keep what is known: never claim "not emailed" on a failed check
     void read();
-    // Publishing queues the email a moment after this opens; follow it while it goes out.
+    // Follow the email while it goes out.
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") void read();
     }, POLL_MS);
@@ -47,7 +48,7 @@ export function PostEmailStatus({
       active = false;
       clearInterval(timer);
     };
-  }, [publicationId, postId, published, canReadResults]);
+  }, [publicationId, postId, emailed, canReadResults]);
 
   async function test() {
     setBusy(true);
@@ -78,18 +79,18 @@ export function PostEmailStatus({
   return (
     <div className={s.info}>
       {canReadResults ? (
-        <p>{describeEmailSend(send, published)}</p>
+        <p>{describeEmailSend(send, canPublish)}</p>
       ) : (
-        !published && <p>{describeEmailSend(null, false)}</p>
+        !emailed && <p>{describeEmailSend(null, canPublish)}</p>
       )}
-      {send?.status === "FAILED" && send.lastError && <p>{send.lastError}</p>}
+      {send?.state === "failed" && send.lastError && <p>{send.lastError}</p>}
       {error && (
         <p className={s.error} role="alert">
           {error}
         </p>
       )}
       <p>
-        {!inFlight && send?.status !== "SENT" && (
+        {!settled && (
           <button
             type="button"
             className={s.linkButton}
@@ -99,7 +100,7 @@ export function PostEmailStatus({
             {busy ? "Sending…" : "Send me a test email"}
           </button>
         )}
-        {send?.status === "FAILED" && canPublish && (
+        {send?.state === "failed" && !send.canStartOver && canPublish && (
           <>
             {" · "}
             <button

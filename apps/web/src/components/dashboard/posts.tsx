@@ -11,6 +11,7 @@ import {
   newPostTemplates,
   postEditorHref,
   postPublishWarning,
+  postSendHref,
   publishPost,
   requestReview,
   toPostRow,
@@ -44,11 +45,14 @@ function ChannelChoice({
   web,
   email,
   disabled,
+  emailed,
   onChange,
 }: {
   web: boolean;
   email: boolean;
   disabled?: boolean;
+  /** Its email is planned or done, so Email can't be changed anymore. */
+  emailed?: boolean;
   onChange: (next: { publishOnWeb: boolean; sendEmail: boolean }) => void;
 }) {
   return (
@@ -68,7 +72,7 @@ function ChannelChoice({
           <input
             type="checkbox"
             checked={email}
-            disabled={disabled || (email && !web)}
+            disabled={disabled || emailed || (email && !web)}
             onChange={(e) => onChange({ publishOnWeb: web, sendEmail: e.target.checked })}
           />
           Email
@@ -201,8 +205,8 @@ function NewPostForm({ publicationId, onClose }: { publicationId: string; onClos
           onChange={setChannels}
         />
         <p className={s.info}>
-          The post starts as a draft and opens in the editor. You can change where it goes until you
-          publish.
+          The post starts as a draft and opens in the editor. There, Publish puts it on your website
+          and Send emails it to your subscribers.
         </p>
         {error && (
           <p className={s.error} role="alert">
@@ -289,7 +293,8 @@ export function PostsScreen() {
   }
 
   const publish = (row: PostRow) =>
-    run(async () => toPostRow(await publishPost(pub, row.post)), "“" + row.title + "” is published.");
+    run(async () => toPostRow(await publishPost(pub, row.post)), "“" + row.title + "” is on your website." +
+      (row.canSend ? " It isn’t emailed yet: use Send for that." : ""));
 
   /** Publishes, unless the template's sample content is still there: then the writer decides. */
   async function checkAndPublish(row: PostRow) {
@@ -399,7 +404,7 @@ export function PostsScreen() {
                         </td>
                         <td role="cell">
                           <span className={s.postMobileLabel}>Sent to</span>
-                          {p.status === "Draft" || !p.channels.length ? "—" : <ChannelIcons channels={p.channels} />}
+                          <ChannelIcons channels={p.channels} />
                         </td>
                         <td role="cell">
                           <span className={s.postMobileLabel}>Date</span>
@@ -489,6 +494,7 @@ export function PostsScreen() {
             web={viewing.post.publishOnWeb}
             email={viewing.post.sendEmail}
             disabled={busy || !canEditPost(publication, viewing.post)}
+            emailed={!!viewing.post.email}
             onChange={(next) =>
               run(
                 async () => toPostRow(await updatePost(pub, viewing.post, next)),
@@ -496,12 +502,12 @@ export function PostsScreen() {
               )
             }
           />
-          {viewing.post.sendEmail && (
+          {(viewing.post.sendEmail || viewing.post.email) && (
             <PostEmailStatus
               key={viewing.id}
               publicationId={pub}
               postId={viewing.id}
-              published={viewing.status === "Published"}
+              emailed={!!viewing.post.email}
             />
           )}
           {can(publication, "publication.update") && (
@@ -509,13 +515,14 @@ export function PostsScreen() {
               <MissingReplyNote
                 publicationId={pub}
                 sendEmail={viewing.post.sendEmail}
-                everPublished={!!viewing.post.publishedAt}
+                emailed={!!viewing.post.email && viewing.post.email.state !== "scheduled"}
               />
             </div>
           )}
           {!canEditPost(publication, viewing.post) && (
             <p className={s.info}>
-              This post has been published, so only a Member, an Admin or the Owner can change it.
+              This post has been {viewing.status === "Scheduled" ? "scheduled" : "published"}, so only a Member, an
+              Admin or the Owner can change it.
             </p>
           )}
           <p className={s.detailBody}>{viewing.excerpt || "No excerpt added yet."}</p>
@@ -525,16 +532,12 @@ export function PostsScreen() {
             </p>
           )}
           <div className={s.previewActions}>
-            {canPublish && (viewing.status !== "Published" || viewing.note) && (
+            {canPublish && viewing.canPublish && (
               <Button
                 disabled={busy}
                 onClick={() => void checkAndPublish(viewing)}
               >
-                {viewing.status === "Published"
-                  ? "Publish changes"
-                  : viewing.post.sendEmail && !viewing.post.publishedAt
-                    ? "Publish and email"
-                    : "Publish"}
+                {viewing.status === "Published" ? "Publish changes" : "Publish"}
               </Button>
             )}
             {canPublish && viewing.status === "Published" && (
@@ -543,7 +546,7 @@ export function PostsScreen() {
                 onClick={() =>
                   run(
                     async () => toPostRow(await unpublishPost(pub, viewing.post)),
-                    "“" + viewing.title + "” is unpublished.",
+                    "“" + viewing.title + "” is off your website.",
                   )
                 }
               >
@@ -576,10 +579,16 @@ export function PostsScreen() {
                 Delete
               </Button>
             )}
-            <a className={s.button + " " + s.primary} href={postEditorHref(pub, viewing.id)}>
+            <a className={s.button + " " + (canPublish && viewing.canSend ? s.secondary : s.primary)} href={postEditorHref(pub, viewing.id)}>
               Open in editor
               <Icon name="edit" size={14} />
             </a>
+            {canPublish && (viewing.canSend || viewing.post.email?.state === "scheduled") && (
+              <a className={s.button + " " + (viewing.canSend ? s.primary : s.secondary)} href={postSendHref(pub, viewing.id)}>
+                {viewing.canSend ? "Send" : "Scheduled email"}
+                <Icon name="mail" size={14} />
+              </a>
+            )}
           </div>
         </Modal>
       )}

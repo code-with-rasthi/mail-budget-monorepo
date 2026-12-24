@@ -1,5 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { Mailer, MailError } from '@nestjs/mail';
+import {
+  Mailer,
+  MailConnectionError,
+  MailError,
+  MailMessageError,
+  MailProviderError,
+} from '@nestjs/mail';
 import { UnsubscribeTokens } from '../subscribers/unsubscribe-tokens.js';
 import { EmailConfig } from './email.config.js';
 
@@ -63,6 +69,8 @@ export class SubscriberMailer {
         'List-Unsubscribe': `<${oneClick.href}>`,
         'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
       },
+      // Repeating an email that may have been taken would reach the reader twice.
+      retry: { attempts: 3, retryIf: certainlyNotSent },
       ...options,
     });
     return result.providerMessageId ?? result.messageId;
@@ -94,4 +102,37 @@ export function escapeHtml(value: string) {
 export function mailErrorMessage(err: unknown) {
   if (err instanceof MailError) return err.message;
   return err instanceof Error ? err.message : String(err);
+}
+
+const NEVER_CONNECTED = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
+
+/**
+ * Whether trying again is both useful and safe. A timeout or a dropped connection says
+ * nothing about whether SES took the email, so those are not repeated.
+ */
+export function certainlyNotSent(err: unknown) {
+  if (err instanceof MailConnectionError) {
+    const cause = err.cause as { code?: string; cause?: { code?: string } };
+    const code = cause?.cause?.code ?? cause?.code;
+    return !err.permanent && !!code && NEVER_CONNECTED.has(code);
+  }
+  if (err instanceof MailProviderError) return !err.permanent; // throttled, or a 5xx
+  return !(err instanceof MailError); // e.g. AWS credentials that couldn't be loaded
+}
+
+/** No answer either way: the provider may have taken the email, so it must not be sent again. */
+export function maybeSent(err: unknown) {
+  return (
+    err instanceof MailError &&
+    !(err instanceof MailProviderError) &&
+    !(err instanceof MailMessageError) &&
+    !certainlyNotSent(err)
+  );
 }

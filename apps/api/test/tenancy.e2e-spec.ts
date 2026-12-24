@@ -552,7 +552,7 @@ describe('Publications, members, invitations and authors (e2e)', () => {
           content: [{ type: 'BodyText', props: { id: 'role-check-text', style: {}, html: '<p>Ready</p>' } }],
         },
       }).expect(201);
-      await as(invitee).post(`${base}/posts/${post.id}/publish`, { version: post.version }).expect(publishing);
+      await as(invitee).post(`${base}/posts/${post.id}/publish`, { version: post.version, email: false }).expect(publishing);
       await as(invitee).delete(base).expect(removal);
     });
   });

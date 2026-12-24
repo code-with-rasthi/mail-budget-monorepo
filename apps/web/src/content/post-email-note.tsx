@@ -4,16 +4,19 @@ import { describeEmailSend, listEmailSends, type EmailSend } from "@/lib/email-s
 
 const POLL_MS = 5_000;
 
-/** Under "Where this post goes": what publishing will email, or how the email went. */
+/** Under "Where this post goes": whether the post was emailed, and how that went. */
 export function PostEmailNote({
   publicationId,
   postId,
-  published,
+  emailed,
+  canSend,
   canReadResults,
 }: {
   publicationId: string;
   postId: string;
-  published: boolean;
+  /** An email exists: planned, going out or done. */
+  emailed: boolean;
+  canSend: boolean;
   /** Contributors don't see how emails went. */
   canReadResults: boolean;
 }) {
@@ -21,8 +24,8 @@ export function PostEmailNote({
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    // Nothing is sent before the first publish, so there is nothing to look up.
-    if (!published || !canReadResults) return;
+    // Nothing to look up before the post was sent.
+    if (!emailed || !canReadResults) return;
     let active = true;
     const read = () =>
       listEmailSends(publicationId, postId)
@@ -41,18 +44,17 @@ export function PostEmailNote({
       active = false;
       clearInterval(timer);
     };
-  }, [publicationId, postId, published, canReadResults]);
+  }, [publicationId, postId, emailed, canReadResults]);
 
-  if (!published) return <small>{describeEmailSend(null, false)}</small>;
+  if (!emailed) return <small>{describeEmailSend(null, canSend)}</small>;
   if (!canReadResults) return null;
   // Never claim "not emailed" just because the status couldn't be read.
   if (failed && !send) return <small>Couldn’t check this post’s email status.</small>;
   return (
     <small>
-      {describeEmailSend(send, true)}
-      {send?.status === "FAILED" && send.lastError ? " " + send.lastError : ""}
-      {send?.status === "SENT" ? "." : ""}
-      {send ? " Publishing changes updates the website only." : ""}
+      {describeEmailSend(send)}
+      {send?.state === "failed" && send.lastError ? " " + send.lastError : ""}
+      {send && send.state !== "failed" ? " Edits you make now aren’t in it." : ""}
     </small>
   );
 }
