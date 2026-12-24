@@ -1,6 +1,6 @@
 import type { Article } from "../puck/website/queries";
 import type { ArticleRecord, BodyData, ContentLibrary } from "./model";
-import { defaultBodyStyle } from "./model.ts";
+import { defaultBodyStyle, postEmailFields } from "./model.ts";
 import { upgradeAuthors } from "./authors.ts";
 import { upgradeContentBranding } from "../puck/website/templates/cloudline/branding.ts";
 import { demoArticles } from "../puck/website/templates/cloudline/data.ts";
@@ -106,7 +106,12 @@ export function localDraftLibrary(saved?: ContentLibrary): ContentLibrary {
     JSON.stringify(record),
   ]));
   const current = upgradeAuthors(upgradeContentBranding(saved));
-  const records = current.records.filter((record) => originals.get(record.id) !== JSON.stringify(record));
+  const records = current.records
+    .filter((record) => originals.get(record.id) !== JSON.stringify(record))
+    .map((record) => ({
+      ...record,
+      draft: { ...record.draft, ...postEmailFields(record.draft) },
+    }));
   const active = current.activeNewsletter;
   return {
     ...current,

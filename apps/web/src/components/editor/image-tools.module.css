@@ -1,0 +1,278 @@
+.imageBar[data-budgetly-image-toolbar] {
+  flex-wrap: nowrap;
+  gap: 0;
+  padding: 4px 5px;
+  white-space: nowrap;
+}
+.imageBar .imageAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  padding: 0 7px;
+  min-height: 30px;
+  cursor: pointer;
+}
+.imageBar .imageAction:hover,
+.imageBar .imageAction:focus-visible {
+  background: #f1f2f4;
+}
+.imageBar .imageAction:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.imageBar .imageAction svg {
+  flex: none;
+}
+.dialog {
+  --inspector-label-size: 12px;
+  --inspector-hint-size: 11px;
+  --inspector-muted: #6b727f;
+  font:
+    13px/1.5 var(--font-site-inter, Arial),
+    sans-serif;
+  color: #273145;
+}
+.dialogHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.dialogHeader h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+.dialogHeader button {
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  width: 30px;
+  height: 30px;
+  background: #f1f1f1;
+  color: #60708a;
+  font:
+    20px/1 Arial,
+    sans-serif;
+  cursor: pointer;
+}
+.dialogHeader button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.urlForm {
+  display: grid !important;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 8px !important;
+  padding-top: 14px;
+  margin-top: 15px;
+  border-top: 1px solid #e8e8ea;
+}
+.urlForm label {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+.urlForm input,
+.linkForm input {
+  width: 100%;
+  min-width: 0;
+}
+.urlForm button,
+.removeImage,
+.cropFooter button,
+.linkFooter button {
+  min-height: 34px;
+  padding: 7px 12px;
+  border: 1px solid #e0e0e4;
+  border-radius: 6px;
+  background: #fff;
+  color: #273145;
+  font: inherit;
+  cursor: pointer;
+}
+.urlForm button:disabled,
+.cropFooter button:disabled,
+.linkFooter button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.urlForm small {
+  grid-column: 1 / -1;
+  color: #a93631;
+}
+.removeImage {
+  margin-top: 10px;
+  color: #a93631;
+}
+.dialog.cropDialog {
+  width: min(820px, calc(100vw - 24px));
+  padding: 18px;
+}
+.cropInstructions {
+  color: #6b727f;
+  font-size: 12px;
+  margin-block: 6px 12px;
+}
+.cropViewport {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  padding: 9px;
+  border-radius: 8px;
+  background: #f2f3f5;
+  min-height: 100px;
+  overflow: hidden;
+}
+.cropStage {
+  display: inline-block;
+  position: relative;
+  max-width: 100%;
+  touch-action: none;
+  user-select: none;
+  line-height: 0;
+}
+.cropStage img {
+  display: block;
+  max-width: 100%;
+  max-height: min(55vh, 520px);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  pointer-events: none;
+}
+.cropSelection {
+  position: absolute;
+  outline: 1.5px solid #f46b42;
+  box-shadow: 0 0 0 1600px #17233170;
+  cursor: move;
+  touch-action: none;
+}
+.cropSelection:focus-visible {
+  outline: 3px solid #f46b42;
+}
+.cropGrid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(
+      to right,
+      transparent calc(33.333% - 0.5px),
+      #ffffff80 calc(33.333% - 0.5px),
+      #ffffff80 calc(33.333% + 0.5px),
+      transparent calc(33.333% + 0.5px),
+      transparent calc(66.667% - 0.5px),
+      #ffffff80 calc(66.667% - 0.5px),
+      #ffffff80 calc(66.667% + 0.5px),
+      transparent calc(66.667% + 0.5px)
+    ),
+    linear-gradient(
+      to bottom,
+      transparent calc(33.333% - 0.5px),
+      #ffffff80 calc(33.333% - 0.5px),
+      #ffffff80 calc(33.333% + 0.5px),
+      transparent calc(33.333% + 0.5px),
+      transparent calc(66.667% - 0.5px),
+      #ffffff80 calc(66.667% - 0.5px),
+      #ffffff80 calc(66.667% + 0.5px),
+      transparent calc(66.667% + 0.5px)
+    );
+}
+.cropHandle {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 2px solid #f46b42;
+  border-radius: 3px;
+  background: white;
+  transform: translate(-50%, -50%);
+  touch-action: none;
+}
+.cropHandle[data-edge="nw"] {
+  left: 0;
+  top: 0;
+  cursor: nwse-resize;
+}
+.cropHandle[data-edge="n"] {
+  left: 50%;
+  top: 0;
+  cursor: ns-resize;
+}
+.cropHandle[data-edge="ne"] {
+  left: 100%;
+  top: 0;
+  cursor: nesw-resize;
+}
+.cropHandle[data-edge="e"] {
+  left: 100%;
+  top: 50%;
+  cursor: ew-resize;
+}
+.cropHandle[data-edge="se"] {
+  left: 100%;
+  top: 100%;
+  cursor: nwse-resize;
+}
+.cropHandle[data-edge="s"] {
+  left: 50%;
+  top: 100%;
+  cursor: ns-resize;
+}
+.cropHandle[data-edge="sw"] {
+  left: 0;
+  top: 100%;
+  cursor: nesw-resize;
+}
+.cropHandle[data-edge="w"] {
+  left: 0;
+  top: 50%;
+  cursor: ew-resize;
+}
+.cropFooter,
+.linkFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+.cropFooter > span {
+  margin-right: auto;
+  color: #6b727f;
+  font-size: 12px;
+}
+.cropFooter .primary,
+.linkFooter .primary {
+  background: #f46b42;
+  color: #fff;
+  border-color: #f46b42;
+}
+.cropError {
+  margin: 10px 0 0 !important;
+  color: #a93631;
+}
+.linkForm {
+  gap: 8px !important;
+}
+.linkFooter {
+  margin-top: 4px;
+}
+@media (max-width: 380px) {
+  .imageBar .imageAction {
+    padding-inline: 4px;
+    font-size: 11px;
+  }
+}

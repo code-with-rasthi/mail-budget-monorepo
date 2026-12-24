@@ -2,6 +2,7 @@ import type { ArticleDocument } from "./model";
 import type { NewsletterData } from "../puck/newsletter/model";
 import { emailArticleHeader } from "../puck/newsletter/article-header.ts";
 import { emailFooterContent } from "../puck/newsletter/footer.ts";
+import { MASTHEAD_PHOTOS, visibleEmailBlocks } from "../puck/newsletter/masthead.ts";
 import { SOCIAL_PLATFORMS } from "../puck/newsletter/social-links.ts";
 import { decodeEntities } from "./render.ts";
 import { SAMPLE_IMAGES, SAMPLE_LABELS, SAMPLE_PHRASES, SAMPLE_PROFILES, SAMPLE_TITLES } from "./sample-phrases.ts";
@@ -53,6 +54,8 @@ const linksIn = (value: unknown) =>
 
 const string = (value: unknown) => (typeof value === "string" ? value : "");
 
+const headerPhotos = new Set<string>(MASTHEAD_PHOTOS.map(({ src }) => src));
+
 function blockContent({ type, props }: Node): BlockContent {
   const style = (props.style ?? {}) as Record<string, unknown>;
   const inline = (props.inlineContent as { html?: unknown } | undefined)?.html;
@@ -86,11 +89,14 @@ function blockContent({ type, props }: Node): BlockContent {
       content.phrases = phrases(props.text, false);
       break;
     case "EmailText":
+    case "EmailHeading":
       content.phrases = typeof inline === "string" ? phrases(inline) : phrases(props.text, false);
       content.links = linksIn(inline);
       break;
     case "EmailImage":
-      content.images = [{ src: string(props.src), alt: string(style.alt) }];
+      // The header's photo gallery is meant to be used as it is.
+      if (!props.masthead || !headerPhotos.has(string(props.src)))
+        content.images = [{ src: string(props.src), alt: string(style.alt) }];
       break;
     case "EmailButton":
       content.phrases = phrases(style.label, false);
@@ -164,8 +170,9 @@ function layoutItems(layout: NewsletterData): SampleItem[] {
         text: image.alt, target: "banner",
       });
   }
-  const body = layout.content.findIndex((block) => block.type === "EmailArticleBody");
-  layout.content.forEach((node, index) => {
+  const blocks = visibleEmailBlocks(layout);
+  const body = blocks.findIndex((block) => block.type === "EmailArticleBody");
+  blocks.forEach((node, index) => {
     // The writer turned this block's own text off, so readers never see it.
     if (node.type === "EmailHeader" && node.props.id === targetId && !visibility.headerText) return;
     const area = node.type === "EmailFooter" || (body >= 0 && index > body) ? "Email footer" : "Email header";
@@ -202,8 +209,9 @@ export function findSampleContent(
   if (channels.web && images.has(article.image.trim()))
     items.push({ area: "Post details", label: "Sample cover image", text: "", target: "cover" });
   if (channels.email) {
-    field("Email subject", article.emailSubject, "subject");
-    field("Preview text", article.emailPreheader, "preheader");
+    // Without their own text these repeat the title and excerpt, which are already checked.
+    if (article.emailSubject !== article.title) field("Email subject", article.emailSubject, "subject");
+    if (article.emailPreheader !== article.excerpt) field("Preview text", article.emailPreheader, "preheader");
   }
   const layout = channels.email && article.emailTemplate ? layoutItems(article.emailTemplate) : [];
   return [

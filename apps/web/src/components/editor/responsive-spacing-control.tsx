@@ -81,7 +81,7 @@ export function ResponsiveSpacingControl({
           </select>
         </label>
       </div>
-      <div className={styles.paddingInputs}>
+      <div className={`${styles.paddingInputs} ${kind === "padding" ? styles.spacingDiagram : ""}`}>
         {PADDING_SIDES.map((side) => {
           const inherited =
             device !== "desktop" &&
@@ -149,6 +149,7 @@ export function ResponsiveSpacingControl({
             </label>
           );
         })}
+        {kind === "padding" && <span className={styles.spacingDiagramContent}>Content</span>}
         <button
           type="button"
           className={styles.paddingLink}

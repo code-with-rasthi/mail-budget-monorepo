@@ -1,0 +1,323 @@
+.copy:global(.ProseMirror) {
+  position: relative;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-variant-ligatures: none;
+  outline: none;
+  cursor: text;
+  user-select: text;
+}
+/* Puck's block controls occupy the same space as the selection tools. */
+:global(body):has(.bar, .dialog)
+  :global([data-puck-overlay] [class*="DraggableComponent-actionsOverlay"]) {
+  visibility: hidden;
+  pointer-events: none;
+}
+.copy a {
+  color: #2370d5;
+  text-decoration: underline;
+}
+.copy:global(.ProseMirror) a {
+  cursor: text;
+}
+.copy [data-budgetly-color] { -webkit-text-fill-color: currentColor; }
+.copy u {
+  text-decoration: underline;
+}
+.copy s {
+  text-decoration: line-through;
+}
+.compact p {
+  margin: 0;
+  font: inherit;
+  color: inherit;
+}
+
+.bar,
+.dialog {
+  position: fixed;
+  z-index: 10000;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  border-radius: 9px;
+  box-shadow:
+    0 6px 20px #15254530,
+    0 1px 4px #15254524;
+  font:
+    13px/1.4 var(--font-geist-sans),
+    Arial,
+    sans-serif;
+}
+.copy .linkSelection {
+  background-color: #b2d9ff;
+  color: #102946;
+  -webkit-text-fill-color: currentColor;
+}
+.bar {
+  visibility: hidden;
+  display: flex;
+  align-items: center;
+  width: max-content;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border: 1px solid #e7e8ed;
+  background: #fff;
+  color: #273145;
+  user-select: none;
+  font: 13px/1.4 var(--font-site-inter, Arial), sans-serif;
+}
+/* The selection border and action bar are siblings in Puck's overlay. */
+:global([data-puck-overlay]):has(.lightLayoutToolbar) :global([class^="_ActionBar_"]) {
+  --puck-actionbar-color-bg: #fff;
+  --puck-actionbar-color-text: #273145;
+  --puck-actionbar-color-action-disabled: #273145;
+  --puck-actionbar-color-action-hover: #b34828;
+  --puck-actionbar-color-action-active: #b34828;
+  --puck-actionbar-color-separator: #e7e8ed;
+  --puck-actionbar-opacity-text: 1;
+  --puck-actionbar-radius: 9px;
+  --puck-actionbar-font-size: 13px;
+  color: var(--puck-actionbar-color-text);
+  border: 1px solid #e7e8ed;
+  box-shadow: 0 6px 20px #15254530, 0 1px 4px #15254524;
+  font-family: var(--font-site-inter, Arial), sans-serif;
+}
+.bar .tool, .bar .colorTrigger, .sizeControl button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.bar .tool:hover, .bar .colorTrigger:hover, .sizeControl button:hover,
+.bar .tool:focus-visible, .bar .colorTrigger:focus-visible, .sizeControl button:focus-visible {
+  background: #f1f2f4;
+}
+.bar .tool[aria-pressed="true"], .bar .tool[aria-expanded="true"], .bar .colorTrigger[aria-expanded="true"] {
+  background: #fff0e9;
+  color: #b34828;
+}
+.bar button:disabled, .bar select:disabled, .bar input:disabled {
+  opacity: .55;
+  cursor: default;
+}
+.divider {
+  flex: none;
+  height: 20px;
+  width: 1px;
+  margin-inline: 2px;
+  background: #e7e8ed;
+}
+.addFirstName, .firstNameChip {
+  border: 0;
+  border-radius: 5px;
+  background: #fff0e9;
+  color: #b34828;
+  -webkit-text-fill-color: currentColor;
+  cursor: pointer;
+}
+.addFirstName {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 7px;
+  height: 30px;
+  font: inherit;
+  white-space: nowrap;
+}
+.firstNameChip {
+  padding: 0 4px;
+  font: inherit;
+  line-height: inherit;
+  white-space: nowrap;
+}
+.addFirstName:hover, .firstNameChip:hover { background: #ffe1d2; }
+.firstNamePicker[popover] { width: min(270px, calc(100vw - 16px)); }
+.firstNamePicker label {
+  display: grid;
+  gap: 5px;
+  color: #172c4d;
+  font-size: 12px;
+}
+.firstNamePicker input {
+  min-width: 0;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: #f2f2f3;
+  color: inherit;
+  font: inherit;
+}
+.firstNameActions {
+  display: flex;
+  gap: 8px;
+  margin-top: 9px;
+}
+.firstNameActions button {
+  flex: 1;
+  min-height: 32px;
+  border: 0;
+  border-radius: 7px;
+  background: #fff0e9;
+  color: #a93e1c;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.firstNameActions button[type="submit"] { background: #f57043; color: #fff; }
+.fontControl {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  width: 88px;
+  height: 30px;
+  padding: 0 5px;
+  color: #252b37;
+  border-radius: 5px;
+  font-size: 12px;
+}
+.fontControl:hover { background: #f1f2f4; }
+.fontControl > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fontControl select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  opacity: 0;
+}
+.fontControl:focus-within { outline: 2px solid #e7643b; outline-offset: 1px; }
+.sizeControl {
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+.sizeControl input {
+  width: 33px;
+  height: 30px;
+  min-width: 0;
+  padding: 0;
+  text-align: center;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  font: inherit;
+  color: inherit;
+  appearance: textfield;
+}
+.sizeControl input::-webkit-inner-spin-button { appearance: none; }
+.sizeControl button { width: 23px; }
+.bar .colorTrigger > span {
+  width: 16px;
+  height: 16px;
+  border: 1px solid #d5d9df;
+  border-radius: 50%;
+}
+.menu {
+  position: fixed;
+  inset: 0 auto auto 0;
+  margin: 0;
+  padding: 5px;
+  min-width: 154px;
+  max-height: calc(100dvh - 12px);
+  overflow-y: auto;
+  border: 1px solid #e7e8ed;
+  border-radius: 8px;
+  background: #fff;
+  color: #273145;
+  box-shadow: 0 5px 18px #15254526;
+  font: 12px/1.4 var(--font-site-inter, Arial), sans-serif;
+}
+.menu:popover-open { display: grid; gap: 2px; }
+.menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 5px 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.menu button:hover, .menu button:focus-visible { background: #f1f2f4; }
+.menu button[aria-pressed="true"] { background: #fff0e9; color: #b34828; }
+.menu button:disabled { opacity: .5; cursor: default; }
+.menu .danger { color: #a93631; }
+.menuDivider { height: 1px; background: #e7e8ed; margin: 3px 1px; }
+.ellipsis { letter-spacing: 1px; font-size: 17px; font-weight: 600; }
+
+.bold {
+  font-weight: 800;
+}
+.italic {
+  font:
+    italic 700 18px Georgia,
+    serif;
+}
+.underline {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.strike {
+  text-decoration: line-through;
+}
+
+.dialog {
+  width: 300px;
+  padding: 14px;
+  border: 1px solid #dee3ed;
+  background: #fff;
+  color: #29334a;
+}
+.dialog::backdrop {
+  background: transparent;
+}
+.dialog label {
+  display: grid;
+  gap: 6px;
+  font-weight: 500;
+}
+.dialog input {
+  min-width: 0;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #c9d1df;
+  border-radius: 5px;
+}
+.dialog form > div {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+.dialog button {
+  padding: 6px 9px;
+  border: 1px solid #dee3ed;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.dialog button[type="submit"] {
+  background: #29334a;
+  color: white;
+}
+.dialog [role="alert"] {
+  margin-top: 5px;
+  color: #a23136;
+}

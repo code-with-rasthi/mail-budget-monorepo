@@ -1,5 +1,5 @@
 import type { Data, DefaultComponents } from "@puckeditor/core";
-import { websiteStyle, type WebsiteRoot } from "@/puck/website/model";
+import type { WebsiteRoot } from "@/puck/website/model";
 import { initialNewsletter } from "@/puck/newsletter/document";
 import { websiteTemplates, DEFAULT_WEBSITE_TEMPLATE } from "@/puck/website/templates/registry";
 import {
@@ -29,15 +29,6 @@ export function blankWebsitePage(): Data<DefaultComponents, WebsiteRoot> {
       {
         type: "SitePart",
         props: { id: "blank-header", name: "Global header", part: "header", style: {} },
-      },
-      {
-        type: "Section",
-        props: {
-          id: "blank-content",
-          name: "Your content",
-          style: websiteStyle("Section", { padding: 32, minHeight: 350 }),
-          content: [],
-        },
       },
       {
         type: "SitePart",

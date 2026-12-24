@@ -232,6 +232,7 @@ model Publication {
   website         Website?
   domains         Domain[]
   templates       Template[]
+  emailSections   EmailSectionTemplate[]
   posts           Post[]
   categories      Category[]
   subscribers     Subscriber[]
@@ -399,6 +400,20 @@ model EmailSettings {
 // catalogKey with a TemplateVersion per released version. Publication
 // templates keep the committed design in `content` (with a TemplateVersion
 // per save) and an optional autosaved working draft beside it.
+model EmailSectionTemplate {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  publicationId  String      @map("publication_id") @db.Uuid
+  name           String
+  section        Json
+  includeContent Boolean     @map("include_content")
+  createdById    String      @map("created_by_id") @db.Uuid // audit only
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  publication    Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@index([publicationId, createdAt, id])
+  @@map("email_section_templates")
+}
+
 model Template {
   id               String       @id @default(uuid(7)) @db.Uuid
   kind             TemplateKind

@@ -1,6 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BUTTON_ICONS, normalizeButtonIcon } from "./button-icons.ts";
+import { HEADING_LEVEL_OPTIONS, isHeadingLevel } from "../shared/heading-levels.ts";
+import { adjustCrop, cropPixels, FULL_CROP, isFullCrop, readImageCrop, replaceImageSource } from "../shared/image-crop.ts";
+import { buttonVariant, buttonVariantPatch, buttonSizePatch } from "../shared/button-presets.ts";
+import { pageMetadataText, pageSeo, sharingImageUrl } from "./page-seo.ts";
+import { deviceOverrides } from "../shared/responsive-style.ts";
+import { renderBody, renderDivider } from "../../content/render.ts";
+import { dividerPaint } from "../shared/divider.ts";
+import { WEBSITE_BLOCKS, websiteStyle } from "./model.ts";
+import { customPaletteColor, resolvePalettePaint } from "../shared/palette.ts";
+import { contrastRatio, hexToHsv, hsvToHex } from "../../components/editor/color-picker-model.ts";
+import {
+  readSiteAppearance,
+  resolveSiteBlockStyle,
+  resolveSiteColor,
+  resolveSitePaint,
+  saveSiteAppearance,
+  siteAppearance,
+} from "./site-appearance.ts";
 import {
   normalizeButtonIconStyle,
   buttonIconVariables,
@@ -8,6 +26,156 @@ import {
   buttonHoverPresentation,
   subscribeButtonPresentation,
 } from "./button-style.ts";
+
+test("image crop movement and resizing stay inside the original at all edges", () => {
+  const cropped = adjustCrop(FULL_CROP, "nw", 0.25, 0.375);
+  assert.deepEqual(cropped, { x: 0.25, y: 0.375, width: 0.75, height: 0.625 });
+  assert.deepEqual(adjustCrop(cropped, "move", -4, 4), { ...cropped, x: 0, y: 0.375 });
+  assert.deepEqual(adjustCrop(cropped, "se", 4, 4), cropped);
+  const small = adjustCrop(cropped, "se", -4, -4, 1 / 10, 1 / 20);
+  assert.deepEqual(cropPixels(small, 10, 20), { x: 3, y: 8, width: 1, height: 1 });
+  assert.deepEqual(cropPixels(cropped, 800, 480), { x: 200, y: 180, width: 600, height: 300 });
+});
+
+test("image crop metadata survives JSON saves and is cleared when replacing or restoring an image", () => {
+  const crop = { src: "/original.jpg", x: 0.25, y: 0, width: 0.75, height: 1 };
+  assert.deepEqual(readImageCrop(JSON.parse(JSON.stringify(crop))), crop);
+  assert.equal(readImageCrop({ ...crop, width: 2 }), undefined);
+  assert.equal(readImageCrop({ ...crop, x: NaN }), undefined);
+  assert.equal(isFullCrop(FULL_CROP), true);
+  assert.deepEqual(replaceImageSource(crop.src), { src: "/original.jpg", crop: undefined });
+  assert.deepEqual(replaceImageSource("/different.jpg"), { src: "/different.jpg", crop: undefined });
+});
+
+test("web and post heading style choices label each semantic heading level", () => {
+  assert.deepEqual(HEADING_LEVEL_OPTIONS, Array.from({ length: 6 }, (_, index) => ({
+    value: `h${index + 1}`, label: `Heading ${index + 1}`,
+  })));
+  assert.ok(HEADING_LEVEL_OPTIONS.every(({ value }) => isHeadingLevel(value)));
+  assert.equal(isHeadingLevel("h7"), false);
+  assert.equal(isHeadingLevel("p"), false);
+});
+
+test("inspector button presets update existing authored style properties without replacing unrelated settings", () => {
+  const original = { background: "#2370D5", color: "#FFFFFF", borderColor: "#E8E8E8", borderWidth: 0,
+    radius: 31, url: "/join", icon: "arrow-right", responsive: { mobile: { fontSize: 12 } } };
+  assert.equal(buttonVariant(original), "Filled");
+  const outline = { ...original, ...buttonVariantPatch(original, "Outline") };
+  assert.equal(buttonVariant(outline), "Outline");
+  assert.equal(outline.background, "transparent");
+  assert.equal(outline.borderColor, "#2370D5");
+  assert.equal(outline.url, "/join");
+  const sized = { ...outline, ...buttonSizePatch("L") };
+  assert.equal(sized.paddingTop, 16);
+  assert.equal(sized.fontSize, 16);
+  assert.equal(sized.radius, 31);
+  assert.deepEqual(sized.responsive, original.responsive);
+  assert.equal(buttonVariant({ ...sized, ...buttonVariantPatch(sized, "Text") }), "Text");
+  assert.equal(buttonHoverPresentation({ enabled: true, motion: "lift" }).attributes["data-button-hover"], "lift");
+  assert.equal(buttonHoverPresentation({ enabled: true, motion: "invalid" }).attributes["data-button-hover"], "");
+});
+
+test("site palette edits follow saved swatch sources across surfaces without changing authored paint", () => {
+  const header = { root: { props: { title: "Header" } }, content: [] };
+  const defaults = siteAppearance(header, "cloudline");
+  assert.equal(defaults.colors.length, 5);
+  assert.equal(readSiteAppearance(header), undefined);
+  const changed = { colors: [
+    { source: "#2370d5", value: "#fff" },
+    { source: "#FFFFFF", value: "#EEE" },
+    { source: "#123456", value: "red;position:fixed" },
+  ] };
+  const paint = {
+    background: "#2370d5", borderColor: "#fff", gradientTo: "#FFFFFF",
+    color: "#123456", fieldBackground: "#FFF", buttonHover: "#2370D5",
+    link: "#fff", backgroundImage: "/white.png",
+    responsive: { mobile: { overlay: "#2370d5" } },
+  };
+  const saved = readSiteAppearance(saveSiteAppearance(header, changed));
+  assert.equal(resolveSitePaint(paint, defaults), paint);
+  assert.deepEqual(resolveSitePaint(paint, saved), {
+    ...paint, background: "#FFFFFF", borderColor: "#EEEEEE", gradientTo: "#EEEEEE",
+    fieldBackground: "#EEEEEE", buttonHover: "#FFFFFF", responsive: { mobile: { overlay: "#FFFFFF" } },
+  });
+  changed.colors[0].value = "#a43157";
+  const editedAgain = readSiteAppearance(saveSiteAppearance(header, changed));
+  assert.equal(resolveSiteColor(paint.background, editedAgain), "#A43157");
+  assert.equal(paint.responsive.mobile.overlay, "#2370d5");
+  assert.deepEqual(menuThemeVariables(undefined, true, editedAgain), { "--menu-hover-color": "#A43157" });
+  assert.deepEqual(subscribeThemeVariables({ buttonBackground: "#29A35A" }, false, true, editedAgain), {
+    "--subscribe-background": "#EEEEEE",
+    "--subscribe-button-background": "#29A35A",
+    "--subscribe-button-color": "#EEEEEE",
+  });
+});
+
+test("picker HSV and contrast calculations round-trip colors and handle black and white", () => {
+  for (const hex of ["#2370D5", "#7B3030", "#000000", "#FFFFFF", "#A0A0A0", "#FF0000", "#00FF00", "#0000FF"]) {
+    assert.equal(hsvToHex(hexToHsv(hex)), hex);
+  }
+  assert.equal(hsvToHex({ h: 360, s: 1, v: 1 }), "#FF0000");
+  assert.equal(contrastRatio("#000000", "#FFFFFF"), 21);
+  assert.equal(contrastRatio("#FFFFFF", "#FFFFFF"), 1);
+  assert.ok(contrastRatio("#102A3A", "#EBD7D3") >= 4.5);
+});
+
+test("custom colors stay independent while linked colors follow new palette values", () => {
+  const palette = { colors: [{ source: "#2370D5", value: "#7B3030" }] };
+  const custom = customPaletteColor("#2370d5");
+  const authored = {
+    color: custom, background: "#2370D5",
+    responsive: { tablet: { overlay: custom }, mobile: { borderColor: "#2370D5" } },
+    progress: { current: "#2370D5", completed: custom },
+  };
+  assert.deepEqual(resolvePalettePaint(authored, palette), {
+    color: "#2370D5", background: "#7B3030",
+    responsive: { tablet: { overlay: "#2370D5" }, mobile: { borderColor: "#7B3030" } },
+    progress: { current: "#7B3030", completed: "#2370D5" },
+  });
+  assert.equal(resolvePalettePaint(authored, undefined).color, "#2370D5");
+  assert.equal(resolvePalettePaint(authored, palette, true).color, custom);
+  assert.equal(authored.color, custom);
+  const body = { content: [{ type: "BodyText", props: { id: "text", html: "Custom paint", style: authored } }] };
+  const { html } = renderBody(body, "web", undefined, undefined, undefined, false, undefined, { websiteAppearance: palette });
+  assert.match(html, /color:#2370D5/);
+  assert.match(html, /background-color:#7B3030/);
+});
+
+test("heading and body font defaults preserve block fonts and responsive overrides", () => {
+  const appearance = { colors: [], headingFont: "Georgia", bodyFont: "Inter" };
+  const style = {
+    font: "Geist", useSiteFont: true,
+    responsive: { tablet: { font: "Arial" }, mobile: { useSiteFont: true } },
+  };
+  const heading = resolveSiteBlockStyle(style, appearance, "Heading");
+  assert.equal(heading.font, "Georgia, serif");
+  assert.equal(deviceOverrides(heading, "tablet").font, "Arial");
+  assert.equal(deviceOverrides(heading, "mobile").font, "Georgia, serif");
+  assert.equal(style.font, "Geist");
+  assert.match(resolveSiteBlockStyle({}, appearance, "Text").font, /font-site-inter/);
+  for (const custom of [{ font: "Anton" }, { font: "Geist", useSiteFont: false }]) {
+    assert.equal(resolveSiteBlockStyle(custom, appearance, "Heading"), custom);
+  }
+});
+
+test("article rendering uses the website appearance only on the web channel", () => {
+  const appearance = {
+    colors: [{ source: "#2370D5", value: "#A43157" }],
+    headingFont: "Georgia", bodyFont: "Inter",
+  };
+  const document = { content: [
+    { type: "BodyHeading", props: { id: "heading", html: "Heading", style: { color: "#2370D5" } } },
+    { type: "BodyText", props: { id: "text", html: "Paragraph" } },
+    { type: "BodyText", props: { id: "override", html: "Custom", style: { font: "Times New Roman" } } },
+    { type: "BodyButton", props: { id: "button", href: "https://example.com", label: "Visit" } },
+  ] };
+  const themed = (target) => renderBody(document, target, undefined, undefined, undefined, false, undefined, { websiteAppearance: appearance });
+  assert.match(themed("web").html, /font-family:Georgia, serif;[^>]*color:#A43157/);
+  assert.match(themed("web").html, /font-family:var\(--font-site-inter, Arial\), sans-serif/);
+  assert.match(themed("web").html, /font-family:'Times New Roman',serif/);
+  assert.match(themed("web").html, /background-color:#A43157/);
+  assert.deepEqual(themed("email"), renderBody(document, "email"));
+});
 
 test("website components use a shared built-in icon set with stable IDs", () => {
   assert.equal(new Set(BUTTON_ICONS.map((icon) => icon.id)).size, BUTTON_ICONS.length);
@@ -22,6 +190,32 @@ test("website components use a shared built-in icon set with stable IDs", () => 
   }
   for (const value of [undefined, null, "none", "unknown", "<svg onload=alert(1)>", {}])
     assert.equal(normalizeButtonIcon(value), "none");
+});
+
+test("sharing settings default to indexing and only use valid HTTP image URLs", () => {
+  const data = (props) => ({ root: { props }, content: [] });
+  assert.deepEqual(pageSeo(data({})), { seoTitle: "", seoDescription: "", sharingImageUrl: "", allowIndexing: true });
+  for (const url of ["javascript:alert(1)", "data:image/png;base64,test", "//example.org/cover.png", "https://user:pass@example.org/"]) {
+    assert.equal(sharingImageUrl(url), undefined);
+  }
+  assert.equal(pageSeo(data({ sharingImageUrl: "https://example.org/cover.png" })).sharingImageUrl, "https://example.org/cover.png");
+  assert.equal(pageSeo(data({ allowIndexing: false })).allowIndexing, false);
+});
+
+test("the page SEO preview uses the same titles and descriptions as published metadata", () => {
+  const publication = { publicationName: "AI Daily", publicationDescription: "Daily news and analysis" };
+  assert.deepEqual(pageMetadataText({ ...publication, pageName: "Home page", path: "/" }), {
+    title: "AI Daily", description: "Daily news and analysis",
+  });
+  assert.deepEqual(pageMetadataText({
+    ...publication, pageName: "About", path: "/about", seoTitle: "Our story", seoDescription: "Meet the team",
+  }), { title: "Our story · AI Daily", description: "Meet the team" });
+  assert.deepEqual(pageMetadataText({ ...publication, pageName: "About", path: "/about" }), {
+    title: "About · AI Daily", description: "Daily news and analysis",
+  });
+  assert.deepEqual(pageMetadataText({ pageName: "Local draft", path: "/" }), {
+    title: "Local draft", description: undefined,
+  });
 });
 
 test("Button icon styling supports order, size, zero spacing and inherited/custom colour safely", () => {
@@ -423,12 +617,40 @@ import {
 } from "./builder-model.ts";
 import { validDocument } from "../../components/editor/workspace-model.ts";
 import { MAX_PAGE_CSS_LENGTH, pageCssError, scopedPageCss } from "./page-custom-css.ts";
+import { formCompletionResult } from "./form-completion.ts";
+import { linkedPage, saveDestination } from "../../components/editor/link-destination.ts";
 import {
   normalizeFormChips,
   normalizeFormNavigation,
   normalizeFormProgress,
   normalizeFormStepHeading,
 } from "./form-appearance.ts";
+
+test("form completion keeps legacy destinations and resolves custom published pages by ID", () => {
+  const fallback = { message: "Thanks", path: "/" };
+  const pages = [{ id: "thanks", path: "/renamed-thank-you" }, { id: "unsafe", path: "/\\example.test" }];
+  assert.deepEqual(formCompletionResult(undefined, pages, fallback), { path: "/", message: "Thanks" });
+  assert.deepEqual(formCompletionResult({ action: "message", message: "  Saved  " }, pages, fallback),
+    { path: undefined, message: "Saved" });
+  assert.equal(formCompletionResult({ action: "page", pageId: "thanks" }, pages, fallback).path, "/renamed-thank-you");
+  for (const pageId of ["removed", "unsafe"]) {
+    assert.deepEqual(formCompletionResult({ action: "page", pageId }, pages, fallback), { path: undefined, message: "Thanks" });
+  }
+});
+
+test("link chooser preserves site page IDs and sections and turns email page links into absolute URLs", () => {
+  const page = { id: "newsletter", name: "Newsletter", path: "/newsletter" };
+  const defaults = { address: "", email: "", fragment: "#issues", newTab: true };
+  const pageLink = saveDestination({ ...defaults, mode: "page", page, keepPageId: true });
+  assert.deepEqual(pageLink, { href: "/newsletter#issues", pageId: "newsletter", newTab: true });
+  assert.equal(linkedPage(pageLink, [{ ...page, path: "/archive" }]).path, "/archive");
+  const emailPage = saveDestination({ ...defaults, mode: "page", page, absolute: true, origin: "https://example.test" });
+  assert.equal(emailPage.href, "https://example.test/newsletter#issues");
+  assert.equal(saveDestination({ ...defaults, mode: "page", page, absolute: true }), null);
+  assert.equal(saveDestination({ ...defaults, mode: "email", email: "team@example.test" }).href, "mailto:team@example.test");
+  assert.equal(saveDestination({ ...defaults, mode: "address", address: "#top" }).href, "#top");
+  assert.equal(saveDestination({ ...defaults, mode: "address", address: "javascript:alert(1)" }), null);
+});
 
 test("inquiry validation checks required fields, email, URL, select choices and consent independently", () => {
   const fields = [
@@ -553,6 +775,10 @@ test("form appearance preserves stage-one defaults and normalizes authored style
   assert.equal(navigation.layout, "spread");
   assert.equal(navigation.back.borderWidth, 2);
   assert.equal(navigation.primary.radius, 0);
+  assert.deepEqual(navigation.finish, navigation.primary);
+  const finish = normalizeFormNavigation({ primary: { background: "#224466" }, finish: { radius: 8 } }, base);
+  assert.equal(finish.finish.background, finish.primary.background);
+  assert.equal(finish.finish.radius, 8);
   assert.equal(normalizeFormNavigation(undefined, base).primary.background, base.buttonBackground);
   assert.equal(normalizeFormProgress(undefined, base).mode, "count");
   const progress = normalizeFormProgress({ mode: "segmented", placement: "below", thickness: 100 }, base);
@@ -1453,6 +1679,36 @@ test("inserting after the hero prevents the following overlapping panel from cov
   assert.equal(data.content[2].props.style.marginTop, -192);
 });
 
+test("dropping a section template inserts at page level between the shared header and footer", () => {
+  const data = insertionFixture();
+  const before = structuredClone(data);
+  for (const [pageIndex, position] of [[0, 1], [2, 2], [4, 3]]) {
+    let sequence = 0;
+    const result = insertSections(data, [sectionNode("preset", [sectionNode("child")])], { pageIndex }, () => String(++sequence));
+    assert.deepEqual(result.selector, { zone: "root:default-zone", index: position });
+    assert.equal(result.data.content[0].props.id, "header");
+    assert.equal(result.data.content.at(-1).props.id, "footer");
+    assert.equal(result.data.content[position].props.id, result.id);
+    assert.deepEqual(result.data.content.find((item) => item.props.id === "flywill-white-panel").props.content,
+      data.content[2].props.content);
+  }
+  assert.deepEqual(data, before);
+});
+
+test("a cloned section links to its own descendants without changing a page-bound link", () => {
+  const copy = sectionNode("section", [
+    { type: "Button", props: { id: "local", style: { url: "#signup" } } },
+    { type: "Button", props: { id: "bound", pageId: "contact", style: { url: "#signup" } } },
+    sectionNode("form", [], { anchor: "signup" }),
+  ]);
+  let sequence = 0;
+  const [cloned] = cloneWebsiteBlocks([copy], () => String(++sequence));
+  const [local, bound, form] = cloned.props.content;
+  assert.equal(local.props.style.url, `#${form.props.anchor}`);
+  assert.equal(bound.props.style.url, "#signup");
+  assert.equal(copy.props.content[0].props.style.url, "#signup");
+});
+
 test("section destinations follow stable IDs after reordering and reject stale or shared-part targets", () => {
   const data = insertionFixture();
   data.content[2].props.content.reverse();
@@ -1522,9 +1778,37 @@ test("inspector profiles distinguish widgets sharing the same editor icon", () =
   assert.equal(controls("toString").size, 0);
 });
 
+test("website dividers keep their palette colors, independent line overrides and inside padding on reload", () => {
+  assert.equal(WEBSITE_BLOCKS.find(({ type }) => type === "Divider").kind, "divider");
+  for (const group of ["padding", "background", "typography"]) {
+    assert.equal(inspectorControls("Divider", {}).has(group), true);
+  }
+  assert.equal(inspectorControls("Divider", {}).has("border"), false);
+  const desktop = websiteStyle("Divider", {
+    dividerWidth: 75, dividerStyle: "dashed", dividerColor: "#2370D5", dividerThickness: 3, paddingTop: 16,
+  });
+  const patch = changeResponsiveStyle(desktop, "mobile", { dividerStyle: "dotted", dividerWidth: 50, paddingTop: 8 });
+  const divider = { type: "Divider", props: { id: "line", name: "Divider", label: "What's next", style: { ...desktop, ...patch } } };
+  const page = JSON.parse(JSON.stringify({
+    root: { props: {} },
+    content: [{ type: "Section", props: { id: "section", style: websiteStyle("Section"), content: [divider] } }],
+  }));
+  assert.ok(validDocument(page));
+  const saved = page.content[0].props.content[0].props;
+  const themed = resolveSiteBlockStyle(saved.style, { colors: [{ source: "#2370D5", value: "#963311" }] }, "Divider");
+  assert.equal(themed.borderWidth, 0);
+  assert.deepEqual(dividerPaint(themed), { pattern: "dashed", width: 75, color: "#963311", thickness: 3 });
+  const mobile = resolveResponsiveStyle(themed, "mobile");
+  assert.equal(mobile.paddingTop, 8);
+  assert.match(renderDivider(saved.label, mobile), /width="50%"[^>]*>/);
+  assert.match(renderDivider(saved.label, mobile), /border-top:3px dotted #963311;/);
+  assert.match(renderDivider(saved.label, mobile), /What&#39;s next/);
+});
+
 test("email inspectors expose only settings supported by the email renderer", () => {
   const emailTypes = Object.keys(inspectorProfiles).filter((type) => type.startsWith("Email"));
-  assert.equal(emailTypes.length, 9);
+  for (const type of ["EmailSection", "EmailContainer", "EmailPostTitle", "EmailDate", "EmailReadingTime", "EmailUnsubscribe"])
+    assert.ok(emailTypes.includes(type));
   for (const type of emailTypes) {
     const controls = inspectorControls(type, {
       position: "absolute",
@@ -1532,7 +1816,7 @@ test("email inspectors expose only settings supported by the email renderer", ()
     });
     for (const key of ["margin", "height", "position", "motion", "effects", "surface", "imageFit"])
       assert.equal(controls.has(key), false, `${type}: ${key}`);
-    assert.equal(controls.has("padding"), true);
+    assert.equal(controls.has("padding"), type !== "EmailSpacer");
   }
   assert.equal(inspectorControls("EmailImage", {}).has("typography"), false);
   assert.equal(inspectorControls("EmailColumns", {}).has("horizontalAlign"), false);

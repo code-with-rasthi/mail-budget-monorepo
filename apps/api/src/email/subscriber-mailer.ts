@@ -69,13 +69,17 @@ export class SubscriberMailer {
   }
 }
 
+/** `{{first_name|friend}}` holds the writer's own word, already escaped, for a missing name. */
 export function personalize(
   text: string,
   firstName: string | null,
   html: boolean,
 ) {
-  const name = firstName || 'there';
-  return text.replaceAll('{{first_name}}', html ? escapeHtml(name) : name);
+  return text.replace(
+    /\{\{first_name(?:\|([^{}]*))?\}\}/g,
+    (_match, fallback?: string) =>
+      firstName ? (html ? escapeHtml(firstName) : firstName) : fallback || 'there',
+  );
 }
 
 export function escapeHtml(value: string) {

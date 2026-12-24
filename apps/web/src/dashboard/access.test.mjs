@@ -38,7 +38,7 @@ test("each role's menu holds only the pages it can use", () => {
   assert.deepEqual(menu("Owner"), everything);
   assert.deepEqual(menu("Admin"), everything);
   assert.deepEqual(menu("Member"), everything.filter((label) => label !== "Domains"));
-  assert.deepEqual(menu("Contributor"), ["Dashboard", "Posts", "Email Templates", "Publications"]);
+  assert.deepEqual(menu("Contributor"), ["Dashboard", "Posts", "Media", "Email Templates", "Publications"]);
   // No heading is left without links.
   assert.ok(navigationFor(as("Contributor")).every(({ links }) => links.length));
 });

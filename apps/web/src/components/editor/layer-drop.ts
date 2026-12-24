@@ -1,5 +1,7 @@
 import type { ComponentData, Config, Data, PuckAction } from "@puckeditor/core";
 
+import { newsletterColumnSlots } from "../../content/columns.ts";
+
 export const ROOT_ZONE = "root:default-zone";
 
 export function planElementDrop(
@@ -36,6 +38,29 @@ export function planElementDrop(
 }
 
 export type DropRect = { left: number; right: number; top: number; bottom: number };
+// Block layout also reports flex-direction: row. Only flex rows actually lay out children on x.
+export function canvasDropAxis(display: string, flexDirection: string) {
+  if (display === "grid" || display === "inline-grid") return "grid";
+  if ((display === "flex" || display === "inline-flex") && flexDirection.startsWith("row"))
+    return "horizontal";
+  return "vertical";
+}
+
+export function canvasHandlePosition(block: DropRect, viewport: DropRect, width: number, height: number) {
+  if (block.bottom <= viewport.top || block.top >= viewport.bottom ||
+      block.right <= viewport.left || block.left >= viewport.right) return null;
+  const gap = 3;
+  const above = block.top - height - gap >= viewport.top;
+  // Prefer the gutter if there isn't room above the block, so text remains editable.
+  const beside = !above && block.left - width - gap >= viewport.left;
+  const x = beside ? block.left - width - gap : block.left;
+  const y = above ? block.top - height - gap : block.top + gap;
+  return {
+    left: Math.max(viewport.left, Math.min(x, viewport.right - width)),
+    top: Math.max(viewport.top + gap, Math.min(y, viewport.bottom - height - gap)),
+  };
+}
+
 export function canvasInsertionIndex(
   rects: DropRect[],
   x: number,
@@ -65,8 +90,10 @@ export function canvasInsertionIndex(
 // Use the same slot definitions and allowlists as Puck's canvas.
 export function layerSlots(config: Config, item: ComponentData) {
   if (item.type === "Carousel" && item.props.source !== "custom") return [];
+  const visible: readonly string[] | undefined = item.type === "BodyColumns" || item.type === "EmailColumns"
+    ? newsletterColumnSlots(item.props) : undefined;
   return Object.entries(config.components[item.type]?.fields ?? {}).flatMap(([key, field]) =>
-    field.type === "slot" ? [{ key, field }] : [],
+    field.type === "slot" && (!visible || visible.includes(key)) ? [{ key, field }] : [],
   );
 }
 

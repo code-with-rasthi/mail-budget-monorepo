@@ -2,28 +2,27 @@
   position: fixed;
   z-index: 1200;
   transform: translate(-50%, -50%);
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 7px 12px;
-  border: 1px solid #236bd0;
-  border-radius: 6px;
-  background: #2370d5;
-  box-shadow: 0 3px 12px #10285024;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--editor-selection-color);
   color: #fff;
-  font:
-    12px/1.4 var(--font-geist-sans),
-    Arial,
-    sans-serif;
-  white-space: nowrap;
   cursor: pointer;
   pointer-events: auto;
 }
+.insertButton svg {
+  stroke-width: 2.4;
+}
 .insertButton:hover {
-  background: #185fbd;
+  filter: brightness(0.92);
 }
 .insertButton:focus-visible {
-  outline: 3px solid #9ec7ff;
+  outline: 2px solid var(--editor-selection-color);
   outline-offset: 2px;
 }
 .dialog {

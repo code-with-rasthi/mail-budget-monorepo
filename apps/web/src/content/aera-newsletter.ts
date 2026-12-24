@@ -1,3 +1,4 @@
+import { emailSection, footerSection } from "../puck/newsletter/post-sections.ts";
 import { defaultBodyStyle, type BodyStyle, type NewsletterDesign } from "./model.ts";
 import { emailStyle } from "../puck/newsletter/render.ts";
 import { aeraAssets } from "../puck/website/templates/aera/assets.ts";
@@ -186,41 +187,41 @@ export const aeraNewsletterTemplate: NewsletterDesign & { id: string; descriptio
       props: {
         subject: "Your email subject goes here",
         preheader: "Write one short line that tells readers what is inside.",
+        layoutVersion: 2,
       },
     },
     content: [
-      {
-        type: "EmailColumns",
-        props: {
-          id: "aera-email-masthead", name: "Masthead",
-          columnLayout: { desktop: [65, 35] }, stackOnMobile: false,
-          style: emailStyle({ background: black, verticalAlign: "middle", padding: 20, paddingLeft: inset, paddingRight: inset, gap: 12 }),
-          left: [{
-            type: "EmailText",
-            props: {
-              id: "aera-email-wordmark", name: "Publication name", text: "YOUR BRAND",
-              style: emailStyle({ padding: 0, background: black, color: white, fontSize: 25, weight: "Bold", letterSpacing: 2 }),
-            },
-          }],
-          right: [{
-            type: "EmailText",
-            props: {
-              id: "aera-email-credit", name: "Publinn credit", text: "Powered by\nPublinn",
-              style: emailStyle({ padding: 0, background: black, color: white, fontSize: 11, align: "right" }),
-            },
-          }],
+      emailSection("aera-email-header", "Masthead", [
+        {
+          type: "EmailColumns",
+          props: {
+            id: "aera-email-masthead", name: "Masthead",
+            columnLayout: { desktop: [65, 35] }, stackOnMobile: false,
+            style: emailStyle({ background: black, verticalAlign: "middle", padding: 20, paddingLeft: inset, paddingRight: inset, gap: 12 }),
+            left: [{
+              type: "EmailText",
+              props: {
+                id: "aera-email-wordmark", name: "Publication name", text: "YOUR BRAND",
+                style: emailStyle({ padding: 0, background: black, color: white, fontSize: 25, weight: "Bold", letterSpacing: 2 }),
+              },
+            }],
+            right: [{
+              type: "EmailText",
+              props: {
+                id: "aera-email-credit", name: "Publinn credit", text: "Powered by\nPublinn",
+                style: emailStyle({ padding: 0, background: black, color: white, fontSize: 11, align: "right" }),
+              },
+            }],
+          },
         },
-      },
+      ]),
       {
         type: "EmailArticleBody",
-        props: { id: "aera-email-body", name: "Email body", showTitle: false, showMeta: false, style: emailStyle({ padding: 0 }) },
+        props: { id: "aera-email-body", name: "Article Content", showTitle: false, showMeta: false, style: emailStyle({ padding: 0 }) },
       },
-      {
-        type: "EmailFooter",
-        props: {
-          id: "aera-email-footer", name: "Email footer",
+      footerSection({
+          id: "aera-email-footer",
           text: "You get this email because you subscribed.",
-          unsubscribeLabel: "Unsubscribe", unsubscribeUrl: "{{unsubscribe_url}}",
           style: emailStyle({ background: black, color: "#E5E5E5", fontSize: 12, align: "left", padding: inset }),
           social: [{
             type: "EmailSocialLinks",
@@ -230,8 +231,7 @@ export const aeraNewsletterTemplate: NewsletterDesign & { id: string; descriptio
               style: emailStyle({ background: black, align: "right", padding: 0, gap: 7, color: white, borderWidth: 1, borderColor: "#D0D0D0", radius: 30 }),
             },
           }],
-        },
-      },
+      }),
     ],
   },
 };

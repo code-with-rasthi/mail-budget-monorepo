@@ -1,0 +1,153 @@
+.panel {
+  padding: 14px 11px;
+  color: #222;
+}
+.dropZone {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 7px;
+  min-height: 114px;
+  padding: 12px;
+  border: 1px dashed #f9aa90;
+  border-radius: 9px;
+  background: #fdf1ec;
+  text-align: center;
+  cursor: pointer;
+}
+.dropZone svg {
+  color: #f56e42;
+}
+.dropZone strong {
+  color: #222;
+  font-size: 13px;
+  font-weight: 600;
+}
+.dropZone span {
+  color: #737373;
+  font-size: 11px;
+}
+.dropZone input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: inherit;
+}
+.dropZone[data-disabled="true"] {
+  cursor: default;
+}
+.dropZone[data-dragging="true"], .dropZone:hover:not([data-disabled="true"]) {
+  border-color: #f56e42;
+  background: #fde6db;
+}
+.dropZone:focus-within, .search:focus-within, .grid button:focus-visible {
+  outline: 2px solid #e85726;
+  outline-offset: 2px;
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 13px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: #f2f2f2;
+  color: #8191aa;
+}
+.search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  color: #222;
+}
+.search input::placeholder {
+  color: #707070;
+}
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.heading h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.heading button, .more, .error button {
+  border: 0;
+  background: transparent;
+  color: #c5451c;
+  padding: 3px 0;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.heading button:hover, .more:hover, .error button:hover {
+  text-decoration: underline;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.grid button {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  overflow: hidden;
+  aspect-ratio: 1.45;
+  background: #f2f2f2;
+  cursor: pointer;
+}
+.grid button[aria-pressed="true"] {
+  outline: 2px solid #f56e42;
+  outline-offset: 1px;
+}
+.grid img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.note, .error, .uploadErrors, .usage {
+  margin: 8px 0 0;
+  color: #707070;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.error, .uploadErrors {
+  color: #a52518;
+  overflow-wrap: anywhere;
+}
+.uploadErrors {
+  padding-inline-start: 16px;
+}
+.error p {
+  margin: 0;
+}
+.more {
+  margin-top: 8px;
+}
+.usage {
+  margin-top: 13px;
+  padding-top: 6px;
+  border-top: 3px solid #e6e6e8;
+}
+.screenReader {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}

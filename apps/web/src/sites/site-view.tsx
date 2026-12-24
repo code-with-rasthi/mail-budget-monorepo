@@ -66,10 +66,8 @@ export function SiteView({
 }) {
   const publicationId = site.publication.id;
   const { pages, parts, onboarding } = site.website;
-  const onboardingFormBlockId = !article && onboarding &&
-    pages.some(({ id, path }) => id === onboarding.pageId && path === pagePath)
-    ? onboarding.formBlockId
-    : null;
+  const pageId = article ? undefined : pages.find(({ path }) => path === pagePath)?.id;
+  const onboardingFormBlockId = onboarding && pageId === onboarding.pageId ? onboarding.formBlockId : null;
   return (
     <WebsiteEnvironmentContext.Provider
       value={{

@@ -128,7 +128,7 @@ describe('Templates (e2e)', () => {
       const one = await as(dee).get(`/v1/templates/${blankId}`).expect(200);
       expect(
         one.body.design.email.content.map((b: { type: string }) => b.type),
-      ).toContain('EmailFooter');
+      ).toContain('EmailSection');
     });
 
     it('creates a post with its own copy of the Logoipsum newsletter', async () => {
@@ -160,6 +160,48 @@ describe('Templates (e2e)', () => {
         .expect(201);
       await as(ada).get(`/v1/templates/${own.body.id}`).expect(404);
       await as(ada).delete(`${base}/templates/${own.body.id}`).expect(204);
+    });
+  });
+
+  describe('saved email sections', () => {
+    const makeSection = () => ({
+      id: crypto.randomUUID(),
+      name: '  Main story  ',
+      includeContent: true,
+      section: { type: 'EmailSection', props: { id: 'story', name: 'Story', style: { padding: 24 }, content: [
+        { type: 'EmailText', props: { id: 'intro', name: 'Intro', style: {}, text: 'An authored introduction' } },
+      ] } },
+    });
+
+    it('saves and retries a named section, scoped to the publication library', async () => {
+      const path = `${base}/email-sections`;
+      const payload = makeSection();
+      const created = await as(ada).post(path, payload).expect(201);
+      expect(created.body).toMatchObject({ ...payload, name: 'Main story' });
+      const retried = await as(ada).post(path, payload).expect(201);
+      expect(retried.body).toEqual(created.body);
+      const list = await as(dee).get(path).expect(200);
+      expect(list.body.items).toEqual([created.body]);
+      const { body: other } = await as(ada).post('/v1/publications', { name: `${runId} Other library` }).expect(201);
+      expect((await as(ada).get(`/v1/publications/${other.id}/email-sections`).expect(200)).body.items).toEqual([]);
+      await as(ada).post(`/v1/publications/${other.id}/email-sections`, payload).expect(409);
+      const templates = await as(ada).get(`${base}/templates`).expect(200);
+      expect(templates.body.items.some((item: { id: string }) => item.id === created.body.id)).toBe(false);
+    });
+
+    it('is open to everyone in the publication, and rejects non-section or unsafe content', async () => {
+      const path = `${base}/email-sections`;
+      await request(app.getHttpServer()).get(path).expect(401);
+      await as(dee).post(path, makeSection()).expect(201);
+      const { body: other } = await as(ada).post('/v1/publications', { name: `${runId} Not dee's` }).expect(201);
+      await as(dee).get(`/v1/publications/${other.id}/email-sections`).expect(404);
+      await as(dee).post(`/v1/publications/${other.id}/email-sections`, makeSection()).expect(404);
+      const payload = makeSection();
+      await as(ada).post(path, { ...payload, section: { ...payload.section, type: 'EmailArticleBody' } }).expect(400);
+      await as(ada).post(path, { ...payload, section: { ...payload.section, props: { ...payload.section.props, content: [
+        ...payload.section.props.content,
+        { type: 'EmailImage', props: { id: 'picture', name: 'Bad URL', style: {}, src: 'javascript:alert(1)' } },
+      ] } } }).expect(400);
     });
   });
 
@@ -245,7 +287,7 @@ describe('Templates (e2e)', () => {
         revision: 1,
         hasUnsavedChanges: false,
         draft: null,
-        source: { templateId: blankId, catalogKey: 'blank', version: 1 },
+        source: { templateId: blankId, catalogKey: 'blank', version: 2 },
       });
       ({ id, revision } = res.body);
       saved = res.body.saved;
@@ -268,7 +310,7 @@ describe('Templates (e2e)', () => {
     it('autosaves a draft without touching the saved version', async () => {
       const draft = structuredClone(saved);
       draft.name = 'Monday letter v2';
-      draft.email.content[0].props.text = 'MONDAY';
+      draft.email.content[0].props.name = 'MONDAY';
       const res = await as(ada)
         .put(`${base}/templates/${id}/draft`, { revision, ...draft })
         .expect(200);
@@ -279,7 +321,7 @@ describe('Templates (e2e)', () => {
         draftName: 'Monday letter v2',
         name: 'Monday letter',
       });
-      expect(res.body.saved.email.content[0].props.text).not.toBe('MONDAY');
+      expect(res.body.saved.email.content[0].props.name).not.toBe('MONDAY');
       revision = res.body.revision;
     });
 
@@ -308,7 +350,7 @@ describe('Templates (e2e)', () => {
     it('save checks the full rules and commits a new version', async () => {
       const broken = structuredClone(saved);
       broken.email.content = broken.email.content.filter(
-        (b) => b.type !== 'EmailFooter',
+        (b) => b.type !== 'EmailSection',
       );
       revision = (
         await as(ada)
@@ -320,11 +362,11 @@ describe('Templates (e2e)', () => {
         .expect(400);
       expect(refused.body).toMatchObject({
         code: 'cannot_save_template',
-        message: 'Add an email footer with an unsubscribe link',
+        message: 'Add an Unsubscribe widget to the email layout',
       });
 
       const fixed = structuredClone(saved);
-      fixed.email.content[0].props.text = 'TUESDAY';
+      fixed.email.content[0].props.name = 'TUESDAY';
       revision = (
         await as(ada)
           .put(`${base}/templates/${id}/draft`, { revision, ...fixed })
@@ -338,7 +380,7 @@ describe('Templates (e2e)', () => {
         hasUnsavedChanges: false,
         draft: null,
       });
-      expect(res.body.saved.email.content[0].props.text).toBe('TUESDAY');
+      expect(res.body.saved.email.content[0].props.name).toBe('TUESDAY');
       revision = res.body.revision;
 
       const versions = await as(dee)
@@ -371,11 +413,11 @@ describe('Templates (e2e)', () => {
       const post = await as(dee)
         .post(`${base}/posts`, { title: 'From template', emailTemplateId: id })
         .expect(201);
-      expect(post.body.emailLayout.content[0].props.text).toBe('TUESDAY');
+      expect(post.body.emailLayout.content[0].props.name).toBe('TUESDAY');
       expect(post.body.emailTemplateVersionId).not.toBeNull();
 
       const next = structuredClone(saved);
-      next.email.content[0].props.text = 'WEDNESDAY';
+      next.email.content[0].props.name = 'WEDNESDAY';
       revision = (
         await as(ada)
           .put(`${base}/templates/${id}/draft`, { revision, ...next })
@@ -390,7 +432,7 @@ describe('Templates (e2e)', () => {
       const again = await as(dee)
         .get(`${base}/posts/${post.body.id}`)
         .expect(200);
-      expect(again.body.emailLayout.content[0].props.text).toBe('TUESDAY');
+      expect(again.body.emailLayout.content[0].props.name).toBe('TUESDAY');
     });
 
     it('is invisible to other publications', async () => {

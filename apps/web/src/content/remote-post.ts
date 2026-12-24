@@ -1,4 +1,5 @@
 import type { NewsletterData } from "../puck/newsletter/model";
+import { postEmailFields } from "./model.ts";
 import type {
   ArticleDocument,
   AuthorProfile,
@@ -111,8 +112,7 @@ export function toArticle(post: ApiFullPost): ArticleDocument {
     categories: post.categories,
     featured: post.featured,
     status: live ? "published" : "draft",
-    emailSubject: post.emailSubject,
-    emailPreheader: post.emailPreheader,
+    ...postEmailFields({ ...post, emailTemplate: post.emailLayout }),
     body: post.body,
     ...(post.emailLayout ? { emailTemplate: post.emailLayout } : {}),
     publishOnWeb: post.publishOnWeb,
@@ -132,7 +132,7 @@ export function postChanges(
   known: ReadonlySet<string>,
 ): Record<string, unknown> {
   const changes: Record<string, unknown> = {};
-  const text = ["title", "slug", "excerpt", "emailSubject", "emailPreheader"] as const;
+  const text = ["title", "slug", "excerpt"] as const;
   for (const key of text) if (saved[key] !== current[key]) changes[key] = current[key];
   if (saved.image !== current.image) changes.coverUrl = current.image.trim() || null;
   if (saved.featured !== current.featured) changes.featured = current.featured;

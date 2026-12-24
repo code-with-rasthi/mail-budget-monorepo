@@ -5,6 +5,14 @@ import { paddingStyles } from "../shared/padding.ts";
 import { marginStyles } from "../shared/margin.ts";
 import { borderWidthCss } from "../shared/border.ts";
 import { usesLegacyWidgetStyles } from "./widget-style.ts";
+import { SITE_FONTS, siteFontStack, type SiteFont } from "./site-appearance.ts";
+
+export const websiteShadows: Record<string, string> = {
+  None: "none",
+  Soft: "0 3px 12px #1520380d",
+  Medium: "0 8px 25px #1520381c",
+  Strong: "0 12px 35px #15203830",
+};
 
 export function boxStyle(value: BlockStyle): CSSProperties {
   const contentWidth = "calc(100cqw - clamp(var(--site-gutter, 24px), 8cqw, 100px) * 2)";
@@ -14,12 +22,6 @@ export function boxStyle(value: BlockStyle): CSSProperties {
     Medium: 500,
     Semibold: 600,
     Bold: 700,
-  };
-  const shadows: Record<string, string> = {
-    None: "none",
-    Soft: "0 3px 12px #1520380d",
-    Medium: "0 8px 25px #1520381c",
-    Strong: "0 12px 35px #15203830",
   };
   return {
     width: value.contentWidth
@@ -50,11 +52,13 @@ export function boxStyle(value: BlockStyle): CSSProperties {
     ...backgroundStyle(value),
     backdropFilter: value.blur ? `blur(${value.blur}px)` : undefined,
     fontFamily:
-      value.font === "Geist" || value.font === "Inter"
+      value.font === "Inter" && value.useSiteFont === false
+        ? siteFontStack("Inter")
+        : value.font === "Geist" || value.font === "Inter"
         ? "var(--font-geist-sans), Arial, sans-serif"
         : value.font === "Anton"
           ? "Anton, Impact, 'Arial Narrow', sans-serif"
-          : value.font,
+          : SITE_FONTS.includes(value.font as SiteFont) ? siteFontStack(value.font as SiteFont) : value.font,
     fontWeight: weights[value.weight],
     fontSize: value.fluidText
       ? `clamp(${Math.min(value.minFontSize || 24, value.fontSize)}px, ${fluidFontSize}, ${value.fontSize}px)`
@@ -69,7 +73,7 @@ export function boxStyle(value: BlockStyle): CSSProperties {
     borderTopRightRadius: value.radiusTopRight ?? value.radius,
     borderBottomLeftRadius: value.radiusBottomLeft ?? value.radius,
     borderBottomRightRadius: value.radiusBottomRight ?? value.radius,
-    boxShadow: shadows[value.shadow],
+    boxShadow: websiteShadows[value.shadow],
     opacity: value.opacity / 100,
     display: "flex",
     flexDirection: "column",

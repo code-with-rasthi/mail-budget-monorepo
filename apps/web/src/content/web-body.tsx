@@ -1,5 +1,9 @@
+"use client";
+
 import type { BodyData } from "./model";
 import { renderBody } from "./render";
+import { useSiteAppearance } from "../puck/website/environment";
+import { useEmailAppearance } from "../puck/newsletter/email-appearance-context";
 import styles from "./content.module.css";
 
 export type ArticleBodyLayout = "standard" | "section-rail";
@@ -26,9 +30,11 @@ export function WebArticleBody({
   target?: "web" | "email";
   layout?: ArticleBodyLayout;
 }) {
+  const websiteAppearance = useSiteAppearance();
+  const emailAppearance = useEmailAppearance();
   if (target === "web" && layout === "section-rail" && Array.isArray(data.content)) {
     const renderBlocks = (content: BodyBlocks) =>
-      renderBody({ ...data, content }, "web", undefined, undefined, resolveHref);
+      renderBody({ ...data, content }, "web", undefined, undefined, resolveHref, false, undefined, { websiteAppearance });
     const sections = storySections(data.content).map(({ heading, blocks }) => ({
       id: (heading ?? blocks[0]).props.id,
       title: heading && renderBlocks([heading]),
@@ -53,7 +59,7 @@ export function WebArticleBody({
       </div>
     );
   }
-  const result = renderBody(data, target, undefined, undefined, resolveHref, target === "email");
+  const result = renderBody(data, target, undefined, undefined, resolveHref, target === "email", undefined, { websiteAppearance, emailAppearance });
   return (
     <div className={styles.body}>
       {result.issues.length > 0 && <p role="alert">Some article blocks could not be rendered.</p>}

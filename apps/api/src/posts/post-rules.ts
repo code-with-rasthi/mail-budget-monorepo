@@ -9,6 +9,17 @@ interface PostState {
   publishedAt: Date | null;
 }
 
+/** The versioned email document owns overrides. Older issues use post metadata. */
+export function postEmailFields(post: { title: string; excerpt: string; emailLayout?: unknown }) {
+  const layout = post.emailLayout as { root?: { props?: Record<string, unknown> } } | null | undefined;
+  const root = layout?.root?.props;
+  const subject = typeof root?.subjectOverride === 'string'
+    ? root.subjectOverride.replace(/[\r\n]+/g, ' ').trim()
+    : '';
+  const preheader = typeof root?.preheaderOverride === 'string' ? root.preheaderOverride.trim() : post.excerpt;
+  return { emailSubject: subject || post.title, emailPreheader: preheader };
+}
+
 /**
  * Members and above edit any post. Contributors edit anyone's draft until it
  * is first published. After that an edit could reach readers without a review:

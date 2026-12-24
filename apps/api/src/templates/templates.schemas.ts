@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { documentSchema } from '../documents/puck-document.js';
+import { documentIssues, documentSchema } from '../documents/puck-document.js';
 import { BODY_SPEC, EMAIL_LAYOUT_SPEC } from '../documents/post-documents.js';
 import { designName, designSchema } from './template-design.js';
 
@@ -24,6 +24,26 @@ export const createTemplateSchema = z.union([
     .strict(),
 ]);
 export type CreateTemplateInput = z.infer<typeof createTemplateSchema>;
+
+export const savedEmailSectionSchema = z.object({
+  id: z.uuid(),
+  name: designName,
+  includeContent: z.boolean(),
+  section: z.object({
+    type: z.literal('EmailSection'),
+    props: z.record(z.string(), z.json()),
+  }).strict(),
+}).strict().superRefine(({ section }, ctx) => {
+  if (Buffer.byteLength(JSON.stringify(section)) > 200_000) {
+    ctx.addIssue({ code: 'custom', path: ['section'], message: 'This section is too large to save' });
+    return;
+  }
+  for (const issue of documentIssues({ root: { props: {} }, content: [section] }, EMAIL_LAYOUT_SPEC)) {
+    ctx.addIssue({ code: 'custom', path: ['section', ...issue.path.slice(2)], message: issue.message });
+  }
+});
+
+export type SavedEmailSectionInput = z.infer<typeof savedEmailSectionSchema>;
 
 /** Autosave of the working draft, based on `revision`. */
 export const templateDraftSchema = designSchema.extend({

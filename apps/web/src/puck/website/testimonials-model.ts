@@ -1,3 +1,4 @@
+import { isPaintHex } from "../shared/palette.ts";
 export type Testimonial = {
   quote: string;
   name: string;
@@ -95,7 +96,7 @@ export function normalizeTestimonialTheme(
     "authorColor",
     "roleColor",
   ] as const)
-    if (/^#[a-f\d]{6}$/i.test(source[key] || "")) value[key] = source[key]!;
+    if (isPaintHex(source[key])) value[key] = source[key]!;
   if (source.background === "transparent") value.background = "transparent";
   for (const [key, min, max] of [
     ["borderWidth", 0, 6],
