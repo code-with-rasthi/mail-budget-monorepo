@@ -921,7 +921,7 @@ const usesSampleSegments = (post: RemotePost) =>
 function PostEmailAudience({ remote }: { remote: RemotePost }) {
   const [open, setOpen] = useState(false);
   return <>
-    <button className={shell.previewButton} type="button" aria-label="Who gets it" title="Who gets it" onClick={() => setOpen(true)}>
+    <button className={shell.previewButton} type="button" aria-haspopup="dialog" aria-label="Who gets it" title="Who gets it" onClick={() => setOpen(true)}>
       <EditorIcon name="person" size={18} />
     </button>
     {open && <Modal title="Email audience" onClose={() => setOpen(false)}>

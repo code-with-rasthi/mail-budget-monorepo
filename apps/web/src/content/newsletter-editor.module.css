@@ -1058,6 +1058,7 @@
 @media (max-width: 760px) {
   .newsletterShell .postToolbar { gap: 4px; padding: 9px 5px; }
   .newsletterShell .postToolbar button { flex: none; padding: 0 6px; font-size: 11px !important; }
-  .newsletterShell .postToolbar button:first-child { width: 28px; }
+  .newsletterShell .postToolbar button:first-child,
+  .newsletterShell .postToolbar button[aria-haspopup="dialog"] { width: 28px; padding: 0; }
   .labelExtra { display: none; }
 }
