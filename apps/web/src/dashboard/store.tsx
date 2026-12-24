@@ -3,6 +3,8 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
+  useRef,
   useState,
   type ReactNode,
   type Dispatch,
@@ -13,18 +15,13 @@ import { registerDemoSegmentSizes } from "./segment-demo";
 import { useSegmentsApi } from "./segment-source";
 import { makeId, type DashboardState } from "./model";
 import { readSelectedPublication, rememberSelectedPublication } from "./selected-publication";
-type NotificationOptions = {
-  path: string;
-  detail: string;
-  tone?: "orange";
-  dismissAfterMs?: number;
-};
+import { notificationForPublication, type DashboardNotification, type NotificationOptions } from "./notifications";
 
 interface DashboardContextValue {
   state: DashboardState;
   setState: Dispatch<SetStateAction<DashboardState>>;
   notify: (message: string, options?: NotificationOptions) => void;
-  notification: ({ message: string } & Partial<NotificationOptions>) | null;
+  notification: DashboardNotification | null;
   heading: { path: string; title: string } | null;
   setHeading: Dispatch<SetStateAction<{ path: string; title: string } | null>>;
   dismiss: () => void;
@@ -61,12 +58,20 @@ export function DashboardProvider({
       window.history.replaceState(null, "", url.pathname + url.search + url.hash);
     }
   }, [state.selectedId]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!useSegmentsApi && seeds) registerDemoSegmentSizes(seeds.map(({ publication, size }) => ({
       publicationId: publication.id, count: size === "full" ? 12480 : 240,
     })));
   }, [seeds]);
-  const [notification, setNotification] = useState<DashboardContextValue["notification"]>(null);
+  const [notification, setNotification] = useState<DashboardNotification | null>(null);
+  const activePublicationId = useRef(state.selectedId);
+  useLayoutEffect(() => {
+    activePublicationId.current = state.selectedId;
+  }, [state.selectedId]);
+  function notify(message: string, options?: NotificationOptions) {
+    const latest = notificationForPublication({ message, ...options }, activePublicationId.current);
+    if (latest) setNotification(latest);
+  }
   useEffect(() => {
     if (notification?.dismissAfterMs === undefined) return;
     const timer = window.setTimeout(() => {
@@ -89,10 +94,10 @@ export function DashboardProvider({
       value={{
         state,
         setState,
-        notification,
+        notification: notificationForPublication(notification, state.selectedId),
         heading,
         setHeading,
-        notify: (message, options) => setNotification({ message, ...options }),
+        notify,
         dismiss: () => setNotification(null),
         record,
       }}

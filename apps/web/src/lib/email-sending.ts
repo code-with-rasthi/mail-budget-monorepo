@@ -1,4 +1,3 @@
-import type { EmailAudience } from "../content/email-delivery";
 import { api } from "./api";
 import type { EmailSend } from "./email-status";
 
@@ -73,10 +72,6 @@ export const listEmailSends = (publicationId: string, postId?: string) =>
 
 export const getEmailSend = (publicationId: string, sendId: string) =>
   api<EmailSend>(sendUrl(publicationId, sendId));
-
-/** How many people each audience has right now. */
-export const getAudienceCounts = (publicationId: string) =>
-  api<Record<EmailAudience, number>>(sendsUrl(publicationId) + "/audiences");
 
 /** Stops an email that hasn't started going out. */
 export const cancelEmailSend = (publicationId: string, sendId: string) =>

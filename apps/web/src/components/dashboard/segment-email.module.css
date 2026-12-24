@@ -1,0 +1,280 @@
+.composerModal {
+  width: min(780px, calc(100vw - 32px));
+  --accent: var(--dashboard-accent);
+}
+.composer {
+  display: grid;
+  gap: 14px;
+}
+.composer p {
+  margin: 0;
+}
+.composerFields,
+.templateChoices,
+.galleryTabs {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+.composerFields {
+  display: grid;
+  gap: 12px;
+}
+.templateHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.templateHeading h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.templateHeading button {
+  color: var(--dashboard-accent-ink);
+}
+.templateChoices {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+.templateChoice {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 5px 5px 8px;
+  border: 1px solid var(--dashboard-line);
+  border-radius: 9px;
+  background: var(--dashboard-card);
+  color: var(--dashboard-ink);
+  text-align: start;
+  cursor: pointer;
+}
+.templateChoice:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  border-color: var(--dashboard-active-border);
+}
+.templateChoice[aria-pressed="true"] {
+  box-shadow: 0 0 0 1px var(--dashboard-active-border);
+  background: var(--dashboard-accent-soft);
+}
+.templateThumbnail {
+  display: grid;
+  place-items: center;
+  position: relative;
+  height: 130px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--dashboard-canvas);
+}
+.templateThumbnail iframe {
+  display: block;
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 640px;
+  height: 620px;
+  border: 0;
+  transform: scale(var(--template-scale));
+  transform-origin: top left;
+  pointer-events: none;
+}
+.templatePlaceholder {
+  color: var(--dashboard-muted);
+}
+.templateLabel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 3px;
+  font-size: 12px;
+  font-weight: 620;
+}
+.templateLabel svg {
+  flex: none;
+  color: var(--dashboard-accent-ink);
+}
+.galleryTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.galleryTabs label {
+  position: relative;
+  cursor: pointer;
+}
+.galleryTabs input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.galleryTabs span {
+  display: block;
+  padding: 7px 12px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+.galleryTabs input:checked + span {
+  background: var(--dashboard-accent-soft);
+  color: var(--dashboard-accent-ink);
+}
+.galleryTabs input:focus-visible + span,
+.audienceTrigger:focus-visible {
+  outline: 2px solid var(--dashboard-active-border);
+}
+.audienceControl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+}
+.audienceControl > span {
+  padding-top: 7px;
+}
+.audienceTrigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  min-width: 0;
+  border: 1px solid var(--dashboard-line);
+  border-radius: 6px;
+  padding: 6px 8px;
+  background: var(--dashboard-card);
+  color: var(--dashboard-ink);
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+.audienceTrigger span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.audienceTrigger strong,
+.audienceTrigger small {
+  display: block;
+}
+.audienceTrigger small {
+  margin-top: 2px;
+  color: var(--dashboard-muted);
+  font-size: 11px;
+}
+.audienceTrigger svg {
+  flex: none;
+}
+.audiencePopover {
+  position: fixed;
+  inset: auto;
+  width: 310px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--dashboard-line);
+  border-radius: 10px;
+  background: var(--dashboard-card);
+  color: var(--dashboard-ink);
+  box-shadow: 0 8px 24px rgb(28 30 40 / 14%);
+  --accent: var(--dashboard-accent);
+}
+.audiencePicker,
+.audienceOptions {
+  display: grid;
+  gap: 8px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.audiencePicker > legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: 650;
+}
+.audiencePicker p {
+  margin: 0;
+  font-size: 12px;
+}
+.audienceStatus {
+  color: var(--dashboard-muted);
+}
+.audienceOptions {
+  gap: 2px;
+  max-height: 170px;
+  overflow: auto;
+}
+.audienceOptions legend {
+  margin-bottom: 4px;
+  color: var(--dashboard-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.audienceOption {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px;
+  border-radius: 5px;
+  text-align: start;
+  font-size: 13px;
+}
+.audienceOption:has(input:checked) {
+  background: var(--dashboard-accent-soft);
+}
+.audienceOption input {
+  flex: none;
+  accent-color: var(--dashboard-accent);
+}
+.audienceOption small {
+  margin-inline-start: auto;
+  color: var(--dashboard-muted);
+}
+.audienceOption[data-unavailable] {
+  color: var(--dashboard-danger);
+}
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (max-width: 575px) {
+  .templateChoices {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.audienceControlError {
+  grid-column: 2;
+}
+.audienceControl[data-compact] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+}
+.audienceControl[data-compact] > span {
+  padding: 0;
+  font-size: 12px;
+  font-weight: 500;
+}
+.audienceControl[data-compact] .audienceTrigger {
+  min-height: 33px;
+  border-color: transparent;
+  background: #f2f2f3;
+  color: #25262b;
+  font-size: 12px;
+}
+.audienceControl[data-compact] .audienceTrigger :is(strong, strong + small) {
+  display: inline;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+}
+.audienceControl[data-compact] .audienceTrigger strong::after {
+  content: ", ";
+}
+.audienceControl[data-compact] .audienceControlError {
+  grid-column: 1;
+}

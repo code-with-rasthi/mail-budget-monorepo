@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { positionSegmentPopover } from "./segment-shared";
 import type { Condition, Group, SegmentOptions, SegmentRules } from "@/dashboard/segments-api";
 import { Button, Field } from "./ui";
@@ -8,202 +8,182 @@ import { Icon } from "./icon";
 import css from "./segments.module.css";
 import s from "./dashboard.module.css";
 
-const matchLabels = { all: "Match all rules", any: "Match any rule", none: "Match no rules" };
-const labels: Record<string, string> = {
-  status: "Subscription status",
-  tier: "Plan",
-  source: "Signup source",
-  acquisition: "Acquisition channel",
-  email: "Email address",
-  name: "Name",
-  subscribedAt: "Joined",
-  country: "Country",
-  region: "Region",
-  city: "City",
-  tag: "Tag",
-  customField: "Custom field",
-  openRate: "Open rate",
-  clickRate: "Click rate",
-  clickToOpenRate: "Click-to-open rate",
-  opens: "Emails opened",
-  clicks: "clicked a link",
-  delivered: "Emails delivered",
-  bounces: "Bounces",
-  complaints: "Complaints",
-  opensLastFive: "Opened among last 5 emails",
-  lastOpened: "Last opened",
-  postOpened: "Opened a post",
-  postClicked: "Clicked a post",
-};
-const operatorLabels: Record<string, string> = {
-  is: "is",
-  isNot: "is not",
-  oneOf: "is one of",
-  contains: "contains",
-  doesNotContain: "does not contain",
-  has: "includes",
-  lacks: "excludes",
-  present: "is known",
-  missing: "is missing",
-  eq: "equals",
-  gt: "above",
-  gte: "at least",
-  lt: "below",
-  lte: "at most",
-  on: "on",
-  before: "before",
-  after: "after",
-  withinDays: "in the last (days)",
-  outsideDays: "longer ago than (days)",
-};
-const enumValues: Record<string, string[]> = {
-  status: ["ACTIVE", "UNSUBSCRIBED", "BOUNCED", "COMPLAINED", "SUPPRESSED"],
-  tier: ["FREE", "PAID"],
-  source: ["WEBSITE", "IMPORT", "MANUAL", "API", "REFERRAL"],
-};
-const numberOps = ["gt", "gte", "eq", "lt", "lte"];
-const rateFields = ["openRate", "clickRate", "clickToOpenRate"];
-const countFields = ["opens", "clicks", "delivered", "bounces", "complaints", "opensLastFive"];
-const textFields = ["email", "name", "acquisition", "country", "region", "city"];
-const postFields = ["postOpened", "postClicked"];
+import {
+  absent,
+  advancedRuleChoices,
+  conditionFor,
+  countryLabel,
+  countryLabels,
+  enumValues,
+  initialValue,
+  isWindowed,
+  matchLabels,
+  numeric,
+  operators,
+  operatorLabels,
+  postFields,
+  rateFields,
+  ruleChoiceField,
+  ruleChoices,
+} from "./segment-rule-language";
 
-function operators(field: string) {
-  if (rateFields.includes(field)) return [...numberOps, "present", "missing"];
-  if (countFields.includes(field)) return numberOps;
-  if (field === "subscribedAt") return ["withinDays", "on", "before", "after"];
-  if (field === "lastOpened") return ["outsideDays", "withinDays"];
-  if (field === "country") return ["is", "oneOf", "isNot", "present", "missing"];
-  if (textFields.includes(field))
-    return ["is", "isNot", "contains", "doesNotContain", "present", "missing"];
-  if (field === "tag" || field === "customField") return ["has", "lacks", "present", "missing"];
-  return ["is", "isNot"];
-}
-
-const isWindowed = (rule: Condition) =>
-  numberOps.includes(rule.operator) && rule.field !== "opensLastFive";
-const numeric = (rule: Condition) =>
-  numberOps.includes(rule.operator) ||
-  rule.operator === "withinDays" ||
-  rule.operator === "outsideDays";
-const initialValue = (field: string, operator: string) =>
-  operator === "oneOf" ? [] : (enumValues[field]?.[0] ?? (numeric({ field, operator }) ? 30 : ""));
-const absent = (operator: string) => operator === "present" || operator === "missing";
-
-function conditionFor(field: string): Condition {
-  if (field === "clicks") return { field, operator: "gte", value: 3, windowDays: 30 };
-  const operator = operators(field)[0];
-  return { field, operator, value: initialValue(field, operator) };
-}
-
-export function describeSegmentRules(rules: SegmentRules) {
-  const [rule] = rules.conditions;
-  if (
-    rules.match === "all" &&
-    rules.conditions.length === 1 &&
-    !rules.groups.length &&
-    rule.field === "clicks" &&
-    typeof rule.value === "number"
-  ) {
-    const comparison = operatorLabels[rule.operator];
-    const period = rule.windowDays ? " in the last " + rule.windowDays + " days" : "";
-    return (
-      "Readers who clicked a link " +
-      comparison +
-      " " +
-      rule.value +
-      (rule.value === 1 ? " time" : " times") +
-      period +
-      "."
-    );
-  }
-  const count = rules.conditions.length + rules.groups.length;
-  if (!count) return null;
-  if (count === 1 && rules.match === "all") {
-    return rules.groups.length
-      ? "Readers who match the condition group."
-      : "Readers who match this rule.";
-  }
-  return `Readers who match ${rules.match === "all" ? "all" : rules.match === "any" ? "any" : "none"} of the rules above.`;
-}
+const windowOptions = [7, 30, 90, 365];
 
 function RuleField({
-  field,
-  index,
+  rule,
   change,
 }: {
-  field: string;
-  index: number;
+  rule?: Condition;
   change: (rule: Condition) => void;
 }) {
+  const pickerId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const panel = popup.current;
+    if (!panel) return;
+    const place = () => positionSegmentPopover(panel, trigger.current, "start");
+    const observer = new ResizeObserver(place);
+    observer.observe(panel);
+    window.addEventListener("resize", place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", place);
+    };
+  }, []);
+  const field = rule ? ruleChoiceField(rule) : "";
+  const choice = [...ruleChoices.flatMap(({ choices }) => choices), ...advancedRuleChoices]
+    .find((item) => item.field === rule?.field);
+  const choices = (items: typeof advancedRuleChoices) => items.map((item) => (
+    <button
+      key={item.field}
+      type="button"
+      aria-pressed={item.field === field}
+      onClick={() => {
+        popup.current?.hidePopover();
+        trigger.current?.focus();
+        if (item.field === field) return;
+        const next = conditionFor(item.field);
+        change(next.field === rule?.field && isWindowed(next)
+          ? { ...next, windowDays: rule.windowDays }
+          : next);
+      }}
+    >
+      <Icon name={item.icon} size={16} />
+      {item.label}
+    </button>
+  ));
   return (
-    <Field label="Rule">
-      <select
-        aria-label={"Rule " + (index + 1) + " field"}
-        value={field}
-        onChange={(event) => change(conditionFor(event.target.value))}
+    <>
+      <button
+        type="button"
+        className={`${s.button} ${s.secondary} ${css.rulePickerTrigger}`}
+        ref={trigger}
+        popoverTarget={pickerId}
+        aria-label={choice ? "Change rule: " + choice.label : "Choose a rule"}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowDown" || popup.current?.matches(":popover-open")) return;
+          event.preventDefault();
+          popup.current?.showPopover();
+        }}
       >
-        <option value="" disabled>
-          Choose a rule
-        </option>
-        {Object.entries(labels).map(([value, label]) => (
-          <option key={value} value={value}>
-            {label}
-          </option>
-        ))}
-      </select>
-    </Field>
+        {choice && <Icon name={choice.icon} size={16} />}
+        {choice?.label ?? "Choose a rule"}
+        <Icon name="down" size={13} />
+      </button>
+      <div
+        ref={popup}
+        id={pickerId}
+        className={css.rulePopup}
+        popover="auto"
+        onToggle={(event) => {
+          positionSegmentPopover(event.currentTarget, trigger.current, "start");
+          if (event.newState === "open") {
+            const target = event.currentTarget.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+            if (target) {
+              target.closest("details")?.setAttribute("open", "");
+              target.focus();
+            } else {
+              event.currentTarget.querySelector("button")?.focus();
+            }
+          }
+        }}
+      >
+        <div className={css.ruleChoiceColumns}>
+          {ruleChoices.map(({ title, choices: items }) => (
+            <fieldset key={title} className={css.ruleChoiceGroup}>
+              <legend>{title}</legend>
+              {choices(items)}
+            </fieldset>
+          ))}
+        </div>
+        <details className={css.advancedRuleChoices}>
+          <summary>Advanced rules</summary>
+          <div className={css.ruleChoiceColumns}>{choices(advancedRuleChoices)}</div>
+        </details>
+      </div>
+    </>
   );
 }
-
-const countryLabels: Record<string, string> = {
-  US: "United States",
-  CA: "Canada",
-  AU: "Australia",
-  IN: "India",
-  GB: "United Kingdom",
-};
 
 function CountryPicker({
   countries,
   selected,
   change,
+  open,
+  closed,
 }: {
   countries: SegmentOptions["countries"];
   selected: string[];
   change: (values: string[]) => void;
+  open: boolean;
+  closed: () => void;
 }) {
   const [query, setQuery] = useState("");
   const pickerId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (open) popup.current?.showPopover();
+  }, [open]);
   const counts = new Map(countries.map(({ country, count }) => [country, count]));
   const entries = [...new Set([...Object.keys(countryLabels), ...counts.keys(), ...selected])];
   const clean = query.trim();
   const visible = entries.filter((country) =>
-    (country + " " + (countryLabels[country] ?? "")).toLowerCase().includes(clean.toLowerCase()),
+    (country + " " + countryLabel(country)).toLowerCase().includes(clean.toLowerCase()),
   );
   return (
     <div className={css.countryPicker}>
-      <Button
-        onClick={(event) => {
-          trigger.current = event.currentTarget;
-        }}
+      <button
+        type="button"
+        className={`${s.button} ${s.secondary}`}
+        ref={trigger}
         popoverTarget={pickerId}
       >
-        {selected.length
-          ? selected.map((country) => countryLabels[country] ?? country).join(" or ")
-          : "Pick countries"}
-      </Button>
+        <Icon name="globe" size={15} />
+        {selected.length ? `${selected.length} ${selected.length === 1 ? "country" : "countries"} selected` : "Choose countries"}
+        <Icon name="down" size={13} />
+      </button>
       <div
+        ref={popup}
         id={pickerId}
         className={css.countryPopup}
         popover="auto"
-        onToggle={(event) => positionSegmentPopover(event.currentTarget, trigger.current)}
+        onToggle={(event) => {
+          positionSegmentPopover(event.currentTarget, trigger.current, "start");
+          if (event.newState === "open") event.currentTarget.querySelector("input")?.focus();
+          else {
+            setQuery("");
+            closed();
+          }
+        }}
       >
         <Field label="Search countries">
           <input
             type="search"
             value={query}
             maxLength={80}
+            onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }}
             onChange={(event) => setQuery(event.target.value)}
           />
         </Field>
@@ -223,11 +203,9 @@ function CountryPicker({
                 }
               />
               <span>
-                {countryLabels[country] ?? country}
-                {counts.has(country)
-                  ? " · " + counts.get(country)?.toLocaleString() + " readers"
-                  : ""}
+                {countryLabel(country)}
               </span>
+              {counts.has(country) && <small>{counts.get(country)?.toLocaleString()} readers</small>}
             </label>
           ))}
         </div>
@@ -242,7 +220,13 @@ function CountryPicker({
             Add {clean}
           </Button>
         )}
-        <small>{selected.length} countries picked</small>
+        <div className={css.countryFooter}>
+          <small role="status">{selected.length} selected</small>
+          <Button variant="primary" onClick={() => {
+            popup.current?.hidePopover();
+            trigger.current?.focus();
+          }}>Done</Button>
+        </div>
       </div>
     </div>
   );
@@ -254,18 +238,19 @@ function RuleRow({
   onChange,
   onDuplicate,
   onRemove,
-  index,
   full,
+  placeholder,
 }: {
   rule: Condition;
   options?: SegmentOptions;
   onChange: (value: Condition) => void;
   onDuplicate: () => void;
   onRemove: () => void;
-  index: number;
   full: boolean;
+  placeholder: boolean;
 }) {
   const { field, operator } = rule;
+  const [openCountries, setOpenCountries] = useState(false);
   const reference = options?.fields.find((item) => item.id === rule.reference);
   const values =
     enumValues[field]?.map((value) => ({
@@ -286,8 +271,11 @@ function RuleRow({
   return (
     <div className={css.rule}>
       <span>Readers who</span>
-      <RuleField field={field} index={index} change={onChange} />
-      <Field label="Comparison">
+      <RuleField rule={rule} change={(next) => {
+        setOpenCountries(next.field === "country");
+        onChange(next);
+      }} />
+      {field && <Field label="Comparison">
         <select
           value={operator}
           onChange={(event) => {
@@ -319,7 +307,7 @@ function RuleRow({
             </option>
           ))}
         </select>
-      </Field>
+      </Field>}
       {field === "customField" && (
         <Field label="Custom field">
           <select
@@ -346,10 +334,12 @@ function RuleRow({
         <CountryPicker
           countries={options?.countries ?? []}
           selected={Array.isArray(rule.value) ? rule.value : []}
+          open={openCountries}
+          closed={() => setOpenCountries(false)}
           change={(value) => onChange({ ...rule, value })}
         />
       ) : (
-        !absent(operator) && (
+        !!field && !absent(operator) && (
           <Field label={rateFields.includes(field) ? "Percent" : "Value"}>
             {values ? (
               <select
@@ -368,9 +358,10 @@ function RuleRow({
               <input
                 type={numeric(rule) ? "number" : field === "subscribedAt" ? "date" : "text"}
                 min={numeric(rule) ? (operator.endsWith("Days") ? 1 : 0) : undefined}
-                max={
-                  rateFields.includes(field) ? 100 : operator.endsWith("Days") ? 3650 : undefined
-                }
+                max={rateFields.includes(field) ? 100
+                  : operator.endsWith("Days") ? 3650
+                    : field === "opensLastFive" ? 5
+                      : numeric(rule) ? 2147483647 : undefined}
                 step={rateFields.includes(field) ? "any" : undefined}
                 placeholder={field === "country" ? "US or Canada" : undefined}
                 value={rule.value ?? ""}
@@ -391,10 +382,7 @@ function RuleRow({
       )}
       {isWindowed(rule) && (
         <>
-          <span>
-            {countFields.includes(field) ? "times" : "%"}
-            {rule.windowDays ? " in the last" : ""}
-          </span>
+          <span>{rateFields.includes(field) ? "% " : "times "}{rule.windowDays ? "in the last" : ""}</span>
           <Field label="Time period">
             <select
               value={rule.windowDays ?? ""}
@@ -403,18 +391,18 @@ function RuleRow({
               }
             >
               <option value="">All time</option>
-              <option value={7}>7 days</option>
-              <option value={30}>30 days</option>
-              <option value={90}>90 days</option>
-              <option value={365}>365 days</option>
+              {windowOptions.map((days) => <option key={days} value={days}>{days} days</option>)}
+              {rule.windowDays && !windowOptions.includes(rule.windowDays) && (
+                <option value={rule.windowDays}>{rule.windowDays} days</option>
+              )}
             </select>
           </Field>
         </>
       )}
-      <div className={css.ruleActions}>
+      {!placeholder && <div className={css.ruleActions}>
         <Button
           onClick={onDuplicate}
-          disabled={full}
+          disabled={full || !field}
           title="Duplicate rule"
           aria-label="Duplicate rule"
         >
@@ -423,56 +411,60 @@ function RuleRow({
         <Button onClick={onRemove} title="Remove rule" aria-label="Remove rule">
           <Icon name="close" size={16} />
         </Button>
-      </div>
+      </div>}
     </div>
   );
 }
 
-const defaultRule = (): Condition => ({ field: "status", operator: "is", value: "ACTIVE" });
+const blankRule = (): Condition => ({ field: "", operator: "" });
+
+function RuleJoin({ match }: { match: SegmentRules["match"] }) {
+  return <span className={css.ruleJoin}>{match === "all" ? "and" : "or"}</span>;
+}
 
 function Conditions({
   conditions,
   options,
   onChange,
   full,
+  match,
+  empty = true,
 }: {
   conditions: Condition[];
   options?: SegmentOptions;
   onChange: (value: Condition[]) => void;
   full: boolean;
+  match: SegmentRules["match"];
+  empty?: boolean;
 }) {
+  const placeholder = !conditions.length && empty;
+  const displayed = placeholder ? [blankRule()] : conditions;
   return (
     <>
-      {!conditions.length && (
-        <div className={css.rule}>
-          <span>Readers who</span>
-          <RuleField field="" index={0} change={(rule) => onChange([rule])} />
-        </div>
-      )}
-      {conditions.map((rule, index) => (
-        <RuleRow
-          key={index}
-          index={index}
-          rule={rule}
-          options={options}
-          full={full}
-          onChange={(next) => onChange(conditions.map((item, i) => (i === index ? next : item)))}
-          onDuplicate={() =>
-            onChange([
+      {displayed.map((rule, index) => (
+        <Fragment key={index}>
+          {index > 0 && <RuleJoin match={match} />}
+          <RuleRow
+            rule={rule}
+            options={options}
+            full={full}
+            placeholder={placeholder}
+            onChange={(next) => onChange(displayed.map((item, i) => (i === index ? next : item)))}
+            onDuplicate={() => onChange([
               ...conditions.slice(0, index + 1),
               { ...rule },
               ...conditions.slice(index + 1),
-            ])
-          }
-          onRemove={() => onChange(conditions.filter((_, i) => i !== index))}
-        />
+            ])}
+            onRemove={() => onChange(conditions.filter((_, i) => i !== index))}
+          />
+        </Fragment>
       ))}
       <Button
         className={css.addRule}
-        onClick={() => onChange([...conditions, defaultRule()])}
-        disabled={full}
+        onClick={() => onChange([...conditions, blankRule()])}
+        disabled={full || placeholder || conditions.some(({ field }) => !field)}
       >
-        <Icon name="plus" size={16} /> Add another rule
+        <Icon name="plus" size={16} /> {conditions.length || placeholder ? "Add another rule" : "Add a rule"}
       </Button>
     </>
   );
@@ -487,11 +479,12 @@ export function SegmentRuleBuilder({
   options?: SegmentOptions;
   onChange: (rules: SegmentRules) => void;
 }) {
-  const [focusGroup, setFocusGroup] = useState<number>();
   const full =
     rules.conditions.length +
       rules.groups.reduce((count, group) => count + group.conditions.length, 0) >=
     20;
+  const conditionCount = rules.conditions.length + rules.groups.length;
+  const matchId = useId();
   function updateGroup(index: number, group: Group) {
     onChange({ ...rules, groups: rules.groups.map((item, i) => (i === index ? group : item)) });
   }
@@ -518,10 +511,9 @@ export function SegmentRuleBuilder({
             disabled={full || rules.groups.length >= 10}
             onClick={(event) => {
               event.currentTarget.closest("details")?.removeAttribute("open");
-              setFocusGroup(rules.groups.length);
               onChange({
                 ...rules,
-                groups: [...rules.groups, { match: "any", conditions: [defaultRule()] }],
+                groups: [...rules.groups, { match: "any", conditions: [blankRule()] }],
               });
             }}
           >
@@ -529,14 +521,34 @@ export function SegmentRuleBuilder({
           </Button>
         </div>
       </details>
+      {(conditionCount >= 2 || rules.match === "none") && (
+        <fieldset className={css.matchSwitch}>
+          <legend className={css.srOnly}>Combine rules</legend>
+          {(rules.match === "none" ? ["all", "any", "none"] as const : ["all", "any"] as const).map((mode) => (
+            <label key={mode}>
+              <input
+                type="radio"
+                name={matchId}
+                checked={rules.match === mode}
+                onChange={() => onChange({ ...rules, match: mode })}
+              />
+              <span>{matchLabels[mode]}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
       <Conditions
         conditions={rules.conditions}
+        match={rules.match}
+        empty={!rules.groups.length}
         onChange={(conditions) => onChange({ ...rules, conditions })}
         options={options}
         full={full}
       />
       {rules.groups.map((group, i) => (
-        <fieldset key={i} className={css.group} autoFocus={focusGroup === i}>
+        <Fragment key={i}>
+        {(rules.conditions.length > 0 || i > 0) && <RuleJoin match={rules.match} />}
+        <fieldset className={css.group}>
           <legend>Condition group</legend>
           <div className={s.actions}>
             <Field label="Match within group">
@@ -560,11 +572,13 @@ export function SegmentRuleBuilder({
           </div>
           <Conditions
             conditions={group.conditions}
+            match={group.match}
             options={options}
             full={full}
             onChange={(conditions) => updateGroup(i, { ...group, conditions })}
           />
         </fieldset>
+        </Fragment>
       ))}
     </div>
   );

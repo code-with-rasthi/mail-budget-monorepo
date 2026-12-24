@@ -101,13 +101,13 @@ type TemplateLoad =
   | { state: "error"; message: string };
 
 /** "New Post": creates a draft in the API, then opens it in the editor. */
-export function PostComposer({ onClose, segment }: { onClose: () => void; segment?: { id: string; name: string } }) {
+export function PostComposer({ onClose }: { onClose: () => void }) {
   const { publication } = useDashboard();
-  return <NewPostForm key={publication.id} publicationId={publication.id} onClose={onClose} segment={segment} />;
+  return <NewPostForm key={publication.id} publicationId={publication.id} onClose={onClose} />;
 }
 
-function NewPostForm({ publicationId, onClose, segment }: { publicationId: string; onClose: () => void; segment?: { id: string; name: string } }) {
-  const [channels, setChannels] = useState({ publishOnWeb: !segment, sendEmail: true });
+function NewPostForm({ publicationId, onClose }: { publicationId: string; onClose: () => void }) {
+  const [channels, setChannels] = useState({ publishOnWeb: true, sendEmail: true });
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [templates, setTemplates] = useState<TemplateLoad>({ state: "loading" });
@@ -141,7 +141,6 @@ function NewPostForm({ publicationId, onClose, segment }: { publicationId: strin
         title,
         excerpt,
         ...channels,
-        ...(segment ? { emailIncludeSegments: [segment.id] } : {}),
         emailTemplateId: templateId,
       });
       window.location.assign(postEditorHref(publicationId, post.id));
@@ -213,7 +212,6 @@ function NewPostForm({ publicationId, onClose, segment }: { publicationId: strin
             </Button>
           </div>
         )}
-        {segment && <p className={s.info}>Email audience: {segment.name}</p>}
         <ChannelChoice
           web={channels.publishOnWeb}
           email={channels.sendEmail}
@@ -518,14 +516,14 @@ export function PostsScreen() {
               )
             }
           />
-          {viewing.post.sendEmail && !viewing.post.email && canPublish && (
+          {viewing.canSend && canPublish && (
             <CampaignAudiencePicker
               key={viewing.id + ":" + viewing.post.version}
               publicationId={pub}
               initial={audienceOf(viewing.post)}
               disabled={busy}
-              onSave={(audience) =>
-                run(async () => toPostRow(await updatePost(pub, viewing.post, audienceChanges(audience))), "Email audience saved.")
+              onSave={(audience, updateTier) =>
+                run(async () => toPostRow(await updatePost(pub, viewing.post, audienceChanges(audience, updateTier))), "Email audience saved.")
               }
             />
           )}
@@ -552,7 +550,9 @@ export function PostsScreen() {
               Admin or the Owner can change it.
             </p>
           )}
-          {viewing.post.sendEmail && !viewing.post.email && canPublish && !useSegmentsApi && <p className={s.info}>This email audience is a sample saved in your browser. A post for sample segments can’t be sent.</p>}
+          {viewing.canSend && canPublish && !useSegmentsApi && (
+            <p className={s.info}>This email audience is a sample saved in your browser, so the post can’t be emailed to it.</p>
+          )}
           <p className={s.detailBody}>{viewing.excerpt || "No excerpt added yet."}</p>
           {error && (
             <p className={s.error} role="alert">

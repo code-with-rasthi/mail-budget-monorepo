@@ -1,10 +1,12 @@
-import { createSampleSubscribers } from "./data";
+import { readySegments } from "../components/dashboard/segment-presets.ts";
+import { createSampleSubscribers } from "./data.ts";
 import type { CampaignAudience } from "./posts-api";
 import type {
   Condition,
   Segment,
   SegmentInput,
   SegmentMember,
+  SegmentPatch,
   SegmentRules,
   SegmentPreview,
 } from "./segments-api";
@@ -238,6 +240,19 @@ export function demoEntry(state: DemoState, id: string) {
   return entry;
 }
 
+export function demoExportEntry(state: DemoState, id: string): Entry {
+  const preset = readySegments.find((item) => item.id === id);
+  if (!preset) return demoEntry(state, id);
+  return {
+    ...preset,
+    type: "DYNAMIC",
+    version: 1,
+    calculatedAt: null,
+    recalculateAfter: null,
+    memberIds: [],
+  };
+}
+
 export function demoMembers(readers: DemoReader[], entry: Entry) {
   if (entry.type === "DYNAMIC" && entry.rules) return matching(readers, entry.rules);
   const ids = new Set(entry.memberIds);
@@ -314,12 +329,12 @@ export function demoMemberPage(publicationId: string, id: string, q: string, aft
   return { items, next: start + items.length < members.length ? (items.at(-1)?.id ?? null) : null };
 }
 
-export function demoSave(publicationId: string, input: SegmentInput, id?: string) {
+export function demoSave(publicationId: string, input: SegmentInput | SegmentPatch, id?: string) {
   const state = readDemo(publicationId);
   const current = id ? demoEntry(state, id) : undefined;
-  const name = input.name.trim();
+  const name = input.name?.trim() ?? current?.name;
   if (!name) throw new Error("Give the segment a name.");
-  if (current && current.version !== input.version)
+  if (current && (!("version" in input) || current.version !== input.version))
     throw new Error("The segment changed. Reopen it and try again.");
   if (
     state.segments.some(
@@ -338,7 +353,7 @@ export function demoSave(publicationId: string, input: SegmentInput, id?: string
     name,
     type,
     rules,
-    description: input.description,
+    description: input.description ?? current?.description ?? "",
     version: (current?.version ?? 0) + 1,
     calculatedAt: changed ? new Date().toISOString() : (current?.calculatedAt ?? null),
     recalculateAfter: type === "DYNAMIC" ? new Date(Date.now() + day).toISOString() : null,
@@ -384,17 +399,26 @@ export function demoDelete(publicationId: string, id: string) {
 export function demoBulk(publicationId: string, id: string, action: string, tag?: string) {
   const state = readDemo(publicationId);
   const members = demoMembers(demoReaders(publicationId, state), demoEntry(state, id));
+  const tagName = tag?.trim();
+  const tagKey = tagName?.toLowerCase();
+  const sameTag = (name: string) => name.trim().toLowerCase() === tagKey;
+  let count = 0;
   for (const reader of members) {
-    if (action === "delete") state.readers[reader.id] = null;
-    if (action === "unsubscribe" && eligible(reader))
+    if (action === "delete") {
+      state.readers[reader.id] = null;
+    } else if (action === "unsubscribe" && eligible(reader)) {
       state.readers[reader.id] = { ...reader, status: "UNSUBSCRIBED" };
-    if (action === "tag" && tag)
-      state.readers[reader.id] = { ...reader, tags: [...new Set([...reader.tags, tag])] };
-    if (action === "untag" && tag)
-      state.readers[reader.id] = { ...reader, tags: reader.tags.filter((item) => item !== tag) };
+    } else if (action === "tag" && tagName && !reader.tags.some(sameTag)) {
+      state.readers[reader.id] = { ...reader, tags: [...reader.tags, tagName] };
+    } else if (action === "untag" && tagName && reader.tags.some(sameTag)) {
+      state.readers[reader.id] = { ...reader, tags: reader.tags.filter((name) => !sameTag(name)) };
+    } else {
+      continue;
+    }
+    count++;
   }
-  writeDemo(publicationId, state);
-  return { count: members.length };
+  if (count) writeDemo(publicationId, state);
+  return { count };
 }
 
 export function demoCampaignCount(publicationId: string, selection: CampaignAudience) {

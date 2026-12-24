@@ -39,6 +39,7 @@ export type Segment = {
   recalculateAfter: string | null;
   _count: { members: number };
   openRate?: number | null;
+  monthlyChange?: number | null;
   lastEmailedAt?: string | null;
 };
 export type SegmentOverview = {
@@ -48,8 +49,10 @@ export type SegmentOverview = {
   openRate: number | null;
   clickRate: number | null;
   clickToOpenRate: number | null;
+  allReaders?: { openRate?: number | null; clickRate?: number | null } | null;
 };
 export type SegmentMember = PublicationSubscriber & {
+  avatarUrl?: string | null;
   tags: string[];
   clicks: number | null;
   opens: number | null;
@@ -78,8 +81,9 @@ export type SegmentInput = {
   description: string;
   type?: SegmentType;
   rules?: SegmentRules;
-  version?: number;
 };
+
+export type SegmentPatch = Partial<SegmentInput> & { version: number };
 
 const segments = (publicationId: string) => "/publications/" + publicationId + "/segments";
 
@@ -93,7 +97,7 @@ export async function listSegments(publicationId: string) {
   if (!useSegmentsApi) return demoList(publicationId);
   return api<Segment[]>(segments(publicationId));
 }
-export async function getSegment(publicationId: string, id: string) {
+export async function getSegment(publicationId: string, id: string): Promise<SegmentOverview> {
   if (!useSegmentsApi) return demoOverview(publicationId, id);
   return api<SegmentOverview>(segments(publicationId) + "/" + id);
 }
@@ -128,7 +132,9 @@ export async function previewSegment(
     body: rules,
   });
 }
-export async function saveSegment(publicationId: string, body: SegmentInput, id?: string) {
+export function saveSegment(publicationId: string, body: SegmentInput): Promise<Segment>;
+export function saveSegment(publicationId: string, body: SegmentPatch, id: string): Promise<Segment>;
+export async function saveSegment(publicationId: string, body: SegmentInput | SegmentPatch, id?: string) {
   if (!useSegmentsApi) return demoSave(publicationId, body, id);
   return api<Segment>(segments(publicationId) + (id ? "/" + id : ""), {
     method: id ? "PATCH" : "POST",

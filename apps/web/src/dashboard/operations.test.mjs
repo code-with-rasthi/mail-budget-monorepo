@@ -3,6 +3,26 @@ import assert from "node:assert/strict";
 import { previewSubscriberImport, sampleImport } from "./operations.ts";
 import { selectEmailTemplate } from "./email-template-selection.ts";
 import { createDashboardState } from "./data.ts";
+import { presetCopyInput, presetReaderRules, readySegments, suggestedSegments } from "../components/dashboard/segment-presets.ts";
+import {
+  demoBulk, demoPreview, demoSave, demoList, demoOverview, readDemo, registerDemoSegmentSizes, writeDemo,
+} from "./segment-demo.ts";
+import { exportDemoSegment } from "./segment-demo-transfers.ts";
+import { notificationForPublication } from "./notifications.ts";
+import {
+  readerTagHue, savedSegmentMessage, segmentActivityDate, updatesPatch,
+} from "../components/dashboard/segment-detail-model.ts";
+import {
+  conditionFor, describeSegmentRules, ruleChoiceField, rulesAreComplete, smallerNumber,
+} from "../components/dashboard/segment-rule-language.ts";
+import {
+  isSegmentNameConflict, nameAlreadyUsed, segmentDescription,
+} from "../components/dashboard/segment-editor-model.ts";
+import {
+  audienceBlocker, audienceChanges, audienceLabel, missingAudienceSegments, needsWholeTierConfirmation, readerCount, retargetDraftAudience, sameCampaignAudience,
+} from "./campaign-audience-model.ts";
+import { segmentEmailDraft } from "./segment-email-draft.ts";
+import { postEmailFields } from "../puck/newsletter/email-envelope.ts";
 
 test("subscriber imports normalize addresses and reject existing and within-file duplicates", () => {
   const existing = [{ email: " OlIvIa.RhYe@example.com " }];
@@ -185,4 +205,294 @@ test("email settings and new posts use the saved design, website companion, then
   assert.equal(selectEmailTemplate(choices, null).selected, aera);
   assert.equal(selectEmailTemplate([mine], null).selected, mine);
   assert.equal(selectEmailTemplate([], null).selected, undefined);
+});
+
+test("ready-to-use reader search, export, and an explicit saved copy keep the preset audience", (t) => {
+  for (const key of ["localStorage", "sessionStorage"]) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, key);
+    const storage = new Map();
+    Object.defineProperty(globalThis, key, {
+      configurable: true,
+      value: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
+    });
+    t.after(() => {
+      if (old) Object.defineProperty(globalThis, key, old);
+      else delete globalThis[key];
+    });
+  }
+  const publicationId = "preset-test";
+  const secondary = "preset-test-secondary";
+  registerDemoSegmentSizes([{ publicationId, count: 0 }, { publicationId: secondary, count: 240 }]);
+  const engaged = readySegments.find(({ id }) => id === "most-engaged");
+  const secondaryFirst = demoPreview(secondary, engaged.rules, { limit: 20 });
+  const secondaryNext = demoPreview(secondary, engaged.rules, { after: secondaryFirst.next, limit: 20 });
+  assert.equal(secondaryFirst.total, 240);
+  assert.equal(secondaryNext.total, secondaryFirst.total);
+  assert.ok(secondaryNext.sample.length > 0);
+  const reader = (id, name, email, daysAgo) => ({
+    id, name, email, status: "ACTIVE", tier: "FREE", source: "WEBSITE",
+    subscribedAt: new Date(Date.now() - daysAgo * 86_400_000).toISOString(),
+    clicks: null, opens: null, openSample: 0, lastActive: null, tags: [],
+  });
+  writeDemo(publicationId, {
+    segments: [],
+    audiences: {},
+    readers: {
+      a: reader("a", "Welcome % team", "first@example.test", 1),
+      b: reader("b", null, "welcome%tag@example.test", 2),
+      c: reader("c", "Welcome % past", "welcome%past@example.test", 40),
+      d: reader("d", "Another new reader", "new@example.test", 3),
+    },
+  });
+  const noActivity = demoPreview(publicationId, engaged.rules);
+  assert.equal(engaged.requiresActivity, true);
+  assert.equal(noActivity.measured, 0);
+  assert.equal(noActivity.matches, 0);
+  const preset = readySegments.find(({ id }) => id === "new-readers");
+  const rules = presetReaderRules(preset.rules, " % ");
+  const first = demoPreview(publicationId, rules, { limit: 1 });
+  const second = demoPreview(publicationId, rules, { after: first.next, limit: 1 });
+  assert.equal(first.matches, 2);
+  assert.deepEqual([...first.sample, ...second.sample].map(({ id }) => id), ["a", "b"]);
+  assert.equal(second.next, null);
+  assert.deepEqual(presetReaderRules(preset.rules, "  "), preset.rules);
+  assert.deepEqual(preset.rules.groups, []);
+
+  const file = exportDemoSegment(publicationId, { segmentId: preset.id, format: "generic", audience: "records" });
+  assert.equal(file.count, 3);
+  assert.match(file.csv, /welcome%tag@example\.test/);
+  assert.doesNotMatch(file.csv, /welcome%past@example\.test/);
+  assert.deepEqual(demoList(publicationId), []);
+
+  const copy = demoSave(publicationId, presetCopyInput(preset, "New reader campaign"));
+  assert.equal(copy._count.members, 3);
+  assert.deepEqual(copy.rules, preset.rules);
+  assert.deepEqual(demoList(publicationId).map(({ id }) => id), [copy.id]);
+
+  const fixed = demoSave(publicationId, { ...presetCopyInput(preset, "Fixed audience"), type: "STATIC" });
+  const state = readDemo(publicationId);
+  state.readers.e = reader("e", "Latest reader", "latest@example.test", 1);
+  writeDemo(publicationId, state);
+  assert.equal(demoOverview(publicationId, fixed.id).segment._count.members, 3);
+  const patch = updatesPatch(fixed);
+  assert.deepEqual(patch, { type: "DYNAMIC", version: fixed.version });
+  const enabled = demoSave(publicationId, patch, fixed.id);
+  assert.equal(enabled.type, "DYNAMIC");
+  assert.equal(enabled.version, fixed.version + 1);
+  assert.equal(enabled.name, fixed.name);
+  assert.equal(enabled.description, fixed.description);
+  assert.deepEqual(enabled.rules, fixed.rules);
+  assert.equal(enabled._count.members, 4);
+  assert.throws(() => demoSave(publicationId, patch, fixed.id), /The segment changed/);
+  assert.equal(updatesPatch(enabled), null);
+  assert.equal(updatesPatch({ ...fixed, type: "MANUAL" }), null);
+
+  assert.equal(demoBulk(publicationId, fixed.id, "tag", "VIP").count, 4);
+  assert.equal(demoBulk(publicationId, fixed.id, "tag", "vip").count, 0);
+  assert.equal(demoBulk(publicationId, fixed.id, "untag", "viP").count, 4);
+  assert.equal(demoBulk(publicationId, fixed.id, "untag", "VIP").count, 0);
+
+  const statuses = readDemo(publicationId);
+  statuses.readers.b.pending = true;
+  statuses.readers.e.status = "UNSUBSCRIBED";
+  writeDemo(publicationId, statuses);
+  assert.equal(demoBulk(publicationId, fixed.id, "unsubscribe").count, 2);
+  assert.equal(demoBulk(publicationId, fixed.id, "unsubscribe").count, 0);
+  assert.equal(readDemo(publicationId).readers.b.status, "ACTIVE");
+});
+
+test("a scoped segment notification is visible only in its originating publication", async () => {
+  const original = "publication-a";
+  const other = "publication-b";
+  const presetPath = "/dashboard/subscribers/segments/presets/new-readers";
+  const scoped = {
+    message: "Your file is ready",
+    detail: "4 readers were saved to new-readers.csv.",
+    path: presetPath,
+    publicationId: original,
+  };
+  const generic = { message: "Publication address copied." };
+
+  assert.equal(notificationForPublication(scoped, original), scoped);
+  assert.equal(notificationForPublication(scoped, other), null);
+  assert.equal(notificationForPublication(generic, original), generic);
+  assert.equal(notificationForPublication(generic, other), generic);
+
+  let current = original;
+  const duplicate = Promise.resolve("Copy of New readers").then((name) =>
+    notificationForPublication({
+      message: "Segment duplicated",
+      detail: name + " is ready.",
+      path: "/dashboard/subscribers/segments",
+      publicationId: original,
+    }, current),
+  );
+  const exported = Promise.resolve(scoped).then((notice) =>
+    notificationForPublication(notice, current),
+  );
+  current = other;
+  assert.deepEqual(await Promise.all([duplicate, exported]), [null, null]);
+});
+
+test("conversational rules use the existing country and engagement predicates", () => {
+  const none = { match: "all", conditions: [], groups: [] };
+  const country = conditionFor("country");
+  assert.deepEqual(country, { field: "country", operator: "oneOf", value: [] });
+  assert.equal(rulesAreComplete(none), false);
+  assert.equal(rulesAreComplete({ ...none, conditions: [country] }), false);
+
+  const didNotClick = conditionFor("notClicked");
+  assert.deepEqual(didNotClick, { field: "clicks", operator: "eq", value: 0, windowDays: 30 });
+  assert.equal(ruleChoiceField(didNotClick), "notClicked");
+  assert.equal(ruleChoiceField({ ...didNotClick, value: 2 }), "clicks");
+  assert.equal(rulesAreComplete({ ...none, conditions: [didNotClick] }), true);
+  assert.equal(rulesAreComplete({ ...none, conditions: [{ ...didNotClick, value: -1 }] }), false);
+  assert.equal(rulesAreComplete({ ...none, conditions: [{ ...didNotClick, value: 1.5 }] }), false);
+  assert.equal(rulesAreComplete({ ...none, conditions: [{ ...conditionFor("openRate"), value: 101 }] }), false);
+  assert.equal(rulesAreComplete({ ...none, conditions: [{ field: "postOpened", operator: "is", value: "demo-post-1" }] }), true);
+  assert.equal(rulesAreComplete({ ...none, conditions: [didNotClick], groups: [{ match: "any", conditions: [] }] }), false);
+});
+
+test("rule summaries read current thresholds, windows, countries and logic", () => {
+  const clicks = { field: "clicks", operator: "gte", value: 5, windowDays: 7 };
+  const country = { field: "country", operator: "oneOf", value: ["US", "CA"] };
+  const rules = { match: "all", conditions: [clicks, country], groups: [] };
+  assert.equal(describeSegmentRules(rules),
+    "Readers who clicked a link at least 5 times in the last 7 days and are in the United States or Canada.");
+  assert.equal(describeSegmentRules({ ...rules, match: "any" }),
+    "Readers who clicked a link at least 5 times in the last 7 days or are in the United States or Canada.");
+  assert.match(describeSegmentRules({ ...rules, match: "none" }), /match none of these rules/);
+  assert.match(describeSegmentRules({ ...rules, conditions: [clicks], groups: [{ match: "any", conditions: [country, conditionFor("tier")] }] }),
+    /and \(are in the United States or Canada or are on the free plan\)/);
+  assert.equal(describeSegmentRules({ ...rules, conditions: [{ ...conditionFor("openRate"), value: 52.5 }] }),
+    "Readers who have an open rate of at least 52.5% in the last 30 days.");
+  for (const [operator, phrase] of [["withinDays", "in the last 1 day"], ["outsideDays", "at least 1 day ago"]]) {
+    assert.equal(describeSegmentRules({ ...rules, conditions: [{ field: "lastOpened", operator, value: 1 }] }),
+      "Readers who last opened an email " + phrase + ".");
+  }
+});
+
+test("old preset summaries follow edits and custom descriptions keep their wording", () => {
+  const preset = suggestedSegments.find(({ id }) => id === "frequent-clickers");
+  const rules = { ...preset.rules, conditions: [{ ...preset.rules.conditions[0], value: 50 }] };
+  const segment = { description: preset.description, rules };
+  assert.match(segmentDescription(segment), /50 times/);
+  assert.equal(segment.description, preset.description);
+  assert.equal(segmentDescription({ ...segment, description: "Potential beta readers" }), "Potential beta readers");
+  assert.equal(segmentDescription({ ...segment, description: "Import history", rules: null }), "Import history");
+  const reset = smallerNumber(rules, preset.rules);
+  assert.equal(reset.value, 3);
+  assert.deepEqual(reset.rules, preset.rules);
+  assert.equal(smallerNumber({ ...rules, match: "none" }, preset.rules), undefined);
+});
+
+test("name validation ignores the edited segment and handles API or demo conflicts", () => {
+  const segments = [{ id: "a", name: "Frequent clickers" }, { id: "b", name: "Most engaged" }];
+  assert.equal(nameAlreadyUsed(" frequent CLICKERS ", segments), true);
+  assert.equal(nameAlreadyUsed("Frequent clickers", segments, "a"), false);
+  assert.equal(nameAlreadyUsed("Frequent clickers", segments, "b"), true);
+  assert.equal(nameAlreadyUsed("A unique segment", segments), false);
+  assert.equal(isSegmentNameConflict(Object.assign(new Error("Conflict"), { code: "segment_name_taken" })), true);
+  assert.equal(isSegmentNameConflict(new Error("A segment with that name already exists.")), true);
+  assert.equal(isSegmentNameConflict(new Error("Network error")), false);
+});
+
+test("segment detail distinguishes saved changes and local calendar activity", () => {
+  assert.equal(savedSegmentMessage("STATIC"), "Fixed list saved");
+  assert.equal(savedSegmentMessage("DYNAMIC", "STATIC"), "Automatic updates are on");
+  assert.equal(savedSegmentMessage("STATIC", "STATIC"), "Changes saved");
+  assert.equal(savedSegmentMessage("DYNAMIC"), "Segment saved");
+
+  const now = new Date(2027, 0, 1, 18);
+  const today = new Date(2027, 0, 1, 2);
+  const yesterday = new Date(2026, 11, 31, 2);
+  const older = new Date(2026, 11, 30, 23);
+  assert.equal(segmentActivityDate(today.toISOString(), now), "Today");
+  assert.equal(segmentActivityDate(yesterday.toISOString(), now), "Yesterday");
+  assert.equal(segmentActivityDate(older.toISOString(), now),
+    older.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }));
+  assert.equal(readerTagHue("VIP"), readerTagHue("vip"));
+  assert.notEqual(readerTagHue("VIP"), readerTagHue("Engaged"));
+});
+
+test("segment composer creates an email-only draft with the explicit envelope and selected template", () => {
+  const email = { root: { props: { subject: "Template subject", preheader: "Template preview", subjectOverride: "Old subject" } }, content: [] };
+  const draft = segmentEmailDraft({
+    subject: "  A new issue  ", preheader: "  A preview for the inbox  ", templateId: "template",
+    segmentId: "paid-readers-segment", email,
+  });
+  assert.equal(draft.emailTemplateId, "template");
+  assert.equal(draft.sendEmail, true);
+  assert.equal(draft.publishOnWeb, false);
+  assert.equal(draft.emailAudience, "EVERYONE");
+  assert.deepEqual(draft.emailIncludeSegments, ["paid-readers-segment"]);
+  assert.deepEqual(draft.emailExcludeSegments, []);
+  assert.deepEqual(postEmailFields({ ...draft, emailTemplate: draft.emailLayout }), {
+    emailSubject: "A new issue",
+    emailPreheader: "A preview for the inbox",
+  });
+  assert.equal(email.root.props.subjectOverride, "Old subject");
+  const blank = segmentEmailDraft({ subject: "Issue", preheader: "", templateId: "template", segmentId: "segment", email });
+  assert.equal(postEmailFields({ ...blank, emailTemplate: blank.emailLayout }).emailPreheader, "");
+});
+
+test("draft reassignment preserves the tier and exclusions, and fails closed for an excluded target", () => {
+  const saved = {
+    audience: "PAID",
+    emailIncludeSegments: ["previous", "second"],
+    emailExcludeSegments: ["excluded", "suppressed-group"],
+  };
+  const reassigned = retargetDraftAudience(saved, "fresh");
+  assert.deepEqual(reassigned, { ...saved, emailIncludeSegments: ["fresh"] });
+  assert.deepEqual(saved.emailIncludeSegments, ["previous", "second"]);
+  assert.equal(retargetDraftAudience(saved, "EXCLUDED"), null);
+  const update = audienceChanges(reassigned, false);
+  assert.deepEqual(update, { emailIncludeSegments: ["fresh"], emailExcludeSegments: saved.emailExcludeSegments });
+  assert.equal("emailAudience" in update, false);
+  assert.equal(audienceChanges(reassigned).emailAudience, "PAID");
+});
+
+test("audience labels show all filters and flag missing segments without widening", () => {
+  const selection = {
+    audience: "FREE",
+    emailIncludeSegments: ["one", "missing-include", "two"],
+    emailExcludeSegments: ["three", "missing-exclude"],
+  };
+  const options = [
+    { id: "one", name: "Patrons", members: 0 },
+    { id: "two", name: "New readers", members: 4 },
+    { id: "three", name: "Away", members: 20 },
+  ];
+  assert.deepEqual(audienceLabel(selection, options), {
+    label: "Patrons, Unavailable segment, New readers",
+    details: "Free readers · Excluding Away, Unavailable segment",
+  });
+  assert.deepEqual(missingAudienceSegments(selection, options), ["missing-include", "missing-exclude"]);
+  assert.deepEqual(audienceLabel(selection).label, "Selected segment, Selected segment, Selected segment");
+  assert.equal(needsWholeTierConfirmation(selection, { ...selection, emailIncludeSegments: [] }), true);
+  assert.equal(needsWholeTierConfirmation(selection, { ...selection, emailIncludeSegments: ["two"] }), false);
+  assert.equal(sameCampaignAudience(selection, { ...selection, emailIncludeSegments: [...selection.emailIncludeSegments].reverse() }), true);
+  assert.equal(sameCampaignAudience(selection, { ...selection, audience: "PAID" }), false);
+  assert.equal(sameCampaignAudience(selection, { ...selection, emailExcludeSegments: ["three"] }), false);
+});
+
+test("an audience can only be emailed once its saved selection has readers", () => {
+  const ready = { saving: false, missing: false, count: 1 };
+  assert.equal(audienceBlocker(ready), undefined);
+  assert.equal(audienceBlocker({ ...ready, saveError: "" }), undefined);
+  assert.equal(audienceBlocker({ ...ready, saving: true }).pending, true);
+  assert.equal(audienceBlocker({ ...ready, count: undefined }).pending, true);
+  for (const [state, message] of [
+    [{ saveError: "Conflict" }, /wasn’t saved/],
+    [{ missing: true }, /no longer available/],
+    [{ error: "Offline" }, /couldn’t be counted/],
+    [{ count: 0 }, /no eligible readers/],
+  ]) {
+    const blocker = audienceBlocker({ ...ready, ...state });
+    assert.match(blocker.message, message);
+    assert.equal(blocker.pending, undefined);
+  }
+  assert.equal(readerCount(1), "1 reader");
+  assert.equal(readerCount(0), "0 readers");
+  assert.equal(readerCount(764, true), "764 sample readers");
 });

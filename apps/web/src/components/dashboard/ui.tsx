@@ -45,11 +45,13 @@ export function Search({
   onChange,
   placeholder = "Search…",
   label,
+  disabled = false,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   label?: string;
+  disabled?: boolean;
 }) {
   return (
     <div className={s.search}>
@@ -57,12 +59,13 @@ export function Search({
       <input
         aria-label={label ?? placeholder}
         type="search"
+        disabled={disabled}
         value={value}
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
       />
       {value && (
-        <button type="button" aria-label="Clear search" onClick={() => onChange("")}>
+        <button type="button" aria-label="Clear search" disabled={disabled} onClick={() => onChange("")}>
           <Icon name="close" size={14} />
         </button>
       )}
