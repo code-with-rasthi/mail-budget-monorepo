@@ -342,7 +342,7 @@ export const newsletterConfig: Config<NewsletterProps, EmailDetails> = {
       fields: { name: nameField, style: hiddenStyle, text: textField, masthead: hiddenStyle },
       defaultProps: {
         name: "Email header",
-        text: "THE BUDGETLY LETTER",
+        text: "THE PUBLINN LETTER",
         style: emailStyle({
           fontSize: 14,
           weight: "Bold",
@@ -516,7 +516,7 @@ export const newsletterConfig: Config<NewsletterProps, EmailDetails> = {
       },
       defaultProps: {
         name: "Email footer",
-        text: "The Budgetly Letter\nYour publication address",
+        text: "The Publinn Letter\nYour publication address",
         unsubscribeLabel: "Unsubscribe",
         unsubscribeUrl: "{{unsubscribe_url}}",
         social: [],

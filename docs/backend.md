@@ -1,6 +1,6 @@
 # Backend implementation handoff
 
-Updated: 2026-12-10. Product: Budgetly, a publication platform with website and newsletter builders.
+Updated: 2026-12-10. Product: Publinn, a publication platform with website and newsletter builders.
 
 This is the backend build specification and integration boundary. **The backend features below are proposed work, not implemented endpoints.** `apps/api` currently contains a NestJS scaffold. Editors and public previews currently use browser storage and fixtures. Real invitations, permissions, subscriptions, publishing, domains and email delivery require server implementation.
 
@@ -11,7 +11,7 @@ The first template is now **Cloudline**, with **Your Publication** demo branding
 1. A publication owns a website, pages, shared header/footer, article layout, newsletter templates, posts, authors and subscribers. A user can belong to multiple publications with different roles.
 2. Default templates are immutable, versioned product assets. Selecting a website template copies its pages, parts and article layout into that publication's website. It never changes the source template or another publication.
 3. Header/footer are shared across pages **within one website**. Posts share that website's article layout. Saved newsletter templates are copied into each post; later template edits do not rewrite existing posts or emails.
-4. Each post has one structured body. The website article layout and the email’s single Article Content block (`EmailArticleBody`) render that same body. Email layouts with `layoutVersion: 2` use sections, containers and individual widgets around it. The Unsubscribe widget takes its URL from delivery context. Drafts may omit it, but email export, email publishing and saved templates require it. Legacy post layouts convert when opened in the editor. Welcome emails retain their own layout.
+4. Each post has one structured body. The website article layout and the email’s single Article Content block (`EmailArticleBody`) render that same body. Email layouts with `layoutVersion: 2` use sections, containers and individual widgets around it. The Unsubscribe widget takes its URL from delivery context. Drafts may omit it, but email export, sending and saved templates require it. Legacy post layouts convert when opened in the editor. Welcome emails retain their own layout.
 5. Saving a draft, saving a reusable template, publishing on the website and sending an email are separate operations. Sent content must be immutable. Editing a published post does not resend it.
 
 ## Current frontend sources
@@ -39,22 +39,39 @@ Extract shared pure schemas/renderers into `packages/` when integrating the API.
 
 Use an authenticated `users` identity and publication-scoped `memberships`. An author profile is a public byline, **not an access role**. A member may have an author profile; a guest author can have a byline without a login. Public API responses must exclude emails, invitation tokens and role/security data.
 
-Proposed MVP permission matrix:
+Permission matrix. The source of truth is `apps/api/src/access/permissions.ts`; the dashboard hides what a role cannot use in `apps/web/src/dashboard/access.ts`. The database keeps the older names `EDITOR` for Member and `WRITER` for Contributor.
 
-| Capability                               | Owner | Admin           | Editor                   | Writer             |
-| ---------------------------------------- | ----- | --------------- | ------------------------ | ------------------ |
-| Read publication workspace               | Yes   | Yes             | Yes                      | Yes                |
-| Create/edit posts                        | All   | All             | All                      | Own drafts         |
-| Assign same-publication authors          | Yes   | Yes             | Yes                      | Own linked profile |
-| Publish/schedule/send posts              | Yes   | Yes             | Yes                      | Submit for review  |
-| Edit website and reusable templates      | Yes   | Yes             | Yes                      | No                 |
-| Manage author directory                  | Yes   | Yes             | Yes                      | Own name/image/bio |
-| Manage members/invitations               | Yes   | Non-owner roles | No                       | No                 |
-| Subscriber exports/imports and analytics | Yes   | Yes             | Read aggregate analytics | No                 |
-| Configure domains/senders                | Yes   | Yes             | No                       | No                 |
-| Transfer ownership/delete publication    | Yes   | No              | No                       | No                 |
+| Capability                                                | Owner | Admin            | Member | Contributor                |
+| --------------------------------------------------------- | ----- | ---------------- | ------ | -------------------------- |
+| Read the publication, posts, categories and authors       | Yes   | Yes              | Yes    | Yes                        |
+| Create, edit, preview and test posts                      | All   | All              | All    | All drafts never published |
+| Publish, unpublish, send, schedule and stop emails        | Yes   | Yes              | Yes    | Send for review            |
+| Send test emails to other people                          | Yes   | Yes              | Yes    | To themselves only         |
+| Delete posts                                              | All   | All              | All    | Own drafts never published |
+| Create and edit email templates                           | Yes   | Yes              | Yes    | Yes                        |
+| Delete email templates                                    | Yes   | Yes              | Yes    | No                         |
+| Media library                                             | Yes   | Yes              | Yes    | Yes                        |
+| Manage guest authors                                      | Yes   | Yes              | Yes    | Yes                        |
+| Link author profiles to team members                      | Yes   | Yes              | Yes    | No                         |
+| Manage categories                                         | Yes   | Yes              | Yes    | No                         |
+| Website builder and web templates                         | Yes   | Yes              | Yes    | Post preview only          |
+| Publication, email, welcome email and onboarding settings | Yes   | Yes              | Yes    | No                         |
+| Reports and email send results                            | Yes   | Yes              | Yes    | No                         |
+| Subscriber list, forms and responses                      | Yes   | Yes              | Yes    | No                         |
+| Import subscribers                                        | Yes   | Yes              | Yes    | No                         |
+| Apply a do-not-send list                                  | Yes   | Yes              | No     | No                         |
+| Export subscribers                                        | Yes   | Yes              | No     | No                         |
+| Unsubscribe or delete segment members                     | Yes   | Yes              | No     | No                         |
+| Free web address, domains and sending domains             | Yes   | Yes              | No     | No                         |
+| Import content                                            | Yes   | Yes              | No     | No                         |
+| Manage members and invitations                            | Yes   | Except the Owner | No     | No                         |
+| Delete the publication, transfer ownership                | Yes   | No               | No     | No                         |
 
-Enforce this on every API operation and queued action. Membership statuses: invited, active, suspended. Invitations are single-use, expiring and tied to the invited email/publication. Only owners can grant ownership; preserve at least one active owner. Record `createdBy`, `updatedBy`, `publishedBy` and `sentBy` separately from visible authors. Cross-publication IDs must fail even when a user belongs to both publications. Reject unauthorized property updates rather than trusting hidden UI controls.
+A publication has one Owner and any number of Admins. Nobody can be invited or promoted to Owner: only the Owner can hand it over with `POST /publications/:id/transfer-ownership`, which makes the old Owner an Admin in the same transaction. An old pending Owner invitation joins as Admin. Publications that already had several Owners keep them all until an Owner changes that.
+
+Contributors cannot edit a post once it has been scheduled or published. They can view, preview and test it.
+
+Enforce this on every API operation and queued action. Membership statuses: invited, active, suspended. Invitations are single-use, expiring and tied to the invited email/publication. Preserve at least one active Owner. Record `createdBy`, `updatedBy`, `publishedBy` and `sentBy` separately from visible authors. Cross-publication IDs must fail even when a user belongs to both publications. Reject unauthorized property updates rather than trusting hidden UI controls.
 
 An editor chooses ordered `authorIds` (MVP maximum 10). The API validates all profiles belong to the post's publication, are active and are assignable by that member. Store ordering in `post_authors`. Require at least one author before publish/send. A profile contains `id`, `publicationId`, optional `userId`, `displayName`, `avatarAssetId`/resolved `avatarUrl`, `bio`, status and timestamps. No image is required: show initials; broken images also fall back to initials.
 
@@ -88,9 +105,10 @@ All management routes below are authenticated and publication scoped under `/v1/
 | `GET/PATCH /`                                                                   | Publication details and allowed settings                                            |
 | `/members`, `/invitations`                                                      | List/invite/update/revoke; invitation acceptance under authenticated account routes |
 | `GET/POST /authors`, `PATCH /authors/:id`                                       | Public profiles and authorized fields; return assignable authors for writer         |
-| `GET/POST /posts`, `GET/PATCH /posts/:id`                                       | Metadata/body draft, author IDs, category IDs; search/filter/pagination             |
+| `GET/POST /posts`, `GET/PATCH /posts/:id`                                       | Metadata/body draft, author IDs, category IDs, email audience/segments; search/filter/pagination |
+| `GET /posts/audience/segments`, `POST /posts/audience/preview`                  | Saved segments with member counts and live recipient count preview for campaign targeting ([campaign-audiences.md](campaign-audiences.md)) |
 | `POST /posts/:id/publish`, `/unpublish`                                         | Publish website snapshot or remove public visibility                                |
-| `POST /posts/:id/campaigns`                                                     | Prepare/schedule a separate immutable send, return campaign/job status              |
+| `POST /posts/:id/send`, `/email-sends`                                          | Email a post now or later, its status and results: see "The Send window"            |
 | `/website`, `/website/pages`, `/website/parts/:part`, `/website/article-layout` | Draft documents and explicit publish operation                                      |
 | `/templates`, `/templates/:id/draft`, `/templates/:id/save`                     | Publication-owned templates, separate working draft and saved version               |
 | `POST /website/apply-template`                                                  | Clone a catalog version; explicit handling of existing website data                 |
@@ -103,11 +121,13 @@ Global authenticated endpoints: current account, memberships/publications, creat
 
 ### Subscriber CSV transfers
 
-In the Subscribers dashboard, owners and admins can import Generic CSV or beehiiv files, apply a separate do-not-send list, export eligible free readers or audience records, and view recent transfer receipts. Apply the Prisma migration before enabling the dashboard on an existing database. Set `SUBSCRIBER_TRANSFERS_ENABLED=false` and restart the API to pause transfers. Completed receipts remain available.
+In the Subscribers dashboard, Members and above can import Generic CSV or beehiiv files and view recent subscriber import receipts. Only Admins and the Owner can apply a separate do-not-send list, export eligible free readers or audience records, and see those receipts. Apply the Prisma migration before enabling the dashboard on an existing database. Set `SUBSCRIBER_TRANSFERS_ENABLED=false` and restart the API to pause transfers. Completed receipts remain available.
 
 The API checks publication permissions on every transfer request and the dashboard origin on POST requests. Confirmations and downloads require a sign-in within the last 30 minutes. Previews expire after 30 minutes. The original CSV stays in browser memory between review and confirmation. The database stores a keyed fingerprint, approved row numbers and a receipt. Confirmation commits the bounded batch atomically and can be retried with the same preview. Imports accept up to 1 MiB and 10,000 data rows. Exports return up to 25,000 matching rows per file, with a continuation for larger audiences.
 
 Import a beehiiv segment for the same newsletter using Active status and no suppression. Import source opt-outs separately before starting the first campaign. Do-not-send imports durably block addresses in the publication, including addresses without an existing subscription. A delivery worker must select only active recipients and recheck their status before sending. The transfer flow does not send campaigns or migrate paid entitlements.
+
+The same transfer endpoints also accept `segmentId` (and `segmentColumns` on generic exports) so Members and above can import CSVs or pasted addresses into manual segments, and Admins and Owners can export any segment's members with chosen identity, subscription and 30-day activity columns. See [Segment CSV transfers](segment-transfers.md). For bulk tagging, unsubscribing and deleting segment members, see [Segment bulk actions](segment-bulk-actions.md).
 
 Public endpoints, resolved to a publication by verified host/subdomain, must return **published** data only: site/page config, article by slug, archive with search/category/cursor, subscription/confirmation, and unsubscribe. Rate-limit and validate public writes. Profile/canonical URLs must use the publication's resolved public host, not `/editor` or an arbitrary client origin. Render published pages/articles on the server for SEO, Open Graph metadata and social sharing.
 
@@ -143,6 +163,43 @@ Use optimistic concurrency (`version` or ETag/If-Match). Reject stale saves with
 6. Verify sender/domain status; apply publication and provider suppression rules immediately before send. Do not email unsubscribed, bounced or complaint-suppressed recipients. Handle worker retries, cancellation and schedule changes with explicit campaign states and leases.
 7. Verify provider webhook signatures; deduplicate event IDs, tolerate out-of-order/repeated events and persist delivery/bounce/complaint changes. Metrics should distinguish delivered/opens/clicks, including known privacy/bot limitations.
 
+### The Send window
+
+**Publish** puts a post on the website and never emails it. **Send** emails a post, and also publishes it on the channels chosen under "Where this post goes" (`publishOnWeb`, `sendEmail`). A post can be emailed once. An email-only post has no Publish button.
+
+| Route (under `/v1/publications/:publicationId`) | Permission       | What it does                                                                                     |
+| ----------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------ |
+| `POST /posts/:id/publish`                       | `posts.publish`  | `{ version, email: false }`. Website only. `409 email_only` for a post that only goes out by email |
+| `POST /posts/:id/send`                          | `posts.publish`  | `{ version, audience, scheduledAt?, timeZone? }`. Without a time it goes out after the undo time |
+| `POST /posts/:id/test-emails`                   | `posts.publish`  | `{ to: [...] }`, up to 5 addresses                                                               |
+| `POST /posts/:id/test-email`                    | `posts.edit`     | A test to the signed-in person only                                                              |
+| `GET /email-sends/audiences`                    | `posts.publish`  | How many active readers each audience has: `EVERYONE`, `FREE`, `PAID`                            |
+| `GET /email-sends`, `GET /email-sends/:id`      | `analytics.read` | Status and counts                                                                                |
+| `POST /email-sends/:id/cancel`                  | `posts.publish`  | Stops it in the undo time or before its scheduled time. `409 send_started` after that            |
+| `POST /email-sends/:id/reschedule`              | `posts.publish`  | `{ scheduledAt, timeZone }`, for a scheduled email only                                          |
+| `POST /email-sends/:id/retry`                   | `posts.publish`  | Continues a failed email with the readers it did not reach                                       |
+
+How a send runs:
+
+- The request locks the post, checks its version, copies it into an immutable `PostVersion` and queues one `email_sends` row with the requested tier and the saved segment IDs. The unique index `email_sends_post_id_once_key` allows one send per post that was not stopped, so double clicks, two tabs or two servers cannot create a second one (`409 already_sent`). A send that failed before its first email is replaced by the next one.
+- "Send now" waits 20 seconds on the server (`UNDO_MS`); a scheduled send waits for its time. Both are rows in the database, so a restart does not lose them. The worker checks for due sends every few seconds. Waiting sends use markers in the year 9999. Segment sends also keep their active and expired leases far ahead so the original worker leaves them alone. During deployment, targeted drafts can be saved after the send guards are installed. See [campaign audiences](campaign-audiences.md) for migration recovery and rollback.
+- When it is due, the worker claims the send in one statement, so either the worker or a cancel wins, never both. It renders the copy and publishes it on its channels. For segment sends, that transaction stores a fixed recipient list from current membership. [Campaign audiences](campaign-audiences.md) covers audience errors and rollback. Up to 5 sends run at the same time, so a long one does not delay a scheduled one.
+- A delivery row is written right before each email. An email whose outcome is unknown, such as a timeout, is never sent again: a reader may miss a post, but does not get it twice.
+
+What happens to a post that changes while its email waits:
+
+- **Edited:** the email and the publication use the copy from the moment Send was pressed. Later edits stay in the draft. To include them, cancel and send again.
+- **Published:** the newer version stays live; the email still contains the copy.
+- **Unpublished, deleted, or Email turned off:** refused with `409 email_pending` until the email is stopped.
+- **Cancelled:** the post goes back to what it was: a draft, unpublished, or live.
+
+Other rules:
+
+- The Send window suggests the publication's time zone, or the device's while the publication is still on the default UTC. The Posts list shows times in the device's time zone and names it.
+- `email_send_plans` holds the chosen time zone and template version, `test_emails` the test emails of the last 24 hours for the limits: 30 an hour per publication and 20 a day per address. Tests to your own address are not limited this way, only by the general request limit. Tests to other addresses also respect the publication’s do-not-send list. Tests never contain a subscriber's unsubscribe link.
+- An editor opened before Send existed gets `409 use_send` when it publishes a post for the first time, because it still promises an email.
+- Delivered and bounced counts come from SES events. Locally emails are only written to the log, so these stay 0.
+
 Use secret storage for provider keys; never place credentials in Puck data, browser storage or public API responses. Signed unsubscribe tokens must be scoped and tamper resistant. Implement appropriate one-click unsubscribe headers/endpoint behavior for production sending and confirm the selected provider's current requirements. Do real inbox compatibility tests in supported email clients; the browser preview is insufficient.
 
 ## Assets, documents and URL safety
@@ -159,7 +216,7 @@ Provider-generated DNS records and verification checks must come from the select
 
 ## Integration sequence and acceptance checks
 
-1. **Identity and tenancy:** auth, publications, memberships/roles, author profiles and assets. Test cross-publication access, writer restrictions, invitations and last-owner protection.
+1. **Identity and tenancy:** auth, publications, memberships/roles, author profiles and assets. Test cross-publication access, role restrictions, invitations and last-owner protection.
 2. **Persistent drafts:** repositories/API for website/pages/parts, posts and saved templates; shared schema validation, versions and conflict recovery. Test template cloning isolation and independent post copies. Back up and explicitly import local drafts after authentication; validate imports, remap IDs/asset references, assign ownership, deduplicate imports and retain originals until success. Do not silently upload browser data on login.
 3. **Public website publishing:** published snapshots and domain-aware SSR, article header/body, archive search/category pagination, canonical/OG metadata. Test that unpublished drafts never appear publicly and slug changes have a redirect policy.
 4. **Subscribers and delivery:** consent/subscription confirmation, unsubscribe/suppression, verified sender, one campaign worker and webhooks. Test duplicate sends/retries, stale revisions, scheduled cancellation, unsubscribe during a queued send and profile/template edits after snapshot creation.
@@ -173,9 +230,47 @@ The Services frontend adds website-only `ProcessSteps`, `Form`, `RichText` and `
 
 Persist form definitions as versioned resources owned by a publication/site, with page/block references and stable field IDs. Duplicating a form must create an independent server form identity. The current maximum is 30 fields, with response strings capped at 5,000 characters. Support the defined field types, required flags, select choices and layout/theme metadata.
 
-Proposed contracts, not existing endpoints: authenticated `GET/POST /forms`, `PATCH /forms/:formId`, paginated `GET /forms/:formId/submissions`, and public `POST /forms/:formId/submissions`. Resolve the publication from the serving host and load the published form schema server-side. Revalidate types, required fields, choice values and size limits; reject unknown fields. Never trust a client-supplied publication, recipient or notification address. Enforce publication-scoped submission access, rate limits, retention and abuse controls. Use idempotency and an outbox for any notification delivery. A service inquiry must not silently subscribe the sender to a newsletter; subscription requires its own explicit consent flow.
+A service inquiry must not silently subscribe the sender to a newsletter; subscription requires its own explicit consent flow. No file uploads or multi-step forms are implemented. Add upload ownership, object storage, allowed sizes/types and server validation before introducing file fields.
 
-No file uploads or multi-step forms are implemented. Add upload ownership, object storage, allowed sizes/types and server validation before introducing file fields. The current form validates locally and explicitly reports that no request was sent or saved.
+### Contact forms and their emails
+
+Publishing a website creates or updates one server form for each `Form` block on a page. The public website gets their IDs as `forms: { [pageId]: { [blockId]: formId } }`. A visitor's answers are checked against the published form, saved, and then emailed to the publication's receivers. Forms marked `subscriberOnboarding` are a separate flow and send no such email.
+
+| Route (under `/v1/publications/:publicationId`)       | Permission                                        | What it does                                                     |
+| ----------------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------- |
+| `GET /forms`, `PATCH /forms/:formId`                  | `forms.read` / `forms.manage`                     | List forms; rename, pause or resume one                          |
+| `GET /forms/:formId/submissions[/:submissionId]`      | `forms.read`                                      | Answers, newest first with a cursor; or one answer               |
+| `DELETE /forms/:formId/submissions/:submissionId`     | `forms.manage`                                    | Delete an answer                                                 |
+| `GET /form-receivers`                                 | `forms.read`                                      | The switch and the receiver list                                 |
+| `PATCH /form-receivers`, `POST /form-receivers`       | `forms.manage`                                    | Switch emails on or off; add an address                          |
+| `POST /form-receivers/:receiverId/confirmation`       | `forms.manage`                                    | Send the confirmation email again                                |
+| `DELETE /form-receivers/:receiverId`                  | `forms.manage`                                    | Remove an address                                                |
+
+Public routes: `POST /v1/public/forms/:formId/submissions` (with `Idempotency-Key`), `POST /v1/public/form-receivers/confirm` and `/stop` (the secret of an emailed link in the body, no sign-in). The links open `/contact-emails/confirm` and `/contact-emails/stop` on the web app with the secret in the URL fragment. Opening a link changes nothing; pressing the button does.
+
+| Table                         | Holds                                                                                            |
+| ----------------------------- | ------------------------------------------------------------------------------------------------ |
+| `form_email_settings`         | Per publication: emails on or off, and whether the Owner is on the list. No row means on and yes |
+| `form_receivers`              | Addresses that were added, confirmed, stopped, blocked or removed                                |
+| `form_receiver_confirmations` | Confirmation links: hash only, single use, valid for 3 days                                      |
+| `form_email_checks`           | One row per answer the worker has looked at, with the outcome                                    |
+| `form_notifications`          | One row per answer and address: state, attempts, provider message ID                             |
+
+Receiver rules:
+
+- At most 10 per publication. The Owner's account address is on the list from the start, without a row, and follows an ownership transfer. Removing it is permanent: a later Owner is not added by itself.
+- An address gets emails once it is the verified account address of an active team member, or once it was confirmed by its link. A member who leaves stops receiving, unless they also confirmed the address by its link.
+- Every notification has a link to stop. A stopped address must confirm again when it is added again.
+- A hard bounce or complaint, from the same SES events as other email, blocks the address for that publication.
+- Limits: 60 seconds between confirmation emails to one receiver, 20 a day per publication, 5 a day per address across all publications.
+
+Notification rules:
+
+- Saving an answer does not depend on email. A worker looks for saved answers of the last 24 hours without a `form_email_checks` row, and queues one email per receiver in one transaction. Answers saved while the tables do not exist yet are emailed after the migration.
+- An email is marked as being sent before it goes out, so a restart never sends it twice. Only failures where the provider surely did not accept it are tried again, up to 5 attempts.
+- At most 100 notification emails an hour per publication. Answers over the limit are saved without an email.
+- Sent from `no-reply@` on the app domain, not the newsletter address, and not counted in newsletter statistics. Reply-To is the visitor's address when they gave a valid one. All visitor text is escaped, and line breaks are taken out of headers.
+- The public form has a hidden field. When it is filled in, the API answers as usual and saves nothing.
 
 Treat authored HTML/CSS as untrusted stored content. Retain the empty iframe sandbox and fixed CSP in public rendering, and never execute it on the server or feed it into the email renderer. Do not add an allow-scripts switch. HTML/CSS bounds and document validation must be enforced server-side as well as in the local prototype.
 

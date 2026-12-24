@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useSegmentsApi } from "@/dashboard/segment-source";
 import { previewSegment, saveSegment, type Segment, type SegmentPreview } from "@/dashboard/segments-api";
+import { can } from "@/dashboard/access";
 import { useDashboard } from "@/dashboard/store";
 import { Icon } from "./icon";
 import { SegmentAction } from "./segment-actions";
@@ -60,7 +61,9 @@ export function PresetOverview({ preset }: { preset: SegmentPreset }) {
           Back to segments
         </Link>
         <div className={s.actions}>
-          <Button disabled={!useSegmentsApi && !data} onClick={() => setAction("export")}>Export</Button>
+          {can(publication, "subscribers.export") && (
+            <Button disabled={!useSegmentsApi && !data} onClick={() => setAction("export")}>Export</Button>
+          )}
           <Link className={`${s.button} ${s.secondary}`} href={newSegmentPath + "?copy=" + preset.id}>
             Copy and edit
           </Link>
@@ -98,7 +101,7 @@ export function PresetOverview({ preset }: { preset: SegmentPreset }) {
           publication={publication}
           filters={{ segmentId: preset.id }}
           segment={{ name: preset.name, count: data.matches }}
-          canExportRecords
+          canExportRecords={can(publication, "subscribers.exportRecords")}
           close={close}
           notify={(detail) => notify("Your file is ready", { publicationId, path, detail })}
         />

@@ -110,6 +110,8 @@ describe('Public sites (e2e)', () => {
       website: { version: 1 },
       posts: [],
     });
+    // The reply address starts as the owner's account email: never on the website.
+    expect(res.text).not.toContain(`owner@${runId}.test`);
     expect(
       res.body.website.pages.map((p: { path: string }) => p.path),
     ).toContain('/');
@@ -141,6 +143,7 @@ describe('Public sites (e2e)', () => {
     await as
       .post(`${base}/posts/${created.body.id}/publish`, {
         version: created.body.version,
+        email: false,
       })
       .expect(200);
 
@@ -185,6 +188,7 @@ describe('Public sites (e2e)', () => {
     const live = await as
       .post(`${base}/posts/${created.body.id}/publish`, {
         version: created.body.version,
+        email: false,
       })
       .expect(200);
     const host = `${slug}.mailbudget.app`;
@@ -217,7 +221,7 @@ describe('Public sites (e2e)', () => {
     });
     await site(hostname).expect(404); // not verified yet
     await prisma.domain.update({
-      where: { hostname },
+      where: { hostname_purpose: { hostname, purpose: 'WEBSITE' } },
       data: { status: 'VERIFIED', verifiedAt: new Date() },
     });
 

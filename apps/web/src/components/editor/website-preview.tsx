@@ -28,6 +28,7 @@ export function WebsitePreview({
   article,
   articleTemplate,
   publicationPosts,
+  articleOnly = false,
 }: {
   data: Data;
   parts: SiteParts;
@@ -36,6 +37,8 @@ export function WebsitePreview({
   article?: ArticleDocument;
   articleTemplate?: Data;
   publicationPosts?: { publicationId: string; articles: Article[] };
+  /** The pages came without their content, so only the article can be shown. */
+  articleOnly?: boolean;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -78,6 +81,10 @@ export function WebsitePreview({
         visit: previous.visit + 1,
         slug: articleSlug,
       }));
+      return true;
+    }
+    if (articleOnly) {
+      setNotice("You can only preview the post here.");
       return true;
     }
     const target = pages.find(
@@ -166,8 +173,8 @@ export function WebsitePreview({
               });
             }}
           >
-            {!activePageId && <option value="">Shared part</option>}
-            {pages.map((page) => (
+            {!activePageId && !articleOnly && <option value="">Shared part</option>}
+            {!articleOnly && pages.map((page) => (
               <option key={page.id} value={page.id}>
                 {page.name}
               </option>
@@ -220,6 +227,7 @@ export function WebsitePreview({
           <WebsiteEnvironmentContext.Provider
             value={{
               articles: publicationPosts?.articles ?? publishedArticles(library),
+              ownPosts: !!publicationPosts?.articles.length,
               article: currentArticle,
               authorProfiles: library.authors,
               articleHref: (post) => publicationPosts ? post.href

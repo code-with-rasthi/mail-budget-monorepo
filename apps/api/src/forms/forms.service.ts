@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { apiError } from '../common/errors.js';
@@ -45,11 +45,45 @@ function formView({ currentVersion, _count, ...rest }: FormRow, full: boolean) {
     ...rest,
     version: currentVersion?.version ?? null,
     fieldCount: definition?.fields.length ?? 0,
+    /** Asks new subscribers for their preferences; its answers are not messages. */
+    subscriberOnboarding: !!definition?.subscriberOnboarding,
     submissionCount: _count.submissions,
     ...(full && { definition: definition ?? null }),
   };
 }
 
+const SUBMISSION_SELECT = {
+  id: true,
+  data: true,
+  createdAt: true,
+  formVersion: { select: { version: true, definition: true } },
+} satisfies Prisma.FormSubmissionSelect;
+
+/** An answer with the fields of the version it answered; multi-select answers hold choice ids. */
+function submissionView({
+  formVersion,
+  ...rest
+}: Prisma.FormSubmissionGetPayload<{ select: typeof SUBMISSION_SELECT }>) {
+  const { fields } = formVersion.definition as unknown as FormDefinition;
+  return {
+    ...rest,
+    version: formVersion.version,
+    fields: fields.map(({ id, label, type, choices }) => ({
+      id,
+      label,
+      type,
+      ...(type === 'multi-select' && {
+        choices: (choices ?? []).map((choice) => ({
+          id: choice.id,
+          label: choice.label,
+        })),
+      }),
+    })),
+  };
+}
+
+const submissionNotFound = () =>
+  apiError(404, 'submission_not_found', 'Submission not found');
 const formNotFound = () => apiError(404, 'form_not_found', 'Form not found');
 
 @Injectable()
@@ -198,12 +232,7 @@ export class FormsService {
           ],
         }),
       },
-      select: {
-        id: true,
-        data: true,
-        createdAt: true,
-        formVersion: { select: { version: true, definition: true } },
-      },
+      select: SUBMISSION_SELECT,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: query.limit + 1,
     });
@@ -211,14 +240,21 @@ export class FormsService {
       rows,
       query.limit,
       (r) => ({ createdAt: r.createdAt.toISOString(), id: r.id }),
-      ({ formVersion, ...r }) => ({
-        ...r,
-        version: formVersion.version,
-        fields: (
-          formVersion.definition as unknown as FormDefinition
-        ).fields.map(({ id, label, type }) => ({ id, label, type })),
-      }),
+      submissionView,
     );
+  }
+
+  async submission(
+    publicationId: string,
+    formId: string,
+    submissionId: string,
+  ) {
+    const row = await this.prisma.formSubmission.findFirst({
+      where: { id: submissionId, formId, publicationId },
+      select: SUBMISSION_SELECT,
+    });
+    if (!row) throw submissionNotFound();
+    return submissionView(row);
   }
 
   async deleteSubmission(
@@ -229,8 +265,7 @@ export class FormsService {
     const { count } = await this.prisma.formSubmission.deleteMany({
       where: { id: submissionId, formId, publicationId },
     });
-    if (!count)
-      throw apiError(404, 'submission_not_found', 'Submission not found');
+    if (!count) throw submissionNotFound();
   }
 
   /**
@@ -241,7 +276,12 @@ export class FormsService {
   async submit(
     formId: string,
     values: Record<string, unknown>,
-    meta: { idempotencyKey?: string; ip?: string; userAgent?: string },
+    meta: {
+      idempotencyKey?: string;
+      trap?: string;
+      ip?: string;
+      userAgent?: string;
+    },
   ): Promise<{
     submission: { id: string; receivedAt: Date };
     created: boolean;
@@ -264,6 +304,13 @@ export class FormsService {
         'form_closed',
         'This form is not accepting responses right now',
       );
+
+    // A bot. It gets the usual answer, so it doesn't learn that nothing was saved.
+    if (meta.trap)
+      return {
+        submission: { id: randomUUID(), receivedAt: new Date() },
+        created: true,
+      };
 
     if (meta.idempotencyKey) {
       const earlier = await this.prisma.formSubmission.findUnique({

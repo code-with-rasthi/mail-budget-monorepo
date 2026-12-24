@@ -1,7 +1,7 @@
 import { Suspense, type ReactNode } from "react";
 import { DashboardWorkspace } from "@/components/dashboard/workspace";
 export const metadata = {
-  title: { default: "Dashboard · Mail Budget", template: "%s · Mail Budget" },
+  title: { default: "Dashboard · Publinn", template: "%s · Publinn" },
   robots: { index: false, follow: false },
 };
 export default function DashboardLayout({ children }: { children: ReactNode }) {

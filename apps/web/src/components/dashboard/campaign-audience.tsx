@@ -226,6 +226,9 @@ export function useCampaignAudience(publicationId: string | undefined, audience:
   return {
     audience,
     options,
+    /** Undefined until the names are known. */
+    segments: options.pending && !options.data?.length ? undefined : options.data,
+    sample: !useSegmentsApi,
     saving,
     saveError,
     missing,
@@ -264,7 +267,7 @@ export function CampaignAudienceControl({ publicationId, state, disabled, compac
     };
   }, [open, compact]);
   if (!audience) return null;
-  const { label, details } = audienceLabel(audience, options.pending && !options.data?.length ? undefined : options.data);
+  const { label, details } = audienceLabel(audience, state.segments);
   const status = saving ? "Saving audience…" : missing || error ? "Recipient count unavailable"
     : count === undefined ? "Counting readers…"
       : compact ? readerCount(count, !useSegmentsApi) : eligibleLabel(count);

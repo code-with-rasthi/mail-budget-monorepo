@@ -1,6 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { can, canDeletePost, canEditPost } from "@/dashboard/access";
+import { useAccount } from "@/dashboard/account";
 import { useDashboard } from "@/dashboard/store";
 import { useSegmentsApi } from "@/dashboard/segment-source";
 import type { ApiError } from "@/lib/api";
@@ -11,6 +13,8 @@ import {
   deletePost,
   newPostTemplates,
   postEditorHref,
+  postPublishWarning,
+  postSendHref,
   publishPost,
   requestReview,
   toPostRow,
@@ -19,8 +23,13 @@ import {
   usePosts,
   type PostRow,
 } from "@/dashboard/posts-api";
+import { MissingReplyNote } from "@/content/missing-reply-note";
+import type { PublishWarning } from "@/content/sample-content";
+import { SampleContentDialog } from "@/content/sample-content-dialog";
+import { emailRate, useEmailSends } from "@/dashboard/email-sends";
 import { Icon } from "./icon";
 import { CampaignAudiencePicker } from "./campaign-audience";
+import { PostEmailStatus } from "./post-email-status";
 import { Badge, Button, ChannelIcons, Empty, Field, Modal, Pagination, Panel, Search, Tabs } from "./ui";
 import s from "./dashboard.module.css";
 
@@ -49,11 +58,14 @@ function ChannelChoice({
   web,
   email,
   disabled,
+  emailed,
   onChange,
 }: {
   web: boolean;
   email: boolean;
   disabled?: boolean;
+  /** Its email is planned or done, so Email can't be changed anymore. */
+  emailed?: boolean;
   onChange: (next: { publishOnWeb: boolean; sendEmail: boolean }) => void;
 }) {
   return (
@@ -73,7 +85,7 @@ function ChannelChoice({
           <input
             type="checkbox"
             checked={email}
-            disabled={disabled || (email && !web)}
+            disabled={disabled || emailed || (email && !web)}
             onChange={(e) => onChange({ publishOnWeb: web, sendEmail: e.target.checked })}
           />
           Email
@@ -206,8 +218,8 @@ function NewPostForm({ publicationId, onClose }: { publicationId: string; onClos
           onChange={setChannels}
         />
         <p className={s.info}>
-          The post starts as a draft and opens in the editor. You can change where it goes until you
-          publish.
+          The post starts as a draft and opens in the editor. There, Publish puts it on your website
+          and Send emails it to your subscribers.
         </p>
         {error && (
           <p className={s.error} role="alert">
@@ -227,7 +239,10 @@ function NewPostForm({ publicationId, onClose }: { publicationId: string; onClos
 
 export function PostsScreen() {
   const { publication, notify } = useDashboard();
+  const { me } = useAccount();
   const { load, reload } = usePosts(publication.id);
+  const canReadResults = can(publication, "analytics.read");
+  const sends = useEmailSends(publication.id, canReadResults);
   const [tab, setTab] = useState("All");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState("default");
@@ -235,11 +250,12 @@ export function PostsScreen() {
   const [creating, setCreating] = useState(false);
   const [viewingId, setViewingId] = useState<string | null>(null);
   const [removing, setRemoving] = useState<PostRow | null>(null);
+  const [sampleWarning, setSampleWarning] = useState<(PublishWarning & { row: PostRow }) | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // Rows changed in this session, so the list updates without a reload (null = deleted).
   const [changed, setChanged] = useState<Record<string, PostRow | null>>({});
-  const canPublish = publication.permissions?.includes("posts.publish") ?? true;
+  const canPublish = can(publication, "posts.publish");
 
   if (load.state === "error")
     return (
@@ -289,10 +305,33 @@ export function PostsScreen() {
     }
   }
 
+  const publish = (row: PostRow) =>
+    run(async () => toPostRow(await publishPost(pub, row.post)), "“" + row.title + "” is on your website." +
+      (row.canSend ? " It isn’t emailed yet: use Send for that." : ""));
+
+  /** Publishes, unless the template's sample content is still there: then the writer decides. */
+  async function checkAndPublish(row: PostRow) {
+    setBusy(true);
+    setError("");
+    try {
+      const warning = await postPublishWarning(pub, row.post);
+      if (warning) {
+        setSampleWarning({ row, ...warning });
+        return;
+      }
+    } catch (err) {
+      setError((err as ApiError).message);
+      return;
+    } finally {
+      setBusy(false);
+    }
+    await publish(row);
+  }
+
   return (
     <>
       <div className={`${s.toolbar} ${s.postsToolbar}`}>
-        {canPublish ? <Tabs
+        <Tabs
           label="Filter posts by status"
           value={tab}
           onChange={(v) => {
@@ -304,7 +343,7 @@ export function PostsScreen() {
             label: v === "All" ? "All Posts" : v === "Draft" ? "Drafts" : v,
             count: loading ? undefined : matches.filter((p) => v === "All" || p.status === v).length,
           }))}
-        /> : <h2>My drafts</h2>}
+        />
         <Search
           value={search}
           label="Search posts"
@@ -346,7 +385,7 @@ export function PostsScreen() {
                         {sort === "date" && <Icon name="down" size={12} />}
                       </button>
                     </th>
-                    <th scope="col">Opens</th>
+                    {canReadResults && <th scope="col">Opens</th>}
                     <th scope="col">
                       <span className={s.srOnly}>Actions</span>
                     </th>
@@ -379,21 +418,23 @@ export function PostsScreen() {
                         </td>
                         <td role="cell">
                           <span className={s.postMobileLabel}>Sent to</span>
-                          {p.status === "Draft" || !p.channels.length ? "—" : <ChannelIcons channels={p.channels} />}
+                          <ChannelIcons channels={p.channels} />
                         </td>
                         <td role="cell">
                           <span className={s.postMobileLabel}>Date</span>
                           {p.status === "Published" ? "" : "Edited "}
                           <time dateTime={p.date} title={formatPostDate(p.date)}>{formatPostListDate(p.date)}</time>
                         </td>
-                        <td role="cell">
-                          <span className={s.postMobileLabel}>Opens</span>
-                          <span aria-label="Open rate unavailable">—</span>
-                        </td>
+                        {canReadResults && (
+                          <td role="cell">
+                            <span className={s.postMobileLabel}>Opens</span>
+                            <span>{emailRate(sends?.filter((send) => send.postId === p.id) ?? null, "openCount")}</span>
+                          </td>
+                        )}
                         <td role="cell">
                           <a
                             className={s.editButton}
-                            aria-label={"Edit " + p.title}
+                            aria-label={(canEditPost(publication, p.post) ? "Edit " : "View ") + p.title}
                             title="Open in the editor"
                             href={postEditorHref(pub, p.id)}
                           >
@@ -466,7 +507,8 @@ export function PostsScreen() {
           <ChannelChoice
             web={viewing.post.publishOnWeb}
             email={viewing.post.sendEmail}
-            disabled={busy}
+            disabled={busy || !canEditPost(publication, viewing.post)}
+            emailed={!!viewing.post.email}
             onChange={(next) =>
               run(
                 async () => toPostRow(await updatePost(pub, viewing.post, next)),
@@ -474,7 +516,7 @@ export function PostsScreen() {
               )
             }
           />
-          {viewing.post.sendEmail && canPublish && (
+          {viewing.canSend && canPublish && (
             <CampaignAudiencePicker
               key={viewing.id + ":" + viewing.post.version}
               publicationId={pub}
@@ -485,7 +527,32 @@ export function PostsScreen() {
               }
             />
           )}
-          {viewing.post.sendEmail && <p className={s.info}>{viewing.post.publishOnWeb ? "Publishing puts this post on your website. It doesn’t email anyone." : "Publishing this post doesn’t email anyone."}{!useSegmentsApi && " This email audience is a sample saved in your browser."}</p>}
+          {(viewing.post.sendEmail || viewing.post.email) && (
+            <PostEmailStatus
+              key={viewing.id}
+              publicationId={pub}
+              postId={viewing.id}
+              emailed={!!viewing.post.email}
+            />
+          )}
+          {can(publication, "publication.update") && (
+            <div className={s.replyNote}>
+              <MissingReplyNote
+                publicationId={pub}
+                sendEmail={viewing.post.sendEmail}
+                emailed={!!viewing.post.email && viewing.post.email.state !== "scheduled"}
+              />
+            </div>
+          )}
+          {!canEditPost(publication, viewing.post) && (
+            <p className={s.info}>
+              This post has been {viewing.status === "Scheduled" ? "scheduled" : "published"}, so only a Member, an
+              Admin or the Owner can change it.
+            </p>
+          )}
+          {viewing.canSend && canPublish && !useSegmentsApi && (
+            <p className={s.info}>This email audience is a sample saved in your browser, so the post can’t be emailed to it.</p>
+          )}
           <p className={s.detailBody}>{viewing.excerpt || "No excerpt added yet."}</p>
           {error && (
             <p className={s.error} role="alert">
@@ -493,15 +560,10 @@ export function PostsScreen() {
             </p>
           )}
           <div className={s.previewActions}>
-            {canPublish && (viewing.status !== "Published" || viewing.note) && (
+            {canPublish && viewing.canPublish && (
               <Button
                 disabled={busy}
-                onClick={() =>
-                  run(
-                    async () => toPostRow(await publishPost(pub, viewing.post)),
-                    "“" + viewing.title + "” is published.",
-                  )
-                }
+                onClick={() => void checkAndPublish(viewing)}
               >
                 {viewing.status === "Published" ? "Publish changes" : "Publish"}
               </Button>
@@ -512,43 +574,63 @@ export function PostsScreen() {
                 onClick={() =>
                   run(
                     async () => toPostRow(await unpublishPost(pub, viewing.post)),
-                    "“" + viewing.title + "” is unpublished.",
+                    "“" + viewing.title + "” is off your website.",
                   )
                 }
               >
                 Unpublish
               </Button>
             )}
-            {!canPublish && viewing.status !== "Published" && !viewing.post.reviewRequestedAt && (
+            {!canPublish && canEditPost(publication, viewing.post) && !viewing.post.reviewRequestedAt && (
               <Button
                 disabled={busy}
                 onClick={() =>
                   run(
                     async () => toPostRow(await requestReview(pub, viewing.post)),
-                    "Sent to an editor for review.",
+                    "Sent for review. A Member can publish it.",
                   )
                 }
               >
                 Send for review
               </Button>
             )}
-            <Button
-              variant="danger"
-              disabled={busy}
-              onClick={() => {
-                setError("");
-                setRemoving(viewing);
-                setViewingId(null);
-              }}
-            >
-              Delete
-            </Button>
-            <a className={s.button + " " + s.primary} href={postEditorHref(pub, viewing.id)}>
+            {canDeletePost(publication, viewing.post, me.id) && (
+              <Button
+                variant="danger"
+                disabled={busy}
+                onClick={() => {
+                  setError("");
+                  setRemoving(viewing);
+                  setViewingId(null);
+                }}
+              >
+                Delete
+              </Button>
+            )}
+            <a className={s.button + " " + (canPublish && viewing.canSend ? s.secondary : s.primary)} href={postEditorHref(pub, viewing.id)}>
               Open in editor
               <Icon name="edit" size={14} />
             </a>
+            {canPublish && (viewing.canSend || viewing.post.email?.state === "scheduled") && (
+              <a className={s.button + " " + (viewing.canSend ? s.primary : s.secondary)} href={postSendHref(pub, viewing.id)}>
+                {viewing.canSend ? "Send" : "Scheduled email"}
+                <Icon name="mail" size={14} />
+              </a>
+            )}
           </div>
         </Modal>
+      )}
+      {sampleWarning && (
+        <SampleContentDialog
+          items={sampleWarning.items}
+          emails={sampleWarning.emails}
+          onGoTo={(target) => window.location.assign(postEditorHref(pub, sampleWarning.row.id, target))}
+          onContinue={() => {
+            setSampleWarning(null);
+            void publish(sampleWarning.row);
+          }}
+          onClose={() => setSampleWarning(null)}
+        />
       )}
       {removing && (
         <Modal title="Delete this post?" onClose={() => setRemoving(null)}>

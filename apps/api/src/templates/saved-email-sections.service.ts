@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Membership } from '../access/access.decorators.js';
 import { apiError } from '../common/errors.js';
+import { lockPublication } from '../members/members.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { SavedEmailSectionInput } from './templates.schemas.js';
 
@@ -21,7 +22,7 @@ export class SavedEmailSectionsService {
 
   async create({ publicationId, userId }: Membership, input: SavedEmailSectionInput) {
     return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM publications WHERE id = ${publicationId}::uuid FOR UPDATE`;
+      await lockPublication(tx, publicationId);
       const existing = await tx.emailSectionTemplate.findUnique({ where: { id: input.id } });
       if (existing) {
         if (existing.publicationId !== publicationId) throw apiError(409, 'section_conflict', 'Try saving the section again');

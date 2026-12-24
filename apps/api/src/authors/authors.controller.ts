@@ -36,7 +36,7 @@ export class AuthorsController {
   }
 
   @Post()
-  @RequirePermission('authors.manage')
+  @RequirePermission('authors.guests')
   create(
     @CurrentMembership() m: Membership,
     @Body({ schema: createAuthorSchema }) body: CreateAuthorInput,
@@ -44,8 +44,9 @@ export class AuthorsController {
     return this.authors.create(m, body);
   }
 
-  /** Editors+ edit any profile; writers only their own (checked in the service). */
+  /** Contributors edit guests and their own profile (checked in the service). */
   @Patch(':authorId')
+  @RequirePermission('authors.guests')
   update(
     @CurrentMembership() m: Membership,
     @Param('authorId', { schema: uuidParam }) authorId: string,

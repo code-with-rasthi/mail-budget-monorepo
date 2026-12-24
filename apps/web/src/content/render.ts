@@ -11,7 +11,7 @@ import { dividerLabel, dividerLine, dividerPaint, type DividerPaint } from "../p
 import { emailPadding, paddingDeclaration, paddingLimit, paddingNumber, PADDING_SIDES, safePaddingUnit } from "../puck/shared/padding.ts";
 import { emailColumnsTable, newsletterColumnSlots, newsletterColumnWidths } from "./columns.ts";
 import { postEmailImageWidth, postImageStyle } from "./post-image-style.ts";
-import { FIRST_NAME_TAG, firstNameAttributes, firstNameFallback, firstNameMarkup, firstNameOwner } from "../puck/shared/first-name.ts";
+import { FIRST_NAME_PLACEHOLDER, FIRST_NAME_TAG, firstNameAttributes, firstNameFallback, firstNameMarkup, firstNameOwner } from "../puck/shared/first-name.ts";
 
 export const escapeContent = (value: unknown) =>
   String(value ?? "").replace(
@@ -186,7 +186,11 @@ export function renderRichText(
     const field = firstNameAttributes(attributes);
     if (!field || field.owner !== owner || hasFirstName) return original;
     hasFirstName = true;
-    return options.canvas ? markup : escapeContent(options.firstName?.trim() || firstNameFallback(decodeEntities(field.fallback)));
+    if (options.canvas) return markup;
+    const fallback = escapeContent(firstNameFallback(decodeEntities(field.fallback)));
+    if (options.firstName === FIRST_NAME_PLACEHOLDER)
+      return `{{first_name|${fallback.replace(/[{}|]/g, "")}}}`;
+    return options.firstName?.trim() ? escapeContent(options.firstName.trim()) : fallback;
   });
   return (source.match(/<[^>]*>|[^<]+|</g) ?? [])
     .map((token) => {
@@ -345,9 +349,13 @@ export function renderBody(
             issues.push({ blockId: p.id, message: `${p.name ?? "YouTube video"}: enter a valid YouTube URL.` });
           html = video ?? "<p>Add a YouTube URL</p>";
         } else if (node.type === "BodyButton") {
+          const blank = !String(p.href ?? "").trim();
+          // A template's button the writer didn't link would lead nowhere on the site.
+          // Emails get the post's address instead: see linkBlankButtons.
+          if (blank && !email) return "";
           const source = contentUrl(p.href, { web: !email || preview, baseUrl });
           const href = source && (resolveHref?.(source) ?? source);
-          if (!href)
+          if (!href && !blank)
             issues.push({ blockId: p.id, message: `${p.name ?? "Button"}: enter a valid link.` });
           const colors = bodyButtonColors(p.style);
           const button = resolvePalettePaint(colors, appearance ?? emailAppearance);

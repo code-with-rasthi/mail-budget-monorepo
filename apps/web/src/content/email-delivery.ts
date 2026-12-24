@@ -4,15 +4,9 @@ import { renderNewsletter } from "../puck/newsletter/render.ts";
 import { hasUnsubscribe } from "../puck/newsletter/widgets.ts";
 import type { EmailFooterPublication } from "../puck/newsletter/footer";
 import { visibleEmailBlocks, type EmailMasthead } from "../puck/newsletter/masthead.ts";
-import { audienceBlocker, type CampaignAudienceStatus } from "../dashboard/campaign-audience-model.ts";
+import { audienceBlocker, type CampaignAudience, type CampaignAudienceStatus, type CampaignTier } from "../dashboard/campaign-audience-model.ts";
 
-export const EMAIL_AUDIENCES = {
-  EVERYONE: "All readers",
-  FREE: "Free readers",
-  PAID: "Paid readers",
-} as const;
-
-export type EmailAudience = keyof typeof EMAIL_AUDIENCES;
+export type EmailAudience = CampaignTier;
 
 export const POST_DESTINATIONS = {
   both: "Website and email",
@@ -51,15 +45,22 @@ export type EmailDeliveryStatus = {
   deliveredCount?: number;
   bouncedCount?: number;
   message?: string;
+  /** What was sent, which the open draft may no longer match. */
+  subject?: string;
+  audience?: CampaignAudience;
+  /** It failed before anyone was emailed, so the post can be sent again from the start. */
+  canStartOver?: boolean;
 };
 
-/** The editor supplies these operations once the delivery API is available. */
+/** The operations behind the Send window. */
 export type EmailDeliveryActions = {
   sendTest: (recipients: string[]) => Promise<void>;
   send: (request: EmailDispatch) => Promise<EmailDeliveryStatus>;
   getStatus: (id: string) => Promise<EmailDeliveryStatus>;
-  cancel?: (id: string) => Promise<EmailDeliveryStatus>;
-  reschedule?: (id: string, timing: { scheduledAt: string; timeZone: string }) => Promise<EmailDeliveryStatus>;
+  cancel: (id: string) => Promise<EmailDeliveryStatus>;
+  /** Continues a failed email with the readers it didn't reach. */
+  retry: (id: string) => Promise<EmailDeliveryStatus>;
+  reschedule: (id: string, timing: { scheduledAt: string; timeZone: string }) => Promise<EmailDeliveryStatus>;
 };
 
 export type DeliveryCheck = {
@@ -144,6 +145,9 @@ export function reviewEmail(design: NewsletterDesign, article: ArticleDocument, 
   return { subject: result.subject, checks };
 }
 
+/** The API's limit for one test. */
+export const MAX_TEST_RECIPIENTS = 5;
+
 export function testRecipients(values: string[]) {
   const addresses = values.map((value) => value.trim());
   if (!addresses.length || addresses.some((value) => !/^[^\s@,<>]+@[^\s@,<>]+\.[^\s@,<>]+$/.test(value) || value.length > 254)) {
@@ -151,6 +155,9 @@ export function testRecipients(values: string[]) {
   }
   if (new Set(addresses.map((address) => address.toLowerCase())).size !== addresses.length) {
     return { error: "Enter each email address once." };
+  }
+  if (addresses.length > MAX_TEST_RECIPIENTS) {
+    return { error: `Send a test to ${MAX_TEST_RECIPIENTS} addresses at most.` };
   }
   return { addresses };
 }
@@ -166,6 +173,11 @@ function wallTime(format: Intl.DateTimeFormat, instant: number) {
 
 export function localDateKey(date: Date, timeZone: string) {
   return new Date(wallTime(dateTimeFormatter(timeZone), date.valueOf())).toISOString().slice(0, 10);
+}
+
+/** The time of day in a time zone, as a time field holds it: "09:00". */
+export function localTimeKey(date: Date, timeZone: string) {
+  return new Date(wallTime(dateTimeFormatter(timeZone), date.valueOf())).toISOString().slice(11, 16);
 }
 
 export function scheduleTime(date: string, time: string, timeZone: string, now = Date.now()) {

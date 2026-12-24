@@ -17,7 +17,7 @@ export function OnboardingShell({ children }: { children: ReactNode }) {
       </div>
       <main className={s.onboardingSide}>
         <div className={s.onboardingContent}>
-          <span className={s.onboardingMark} role="img" aria-label="Mail Budget">
+          <span className={s.onboardingMark} role="img" aria-label="Publinn">
             <BrandMark />
           </span>
           {children}

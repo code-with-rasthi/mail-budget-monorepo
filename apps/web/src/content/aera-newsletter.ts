@@ -83,26 +83,26 @@ function feedbackChoice(index: number, choice: string): Block {
 }
 
 const contents = [
-  "Why empty rooms make us feel calm",
-  "Briefly: four things worth knowing",
-  "Partner: Northline Studio",
-  "Seen this month",
-  "Four things we are using",
-  "Before you go",
+  "Your main story headline",
+  "Briefly: a line about your short updates",
+  "Partner: your partner’s name",
+  "Seen: a line about your photos",
+  "Using: a line about your recommendations",
+  "Before you go: a line about your closing question",
 ];
 const briefs = [
-  ["A museum with no walls opens in Lisbon.", "The collection sits in a public park and is free to visit."],
-  ["The colour of the year is a quiet grey.", "Calm tones are showing up in interiors again this year."],
-  ["Libraries are lending tools, not just books.", "Drills, sewing machines, and cameras sit alongside the usual loans."],
-  ["Offices are getting smaller and greener.", "More room for plants and collaboration, with fewer desks."],
+  ["Your first short headline goes here.", "Sum up this story in one sentence, with one fact you have checked."],
+  ["Your second short headline goes here.", "Tell readers what happened and why you noticed it."],
+  ["Your third short headline goes here.", "Add one useful detail, and a link if there is more to read."],
+  ["Your fourth short headline goes here.", "Finish with something lighter, or delete this story."],
 ];
 const gallery = [
-  [aeraAssets.sculpture, "A new steel sculpture in Oslo."],
-  [aeraAssets.portrait, "Colour returns to fashion week."],
-  [aeraAssets.glassTower, "Glass towers, softer edges."],
+  [aeraAssets.sculpture, "A polished steel sculpture", "Write a caption for your first photo."],
+  [aeraAssets.portrait, "A person in woven clothes holding a painted bowl", "Write a caption for your second photo."],
+  [aeraAssets.glassTower, "Glass towers seen from below", "Write a caption for your third photo."],
 ];
-const galleryCards = gallery.map(([src, caption], index) => [
-  photo("gallery-" + index, src, caption),
+const galleryCards = gallery.map(([src, alt, caption], index) => [
+  photo("gallery-" + index, src, alt),
   text("caption-" + index, "Caption", "<p>" + caption + "</p>", { fontSize: 11 }),
 ]);
 
@@ -119,7 +119,7 @@ export const aeraNewsletterTemplate: NewsletterDesign & { id: string; descriptio
           id: "aera-email-intro", name: "Good morning", style: { ...plain, background: white, padding: inset },
           content: [
             heading("greeting", "Good morning.", "h1"),
-            text("opening", "Introduction", "<p>This month is about making room in our homes, our cities, and our days. Six short sections, about eight minutes to read.</p>"),
+            text("opening", "Introduction", "<p>Introduce this edition in two or three sentences. Say what it is about and roughly how long it takes to read.</p>"),
             line("contents-line"),
             ...contents.map((label, index) => text("contents-" + index, label,
               `<p>(0${index + 1}) &nbsp; <strong>${label}</strong></p>`, { color: black })),
@@ -128,10 +128,10 @@ export const aeraNewsletterTemplate: NewsletterDesign & { id: string; descriptio
       },
       section("lead", "01", "Lead", [
         photo("lead-photo", aeraAssets.oceanRoom, "An empty room with a wide window overlooking the ocean"),
-        heading("lead-title", "Why empty rooms make us feel calm"),
-        text("lead-intro", "Lead story", "<p>Designers call it negative space. It gives the eye a place to rest. The same idea works on screens, pages, and calendars.</p><p><strong>Key points</strong></p>"),
-        list("lead-points", ["Clear one surface before you buy anything new.", "Give the room one view to look toward.", "Leave a little space between the things you keep."]),
-        text("lead-close", "Why it matters", "<p><strong>Why it matters:</strong> Most of us add things to feel better. Making more room might work better.</p>"),
+        heading("lead-title", "Your main story headline goes here"),
+        text("lead-intro", "Lead story", "<p>Write two or three sentences about your main story. Say what happened, who it affects, and what readers will learn.</p><p><strong>Key points</strong></p>"),
+        list("lead-points", ["Add the first thing readers should remember.", "Add a second point that supports your story.", "Add a third point, or delete this line."]),
+        text("lead-close", "Why it matters", "<p><strong>Why it matters:</strong> Explain in one or two sentences why this story matters to your readers.</p>"),
       ], light),
       section("briefly", "02", "Briefly", briefs.flatMap(([title, copy], index) => [
         text("brief-" + index, title, `<p><strong>${title}</strong><br>${copy}</p>`),
@@ -139,9 +139,9 @@ export const aeraNewsletterTemplate: NewsletterDesign & { id: string; descriptio
       ])),
       section("partner", "03", "Partner", [
         photo("partner-photo", aeraAssets.aboutCity, "Modern glass buildings seen across a city park"),
-        heading("partner-title", "Architecture tours for curious minds"),
-        text("partner-intro", "Partner story", "<p>Northline Studio runs small walking tours of the buildings that shaped modern cities, led by working architects.</p>"),
-        list("partner-points", ["Small walking groups", "Routes through modern streets and public spaces", "Time for questions at every stop"]),
+        heading("partner-title", "Your partner’s headline goes here"),
+        text("partner-intro", "Partner story", "<p>Describe your partner in one or two sentences. Say what they offer and why your readers might like it.</p>"),
+        list("partner-points", ["Add one thing your partner offers", "Add a second detail that helps readers decide", "Add a third detail, or delete this line"]),
       ], light),
       section("seen", "04", "Seen", [
         {
@@ -156,16 +156,16 @@ export const aeraNewsletterTemplate: NewsletterDesign & { id: string; descriptio
         },
       ]),
       section("using", "05", "Using", [
-        heading("using-title", "Four things we are using this month"),
+        heading("using-title", "A headline for this list"),
         list("using-list", [
-          "<strong>Linen notebook</strong> – plain pages, no dates",
-          "<strong>Sunrise lamp</strong> – wake with light instead of noise",
-          "<strong>Quiet mode</strong> – one setting that hides every badge",
-          "<strong>Ten-minute timer</strong> – tidy one surface a day",
+          "<strong>First item</strong> – say what it is and why you like it",
+          "<strong>Second item</strong> – say how you use it",
+          "<strong>Third item</strong> – say who it is good for",
+          "<strong>Fourth item</strong> – add one short tip",
         ]),
       ], light),
       section("before-you-go", "06", "Before you go", [
-        heading("feedback-title", "Was this edition useful?"),
+        heading("feedback-title", "Ask your readers a short question"),
         {
           type: "BodyColumns",
           props: {
@@ -173,20 +173,20 @@ export const aeraNewsletterTemplate: NewsletterDesign & { id: string; descriptio
             columnLayout: { desktop: [33.34, 33.33, 33.33], tablet: [33.34, 33.33, 33.33], mobile: [100] },
             stackOnMobile: true,
             style: { ...plain, gap: 8 },
-            left: [feedbackChoice(1, "Yes, very")],
-            right: [feedbackChoice(2, "It was OK")],
-            third: [feedbackChoice(3, "Not really")],
+            left: [feedbackChoice(1, "First answer")],
+            right: [feedbackChoice(2, "Second answer")],
+            third: [feedbackChoice(3, "Third answer")],
           },
         },
-        text("sign-off", "Sign-off", "<p>Reply with your choice and tell us what you’d like to see next.</p><p>Until next month,<br><strong>The Aera team</strong></p>"),
+        text("sign-off", "Sign-off", "<p>Ask readers to reply with one of the answers above. Then add a line about your next edition.</p><p>Write your sign-off here,<br><strong>Your name</strong></p>"),
       ]),
     ],
   },
   email: {
     root: {
       props: {
-        subject: "Aera — Making room",
-        preheader: "Six short sections about space, design, and slowing down.",
+        subject: "Your email subject goes here",
+        preheader: "Write one short line that tells readers what is inside.",
         layoutVersion: 2,
       },
     },
@@ -195,20 +195,20 @@ export const aeraNewsletterTemplate: NewsletterDesign & { id: string; descriptio
         {
           type: "EmailColumns",
           props: {
-            id: "aera-email-masthead", name: "AERA masthead",
+            id: "aera-email-masthead", name: "Masthead",
             columnLayout: { desktop: [65, 35] }, stackOnMobile: false,
             style: emailStyle({ background: black, verticalAlign: "middle", padding: 20, paddingLeft: inset, paddingRight: inset, gap: 12 }),
             left: [{
               type: "EmailText",
               props: {
-                id: "aera-email-wordmark", name: "AERA", text: "AERA",
+                id: "aera-email-wordmark", name: "Publication name", text: "YOUR BRAND",
                 style: emailStyle({ padding: 0, background: black, color: white, fontSize: 25, weight: "Bold", letterSpacing: 2 }),
               },
             }],
             right: [{
               type: "EmailText",
               props: {
-                id: "aera-email-credit", name: "Mailbudget credit", text: "Powered by\nMailbudget",
+                id: "aera-email-credit", name: "Publinn credit", text: "Powered by\nPublinn",
                 style: emailStyle({ padding: 0, background: black, color: white, fontSize: 11, align: "right" }),
               },
             }],

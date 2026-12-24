@@ -1,10 +1,12 @@
 import { Module } from '@nestjs/common';
 import { AssetsModule } from '../assets/assets.module.js';
+import { EmailModule } from '../email/email.module.js';
+import { SegmentsModule } from '../segments/segments.module.js';
 import { PostsController } from './posts.controller.js';
 import { PostsService } from './posts.service.js';
 
 @Module({
-  imports: [AssetsModule],
+  imports: [AssetsModule, EmailModule, SegmentsModule],
   controllers: [PostsController],
   providers: [PostsService],
 })

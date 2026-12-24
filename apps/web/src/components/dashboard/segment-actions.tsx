@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useId, useRef, useState, type ReactNode } from "react";
+import { can } from "@/dashboard/access";
 import { useDashboard } from "@/dashboard/store";
 import { useSegmentsApi } from "@/dashboard/segment-source";
 import {
@@ -71,7 +72,7 @@ export function SegmentAction({
         filters={{ segmentId: segment.id }}
         segment={{ name: segment.name, count: segment._count.members }}
         close={close}
-        canExportRecords
+        canExportRecords={can(publication, "subscribers.exportRecords")}
         notify={(detail) => notify("Your file is ready", { publicationId, path: pathname, detail })}
       />
     );
@@ -537,6 +538,7 @@ export function SegmentMenu({
   duplicating?: boolean;
   disabled?: boolean;
 }) {
+  const { publication } = useDashboard();
   const path = segmentPath + "/" + segment.id;
   return (
     <ActionPopover
@@ -556,9 +558,11 @@ export function SegmentMenu({
       <button type="button" onClick={() => select("duplicate")}>
         <Icon name="copy" size={16} /> Duplicate
       </button>
-      <button type="button" onClick={() => select("export")}>
-        <Icon name="download" size={16} /> Export
-      </button>
+      {can(publication, "subscribers.export") && (
+        <button type="button" onClick={() => select("export")}>
+          <Icon name="download" size={16} /> Export
+        </button>
+      )}
       <hr />
       <button type="button" className={css.deleteMenuItem} onClick={() => select("remove")}>
         <Icon name="trash" size={16} /> {row ? "Delete" : "Delete segment"}
@@ -574,6 +578,7 @@ export function SegmentReaderActions({
   select: (action: SegmentActionName) => void;
   disabled?: boolean;
 }) {
+  const { publication } = useDashboard();
   return (
     <ActionPopover
       label="Reader actions"
@@ -583,13 +588,17 @@ export function SegmentReaderActions({
       <button type="button" onClick={() => select("untag")}>
         <Icon name="tag" size={16} /> Remove a tag
       </button>
-      <hr />
-      <button type="button" className={css.deleteMenuItem} onClick={() => select("unsubscribe")}>
-        <Icon name="mail" size={16} /> Unsubscribe readers
-      </button>
-      <button type="button" className={css.deleteMenuItem} onClick={() => select("delete")}>
-        <Icon name="trash" size={16} /> Delete subscriber records
-      </button>
+      {can(publication, "subscribers.remove") && (
+        <>
+          <hr />
+          <button type="button" className={css.deleteMenuItem} onClick={() => select("unsubscribe")}>
+            <Icon name="mail" size={16} /> Unsubscribe readers
+          </button>
+          <button type="button" className={css.deleteMenuItem} onClick={() => select("delete")}>
+            <Icon name="trash" size={16} /> Delete subscriber records
+          </button>
+        </>
+      )}
     </ActionPopover>
   );
 }

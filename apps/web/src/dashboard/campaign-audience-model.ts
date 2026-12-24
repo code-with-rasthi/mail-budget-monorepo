@@ -63,6 +63,8 @@ export const readerCount = (count: number, sample = false) =>
   `${count.toLocaleString()} ${sample ? "sample " : ""}${count === 1 ? "reader" : "readers"}`;
 
 export type CampaignAudienceStatus = {
+  /** Sample segments and readers, which no email may go to. */
+  sample?: boolean;
   saving: boolean;
   saveError?: string;
   missing: boolean;
@@ -71,7 +73,8 @@ export type CampaignAudienceStatus = {
   count?: number;
 };
 
-export function audienceBlocker({ saving, saveError, missing, error, count }: CampaignAudienceStatus): { message: string; pending?: boolean } | undefined {
+export function audienceBlocker({ sample, saving, saveError, missing, error, count }: CampaignAudienceStatus): { message: string; pending?: boolean } | undefined {
+  if (sample) return { message: "This audience is sample data, so this email can’t be sent." };
   if (saving) return { message: "Saving the audience…", pending: true };
   if (saveError) return { message: "Your audience change wasn’t saved. Open “Who gets it” to try again, or cancel there to keep the current audience." };
   if (missing) return { message: "This audience uses a segment that’s no longer available. Choose who gets it again." };

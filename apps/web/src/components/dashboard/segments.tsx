@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { can } from "@/dashboard/access";
 import { useDashboard } from "@/dashboard/store";
 import { ApiError } from "@/lib/api";
 import {
@@ -20,6 +21,7 @@ import {
 } from "@/dashboard/segments-api";
 import { useSegmentsApi } from "@/dashboard/segment-source";
 import { Icon } from "./icon";
+import { NoAccess } from "./no-access";
 import { SegmentAction, SegmentMenu, SegmentReaderActions, type SegmentActionName } from "./segment-actions";
 import { ReaderAvatar, SegmentEditor } from "./segment-editor";
 import { segmentDescription } from "./segment-editor-model";
@@ -57,16 +59,7 @@ const status: Record<SegmentMember["status"], string> = {
 
 function Access({ children }: { children: ReactNode }) {
   const { publication } = useDashboard();
-  return publication.role === "Owner" || publication.role === "Admin" ? (
-    children
-  ) : (
-    <Panel>
-      <Empty
-        title="Segments require subscriber access"
-        description="An owner or admin can manage segments for this publication."
-      />
-    </Panel>
-  );
+  return can(publication, "subscribers.manage") ? children : <NoAccess publication={publication} />;
 }
 
 function DelayedSkeleton({ children }: { children: ReactNode }) {
@@ -573,7 +566,9 @@ function SegmentDetail({
             {back}
             <div className={s.actions}>
               <SegmentMenu segment={segment} select={setAction} disabled={stale} />
-              <Button disabled={stale} onClick={() => setAction("export")}>Export</Button>
+              {can(publication, "subscribers.export") && (
+                <Button disabled={stale} onClick={() => setAction("export")}>Export</Button>
+              )}
               <Button disabled={stale} onClick={() => setEditing(true)}>Edit</Button>
               {segment.type === "MANUAL" && (
                 <Button disabled={stale} onClick={() => setImportOpen(true)}>Add subscribers</Button>

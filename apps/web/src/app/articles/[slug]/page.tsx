@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { LocalArticleView } from "@/content/local-article";
 export const metadata = {
-  title: "Local article preview · Budgetly",
+  title: "Local article preview · Publinn",
   robots: { index: false, follow: false },
 };
 async function Article({ params }: { params: Promise<{ slug: string }> }) {

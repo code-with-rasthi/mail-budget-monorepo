@@ -26,7 +26,7 @@ import {
   type WebsiteProps,
   type WebsiteRoot,
 } from "./model";
-import { queryArticles, safeWebsiteLink, type PostQuery } from "./queries";
+import { safeWebsiteLink, type PostQuery } from "./queries";
 import {
   defaultWebsiteMenu as defaultMenu,
   defaultWebsiteVideos as demoVideos,
@@ -37,7 +37,7 @@ import { footerOverlapInsets, layoutSharedFooter } from "./site-part-layout";
 import { overlapLength } from "../shared/margin";
 import { carouselFieldVisible, carouselSettingVisible } from "../shared/inspector-controls";
 import { defaultArchive, archiveSearchOptions } from "./archive";
-import { articlesForSource, sourcePublicationId, type ArticleDataSource } from "./article-source";
+import { sectionArticles, type ArticleDataSource } from "./article-source";
 import styles from "./website-blocks.module.css";
 import { ArticleWidget } from "../../content/website-blocks";
 import { gridColumnStyles, websiteColumnTracks } from "../shared/grid";
@@ -1305,19 +1305,17 @@ function QueriedPosts({
 >) {
   const env = useWebsiteEnvironment();
   const settings = { ...defaultArchive, ...archive };
+  const { posts, sample } = sectionArticles(dataSource, query, env);
   return (
     <PostsWidget
       key={JSON.stringify([query, layout, dataSource, settings])}
-      posts={queryArticles(articlesForSource(dataSource, env), query, sourcePublicationId(dataSource, env.publicationId), env.article)}
+      posts={posts}
       layout={layout}
       showMeta={showMeta}
       radius={cardRadius}
       cardAppearance={cardAppearance}
       archive={settings}
-      placeholder={Boolean(
-        (dataSource === "placeholder" && env.placeholderArticles) ||
-        (dataSource === "demo" && env.demoArticles) || dataSource === "shared-demo",
-      )}
+      placeholder={sample}
     />
   );
 }
@@ -1336,7 +1334,7 @@ function QueriedCarousel({
   return (
     <CarouselWidget
       source={source}
-      posts={queryArticles(articlesForSource(dataSource, env), query, sourcePublicationId(dataSource, env.publicationId), env.article)}
+      posts={sectionArticles(dataSource, query, env).posts}
       videos={videos}
       settings={settings}
       name={name}

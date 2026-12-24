@@ -26,7 +26,7 @@ const lora = Lora({ variable: "--font-site-lora", subsets: ["latin"], preload: f
 const spaceGrotesk = Space_Grotesk({ variable: "--font-site-space-grotesk", subsets: ["latin"], preload: false });
 
 export const metadata: Metadata = {
-  title: "mail-budget",
+  title: "Publinn",
   description: "Newsletter platform",
 };
 

@@ -4,12 +4,13 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import { EditorIcon, type IconName } from "../components/editor/editor-icon";
 import { EmailSendCalendar } from "./email-send-calendar";
 import {
-  destinationChannels, EMAIL_AUDIENCES, localDateKey, POST_DESTINATIONS, postDestination, reviewEmail, scheduleTime, sendBlocker, testRecipients,
-  type DeliveryCheck, type EmailAudience, type EmailDeliveryActions, type EmailDeliveryStatus, type EmailDispatch, type PostDestination,
+  destinationChannels, localDateKey, localTimeKey, MAX_TEST_RECIPIENTS, POST_DESTINATIONS, postDestination, reviewEmail, scheduleTime, sendBlocker, testRecipients,
+  type DeliveryCheck, type EmailDeliveryActions, type EmailDeliveryStatus, type EmailDispatch, type PostDestination,
 } from "./email-delivery";
 import { CampaignAudienceControl, type CampaignAudienceState } from "../components/dashboard/campaign-audience";
-import { readerCount } from "../dashboard/campaign-audience-model";
+import { audienceLabel, readerCount } from "../dashboard/campaign-audience-model";
 import { useSegmentsApi } from "../dashboard/segment-source";
+import { deviceTimeZone, suggestedTimeZone } from "../lib/email-status";
 import type { ArticleDocument, NewsletterDesign } from "./model";
 import type { EmailFooterPublication } from "../puck/newsletter/footer";
 import shell from "../components/editor/editor-shell.module.css";
@@ -22,27 +23,31 @@ export type DeliveryPost = {
   publicationId: string;
   audience: CampaignAudienceState;
   live: boolean;
+  /** It already has an email, so it can't become web only. */
+  emailed: boolean;
   onDestination: (channels: ReturnType<typeof destinationChannels>) => void;
   onPublish: () => void;
   onRetrySave: () => void;
 };
 
 export function EmailDeliveryDialog({ design, article, publication, timeZone, testAddress = "", post, saveError, saving, writable, actions,
-  initial = "review", onClose, onFix, onWriteAnother }: {
+  initial = "review", initialStatus, notes, onClose, onFix, onWriteAnother }: {
   design: NewsletterDesign;
   article: ArticleDocument;
   publication?: EmailFooterPublication;
   timeZone?: string;
   testAddress?: string;
-  /** Unset for drafts that only exist in this browser. */
-  post?: DeliveryPost;
+  post: DeliveryPost;
   saveError?: string;
   /** The draft has edits that are still being saved. */
   saving?: boolean;
   writable: boolean;
-  /** Without these, the email can be reviewed but not sent, tested or scheduled. */
-  actions?: EmailDeliveryActions;
+  actions: EmailDeliveryActions;
   initial?: "review" | "test";
+  /** The email this post already has. The dialog opens on it instead of the checks. */
+  initialStatus?: EmailDeliveryStatus;
+  /** What else happens when the post is sent, shown before the Send button. */
+  notes?: ReactNode;
   onClose: () => void;
   onFix: (check: DeliveryCheck) => void;
   onWriteAnother?: () => void;
@@ -52,37 +57,30 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
   const titleId = useId();
   const url = typeof window === "undefined" ? undefined : window.location.origin;
   const review = useMemo(() => reviewEmail(design, article, publication, url), [design, article, publication, url]);
-  const [screen, setScreen] = useState<Screen>(actions ? initial : "review");
+  const [screen, setScreen] = useState<Screen>(initial === "review" && initialStatus ? "status" : initial);
   const [acceptedWarnings, setAcceptedWarnings] = useState(false);
   const [addresses, setAddresses] = useState([testAddress]);
   const [testFrom, setTestFrom] = useState<"review" | "editor">(initial === "test" ? "editor" : "review");
-  const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  const [zone, setZone] = useState(() => {
-    try {
-      return timeZone ? new Intl.DateTimeFormat(undefined, { timeZone }).resolvedOptions().timeZone : localZone;
-    } catch {
-      return localZone;
-    }
-  });
+  const localZone = deviceTimeZone();
+  const [zone, setZone] = useState(() => suggestedTimeZone(timeZone));
   const [date, setDate] = useState(() => localDateKey(new Date(Date.now() + 86_400_000), zone));
   const [time, setTime] = useState("09:00");
   const [when, setWhen] = useState<"now" | "later">("later");
-  const [status, setStatus] = useState<EmailDeliveryStatus>();
-  const [now, setNow] = useState(0);
+  const [status, setStatus] = useState(initialStatus);
+  const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [error, setError] = useState("");
   const problems = review.checks.filter((item) => item.tone !== "pass");
   const blocked = problems.some((item) => item.tone === "blocking");
   const needsReview = problems.length > 0 && (!acceptedWarnings || blocked);
-  const selection = post?.audience;
-  const audience: EmailAudience = selection?.audience?.audience ?? "EVERYONE";
-  const locked = busy || !!selection?.saving;
+  const selection = post.audience;
+  const locked = busy || selection.saving;
   const destination = postDestination(article);
-  const webOnly = !!post && destination === "web";
+  const webOnly = destination === "web";
   const draftBlocker = sendBlocker({ saveError, saving });
   const blocker = draftBlocker ?? sendBlocker({}, selection);
-  const count = blocker ? undefined : selection?.count;
+  const count = blocker ? undefined : selection.count;
   const cancelBy = status?.canCancelUntil;
   const secondsLeft = cancelBy ? Math.max(0, Math.ceil((Date.parse(cancelBy) - now) / 1000)) : 0;
 
@@ -102,7 +100,7 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
     return () => window.clearTimeout(timer);
   }, [cancelBy, now, secondsLeft]);
   useEffect(() => {
-    if (!actions || !status?.id || (screen !== "status" && screen !== "results") || status.state === "cancelled") return;
+    if (!status?.id || (screen !== "status" && screen !== "results") || status.state === "cancelled") return;
     let active = true;
     let pending = false;
     const refresh = async () => {
@@ -110,7 +108,10 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
       pending = true;
       try {
         const next = await actions.getStatus(status.id);
-        if (active && !busyRef.current) setStatus((current) => current?.state === "cancelled" ? current : next);
+        if (active && !busyRef.current) {
+          setNow(Date.now());
+          setStatus((current) => current?.state === "cancelled" ? current : next);
+        }
       } catch {
         // Keep the last known status during a temporary connection failure.
       } finally {
@@ -142,8 +143,7 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
   }
 
   function sendTest() {
-    if (!actions) return;
-    if (draftBlocker) { setError(draftBlocker.message); return; }
+    if (draftBlocker && !draftBlocker.pending) { setError(draftBlocker.message); return; }
     const validation = testRecipients(addresses);
     if (!validation.addresses) { setError(validation.error); return; }
     const recipients = validation.addresses;
@@ -155,15 +155,23 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
   }
 
   function dispatch(timing?: Timing) {
+    // A scheduled email keeps the content and audience it has.
+    if (timing && status?.state === "scheduled") {
+      change((id) => actions.reschedule(id, timing));
+      return;
+    }
     if (blocker) { setError(blocker.message); return; }
-    if (!actions || !count || webOnly || needsReview) return;
+    if (!selection.audience || !count || webOnly || needsReview) return;
+    const { audience } = selection.audience;
     const request: EmailDispatch = timing
       ? { audience, warningsAccepted: acceptedWarnings, when: "later", ...timing }
       : { audience, warningsAccepted: acceptedWarnings, when: "now" };
     void run(async () => {
-      const next = timing && status?.state === "scheduled" && actions.reschedule
-        ? await actions.reschedule(status.id, timing)
-        : await actions.send(request);
+      const next = await actions.send(request).catch((problem) => {
+        // The readers may have changed since they were counted.
+        selection.refresh();
+        throw problem;
+      });
       setNow(Date.now());
       setStatus(next);
       go("status");
@@ -177,10 +185,32 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
     dispatch(value);
   }
 
-  function stopSending() {
-    const cancel = actions?.cancel;
-    if (!cancel || !status || !secondsLeft) return;
-    void run(async () => setStatus(await cancel(status.id)));
+  function change(operation: (id: string) => Promise<EmailDeliveryStatus>) {
+    if (!status) return;
+    void run(async () => {
+      const next = await operation(status.id);
+      setNow(Date.now());
+      setStatus(next);
+      go("status");
+    });
+  }
+
+  function changeTime() {
+    if (status?.scheduledAt) {
+      const planned = new Date(status.scheduledAt);
+      const plannedZone = status.timeZone ?? zone;
+      setZone(plannedZone);
+      setDate(localDateKey(planned, plannedZone));
+      setTime(localTimeKey(planned, plannedZone));
+    }
+    setWhen("later");
+    go("schedule");
+  }
+
+  function startOver() {
+    setStatus(undefined);
+    selection.refresh();
+    go("review");
   }
 
   function close() {
@@ -198,9 +228,11 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
 
   const readers = count === undefined ? undefined : readerCount(count, !useSegmentsApi);
   const sendLabel = readers ? `Send to ${readers}` : "Send email";
-  const canSend = !!actions && !!count && writable && !busy;
+  const canSend = !!count && writable && !busy;
   const formatDate = (day: string) => new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
   const showStatus = screen === "status" && status;
+  const sent = status?.audience && audienceLabel(status.audience, selection.segments);
+  const sentTo = sent && ["To " + sent.label, sent.details].filter(Boolean).join(" · ");
   const statusText = status?.state === "scheduled" && status.scheduledAt
     ? new Date(status.scheduledAt).toLocaleString(undefined, { dateStyle: "full", timeStyle: "short", timeZone: status.timeZone })
     : undefined;
@@ -208,7 +240,7 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
       : needsReview ? `${problems.length} ${problems.length === 1 ? "thing" : "things"} to fix first`
       : blocker && !blocker.pending ? "Not ready to send" : "Ready to send"
     : screen === "test" ? "Send a test"
-    : screen === "test-result" ? "Test email submitted"
+    : screen === "test-result" ? "Test email sent"
     : screen === "schedule" ? "When should it go out?"
     : screen === "results" ? "Delivery results"
     : status?.state === "scheduled" ? "Your email is scheduled"
@@ -245,7 +277,7 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
               : problems.length ? "You chose to continue with the warnings below." : "Everything looks good."}</p>
             {saveError && <div className={styles.saveProblem}>
               <p className={styles.error} role="alert">{saveError}</p>
-              {post && writable && <button type="button" onClick={post.onRetrySave}>Try saving again</button>}
+              {writable && <button type="button" onClick={post.onRetrySave}>Try saving again</button>}
             </div>}
             {!webOnly && <ul className={styles.checks} aria-label="Pre-send checks">
               {orderedChecks.map((item) => <li key={item.kind} data-warning={item.tone !== "pass" || undefined}>
@@ -254,22 +286,21 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
                 {item.fix && <button type="button" disabled={locked} onClick={() => fix(item)}>{item.fix.label}</button>}
               </li>)}
             </ul>}
-            {post && <div className={styles.fields}>
+            <div className={styles.fields}>
               {!webOnly && <div className={styles.audience}>
                 <CampaignAudienceControl compact publicationId={post.publicationId} state={post.audience} disabled={!writable || busy} />
               </div>}
               <label>Post to<select value={destination} disabled={!writable || locked}
                 onChange={(event) => post.onDestination(destinationChannels(event.target.value as PostDestination))}>
-                {Object.entries(POST_DESTINATIONS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                {Object.entries(POST_DESTINATIONS).map(([key, label]) =>
+                  <option key={key} value={key} disabled={key === "web" && post.emailed}>{label}</option>)}
               </select></label>
-            </div>}
+            </div>
             {!webOnly && !saveError && blocker && <div className={styles.saveProblem} role="status">
               <p className={blocker.pending ? undefined : styles.error}>{blocker.message}</p>
-              {!draftBlocker && selection?.error && !selection.saving && !selection.saveError && !selection.missing && <button type="button" onClick={selection.refresh}>Try again</button>}
+              {!draftBlocker && !selection.sample && selection.error && !selection.saving && !selection.saveError && !selection.missing && <button type="button" onClick={selection.refresh}>Try again</button>}
             </div>}
-            {!webOnly && !actions && <p className={styles.hint}><EditorIcon name="alert" size={15} />{post
-              ? `Email sending isn’t connected yet, so you can’t send, test or schedule.${blocker ? "" : " Your draft and audience are saved."}`
-              : "This draft is only in this browser, so it can be reviewed here but not emailed."}</p>}
+            {!webOnly && !needsReview && notes && <div className={styles.notes}>{notes}</div>}
             {webOnly ? <Actions>
               <button type="button" className={shell.pagePrimary} disabled={!writable || locked || !!saveError} onClick={post.onPublish}>
                 {post.live ? "Publish changes on the web" : "Publish on the web"}
@@ -280,7 +311,7 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
             </Actions> : <Actions>
               <button type="button" className={styles.schedule} aria-label="Schedule this email" title="Schedule" disabled={!canSend}
                 onClick={() => { setWhen("later"); go("schedule"); }}><EditorIcon name="clock" size={18} /></button>
-              <button type="button" disabled={!actions || locked || !!draftBlocker} onClick={() => { setTestFrom("review"); go("test"); }}>Send a test first</button>
+              <button type="button" disabled={locked || !!saveError} onClick={() => { setTestFrom("review"); go("test"); }}>Send a test first</button>
               <button type="button" disabled={!canSend} className={shell.pagePrimary} onClick={() => dispatch()}>{busy ? "Submitting…" : sendLabel}</button>
             </Actions>}
           </>
@@ -294,15 +325,15 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
             {index > 0 && <button type="button" aria-label={`Remove recipient ${index + 1}`} disabled={busy}
               onClick={() => setAddresses((previous) => previous.filter((_, i) => i !== index))}>×</button>}
           </div>)}
-          <button type="button" className={styles.textButton} disabled={busy} onClick={() => setAddresses((previous) => [...previous, ""])}>
+          {addresses.length < MAX_TEST_RECIPIENTS && <button type="button" className={styles.textButton} disabled={busy} onClick={() => setAddresses((previous) => [...previous, ""])}>
             <EditorIcon name="plus" size={14} /> Add another person
-          </button>
+          </button>}
           <Actions><button type="button" disabled={busy} onClick={close}>Cancel</button>
             <button type="submit" className={shell.pagePrimary} disabled={busy}><EditorIcon name="send" size={15} />{busy ? "Submitting…" : "Send test"}</button></Actions>
         </form>}
 
         {screen === "test-result" && <>
-          <p className={styles.centered}>The test was submitted for {addresses.join(", ")}.</p>
+          <p className={styles.centered}>The test is on its way to {addresses.join(", ")}.</p>
           <Actions paired><button type="button" onClick={() => go("test")}>Edit recipients</button>
             <button type="button" className={shell.pagePrimary} onClick={close}>{testFrom === "review" ? "Back to checks" : "Keep editing"}</button></Actions>
         </>}
@@ -329,28 +360,36 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
 
         {showStatus && <>
           <p className={styles.centered}>{statusText ? `Planned for ${statusText}${status.timeZone ? ` (${status.timeZone})` : ""}.`
-            : status.state === "cancelled" ? "The sending window was closed. You can return to your draft."
-            : status.state === "failed" ? status.message || "Check the delivery results for more information."
-            : status.recipientCount === undefined ? `${EMAIL_AUDIENCES[audience]} are selected for this send.`
-            : `${status.recipientCount.toLocaleString()} readers were selected for this send.`}</p>
-          {status.state === "sending" && secondsLeft > 0 && !!actions?.cancel && <div className={styles.stop}>
-            <span>Changed your mind? {secondsLeft} seconds left</span>
-            <button type="button" disabled={busy} onClick={stopSending}>Stop sending</button>
+            : status.state === "cancelled" ? "Nobody was emailed. You can change the post and send it again."
+            : status.state === "failed" ? status.canStartOver ? `Nobody was emailed. ${status.message ?? ""}` : status.message || "Check the delivery results for more information."
+            : `${status.state === "sent" ? "It went to" : "It’s going to"} ${status.recipientCount === undefined ? "your selected readers" : readerCount(status.recipientCount)}.`}</p>
+          {status.state === "scheduled" && <>
+            <p className={styles.hint}><EditorIcon name="clock" size={15} />Edits you make now won’t be in this email. To include them, cancel it and send again.</p>
+            <div className={styles.stop}>
+              <span>{sentTo}{status.recipientCount !== undefined && <><br />{readerCount(status.recipientCount)} when it was scheduled. The final list is made when it goes out.</>}</span>
+              <button type="button" disabled={busy} onClick={() => change(actions.cancel)}>Cancel this email</button>
+            </div>
+          </>}
+          {(status.state === "sending" || status.state === "sent") && sentTo && <p className={styles.centered}>{sentTo}</p>}
+          {status.state === "sending" && secondsLeft > 0 && <div className={styles.stop}>
+            <span>Changed your mind? {secondsLeft} {secondsLeft === 1 ? "second" : "seconds"} left</span>
+            <button type="button" disabled={busy} onClick={() => change(actions.cancel)}>Stop sending</button>
           </div>}
           <Actions paired>
-            {status.state === "scheduled" && actions?.reschedule ?
-              <button type="button" onClick={() => { setWhen("later"); go("schedule"); }}>Change the time</button> :
-              status.state !== "cancelled" && <button type="button" onClick={onWriteAnother ? () => { onClose(); onWriteAnother(); } : onClose}>
+            {status.state === "scheduled" ? <button type="button" disabled={busy} onClick={changeTime}>Change the time</button>
+              : status.state === "cancelled" || status.canStartOver ? <button type="button" onClick={onClose}>Keep editing</button>
+              : status.state === "failed" ? <button type="button" disabled={busy} onClick={() => change(actions.retry)}>Send to the rest</button>
+              : <button type="button" disabled={busy} onClick={onWriteAnother ? () => { onClose(); onWriteAnother(); } : onClose}>
                 {onWriteAnother ? "Write another" : "Keep editing"}
               </button>}
-            <button type="button" className={shell.pagePrimary} onClick={status.state === "scheduled" || status.state === "cancelled" ? onClose : () => go("results")}>
-              {status.state === "scheduled" || status.state === "cancelled" ? "Keep editing" : "See results"}
-            </button>
+            {status.state === "scheduled" ? <button type="button" className={shell.pagePrimary} disabled={busy} onClick={onClose}>Keep editing</button>
+              : status.state === "cancelled" || status.canStartOver ? <button type="button" className={shell.pagePrimary} onClick={startOver}>{status.state === "cancelled" ? "Send again" : "Try again"}</button>
+              : <button type="button" className={shell.pagePrimary} disabled={busy} onClick={() => go("results")}>See results</button>}
           </Actions>
         </>}
 
         {screen === "results" && status && <>
-          <p className={styles.resultSubject}>{review.subject}</p>
+          <p className={styles.resultSubject}>{status.subject ?? review.subject}</p>
           <div className={styles.progress}><span>Status</span><strong>{{ scheduled: "Scheduled", sending: "Sending", sent: "Sent", failed: "Failed", cancelled: "Cancelled" }[status.state]}</strong></div>
           <dl className={styles.metrics}>
             <div><dt>Recipients</dt><dd>{status.recipientCount?.toLocaleString() ?? "—"}</dd></div>

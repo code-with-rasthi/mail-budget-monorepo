@@ -16,12 +16,15 @@ export type WebsiteEnvironment = {
   demoArticleHref?: (post: DemoArticle) => string;
   placeholderArticles?: Article[];
   demoArticles?: Article[];
+  /** Sections set to sample articles show the publication's own posts instead. */
+  ownPosts?: boolean;
   publicationId: string;
   editing: boolean;
   published?: boolean;
   publicationSlug?: string;
   onboardingFormBlockId?: string | null;
-  publishedForms?: Record<string, string>;
+  /** The published page's forms: block id to form id. */
+  forms?: Record<string, string>;
   resolveHref?: (href: string) => string;
   pagePath?: string;
   parts?: SiteParts;

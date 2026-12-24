@@ -1,7 +1,7 @@
 import type { EmailFooterPublication } from "../puck/newsletter/footer";
 import type { NewsletterData } from "../puck/newsletter/model";
 import { emailStyle, renderNewsletter } from "../puck/newsletter/render.ts";
-import type { ArticleDocument } from "./model";
+import type { ArticleDocument, BodyData } from "./model";
 import { postEmailFields } from "./model.ts";
 import { withArticleAuthors } from "./authors.ts";
 /** Older email starters keep their header/footer; the shared body replaces example story blocks in a copy. */
@@ -25,13 +25,37 @@ export function articleEmailTemplate(source: NewsletterData): NewsletterData {
   return copy;
 }
 
+/**
+ * Templates come with buttons such as "Read the full story" and no link. In a sent email
+ * they open the post on the website; a post that isn't on the website goes out without them.
+ */
+export function linkBlankButtons(body: BodyData, postUrl?: string | null): BodyData {
+  const visit = (value: unknown): unknown => {
+    if (Array.isArray(value))
+      return value.flatMap((item) => {
+        if (item?.type !== "BodyButton" || String(item.props?.href ?? "").trim())
+          return [visit(item)];
+        return postUrl ? [{ ...item, props: { ...item.props, href: postUrl } }] : [];
+      });
+    if (value && typeof value === "object")
+      return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, visit(item)]));
+    return value;
+  };
+  return visit(body) as BodyData;
+}
+
 /** The future sender can persist this payload before enqueueing delivery. */
 export function prepareArticleEmail(
   article: ArticleDocument,
   template: NewsletterData,
   baseUrl: string,
   createdAt: string,
-  delivery: { publication?: EmailFooterPublication; unsubscribeUrl?: string } = {},
+  { postUrl, ...delivery }: {
+    publication?: EmailFooterPublication;
+    unsubscribeUrl?: string;
+    firstName?: string;
+    postUrl?: string | null;
+  } = {},
 ) {
   const emailLayout = articleEmailTemplate(article.emailTemplate ?? template);
   const snapshot = {
@@ -40,7 +64,10 @@ export function prepareArticleEmail(
     createdAt,
   };
   const result = renderNewsletter(snapshot.template, {
-    article: snapshot.article,
+    article: {
+      ...snapshot.article,
+      body: linkBlankButtons(snapshot.article.body, postUrl ?? snapshot.article.publicHref),
+    },
     baseUrl,
     ...delivery,
   });

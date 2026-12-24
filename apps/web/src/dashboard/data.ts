@@ -302,7 +302,7 @@ export function createDashboardState(seeds: SampleSeed[] = DEMO_SEEDS): Dashboar
               publicationId: seed.publication.id,
               name: "Sam Taylor",
               email: "sam@example.com",
-              role: "Editor" as const,
+              role: "Member" as const,
             },
           ]
         : []),

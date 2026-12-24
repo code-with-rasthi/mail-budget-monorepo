@@ -179,6 +179,37 @@ export class WebsiteService {
     };
   }
 
+  /** What the post editor needs to show a post inside the website. */
+  async articlePreview(publicationId: string) {
+    const website = await this.prisma.website.findUnique({
+      where: { publicationId },
+      select: {
+        id: true,
+        publishedVersionId: true,
+        template: { select: { catalogKey: true, name: true } },
+        templateVersion: { select: { version: true } },
+        pages: {
+          select: { id: true, type: true, path: true, title: true },
+          orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+        },
+        parts: { select: { kind: true, draft: true } },
+      },
+    });
+    if (!website) throw websiteNotFound();
+    const { template, templateVersion, publishedVersionId, parts, ...rest } =
+      website;
+    return {
+      ...rest,
+      published: publishedVersionId !== null,
+      template: template
+        ? { ...template, version: templateVersion?.version ?? null }
+        : null,
+      parts: Object.fromEntries(
+        parts.map(({ kind, draft }) => [partKey(kind), draft]),
+      ),
+    };
+  }
+
   async createBlank(actor: Membership) {
     await this.prisma.$transaction((tx) =>
       this.replaceDrafts(tx, actor, {
@@ -251,7 +282,7 @@ export class WebsiteService {
     },
   ): Promise<{ websiteId: string }> {
     const { content } = input;
-    await tx.$queryRaw`SELECT id FROM publications WHERE id = ${actor.publicationId}::uuid FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM publications WHERE id = ${actor.publicationId}::uuid FOR NO KEY UPDATE`;
     const existing = await tx.website.findUnique({
       where: { publicationId: actor.publicationId },
       select: { id: true, _count: { select: { pages: true } } },

@@ -28,6 +28,9 @@ interface DashboardContextValue {
   record: (text: string) => void;
 }
 const DashboardContext = createContext<DashboardContextValue | null>(null);
+/** Pages that can be linked to for one publication, with `?publication=`. */
+const PUBLICATION_LINKS = ["/dashboard", "/dashboard/website", "/dashboard/messages", "/dashboard/posts", "/dashboard/email", "/dashboard/settings"];
+
 export function DashboardProvider({
   children,
   seeds,
@@ -39,7 +42,7 @@ export function DashboardProvider({
     const initial = createDashboardState(seeds);
     if (typeof window === "undefined") return initial;
     const url = new URL(window.location.href);
-    const requested = ["/dashboard/website", "/dashboard/posts", "/dashboard/settings"].includes(url.pathname)
+    const requested = PUBLICATION_LINKS.includes(url.pathname)
       ? url.searchParams.get("publication")
       : null;
     const selected = [requested, readSelectedPublication()].find((id) =>
@@ -50,7 +53,7 @@ export function DashboardProvider({
   useEffect(() => {
     if (!rememberSelectedPublication(state.selectedId)) return;
     const url = new URL(window.location.href);
-    if (["/dashboard/website", "/dashboard/posts", "/dashboard/settings"].includes(url.pathname) && url.searchParams.has("publication")) {
+    if (PUBLICATION_LINKS.includes(url.pathname) && url.searchParams.has("publication")) {
       url.searchParams.delete("publication");
       window.history.replaceState(null, "", url.pathname + url.search + url.hash);
     }

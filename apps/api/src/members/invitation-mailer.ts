@@ -1,43 +1,50 @@
-import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { Injectable, Logger } from '@nestjs/common';
+import { Mailer } from '@nestjs/mail';
 import { apiError } from '../common/errors.js';
-import type { Env } from '../config/env.js';
+import { EmailConfig } from '../email/email.config.js';
 
+/**
+ * Team invitations and mailbox verification, sent like newsletters (SES in production)
+ * but from the platform's root domain, so newsletter complaints can't hurt them.
+ * Text only: SES rewrites links in HTML for click tracking, and these links are secrets.
+ */
 @Injectable()
 export class InvitationMailer {
-  constructor(private readonly config: ConfigService<Env, true>) {}
+  private readonly logger = new Logger(InvitationMailer.name);
+
+  constructor(
+    private readonly mailer: Mailer,
+    private readonly config: EmailConfig,
+  ) {}
 
   get available(): boolean {
-    return Boolean(
-      this.config.get('RESEND_API_KEY', { infer: true }) &&
-      this.config.get('INVITATION_EMAIL_FROM', { infer: true }),
-    );
+    return this.config.mode !== 'off';
   }
 
   async send(to: string, subject: string, text: string): Promise<void> {
-    const key = this.config.get('RESEND_API_KEY', { infer: true });
-    const from = this.config.get('INVITATION_EMAIL_FROM', { infer: true });
-    if (!key || !from)
+    if (!this.available)
       throw apiError(
         503,
         'invitation_email_unavailable',
         'Invitation email is unavailable. You can use a verified Google account with the invited address.',
       );
-
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${key}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ from, to: [to], subject, text }),
-      signal: AbortSignal.timeout(10_000),
-    }).catch(() => null);
-    if (!response?.ok)
+    try {
+      await this.mailer.send({
+        from: {
+          name: 'Publinn',
+          address: `no-reply@${this.config.platformDomain}`,
+        },
+        to,
+        subject,
+        text,
+      });
+    } catch (err) {
+      this.logger.warn(`Invitation email failed: ${String(err)}`);
       throw apiError(
         502,
         'invitation_email_failed',
         'The email could not be sent. Please try again.',
       );
+    }
   }
 }

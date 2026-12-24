@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
+import type { Data } from "@puckeditor/core";
 import { api, ApiError } from "@/lib/api";
+import { can } from "./access";
 import type { DashboardTemplate, Publication } from "./model";
 
 export interface WebsitePageSummary {
@@ -22,6 +24,19 @@ export interface WebsiteOverview {
   pages: WebsitePageSummary[];
   parts: { part: "header" | "footer" | "article-layout"; version: number; updatedAt: string }[];
 }
+/** The website as someone writing a post sees it: the frame around the post, and page links without content. */
+export interface ArticleWebsite {
+  id: string;
+  published: boolean;
+  template: { catalogKey: string | null; name: string; version: number | null } | null;
+  pages: Pick<WebsitePageSummary, "id" | "type" | "path" | "title">[];
+  parts: Record<"header" | "footer" | "article-layout", Data>;
+}
+
+/** Everyone who writes posts may read this; the rest of the website needs `website.edit`. */
+export const getArticleWebsite = (publicationId: string) =>
+  api<ArticleWebsite>("/publications/" + publicationId + "/website/article-preview");
+
 export function applyWebsiteTemplate(publicationId: string, templateId: string, replace = false) {
   return api<WebsiteOverview>("/publications/" + publicationId + "/website/apply-template", {
     method: "POST",
@@ -147,7 +162,7 @@ export function catalogCard(
 
 /** Whether the signed-in person may change the website. */
 export function canEditWebsite(publication: Publication) {
-  return publication.permissions ? publication.permissions.includes("website.edit") : true;
+  return can(publication, "website.edit");
 }
 
 /** Catalog page keys ("cloudline-about") → page paths ("/about"), for showing where menu links go. */

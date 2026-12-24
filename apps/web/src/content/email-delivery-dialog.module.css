@@ -128,6 +128,9 @@
   background: #fff2e9;
   font-size: 12px;
 }
+.notes { display: grid; gap: 6px; font-size: 12px; }
+.notes:empty { display: none; }
+.notes a { color: #a74b2b; font-weight: 600; }
 .stop, .progress { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; padding: 10px; border-radius: 7px; background: #f4f4f6; font-size: 12px; }
 .centered { text-align: center; overflow-wrap: anywhere; }
 .actions { margin-top: 3px; }
