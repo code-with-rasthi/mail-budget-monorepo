@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   canExportEmail,
+  commitSchema,
   csvLine,
+  exportSchema,
+  importSchema,
   prepareRows,
   readCsv,
   safeOptionalCell,
@@ -85,5 +88,171 @@ describe('subscriber CSV transfers', () => {
     expect(csvLine(['reader@example.test', 'Lee, "Kai"'])).toBe(
       '"reader@example.test","Lee, ""Kai"""\r\n',
     );
+  });
+
+  it('validates segment transfer combinations and normalizes segment IDs', () => {
+    const upper = '0195A3B4-C5D6-7E8F-9012-3456789ABCDE';
+    const lower = upper.toLowerCase();
+
+    const parsedImport = importSchema.parse({
+      csv: 'email\na@example.test',
+      format: 'generic',
+      mode: 'audience',
+      segmentId: upper,
+      mapping: { email: 0 },
+    });
+    expect(parsedImport.segmentId).toBe(lower);
+
+    const parsedCommit = commitSchema.parse({
+      csv: 'email\na@example.test',
+      format: 'generic',
+      mode: 'audience',
+      segmentId: upper,
+      mapping: { email: 0 },
+      confirmed: true,
+    });
+    expect(parsedCommit.segmentId).toBe(lower);
+
+    expect(
+      importSchema.safeParse({
+        csv: 'email\na@example.test',
+        format: 'generic',
+        mode: 'suppression',
+        segmentId: lower,
+        mapping: { email: 0 },
+      }).success,
+    ).toBe(false);
+    expect(
+      commitSchema.safeParse({
+        csv: 'email\na@example.test',
+        format: 'generic',
+        mode: 'suppression',
+        segmentId: lower,
+        mapping: { email: 0 },
+        confirmed: true,
+      }).success,
+    ).toBe(false);
+    expect(
+      commitSchema.safeParse({
+        csv: 'email\na@example.test',
+        format: 'generic',
+        mode: 'audience',
+        mapping: { email: 0 },
+        confirmed: true,
+        extra: true,
+      }).success,
+    ).toBe(false);
+
+    const parsedExport = exportSchema.parse({
+      format: 'generic',
+      audience: 'records',
+      segmentId: upper,
+      segmentColumns: ['activity', 'identity'],
+    });
+    expect(parsedExport.segmentId).toBe(lower);
+
+    expect(
+      exportSchema.safeParse({
+        format: 'generic',
+        audience: 'records',
+        segmentColumns: ['identity'],
+      }).success,
+    ).toBe(false);
+    expect(
+      exportSchema.safeParse({
+        format: 'beehiiv',
+        audience: 'eligible',
+        segmentId: lower,
+        segmentColumns: ['identity'],
+      }).success,
+    ).toBe(false);
+    expect(
+      exportSchema.safeParse({
+        format: 'generic',
+        audience: 'records',
+        segmentId: lower,
+        segmentColumns: [],
+      }).success,
+    ).toBe(false);
+    expect(
+      exportSchema.safeParse({
+        format: 'beehiiv',
+        audience: 'eligible',
+        segmentId: upper,
+      }).success,
+    ).toBe(true);
+  });
+
+  it('keeps paid rows as existing-only candidates only for segment imports and flags paid/free conflicts', () => {
+    const segmentId = '0195a3b4-c5d6-7e8f-9012-3456789abcde';
+    const csv = [
+      'email,status,tier,suppression',
+      'paid@example.test,active,paid,no',
+      'premium@example.test,active,premium,no',
+      'blocked-paid@example.test,unsubscribed,paid,no',
+      'suppressed-paid@example.test,active,paid,permanent',
+      'paused-paid@example.test,paused,paid,no',
+      'unknown-tier@example.test,active,enterprise,no',
+      'dup-paid@example.test,active,paid,no',
+      'DUP-PAID@example.test,active,paid,no',
+      'conflict@example.test,active,free,no',
+      'CONFLICT@example.test,active,paid,no',
+    ].join('\n');
+    const mapping = { email: 0, status: 1, tier: 2, suppression: 3 };
+
+    const withoutSegment = prepareRows(input(csv, { mapping }));
+    expect(withoutSegment.candidates).toEqual([]);
+    expect([...withoutSegment.issues].sort((a, b) => a.row - b.row)).toEqual([
+      { row: 1, code: 'excluded' },
+      { row: 2, code: 'excluded' },
+      { row: 3, code: 'excluded' },
+      { row: 4, code: 'excluded' },
+      { row: 5, code: 'excluded' },
+      { row: 6, code: 'review' },
+      { row: 7, code: 'conflict' },
+      { row: 8, code: 'conflict' },
+      { row: 9, code: 'conflict' },
+      { row: 10, code: 'conflict' },
+    ]);
+
+    const withSegment = prepareRows(input(csv, { mapping, segmentId }));
+    expect(withSegment.candidates).toEqual([
+      {
+        row: 1,
+        email: 'paid@example.test',
+        status: 'ACTIVE',
+        name: undefined,
+        originalSubscribedAt: undefined,
+        originalSource: undefined,
+        existingOnly: true,
+      },
+      {
+        row: 2,
+        email: 'premium@example.test',
+        status: 'ACTIVE',
+        name: undefined,
+        originalSubscribedAt: undefined,
+        originalSource: undefined,
+        existingOnly: true,
+      },
+      {
+        row: 7,
+        email: 'dup-paid@example.test',
+        status: 'ACTIVE',
+        name: undefined,
+        originalSubscribedAt: undefined,
+        originalSource: undefined,
+        existingOnly: true,
+      },
+    ]);
+    expect(withSegment.issues).toEqual([
+      { row: 3, code: 'excluded' },
+      { row: 4, code: 'excluded' },
+      { row: 5, code: 'excluded' },
+      { row: 6, code: 'review' },
+      { row: 8, code: 'duplicate' },
+      { row: 9, code: 'conflict' },
+      { row: 10, code: 'conflict' },
+    ]);
   });
 });

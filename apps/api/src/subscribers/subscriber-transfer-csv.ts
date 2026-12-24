@@ -14,20 +14,33 @@ const column = z
 const csv = z.string().min(1).max(MAX_CSV_BYTES);
 
 export const formats = z.enum(['generic', 'beehiiv']);
+export const segmentColumnGroups = z.enum([
+  'identity',
+  'subscription',
+  'activity',
+]);
+const segmentId = z.uuid().toLowerCase().optional();
 export const inspectSchema = z.strictObject({ csv, format: formats });
-export const importSchema = inspectSchema.extend({
-  mode: z.enum(['audience', 'suppression']),
-  mapping: z.strictObject({
-    email: column,
-    name: column.optional(),
-    status: column.optional(),
-    tier: column.optional(),
-    subscribedAt: column.optional(),
-    source: column.optional(),
-    suppression: column.optional(),
-  }),
+export const importSchema = inspectSchema
+  .extend({
+    mode: z.enum(['audience', 'suppression']),
+    segmentId,
+    mapping: z.strictObject({
+      email: column,
+      name: column.optional(),
+      status: column.optional(),
+      tier: column.optional(),
+      subscribedAt: column.optional(),
+      source: column.optional(),
+      suppression: column.optional(),
+    }),
+  })
+  .refine(({ mode, segmentId }) => !segmentId || mode === 'audience', {
+    message: 'Segment imports support audience imports only.',
+  });
+export const commitSchema = importSchema.safeExtend({
+  confirmed: z.literal(true),
 });
-export const commitSchema = importSchema.extend({ confirmed: z.literal(true) });
 export const exportSchema = z
   .strictObject({
     format: formats,
@@ -38,17 +51,29 @@ export const exportSchema = z
     cursor: z
       .strictObject({ after: z.uuid(), asOf: z.iso.datetime() })
       .optional(),
+    segmentId,
+    segmentColumns: z.array(segmentColumnGroups).min(1).max(3).optional(),
   })
   .refine(
     ({ format, audience }) => format !== 'beehiiv' || audience === 'eligible',
     {
       message: 'The beehiiv export contains eligible free subscribers only.',
     },
+  )
+  .refine(({ segmentId, segmentColumns }) => !segmentColumns || !!segmentId, {
+    message: 'Segment columns require a segment.',
+  })
+  .refine(
+    ({ format, segmentColumns }) => !segmentColumns || format !== 'beehiiv',
+    {
+      message: 'The beehiiv export uses a fixed set of columns.',
+    },
   );
 
 export type ImportInput = z.infer<typeof importSchema>;
 export type Mapping = ImportInput['mapping'];
 export type ExportInput = z.infer<typeof exportSchema>;
+export type SegmentColumnGroup = z.infer<typeof segmentColumnGroups>;
 export type Suppression =
   'UNSUBSCRIBED' | 'BOUNCED' | 'COMPLAINED' | 'SUPPRESSED';
 
@@ -59,6 +84,7 @@ export interface Candidate {
   originalSubscribedAt?: string;
   originalSource?: string;
   status: 'ACTIVE' | Suppression;
+  existingOnly?: boolean;
 }
 
 export type IssueCode =
@@ -248,6 +274,8 @@ export function prepareRows(input: ImportInput) {
     const status = read('status').toLowerCase().replace(/_/g, ' ');
     const suppression = read('suppression').toLowerCase();
     const tier = read('tier').toLowerCase();
+    const paid = ['paid', 'premium'].includes(tier);
+    const existingOnly = Boolean(input.segmentId) && paid;
     const blocked =
       suppressedStates.get(status) ??
       (suppressedValues.has(suppression) ? 'SUPPRESSED' : undefined);
@@ -269,13 +297,13 @@ export function prepareRows(input: ImportInput) {
     } else if (
       blocked ||
       pausedStates.has(status) ||
-      ['paid', 'premium'].includes(tier)
+      (paid && !input.segmentId)
     ) {
       decision = 'excluded';
     } else if (
       !clearValues.has(suppression) ||
       (mapping.status !== undefined && status !== 'active') ||
-      (mapping.tier !== undefined && tier !== 'free') ||
+      (mapping.tier !== undefined && tier !== 'free' && !existingOnly) ||
       (read('subscribedAt') && !originalSubscribedAt)
     ) {
       decision = 'review';
@@ -299,6 +327,7 @@ export function prepareRows(input: ImportInput) {
           name: name || undefined,
           originalSubscribedAt,
           originalSource: originalSource || undefined,
+          ...(existingOnly ? { existingOnly: true } : {}),
         };
       }
     }
@@ -321,7 +350,8 @@ export function prepareRows(input: ImportInput) {
           other.status === candidate.status &&
           other.name === candidate.name &&
           other.originalSubscribedAt === candidate.originalSubscribedAt &&
-          other.originalSource === candidate.originalSource,
+          other.originalSource === candidate.originalSource &&
+          other.existingOnly === candidate.existingOnly,
       )
     ) {
       candidates.push(candidate);

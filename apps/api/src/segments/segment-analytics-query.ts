@@ -1,8 +1,10 @@
 import { Prisma } from '../generated/prisma/client.js';
 import {
   activityQuery,
+  metric,
   rateContribution,
   sampleClicks,
+  since,
   type RateField,
 } from './segment-activity.js';
 
@@ -60,6 +62,66 @@ export function segmentRatesQuery(
   `;
 }
 
+export type PublicationRates = {
+  openRate: number | null;
+  clickRate: number | null;
+};
+
+export function utcMonthStart(asOf: Date) {
+  return new Date(Date.UTC(asOf.getUTCFullYear(), asOf.getUTCMonth(), 1));
+}
+
+/**
+ * Net membership change since the start of the current UTC month up to `asOf`.
+ * Segments with no changes in the window have no row.
+ */
+export function segmentMonthlyChangesQuery(
+  publicationId: string,
+  segmentIds: string[],
+  monthStart: Date,
+  asOf: Date,
+) {
+  return sql`
+    SELECT segment_id AS id,
+      (count(*) FILTER (WHERE type = 'JOINED')
+        - count(*) FILTER (WHERE type = 'LEFT'))::int AS "monthlyChange"
+    FROM segment_membership_changes
+    WHERE publication_id = ${publicationId}::uuid
+      AND segment_id = ANY(${segmentIds}::uuid[])
+      AND occurred_at >= ${monthStart}
+      AND occurred_at <= ${asOf}
+    GROUP BY segment_id
+  `;
+}
+
+/**
+ * Lifetime open and click rates across the publication's sends, from the
+ * rolled-up counters on `email_sends`. Capped at 100 because an open or click
+ * can be recorded without a matching delivery event.
+ */
+export function publicationRatesQuery(publicationId: string) {
+  return sql`
+    SELECT
+      (100.0 * LEAST(opens, open_delivered) / NULLIF(open_delivered, 0))::float8
+        AS "openRate",
+      (100.0 * LEAST(clicks, click_delivered) / NULLIF(click_delivered, 0))::float8
+        AS "clickRate"
+    FROM (
+      SELECT
+        sum(open_count) FILTER (WHERE track_opens IS TRUE AND NOT opens_incomplete)
+          AS opens,
+        sum(delivered_count) FILTER (WHERE track_opens IS TRUE AND NOT opens_incomplete)
+          AS open_delivered,
+        sum(click_count) FILTER (WHERE track_clicks IS TRUE AND NOT clicks_incomplete)
+          AS clicks,
+        sum(delivered_count) FILTER (WHERE track_clicks IS TRUE AND NOT clicks_incomplete)
+          AS click_delivered
+      FROM email_sends
+      WHERE publication_id = ${publicationId}::uuid
+    ) totals
+  `;
+}
+
 /**
  * Lifetime engagement of the readers on one page.
  *
@@ -97,5 +159,39 @@ export function memberActivityQuery(
         AND e.url ~* '^https?://[^[:space:]/]+'
         AND e.url !~* '^https?://[^/]+/(v1/public/)?unsubscribe([/?#]|$)'
     ) c
+  `;
+}
+
+/**
+ * Newsletters sent in the last `windowDays` days that each reader opened or
+ * clicked, using the same definitions as the `opens` and `clicks` rule fields.
+ * Readers without deliveries in the window have no row (unknown).
+ */
+export function recentActivityQuery(
+  publicationId: string,
+  subscriberIds: string[],
+  asOf: Date,
+  windowDays = 30,
+) {
+  const opens = metric(
+    { field: 'opens', operator: 'gte', value: 0, windowDays },
+    asOf,
+  );
+  const clicks = metric(
+    { field: 'clicks', operator: 'gte', value: 0, windowDays },
+    asOf,
+  );
+  const activity = activityQuery(
+    publicationId,
+    asOf,
+    sql`AND d.sent_at > ${since(windowDays, asOf)}
+      AND d.subscriber_id = ANY(${subscriberIds}::uuid[])`,
+  );
+  return sql`
+    SELECT a.subscriber_id AS id,
+      (${opens})::int AS opens,
+      (${clicks})::int AS clicks
+    FROM (${activity}) a
+    GROUP BY a.subscriber_id
   `;
 }

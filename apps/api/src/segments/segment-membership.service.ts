@@ -69,7 +69,7 @@ export class SegmentMembershipService {
     }
   }
 
-  /** For requests that evaluate rules or copy members, which can take seconds. */
+  /** For requests that evaluate rules, copy members or transfer segment CSVs, which can take seconds. */
   calculation<T>(
     publicationId: string,
     work: (tx: Prisma.TransactionClient) => Promise<T>,

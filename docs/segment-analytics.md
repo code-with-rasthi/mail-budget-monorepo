@@ -8,8 +8,8 @@ Paths are relative to `/v1/publications/:publicationId`. All three need `subscri
 
 | Route | Returns |
 | --- | --- |
-| `GET /segments?q=` | Saved segments, each with `openRate` and `lastEmailedAt` |
-| `GET /segments/:id` | The segment, `active`, `unsubscribed`, `openRate`, `clickRate`, `clickToOpenRate` |
+| `GET /segments?q=` | Saved segments, each with `openRate`, `monthlyChange` and `lastEmailedAt` |
+| `GET /segments/:id` | The segment, `active`, `unsubscribed`, `openRate`, `clickRate`, `clickToOpenRate`, `allReaders` |
 | `GET /segments/:id/members?q=` | `{ items, next }`, 50 stored members at a time. Add `&after=<next>` for the next page, and leave `after` out of the first request: a blank one is refused |
 
 - **Members** are the stored ones, whatever their status. Their names, tags, statuses and engagement are current, also in a static segment.
@@ -31,6 +31,8 @@ The unit is one newsletter to one reader. Repeated opens, several links or sever
 | `lastActive` | Latest recorded open or eligible click |
 | `openRate`, `clickRate` | Opened or clicked, out of those reached with complete tracking of that kind |
 | `clickToOpenRate` | Of the opened newsletters where both were tracked, those also clicked |
+| `monthlyChange` | Net membership change (`JOINED` minus `LEFT` in `segment_membership_changes`) from the start of the current UTC calendar month up to the request's cutoff time. `0` when nothing changed or joins and leaves cancel out; `null` for `STATIC` segments and any segment created in the current UTC month |
+| `allReaders` | `{ openRate, clickRate }` across the publication's lifetime sends, from the rolled-up counters on `email_sends`: `100 × sum(open_count) / sum(delivered_count)` over sends with `track_opens IS TRUE AND NOT opens_incomplete` (and likewise for clicks). Not rounded, capped at 100 when opens or clicks exceed deliveries, `null` when nothing was delivered |
 
 - Rates are percentages from 0 to 100, not rounded. They add up all readers' newsletters before dividing, so they are not an average of each reader's rate. `null` means nothing was measured, `0` means measured and none.
 - If any newsletter that reached a reader has unknown or interrupted tracking, that reader is left out of that metric only. Other readers still count. `clicks` and `lastActive` still show what was confirmed.
@@ -44,11 +46,14 @@ The unit is one newsletter to one reader. Repeated opens, several links or sever
 - **A few unusual links are judged differently** by ingestion, which parses the URL, and by the stored click data, which matches its text. An old click on `/x/../unsubscribe` counts, and a click on `https://example.test?next=/unsubscribe` doesn't. This comes from the `segment_event_signals` view and affects previews and rules too. Fixing it needs a migration that recalculates stored clicks.
 - **`active` counts subscriber status.** It is not a promise that a send may go out to them.
 - **`openRate` here can differ from an open rate rule**, which looks at one reader and can use a time window.
+- **Deleting a subscriber removes their history with them.** `segment_membership_changes` cascades on subscriber deletion, so a deletion is not counted as leaving in `monthlyChange`.
+- **Editing a segment's rules shows up in `monthlyChange`.** Recalculating after a rule edit records `JOINED` and `LEFT` rows for the resulting diff, just like any other calculation.
+- **`allReaders` can differ slightly from a segment that contains everyone.** It is computed from `email_sends` counters of what was delivered—including to subscribers who have left or been deleted since—and skips only sends with unknown or interrupted tracking rather than excluding a whole reader who had a gap.
 
 ## Reviewing it
 
-- `segment-analytics-query.ts` has both queries. `segment-activity.ts` holds the definitions they share with the rule engine: which newsletters count, and each rate's sample, event and gap.
-- The rate query measures each reader once, with the list of segments they are in, and then counts them in each. The list asks it for the open rate only. The number of queries doesn't grow with segments or readers.
+- `segment-analytics-query.ts` has the analytics queries (`segmentRatesQuery`, `segmentMonthlyChangesQuery`, `publicationRatesQuery`, `memberActivityQuery`, and `recentActivityQuery`). `segment-activity.ts` holds the definitions shared with the rule engine: which newsletters count, and each rate's sample, event and gap.
+- The rate query measures each reader once, with the list of segments they are in, and then counts them in each. The list asks it for the open rate only. `monthlyChange` runs one query for all comparable listed segments over the `(publication_id, segment_id, occurred_at)` index, and `allReaders` reads `email_sends` counters in one query. The number of queries doesn't grow with segments or readers.
 - The projection on `email_deliveries` stores only the first click. The latest one is read from `email_events`, for the readers on the page only.
 - Each request is one repeatable read transaction with one cutoff time, in the shared queue for short reads.
 - **Tests:** `test/segment-analytics.e2e-spec.ts`.
@@ -78,7 +83,7 @@ Local PostgreSQL 17 in Docker with default settings, 2026-12-24. 130,000 subscri
 
 ## HTTP check
 
-Synthetic data against the compiled API. Ada got three newsletters, opened two and clicked two links in one. Ben got one and clicked it without a recorded open. Cy got none. IDs are shortened.
+Synthetic data against the compiled API. Recorded before `monthlyChange` and `allReaders` were added to `GET /segments` and `GET /segments/:id`. Ada got three newsletters, opened two and clicked two links in one. Ben got one and clicked it without a recorded open. Cy got none. IDs are shortened.
 
 ```text
 GET /segments                                    200  Cache-Control: private, no-store

@@ -13,5 +13,6 @@ import { SegmentRulesService } from './segment-rules.service.js';
     SegmentMembershipService,
     SegmentRefreshService,
   ],
+  exports: [SegmentMembershipService],
 })
 export class SegmentsModule {}

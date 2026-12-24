@@ -86,7 +86,12 @@ describe('Segment members and analytics', () => {
   async function segment(
     subscriberIds: string[],
     publication = publicationId,
-    data: { type?: SegmentType; rules?: object; systemKey?: string } = {},
+    data: {
+      type?: SegmentType;
+      rules?: object;
+      systemKey?: string;
+      createdAt?: Date;
+    } = {},
   ) {
     const { id } = await db.segment.create({
       data: {
@@ -314,6 +319,7 @@ describe('Segment members and analytics', () => {
         recalculateAfter: null,
         _count: { members: 3 },
         openRate: 50,
+        monthlyChange: null,
         lastEmailedAt: null,
       },
       active: 1,
@@ -321,6 +327,7 @@ describe('Segment members and analytics', () => {
       openRate: 50,
       clickRate: 50,
       clickToOpenRate: 50,
+      allReaders: { openRate: 50, clickRate: 50 },
     });
     // IDs work in either case.
     const upper = path + '/' + id.toUpperCase();
@@ -813,11 +820,399 @@ describe('Segment members and analytics', () => {
     expect(await pages(frozen)).toEqual([[ada]]);
   });
 
+  it('measures net membership change in the current UTC month', async () => {
+    const at = new Date();
+    const monthStart = new Date(
+      Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1),
+    );
+    const beforeMonth = new Date(monthStart.getTime() - 1);
+    const future = new Date(at.getTime() + DAY);
+    const [ada, ben, cy, dan] = await readers([{}, {}, {}, {}]);
+    const other = await publication();
+    const [outsider] = await readers([{}], other);
+
+    const growing = await segment([ada, ben], publicationId, {
+      type: 'DYNAMIC',
+      rules: everyone,
+      createdAt: beforeMonth,
+    });
+    const shrinking = await segment([ada], publicationId, {
+      type: 'DYNAMIC',
+      rules: everyone,
+      createdAt: beforeMonth,
+    });
+    const canceled = await segment([ada], publicationId, {
+      type: 'DYNAMIC',
+      rules: everyone,
+      createdAt: beforeMonth,
+    });
+    const quiet = await segment([ada], publicationId, {
+      type: 'DYNAMIC',
+      rules: everyone,
+      createdAt: beforeMonth,
+    });
+    const manual = await segment([ada], publicationId, {
+      type: 'MANUAL',
+      createdAt: beforeMonth,
+    });
+    const frozen = await segment([ada], publicationId, {
+      type: 'STATIC',
+      rules: everyone,
+      createdAt: beforeMonth,
+    });
+    const brandNew = await segment([ada], publicationId, {
+      type: 'DYNAMIC',
+      rules: everyone,
+      createdAt: monthStart,
+    });
+    const foreign = await segment([outsider], other, {
+      type: 'DYNAMIC',
+      rules: everyone,
+      createdAt: beforeMonth,
+    });
+
+    await db.segmentMembershipChange.createMany({
+      data: [
+        // Before UTC month start: ignored.
+        {
+          publicationId,
+          segmentId: growing,
+          subscriberId: ada,
+          type: 'JOINED',
+          occurredAt: beforeMonth,
+        },
+        {
+          publicationId,
+          segmentId: growing,
+          subscriberId: ben,
+          type: 'JOINED',
+          occurredAt: beforeMonth,
+        },
+        // Exactly at UTC month start: counts.
+        {
+          publicationId,
+          segmentId: growing,
+          subscriberId: ada,
+          type: 'JOINED',
+          occurredAt: monthStart,
+        },
+        // Within this month: +2 joined, -1 left -> net +2 with the boundary join.
+        {
+          publicationId,
+          segmentId: growing,
+          subscriberId: ben,
+          type: 'JOINED',
+          occurredAt: at,
+        },
+        {
+          publicationId,
+          segmentId: growing,
+          subscriberId: cy,
+          type: 'JOINED',
+          occurredAt: at,
+        },
+        {
+          publicationId,
+          segmentId: growing,
+          subscriberId: dan,
+          type: 'LEFT',
+          occurredAt: at,
+        },
+        // After request cutoff: ignored.
+        {
+          publicationId,
+          segmentId: growing,
+          subscriberId: dan,
+          type: 'JOINED',
+          occurredAt: future,
+        },
+        // Negative net change: 1 joined, 3 left -> -2.
+        {
+          publicationId,
+          segmentId: shrinking,
+          subscriberId: ada,
+          type: 'JOINED',
+          occurredAt: at,
+        },
+        {
+          publicationId,
+          segmentId: shrinking,
+          subscriberId: ben,
+          type: 'LEFT',
+          occurredAt: at,
+        },
+        {
+          publicationId,
+          segmentId: shrinking,
+          subscriberId: cy,
+          type: 'LEFT',
+          occurredAt: at,
+        },
+        {
+          publicationId,
+          segmentId: shrinking,
+          subscriberId: dan,
+          type: 'LEFT',
+          occurredAt: at,
+        },
+        // Cancels out to 0.
+        {
+          publicationId,
+          segmentId: canceled,
+          subscriberId: ada,
+          type: 'JOINED',
+          occurredAt: monthStart,
+        },
+        {
+          publicationId,
+          segmentId: canceled,
+          subscriberId: ben,
+          type: 'LEFT',
+          occurredAt: at,
+        },
+        // Only prior-month history -> 0 this month.
+        {
+          publicationId,
+          segmentId: quiet,
+          subscriberId: ada,
+          type: 'JOINED',
+          occurredAt: beforeMonth,
+        },
+        // Manual segment created before this month: +2 joined, -1 left -> +1.
+        {
+          publicationId,
+          segmentId: manual,
+          subscriberId: ada,
+          type: 'JOINED',
+          occurredAt: monthStart,
+        },
+        {
+          publicationId,
+          segmentId: manual,
+          subscriberId: ben,
+          type: 'JOINED',
+          occurredAt: at,
+        },
+        {
+          publicationId,
+          segmentId: manual,
+          subscriberId: cy,
+          type: 'LEFT',
+          occurredAt: at,
+        },
+        // Static and newly created segments stay null even with rows.
+        {
+          publicationId,
+          segmentId: frozen,
+          subscriberId: ada,
+          type: 'JOINED',
+          occurredAt: at,
+        },
+        {
+          publicationId,
+          segmentId: brandNew,
+          subscriberId: ada,
+          type: 'JOINED',
+          occurredAt: at,
+        },
+        // Another publication's changes never leak in.
+        {
+          publicationId: other,
+          segmentId: foreign,
+          subscriberId: outsider,
+          type: 'JOINED',
+          occurredAt: at,
+        },
+      ],
+    });
+
+    const listed = (await get(path)) as ({
+      id: string;
+      monthlyChange: number | null;
+    } & Record<string, unknown>)[];
+    const byId = new Map(listed.map((item) => [item.id, item]));
+    const expected: [string, number | null][] = [
+      [growing, 2],
+      [shrinking, -2],
+      [canceled, 0],
+      [quiet, 0],
+      [manual, 1],
+      [frozen, null],
+      [brandNew, null],
+    ];
+    for (const [id, change] of expected) {
+      const item = byId.get(id)!;
+      expect(item).not.toHaveProperty('createdAt');
+      expect(item.monthlyChange).toBe(change);
+      const overview = await get(path + '/' + id);
+      expect(overview.segment).toEqual(item);
+      expect(overview.segment).not.toHaveProperty('createdAt');
+    }
+
+    // Recalculating an older dynamic segment shows up in monthlyChange.
+    const [free, paidOne, paidTwo] = await readers([
+      { email: 'free@example.test', tier: 'FREE' },
+      { email: 'paid1@example.test', tier: 'PAID' },
+      { email: 'paid2@example.test', tier: 'PAID' },
+    ]);
+    const tracked = await segment([free], publicationId, {
+      type: 'DYNAMIC',
+      rules: paid,
+      createdAt: beforeMonth,
+    });
+    expect((await get(path + '/' + tracked)).segment.monthlyChange).toBe(0);
+    await api('post', path + '/' + tracked + '/recalculate').expect(200);
+    // free leaves (-1), paidOne and paidTwo join (+2) -> net +1.
+    const afterGain = await get(path + '/' + tracked);
+    expect(afterGain.segment.monthlyChange).toBe(1);
+    expect(
+      (await get(path)).find((item: { id: string }) => item.id === tracked),
+    ).toEqual(afterGain.segment);
+
+    await db.subscriber.updateMany({
+      where: { id: { in: [paidOne, paidTwo] } },
+      data: { tier: 'FREE' },
+    });
+    await api('post', path + '/' + tracked + '/recalculate').expect(200);
+    // Two more leave -> net 1 - 2 = -1.
+    expect((await get(path + '/' + tracked)).segment.monthlyChange).toBe(-1);
+
+    // A copy was created this month, so it starts as null ("Just made").
+    const { body: copy } = await api(
+      'post',
+      path + '/' + tracked + '/duplicate',
+    ).expect(201);
+    expect((await get(path + '/' + copy.id)).segment.monthlyChange).toBeNull();
+  });
+
+  it('measures publication-wide allReaders open and click rates from send counters', async () => {
+    const [ada, ben, cy, dan] = await readers([{}, {}, {}, {}]);
+    const onlyAda = await segment([ada]);
+
+    // No delivered sends yet -> null.
+    const neverDelivered = await newsletter([ben, cy], { reached: false });
+    expect((await get(path + '/' + onlyAda)).allReaders).toEqual({
+      openRate: null,
+      clickRate: null,
+    });
+
+    // Another publication's sends never leak in.
+    const other = await publication();
+    const [outsider] = await readers([{}], other);
+    const foreign = await newsletter([outsider], { publication: other });
+    await foreign.open(outsider);
+    await foreign.click(outsider);
+
+    // Interrupted opens and clicks (excluded from both after both toggles).
+    const interruptedBoth = await newsletter([ben, cy]);
+    await interruptedBoth.open(ben);
+    await interruptedBoth.open(cy);
+    await interruptedBoth.click(ben);
+    await interruptedBoth.click(cy);
+    await settings({ trackOpens: false });
+    await settings({ trackOpens: true });
+
+    // Interrupted clicks only: counts toward opens (1/1), excluded from clicks.
+    const interruptedClicks = await newsletter([cy]);
+    await interruptedClicks.open(cy);
+    await interruptedClicks.click(cy);
+    await settings({ trackClicks: false });
+    await settings({ trackClicks: true });
+
+    // Unknown tracking: excluded from both even with events recorded.
+    const unknown = await newsletter([ben, cy], { opens: null, clicks: null });
+    await unknown.open(ben);
+    await unknown.click(ben);
+
+    // Tracking off for both: excluded from both.
+    await newsletter([ben, cy], { opens: false, clicks: false });
+
+    // Complete tracking for both: 3 delivered, 2 opens (ada, ben), 1 click (ada).
+    const both = await newsletter([ada, ben, cy]);
+    await both.open(ada);
+    await both.open(ben);
+    await both.click(ada);
+
+    // Opens tracked, clicks off: 2 delivered, 1 open (ada).
+    const opensOnly = await newsletter([ada, ben], { clicks: false });
+    await opensOnly.open(ada);
+
+    // Opens off, clicks tracked: 4 delivered, 2 clicks (ada, dan).
+    const clicksOnly = await newsletter([ada, ben, cy, dan], { opens: false });
+    await clicksOnly.click(ada);
+    await clicksOnly.click(dan);
+
+    expect(
+      await db.emailSend.findUnique({
+        where: { id: neverDelivered.id },
+        select: { deliveredCount: true },
+      }),
+    ).toEqual({ deliveredCount: 0 });
+
+    const overview = await get(path + '/' + onlyAda);
+    // Ada opened 2/2 and clicked 2/2 -> segment rates are 100, distinct from allReaders.
+    expect(overview.openRate).toBe(100);
+    expect(overview.clickRate).toBe(100);
+    // Open-tracked sends: interruptedClicks (1/1) + neverDelivered (0/0) + both (2/3) + opensOnly (1/2) = 4/6.
+    expect(overview.allReaders.openRate).toBeCloseTo(200 / 3, 8);
+    // Click-tracked sends: neverDelivered (0/0) + both (1/3) + clicksOnly (2/4) = 3/7.
+    expect(overview.allReaders.clickRate).toBeCloseTo(300 / 7, 8);
+
+    // An open or click without a delivery event stays null when nothing was delivered,
+    // and caps at 100 once deliveries exist but are outnumbered by opens/clicks.
+    const cappedPub = await publication();
+    const cappedPath = '/v1/publications/' + cappedPub + '/segments';
+    const [r1, r2] = await readers([{}, {}], cappedPub);
+    const cappedSeg = await segment([r1], cappedPub);
+    const partial = await newsletter([r1, r2], {
+      publication: cappedPub,
+      reached: false,
+    });
+    await partial.open(r1);
+    await partial.click(r1);
+    expect((await get(cappedPath + '/' + cappedSeg)).allReaders).toEqual({
+      openRate: null,
+      clickRate: null,
+    });
+
+    await partial.delivered(r1);
+    await partial.open(r2);
+    await partial.click(r2);
+    expect((await get(cappedPath + '/' + cappedSeg)).allReaders).toEqual({
+      openRate: 100,
+      clickRate: 100,
+    });
+
+    const quietPub = await publication();
+    const [quietReader] = await readers([{}], quietPub);
+    const quietSeg = await segment([quietReader], quietPub);
+    await newsletter([quietReader], { publication: quietPub });
+    expect(
+      (await get('/v1/publications/' + quietPub + '/segments/' + quietSeg))
+        .allReaders,
+    ).toEqual({ openRate: 0, clickRate: 0 });
+  });
+
   it('uses the same number of queries for any number of segments or readers', async () => {
+    const at = new Date();
+    const beforeMonth = new Date(
+      Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1) - 1,
+    );
     const all = await readers(Array.from({ length: 50 }, () => ({})));
     const send = await newsletter(all.slice(0, 10));
     for (const reader of all.slice(0, 5)) await send.open(reader);
-    const small = await segment(all.slice(0, 1));
+    const small = await segment(all.slice(0, 1), publicationId, {
+      createdAt: beforeMonth,
+    });
+    await db.segmentMembershipChange.create({
+      data: {
+        publicationId,
+        segmentId: small,
+        subscriberId: all[0],
+        type: 'JOINED',
+        occurredAt: at,
+      },
+    });
 
     const config = app.get(ConfigService);
     const prisma = new PrismaClient({
@@ -839,25 +1234,46 @@ describe('Segment members and analytics', () => {
     };
     try {
       const one = await counted(() => service.list(publicationId));
+      const smallOverview = await counted(() =>
+        service.overview(publicationId, small),
+      );
       const first = await counted(() =>
         service.members(publicationId, small, {}),
       );
       expect(one.queries).toBeGreaterThan(0);
-      const large = await segment(all);
+      expect(smallOverview.queries).toBeGreaterThan(0);
+      expect(smallOverview.result.segment.monthlyChange).toBe(1);
+      const large = await segment(all, publicationId, {
+        createdAt: beforeMonth,
+      });
       // Overlapping halves of the readers who were measured.
       const overlapping = [];
       for (let index = 0; index < 10; index++)
-        overlapping.push(await segment(all.slice(index, index + 5)));
+        overlapping.push(
+          await segment(all.slice(index, index + 5), publicationId, {
+            createdAt: beforeMonth,
+          }),
+        );
 
       const many = await counted(() => service.list(publicationId));
       expect(many.queries).toBe(one.queries);
       const openRates = new Map(
         many.result.map((item) => [item.id, item.openRate]),
       );
+      const monthlyChanges = new Map(
+        many.result.map((item) => [item.id, item.monthlyChange]),
+      );
+      expect(monthlyChanges.get(small)).toBe(1);
+      expect(monthlyChanges.get(large)).toBe(0);
       expect(openRates.get(large)).toBe(50);
       expect(overlapping.map((id) => openRates.get(id))).toEqual([
         100, 80, 60, 40, 20, 0, 0, 0, 0, 0,
       ]);
+      const largeOverview = await counted(() =>
+        service.overview(publicationId, large),
+      );
+      expect(largeOverview.queries).toBe(smallOverview.queries);
+      expect(largeOverview.result.segment.monthlyChange).toBe(0);
       const page = await counted(() =>
         service.members(publicationId, large, {}),
       );

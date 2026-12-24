@@ -8,8 +8,8 @@ export const previewBusy = () =>
 // One chooser issues six requests. Bound the queue and rotate tenants so a
 // publication cannot monopolize the connection pool or the waiting list.
 // The pool has ten connections. Segment work uses eight at most: three previews,
-// two calculations, one other change and two short reads. The others stay free
-// for the rest of the API.
+// two calculations (rules, duplicates, refreshes and segment CSV transfers), one
+// other change and two short reads. The others stay free for the rest of the API.
 export class PreviewSlots {
   private active = 0;
   private readonly running = new Map<string, number>();

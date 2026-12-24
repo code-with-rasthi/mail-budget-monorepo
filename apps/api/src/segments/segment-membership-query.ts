@@ -72,3 +72,45 @@ export function membershipDiffQuery(
       (SELECT count(*)::int FROM departed) AS "left"
   `;
 }
+
+/**
+ * Adds active subscribers in one import batch to a manual segment in one
+ * statement, records a JOINED transition only for newly added rows, and
+ * returns their emails.
+ *
+ * Subscribers are locked first in ID order, matching membershipDiffQuery, so a
+ * concurrent delete is skipped instead of failing the foreign key or
+ * deadlocking with its cascade.
+ */
+export function addManualMembersQuery(
+  publicationId: string,
+  segmentId: string,
+  emails: string[],
+  asOf: Date,
+) {
+  const publication = Prisma.sql`${publicationId}::uuid`;
+  const segment = Prisma.sql`${segmentId}::uuid`;
+  const at = Prisma.sql`${asOf}::timestamptz`;
+  return Prisma.sql`
+    WITH eligible AS MATERIALIZED (
+      SELECT s.id, s.email FROM subscribers s
+      WHERE s.publication_id = ${publication}
+        AND s.status = 'ACTIVE'
+        AND s.email = ANY(${emails}::text[])
+      ORDER BY s.id FOR KEY SHARE OF s
+    ),
+    joined AS (
+      INSERT INTO segment_members (publication_id, segment_id, subscriber_id, joined_at)
+      SELECT ${publication}, ${segment}, id, ${at} FROM eligible
+      ON CONFLICT DO NOTHING
+      RETURNING subscriber_id
+    ),
+    history AS (
+      INSERT INTO segment_membership_changes
+        (publication_id, segment_id, subscriber_id, type, occurred_at)
+      SELECT ${publication}, ${segment}, subscriber_id, 'JOINED'::"MembershipChangeType", ${at}
+      FROM joined
+    )
+    SELECT e.email FROM joined j JOIN eligible e ON e.id = j.subscriber_id
+  `;
+}

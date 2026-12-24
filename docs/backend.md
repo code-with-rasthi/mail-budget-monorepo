@@ -124,6 +124,8 @@ The API checks publication permissions on every transfer request and the dashboa
 
 Import a beehiiv segment for the same newsletter using Active status and no suppression. Import source opt-outs separately before starting the first campaign. Do-not-send imports durably block addresses in the publication, including addresses without an existing subscription. A delivery worker must select only active recipients and recheck their status before sending. The transfer flow does not send campaigns or migrate paid entitlements.
 
+The same transfer endpoints also accept `segmentId` (and `segmentColumns` on generic exports) so Members and above can import CSVs or pasted addresses into manual segments, and Admins and Owners can export any segment's members with chosen identity, subscription and 30-day activity columns. See [Segment CSV transfers](segment-transfers.md).
+
 Public endpoints, resolved to a publication by verified host/subdomain, must return **published** data only: site/page config, article by slug, archive with search/category/cursor, subscription/confirmation, and unsubscribe. Rate-limit and validate public writes. Profile/canonical URLs must use the publication's resolved public host, not `/editor` or an arbitrary client origin. Render published pages/articles on the server for SEO, Open Graph metadata and social sharing.
 
 Example draft request (shape, not an existing route):

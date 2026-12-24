@@ -136,7 +136,12 @@ describe('Segment management', () => {
     await api('post', path).send({ name: 'Other', type: 'MANUAL' }).expect(201);
     for (const q of ['rEadErs', 'top 10', '%']) {
       expect((await api('get', path).query({ q }).expect(200)).body).toEqual([
-        { ...segment, openRate: null, lastEmailedAt: null },
+        {
+          ...segment,
+          openRate: null,
+          monthlyChange: null,
+          lastEmailedAt: null,
+        },
       ]);
     }
     const taken = await api('post', path)
@@ -214,10 +219,11 @@ describe('Segment management', () => {
     expect(overview.body).toMatchObject({
       active: 1,
       unsubscribed: 1,
-      segment: { _count: { members: 3 } },
+      segment: { _count: { members: 3 }, monthlyChange: null },
       openRate: null,
       clickRate: null,
       clickToOpenRate: null,
+      allReaders: { openRate: null, clickRate: null },
     });
     const copy = await api('post', url + '/duplicate').expect(201);
     expect(copy.body).toMatchObject({
@@ -236,6 +242,7 @@ describe('Segment management', () => {
     expect(saved.body.segment).toEqual({
       ...copy.body,
       openRate: null,
+      monthlyChange: null,
       lastEmailedAt: null,
     });
   });

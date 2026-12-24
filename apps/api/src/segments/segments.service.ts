@@ -6,8 +6,12 @@ import { Prisma, type SegmentType } from '../generated/prisma/client.js';
 import type { RateField } from './segment-activity.js';
 import {
   memberActivityQuery,
+  publicationRatesQuery,
+  segmentMonthlyChangesQuery,
   segmentRatesQuery,
+  utcMonthStart,
   type MemberActivity,
+  type PublicationRates,
 } from './segment-analytics-query.js';
 import { nameTaken } from './segment-errors.js';
 import {
@@ -38,6 +42,11 @@ const containing = (text: string) => ({
   mode: 'insensitive' as const,
 });
 
+const hasMonthlyChange = (
+  segment: { type: SegmentType; createdAt: Date },
+  monthStart: Date,
+) => segment.type !== 'STATIC' && segment.createdAt < monthStart;
+
 /**
  * Adds what reads show next to the stored fields. Sends don't record which
  * segments they targeted yet, and a member's latest delivery doesn't show that
@@ -46,9 +55,11 @@ const containing = (text: string) => ({
 const withMetrics = <T extends object>(
   segment: T,
   openRate: number | null,
+  monthlyChange: number | null,
 ) => ({
   ...segment,
   openRate,
+  monthlyChange,
   lastEmailedAt: null,
 });
 
@@ -93,23 +104,47 @@ export class SegmentsService {
   list(publicationId: string, q?: string) {
     const text = q && containing(q);
     return this.membership.read(publicationId, async (tx) => {
+      const asOf = new Date();
+      const monthStart = utcMonthStart(asOf);
       const segments = await tx.segment.findMany({
         where: {
           publicationId,
           systemKey: null,
           ...(text && { OR: [{ name: text }, { description: text }] }),
         },
-        select: SEGMENT_SELECT,
+        select: { ...SEGMENT_SELECT, createdAt: true },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       });
       if (!segments.length) return [];
       const ids = segments.map((segment) => segment.id);
       const rows = await tx.$queryRaw<
         { id: string; openRate: number | null }[]
-      >(segmentRatesQuery(publicationId, ids, ['openRate'], new Date()));
+      >(segmentRatesQuery(publicationId, ids, ['openRate'], asOf));
       const openRates = new Map(rows.map((row) => [row.id, row.openRate]));
-      return segments.map((segment) =>
-        withMetrics(segment, openRates.get(segment.id) ?? null),
+      const comparableIds = segments
+        .filter((segment) => hasMonthlyChange(segment, monthStart))
+        .map((segment) => segment.id);
+      const changes = comparableIds.length
+        ? await tx.$queryRaw<{ id: string; monthlyChange: number }[]>(
+            segmentMonthlyChangesQuery(
+              publicationId,
+              comparableIds,
+              monthStart,
+              asOf,
+            ),
+          )
+        : [];
+      const monthlyChanges = new Map(
+        changes.map((row) => [row.id, row.monthlyChange]),
+      );
+      return segments.map(({ createdAt, ...segment }) =>
+        withMetrics(
+          segment,
+          openRates.get(segment.id) ?? null,
+          hasMonthlyChange({ type: segment.type, createdAt }, monthStart)
+            ? (monthlyChanges.get(segment.id) ?? 0)
+            : null,
+        ),
       );
     });
   }
@@ -117,11 +152,14 @@ export class SegmentsService {
   overview(publicationId: string, id: string) {
     const members = { publicationId, segmentId: id };
     return this.membership.read(publicationId, async (tx) => {
-      const segment = await tx.segment.findUnique({
+      const asOf = new Date();
+      const monthStart = utcMonthStart(asOf);
+      const found = await tx.segment.findUnique({
         where: { publicationId, id },
-        select: SEGMENT_SELECT,
+        select: { ...SEGMENT_SELECT, createdAt: true },
       });
-      if (!segment) throw notFound();
+      if (!found) throw notFound();
+      const { createdAt, ...segment } = found;
       const active = await tx.segmentMember.count({
         where: { ...members, subscriber: { status: 'ACTIVE' } },
       });
@@ -136,17 +174,34 @@ export class SegmentsService {
           publicationId,
           [id],
           ['openRate', 'clickRate', 'clickToOpenRate'],
-          new Date(),
+          asOf,
         ),
+      );
+      const monthlyChange = hasMonthlyChange(
+        { type: segment.type, createdAt },
+        monthStart,
+      )
+        ? ((
+            await tx.$queryRaw<{ id: string; monthlyChange: number }[]>(
+              segmentMonthlyChangesQuery(publicationId, [id], monthStart, asOf),
+            )
+          )[0]?.monthlyChange ?? 0)
+        : null;
+      const [allReaders] = await tx.$queryRaw<PublicationRates[]>(
+        publicationRatesQuery(publicationId),
       );
       const openRate = rates?.openRate ?? null;
       return {
-        segment: withMetrics(segment, openRate),
+        segment: withMetrics(segment, openRate, monthlyChange),
         active,
         unsubscribed,
         openRate,
         clickRate: rates?.clickRate ?? null,
         clickToOpenRate: rates?.clickToOpenRate ?? null,
+        allReaders: {
+          openRate: allReaders?.openRate ?? null,
+          clickRate: allReaders?.clickRate ?? null,
+        },
       };
     });
   }

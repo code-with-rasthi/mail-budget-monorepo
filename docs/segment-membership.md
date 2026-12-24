@@ -10,7 +10,7 @@ How a saved segment's members are calculated, stored and kept current. The code 
 | Rename, or resubmit the same rules, in any order | Unchanged, along with both timestamps |
 | `POST /segments/:id/recalculate` | Dynamic only. Returns the updated segment |
 | Daily refresh | Dynamic only, 24 hours after the last success |
-| Manual segments | Never calculated |
+| Manual segments | Never calculated; filled by [segment CSV transfers](segment-transfers.md) |
 
 - `version` changes only on an edit, so a refresh never invalidates an open editor.
 - Every member added by a calculation gets a `JOINED` row, including the first one. A duplicate starts with no history.
@@ -33,7 +33,7 @@ How a saved segment's members are calculated, stored and kept current. The code 
 - **Same rules:** `sameRules` ignores only the order and repeats of conditions, groups and `oneOf` values. Anything else is a new definition and recalculates, including a change of upper or lower case.
 - **The worker** is `segment-refresh.service.ts`. Every minute it handles up to 20 due segments, oldest first. It finds a due segment, waits for its publication's turn, then claims it. It skips a publication that stays busy until the next pass. The row lock (`FOR UPDATE SKIP LOCKED`) is the claim and lasts for the whole calculation, so replicas skip each other's work. `run()` does one pass; tests call it directly.
 - **Failures** roll back and keep the last good membership. The first retry is after 5 minutes. After that the wait grows with how long it has been failing, from an hour up to a day. Invalid rules or references are retried daily. The retry time is saved only if the segment hasn't changed since it was claimed.
-- **Limits:** the API has ten database connections per process. Segment work uses at most eight: three previews, two calculations, one other change and two short reads (list, overview, members, options, the check before an edit and the worker's search). A publication gets one calculation at a time, shared with the worker. Each process has its own limits. Requests wait up to 3 seconds for a lock. The worker allows 60 seconds per statement.
+- **Limits:** the API has ten database connections per process. Segment work uses at most eight: three previews, two calculations (rule calculations, duplicates, daily refreshes and [segment CSV transfers](segment-transfers.md)), one other change and two short reads (list, overview, members, options, the check before an edit and the worker's search). A publication gets one calculation at a time, shared with the worker. Each process has its own limits. Requests wait up to 3 seconds for a lock. The worker allows 60 seconds per statement.
 - **Locks on the publication:** creating a segment keeps a foreign key lock on the publication until the calculation ends. Code that locks a publication must use `FOR NO KEY UPDATE`, which doesn't wait for that. Plain `FOR UPDATE` does, and times out. Because the weaker lock no longer waits for other inserts either, imports take it explicitly before they publish posts or add templates.
 - **Tests:** `test/segment-membership.e2e-spec.ts`.
 

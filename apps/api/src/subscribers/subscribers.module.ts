@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { SegmentsModule } from '../segments/segments.module.js';
 import {
   PublicSubscriptionsController,
   PublicUnsubscribeController,
@@ -12,6 +13,7 @@ import { SubscriberTransfersController } from './subscriber-transfers.controller
 import { SubscriberTransfersService } from './subscriber-transfers.service.js';
 
 @Module({
+  imports: [SegmentsModule],
   controllers: [
     SubscribersController,
     PublicSubscriptionsController,
