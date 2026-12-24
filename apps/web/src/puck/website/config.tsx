@@ -3,24 +3,22 @@ import {
   usesLegacyWidgetStyles,
   imageObjectFit,
   type MenuTheme,
-  type SubscribeTheme,
 } from "./widget-style";
 import { WidgetThemeControl } from "@/components/editor/widget-theme-control";
 import {
   ButtonIconPicker,
   ButtonIconStyleControl,
   ButtonHoverControl,
-  SignupIconToggle,
 } from "@/components/editor/button-controls";
 import { normalizeButtonIcon } from "./button-icons";
 import { ButtonContent } from "./button-icon";
 import type { ButtonHoverStyle } from "./button-style";
 import { InspectorFields } from "@/components/editor/responsive-inspector";
 /* eslint-disable @next/next/no-img-element */
-import type { CSSProperties, ReactNode } from "react";
+import type { ComponentType, CSSProperties, ReactNode } from "react";
 import { Render, type Config, type Fields } from "@puckeditor/core";
 import { BlockFrame, CarouselWidget, MenuWidget, PostsWidget, SubscribeWidget } from "./widgets";
-import { useWebsiteEnvironment, WebsiteEnvironmentContext } from "./environment";
+import { useSiteAppearance, useWebsiteEnvironment, WebsiteEnvironmentContext } from "./environment";
 import {
   defaultCarousel,
   defaultQuery,
@@ -47,10 +45,21 @@ import { layoutAlignment } from "../shared/responsive-layout";
 import { resolveResponsiveStyle, WEBSITE_DEVICES } from "../shared/responsive-style";
 import articleStyles from "../../content/article-header.module.css";
 import { builderComponents } from "./builder-config";
+import { WebsiteFormInspector } from "./form-inspector";
+import { LinkPicker } from "@/components/editor/link-picker";
+import { MenuDestinationField } from "@/components/editor/menu-destination-field";
+import { InlineCopy } from "../../components/editor/inline-copy";
+import { EditorImage } from "../../components/editor/editor-image";
+import { DividerRule } from "../../components/editor/divider-rule";
+import { dividerPaint } from "../shared/divider";
+import { HEADING_LEVEL_OPTIONS, isHeadingLevel } from "../shared/heading-levels";
+import { safeHex } from "./builder-model";
+import { ColorPicker } from "@/components/editor/color-picker";
 import { testimonialComponents } from "./testimonials";
 import { teamCarousel } from "./team-carousel";
 import { WebsiteLink } from "./website-link";
 import { WebsitePageFrame } from "./page-frame";
+import { resolveSiteBlockStyle, resolveSitePaint } from "./site-appearance";
 export { WEBSITE_BLOCKS, websiteStyle } from "./model";
 export type { WebsiteProps, WebsiteBlockType } from "./model";
 export const safeLink = safeWebsiteLink;
@@ -179,6 +188,27 @@ const queryField: Fields<{ query: PostQuery }>["query"] = {
 const renderExtra = ({ fields }: { fields: Partial<Record<string, ReactNode>> }) => (
   <InspectorFields fields={fields} />
 );
+const copyFields = {
+  ...common,
+  text: { type: "textarea" },
+  inlineContent: { type: "custom", render: () => <></> },
+} as const;
+
+function WebsiteCopy({ text, inlineContent, level, accentColor, ...props }:
+  (WebsiteProps["Text"] & { level?: WebsiteProps["Heading"]["level"] }) &
+  Pick<Parameters<typeof BlockFrame>[0], "id" | "puck">) {
+  const { resolveHref } = useWebsiteEnvironment();
+  const tag = isHeadingLevel(level) ? level : "p";
+  return (
+    <BlockFrame {...props}>
+      <InlineCopy id={props.id} editing={props.puck.isEditing} as={tag}
+        className={`${styles.copy} ${styles.gradientCopy}`} resolveHref={resolveHref}
+        style={accentColor ? { "--text-accent": safeHex(accentColor, "inherit") } as CSSProperties : undefined}
+        text={text} html={inlineContent?.html} />
+    </BlockFrame>
+  );
+}
+
 const slotFields = { ...common, content: { type: "slot" } } as const;
 
 function SharedPart({ part, placement }: { part: "header" | "footer"; placement: BlockStyle }) {
@@ -246,7 +276,7 @@ function renderLayout(minEmptyHeight: number): Config<WebsiteProps>["components"
   };
 }
 
-export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
+const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
   root: {
     fields: {
       title: { type: "text" },
@@ -514,11 +544,10 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       label: "Heading",
       inline: true,
       fields: {
-        ...common,
-        text: { type: "textarea", contentEditable: true },
+        ...copyFields,
         level: {
           type: "select",
-          options: ["h1", "h2", "h3"].map((value) => ({ label: value, value })),
+          options: HEADING_LEVEL_OPTIONS,
         },
       },
       renderFields: renderExtra,
@@ -532,27 +561,53 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           lineHeight: 1.2,
         }),
       },
-      render: ({ text, level: Tag, ...props }) => (
-        <BlockFrame {...props}>
-          <Tag className={`${styles.copy} ${styles.gradientCopy}`}>{text as ReactNode}</Tag>
-        </BlockFrame>
-      ),
+      render: (props) => <WebsiteCopy {...props} level={isHeadingLevel(props.level) ? props.level : "h2"} />,
     },
     Text: {
       label: "Text",
       inline: true,
-      fields: { ...common, text: { type: "textarea", contentEditable: true } },
+      fields: {
+        ...copyFields,
+        accentColor: {
+          type: "custom", label: "Bold / highlight colour",
+          render: ({ value, onChange }) => (
+            <div>
+              <ColorPicker label="Bold / highlight colour" value={value ?? "#2370D5"} onChange={onChange} />
+              {value && <button type="button" onClick={() => onChange(undefined)}>Reset</button>}
+            </div>
+          ),
+        },
+      },
       renderFields: renderExtra,
       defaultProps: {
         name: "Text",
         text: "Share a thought, tell a story, or give your readers something to look forward to.",
         style: websiteStyle("Text", { lineHeight: 1.7 }),
       },
-      render: ({ text, ...props }) => (
-        <BlockFrame {...props}>
-          <p className={`${styles.copy} ${styles.gradientCopy}`}>{text as ReactNode}</p>
-        </BlockFrame>
-      ),
+      render: (props) => <WebsiteCopy {...props} />,
+    },
+    Divider: {
+      label: "Divider",
+      fields: { ...common, label: { type: "custom", render: () => <></> } },
+      defaultProps: {
+        name: "Divider",
+        label: "",
+        style: websiteStyle("Divider", { paddingTop: 12, paddingBottom: 12, dividerColor: "#071C4D", dividerThickness: 1, radius: 0 }),
+      },
+      render: ({ label, ...props }) => {
+        const tablet = dividerPaint(resolveResponsiveStyle(props.style, "tablet"));
+        const phone = dividerPaint(resolveResponsiveStyle(props.style, "mobile"));
+        return (
+          <BlockFrame {...props}>
+            <DividerRule value={props.style} label={label} className={styles.divider} style={{
+              "--tablet-divider-stroke": `${tablet.thickness}px ${tablet.pattern} ${tablet.color}`,
+              "--tablet-divider-width": `${tablet.width}%`,
+              "--phone-divider-stroke": `${phone.thickness}px ${phone.pattern} ${phone.color}`,
+              "--phone-divider-width": `${phone.width}%`,
+            } as CSSProperties} />
+          </BlockFrame>
+        );
+      },
     },
     Image: {
       label: "Image",
@@ -568,21 +623,15 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           radius: 12,
         }),
       },
-      render: ({ src, ...props }) => (
-        <BlockFrame {...props}>
-          <img
-            className={styles.image}
-            src={safeImage(src)}
-            alt={props.style.alt}
-            style={{
-              objectFit: imageObjectFit(props.style.fit),
-              borderRadius: "inherit",
-              flex: props.style.heightMode !== "Hug" ? 1 : undefined,
-              minHeight: 0,
-            }}
-          />
-        </BlockFrame>
-      ),
+      render: ({ src, href, ...props }) => {
+        const picture = <EditorImage id={props.id} editing={props.puck.isEditing} className={styles.image} src={safeImage(src)} alt={props.style.alt}
+          style={{ objectFit: imageObjectFit(props.style.fit), borderRadius: "inherit",
+            flex: props.style.heightMode !== "Hug" ? 1 : undefined, minHeight: 0 }} />;
+        return <BlockFrame {...props}>
+          {href ? <WebsiteLink href={href} editing={props.puck.isEditing}
+            className={styles.imageLink}>{picture}</WebsiteLink> : picture}
+        </BlockFrame>;
+      },
     },
     Logo: {
       label: "Logo",
@@ -590,7 +639,8 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       fields: {
         ...common,
         src: { type: "text" },
-        href: { type: "text", label: "Logo link" },
+        href: { type: "custom", label: "Logo link", render: ({ value, onChange, readOnly }) =>
+          <LinkPicker label="Logo link" value={{ href: value }} disabled={readOnly} onSave={({ href }) => onChange(href)} /> },
       },
       renderFields: renderExtra,
       defaultProps: {
@@ -633,16 +683,6 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           ),
         },
         hover: buttonHoverField(),
-        pageId: {
-          type: "custom",
-          label: "Link to a page",
-          render: ({ value, onChange }) => <PageLinkField value={value} onChange={onChange} />,
-        },
-        newTab: {
-          type: "radio",
-          label: "Open in new tab",
-          options: boolOptions,
-        },
       },
       renderFields: renderExtra,
       resolveFields: ({ props }, { fields }) => {
@@ -745,12 +785,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           type: "array",
           arrayFields: {
             label: { type: "text" },
-            href: { type: "text", label: "Link" },
-            pageId: {
-              type: "custom",
-              label: "Website page",
-              render: ({ value, onChange }) => <PageLinkField value={value} onChange={onChange} />,
-            },
+            href: { type: "custom", label: "Link", render: (props) => <MenuDestinationField {...props} /> },
           },
           defaultItemProps: { label: "New link", href: "#home" },
           getItemSummary: (item) => item.label,
@@ -778,54 +813,8 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
     SubscribeForm: {
       label: "Subscribe form",
       inline: true,
-      fields: {
-        ...common,
-        layout: {
-          type: "select",
-          label: "Form layout",
-          options: [
-            { label: "Automatic", value: "auto" },
-            { label: "Inline", value: "inline" },
-            { label: "Stacked", value: "stacked" },
-          ],
-        },
-        theme: {
-          type: "custom",
-          label: "Form appearance",
-          render: ({ value, onChange }) => (
-            <WidgetThemeControl
-              kind="subscribe"
-              value={value}
-              onChange={(next) => onChange(next as Partial<SubscribeTheme>)}
-            />
-          ),
-        },
-        placeholder: { type: "text" },
-        label: { type: "text", label: "Submit label" },
-        compact: { type: "radio", options: boolOptions },
-        icon: { type: "text", label: "Arrow icon URL" },
-        showIcon: {
-          type: "custom",
-          label: "Submit icon",
-          render: ({ value, onChange }) => <SignupIconToggle value={value} onChange={onChange} />,
-        },
-        hover: buttonHoverField(false),
-      },
-      renderFields: renderExtra,
-      resolveFields: ({ props }, { fields }) => {
-        return {
-          ...Object.fromEntries(
-            Object.entries(fields).filter(
-              ([key]) =>
-                (key !== "label" || !props.compact || props.showIcon === false) &&
-                (key !== "icon" || props.showIcon !== false),
-            ),
-          ),
-          hover: buttonHoverField(
-            props.showIcon !== false && !/^(https?:\/\/|\/(?!\/))/i.test(props.icon ?? ""),
-          ),
-        } as typeof fields;
-      },
+      fields: { ...common, label: { type: "text" }, placeholder: { type: "text" }, compact: common.style },
+      renderFields: () => <WebsiteFormInspector />,
       defaultProps: {
         name: "Subscribe form",
         layout: "auto",
@@ -840,7 +829,7 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           align: "center",
         }),
       },
-      render: ({ placeholder, label, compact, icon, showIcon, hover, theme, layout, ...props }) => (
+      render: ({ placeholder, label, compact, icon, showIcon, hover, theme, layout, afterSubmit, font, ...props }) => (
         <BlockFrame {...props}>
           <SubscribeWidget
             placeholder={placeholder}
@@ -851,6 +840,8 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
             hover={hover}
             theme={theme}
             layout={layout}
+            afterSubmit={afterSubmit}
+            font={font}
             legacy={usesLegacyWidgetStyles(props.style)}
           />
         </BlockFrame>
@@ -1179,7 +1170,8 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           arrayFields: {
             label: { type: "text" },
             icon: { type: "text", label: "Icon URL" },
-            href: { type: "text", label: "Link" },
+            href: { type: "custom", label: "Link", render: ({ value, onChange, readOnly }) =>
+              <LinkPicker value={{ href: value }} disabled={readOnly} onSave={({ href }) => onChange(href)} /> },
           },
           defaultItemProps: {
             label: "Social profile",
@@ -1255,31 +1247,50 @@ export const websiteConfig: Config<WebsiteProps, WebsiteRoot> = {
   },
 };
 
-function PageLinkField({ value, onChange }: { value?: string; onChange: (value: string) => void }) {
-  const { pages } = useWebsiteEnvironment();
+function WebsiteBlockAppearance({
+  block,
+  blockType,
+  props,
+}: {
+  block: ComponentType<Record<string, unknown>>;
+  blockType: string;
+  props: Record<string, unknown>;
+}) {
+  const appearance = useSiteAppearance();
+  const Block = block;
+  if (!appearance) return <Block {...props} />;
+  const paint = resolveSitePaint({
+    hover: props.hover,
+    iconStyle: props.iconStyle,
+    accentColor: props.accentColor,
+    settings: props.settings,
+    chipStyle: props.chipStyle,
+    stepButtonStyle: props.stepButtonStyle,
+    stepHeading: props.stepHeading,
+    stepProgress: props.stepProgress,
+    ...(blockType === "ProcessSteps" ? { options: props.options } : {}),
+    ...(blockType === "Testimonials" ? { theme: props.theme } : {}),
+
+  }, appearance);
   return (
-    <label style={{ display: "grid", gap: 6, fontSize: 12 }}>
-      Link to a page
-      <select
-        aria-label="Link to a page"
-        value={value ?? ""}
-        onChange={(event) => onChange(event.target.value)}
-        style={{ padding: 8, border: "1px solid #d7dde5", borderRadius: 4 }}
-      >
-        <option value="">Custom link</option>
-        {value && !pages?.some((page) => page.id === value) && (
-          <option value={value}>Deleted page — choose another</option>
-        )}
-        {pages?.map((page) => (
-          <option key={page.id} value={page.id}>
-            {page.name} ({page.path})
-          </option>
-        ))}
-      </select>
-      <small>A selected page follows URL changes. The Link field can hold a #section anchor.</small>
-    </label>
+    <Block {...props} {...paint}
+      style={props.style ? resolveSiteBlockStyle(props.style as BlockStyle, appearance, blockType) : props.style}
+    />
   );
 }
+
+// The same component adapters run in the editor, draft preview and published site.
+export const websiteConfig: typeof baseWebsiteConfig = {
+  ...baseWebsiteConfig,
+  components: Object.fromEntries(Object.entries(baseWebsiteConfig.components).map(([blockType, component]) => {
+    const block = component.render as ComponentType<Record<string, unknown>>;
+    return [blockType, {
+      ...component,
+      render: (props: Record<string, unknown>) => <WebsiteBlockAppearance block={block} blockType={blockType} props={props} />,
+    }];
+  })) as unknown as typeof baseWebsiteConfig.components,
+};
+
 function QueriedPosts({
   query,
   layout,

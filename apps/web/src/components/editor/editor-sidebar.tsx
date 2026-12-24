@@ -3,10 +3,12 @@ import { DraggableElement, EditorDragScope, LayerEndTarget, useLayerDrag } from 
 import { websiteTemplates } from "@/puck/website/templates/registry";
 import { useWebsiteTemplate } from "./website-template-context";
 import { WebsiteTemplateDialog } from "./website-template-dialog";
-import type { WebsiteTemplate } from "@/puck/website/templates/template-model";
+import { UploadsPanel } from "./uploads-panel";
+import type { CatalogSection, WebsiteTemplate } from "@/puck/website/templates/template-model";
 import type { WebsiteCopySummary } from "./website-copies";
 import { EditorIcon, type IconName } from "./editor-icon";
 import type { EditorBlockOption, EditorTemplate } from "./editor-model";
+import { postWidgets, publicationWidgets } from "@/puck/newsletter/widgets";
 import type { EmailDetails } from "@/puck/newsletter/model";
 import type { EditorMode, EditorTab, MockLayer, MockPage } from "./mock-data";
 import type { WebsitePage } from "./workspace-model";
@@ -25,110 +27,175 @@ export function NavigationRail({
   panelOpen,
   onTab,
   emailOnly = false,
+  newsletter = false,
+  footer,
 }: {
   tab: EditorTab;
   panelOpen: boolean;
   onTab: (tab: EditorTab) => void;
   emailOnly?: boolean;
+  newsletter?: boolean;
+  footer?: ReactNode;
 }) {
   return (
     <nav className={styles.rail} aria-label="Editor navigation">
       <div className={styles.railTop}>
-        {navigation.filter((item) => !emailOnly || item.id !== "templates").map((item) => (
+        {navigation.filter((item) => (!emailOnly || item.id !== "templates") && (!newsletter || item.id !== "texts")).map((item) => {
+          const selected = panelOpen && (tab === item.id || newsletter && tab === "texts" && item.id === "elements");
+          const label = newsletter && item.id === "pages" ? "Sections" : emailOnly && item.id === "pages" ? "Layers" : item.label;
+          return (
           <button
             type="button"
             key={item.id}
-            className={`${styles.railButton} ${tab === item.id && panelOpen ? styles.railActive : ""}`}
-            aria-pressed={tab === item.id && panelOpen}
+            className={`${styles.railButton} ${selected ? styles.railActive : ""}`}
+            aria-pressed={selected}
             aria-controls="editor-side-panel"
-            title={emailOnly && item.id === "pages" ? "Layers" : item.label}
+            title={label}
             onClick={() => onTab(item.id)}
           >
-            <EditorIcon name={item.icon} />
-            <span>{emailOnly && item.id === "pages" ? "Layers" : item.label}</span>
+            <EditorIcon name={newsletter && item.id === "pages" ? "section" : item.icon} />
+            <span>{label}</span>
           </button>
-        ))}
+          );
+        })}
       </div>
       <div className={styles.railBottom}>
-        <span className={styles.helpIcon} title="Budgetly editor">
+        {footer ?? <span className={styles.helpIcon} title="Budgetly editor">
           <EditorIcon name="help" size={16} />
-        </span>
+        </span>}
       </div>
     </nav>
   );
 }
 
-export function LayerTree({
-  layers,
-  selectedId,
-  onSelect,
-  depth = 0,
-  rootDropTarget = depth === 0,
-  expandedItems,
-  onExpand,
-}: {
+type LayerTreeProps = {
   layers: MockLayer[];
+  renderLayer?: (layer: MockLayer, depth: number, drag: ReturnType<typeof useLayerDrag>) => ReactNode;
   selectedId: string;
   onSelect: (layer: MockLayer) => void;
   depth?: number;
   rootDropTarget?: boolean;
   expandedItems: Record<string, boolean>;
   onExpand: (id: string, open: boolean) => void;
+};
+
+export function LayerRow({
+  id, name, kind, slotLabel, depth = 0, selected, open, onSelect, onToggle, drag, dropTarget, hideDragHandle,
+}: {
+  id?: string;
+  name: string;
+  kind: IconName;
+  slotLabel?: string;
+  depth?: number;
+  selected: boolean;
+  open: boolean;
+  onSelect: () => void;
+  onToggle?: () => void;
+  drag: ReturnType<typeof useLayerDrag>;
+  hideDragHandle?: boolean;
+  dropTarget?: { scope: string; zone: string; index: number; key: string; active: boolean };
 }) {
-  const drag = useLayerDrag();
+  const indicator = id && drag?.target?.startsWith(`${id}:`)
+    ? drag.target.slice(id.length + 1)
+    : null;
+  const className = [
+    styles.layerRow,
+    selected && styles.layerSelected,
+    open && onToggle && styles.layerOpen,
+    indicator === "before" && styles.layerDropBefore,
+    indicator === "after" && styles.layerDropAfter,
+    (dropTarget?.active || indicator === "inside") && styles.layerDropInside,
+    id && drag?.source === id && styles.layerDragging,
+  ].filter(Boolean).join(" ");
+  return (
+    <div
+      className={className}
+      style={{ paddingLeft: 9 + depth * 17 }}
+      data-editor-drag-scope={dropTarget?.scope}
+      data-layer-id={dropTarget ? undefined : id}
+      data-layer-zone={dropTarget?.zone}
+      data-layer-index={dropTarget?.index}
+      data-layer-target={dropTarget?.key}
+    >
+      {id && drag && !drag.disabled && !hideDragHandle && (
+        <button
+          type="button"
+          className={styles.layerDragHandle}
+          disabled={!drag.canDrag(id)}
+          title={`Drag ${name}`}
+          aria-label={`Drag ${name}`}
+          onPointerDownCapture={(event) => drag.begin(event, { id }, name)}
+        >
+          ⠿
+        </button>
+      )}
+      <button
+        type="button"
+        className={styles.layerSelect}
+        aria-label={`Select ${name}`}
+        aria-pressed={selected}
+        onClick={onSelect}
+      >
+        <EditorIcon name={kind} size={15} />
+        <span>
+          {name}
+          {slotLabel && <small className={styles.slotLabel}>{slotLabel}</small>}
+        </span>
+      </button>
+      {onToggle && (
+        <button
+          type="button"
+          className={`${styles.layerExpand} ${open ? styles.chevronOpen : ""}`}
+          aria-label={`${open ? "Collapse" : "Expand"} ${name}`}
+          aria-expanded={open}
+          onClick={onToggle}
+        >
+          <EditorIcon name="chevron" size={13} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function LayerTree(props: LayerTreeProps) {
   return (
     <ul className={styles.layerTree}>
+      <LayerRows {...props} />
+    </ul>
+  );
+}
+
+export function LayerRows({
+  layers,
+  renderLayer,
+  selectedId,
+  onSelect,
+  depth = 0,
+  rootDropTarget = depth === 0,
+  expandedItems,
+  onExpand,
+}: LayerTreeProps) {
+  const drag = useLayerDrag();
+  return (
+    <>
       {layers.map((layer) => {
         const open = expandedItems[layer.id] ?? false;
         const slots = drag?.slots(layer.id) ?? [];
         const children = !!layer.children?.length || !!slots.length;
-        const indicator = drag?.target?.startsWith(`${layer.id}:`)
-          ? drag.target.slice(layer.id.length + 1)
-          : null;
         return (
           <li key={layer.id}>
-            <div
-              className={`${styles.layerRow} ${selectedId === layer.id ? styles.layerSelected : ""} ${open && children ? styles.layerOpen : ""} ${indicator === "before" ? styles.layerDropBefore : indicator === "after" ? styles.layerDropAfter : indicator === "inside" ? styles.layerDropInside : ""} ${drag?.source === layer.id ? styles.layerDragging : ""}`}
-              style={{ paddingLeft: 9 + depth * 17 }}
-              data-layer-id={layer.id}
-            >
-              {drag && !drag.disabled && (
-                <button
-                  type="button"
-                  className={styles.layerDragHandle}
-                  disabled={!drag.canDrag(layer.id)}
-                  title={`Drag ${layer.name}`}
-                  aria-label={`Drag ${layer.name}`}
-                  onPointerDownCapture={(event) => drag.begin(event, { id: layer.id }, layer.name)}
-                >
-                  ⠿
-                </button>
-              )}
-              <button
-                type="button"
-                className={styles.layerSelect}
-                aria-label={`Select ${layer.name}`}
-                aria-pressed={selectedId === layer.id}
-                onClick={() => onSelect(layer)}
-              >
-                <EditorIcon name={layer.kind} size={15} />
-                <span>
-                  {layer.name}
-                  {layer.slotLabel && <small className={styles.slotLabel}>{layer.slotLabel}</small>}
-                </span>
-              </button>
-              {children && (
-                <button
-                  type="button"
-                  className={`${styles.layerExpand} ${open ? styles.chevronOpen : ""}`}
-                  aria-label={`${open ? "Collapse" : "Expand"} ${layer.name}`}
-                  aria-expanded={open}
-                  onClick={() => onExpand(layer.id, !open)}
-                >
-                  <EditorIcon name="chevron" size={13} />
-                </button>
-              )}
-            </div>
+            {renderLayer?.(layer, depth, drag) ?? <LayerRow
+              id={layer.id}
+              name={layer.name}
+              kind={layer.kind}
+              slotLabel={layer.slotLabel}
+              depth={depth}
+              selected={selectedId === layer.id}
+              open={open}
+              onSelect={() => onSelect(layer)}
+              onToggle={children ? () => onExpand(layer.id, !open) : undefined}
+              drag={drag}
+            />}
             {children &&
               open &&
               (slots.length ? (
@@ -147,6 +214,7 @@ export function LayerTree({
                       </div>
                     )}
                     <LayerTree
+                      renderLayer={renderLayer}
                       layers={(layer.children ?? []).filter((child) => slot.ids.includes(child.id))}
                       selectedId={selectedId}
                       onSelect={onSelect}
@@ -158,6 +226,7 @@ export function LayerTree({
                 ))
               ) : (
                 <LayerTree
+                  renderLayer={renderLayer}
                   layers={layer.children!}
                   selectedId={selectedId}
                   onSelect={onSelect}
@@ -174,9 +243,17 @@ export function LayerTree({
           <LayerEndTarget />
         </li>
       )}
-    </ul>
+    </>
   );
 }
+
+const globalLayouts = [
+  { target: "part:header", label: "Header", icon: "section" },
+  { target: "part:footer", label: "Footer", icon: "footer" },
+  { target: "article-template", label: "Article Page", icon: "posts" },
+] as const;
+
+type GlobalLayoutTarget = (typeof globalLayouts)[number]["target"];
 
 function PagesPanel({
   mode,
@@ -191,6 +268,7 @@ function PagesPanel({
   pages,
   onAddPage,
   onPageAction,
+  onGlobalLayout,
 }: {
   mode: EditorMode;
   page: MockPage;
@@ -204,6 +282,7 @@ function PagesPanel({
   pages?: WebsitePage[];
   onAddPage?: () => void;
   onPageAction?: (action: PageAction, id: string) => void;
+  onGlobalLayout?: (target: GlobalLayoutTarget) => void;
 }) {
   const [pagesOpen, setPagesOpen] = useState(true);
   const [layersOpen, setLayersOpen] = useState(true);
@@ -294,6 +373,29 @@ function PagesPanel({
           </div>
         )}
       </section>
+      {mode === "website" && onGlobalLayout && (
+        <section className={styles.pagesSection} aria-label="Globals">
+          <h2 className={`${styles.sectionHeading} ${styles.globalsHeading}`}>Globals</h2>
+          <div className={styles.pageList}>
+            {globalLayouts.map(({ target, label, icon }) => {
+              const active = page.id === target;
+              return (
+                <button
+                  key={target}
+                  type="button"
+                  className={`${styles.pageRow} ${active ? styles.pageActive : ""}`}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => onGlobalLayout(target)}
+                >
+                  <EditorIcon name={icon} size={14} />
+                  <span>{label}</span>
+                  {active && <span className={styles.activePageDot} />}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
       {details && onDetailsChange && (
         <section className={styles.emailDetails} aria-label="Email details">
           <h2>Email details</h2>
@@ -351,6 +453,8 @@ function TemplatesPanel({
   template,
   onPreset,
   onSectionLibrary,
+  sectionCatalog,
+  onSectionInsert,
   onCreateWebsite,
   onOpenWebsite,
   savedCopies,
@@ -365,14 +469,15 @@ function TemplatesPanel({
   template: EditorTemplate;
   onPreset?: (id: string) => void;
   onSectionLibrary?: (initial?: string) => void;
+  sectionCatalog?: CatalogSection[];
+  onSectionInsert?: (id: string, index?: number) => void;
 }) {
   const design = useWebsiteTemplate();
-  const sectionCatalog = design?.sections ?? [],
-    presets = design?.presets ?? [];
+  const presets = design?.presets ?? [];
   const [choice, setChoice] = useState<WebsiteTemplate | null>(null),
     [error, setError] = useState("");
-  return (
-    <div className={styles.libraryPanel}>
+  const websiteTemplatesPanel = (
+    <>
       <div className={styles.libraryHeading}>
         <h2>Templates</h2>
         <p>Your editable starting point.</p>
@@ -450,31 +555,9 @@ function TemplatesPanel({
           )}
         </>
       )}
-      <p className={styles.libraryNote}>
-        {onPreset
-          ? "Insert a reusable section below. Each insertion is an independent copy."
-          : "Currently editing this starter template. More template choices come later."}
-      </p>
-      {onSectionLibrary ? (
-        <div className={styles.sectionPresetList}>
-          <button
-            type="button"
-            className={styles.openSectionLibrary}
-            onClick={() => onSectionLibrary()}
-          >
-            Browse section library ↗
-          </button>
-          {sectionCatalog.map((preset) => (
-            <button type="button" key={preset.id} onClick={() => onSectionLibrary(preset.id)}>
-              {/* Bundled section screenshots are already optimized WebP assets. */}
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={preset.preview} alt={`${preset.name} preview`} loading="lazy" />
-              <span>{preset.name}</span>
-            </button>
-          ))}
-        </div>
-      ) : (
-        onPreset && (
+      {onPreset && !onSectionInsert && (
+        <>
+          <p className={styles.libraryNote}>Each insertion creates an independent copy.</p>
           <div className={styles.presetList}>
             {presets.map((preset) => (
               <button type="button" key={preset.id} onClick={() => onPreset(preset.id)}>
@@ -482,9 +565,122 @@ function TemplatesPanel({
               </button>
             ))}
           </div>
-        )
+        </>
       )}
+    </>
+  );
+  return (
+    <div className={styles.libraryPanel}>
+      {onSectionLibrary && onSectionInsert && sectionCatalog ? (
+        <>
+          <SectionTemplatesPanel
+            items={sectionCatalog}
+            onInsert={onSectionInsert}
+            onPreview={onSectionLibrary}
+          />
+          <details className={styles.websiteTemplatesDisclosure}>
+            <summary>Website templates</summary>
+            {websiteTemplatesPanel}
+          </details>
+        </>
+      ) : websiteTemplatesPanel}
     </div>
+  );
+}
+
+function SectionTemplatesPanel({ items, onInsert, onPreview }: {
+  items: CatalogSection[];
+  onInsert: (id: string, index?: number) => void;
+  onPreview: (id: string) => void;
+}) {
+  const drag = useLayerDrag();
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("");
+  const [error, setError] = useState("");
+  const categories = [...new Set(items.map((item) => item.category))];
+  const query = search.trim().toLowerCase();
+  const matches = items.filter((item) =>
+    (!category || item.category === category) &&
+    `${item.name} ${item.description} ${item.category} ${item.templateName}`.toLowerCase().includes(query),
+  );
+  const insert = (id: string, index?: number) => {
+    try {
+      onInsert(id, index);
+      setError("");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "The section could not be added.");
+    }
+  };
+  return (
+    <>
+      <h2 className={styles.sectionTemplatesTitle}>Section templates</h2>
+      <div className={styles.sectionSearch}>
+        <EditorIcon name="search" size={14} />
+        <input
+          type="search"
+          aria-label="Search sections"
+          placeholder="Search sections"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+      </div>
+      {categories.length > 1 && (
+        <div className={styles.sectionFilters} aria-label="Section categories">
+          {["", ...categories].map((item) => (
+            <button type="button" key={item} aria-pressed={category === item} onClick={() => setCategory(item)}>
+              {item || "All"}
+            </button>
+          ))}
+        </div>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {!matches.length && <p className={styles.libraryNote}>No sections match this search.</p>}
+      {categories.map((group) => {
+        const sections = matches.filter((item) => item.category === group);
+        if (!sections.length) return null;
+        const visible = category || query ? sections : sections.slice(0, 2);
+        return (
+          <section key={group} className={styles.templateGroup}>
+            <header>
+              <h3>{group}</h3>
+              {visible.length < sections.length && (
+                <button type="button" onClick={() => setCategory(group)}>See all</button>
+              )}
+            </header>
+            <div className={styles.sectionTemplatesGrid}>
+              {visible.map((item) => (
+                <div key={item.id} className={styles.sectionTemplateCard}>
+                  <button
+                    type="button"
+                    className={styles.sectionTemplateAdd}
+                    aria-label={`Add ${item.name}`}
+                    title={`Drag to the canvas or click to add ${item.name}`}
+                    onPointerDownCapture={(event) => drag?.begin(event, { type: "Section" }, item.name, {
+                      insertPageSection: (index) => insert(item.id, index),
+                    })}
+                    onClick={() => insert(item.id)}
+                  >
+                    {/* Bundled section previews. */}
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={item.preview} alt="" draggable={false} loading="lazy" />
+                    <span>{item.name}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.sectionTemplatePreview}
+                    aria-label={`Preview ${item.name}`}
+                    title={`Preview ${item.name}`}
+                    onClick={() => onPreview(item.id)}
+                  >
+                    <EditorIcon name="play" size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+        );
+      })}
+    </>
   );
 }
 
@@ -492,32 +688,49 @@ type ElementGroup = {
   title: string;
   blocks: EditorBlockOption[];
   drag: ReturnType<typeof useLayerDrag>;
+  commonTypes?: ReadonlySet<string>;
 };
 
 function ElementGroups({
-  blocks, additionalGroup, render,
+  blocks, additionalGroup, render, emailPalette = false,
 }: {
   blocks: EditorBlockOption[];
   additionalGroup?: ElementGroup;
   render: (blocks: EditorBlockOption[]) => ReactNode;
+  emailPalette?: boolean;
 }) {
   if (!additionalGroup) return render(blocks);
+  const groups = new Map<string, EditorBlockOption[]>();
+  for (const block of additionalGroup.blocks) {
+    const title = Object.hasOwn(postWidgets, block.type) ? "Post widgets" :
+      Object.hasOwn(publicationWidgets, block.type) ? "Publication widgets" : additionalGroup.title;
+    if (!groups.has(title)) groups.set(title, []);
+    groups.get(title)!.push(block);
+  }
+  const commonTypes = additionalGroup.commonTypes;
+  const contentGroups = emailPalette ? [
+    { title: "Text", blocks: blocks.filter((block) => block.kind === "text") },
+    { title: "Everything else", blocks: blocks.filter((block) => block.kind !== "text") },
+  ] : commonTypes ? [
+    { title: "Common elements", blocks: blocks.filter((block) => commonTypes.has(block.type)) },
+    { title: "Article Content", blocks: blocks.filter((block) => !commonTypes.has(block.type)) },
+  ] : [{ title: "Content blocks", blocks }];
   return (
     <>
-      {!!blocks.length && (
-        <section aria-label="Content blocks">
-          <h3 className={styles.elementGroupHeading}>Content blocks</h3>
+      {contentGroups.filter(({ blocks }) => blocks.length > 0).map(({ title, blocks }) => (
+        <section key={title} aria-label={title}>
+          <h3 className={styles.elementGroupHeading}>{title}</h3>
           {render(blocks)}
         </section>
-      )}
-      {!!additionalGroup.blocks.length && (
-        <section aria-label={additionalGroup.title}>
-          <h3 className={styles.elementGroupHeading}>{additionalGroup.title}</h3>
+      ))}
+      {Array.from(groups, ([title, items]) => (
+        <section key={title} aria-label={title}>
+          <h3 className={styles.elementGroupHeading}>{title}</h3>
           <EditorDragScope value={additionalGroup.drag}>
-            {render(additionalGroup.blocks)}
+            {render(items)}
           </EditorDragScope>
         </section>
-      )}
+      ))}
     </>
   );
 }
@@ -528,16 +741,18 @@ export function ElementsPanel({
   newsletter,
   note,
   additionalGroup,
+  emailPalette = false,
 }: {
   blocks: EditorBlockOption[];
   onInsert: (type: string) => void;
   newsletter: boolean;
   note?: string;
   additionalGroup?: ElementGroup;
+  emailPalette?: boolean;
 }) {
   const [search, setSearch] = useState("");
   const matches = (item: EditorBlockOption) =>
-    item.type !== "Slide" &&
+    item.type !== "Slide" && item.type !== "RichText" &&
     `${item.name} ${item.description}`.toLowerCase().includes(search.toLowerCase());
   const items = blocks.filter(matches);
   const group = additionalGroup && { ...additionalGroup, blocks: additionalGroup.blocks.filter(matches) };
@@ -545,7 +760,7 @@ export function ElementsPanel({
     <div className={styles.libraryPanel}>
       <div className={styles.libraryHeading}>
         <h2>Elements</h2>
-        <p>The building blocks of your publication.</p>
+        {!emailPalette && <p>The building blocks of your publication.</p>}
       </div>
       <input
         className={styles.searchInput}
@@ -554,7 +769,7 @@ export function ElementsPanel({
         value={search}
         onChange={(event) => setSearch(event.target.value)}
       />
-      <ElementGroups blocks={items} additionalGroup={group} render={(items) => (
+      <ElementGroups blocks={items} additionalGroup={group} emailPalette={emailPalette} render={(items) => (
         <div className={styles.elementGrid}>
           {items.map((item) => (
             <DraggableElement
@@ -565,7 +780,7 @@ export function ElementsPanel({
               onInsert={onInsert}
             >
               <span>
-                <EditorIcon name={item.kind} size={24} />
+                <EditorIcon name={item.kind} size={emailPalette ? 18 : 24} />
               </span>
               <strong>{item.name}</strong>
             </DraggableElement>
@@ -592,7 +807,7 @@ export function TextsPanel({
   onInsert: (type: string) => void;
   additionalGroup?: ElementGroup;
 }) {
-  const isText = (item: EditorBlockOption) => item.kind === "text";
+  const isText = (item: EditorBlockOption) => item.kind === "text" && item.type !== "RichText";
   return (
     <div className={styles.libraryPanel}>
       <div className={styles.libraryHeading}>
@@ -624,55 +839,6 @@ export function TextsPanel({
     </div>
   );
 }
-export function UploadsPanel({
-  website,
-  onAsset,
-}: {
-  website: boolean;
-  onAsset?: (src: string) => void;
-}) {
-  const design = useWebsiteTemplate();
-  return (
-    <div className={styles.libraryPanel}>
-      <div className={styles.libraryHeading}>
-        <h2>Uploads</h2>
-        <p>
-          {website
-            ? `${design?.name ?? "Website"} template assets. Select an Image or Logo to replace its source.`
-            : "A home for your favorite visuals."}
-        </p>
-      </div>
-      {website && (
-        <div className={styles.assetGrid}>
-          {(design?.assets ?? []).map(({ id, name, src }) => (
-            <button
-              type="button"
-              key={id}
-              disabled={!onAsset}
-              onClick={() => onAsset?.(src)}
-              title={onAsset ? `Use ${name}` : "Select an Image or Logo first"}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={src} alt={name} />
-              <span>{name}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      <div className={styles.uploadPlaceholder}>
-        <span className={styles.uploadIcon}>
-          <EditorIcon name="upload" size={24} />
-        </span>
-        <strong>Your library starts here</strong>
-        <p>For now, add images by URL in the inspector.</p>
-        <button type="button" disabled title="Uploads will be connected in a later step">
-          Upload files <EditorIcon name="plus" size={13} />
-        </button>
-      </div>
-    </div>
-  );
-}
-
 export function EditorSidebar({
   tab,
   mode,
@@ -689,11 +855,14 @@ export function EditorSidebar({
   websiteTools,
   onPreset,
   onSectionLibrary,
+  sectionCatalog,
+  onSectionInsert,
   onAsset,
   onPage,
   pages,
   onAddPage,
   onPageAction,
+  onGlobalLayout,
   onCreateWebsite,
   onOpenWebsite,
   savedCopies,
@@ -708,11 +877,14 @@ export function EditorSidebar({
   websiteTools?: ReactNode;
   onPreset?: (id: string) => void;
   onSectionLibrary?: (initial?: string) => void;
+  sectionCatalog?: CatalogSection[];
+  onSectionInsert?: (id: string, index?: number) => void;
   onAsset?: (src: string) => void;
   onPage?: (id?: string) => void;
   pages?: WebsitePage[];
   onAddPage?: () => void;
   onPageAction?: (action: PageAction, id: string) => void;
+  onGlobalLayout?: (target: GlobalLayoutTarget) => void;
   tab: EditorTab;
   mode: EditorMode;
   page: MockPage;
@@ -747,6 +919,7 @@ export function EditorSidebar({
           pages={pages}
           onAddPage={onAddPage}
           onPageAction={onPageAction}
+          onGlobalLayout={onGlobalLayout}
         />
       ) : tab === "templates" ? (
         <TemplatesPanel
@@ -758,13 +931,15 @@ export function EditorSidebar({
           currentWebsiteName={currentWebsiteName}
           onPreset={onPreset}
           onSectionLibrary={onSectionLibrary}
+          sectionCatalog={sectionCatalog}
+          onSectionInsert={onSectionInsert}
         />
       ) : tab === "elements" ? (
         <ElementsPanel blocks={blocks} onInsert={onInsert} newsletter={mode === "newsletter"} />
       ) : tab === "texts" ? (
         <TextsPanel blocks={blocks} onInsert={onInsert} />
       ) : (
-        <UploadsPanel website={mode === "website"} onAsset={onAsset} />
+        <UploadsPanel onAsset={onAsset} />
       )}
     </aside>
   );

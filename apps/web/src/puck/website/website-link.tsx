@@ -27,7 +27,7 @@ export function WebsiteLink({
       className={className}
       aria-label={ariaLabel}
       title={newTab ? "Opens in a new tab" : undefined}
-      href={newTab ? env.newTabHref?.(resolved) || resolved : resolved}
+      href={href || pageId ? (newTab ? env.newTabHref?.(resolved) || resolved : resolved) : undefined}
       target={newTab ? "_blank" : undefined}
       rel={newTab ? "noopener noreferrer" : undefined}
       onClick={(event) => {

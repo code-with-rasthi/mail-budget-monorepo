@@ -1,8 +1,9 @@
 "use client";
+import { puckColorField as color } from "@/components/editor/color-picker";
 import { InspectorFields } from "@/components/editor/responsive-inspector";
 /* eslint-disable @next/next/no-img-element */
 import type { ComponentProps, CSSProperties } from "react";
-import type { Config, Fields } from "@puckeditor/core";
+import type { Config } from "@puckeditor/core";
 import { BlockFrame, CustomCarousel } from "./widgets";
 import {
   websiteStyle,
@@ -127,26 +128,6 @@ function TestimonialsWidget({
     </BlockFrame>
   );
 }
-const color = (label: string): Fields<{ value: string }>["value"] => ({
-  type: "custom",
-  label,
-  render: ({ value, onChange }) => (
-    <label className={styles.color}>
-      <input
-        type="color"
-        aria-label={`${label} picker`}
-        value={/^#[a-f\d]{6}$/i.test(value) ? value : "#102b50"}
-        onChange={(event) => onChange(event.target.value)}
-      />
-      <input
-        aria-label={label}
-        value={value}
-        maxLength={32}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </label>
-  ),
-});
 export const testimonialComponents: Pick<
   Config<WebsiteProps, WebsiteRoot>["components"],
   "Testimonials"

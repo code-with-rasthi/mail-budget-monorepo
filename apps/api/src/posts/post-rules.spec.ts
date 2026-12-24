@@ -3,6 +3,7 @@ import {
   canAssignAuthor,
   canEditPost,
   newlyAdded,
+  postEmailFields,
   publishProblems,
 } from './post-rules.js';
 
@@ -13,6 +14,14 @@ const m = (role: 'OWNER' | 'ADMIN' | 'EDITOR' | 'WRITER', userId = 'me') => ({
 });
 
 describe('post rules', () => {
+  it('uses explicit email overrides and keeps legacy drafts automatic', () => {
+    const post = { title: 'Website title', excerpt: 'Website excerpt' };
+    const emailLayout = { root: { props: { subjectOverride: ' In the inbox\nthis week ', preheaderOverride: '' } } };
+    expect(postEmailFields({ ...post, emailLayout })).toEqual({ emailSubject: 'In the inbox this week', emailPreheader: '' });
+    expect(postEmailFields({ ...post, emailLayout: { root: { props: { subject: 'Old template subject' } } } }))
+      .toEqual({ emailSubject: 'Website title', emailPreheader: 'Website excerpt' });
+  });
+
   it('editors edit anything; writers only their own never-published drafts', () => {
     expect(
       canEditPost(m('EDITOR'), { createdById: 'other', status: 'PUBLISHED' }),

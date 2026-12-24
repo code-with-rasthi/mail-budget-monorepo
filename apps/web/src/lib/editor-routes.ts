@@ -2,6 +2,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const localDraftsHref = "/editor?local=1";
 
+export type PublicationEditorTarget = { publicationId: string; pageId?: string };
+
+export function publicationEditorTarget(query: Pick<URLSearchParams, "get">): PublicationEditorTarget | null {
+  const publicationId = query.get("publication");
+  if (query.get("local") === "1" || !isEditorId(publicationId)) return null;
+  const pageId = query.get("page");
+  return { publicationId, pageId: isEditorId(pageId) ? pageId : undefined };
+}
+
 export function publicationPostsHref(publicationId?: string) {
   return publicationId ? "/dashboard/posts?publication=" + encodeURIComponent(publicationId) : "/dashboard/posts";
 }

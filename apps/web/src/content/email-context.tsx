@@ -8,6 +8,8 @@ import { contentUrl } from "./render";
 import { ARTICLE_HEADER_DETAILS, emailHeaderFieldStyle, emailHeaderFields } from "../puck/newsletter/article-header";
 import type { ArticleHeaderField, ArticleHeaderStyles, ArticleHeaderVisibility, EmailHeaderImage, ReadOnlinePosition } from "../puck/newsletter/model";
 import { emailFont, emailWeight, normalizedEmailStyle } from "../puck/newsletter/render";
+import { resolveEmailStyle } from "../puck/newsletter/email-appearance";
+import { useEmailAppearance } from "../puck/newsletter/email-appearance-context";
 import type { BlockStyle } from "../components/editor/mock-data";
 import type { EmailFooterPublication } from "../puck/newsletter/footer";
 import styles from "./newsletter-editor.module.css";
@@ -27,7 +29,7 @@ export const ArticleHeaderContext = createContext<{
 function headerTextStyle(style: BlockStyle) {
   return {
     color: style.color,
-    fontFamily: emailFont(style.font),
+    fontFamily: emailFont(style.font, true),
     fontSize: style.fontSize,
     fontWeight: emailWeight(style.weight),
     lineHeight: style.lineHeight,
@@ -38,10 +40,11 @@ function headerTextStyle(style: BlockStyle) {
 
 export function EmailHeaderCopy({ id, style, children }: { id: string; style: BlockStyle; children: ReactNode }) {
   const config = useContext(ArticleHeaderContext);
+  const appearance = useEmailAppearance();
   if (config?.imageOnly) return null;
   if (config?.targetId !== id) return <p className={styles.emailHeaderCopy}>{children}</p>;
   if (!config.visibility.headerText) return null;
-  const own = normalizedEmailStyle(emailHeaderFieldStyle("headerText", style, config.styles));
+  const own = resolveEmailStyle(normalizedEmailStyle(emailHeaderFieldStyle("headerText", style, config.styles)), appearance, "EmailHeader");
   return (
     <p className={styles.emailHeaderCopy} data-email-header-field="headerText" style={headerTextStyle(own)}>
       {children}
@@ -52,13 +55,14 @@ export function EmailHeaderCopy({ id, style, children }: { id: string; style: Bl
 export function EmailHeaderMetadata({ id, style, children }: { id: string; style: BlockStyle; children?: ReactNode }) {
   const config = useContext(ArticleHeaderContext);
   const article = useContext(EmailArticleContext);
+  const appearance = useEmailAppearance();
   if (config?.targetId !== id) return children ?? null;
   const fields = emailHeaderFields(article, config.visibility, config.image);
   const cover = contentUrl(fields.cover?.src, { web: true, image: true });
   const href = contentUrl(fields.publicHref, { web: true });
   const details = ARTICLE_HEADER_DETAILS.filter((field) => fields[field]);
   const fieldStyle = (field: ArticleHeaderField) =>
-    normalizedEmailStyle(emailHeaderFieldStyle(field, style, config.styles));
+    resolveEmailStyle(normalizedEmailStyle(emailHeaderFieldStyle(field, style, config.styles)), appearance, field);
   const image = fieldStyle("cover");
   const linkFirst = config.readOnlinePosition === "top";
   const top = config.imageOnly || linkFirst ? "0" : "12px";

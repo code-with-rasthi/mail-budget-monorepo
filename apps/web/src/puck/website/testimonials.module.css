@@ -87,18 +87,6 @@
   z-index: 0;
   pointer-events: none;
 }
-.color {
-  display: flex;
-  gap: 8px;
-  min-width: 0;
-}
-.color input:last-child {
-  min-width: 0;
-  width: 100%;
-  border: 1px solid #dce2ec;
-  border-radius: 5px;
-  padding: 6px;
-}
 @container (max-width:620px) {
   .card blockquote {
     font-size: min(var(--quote-size), 20px);

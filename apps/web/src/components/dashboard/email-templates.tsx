@@ -73,6 +73,7 @@ function EmailTemplateCard({ template, publication, children }: {
   };
   const html = design && article && renderNewsletter(design.email, {
     article,
+    templatePreview: true,
     baseUrl: window.location.origin,
     publication: identity,
   }).html;
@@ -98,6 +99,7 @@ function EmailTemplateCard({ template, publication, children }: {
         <EmailPreview
           data={design.email}
           article={article}
+          templatePreview
           publication={identity}
           onClose={() => setShowPreview(false)}
         />

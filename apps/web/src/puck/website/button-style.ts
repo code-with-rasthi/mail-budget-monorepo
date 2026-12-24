@@ -1,3 +1,4 @@
+import { isPaintHex } from "../shared/palette.ts";
 export type ButtonIconStyle = {
   position: "before" | "after";
   size: number;
@@ -13,6 +14,7 @@ export type ButtonHoverStyle = {
   borderColor?: string;
   iconColor?: string;
   shadow?: "None" | "Soft" | "Medium" | "Strong";
+  motion?: "lift";
 };
 export const defaultButtonIconStyle: ButtonIconStyle = {
   position: "before",
@@ -30,7 +32,7 @@ const bounded = (value: unknown, fallback: number, max: number, min = 0) =>
     ? Math.min(max, Math.max(min, value))
     : fallback;
 const colour = (value: unknown): string | undefined =>
-  typeof value === "string" && (/^#[a-f\d]{6}$/i.test(value) || value === "transparent")
+  (isPaintHex(value) || value === "transparent")
     ? value
     : undefined;
 export function normalizeButtonIconStyle(value?: unknown): ButtonIconStyle {
@@ -69,6 +71,7 @@ export function normalizeButtonHover(value?: unknown): ButtonHoverStyle {
   }
   if (typeof raw.shadow === "string" && Object.hasOwn(shadows, raw.shadow))
     result.shadow = raw.shadow as ButtonHoverStyle["shadow"];
+  if (raw.motion === "lift") result.motion = "lift";
   return result;
 }
 /** Emit only explicitly enabled/authored effects. Missing props preserve old rendering. */
@@ -87,6 +90,7 @@ export function buttonHoverPresentation(value?: unknown) {
     variables[`--button-hover-${property}`] =
       key === "shadow" ? shadows[authored as keyof typeof shadows] : authored;
   }
+  if (hover.motion === "lift") effects.push("lift");
   attributes["data-button-hover"] = effects.join(" ");
   return { variables, attributes };
 }

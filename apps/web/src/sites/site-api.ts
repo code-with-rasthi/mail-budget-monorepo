@@ -42,6 +42,7 @@ export type PublicSite = {
   website: {
     version: number;
     onboarding: { pageId: string; formBlockId: string } | null;
+    forms?: Record<string, Record<string, string>>;
     pages: PublicPage[];
     parts: { header: Data | null; footer: Data | null; articleLayout: Data | null };
   };

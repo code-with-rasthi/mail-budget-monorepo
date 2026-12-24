@@ -51,6 +51,7 @@ export const RESPONSIVE_GROUPS = {
   Surface: ["blur", "radiusTopLeft", "radiusTopRight", "radiusBottomLeft", "radiusBottomRight"],
   Typography: [
     "font",
+    "useSiteFont",
     "weight",
     "color",
     "textGradient",
@@ -65,6 +66,7 @@ export const RESPONSIVE_GROUPS = {
     "minFontSize",
   ],
   Image: ["fit"],
+  Line: ["dividerStyle", "dividerWidth", "dividerThickness", "dividerColor"],
   Effects: ["opacity", "shadow"],
   Overlays: ["overlay", "overlayOpacity"],
   Background: [

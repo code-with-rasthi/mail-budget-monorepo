@@ -106,6 +106,13 @@ export function paddingDeclaration(style: PaddingStyle) {
   return `padding:${PADDING_SIDES.map((side) => values[`padding${side}`]).join(" ")};`;
 }
 
+/** Keep a pixel fallback for email clients that ignore percentage or rem padding. */
+export function emailPadding(style: PaddingStyle, available: number) {
+  if (paddingUnit(style) === "px") return paddingDeclaration(style);
+  const fallback = `padding:${PADDING_SIDES.map((side) => `${paddingPixels(style, side, available)}px`).join(" ")};`;
+  return fallback + paddingDeclaration(style);
+}
+
 /** Resolve lengths for email image/column width attributes; the exported CSS keeps its units. */
 export function paddingPixels(style: PaddingStyle, side: PaddingSide, containingWidth: number) {
   const value = paddingValues(style)[side];

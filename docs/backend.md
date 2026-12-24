@@ -11,7 +11,7 @@ The first template is now **Cloudline**, with **Your Publication** demo branding
 1. A publication owns a website, pages, shared header/footer, article layout, newsletter templates, posts, authors and subscribers. A user can belong to multiple publications with different roles.
 2. Default templates are immutable, versioned product assets. Selecting a website template copies its pages, parts and article layout into that publication's website. It never changes the source template or another publication.
 3. Header/footer are shared across pages **within one website**. Posts share that website's article layout. Saved newsletter templates are copied into each post; later template edits do not rewrite existing posts or emails.
-4. Each post has one structured main body. The website article layout renders this body; the selected email layout renders it through its Newsletter body block. Do not scrape the editor DOM or store email HTML as the source article body.
+4. Each post has one structured body. The website article layout and the email’s single Article Content block (`EmailArticleBody`) render that same body. Email layouts with `layoutVersion: 2` use sections, containers and individual widgets around it. The Unsubscribe widget takes its URL from delivery context. Drafts may omit it, but email export, email publishing and saved templates require it. Legacy post layouts convert when opened in the editor. Welcome emails retain their own layout.
 5. Saving a draft, saving a reusable template, publishing on the website and sending an email are separate operations. Sent content must be immutable. Editing a published post does not resend it.
 
 ## Current frontend sources
@@ -122,12 +122,12 @@ Example draft request (shape, not an existing route):
   "coverAssetId": "asset_123",
   "authorIds": ["author_1", "author_2"],
   "categoryIds": ["category_ai"],
-  "emailSubject": "This week's AI update",
-  "emailPreheader": "Three practical ideas.",
   "body": { "schemaVersion": 1, "root": { "props": {} }, "content": [] },
   "emailTemplateVersionId": "template_version_5"
 }
 ```
+
+Post emails use the title as the subject and the excerpt as preview text. The API derives `emailSubject` and `emailPreheader` from those fields, even if an older client supplies custom values.
 
 The frontend currently stores `category` as text and inline `emailTemplate` data; adapt these through a repository/DTO mapping rather than pretending stable category/template version IDs already exist. The server may accept an inline per-post layout draft after validation; published/campaign versions must resolve it into an immutable snapshot. Responses should include ordered public `authors` for rendering and an optional derived legacy byline string.
 

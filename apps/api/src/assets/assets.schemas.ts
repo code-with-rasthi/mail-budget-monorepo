@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { pageQuerySchema } from '../common/pagination.js';
 
 /** Image types accepted for upload, and the Cloudinary formats they arrive as. */
 export const IMAGE_TYPES = {
@@ -23,3 +24,8 @@ export const createUploadSchema = z
   })
   .strict();
 export type CreateUploadInput = z.infer<typeof createUploadSchema>;
+
+export const imagePageQuerySchema = pageQuerySchema.extend({
+  search: z.string().trim().max(255).optional(),
+});
+export type ImagePageQuery = z.infer<typeof imagePageQuerySchema>;

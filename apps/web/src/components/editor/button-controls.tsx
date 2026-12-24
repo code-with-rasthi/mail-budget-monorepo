@@ -11,6 +11,7 @@ import {
   type ButtonHoverStyle,
 } from "@/puck/website/button-style";
 import { ColorField, Numeric, SelectField } from "./style-inspector";
+import { ColorMenuField } from "./color-picker";
 import styles from "./button-controls.module.css";
 
 export function ButtonIconPicker({
@@ -149,10 +150,12 @@ export function ButtonHoverControl({
   value,
   onChange,
   allowIconColour = true,
+  baseBackground,
 }: {
   value?: Partial<ButtonHoverStyle>;
   onChange: (value: Partial<ButtonHoverStyle>) => void;
   allowIconColour?: boolean;
+  baseBackground?: string;
 }) {
   const hover = normalizeButtonHover(value);
   const remove = (key: keyof ButtonHoverStyle) => {
@@ -162,22 +165,24 @@ export function ButtonHoverControl({
   };
   return (
     <div className={styles.control}>
-      <label className={styles.toggle}>
-        <input
-          type="checkbox"
-          checked={hover.enabled}
-          onChange={(event) => onChange({ ...value, enabled: event.target.checked })}
-        />
-        Enable hover styling
-      </label>
-      <small>
-        Normal colours use the existing Style controls. Hover also applies to keyboard focus.
-        Settings are shared across devices.
-      </small>
-      {hover.enabled && (
-        <>
+      <ColorMenuField label="Color" value={hover.enabled ? hover.background ?? baseBackground : baseBackground}
+        allowTransparent onChange={(background) => onChange({ ...value, enabled: true, background })} />
+      <SelectField label="Motion" value={hover.enabled && hover.motion === "lift" ? "Lift up" : "None"}
+        options={["None", "Lift up"]} onChange={(motion) => motion === "Lift up"
+          ? onChange({ ...value, enabled: true, motion: "lift" }) : remove("motion")} />
+      <details className={styles.hoverDetails}>
+        <summary>More hover settings</summary>
+        <div className={styles.control}>
+          <label className={styles.toggle}>
+            <input type="checkbox" checked={hover.enabled}
+              onChange={(event) => onChange({ ...value, enabled: event.target.checked })} />
+            Enable custom hover
+          </label>
+          {value?.background !== undefined && <button type="button" className={styles.reset} onClick={() => remove("background")}>
+            Use default color
+          </button>}
           {(Object.keys(hoverLabels) as (keyof typeof hoverLabels)[])
-            .filter((key) => key !== "iconColor" || allowIconColour)
+            .filter((key) => key !== "background" && (key !== "iconColor" || allowIconColour))
             .map((key) => {
               const authored = value?.[key] !== undefined;
               return (
@@ -188,7 +193,7 @@ export function ButtonHoverControl({
                       checked={authored}
                       onChange={(event) =>
                         event.target.checked
-                          ? onChange({ ...value, [key]: fallback[key] })
+                          ? onChange({ ...value, enabled: true, [key]: fallback[key] })
                           : remove(key)
                       }
                     />
@@ -200,15 +205,6 @@ export function ButtonHoverControl({
                       value={value?.[key] ?? fallback[key]}
                       onChange={(next) => onChange({ ...value, [key]: next })}
                     />
-                  )}
-                  {authored && key === "background" && (
-                    <button
-                      type="button"
-                      className={styles.reset}
-                      onClick={() => onChange({ ...value, background: "transparent" })}
-                    >
-                      Use transparent background
-                    </button>
                   )}
                   {authored && key === "borderColor" && (
                     <small>
@@ -225,7 +221,7 @@ export function ButtonHoverControl({
             onChange={(next) =>
               next === "Use normal"
                 ? remove("shadow")
-                : onChange({ ...value, shadow: next as ButtonHoverStyle["shadow"] })
+                : onChange({ ...value, enabled: true, shadow: next as ButtonHoverStyle["shadow"] })
             }
           />
           <Numeric
@@ -236,13 +232,11 @@ export function ButtonHoverControl({
             unit="ms"
             onChange={(duration) => onChange({ ...value, duration })}
           />
-        </>
-      )}
-      {value && Object.keys(value).length > 0 && (
-        <button type="button" className={styles.reset} onClick={() => onChange({})}>
-          Reset hover styling
-        </button>
-      )}
+          {value && Object.keys(value).length > 0 && (
+            <button type="button" className={styles.reset} onClick={() => onChange({})}>Reset hover styling</button>
+          )}
+        </div>
+      </details>
     </div>
   );
 }

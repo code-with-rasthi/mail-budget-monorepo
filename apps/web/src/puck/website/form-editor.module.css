@@ -1,8 +1,8 @@
 .formBuilder {
   --form-editor-ink: #233653;
   --form-editor-muted: #5b6c85;
-  --form-editor-line: #dbe3ee;
-  --form-editor-accent: #3059b9;
+  --form-editor-line: #e6e6e8;
+  --form-editor-accent: #c74721;
   gap: 10px;
   min-width: 0;
   color: var(--form-editor-muted);
@@ -35,12 +35,18 @@
 }
 
 .formBuilder .stepToggle {
-  padding: 10px;
+  padding: 8px;
 }
+.fieldCard { border-color: transparent; }
+.formBuilder .fieldToggle { min-height: 32px; padding: 6px 8px; background: #f2f2f3; }
+.fieldToggle .itemTitle { font-weight: 500; }
+.fieldStatus { color: #666; font-size: 11px; flex: none; }
+.fieldStatus[data-required="true"] { color: var(--form-editor-accent, #c74721); }
+.fieldMore { color: #63748c; font-weight: 700; }
 
 .formBuilder :is(.stepToggle, .fieldToggle):hover,
 .formBuilder :is(.stepToggle, .fieldToggle)[aria-expanded="true"] {
-  background: #f2f6fc;
+  background: #eeeef0;
 }
 
 .stepNumber {
@@ -49,7 +55,7 @@
   flex: 0 0 24px;
   height: 24px;
   border-radius: 6px;
-  background: #e7eefb;
+  background: #fdf0e9;
   color: var(--form-editor-accent);
   font-size: 12px;
   font-weight: 700;
@@ -80,8 +86,7 @@
   color: var(--form-editor-muted);
 }
 
-.stepToggle[aria-expanded="true"] svg,
-.fieldToggle[aria-expanded="true"] svg {
+.stepToggle[aria-expanded="true"] svg {
   transform: rotate(180deg);
 }
 
@@ -114,21 +119,20 @@
   align-items: center;
   gap: 6px;
   min-height: 32px;
-  border: 1px solid #cdd9ef;
+  border: 0;
   border-radius: 6px;
-  background: #f5f8ff;
+  background: #fdf0e9;
   color: var(--form-editor-accent);
   font-weight: 650;
 }
 
 .formBuilder .addStep {
   min-height: 36px;
-  background: #eaf0ff;
-  border-color: #bfcff0;
+  background: #fdf0e9;
 }
 
 .formBuilder :is(.addField, .addStep):hover:not(:disabled) {
-  background: #dfeaff;
+  background: #fde7dd;
 }
 
 .formBuilder input:not([type="checkbox"]),
@@ -201,4 +205,52 @@
 
 .formBuilder .fieldBody > .danger:hover:not(:disabled) {
   text-decoration: underline;
+}
+.inspectorForm {
+  display: grid;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.completionMessage,
+.emailField summary {
+  width: 100%;
+  border: 0;
+  border-radius: 6px;
+  padding: 8px;
+  color: var(--inspector-ink, #102b50);
+  background: #f2f2f3;
+  font: inherit;
+}
+.completionMessage { resize: vertical; }
+.textRow input {
+  flex: 0 0 min(58%, 160px);
+  width: min(58%, 160px);
+  min-width: 0;
+  height: var(--inspector-control-height, 32px);
+  border: 0;
+  border-radius: 6px;
+  padding: 2px 8px;
+  background: #f1f1f1;
+  color: var(--inspector-ink, #102b50);
+  font: inherit;
+}
+.emailField summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+.emailField summary > :first-child { margin-inline-end: auto; }
+.emailField > div, .formDetails > div { display: grid; gap: 8px; padding-top: 8px; }
+.formDetails summary { cursor: pointer; color: var(--inspector-muted, #697384); }
+.formReset {
+  justify-self: start;
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  color: #a33d1f;
+  font: inherit;
+  cursor: pointer;
 }

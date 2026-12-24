@@ -7,7 +7,7 @@ import { EditorShell } from "@/components/editor/editor-shell";
 import styles from "@/components/editor/editor-shell.module.css";
 import { AccountProvider, useAccount } from "@/dashboard/account";
 import { readSelectedPublication } from "@/dashboard/selected-publication";
-import { isEditorId, localDraftsHref, publicationEditorHref } from "@/lib/editor-routes";
+import { localDraftsHref, publicationEditorHref, publicationEditorTarget } from "@/lib/editor-routes";
 import "@puckeditor/core/puck.css";
 
 function OpenSelectedPublication() {
@@ -23,7 +23,8 @@ function OpenSelectedPublication() {
 
 export function Editor() {
   const query = useSearchParams();
-  if (query.get("local") === "1" || isEditorId(query.get("publication"))) return <EditorShell />;
+  const target = publicationEditorTarget(query);
+  if (target || query.get("local") === "1") return <EditorShell target={target} />;
   return (
     <AccountProvider
       fallback={(status) =>
