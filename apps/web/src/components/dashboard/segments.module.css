@@ -265,6 +265,22 @@ button.newSegmentButton {
 .identityColumn {
   width: 50%;
 }
+.segmentTable {
+  table-layout: fixed;
+}
+.segmentTable .identityColumn {
+  width: min(46%, calc(100% - 414px));
+}
+.segmentTable .lastEmailedColumn {
+  width: 108px;
+}
+.segmentTable .actionsColumn {
+  width: 140px;
+}
+.segmentTable td:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .readerPanel .identityColumn {
   width: 42%;
 }
@@ -274,7 +290,7 @@ button.newSegmentButton {
   font-size: 11px;
 }
 .detailToolbar > div { justify-content: flex-end; }
-.detailToolbar button {
+.detailToolbar > div :is(a, button) {
   min-height: 44px;
   padding-inline: 17px;
 }
@@ -1364,5 +1380,85 @@ button.newSegmentButton {
   .surface,
   .match {
     padding: 14px;
+  }
+}
+
+.readyCard {
+  text-decoration: none;
+}
+.readyCard .skeleton {
+  display: inline-block;
+  width: 34px;
+  height: 14px;
+}
+.skeleton {
+  display: block;
+  width: min(100%, 70px);
+  height: 12px;
+  border-radius: 4px;
+  background: var(--dashboard-line);
+}
+.preset.skeletonCard {
+  cursor: default;
+  pointer-events: none;
+  gap: 8px;
+}
+.skeletonCard .skeleton:first-child {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  margin-bottom: 4px;
+}
+.skeletonCard .skeleton:nth-child(2) {
+  width: 46%;
+}
+.skeletonCard .skeleton:last-child {
+  width: 72%;
+  height: 10px;
+}
+.skeletonRow td:first-child .skeleton {
+  width: min(70%, 150px);
+}
+.skeletonRow td:last-child .skeleton {
+  margin-left: auto;
+}
+.monthlyChange {
+  display: block;
+  margin-top: 3px;
+  color: var(--dashboard-muted);
+  font-size: 12px;
+}
+.monthlyChange[data-direction="1"] {
+  color: var(--dashboard-success);
+}
+.monthlyChange[data-direction="-1"] {
+  color: var(--dashboard-danger);
+}
+.rowMenu :is(button, a) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.rowMenu svg {
+  flex: none;
+}
+.rowMenu hr {
+  width: 100%;
+  margin: 2px 0;
+  border: 0;
+  border-top: 1px solid var(--dashboard-line);
+}
+.rowMenu button.deleteMenuItem {
+  color: var(--dashboard-danger);
+}
+.rowMenu button.deleteMenuItem:hover {
+  background: var(--dashboard-danger-soft);
+}
+.presetMetrics {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (max-width: 560px) {
+  .presetMetrics {
+    grid-template-columns: 1fr;
   }
 }

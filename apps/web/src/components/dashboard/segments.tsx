@@ -3,13 +3,14 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useDashboard } from "@/dashboard/store";
 import {
   getSegment,
   getSegmentMembers,
   getSegmentReaderCount,
   listSegments,
+  previewSegment,
   runSegmentAction,
   type Segment,
   type SegmentMember,
@@ -18,18 +19,21 @@ import {
 import { useSegmentsApi } from "@/dashboard/segment-source";
 import { Icon } from "./icon";
 import { SegmentAction, SegmentMenu, type SegmentActionName } from "./segment-actions";
-import { MatchPanel, ReaderAvatar, SegmentEditor, usePreview } from "./segment-editor";
+import { ReaderAvatar, SegmentEditor } from "./segment-editor";
 import { describeSegmentRules } from "./segment-rule-builder";
 import { SegmentStart } from "./segment-start";
-import { readySegments, suggestedSegments, type SegmentPreset } from "./segment-presets";
+import { presetCopyInput, readySegments, suggestedSegments, type SegmentPreset } from "./segment-presets";
+import { PresetOverview } from "./segment-preset-overview";
 import {
   date,
   errorMessage,
   newSegmentPath,
   number,
   percent,
+  presetSegmentPath,
   segmentNoticeDuration,
   segmentPath,
+  SegmentNotice,
   SegmentProblem,
   segmentTypes,
   useLoad,
@@ -61,67 +65,100 @@ function Access({ children }: { children: ReactNode }) {
   );
 }
 
-function ReadySegment({ preset, open }: { preset: SegmentPreset; open: () => void }) {
+function DelayedSkeleton({ children }: { children: ReactNode }) {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setVisible(true), 300);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return visible ? children : null;
+}
+
+function ReadySegment({ preset }: { preset: SegmentPreset }) {
   const { publication } = useDashboard();
-  const { data } = usePreview(publication.id, preset.rules, true);
+  const load = useCallback(
+    () => previewSegment(publication.id, preset.rules),
+    [publication.id, preset.rules],
+  );
+  const { data, error } = useLoad(load);
   return (
-    <button className={`${css.preset} ${css.readyCard}`} type="button" onClick={open}>
+    <Link className={`${css.preset} ${css.readyCard}`} href={presetSegmentPath(preset.id)}>
       <span className={css.readyTop} aria-hidden="true">
         <span className={css.startIcon}><Icon name={preset.icon ?? "users"} size={17} /></span>
         <Icon name="arrow" size={16} />
       </span>
       <span className={css.readyTitle}>
         <strong>{preset.name}</strong>
-        <b aria-label={data ? number(data.matches) + " readers" : "Count unavailable"}>
-          {data ? number(data.matches) : "—"}
+        <b aria-label={data ? number(data.matches) + " readers" : error ? "Count unavailable" : "Counting readers"}>
+          {data ? number(data.matches) : error ? "—" : (
+            <DelayedSkeleton><span className={css.skeleton} aria-hidden="true" /></DelayedSkeleton>
+          )}
         </b>
       </span>
       <span>{preset.description}</span>
-    </button>
+    </Link>
   );
 }
 
-function PresetOverview({
-  preset,
-  close,
-  copy,
-}: {
-  preset: SegmentPreset;
-  close: () => void;
-  copy: () => void;
-}) {
-  const { publication } = useDashboard();
-  const preview = usePreview(publication.id, preset.rules, true);
+function ReadySegmentSection({ loading }: { loading: boolean }) {
   return (
-    <Modal title={preset.name} onClose={close}>
-      <p className={s.muted}>
-        {preset.description}. Copy this segment to edit its rules or use it as an email audience.
-      </p>
-      <MatchPanel preview={preview} activity={preset.name !== "New readers"} />
-      <div className={s.formActions}>
-        <Button onClick={close}>Close</Button>
-        <Button variant="primary" onClick={copy}>
-          Copy segment
-        </Button>
+    <section className={css.readySection} aria-labelledby="ready-segments-heading">
+      <div className={css.bar}>
+        <div>
+          <h2 id="ready-segments-heading">Ready to use</h2>
+          <p className={s.muted}>We keep these up to date for you</p>
+        </div>
       </div>
-    </Modal>
+      <div className={css.ready}>
+        {readySegments.map((preset) => loading ? (
+          <div key={preset.id} aria-hidden="true" className={`${css.preset} ${css.readyCard} ${css.skeletonCard}`}>
+            <span className={css.skeleton} />
+            <span className={css.skeleton} />
+            <span className={css.skeleton} />
+          </div>
+        ) : <ReadySegment key={preset.id} preset={preset} />)}
+      </div>
+    </section>
   );
 }
 
 export function SegmentsScreen() {
+  const { publication } = useDashboard();
   return (
     <Access>
-      <SegmentList />
+      <SegmentList key={publication.id} />
     </Access>
   );
 }
 
-export function NewSegmentScreen({ start }: { start?: string | string[] }) {
-  const preset = suggestedSegments.find(({ id }) => id === start);
+export function PresetSegmentScreen({ preset }: { preset: SegmentPreset }) {
+  const { publication } = useDashboard();
+  return (
+    <Access>
+      <PresetOverview key={publication.id + "/" + preset.id} preset={preset} />
+    </Access>
+  );
+}
+
+export function NewSegmentScreen({
+  start,
+  copy,
+}: {
+  start?: string | string[];
+  copy?: string | string[];
+}) {
+  const source = readySegments.find(({ id }) => id === copy);
+  const preset = source
+    ? { ...source, name: presetCopyInput(source).name }
+    : suggestedSegments.find(({ id }) => id === start);
   return (
     <Access>
       {preset || start === "scratch" ? (
-        <CreateSegmentEditor key={preset?.id ?? "scratch"} preset={preset} />
+        <CreateSegmentEditor
+          key={source ? "copy/" + source.id : preset?.id ?? "scratch"}
+          preset={preset}
+          backTo={source && presetSegmentPath(source.id)}
+        />
       ) : (
         <SegmentStart />
       )}
@@ -129,9 +166,10 @@ export function NewSegmentScreen({ start }: { start?: string | string[] }) {
   );
 }
 
-function segmentSavedNotice(segment: Segment, enabledUpdates = false) {
+function segmentSavedNotice(publicationId: string, segment: Segment, enabledUpdates = false) {
   const count = segment._count.members;
   return {
+    publicationId,
     path: segmentPath + "/" + segment.id,
     detail: `It has ${number(count)} ${count === 1 ? "reader" : "readers"} right now.` +
       (enabledUpdates ? " Automatic updates are on." : ""),
@@ -141,24 +179,22 @@ function segmentSavedNotice(segment: Segment, enabledUpdates = false) {
 
 function CreateSegmentEditor({
   preset,
-  close,
-  refresh,
+  backTo,
 }: {
   preset?: SegmentPreset;
-  close?: () => void;
-  refresh?: () => void;
+  backTo?: string;
 }) {
-  const { notify } = useDashboard();
+  const { publication: { id: publicationId }, notify } = useDashboard();
   const router = useRouter();
 
   return (
     <SegmentEditor
       preset={preset}
-      close={close ?? (() => router.push(newSegmentPath))}
+      createBack={backTo}
+      close={() => router.push(backTo ?? newSegmentPath)}
       saved={(segment) => {
-        const notice = segmentSavedNotice(segment);
+        const notice = segmentSavedNotice(publicationId, segment);
         notify("Segment saved", notice);
-        refresh?.();
         router.push(notice.path + (segment.type === "MANUAL" ? "?import=1" : ""));
       }}
     />
@@ -166,16 +202,17 @@ function CreateSegmentEditor({
 }
 
 function SegmentList() {
-  const { publication } = useDashboard();
+  const { publication, notify } = useDashboard();
   const load = useCallback(
     () => Promise.all([listSegments(publication.id), getSegmentReaderCount(publication.id)]),
     [publication.id],
   );
   const list = useLoad(load);
   const [search, setSearch] = useState("");
-  const [editing, setEditing] = useState<SegmentPreset>();
   const [action, setAction] = useState<{ segment: Segment; action: SegmentActionName }>();
-  const [preset, setPreset] = useState<SegmentPreset>();
+  const pendingDuplicates = useRef(new Set<string>());
+  const [duplicating, setDuplicating] = useState<string[]>([]);
+  const [duplicateError, setDuplicateError] = useState("");
   const [emptyPromptOpen, setEmptyPromptOpen] = useState(false);
   const [importMethod, setImportMethod] = useState<"csv" | "paste">();
   const items = list.data?.[0];
@@ -202,33 +239,35 @@ function SegmentList() {
   const visible = items?.filter(({ name, description }) =>
     (name + " " + description).toLowerCase().includes(search.trim().toLowerCase()),
   );
-  if (editing)
-    return (
-      <CreateSegmentEditor
-        preset={editing}
-        close={() => setEditing(undefined)}
-        refresh={list.refresh}
-      />
-    );
+  async function duplicate(segment: Segment) {
+    const publicationId = publication.id;
+    if (pendingDuplicates.current.has(segment.id)) return;
+    pendingDuplicates.current.add(segment.id);
+    setDuplicating([...pendingDuplicates.current]);
+    setDuplicateError("");
+    try {
+      const copy = await runSegmentAction(publicationId, segment.id, "duplicate");
+      notify("Segment duplicated", {
+        publicationId,
+        path: segmentPath,
+        detail: `${copy.name} is ready. You can change its name or rules any time.`,
+        dismissAfterMs: segmentNoticeDuration,
+      });
+      list.refresh();
+    } catch (reason) {
+      setDuplicateError(`Could not duplicate ${segment.name}. ${errorMessage(reason)}`);
+    } finally {
+      pendingDuplicates.current.delete(segment.id);
+      setDuplicating([...pendingDuplicates.current]);
+    }
+  }
 
   return (
     <div className={`${css.screen} ${css.list}`}>
       <SegmentNotice path={segmentPath} />
-      {total !== undefined && total !== 0 && (
-        <section className={css.readySection} aria-labelledby="ready-segments-heading">
-          <div className={css.bar}>
-            <div>
-              <h2 id="ready-segments-heading">Ready to use</h2>
-              <p className={s.muted}>We keep these up to date for you</p>
-            </div>
-          </div>
-          <div className={css.ready}>
-            {readySegments.map((item) => (
-              <ReadySegment key={item.name} preset={item} open={() => setPreset(item)} />
-            ))}
-          </div>
-        </section>
-      )}
+      {loading ? (
+        <DelayedSkeleton><ReadySegmentSection loading /></DelayedSkeleton>
+      ) : !!total && <ReadySegmentSection loading={false} />}
       <Panel className={empty
         ? `${css.emptyList}${noReaders ? ` ${css.emptyAudienceList}` : ""}`
         : `${css.surface} ${css.recordsPanel}`}>
@@ -242,18 +281,20 @@ function SegmentList() {
               </p>
             </div>
             <div className={css.listActions}>
-              {!!items?.length && (
-                <Search value={search} onChange={setSearch} placeholder="Search segments" />
+              {(loading || !!items?.length) && (
+                <Search value={search} onChange={setSearch} placeholder="Search segments" disabled={loading} />
               )}
               {newSegmentAction}
             </div>
           </div>
         )}
         <SegmentProblem error={list.error} retry={list.refresh} />
+        <SegmentProblem error={duplicateError} />
         {loading && (
-          <p role="status" className={s.muted}>
-            Loading segments…
-          </p>
+          <>
+            <p role="status" className={css.srOnly}>Loading segments…</p>
+            <DelayedSkeleton><SegmentTable loading /></DelayedSkeleton>
+          </>
         )}
         {empty && (
           <>
@@ -271,53 +312,52 @@ function SegmentList() {
         )}
         {!!items?.length && (
           <>
-            <div className={css.tableWrap}>
-              <table className={s.table}>
-                <thead>
-                  <tr>
-                    <th className={css.identityColumn}>Segment</th>
-                    <th>Readers</th>
-                    <th>Open rate</th>
-                    <th>Last emailed</th>
-                    <th>
-                      <span className={css.srOnly}>Actions</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visible?.map((segment) => (
-                    <tr key={segment.id}>
-                      <td>
-                        <Link className={css.rowTitle} href={segmentPath + "/" + segment.id}>
-                          {segment.name}
-                        </Link>
-                        {segment.type !== "DYNAMIC" && (
-                          <Badge status={segmentTypes[segment.type]} />
-                        )}
-                        {segment.description && (
-                          <span className={css.rowNote}>{segment.description}</span>
-                        )}
-                      </td>
-                      <td>{number(segment._count.members)}</td>
-                      <td>{percent(segment.openRate ?? null)}</td>
-                      <td>{segment.lastEmailedAt ? date(segment.lastEmailedAt) : "—"}</td>
-                      <td>
-                        <div className={css.rowActions}>
-                          <Button onClick={() => setAction({ segment, action: "email" })}>
-                            Email
-                          </Button>
-                          <SegmentMenu
-                            segment={segment}
-                            row
-                            select={(selected) => setAction({ segment, action: selected })}
-                          />
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <SegmentTable>
+              {visible?.map((segment) => (
+                <tr key={segment.id}>
+                  <td>
+                    <Link className={css.rowTitle} href={segmentPath + "/" + segment.id}>
+                      {segment.name}
+                    </Link>
+                    {segment.type !== "DYNAMIC" && (
+                      <Badge status={segmentTypes[segment.type]} />
+                    )}
+                    {segment.description && (
+                      <span className={css.rowNote}>{segment.description}</span>
+                    )}
+                  </td>
+                  <td>
+                    {number(segment._count.members)}
+                    {segment.monthlyChange != null && (
+                      <span
+                        className={css.monthlyChange}
+                        data-direction={Math.sign(segment.monthlyChange)}
+                      >
+                        {segment.monthlyChange > 0 ? "+" : ""}{number(segment.monthlyChange)} this month
+                      </span>
+                    )}
+                  </td>
+                  <td>{percent(segment.openRate ?? null)}</td>
+                  <td>{segment.lastEmailedAt ? date(segment.lastEmailedAt) : "Never"}</td>
+                  <td>
+                    <div className={css.rowActions}>
+                      <Button onClick={() => setAction({ segment, action: "email" })}>
+                        Email
+                      </Button>
+                      <SegmentMenu
+                        segment={segment}
+                        row
+                        duplicating={duplicating.includes(segment.id)}
+                        select={(selected) => {
+                          if (selected === "duplicate") void duplicate(segment);
+                          else setAction({ segment, action: selected });
+                        }}
+                      />
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </SegmentTable>
             {visible?.length === 0 && (
               <Empty title="No segments found" description="Try a different name or description." />
             )}
@@ -367,19 +407,36 @@ function SegmentList() {
           }}
         />
       )}
-      {preset && (
-        <PresetOverview
-          preset={preset}
-          close={() => setPreset(undefined)}
-          copy={() => {
-            setEditing(preset);
-            setPreset(undefined);
-          }}
-        />
-      )}
       {action && (
         <SegmentAction {...action} close={() => setAction(undefined)} refresh={list.refresh} />
       )}
+    </div>
+  );
+}
+
+function SegmentTable({ children, loading = false }: { children?: ReactNode; loading?: boolean }) {
+  return (
+    <div className={css.tableWrap} aria-hidden={loading || undefined}>
+      <table className={`${s.table} ${css.segmentTable}`}>
+        <thead>
+          <tr>
+            <th className={css.identityColumn}>Segment</th>
+            <th>Readers</th>
+            <th>Open rate</th>
+            <th className={css.lastEmailedColumn}>Last emailed</th>
+            <th className={css.actionsColumn}><span className={css.srOnly}>Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {loading ? [0, 1, 2, 3].map((row) => (
+            <tr key={row} className={css.skeletonRow}>
+              {[0, 1, 2, 3, 4].map((column) => (
+                <td key={column}><span className={css.skeleton} /></td>
+              ))}
+            </tr>
+          )) : children}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -410,10 +467,11 @@ function SegmentDetail({
   importing: boolean;
 }) {
   const { publication, notify, setHeading } = useDashboard();
+  const publicationId = publication.id;
   const router = useRouter();
-  const load = useCallback(() => getSegment(publication.id, id), [publication.id, id]);
+  const load = useCallback(() => getSegment(publicationId, id), [publicationId, id]);
   const overview = useLoad(load);
-  const loadTotal = useCallback(() => getSegmentReaderCount(publication.id), [publication.id]);
+  const loadTotal = useCallback(() => getSegmentReaderCount(publicationId), [publicationId]);
   const { data: total } = useLoad(loadTotal);
   const [editing, setEditing] = useState(false);
   const [importOpen, setImportOpen] = useState(importing);
@@ -448,8 +506,8 @@ function SegmentDetail({
     setBusy(true);
     setError("");
     try {
-      await runSegmentAction(publication.id, id, "recalculate");
-      notify("Segment recalculated.");
+      await runSegmentAction(publicationId, id, "recalculate");
+      notify("Segment recalculated.", { publicationId });
       refresh();
     } catch (reason) {
       setError(errorMessage(reason));
@@ -477,7 +535,7 @@ function SegmentDetail({
           close={closeEditor}
           saved={(updated) => {
             const enabledUpdates = segment.type !== "DYNAMIC" && updated.type === "DYNAMIC";
-            notify("Segment saved", segmentSavedNotice(updated, enabledUpdates));
+            notify("Segment saved", segmentSavedNotice(publicationId, updated, enabledUpdates));
             refresh();
             closeEditor();
           }}
@@ -542,18 +600,6 @@ function SegmentDetail({
           removed={() => router.push(segmentPath)}
         />
       )}
-    </div>
-  );
-}
-
-function SegmentNotice({ path }: { path: string }) {
-  const { notification, dismiss } = useDashboard();
-  if (notification?.path !== path) return null;
-  return (
-    <div className={css.segmentNotice} role="status" data-tone={notification.tone}>
-      <Icon name="check" size={18} />
-      <div><strong>{notification.message}</strong><p>{notification.detail}</p></div>
-      <Button variant="ghost" aria-label="Dismiss notification" onClick={dismiss}><Icon name="close" size={16} /></Button>
     </div>
   );
 }

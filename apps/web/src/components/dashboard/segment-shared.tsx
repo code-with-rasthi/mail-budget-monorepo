@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useDashboard } from "@/dashboard/store";
+import { Icon } from "./icon";
 import { Button } from "./ui";
 import css from "./segments.module.css";
 import s from "./dashboard.module.css";
 
 export const segmentPath = "/dashboard/subscribers/segments";
 export const newSegmentPath = segmentPath + "/new";
+export const presetSegmentPath = (id: string) => segmentPath + "/presets/" + id;
 export const segmentNoticeDuration = 10_000;
 export const number = (value: number) => value.toLocaleString();
 export const date = (value: string) =>
@@ -71,4 +74,16 @@ export function SegmentProblem({ error, retry }: { error?: string; retry?: () =>
       {retry && <Button onClick={retry}>Try again</Button>}
     </div>
   ) : null;
+}
+
+export function SegmentNotice({ path }: { path: string }) {
+  const { notification, dismiss } = useDashboard();
+  if (notification?.path !== path) return null;
+  return (
+    <div className={css.segmentNotice} role="status" data-tone={notification.tone}>
+      <Icon name="check" size={18} />
+      <div><strong>{notification.message}</strong><p>{notification.detail}</p></div>
+      <Button variant="ghost" aria-label="Dismiss notification" onClick={dismiss}><Icon name="close" size={16} /></Button>
+    </div>
+  );
 }

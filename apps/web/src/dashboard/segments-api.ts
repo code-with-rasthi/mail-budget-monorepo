@@ -39,6 +39,7 @@ export type Segment = {
   recalculateAfter: string | null;
   _count: { members: number };
   openRate?: number | null;
+  monthlyChange?: number | null;
   lastEmailedAt?: string | null;
 };
 export type SegmentOverview = {

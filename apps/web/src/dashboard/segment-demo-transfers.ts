@@ -1,4 +1,4 @@
-import { demoEntry, demoMembers, demoReaders, readDemo, writeDemo } from "./segment-demo";
+import { demoEntry, demoExportEntry, demoMembers, demoReaders, readDemo, writeDemo } from "./segment-demo.ts";
 import type {
   TransferExport,
   TransferInput,
@@ -192,7 +192,7 @@ const quote = (input: string) => {
 
 export function exportDemoSegment(publicationId: string, input: TransferExport) {
   const state = readDemo(publicationId);
-  const segment = demoEntry(state, input.segmentId ?? "");
+  const segment = demoExportEntry(state, input.segmentId ?? "");
   const readers = demoMembers(demoReaders(publicationId, state), segment).filter(
     (reader) =>
       input.audience === "records" ||

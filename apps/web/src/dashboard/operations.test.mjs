@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { previewSubscriberImport, sampleImport } from "./operations.ts";
 import { selectEmailTemplate } from "./email-template-selection.ts";
 import { createDashboardState } from "./data.ts";
+import { presetCopyInput, presetReaderRules, readySegments } from "../components/dashboard/segment-presets.ts";
+import { demoPreview, demoSave, demoList, registerDemoSegmentSizes, writeDemo } from "./segment-demo.ts";
+import { exportDemoSegment } from "./segment-demo-transfers.ts";
+import { notificationForPublication } from "./notifications.ts";
 
 test("subscriber imports normalize addresses and reject existing and within-file duplicates", () => {
   const existing = [{ email: " OlIvIa.RhYe@example.com " }];
@@ -185,4 +189,100 @@ test("email settings and new posts use the saved design, website companion, then
   assert.equal(selectEmailTemplate(choices, null).selected, aera);
   assert.equal(selectEmailTemplate([mine], null).selected, mine);
   assert.equal(selectEmailTemplate([], null).selected, undefined);
+});
+
+test("ready-to-use reader search, export, and an explicit saved copy keep the preset audience", (t) => {
+  for (const key of ["localStorage", "sessionStorage"]) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, key);
+    const storage = new Map();
+    Object.defineProperty(globalThis, key, {
+      configurable: true,
+      value: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
+    });
+    t.after(() => {
+      if (old) Object.defineProperty(globalThis, key, old);
+      else delete globalThis[key];
+    });
+  }
+  const publicationId = "preset-test";
+  const secondary = "preset-test-secondary";
+  registerDemoSegmentSizes([{ publicationId, count: 0 }, { publicationId: secondary, count: 240 }]);
+  const engaged = readySegments.find(({ id }) => id === "most-engaged");
+  const secondaryFirst = demoPreview(secondary, engaged.rules, { limit: 20 });
+  const secondaryNext = demoPreview(secondary, engaged.rules, { after: secondaryFirst.next, limit: 20 });
+  assert.equal(secondaryFirst.total, 240);
+  assert.equal(secondaryNext.total, secondaryFirst.total);
+  assert.ok(secondaryNext.sample.length > 0);
+  const reader = (id, name, email, daysAgo) => ({
+    id, name, email, status: "ACTIVE", tier: "FREE", source: "WEBSITE",
+    subscribedAt: new Date(Date.now() - daysAgo * 86_400_000).toISOString(),
+    clicks: null, opens: null, openSample: 0, lastActive: null, tags: [],
+  });
+  writeDemo(publicationId, {
+    segments: [],
+    audiences: {},
+    readers: {
+      a: reader("a", "Welcome % team", "first@example.test", 1),
+      b: reader("b", null, "welcome%tag@example.test", 2),
+      c: reader("c", "Welcome % past", "welcome%past@example.test", 40),
+      d: reader("d", "Another new reader", "new@example.test", 3),
+    },
+  });
+  const noActivity = demoPreview(publicationId, engaged.rules);
+  assert.equal(engaged.requiresActivity, true);
+  assert.equal(noActivity.measured, 0);
+  assert.equal(noActivity.matches, 0);
+  const preset = readySegments.find(({ id }) => id === "new-readers");
+  const rules = presetReaderRules(preset.rules, " % ");
+  const first = demoPreview(publicationId, rules, { limit: 1 });
+  const second = demoPreview(publicationId, rules, { after: first.next, limit: 1 });
+  assert.equal(first.matches, 2);
+  assert.deepEqual([...first.sample, ...second.sample].map(({ id }) => id), ["a", "b"]);
+  assert.equal(second.next, null);
+  assert.deepEqual(presetReaderRules(preset.rules, "  "), preset.rules);
+  assert.deepEqual(preset.rules.groups, []);
+
+  const file = exportDemoSegment(publicationId, { segmentId: preset.id, format: "generic", audience: "records" });
+  assert.equal(file.count, 3);
+  assert.match(file.csv, /welcome%tag@example\.test/);
+  assert.doesNotMatch(file.csv, /welcome%past@example\.test/);
+  assert.deepEqual(demoList(publicationId), []);
+
+  const copy = demoSave(publicationId, presetCopyInput(preset, "New reader campaign"));
+  assert.equal(copy._count.members, 3);
+  assert.deepEqual(copy.rules, preset.rules);
+  assert.deepEqual(demoList(publicationId).map(({ id }) => id), [copy.id]);
+});
+
+test("a scoped segment notification is visible only in its originating publication", async () => {
+  const original = "publication-a";
+  const other = "publication-b";
+  const presetPath = "/dashboard/subscribers/segments/presets/new-readers";
+  const scoped = {
+    message: "Your file is ready",
+    detail: "4 readers were saved to new-readers.csv.",
+    path: presetPath,
+    publicationId: original,
+  };
+  const generic = { message: "Publication address copied." };
+
+  assert.equal(notificationForPublication(scoped, original), scoped);
+  assert.equal(notificationForPublication(scoped, other), null);
+  assert.equal(notificationForPublication(generic, original), generic);
+  assert.equal(notificationForPublication(generic, other), generic);
+
+  let current = original;
+  const duplicate = Promise.resolve("Copy of New readers").then((name) =>
+    notificationForPublication({
+      message: "Segment duplicated",
+      detail: name + " is ready.",
+      path: "/dashboard/subscribers/segments",
+      publicationId: original,
+    }, current),
+  );
+  const exported = Promise.resolve(scoped).then((notice) =>
+    notificationForPublication(notice, current),
+  );
+  current = other;
+  assert.deepEqual(await Promise.all([duplicate, exported]), [null, null]);
 });

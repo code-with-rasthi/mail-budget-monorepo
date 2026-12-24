@@ -1,4 +1,5 @@
-import { createSampleSubscribers } from "./data";
+import { readySegments } from "../components/dashboard/segment-presets.ts";
+import { createSampleSubscribers } from "./data.ts";
 import type { CampaignAudience } from "./posts-api";
 import type {
   Condition,
@@ -236,6 +237,19 @@ export function demoEntry(state: DemoState, id: string) {
   const entry = state.segments.find((segment) => segment.id === id);
   if (!entry) throw new Error("Segment not found.");
   return entry;
+}
+
+export function demoExportEntry(state: DemoState, id: string): Entry {
+  const preset = readySegments.find((item) => item.id === id);
+  if (!preset) return demoEntry(state, id);
+  return {
+    ...preset,
+    type: "DYNAMIC",
+    version: 1,
+    calculatedAt: null,
+    recalculateAfter: null,
+    memberIds: [],
+  };
 }
 
 export function demoMembers(readers: DemoReader[], entry: Entry) {

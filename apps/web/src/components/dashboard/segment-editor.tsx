@@ -235,11 +235,13 @@ export function SegmentEditor({
   preset,
   close,
   saved,
+  createBack = segmentPath,
 }: {
   segment?: Segment;
   preset?: SegmentPreset;
   close: () => void;
   saved: (segment: Segment) => void;
+  createBack?: string;
 }) {
   const { publication } = useDashboard();
   const [name, setName] = useState(segment?.name ?? preset?.name ?? "");
@@ -291,11 +293,11 @@ export function SegmentEditor({
         {segment ? (
           <h2>Edit segment</h2>
         ) : (
-          <Link className={css.startBack} href={segmentPath}>
+          <Link className={css.startBack} href={createBack}>
             <span>
               <Icon name="arrow" size={17} />
             </span>
-            Segments
+            {createBack === segmentPath ? "Segments" : "Back"}
           </Link>
         )}
         <div className={s.actions}>

@@ -51,6 +51,7 @@ export function SegmentAction({
   removed?: () => void;
 }) {
   const { publication, notify } = useDashboard();
+  const publicationId = publication.id;
   const pathname = usePathname();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -65,7 +66,7 @@ export function SegmentAction({
         segment={{ name: segment.name, count: segment._count.members }}
         close={close}
         canExportRecords
-        notify={(detail) => notify("Your file is ready", { path: pathname, detail })}
+        notify={(detail) => notify("Your file is ready", { publicationId, path: pathname, detail })}
       />
     );
   if (action === "email") return <EmailSegment segment={segment} close={close} />;
@@ -77,8 +78,9 @@ export function SegmentAction({
     setError("");
     try {
       if (action === "remove") {
-        await deleteSegment(publication.id, segment.id);
+        await deleteSegment(publicationId, segment.id);
         notify(`${segment.name} was deleted.`, {
+          publicationId,
           path: segmentPath,
           detail: `${count} ${segment._count.members === 1 ? "reader is" : "readers are"} still in your subscribers list.`,
           tone: "orange",
@@ -86,20 +88,22 @@ export function SegmentAction({
         });
         removed?.();
       } else if (action === "duplicate") {
-        await runSegmentAction(publication.id, segment.id, "duplicate");
+        await runSegmentAction(publicationId, segment.id, "duplicate");
         notify("Segment duplicated", {
+          publicationId,
           path: pathname,
           detail: "You can change the copy’s name or rules any time.",
         });
       } else {
         const result = await changeSegmentMembers(
-          publication.id,
+          publicationId,
           segment.id,
           action,
           tagName,
         );
         notify(
           number(result.count) + (result.count === 1 ? " reader updated." : " readers updated."),
+          { publicationId },
         );
       }
       refresh();
@@ -449,12 +453,14 @@ export function SegmentMenu({
   row = false,
   recalculate,
   recalculating,
+  duplicating = false,
 }: {
   segment: Segment;
   select: (action: SegmentActionName) => void;
   row?: boolean;
   recalculate?: () => void;
   recalculating?: boolean;
+  duplicating?: boolean;
 }) {
   const id = segmentPath + "/" + segment.id;
   const menuId = useId();
@@ -466,13 +472,14 @@ export function SegmentMenu({
           trigger.current = event.currentTarget;
         }}
         popoverTarget={menuId}
+        disabled={duplicating}
         aria-label={row ? "More actions for " + segment.name : "Segment actions"}
       >
-        <Icon name="more" size={17} />
+        {duplicating ? <span role="status">Duplicating…</span> : <Icon name="more" size={17} />}
       </Button>
       <div
         id={menuId}
-        className={css.menuItems}
+        className={row ? `${css.menuItems} ${css.rowMenu}` : css.menuItems}
         popover="auto"
         onToggle={(event) => positionSegmentPopover(event.currentTarget, trigger.current)}
         onClick={(event) => {
@@ -481,14 +488,14 @@ export function SegmentMenu({
       >
         {row && (
           <>
-            <Link href={id}>See readers</Link>
+            <Link href={id}><Icon name="eye" size={16} /> See readers</Link>
             <Link href={id + "?configure=1"}>
-              Edit
+              <Icon name="edit" size={16} /> Edit
             </Link>
           </>
         )}
         <button type="button" onClick={() => select("tag")}>
-          Add a tag
+          {row && <Icon name="tag" size={16} />} Add a tag
         </button>
         {!row && (
           <button type="button" onClick={() => select("untag")}>
@@ -496,17 +503,15 @@ export function SegmentMenu({
           </button>
         )}
         <button type="button" onClick={() => select("duplicate")}>
-          Duplicate
+          {row && <Icon name="copy" size={16} />} Duplicate
         </button>
         {recalculate && (
           <button type="button" disabled={recalculating} onClick={recalculate}>Recalculate</button>
         )}
         {row && (
-          <>
-            <button type="button" onClick={() => select("export")}>
-              Export
-            </button>
-          </>
+          <button type="button" onClick={() => select("export")}>
+            <Icon name="download" size={16} /> Export
+          </button>
         )}
         {!row && (
           <>
@@ -518,7 +523,9 @@ export function SegmentMenu({
             </button>
           </>
         )}
-        <button type="button" onClick={() => select("remove")}>
+        {row && <hr />}
+        <button type="button" className={row ? css.deleteMenuItem : undefined} onClick={() => select("remove")}>
+          {row && <Icon name="trash" size={16} />}
           {row ? "Delete" : "Delete segment"}
         </button>
       </div>

@@ -1,6 +1,8 @@
 import type { Condition, SegmentRules } from "@/dashboard/segments-api";
 
-const all = (...conditions: Condition[]): SegmentRules => ({
+type PresetRules = SegmentRules & { match: "all" };
+
+const all = (...conditions: Condition[]): PresetRules => ({
   match: "all",
   conditions,
   groups: [],
@@ -9,6 +11,7 @@ const all = (...conditions: Condition[]): SegmentRules => ({
 export const readySegments = [
   {
     id: "most-engaged",
+    requiresActivity: true,
     icon: "star",
     name: "Most engaged",
     description: "Opened 4 of your last 5 emails",
@@ -16,6 +19,7 @@ export const readySegments = [
   },
   {
     id: "slipping-away",
+    requiresActivity: true,
     icon: "trendingDown",
     name: "Slipping away",
     description: "Opened before, but not in 30 days",
@@ -33,6 +37,7 @@ export const readySegments = [
   },
   {
     id: "never-opened",
+    requiresActivity: true,
     icon: "moon",
     name: "Never opened",
     description: "Got your emails but opened none",
@@ -80,4 +85,33 @@ export const suggestedSegments = [
   },
 ];
 
-export type SegmentPreset = { id: string; name: string; description: string; rules: SegmentRules; icon?: string };
+export type SegmentPreset = {
+  id: string;
+  name: string;
+  description: string;
+  rules: PresetRules;
+  icon?: string;
+  requiresActivity?: boolean;
+};
+
+export function presetReaderRules(rules: PresetRules, query: string): PresetRules {
+  const value = query.trim();
+  if (!value) return rules;
+  return {
+    ...rules,
+    groups: [
+      ...rules.groups,
+      {
+        match: "any",
+        conditions: [
+          { field: "name", operator: "contains", value },
+          { field: "email", operator: "contains", value },
+        ],
+      },
+    ],
+  };
+}
+
+export function presetCopyInput(preset: SegmentPreset, name = "Copy of " + preset.name) {
+  return { name, description: preset.description, type: "DYNAMIC" as const, rules: preset.rules };
+}
