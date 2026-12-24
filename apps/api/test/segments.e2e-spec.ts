@@ -132,7 +132,7 @@ describe('Segment management', () => {
     await api('post', path).send({ name: 'Other', type: 'MANUAL' }).expect(201);
     for (const q of ['rEadErs', 'top 10', '%']) {
       expect((await api('get', path).query({ q }).expect(200)).body).toEqual([
-        segment,
+        { ...segment, openRate: null, lastEmailedAt: null },
       ]);
     }
     const taken = await api('post', path)
@@ -229,7 +229,11 @@ describe('Segment management', () => {
     await api('get', url).expect(404);
     expect(await db.subscriber.count({ where: { publicationId } })).toBe(3);
     const saved = await api('get', path + '/' + copy.body.id).expect(200);
-    expect(saved.body.segment).toEqual(copy.body);
+    expect(saved.body.segment).toEqual({
+      ...copy.body,
+      openRate: null,
+      lastEmailedAt: null,
+    });
   });
 
   it('allows an editable copy of a protected preset', async () => {

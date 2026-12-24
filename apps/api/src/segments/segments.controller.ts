@@ -25,10 +25,12 @@ import {
   createSegmentSchema,
   listSegmentsSchema,
   previewQuerySchema,
+  segmentMembersSchema,
   segmentRulesSchema,
   updateSegmentSchema,
   type CreateSegmentInput,
   type PreviewQuery,
+  type SegmentMembersQuery,
   type SegmentRules,
   type UpdateSegmentInput,
 } from './segments.schemas.js';
@@ -88,6 +90,7 @@ export class SegmentsController {
   }
 
   @Get()
+  @Header('Cache-Control', 'private, no-store')
   list(
     @CurrentMembership() m: Membership,
     @Query({ schema: listSegmentsSchema }) query: { q?: string },
@@ -105,11 +108,22 @@ export class SegmentsController {
   }
 
   @Get(':segmentId')
+  @Header('Cache-Control', 'private, no-store')
   overview(
     @CurrentMembership() m: Membership,
     @Param('segmentId', { schema: uuidParam }) id: string,
   ) {
     return this.segments.overview(m.publicationId, id);
+  }
+
+  @Get(':segmentId/members')
+  @Header('Cache-Control', 'private, no-store')
+  members(
+    @CurrentMembership() m: Membership,
+    @Param('segmentId', { schema: uuidParam }) id: string,
+    @Query({ schema: segmentMembersSchema }) query: SegmentMembersQuery,
+  ) {
+    return this.segments.members(m.publicationId, id, query);
   }
 
   @Patch(':segmentId')

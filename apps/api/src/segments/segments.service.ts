@@ -3,6 +3,12 @@ import type { Membership } from '../access/access.decorators.js';
 import { requireMembership } from '../access/publication-access.guard.js';
 import { apiError } from '../common/errors.js';
 import { Prisma, type SegmentType } from '../generated/prisma/client.js';
+import type { RateField } from './segment-activity.js';
+import {
+  memberActivityQuery,
+  segmentRatesQuery,
+  type MemberActivity,
+} from './segment-analytics-query.js';
 import { nameTaken } from './segment-errors.js';
 import {
   SEGMENT_SELECT,
@@ -12,8 +18,11 @@ import { SegmentRulesService } from './segment-rules.service.js';
 import {
   sameRules,
   type CreateSegmentInput,
+  type SegmentMembersQuery,
   type UpdateSegmentInput,
 } from './segments.schemas.js';
+
+const MEMBERS_PER_PAGE = 50;
 
 const notFound = () => apiError(404, 'segment_not_found', 'Segment not found');
 const conflict = () =>
@@ -22,6 +31,26 @@ const conflict = () =>
     'version_conflict',
     'The segment changed. Reopen it and try again.',
   );
+
+/** Prisma's contains maps to ILIKE. Treat search input as literal text. */
+const containing = (text: string) => ({
+  contains: text.replace(/[\\%_]/g, '\\$&'),
+  mode: 'insensitive' as const,
+});
+
+/**
+ * Adds what reads show next to the stored fields. Sends don't record which
+ * segments they targeted yet, and a member's latest delivery doesn't show that
+ * this segment was, so lastEmailedAt stays unknown.
+ */
+const withMetrics = <T extends object>(
+  segment: T,
+  openRate: number | null,
+) => ({
+  ...segment,
+  openRate,
+  lastEmailedAt: null,
+});
 
 function handleWriteError(error: unknown): never {
   if (nameTaken(error)) {
@@ -62,24 +91,27 @@ export class SegmentsService {
   }
 
   list(publicationId: string, q?: string) {
-    // Prisma's contains maps to ILIKE. Treat search input as literal text.
-    const contains = q?.replace(/[\\%_]/g, '\\$&');
-    return this.membership.read(publicationId, (tx) =>
-      tx.segment.findMany({
+    const text = q && containing(q);
+    return this.membership.read(publicationId, async (tx) => {
+      const segments = await tx.segment.findMany({
         where: {
           publicationId,
           systemKey: null,
-          ...(contains && {
-            OR: [
-              { name: { contains, mode: 'insensitive' } },
-              { description: { contains, mode: 'insensitive' } },
-            ],
-          }),
+          ...(text && { OR: [{ name: text }, { description: text }] }),
         },
         select: SEGMENT_SELECT,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      }),
-    );
+      });
+      if (!segments.length) return [];
+      const ids = segments.map((segment) => segment.id);
+      const rows = await tx.$queryRaw<
+        { id: string; openRate: number | null }[]
+      >(segmentRatesQuery(publicationId, ids, ['openRate'], new Date()));
+      const openRates = new Map(rows.map((row) => [row.id, row.openRate]));
+      return segments.map((segment) =>
+        withMetrics(segment, openRates.get(segment.id) ?? null),
+      );
+    });
   }
 
   overview(publicationId: string, id: string) {
@@ -90,17 +122,89 @@ export class SegmentsService {
         select: SEGMENT_SELECT,
       });
       if (!segment) throw notFound();
+      const active = await tx.segmentMember.count({
+        where: { ...members, subscriber: { status: 'ACTIVE' } },
+      });
+      const unsubscribed = await tx.segmentMember.count({
+        where: { ...members, subscriber: { status: 'UNSUBSCRIBED' } },
+      });
+      // No row means no activity.
+      const [rates] = await tx.$queryRaw<
+        Partial<Record<RateField, number | null>>[]
+      >(
+        segmentRatesQuery(
+          publicationId,
+          [id],
+          ['openRate', 'clickRate', 'clickToOpenRate'],
+          new Date(),
+        ),
+      );
+      const openRate = rates?.openRate ?? null;
       return {
-        segment,
-        active: await tx.segmentMember.count({
-          where: { ...members, subscriber: { status: 'ACTIVE' } },
-        }),
-        unsubscribed: await tx.segmentMember.count({
-          where: { ...members, subscriber: { status: 'UNSUBSCRIBED' } },
-        }),
-        openRate: null,
-        clickRate: null,
-        clickToOpenRate: null,
+        segment: withMetrics(segment, openRate),
+        active,
+        unsubscribed,
+        openRate,
+        clickRate: rates?.clickRate ?? null,
+        clickToOpenRate: rates?.clickToOpenRate ?? null,
+      };
+    });
+  }
+
+  /** One page of the stored members, whatever their status, with their engagement. */
+  members(
+    publicationId: string,
+    segmentId: string,
+    { q, after }: SegmentMembersQuery,
+  ) {
+    const text = q && containing(q);
+    return this.membership.read(publicationId, async (tx) => {
+      const segment = await tx.segment.findUnique({
+        where: { publicationId, id: segmentId },
+        select: { id: true },
+      });
+      if (!segment) throw notFound();
+      const rows = await tx.segmentMember.findMany({
+        where: {
+          publicationId,
+          segmentId,
+          ...(after && { subscriberId: { gt: after } }),
+          ...(text && {
+            subscriber: { OR: [{ name: text }, { email: text }] },
+          }),
+        },
+        select: {
+          subscriber: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              status: true,
+              tier: true,
+              source: true,
+              subscribedAt: true,
+              tags: { select: { tag: { select: { name: true } } } },
+            },
+          },
+        },
+        orderBy: { subscriberId: 'asc' },
+        take: MEMBERS_PER_PAGE + 1,
+      });
+      const page = rows.slice(0, MEMBERS_PER_PAGE);
+      const ids = page.map(({ subscriber }) => subscriber.id);
+      const activity = ids.length
+        ? await tx.$queryRaw<({ id: string } & MemberActivity)[]>(
+            memberActivityQuery(publicationId, ids, new Date()),
+          )
+        : [];
+      const byId = new Map(activity.map((row) => [row.id, row]));
+      return {
+        items: page.map(({ subscriber: { tags, ...subscriber } }) => ({
+          ...subscriber,
+          tags: [...new Set(tags.map(({ tag }) => tag.name.trim()))].sort(),
+          ...byId.get(subscriber.id)!,
+        })),
+        next: rows.length > page.length ? ids.at(-1)! : null,
       };
     });
   }

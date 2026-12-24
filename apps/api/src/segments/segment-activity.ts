@@ -96,15 +96,53 @@ function observed(period: Prisma.Sql, open: boolean) {
 
 export const sampleClicks = observed(sql`TRUE`, false);
 
-function rate(
-  period: Prisma.Sql,
-  eligible: Prisma.Sql,
-  gap: Prisma.Sql,
-  event: Prisma.Sql,
-) {
+const opened = sql`a.opened_at IS NOT NULL`;
+const rates = {
+  openRate: {
+    eligible: sql`a.open_known`,
+    gap: sql`a.open_gap`,
+    event: opened,
+  },
+  clickRate: {
+    eligible: sql`a.click_known`,
+    gap: sql`a.click_gap`,
+    event: sql`a.clicked`,
+  },
+  clickToOpenRate: {
+    eligible: sql`a.open_known AND a.click_known AND ${opened}`,
+    gap: sql`a.open_gap OR a.click_gap`,
+    event: sql`a.clicked`,
+  },
+};
+
+export type RateField = keyof typeof rates;
+
+function rateParts(field: RateField, period: Prisma.Sql) {
+  const { eligible, gap, event } = rates[field];
   const sample = sql`${period} AND a.reached AND ${eligible}`;
-  return sql`CASE WHEN NOT bool_or(${period} AND a.reached AND (${gap}))
-    THEN 100.0 * ${count(sql`${sample} AND ${event}`)} / NULLIF(${count(sample)},0) END`;
+  return {
+    reliable: sql`NOT bool_or(${period} AND a.reached AND (${gap}))`,
+    hits: count(sql`${sample} AND ${event}`),
+    sample: count(sample),
+  };
+}
+
+function rate(field: RateField, period: Prisma.Sql) {
+  const { reliable, hits, sample } = rateParts(field, period);
+  return sql`CASE WHEN ${reliable}
+    THEN 100.0 * ${hits} / NULLIF(${sample},0) END`;
+}
+
+/**
+ * What one reader adds to a lifetime rate across readers. Both parts are null
+ * when a gap makes this reader's history unreliable, so sums leave them out.
+ */
+export function rateContribution(field: RateField) {
+  const { reliable, hits, sample } = rateParts(field, sql`TRUE`);
+  return {
+    hits: sql`CASE WHEN ${reliable} THEN ${hits} END`,
+    sample: sql`CASE WHEN ${reliable} THEN ${sample} END`,
+  };
 }
 
 // Returns a nullable observation per reader, before any comparison. The same
@@ -114,7 +152,6 @@ export function metric(rule: Condition, asOf: Date): Prisma.Sql {
     'windowDays' in rule && rule.windowDays
       ? sql`a.sent_at > ${since(rule.windowDays, asOf)}`
       : sql`TRUE`;
-  const opened = sql`a.opened_at IS NOT NULL`;
   switch (rule.field) {
     case 'opens':
       return observed(period, true);
@@ -133,16 +170,9 @@ export function metric(rule: Condition, asOf: Date): Prisma.Sql {
         THEN ${count(sql`${period} AND ${event}`)} END`;
     }
     case 'openRate':
-      return rate(period, sql`a.open_known`, sql`a.open_gap`, opened);
     case 'clickRate':
-      return rate(period, sql`a.click_known`, sql`a.click_gap`, sql`a.clicked`);
     case 'clickToOpenRate':
-      return rate(
-        period,
-        sql`a.open_known AND a.click_known AND ${opened}`,
-        sql`a.open_gap OR a.click_gap`,
-        sql`a.clicked`,
-      );
+      return rate(rule.field, period);
     case 'postOpened':
     case 'postClicked': {
       const result = observed(

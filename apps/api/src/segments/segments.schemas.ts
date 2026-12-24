@@ -168,11 +168,18 @@ export const listSegmentsSchema = z.strictObject({
   q: trimmed.max(254).optional(),
 });
 
+const cursor = z.uuid().toLowerCase().optional();
+
+export const segmentMembersSchema = listSegmentsSchema.extend({
+  after: cursor,
+});
+
 export const previewQuerySchema = z.strictObject({
-  after: z.uuid().toLowerCase().optional(),
+  after: cursor,
   limit: z.coerce.number().int().min(1).max(100).default(5),
 });
 
+export type SegmentMembersQuery = z.infer<typeof segmentMembersSchema>;
 export type PreviewQuery = z.infer<typeof previewQuerySchema>;
 export type SegmentRules = z.infer<typeof segmentRulesSchema>;
 export type Condition = z.infer<typeof condition>;

@@ -2,6 +2,7 @@ import {
   createSegmentSchema,
   previewQuerySchema,
   sameRules,
+  segmentMembersSchema,
   segmentRulesSchema,
   updateSegmentSchema,
 } from './segments.schemas.js';
@@ -158,5 +159,28 @@ describe('Segment inputs', () => {
     ])
       expect(sameRules(different, base)).toBe(false);
     expect(sameRules(base, { unreadable: true })).toBe(false);
+  });
+});
+
+describe('Segment member queries', () => {
+  const after = '123E4567-E89B-42D3-A456-426614174000';
+  it('trims the search and normalizes the cursor', () => {
+    expect(segmentMembersSchema.parse({})).toEqual({});
+    expect(segmentMembersSchema.parse({ q: '  ', after })).toEqual({
+      q: '',
+      after: after.toLowerCase(),
+    });
+    const q = 'x'.repeat(254);
+    expect(segmentMembersSchema.parse({ q: ` ${q} ` })).toEqual({ q });
+  });
+  it.each([
+    { q: 'x'.repeat(255) },
+    { q: 'a\0b' },
+    { q: ['a', 'b'] },
+    { after: '' },
+    { after: 'invalid' },
+    { limit: '10' },
+  ])('rejects %j', (query) => {
+    expect(segmentMembersSchema.safeParse(query).success).toBe(false);
   });
 });
