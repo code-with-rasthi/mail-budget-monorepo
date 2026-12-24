@@ -58,3 +58,24 @@ export function audienceLabel(audience: CampaignAudience, segments?: AudienceSeg
     ].filter(Boolean).join(" · "),
   };
 }
+
+export const readerCount = (count: number, sample = false) =>
+  `${count.toLocaleString()} ${sample ? "sample " : ""}${count === 1 ? "reader" : "readers"}`;
+
+export type CampaignAudienceStatus = {
+  saving: boolean;
+  saveError?: string;
+  missing: boolean;
+  error?: string;
+  /** Unset until this exact selection has been counted. */
+  count?: number;
+};
+
+export function audienceBlocker({ saving, saveError, missing, error, count }: CampaignAudienceStatus): { message: string; pending?: boolean } | undefined {
+  if (saving) return { message: "Saving the audience…", pending: true };
+  if (saveError) return { message: "Your audience change wasn’t saved. Open “Who gets it” to try again, or cancel there to keep the current audience." };
+  if (missing) return { message: "This audience uses a segment that’s no longer available. Choose who gets it again." };
+  if (error) return { message: "The readers in this audience couldn’t be counted." };
+  if (count === undefined) return { message: "Counting readers…", pending: true };
+  if (count === 0) return { message: "There are no eligible readers in this audience." };
+}

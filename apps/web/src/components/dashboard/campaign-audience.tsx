@@ -6,6 +6,7 @@ import {
   campaignTiers,
   missingAudienceSegments,
   needsWholeTierConfirmation,
+  readerCount,
   sameCampaignAudience,
   type AudienceSegment,
   type CampaignAudience,
@@ -190,33 +191,69 @@ export function CampaignAudiencePicker({
   );
 }
 
-export function CampaignAudienceControl({
-  publicationId,
-  audience,
-  disabled,
-  onSave,
-}: {
+/** Shared by every audience control of one post, so a pending or failed save shows in all of them. */
+export function useCampaignAudience(publicationId: string | undefined, audience: CampaignAudience | null, onSave: SaveAudience) {
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const pendingSave = useRef(false);
+  const segmentsOf = audience ? publicationId : undefined;
+  const loadOptions = useCallback(
+    () => segmentsOf ? listAudienceSegments(segmentsOf) : Promise.resolve([] as AudienceSegment[]),
+    [segmentsOf],
+  );
+  const options = useLoad(loadOptions);
+  const targeted = !!audience && audience.emailIncludeSegments.length + audience.emailExcludeSegments.length > 0;
+  const missing = targeted && !options.pending && !!options.data && missingAudienceSegments(audience, options.data).length > 0;
+  const namesReady = !targeted || (!options.pending && !!options.data && !missing);
+  const preview = useCampaignAudiencePreview(publicationId ?? "", namesReady ? audience : null);
+
+  async function save(selection: CampaignAudience, updateTier: boolean, previous: CampaignAudience) {
+    if (pendingSave.current) return false;
+    pendingSave.current = true;
+    setSaving(true);
+    setSaveError("");
+    try {
+      return await onSave(selection, updateTier, previous);
+    } catch (reason) {
+      setSaveError(errorMessage(reason));
+      return false;
+    } finally {
+      pendingSave.current = false;
+      setSaving(false);
+    }
+  }
+
+  return {
+    audience,
+    options,
+    saving,
+    saveError,
+    missing,
+    error: (targeted && !options.pending ? options.error : undefined) ?? preview.error,
+    count: preview.count,
+    refresh: () => { options.refresh(); preview.retry(); },
+    save,
+    dismissError: () => setSaveError(""),
+  };
+}
+export type CampaignAudienceState = ReturnType<typeof useCampaignAudience>;
+
+export function CampaignAudienceControl({ publicationId, state, disabled, compact }: {
   publicationId: string;
-  audience: CampaignAudience;
+  state: CampaignAudienceState;
   disabled?: boolean;
-  onSave: SaveAudience;
+  /** The send review layout: its own heading above a one-line value. */
+  compact?: boolean;
 }) {
+  const { audience, options, saving, saveError, missing, error, count } = state;
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const pendingSave = useRef(false);
-  const loadOptions = useCallback(() => listAudienceSegments(publicationId), [publicationId]);
-  const options = useLoad(loadOptions);
-  const missing = !!options.data && missingAudienceSegments(audience, options.data).length > 0;
-  const { label, details } = audienceLabel(audience, options.data);
-  const preview = useCampaignAudiencePreview(publicationId, missing ? null : audience);
   useEffect(() => {
     const element = panel.current;
     if (!open || !element) return;
-    const place = () => positionSegmentPopover(element, trigger.current);
+    const place = () => positionSegmentPopover(element, trigger.current, compact ? "start" : "end");
     const observer = new ResizeObserver(place);
     observer.observe(element);
     window.addEventListener("resize", place);
@@ -225,43 +262,35 @@ export function CampaignAudienceControl({
       observer.disconnect();
       window.removeEventListener("resize", place);
     };
-  }, [open]);
-  async function save(selection: CampaignAudience, updateTier: boolean, previous: CampaignAudience) {
-    if (pendingSave.current) return false;
-    pendingSave.current = true;
-    setSaving(true);
-    setError("");
-    try {
-      const succeeded = await onSave(selection, updateTier, previous);
-      if (succeeded !== false && panel.current?.matches(":popover-open")) panel.current.hidePopover();
-      return succeeded;
-    } catch (reason) {
-      setError(errorMessage(reason));
-      return false;
-    } finally {
-      pendingSave.current = false;
-      setSaving(false);
-    }
+  }, [open, compact]);
+  if (!audience) return null;
+  const { label, details } = audienceLabel(audience, options.pending && !options.data?.length ? undefined : options.data);
+  const status = saving ? "Saving audience…" : missing || error ? "Recipient count unavailable"
+    : count === undefined ? "Counting readers…"
+      : compact ? readerCount(count, !useSegmentsApi) : eligibleLabel(count);
+  async function save(...change: Parameters<SaveAudience>) {
+    const succeeded = await state.save(...change);
+    if (succeeded !== false && panel.current?.matches(":popover-open")) panel.current.hidePopover();
+    return succeeded;
   }
 
   return (
-    <div className={css.audienceControl}>
-      <span>To</span>
+    <div className={css.audienceControl} data-compact={compact || undefined}>
+      <span>{compact ? "Who gets it" : "To"}</span>
       <button type="button" ref={trigger} className={css.audienceTrigger} popoverTarget={id}
-        disabled={disabled || saving} aria-label={`Change email audience: ${label}`}>
+        disabled={disabled || saving} aria-label={`Change email audience: ${[label, status, details].filter(Boolean).join(", ")}`}>
         <span>
           <strong>{label}</strong>
-          <small>{saving ? "Saving audience…" : missing || preview.error ? "Recipient count unavailable"
-            : preview.count != null ? eligibleLabel(preview.count) : "Counting readers…"}</small>
+          <small>{status}</small>
           {details && <small>{details}</small>}
         </span>
         <Icon name="down" size={14} />
       </button>
-      {!open && error && <div className={css.audienceControlError}><SegmentProblem error={error} /></div>}
+      {!open && saveError && <div className={css.audienceControlError}><SegmentProblem error={saveError} /></div>}
       <div className={css.audiencePopover} id={id} ref={panel} popover="auto"
         onToggle={(event) => {
           const opened = event.newState === "open";
-          if (opened && pendingSave.current) {
+          if (opened && saving) {
             event.currentTarget.hidePopover();
             return;
           }
@@ -269,9 +298,10 @@ export function CampaignAudienceControl({
         }}>
         {open && (
           <>
-            <SegmentProblem error={error} />
+            <SegmentProblem error={saveError} />
             <CampaignAudiencePicker publicationId={publicationId} initial={audience} disabled={disabled || saving}
-              suppliedOptions={options} onCancel={() => panel.current?.hidePopover()} onSave={save} />
+              suppliedOptions={options} onSave={save}
+              onCancel={() => { state.dismissError(); panel.current?.hidePopover(); }} />
           </>
         )}
       </div>

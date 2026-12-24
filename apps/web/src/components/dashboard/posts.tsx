@@ -485,7 +485,7 @@ export function PostsScreen() {
               }
             />
           )}
-          {viewing.post.sendEmail && <p className={s.info}>{useSegmentsApi ? "Publishing submits the email audience to the connected API." : "Publishing uses the website workflow. This email audience is a sample saved in your browser."}</p>}
+          {viewing.post.sendEmail && <p className={s.info}>{viewing.post.publishOnWeb ? "Publishing puts this post on your website. It doesn’t email anyone." : "Publishing this post doesn’t email anyone."}{!useSegmentsApi && " This email audience is a sample saved in your browser."}</p>}
           <p className={s.detailBody}>{viewing.excerpt || "No excerpt added yet."}</p>
           {error && (
             <p className={s.error} role="alert">

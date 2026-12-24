@@ -35,9 +35,7 @@ import {
   type RemotePost,
 } from "./store";
 import { postEditorHref, usePosts, websiteArticles, type PostRow } from "@/dashboard/posts-api";
-import { CampaignAudienceControl } from "@/components/dashboard/campaign-audience";
-import { SegmentSendReview } from "./segment-send-review";
-import { useSegmentsApi } from "@/dashboard/segment-source";
+import { CampaignAudienceControl, useCampaignAudience } from "@/components/dashboard/campaign-audience";
 import { publicationPostsHref, welcomeEmailSettingsHref } from "@/lib/editor-routes";
 import { articleEmailTemplate } from "./email-template";
 import {
@@ -82,7 +80,7 @@ import { UploadsPanel } from "../components/editor/uploads-panel";
 import { replaceImageSource } from "../puck/shared/image-crop";
 import { EmailEnvelopeFields, EmailInboxPreview } from "./email-inbox-preview";
 import { EmailDeliveryDialog } from "./email-delivery-dialog";
-import type { DeliveryCheck } from "./email-delivery";
+import { postDestination, type DeliveryCheck, type EmailDeliveryActions } from "./email-delivery";
 import { EmailSectionTemplatesPanel, type EmailSectionFilter } from "./section-templates-panel";
 import { insertNewsletterSection, newsletterSectionTemplates, type NewsletterSectionTemplate } from "./section-templates";
 import { SaveEmailSectionAction, SaveEmailSectionDialog } from "./save-email-section-dialog";
@@ -532,10 +530,11 @@ export function ContentEditor() {
             setMessage(
               result === "review"
                 ? "Sent to an editor for review."
-                : "Post published." +
-                    (article.sendEmail
-                      ? useSegmentsApi ? " The email audience was submitted to the API." : " The sample email audience is saved in this browser."
-                      : ""),
+                : article.publishOnWeb === false
+                  ? "Changes published."
+                  : article.sendEmail === false
+                    ? "Published on your website."
+                    : "Published on your website. No email was sent.",
             ),
           )
           .catch((error: Error) => setMessage(error.message));
@@ -599,6 +598,7 @@ export function ContentEditor() {
           templates={saved}
           selected={currentSelection}
           saveLabel={state.status}
+          saving={state.saving}
           error={state.error ?? (remote ? undefined : workspaceState?.error)}
           message={message}
           writable={state.writable}
@@ -701,6 +701,8 @@ type PostEditorProps = {
   template?: SavedNewsletterTemplate;
   /** Set when the post comes from the API. */
   remote?: RemotePost;
+  /** Email sending, once the API supports it. Until then posts can only be reviewed. */
+  deliveryActions?: EmailDeliveryActions;
   recordPublished: boolean;
   publishedSlug?: string;
   records: { id: string; name: string; published: boolean }[];
@@ -732,6 +734,7 @@ type InterfaceProps = {
   design: NewsletterDesign;
   article: ArticleDocument;
   saveLabel: string;
+  saving?: boolean;
   error?: string;
   message: string;
   writable: boolean;
@@ -1058,10 +1061,10 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
   const phone = canvasDevice === "mobile";
   const [zoom, setZoom] = useState("100%");
   const [column, setColumn] = useState<ColumnSlot>("left");
-  const [reviewDesign, setReviewDesign] = useState<NewsletterDesign>();
-  const targeted = !!props.remote?.postId && props.remote.canPublish && !props.template &&
-    props.article.sendEmail && (!!props.remote.campaignAudience.emailIncludeSegments.length ||
-    !!props.remote.campaignAudience.emailExcludeSegments.length);
+  const channels = postDestination(props.article);
+  const managedPost = props.remote?.postId && props.remote.canPublish && !props.template ? props.remote : undefined;
+  const audience = useCampaignAudience(managedPost?.publicationId,
+    managedPost && channels !== "web" ? managedPost.campaignAudience : null, saveRemoteCampaignAudience);
   const pending = useRef<{ id: string; scope: EditorScope } | null>(null);
   const templateList = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1558,8 +1561,9 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
     : { subject: emailRoot?.subject ?? "", preheader: emailRoot?.preheader ?? "" };
   const preheaderLimit = automatic ? EMAIL_PREHEADER_LIMIT : TEMPLATE_PREHEADER_LIMIT;
   const sender = props.welcome?.publication.name || props.remote?.emailPublication?.name || "Your publication";
-  const canReviewDelivery = !web && !props.welcome && !props.template && props.writable &&
-    props.article.sendEmail !== false && (!props.remote || props.remote.canPublish);
+  const hasDeliveryReview = !web && !props.welcome && !props.template && (!props.remote || !!managedPost);
+  const canReviewDelivery = hasDeliveryReview && channels !== "web";
+  const canPublishOnWeb = !managedPost || channels !== "email" || managedPost.live;
   function updateHeader(patch: Partial<EmailDetails>) {
     if (!props.writable) return;
     props.layoutEditor.onScope("layout");
@@ -1738,12 +1742,12 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
               aria-label={web ? "Preview website" : "Preview email"}
               onClick={() => props.onPreview(props.view, current, {
                 onFixHeader: !web && props.writable && (openingBanner || sections.header) ? () => openEmailHeader("logo") : undefined,
-                onSendTest: canReviewDelivery ? () => setDeliveryEntry("test") : undefined,
+                onSendTest: canReviewDelivery && props.deliveryActions ? () => setDeliveryEntry("test") : undefined,
               })}
             >
               <EditorIcon name="play" size={18} />
             </button>
-            <button
+            {canPublishOnWeb && <button
               className={canReviewDelivery ? styles.publishAlongsideDelivery : shell.publishButton}
               disabled={
                 !props.writable || !!props.welcome?.saving ||
@@ -1752,11 +1756,11 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                   !props.remote.canPublish &&
                   props.remote.inReview)
               }
-              onClick={() => targeted ? setReviewDesign(current) : props.onPrimary(current)}
+              onClick={() => props.onPrimary(current)}
             >
               {props.welcome ? props.welcome.saving ? "Saving…" : "Save welcome email" : props.template
                 ? "Save template"
-                : targeted ? (useSegmentsApi ? "Send" : "Review email") : props.remote
+                : props.remote
                   ? !props.remote.canPublish
                     ? props.remote.inReview
                       ? "In review"
@@ -1767,8 +1771,9 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                   : props.recordPublished
                     ? "Update locally"
                     : "Publish locally"}
-            </button>
-            {canReviewDelivery && <button type="button" className={shell.publishButton} onClick={() => setDeliveryEntry("review")}>
+            </button>}
+            {canReviewDelivery && <button type="button" className={shell.publishButton} disabled={!props.writable}
+              onClick={() => { audience.refresh(); setDeliveryEntry("review"); }}>
               Send
             </button>}
           </div>
@@ -2202,11 +2207,8 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                           <EditorIcon name="eye" size={13} /> Preview in inbox
                         </button>
                         <div className={styles.inboxFrom}><span>From</span><strong>{sender}</strong></div>
-                        {props.remote?.postId && props.remote.canPublish && article.sendEmail && (
-                          <CampaignAudienceControl key={props.remote.postId}
-                            publicationId={props.remote.publicationId} audience={props.remote.campaignAudience}
-                            disabled={!props.writable} onSave={saveRemoteCampaignAudience} />
-                        )}
+                        {managedPost && <CampaignAudienceControl publicationId={managedPost.publicationId}
+                          state={audience} disabled={!props.writable} />}
                       </div>
                     </InspectorGroup>
                     <PaletteColors scope="email" appearance={appearance} disabled={!props.writable}
@@ -2254,23 +2256,20 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
             onClose={() => setInboxOpen(false)} onSave={(value) => { updateEnvelope(value); setInboxOpen(false); }} />}
           {sectionToSave && <SaveEmailSectionDialog section={sectionToSave} appearance={appearance}
             onClose={() => setSectionToSave(undefined)} onSave={saveReusableSection} />}
-          {canReviewDelivery && deliveryEntry && <EmailDeliveryDialog initial={deliveryEntry} design={current} article={props.article}
-            publication={props.remote?.emailPublication} onClose={() => setDeliveryEntry(undefined)} onFix={fixDeliveryCheck}
+          {hasDeliveryReview && deliveryEntry && <EmailDeliveryDialog initial={deliveryEntry} design={current} article={props.article}
+            publication={props.remote?.emailPublication} writable={props.writable} saveError={props.error} saving={props.saving}
+            actions={props.deliveryActions}
+            post={managedPost && {
+              publicationId: managedPost.publicationId,
+              audience,
+              live: managedPost.live,
+              onDestination: (next) => props.onArticle?.(next),
+              onPublish: () => { setDeliveryEntry(undefined); props.onPrimary(current); },
+              onRetrySave: () => void flushRemotePost(),
+            }}
+            onClose={() => setDeliveryEntry(undefined)} onFix={fixDeliveryCheck}
             onWriteAnother={props.onStart ? () => leave(props.onStart!) : undefined} />}
         </div>
-        {reviewDesign && props.remote && (
-          <SegmentSendReview
-            article={article}
-            design={reviewDesign}
-            remote={props.remote}
-            close={() => setReviewDesign(undefined)}
-            preview={() => props.onPreview("email", reviewDesign)}
-            confirm={async () => {
-              props.onDesign?.(reviewDesign);
-              await publishRemotePost();
-            }}
-          />
-        )}
     </NewsletterCanvasContext.Provider>
     </EmailAppearanceContext.Provider>
     </SiteAppearanceInspectorContext.Provider>
@@ -2367,7 +2366,7 @@ function NewsletterDetails(props: Extract<InterfaceProps, { welcome?: never }>) 
                 />
                 Email
               </label>
-              {article.sendEmail !== false && (
+              {article.sendEmail !== false && !props.deliveryActions && (
                 <small>
                   Email sending isn’t connected yet, so publishing won’t email subscribers for now.
                 </small>

@@ -19,7 +19,7 @@ import {
   isSegmentNameConflict, nameAlreadyUsed, segmentDescription,
 } from "../components/dashboard/segment-editor-model.ts";
 import {
-  audienceChanges, audienceLabel, missingAudienceSegments, needsWholeTierConfirmation, retargetDraftAudience, sameCampaignAudience,
+  audienceBlocker, audienceChanges, audienceLabel, missingAudienceSegments, needsWholeTierConfirmation, readerCount, retargetDraftAudience, sameCampaignAudience,
 } from "./campaign-audience-model.ts";
 import { segmentEmailDraft } from "./segment-email-draft.ts";
 import { postEmailFields } from "../puck/newsletter/email-envelope.ts";
@@ -474,4 +474,25 @@ test("audience labels show all filters and flag missing segments without widenin
   assert.equal(sameCampaignAudience(selection, { ...selection, emailIncludeSegments: [...selection.emailIncludeSegments].reverse() }), true);
   assert.equal(sameCampaignAudience(selection, { ...selection, audience: "PAID" }), false);
   assert.equal(sameCampaignAudience(selection, { ...selection, emailExcludeSegments: ["three"] }), false);
+});
+
+test("an audience can only be emailed once its saved selection has readers", () => {
+  const ready = { saving: false, missing: false, count: 1 };
+  assert.equal(audienceBlocker(ready), undefined);
+  assert.equal(audienceBlocker({ ...ready, saveError: "" }), undefined);
+  assert.equal(audienceBlocker({ ...ready, saving: true }).pending, true);
+  assert.equal(audienceBlocker({ ...ready, count: undefined }).pending, true);
+  for (const [state, message] of [
+    [{ saveError: "Conflict" }, /wasn’t saved/],
+    [{ missing: true }, /no longer available/],
+    [{ error: "Offline" }, /couldn’t be counted/],
+    [{ count: 0 }, /no eligible readers/],
+  ]) {
+    const blocker = audienceBlocker({ ...ready, ...state });
+    assert.match(blocker.message, message);
+    assert.equal(blocker.pending, undefined);
+  }
+  assert.equal(readerCount(1), "1 reader");
+  assert.equal(readerCount(0), "0 readers");
+  assert.equal(readerCount(764, true), "764 sample readers");
 });
