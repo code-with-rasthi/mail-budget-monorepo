@@ -4,9 +4,9 @@ Publinn is an MVP newsletter platform. Users will create publications, customize
 
 ## Foundation
 
-Backend developers: start with [Backend implementation handoff](backend.md) for entity relationships, publication roles, proposed APIs, persistence/versioning and the publish/send pipeline. These are planned contracts; the API is currently a scaffold.
+Backend developers: start with [Backend implementation handoff](backend.md) for entity relationships, publication roles, proposed APIs, persistence/versioning and the publish/send pipeline. That plan was written before the API was built; `apps/api` is now the source of truth.
 
-pnpm workspaces and Turborepo; Next.js, TypeScript, React, Tailwind, and Puck in `apps/web`; a NestJS scaffold in `apps/api`. The editor has no API or database dependency. Shared packages can be introduced once document schemas stabilize.
+pnpm workspaces and Turborepo; Next.js, TypeScript, React, Tailwind, and Puck in `apps/web`; the NestJS API in `apps/api`. Shared packages can be introduced once document schemas stabilize.
 
 ## Current editor
 

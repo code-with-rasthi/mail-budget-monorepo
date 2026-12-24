@@ -8,6 +8,7 @@
     "diff": "cdk diff --all",
     "deploy": "cdk deploy --all",
     "lint": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
     "migrate": "sh scripts/migrate.sh",
     "migrate:before": "node scripts/migrate-before-deploy.mjs"
   },
