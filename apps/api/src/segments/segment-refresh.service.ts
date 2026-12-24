@@ -139,7 +139,7 @@ export class SegmentRefreshService {
             g.calculated_at AS "calculatedAt", g.recalculate_after AS "recalculateAfter",
             g.updated_at AS "updatedAt"
           ${dueSegments()} AND g.id = ${id}::uuid
-          FOR UPDATE OF g SKIP LOCKED`;
+          FOR NO KEY UPDATE OF g SKIP LOCKED`;
         if (!segment) return null;
         claimed.segment = segment;
         return this.membership.calculate(tx, segment);

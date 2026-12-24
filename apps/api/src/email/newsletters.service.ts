@@ -6,9 +6,13 @@ import type { Membership } from '../access/access.decorators.js';
 import { AssetsService } from '../assets/assets.service.js';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
-import type { Prisma, PostAudience } from '../generated/prisma/client.js';
+import { Prisma, type PostAudience } from '../generated/prisma/client.js';
 import { byline } from '../posts/post-rules.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import {
+  insertSendRecipientsQuery,
+  lockCampaignSegmentsForPublish,
+} from '../segments/campaign-audience.js';
 import { EmailConfig } from './email.config.js';
 import {
   NewsletterRenderer,
@@ -117,6 +121,9 @@ export class NewslettersService {
       firstPublish: boolean;
       sendEmail: boolean;
       audience: PostAudience;
+      emailAudience: PostAudience | null;
+      includeSegments: readonly string[];
+      excludeSegments: readonly string[];
       subject: string;
       preheader: string;
       templateId: string | null;
@@ -129,7 +136,18 @@ export class NewslettersService {
       select: { id: true },
     });
     if (existing) return;
-    await tx.emailSend.create({
+    const hasSegments =
+      input.includeSegments.length > 0 || input.excludeSegments.length > 0;
+    if (hasSegments) {
+      await lockCampaignSegmentsForPublish(
+        tx,
+        input.publicationId,
+        input.includeSegments,
+        input.excludeSegments,
+      );
+    }
+    const audience = input.emailAudience ?? input.audience;
+    const send = await tx.emailSend.create({
       data: {
         publicationId: input.publicationId,
         postId: input.postId,
@@ -137,12 +155,30 @@ export class NewslettersService {
         templateId: input.templateId,
         subject: input.subject,
         previewText: input.preheader || null,
-        audience: input.audience,
+        audience,
+        includeSegments: [...input.includeSegments],
+        excludeSegments: [...input.excludeSegments],
         status: 'QUEUED',
         createdById: input.userId,
         sentById: input.userId,
       },
+      select: { id: true },
     });
+    if (hasSegments) {
+      const recipientCount = await tx.$executeRaw(
+        insertSendRecipientsQuery(
+          send.id,
+          input.publicationId,
+          audience,
+          input.includeSegments,
+          input.excludeSegments,
+        ),
+      );
+      await tx.emailSend.update({
+        where: { id: send.id },
+        data: { recipientCount },
+      });
+    }
   }
 
   async list(publicationId: string, postId?: string) {
@@ -343,6 +379,8 @@ export class NewslettersService {
         postId: true,
         postVersionId: true,
         audience: true,
+        includeSegments: true,
+        excludeSegments: true,
         html: true,
         subject: true,
         fromAddress: true,
@@ -362,6 +400,9 @@ export class NewslettersService {
     }
     const fromAddress = send.fromAddress!;
     const from = parseFrom(fromAddress);
+    const hasSegments =
+      send.includeSegments.length > 0 || send.excludeSegments.length > 0;
+    let afterId: string | null = null;
     let streak = 0;
 
     for (;;) {
@@ -369,18 +410,21 @@ export class NewslettersService {
         where: { id: sendId },
         data: { lockedUntil: new Date(Date.now() + LEASE_MS) },
       });
-      const batch = await this.prisma.subscriber.findMany({
-        where: {
-          publicationId: send.publicationId,
-          status: 'ACTIVE',
-          ...audienceFilter(send.audience),
-          deliveries: { none: { sendId } },
-        },
-        orderBy: { id: 'asc' },
-        take: BATCH,
-        select: { id: true, email: true, name: true, subscribedAt: true },
-      });
+      const batch: Recipient[] = hasSegments
+        ? await this.nextSegmentBatch(sendId, send.publicationId, afterId)
+        : await this.prisma.subscriber.findMany({
+            where: {
+              publicationId: send.publicationId,
+              status: 'ACTIVE',
+              ...audienceFilter(send.audience),
+              deliveries: { none: { sendId } },
+            },
+            orderBy: { id: 'asc' },
+            take: BATCH,
+            select: { id: true, email: true, name: true, subscribedAt: true },
+          });
       if (!batch.length) break;
+      if (hasSegments) afterId = batch.at(-1)!.id;
       // Claim before sending: a crash from here on skips these people rather than
       // emailing them twice. Lock surviving active rows so a concurrent delete
       // skips the reader instead of failing the foreign key.
@@ -460,9 +504,22 @@ export class NewslettersService {
       }
     }
 
+    // Keep the fixed recipient list if another overlapped worker still holds an
+    // unfinished claim; if that worker later marks the send FAILED, retry needs it.
     const [finished] = await this.prisma.$queryRaw<
       { recipientCount: number }[]
     >`
+      WITH cleaned AS (
+        DELETE FROM email_send_recipients
+        WHERE send_id = ${sendId}::uuid
+          AND NOT EXISTS (
+            SELECT 1 FROM email_deliveries
+            WHERE send_id = ${sendId}::uuid
+              AND message_id IS NULL
+              AND sent_at IS NULL
+              AND error IS NULL
+          )
+      )
       UPDATE email_sends
       SET status = 'SENT'::"EmailSendStatus",
           recipient_count = GREATEST(
@@ -480,11 +537,54 @@ export class NewslettersService {
     );
   }
 
+  private nextSegmentBatch(
+    sendId: string,
+    publicationId: string,
+    afterId: string | null,
+  ): Promise<
+    { id: string; email: string; name: string | null; subscribedAt: Date }[]
+  > {
+    const cursor = afterId
+      ? Prisma.sql`AND r.subscriber_id > ${afterId}::uuid`
+      : Prisma.empty;
+    // Drive from the fixed recipient list in PK order and look up each active
+    // subscriber via LATERAL LIMIT 1 so PostgreSQL cannot flip the join to scan
+    // subscribers first when email_send_recipients has not been analyzed yet.
+    return this.prisma.$queryRaw<
+      { id: string; email: string; name: string | null; subscribedAt: Date }[]
+    >`
+      SELECT s.id, s.email, s.name, s.subscribed_at AS "subscribedAt"
+      FROM (
+        SELECT r.subscriber_id
+        FROM email_send_recipients r
+        WHERE r.send_id = ${sendId}::uuid
+          ${cursor}
+          AND NOT EXISTS (
+            SELECT 1 FROM email_deliveries d
+            WHERE d.send_id = r.send_id AND d.subscriber_id = r.subscriber_id
+          )
+        ORDER BY r.subscriber_id ASC
+      ) pending
+      JOIN LATERAL (
+        SELECT id, email, name, subscribed_at
+        FROM subscribers
+        WHERE id = pending.subscriber_id
+          AND publication_id = ${publicationId}::uuid
+          AND status = 'ACTIVE'::"SubscriberStatus"
+        LIMIT 1
+      ) s ON true
+      ORDER BY pending.subscriber_id ASC
+      LIMIT ${BATCH}
+    `;
+  }
+
   /** Renders the email and fixes its sender. Null when the send can't go out. */
   private async prepare(send: {
     id: string;
     publicationId: string;
     audience: PostAudience;
+    includeSegments: string[];
+    excludeSegments: string[];
     postId: string | null;
     postVersionId: string | null;
   }) {
@@ -555,13 +655,31 @@ export class NewslettersService {
       where: { publicationId: send.publicationId },
       select: { trackOpens: true, trackClicks: true },
     });
-    const recipients = await this.prisma.subscriber.count({
-      where: {
-        publicationId: send.publicationId,
-        status: 'ACTIVE',
-        ...audienceFilter(send.audience),
-      },
-    });
+    const hasSegments =
+      send.includeSegments.length > 0 || send.excludeSegments.length > 0;
+    const recipients = hasSegments
+      ? ((
+          await this.prisma.$queryRaw<{ count: number }[]>`
+            SELECT count(*)::int AS count
+            FROM (
+              SELECT subscriber_id AS id
+              FROM email_send_recipients
+              WHERE send_id = ${send.id}::uuid
+              INTERSECT
+              SELECT id
+              FROM subscribers
+              WHERE publication_id = ${send.publicationId}::uuid
+                AND status = 'ACTIVE'::"SubscriberStatus"
+            ) active_recipients
+          `
+        )[0]?.count ?? 0)
+      : await this.prisma.subscriber.count({
+          where: {
+            publicationId: send.publicationId,
+            status: 'ACTIVE',
+            ...audienceFilter(send.audience),
+          },
+        });
     const prepared = {
       html: rendered.html,
       subject: rendered.subject,

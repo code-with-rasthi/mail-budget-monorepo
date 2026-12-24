@@ -9,6 +9,7 @@ import type { RateField } from './segment-activity.js';
 import {
   memberActivityQuery,
   publicationRatesQuery,
+  segmentLastEmailedQuery,
   segmentMonthlyChangesQuery,
   segmentRatesQuery,
   utcMonthStart,
@@ -51,20 +52,17 @@ const hasMonthlyChange = (
   monthStart: Date,
 ) => segment.type !== 'STATIC' && segment.createdAt < monthStart;
 
-/**
- * Adds what reads show next to the stored fields. Sends don't record which
- * segments they targeted yet, and a member's latest delivery doesn't show that
- * this segment was, so lastEmailedAt stays unknown.
- */
+/** Adds computed engagement, growth and email metrics next to the stored fields. */
 const withMetrics = <T extends object>(
   segment: T,
   openRate: number | null,
   monthlyChange: number | null,
+  lastEmailedAt: Date | null,
 ) => ({
   ...segment,
   openRate,
   monthlyChange,
-  lastEmailedAt: null,
+  lastEmailedAt,
 });
 
 function handleWriteError(error: unknown): never {
@@ -141,6 +139,12 @@ export class SegmentsService {
       const monthlyChanges = new Map(
         changes.map((row) => [row.id, row.monthlyChange]),
       );
+      const emailed = await tx.$queryRaw<{ id: string; lastEmailedAt: Date }[]>(
+        segmentLastEmailedQuery(publicationId, ids),
+      );
+      const lastEmailed = new Map(
+        emailed.map((row) => [row.id, row.lastEmailedAt]),
+      );
       return segments.map(({ createdAt, ...segment }) =>
         withMetrics(
           segment,
@@ -148,6 +152,7 @@ export class SegmentsService {
           hasMonthlyChange({ type: segment.type, createdAt }, monthStart)
             ? (monthlyChanges.get(segment.id) ?? 0)
             : null,
+          lastEmailed.get(segment.id) ?? null,
         ),
       );
     });
@@ -194,9 +199,17 @@ export class SegmentsService {
       const [allReaders] = await tx.$queryRaw<PublicationRates[]>(
         publicationRatesQuery(publicationId),
       );
+      const [emailed] = await tx.$queryRaw<
+        { id: string; lastEmailedAt: Date }[]
+      >(segmentLastEmailedQuery(publicationId, [id]));
       const openRate = rates?.openRate ?? null;
       return {
-        segment: withMetrics(segment, openRate, monthlyChange),
+        segment: withMetrics(
+          segment,
+          openRate,
+          monthlyChange,
+          emailed?.lastEmailedAt ?? null,
+        ),
         active,
         unsubscribed,
         openRate,

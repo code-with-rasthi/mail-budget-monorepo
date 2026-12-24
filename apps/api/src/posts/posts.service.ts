@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Membership } from '../access/access.decorators.js';
+import { hasPermission } from '../access/permissions.js';
 import { AssetsService } from '../assets/assets.service.js';
 import { NewslettersService } from '../email/newsletters.service.js';
 import { apiError } from '../common/errors.js';
@@ -8,7 +9,19 @@ import { nextFreeSlug, slugFrom } from '../common/slugs.js';
 import { EMPTY_BODY } from '../documents/post-documents.js';
 import type { PuckDocument } from '../documents/puck-document.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { lockedActor } from '../members/members.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import {
+  audienceSegmentsQuery,
+  campaignAudienceCountQuery,
+  validateCampaignSegments,
+} from '../segments/campaign-audience.js';
+import {
+  contended,
+  poolExhausted,
+  timedOut,
+} from '../segments/segment-errors.js';
+import { SegmentMembershipService } from '../segments/segment-membership.service.js';
 import {
   byline,
   canAssignAuthor,
@@ -20,6 +33,7 @@ import {
   publishProblems,
 } from './post-rules.js';
 import type {
+  AudiencePreviewInput,
   CreatePostInput,
   ListPostsQuery,
   UpdatePostInput,
@@ -77,6 +91,9 @@ const SUMMARY_SELECT = {
   sendEmail: true,
   publishOnWeb: true,
   audience: true,
+  emailAudience: true,
+  emailIncludeSegments: true,
+  emailExcludeSegments: true,
   reviewRequestedAt: true,
   publishedAt: true,
   createdById: true,
@@ -149,6 +166,27 @@ const cannotDelete = () =>
     'forbidden',
     'Contributors can only delete their own drafts that were never published',
   );
+const PUBLISH_LOCK_TIMEOUT_MS = 20_000;
+const publishBusy = () =>
+  apiError(
+    503,
+    'publish_busy',
+    'Something else is changing this publication, so your post was not published. Try again shortly.',
+  );
+const cannotSetEmailAudience = () =>
+  apiError(
+    403,
+    'forbidden',
+    'Contributors can’t change the email audience. Ask a Member to change it.',
+  );
+const setsEmailAudience = (input: {
+  emailAudience?: unknown;
+  emailIncludeSegments?: unknown;
+  emailExcludeSegments?: unknown;
+}) =>
+  input.emailAudience !== undefined ||
+  input.emailIncludeSegments !== undefined ||
+  input.emailExcludeSegments !== undefined;
 
 @Injectable()
 export class PostsService {
@@ -156,7 +194,36 @@ export class PostsService {
     private readonly prisma: PrismaService,
     private readonly assets: AssetsService,
     private readonly newsletters: NewslettersService,
+    private readonly membership: SegmentMembershipService,
   ) {}
+
+  audienceSegments(publicationId: string) {
+    return this.membership.read(publicationId, (tx) =>
+      tx.$queryRaw<{ id: string; name: string; members: number }[]>(
+        audienceSegmentsQuery(publicationId),
+      ),
+    );
+  }
+
+  previewAudience(publicationId: string, input: AudiencePreviewInput) {
+    return this.membership.read(publicationId, async (tx) => {
+      await validateCampaignSegments(
+        tx,
+        publicationId,
+        input.emailIncludeSegments,
+        input.emailExcludeSegments,
+      );
+      const [row] = await tx.$queryRaw<{ count: number }[]>(
+        campaignAudienceCountQuery(
+          publicationId,
+          input.audience,
+          input.emailIncludeSegments,
+          input.emailExcludeSegments,
+        ),
+      );
+      return { count: row?.count ?? 0 };
+    });
+  }
 
   async list(actor: Membership, query: ListPostsQuery) {
     const after = query.cursor
@@ -212,6 +279,8 @@ export class PostsService {
    * the post owns its copy, so later template saves don't change it.
    */
   async create(actor: Membership, input: CreatePostInput) {
+    if (setsEmailAudience(input) && !hasPermission(actor.role, 'posts.publish'))
+      throw cannotSetEmailAudience();
     const selectedDefault =
       input.emailTemplateId === undefined && input.emailLayout === undefined &&
       input.body === undefined && input.sendEmail !== false
@@ -288,6 +357,8 @@ export class PostsService {
    * post so the editor can offer to merge or reload without losing work.
    */
   async update(actor: Membership, postId: string, input: UpdatePostInput) {
+    if (setsEmailAudience(input) && !hasPermission(actor.role, 'posts.publish'))
+      throw cannotSetEmailAudience();
     const { version, authorIds, categoryIds, body, emailLayout, ...fields } =
       input;
     const current = await this.findFull(
@@ -373,8 +444,15 @@ export class PostsService {
    */
   async publish(actor: Membership, postId: string, version: number) {
     return this.prisma.$transaction(async (tx) => {
-      // Serialize claims on published slugs within the publication.
-      await tx.$queryRaw`SELECT id FROM publications WHERE id = ${actor.publicationId}::uuid FOR NO KEY UPDATE`;
+      await tx.$queryRaw`SELECT set_config('lock_timeout', ${String(PUBLISH_LOCK_TIMEOUT_MS)}, true)`;
+      // Serialize claims on published slugs within the publication and recheck the role after waiting.
+      const current = await lockedActor(tx, actor);
+      if (!hasPermission(current.role, 'posts.publish'))
+        throw apiError(
+          403,
+          'forbidden',
+          'Your role in this publication does not allow this',
+        );
       await tx.$queryRaw`SELECT id FROM posts WHERE id = ${postId}::uuid FOR UPDATE`;
       const post = await this.findFull(tx, actor.publicationId, postId);
       if (post.version !== version) throw this.conflict(post);
@@ -466,12 +544,19 @@ export class PostsService {
         firstPublish: post.publishedAt === null,
         sendEmail: post.sendEmail,
         audience: post.audience,
+        emailAudience: post.emailAudience,
+        includeSegments: post.emailIncludeSegments,
+        excludeSegments: post.emailExcludeSegments,
         subject: post.emailSubject.trim() || post.title,
         preheader: post.emailPreheader,
         templateId: post.emailTemplateId,
         userId: actor.userId,
       });
       return view(await this.findFull(tx, actor.publicationId, postId), this.assets);
+    }, { timeout: 30_000 }).catch((error: unknown) => {
+      if (poolExhausted(error) || contended(error) || timedOut(error))
+        throw publishBusy();
+      throw error;
     });
   }
 
@@ -547,10 +632,18 @@ export class PostsService {
       coverAssetId?: string | null;
       emailTemplateId?: string | null;
       categoryIds?: string[];
+      emailIncludeSegments?: string[];
+      emailExcludeSegments?: string[];
     },
     previousAuthorIds: string[],
     authorIds: string[] | undefined,
   ) {
+    await validateCampaignSegments(
+      this.prisma,
+      publicationId,
+      input.emailIncludeSegments,
+      input.emailExcludeSegments,
+    );
     if (input.coverAssetId)
       await this.assets.assertUsable(
         publicationId,

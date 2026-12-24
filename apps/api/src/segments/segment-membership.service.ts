@@ -103,7 +103,11 @@ export class SegmentMembershipService {
     );
   }
 
-  /** Serializes work on one user-created segment and reads its latest definition. */
+  /**
+   * Serializes writes on one user-created segment and reads its latest
+   * definition. NO KEY: publishing locks segments FOR KEY SHARE to read stored
+   * membership and must not wait behind a calculation.
+   */
   async lock(
     tx: Prisma.TransactionClient,
     publicationId: string,
@@ -114,7 +118,7 @@ export class SegmentMembershipService {
       FROM segments
       WHERE publication_id = ${publicationId}::uuid AND id = ${id}::uuid
         AND system_key IS NULL
-      FOR UPDATE`;
+      FOR NO KEY UPDATE`;
     return segment;
   }
 

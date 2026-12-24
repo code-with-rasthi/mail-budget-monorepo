@@ -95,6 +95,27 @@ export function segmentMonthlyChangesQuery(
 }
 
 /**
+ * Latest `started_at` of the publication's sends that included each segment
+ * and sent at least one email. Sends to everyone or that only excluded a
+ * segment do not count. Segments with no matching send have no row.
+ */
+export function segmentLastEmailedQuery(
+  publicationId: string,
+  segmentIds: string[],
+) {
+  return sql`
+    SELECT segment_id AS id, max(started_at) AS "lastEmailedAt"
+    FROM email_sends, unnest(include_segments) AS segment_id
+    WHERE publication_id = ${publicationId}::uuid
+      AND sent_count > 0
+      AND started_at IS NOT NULL
+      AND cardinality(include_segments) > 0
+      AND segment_id = ANY(${segmentIds}::uuid[])
+    GROUP BY segment_id
+  `;
+}
+
+/**
  * Lifetime open and click rates across the publication's sends, from the
  * rolled-up counters on `email_sends`. Capped at 100 because an open or click
  * can be recorded without a matching delivery event.

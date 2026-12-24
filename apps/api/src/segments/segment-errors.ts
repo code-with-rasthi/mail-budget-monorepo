@@ -28,7 +28,7 @@ export function poolExhausted(error: unknown): boolean {
 export const timedOut = (error: unknown) => hasCode(error, ['57014', 'P2028']);
 
 /** Another transaction holds the rows: lock timeout, deadlock or serialization. */
-const contended = (error: unknown) =>
+export const contended = (error: unknown) =>
   hasCode(error, ['55P03', '40P01', '40001', 'P2034']);
 
 /** Only the name index means a taken name. Other unique violations are bugs. */

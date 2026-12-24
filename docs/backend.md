@@ -104,7 +104,8 @@ All management routes below are authenticated and publication scoped under `/v1/
 | `GET/PATCH /`                                                                   | Publication details and allowed settings                                            |
 | `/members`, `/invitations`                                                      | List/invite/update/revoke; invitation acceptance under authenticated account routes |
 | `GET/POST /authors`, `PATCH /authors/:id`                                       | Public profiles and authorized fields; return assignable authors for writer         |
-| `GET/POST /posts`, `GET/PATCH /posts/:id`                                       | Metadata/body draft, author IDs, category IDs; search/filter/pagination             |
+| `GET/POST /posts`, `GET/PATCH /posts/:id`                                       | Metadata/body draft, author IDs, category IDs, email audience/segments; search/filter/pagination |
+| `GET /posts/audience/segments`, `POST /posts/audience/preview`                  | Saved segments with member counts and live recipient count preview for campaign targeting ([campaign-audiences.md](campaign-audiences.md)) |
 | `POST /posts/:id/publish`, `/unpublish`                                         | Publish website snapshot or remove public visibility                                |
 | `POST /posts/:id/campaigns`                                                     | Prepare/schedule a separate immutable send, return campaign/job status              |
 | `/website`, `/website/pages`, `/website/parts/:part`, `/website/article-layout` | Draft documents and explicit publish operation                                      |

@@ -32,6 +32,7 @@ The unit is one newsletter to one reader. Repeated opens, several links or sever
 | `openRate`, `clickRate` | Opened or clicked, out of those reached with complete tracking of that kind |
 | `clickToOpenRate` | Of the opened newsletters where both were tracked, those also clicked |
 | `monthlyChange` | Net membership change (`JOINED` minus `LEFT` in `segment_membership_changes`) from the start of the current UTC calendar month up to the request's cutoff time. `0` when nothing changed or joins and leaves cancel out; `null` for `STATIC` segments and any segment created in the current UTC month |
+| `lastEmailedAt` | Latest `started_at` of this publication's sends that included the segment (`include_segments`) and sent at least one email (`sent_count > 0`); `null` otherwise. Sends to everyone, exclude-only sends, and sends with `sent_count = 0` do not count, and duplicated segments start at `null` |
 | `allReaders` | `{ openRate, clickRate }` across the publication's lifetime sends, from the rolled-up counters on `email_sends`: `100 × sum(open_count) / sum(delivered_count)` over sends with `track_opens IS TRUE AND NOT opens_incomplete` (and likewise for clicks). Not rounded, capped at 100 when opens or clicks exceed deliveries, `null` when nothing was delivered |
 
 - Rates are percentages from 0 to 100, not rounded. They add up all readers' newsletters before dividing, so they are not an average of each reader's rate. `null` means nothing was measured, `0` means measured and none.
@@ -41,7 +42,6 @@ The unit is one newsletter to one reader. Repeated opens, several links or sever
 
 ## Limits to know about
 
-- **`lastEmailedAt` is always `null`.** A send doesn't record which segments it targeted, and one sent to everyone also reaches a segment's members. Phase 8 (campaign targeting) needs to store that link before this can be filled.
 - **Repeat clicks on the same link** are not stored by ingestion, so they can't advance `lastActive`. A click on another link does.
 - **A few unusual links are judged differently** by ingestion, which parses the URL, and by the stored click data, which matches its text. An old click on `/x/../unsubscribe` counts, and a click on `https://example.test?next=/unsubscribe` doesn't. This comes from the `segment_event_signals` view and affects previews and rules too. Fixing it needs a migration that recalculates stored clicks.
 - **`active` counts subscriber status.** It is not a promise that a send may go out to them.
@@ -52,8 +52,8 @@ The unit is one newsletter to one reader. Repeated opens, several links or sever
 
 ## Reviewing it
 
-- `segment-analytics-query.ts` has the analytics queries (`segmentRatesQuery`, `segmentMonthlyChangesQuery`, `publicationRatesQuery`, `memberActivityQuery`, and `recentActivityQuery`). `segment-activity.ts` holds the definitions shared with the rule engine: which newsletters count, and each rate's sample, event and gap.
-- The rate query measures each reader once, with the list of segments they are in, and then counts them in each. The list asks it for the open rate only. `monthlyChange` runs one query for all comparable listed segments over the `(publication_id, segment_id, occurred_at)` index, and `allReaders` reads `email_sends` counters in one query. The number of queries doesn't grow with segments or readers.
+- `segment-analytics-query.ts` has the analytics queries (`segmentRatesQuery`, `segmentMonthlyChangesQuery`, `segmentLastEmailedQuery`, `publicationRatesQuery`, `memberActivityQuery`, and `recentActivityQuery`). `segment-activity.ts` holds the definitions shared with the rule engine: which newsletters count, and each rate's sample, event and gap.
+- The rate query measures each reader once, with the list of segments they are in, and then counts them in each. The list asks it for the open rate only. `monthlyChange` runs one query for all comparable listed segments over the `(publication_id, segment_id, occurred_at)` index, `lastEmailedAt` runs one query for all listed segments over `email_sends` (`segmentLastEmailedQuery`), and `allReaders` reads `email_sends` counters in one query. The number of queries doesn't grow with segments or readers.
 - The projection on `email_deliveries` stores only the first click. The latest one is read from `email_events`, for the readers on the page only.
 - Each request is one repeatable read transaction with one cutoff time, in the shared queue for short reads.
 - **Tests:** `test/segment-analytics.e2e-spec.ts`.

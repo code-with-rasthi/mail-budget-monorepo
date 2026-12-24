@@ -660,9 +660,13 @@ model Post {
   emailLayout            Json?        @map("email_layout") // this post's own copy of its email layout
   featured               Boolean      @default(false)
   readingMinutes         Int?         @map("reading_minutes")
-  status                 PostStatus   @default(DRAFT)
-  audience               PostAudience @default(EVERYONE)
-  sendEmail              Boolean      @default(true) @map("send_email")
+  status                 PostStatus    @default(DRAFT)
+  audience               PostAudience  @default(EVERYONE)
+  emailAudience          PostAudience? @map("email_audience")
+  // No FKs to segments: a draft keeps a deleted segment's id so publish can block instead of widening the audience.
+  emailIncludeSegments   String[]      @default([]) @map("email_include_segments") @db.Uuid
+  emailExcludeSegments   String[]      @default([]) @map("email_exclude_segments") @db.Uuid
+  sendEmail              Boolean       @default(true) @map("send_email")
   publishOnWeb           Boolean      @default(true) @map("publish_on_web")
   seoTitle               String?      @map("seo_title")
   seoDescription         String?      @map("seo_description")
@@ -1030,8 +1034,11 @@ model EmailSend {
   templateId     String?         @map("template_id") @db.Uuid
   subject        String
   previewText    String?         @map("preview_text")
-  audience       PostAudience
-  status         EmailSendStatus @default(QUEUED)
+  audience        PostAudience
+  // No FKs to segments: a send keeps the ids it targeted even after a segment is deleted.
+  includeSegments String[]        @default([]) @map("include_segments") @db.Uuid
+  excludeSegments String[]        @default([]) @map("exclude_segments") @db.Uuid
+  status          EmailSendStatus @default(QUEUED)
   recipientCount Int             @default(0) @map("recipient_count")
   deliveredCount Int             @default(0) @map("delivered_count")
   openCount      Int             @default(0) @map("open_count")
@@ -1063,11 +1070,25 @@ model EmailSend {
   template    Template?    @relation(fields: [templateId], references: [id], onDelete: SetNull)
   events      EmailEvent[]
   deliveries  EmailDelivery[]
+  recipients  EmailSendRecipient[]
 
   @@index([publicationId, createdAt])
   @@index([postId])
   @@index([status, lockedUntil]) // the worker picks up queued and abandoned sends
   @@map("email_sends")
+}
+
+// Fixed recipient list for a send that targets segments.
+// No foreign key on subscriber_id on purpose: a deleted reader simply no longer
+// matches when the worker joins subscribers, and bulk deletes do not get slower.
+model EmailSendRecipient {
+  sendId       String @map("send_id") @db.Uuid
+  subscriberId String @map("subscriber_id") @db.Uuid
+
+  send EmailSend @relation(fields: [sendId], references: [id], onDelete: Cascade)
+
+  @@id([sendId, subscriberId])
+  @@map("email_send_recipients")
 }
 
 /// One recipient of a send. The row is written before the email goes to SES, so a restart

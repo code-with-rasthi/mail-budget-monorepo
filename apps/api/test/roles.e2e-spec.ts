@@ -41,6 +41,8 @@ const ROUTES: [Level, Method, string, object?][] = [
   ['everyone', 'get', '/posts'],
   ['everyone', 'get', '/posts/:post'],
   ['everyone', 'post', '/posts', { title: '', slug: 'NOT OK' }],
+  ['members', 'get', '/posts/audience/segments'],
+  ['members', 'post', '/posts/audience/preview', { audience: 'EVERYONE', emailIncludeSegments: [], emailExcludeSegments: [] }],
   ['everyone', 'patch', `/posts/${NOWHERE}`, { version: 1 }],
   ['everyone', 'post', `/posts/${NOWHERE}/request-review`],
   ['everyone', 'post', `/posts/${NOWHERE}/test-email`],
