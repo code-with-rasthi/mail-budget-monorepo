@@ -237,6 +237,25 @@ describe('Newsletters by email (e2e)', () => {
       await as.patch(settings, { showReadOnline: true }).expect(200);
     });
 
+    it('keeps an untracked send untracked after settings change', async () => {
+      const settings = `${base}/email-settings`;
+      await as.patch(settings, { trackOpens: false, trackClicks: false }).expect(200);
+      const id = await sendPost('Tracking disabled');
+      while (await newsletters.work()) {
+        // Drain the local queue.
+      }
+      await as.patch(settings, { trackOpens: true, trackClicks: true }).expect(200);
+      const send = await prisma.emailSend.findFirstOrThrow({
+        where: { postId: id },
+        include: { deliveries: true },
+      });
+      expect(send).toMatchObject({ trackOpens: false, trackClicks: false });
+      const mail = { messageId: send.deliveries[0].messageId! };
+      await events.record({ eventType: 'Open', mail });
+      await events.record({ eventType: 'Click', mail, click: { link: 'https://example.test/news' } });
+      expect(await prisma.emailEvent.count({ where: { sendId: send.id } })).toBe(0);
+    });
+
     it('sends nothing for a post with email turned off', async () => {
       const { body: post } = await as
         .post(`${base}/posts`, { title: 'Web only', body, sendEmail: false })

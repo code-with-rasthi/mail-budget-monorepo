@@ -34,10 +34,12 @@ const view = (m: MemberRow) => ({
 
 /**
  * Serializes membership changes per publication, so two changes at the same
- * moment can't leave it without an owner or with a new second one.
+ * moment can't leave it without an owner or with a new second one. NO KEY: plain
+ * FOR UPDATE would also wait for every transaction that inserted a row in the
+ * publication, such as a long segment calculation.
  */
 export async function lockPublication(tx: Tx, publicationId: string) {
-  await tx.$queryRaw`SELECT id FROM publications WHERE id = ${publicationId}::uuid FOR UPDATE`;
+  await tx.$queryRaw`SELECT id FROM publications WHERE id = ${publicationId}::uuid FOR NO KEY UPDATE`;
 }
 
 /**

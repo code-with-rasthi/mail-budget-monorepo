@@ -9,6 +9,7 @@ import {
   ReceiveMessageCommand,
   SQSClient,
 } from '@aws-sdk/client-sqs';
+import { z } from 'zod';
 import type { EmailEventType, Prisma } from '../generated/prisma/client.js';
 import { isMissingTable } from '../prisma/missing-table.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -18,8 +19,28 @@ import { EmailConfig } from './email.config.js';
 export interface SesEvent {
   eventType?: string;
   mail?: { messageId?: string };
-  bounce?: { bounceType?: string };
-  click?: { link?: string };
+  delivery?: { timestamp?: string };
+  open?: { timestamp?: string };
+  complaint?: { timestamp?: string };
+  bounce?: { bounceType?: string; timestamp?: string };
+  click?: { link?: string; timestamp?: string };
+}
+
+const providerTimestamp = z.iso.datetime({ offset: true });
+function eventTime(value: unknown, receivedAt: Date) {
+  const parsed = providerTimestamp.safeParse(value);
+  if (!parsed.success || parsed.data.startsWith('0000-')) return receivedAt;
+  const occurred = new Date(parsed.data);
+  return occurred <= receivedAt ? occurred : receivedAt;
+}
+
+function eligibleLink(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const link = value.trim();
+  if (!/^https?:\/\/[^/\s]+/i.test(link) || !URL.canParse(link)) return null;
+  const { pathname } = new URL(link);
+  if (/^\/(v1\/public\/)?unsubscribe(\/|$)/i.test(pathname)) return null;
+  return link.slice(0, 2000);
 }
 
 /**
@@ -102,9 +123,13 @@ export class EmailEventsService
         subscriberId: true,
         send: {
           select: {
+            trackOpens: true,
+            trackClicks: true,
             publication: {
               select: {
-                emailSettings: { select: { trackOpens: true, trackClicks: true } },
+                emailSettings: {
+                  select: { trackOpens: true, trackClicks: true },
+                },
               },
             },
           },
@@ -112,36 +137,51 @@ export class EmailEventsService
       },
     });
     if (!delivery) return this.recordWelcome(event, messageId, now);
-    // Opens and clicks aren't kept for publications that turned tracking off.
+    // Respect a current opt-out as well as a send originally prepared without tracking.
     const tracking = delivery.send.publication.emailSettings;
-    if (event.eventType === 'Open' && tracking?.trackOpens === false) return;
-    if (event.eventType === 'Click' && tracking?.trackClicks === false) return;
+    if (
+      event.eventType === 'Open' &&
+      (delivery.send.trackOpens === false || tracking?.trackOpens === false)
+    )
+      return;
+    if (
+      event.eventType === 'Click' &&
+      (delivery.send.trackClicks === false || tracking?.trackClicks === false)
+    )
+      return;
     const { sendId, subscriberId } = delivery;
 
     let type: EmailEventType;
     let counter: keyof Prisma.EmailSendUpdateInput;
     let url: string | null = null;
     const subscriberStatus = suppression(event);
+    let timestamp: string | undefined;
     switch (event.eventType) {
       case 'Delivery':
+        timestamp = event.delivery?.timestamp;
         type = 'DELIVERED';
         counter = 'deliveredCount';
         break;
       case 'Open':
+        timestamp = event.open?.timestamp;
         type = 'OPENED';
         counter = 'openCount';
         break;
       case 'Click':
+        timestamp = event.click?.timestamp;
         type = 'CLICKED';
         counter = 'clickCount';
-        url = event.click?.link?.slice(0, 2000) ?? null;
+        url = eligibleLink(event.click?.link);
+        if (!url) return;
         break;
       case 'Bounce':
         if (!subscriberStatus) return;
+        timestamp = event.bounce?.timestamp;
         type = 'BOUNCED';
         counter = 'bounceCount';
         break;
       case 'Complaint':
+        timestamp = event.complaint?.timestamp;
         type = 'COMPLAINED';
         counter = 'complaintCount';
         break;
@@ -149,13 +189,37 @@ export class EmailEventsService
         return; // Send, Reject, DeliveryDelay, RenderingFailure: nothing to show yet
     }
 
+    const occurredAt = eventTime(timestamp, now);
     await this.prisma.$transaction(async (tx) => {
+      // Lock the subscriber before the delivery (matching bulk delete) so a
+      // concurrent delete waits instead of deadlocking with the event insert.
+      const [subscriber] = subscriberStatus
+        ? await tx.$queryRaw<{ ok: number }[]>`SELECT 1 AS ok FROM subscribers WHERE id = ${subscriberId}::uuid FOR NO KEY UPDATE`
+        : await tx.$queryRaw<{ ok: number }[]>`SELECT 1 AS ok FROM subscribers WHERE id = ${subscriberId}::uuid FOR KEY SHARE`;
+      if (!subscriber) return;
       // Serialize events for one recipient so counts stay unique per person.
       await tx.$queryRaw`SELECT 1 FROM email_deliveries WHERE send_id = ${sendId}::uuid AND subscriber_id = ${subscriberId}::uuid FOR UPDATE`;
       const seen = await tx.emailEvent.findMany({
         where: { sendId, subscriberId, type },
-        select: { url: true },
+        select: { id: true, url: true, occurredAt: true, lastOpenedAt: true },
       });
+      // A replay can arrive before or after the first stored observation.
+      // Retain both endpoints without incrementing the unique-open counter.
+      if (type === 'OPENED' && seen.length) {
+        const first = seen[0];
+        const last = first.lastOpenedAt ?? first.occurredAt;
+        if (occurredAt < first.occurredAt || occurredAt > last) {
+          await tx.emailEvent.update({
+            where: { id: first.id },
+            data: {
+              occurredAt:
+                occurredAt < first.occurredAt ? occurredAt : first.occurredAt,
+              lastOpenedAt: occurredAt > last ? occurredAt : last,
+            },
+          });
+        }
+        return;
+      }
       // Clicks are kept per link; everything else once per person. Counts are people.
       if (type === 'CLICKED' ? seen.some((e) => e.url === url) : seen.length)
         return;
@@ -166,7 +230,9 @@ export class EmailEventsService
           type,
           url,
           providerMessageId: messageId,
-          occurredAt: now,
+          occurredAt,
+          receivedAt: now,
+          lastOpenedAt: type === 'OPENED' ? occurredAt : null,
         },
       });
       if (!seen.length)
@@ -236,8 +302,15 @@ function suppress(
   status: 'BOUNCED' | 'COMPLAINED',
   now: Date,
 ) {
-  return tx.subscriber.updateMany({
-    where: { id: subscriberId, status: 'ACTIVE' },
-    data: { status, unsubscribedAt: now },
-  });
+  return tx.$executeRaw`
+    UPDATE subscribers
+    SET status = ${status}::"SubscriberStatus",
+        unsubscribed_at = CASE
+          WHEN status = 'UNSUBSCRIBED'::"SubscriberStatus" THEN unsubscribed_at
+          ELSE ${now}
+        END,
+        updated_at = now()
+    WHERE id = ${subscriberId}::uuid
+      AND status IN ('ACTIVE'::"SubscriberStatus", 'UNSUBSCRIBED'::"SubscriberStatus")
+  `;
 }

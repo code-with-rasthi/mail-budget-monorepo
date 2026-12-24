@@ -236,9 +236,10 @@ model Publication {
   posts           Post[]
   categories      Category[]
   subscribers     Subscriber[]
-  welcomeEmails   WelcomeEmail[]
+  doNotSend       DoNotSend[]
   segments        Segment[]
   tags            Tag[]
+  welcomeEmails   WelcomeEmail[]
   subscriberTransfers SubscriberTransfer[]
   engagementSegments EngagementSegment[] @ignore
   subscriberCustomFields SubscriberCustomField[]
@@ -792,9 +793,13 @@ model Post {
   emailLayout            Json?        @map("email_layout") // this post's own copy of its email layout
   featured               Boolean      @default(false)
   readingMinutes         Int?         @map("reading_minutes")
-  status                 PostStatus   @default(DRAFT)
-  audience               PostAudience @default(EVERYONE)
-  sendEmail              Boolean      @default(true) @map("send_email")
+  status                 PostStatus    @default(DRAFT)
+  audience               PostAudience  @default(EVERYONE)
+  emailAudience          PostAudience? @map("email_audience")
+  // No FKs to segments: a draft keeps a deleted segment's id so publish can block instead of widening the audience.
+  emailIncludeSegments   String[]      @default([]) @map("email_include_segments") @db.Uuid
+  emailExcludeSegments   String[]      @default([]) @map("email_exclude_segments") @db.Uuid
+  sendEmail              Boolean       @default(true) @map("send_email")
   publishOnWeb           Boolean      @default(true) @map("publish_on_web")
   seoTitle               String?      @map("seo_title")
   seoDescription         String?      @map("seo_description")
@@ -946,6 +951,19 @@ model Subscriber {
   @@index([publicationId, subscribedAt])
   @@index([publicationId, countryCode])
   @@map("subscribers")
+}
+
+// Opt-outs that survive subscriber deletion. No address, name or subscriber id is kept.
+model DoNotSend {
+  publicationId String           @map("publication_id") @db.Uuid
+  emailHash     Bytes            @map("email_hash")
+  reason        SubscriberStatus
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@id([publicationId, emailHash])
+  @@map("do_not_send")
 }
 
 // ─── Subscriber segmentation ─────────────────────────────────────────────────
@@ -1149,8 +1167,11 @@ model EmailSend {
   templateId     String?         @map("template_id") @db.Uuid
   subject        String
   previewText    String?         @map("preview_text")
-  audience       PostAudience
-  status         EmailSendStatus @default(QUEUED)
+  audience        PostAudience
+  // No FKs to segments: a send keeps the ids it targeted even after a segment is deleted.
+  includeSegments String[]        @default([]) @map("include_segments") @db.Uuid
+  excludeSegments String[]        @default([]) @map("exclude_segments") @db.Uuid
+  status          EmailSendStatus @default(QUEUED)
   recipientCount Int             @default(0) @map("recipient_count")
   deliveredCount Int             @default(0) @map("delivered_count")
   openCount      Int             @default(0) @map("open_count")
@@ -1161,10 +1182,14 @@ model EmailSend {
   failedCount    Int             @default(0) @map("failed_count") // rejected before sending
   postVersionId  String?         @map("post_version_id") @db.Uuid // the published snapshot that was emailed; no FK
   fromAddress    String?         @map("from_address") // the From header, fixed when sending starts
+  trackOpens     Boolean?        @map("track_opens") // NULL for unprepared sends and unknown historical settings
+  trackClicks    Boolean?        @map("track_clicks")
+  opensIncomplete Boolean       @default(false) @map("opens_incomplete")
+  clicksIncomplete Boolean      @default(false) @map("clicks_incomplete")
   replyTo        String?         @map("reply_to")
   html           String?         // rendered once, personalised per recipient
   lastError      String?         @map("last_error")
-  lockedUntil    DateTime?       @map("locked_until") @db.Timestamptz(3) // a worker owns the send until then
+  lockedUntil    DateTime?       @map("locked_until") @db.Timestamptz(3) // Segment leases include SEGMENT_LEASE_OFFSET_MS.
   scheduledAt    DateTime?       @map("scheduled_at") @db.Timestamptz(3) // the worker waits until then: the chosen time, or the end of the undo time
   startedAt      DateTime?       @map("started_at") @db.Timestamptz(3)
   completedAt    DateTime?       @map("completed_at") @db.Timestamptz(3)
@@ -1178,6 +1203,7 @@ model EmailSend {
   template    Template?    @relation(fields: [templateId], references: [id], onDelete: SetNull)
   events      EmailEvent[]
   deliveries  EmailDelivery[]
+  recipients  EmailSendRecipient[]
   plan        EmailSendPlan?
 
   // The migration allows one send per post that isn't CANCELED (a partial unique index).
@@ -1185,6 +1211,19 @@ model EmailSend {
   @@index([postId])
   @@index([status, lockedUntil]) // the worker picks up queued and abandoned sends
   @@map("email_sends")
+}
+
+// Fixed recipient list for a send that targets segments.
+// No foreign key on subscriber_id on purpose: a deleted reader simply no longer
+// matches when the worker joins subscribers, and bulk deletes do not get slower.
+model EmailSendRecipient {
+  sendId       String @map("send_id") @db.Uuid
+  subscriberId String @map("subscriber_id") @db.Uuid
+
+  send EmailSend @relation(fields: [sendId], references: [id], onDelete: Cascade)
+
+  @@id([sendId, subscriberId])
+  @@map("email_send_recipients")
 }
 
 /// What the Send window asked for, besides the send itself. A table of its own, so the
@@ -1224,12 +1263,20 @@ model EmailDelivery {
   error        String?
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   sentAt       DateTime? @map("sent_at") @db.Timestamptz(3) // with an error: the provider may have taken it, so it is never sent again
+  // Rebuildable, per-recipient projection of provider events for segmentation.
+  deliveredAt  DateTime? @map("delivered_at") @db.Timestamptz(3)
+  openedAt     DateTime? @map("opened_at") @db.Timestamptz(3)
+  lastOpenedAt DateTime? @map("last_opened_at") @db.Timestamptz(3)
+  clickedAt    DateTime? @map("clicked_at") @db.Timestamptz(3)
+  bouncedAt    DateTime? @map("bounced_at") @db.Timestamptz(3)
+  complainedAt DateTime? @map("complained_at") @db.Timestamptz(3)
 
   send       EmailSend  @relation(fields: [sendId], references: [id], onDelete: Cascade)
   subscriber Subscriber @relation(fields: [subscriberId], references: [id], onDelete: Cascade)
 
   @@id([sendId, subscriberId])
   @@index([subscriberId])
+  @@index([sentAt, sendId, subscriberId])
   @@map("email_deliveries")
 }
 
@@ -1264,11 +1311,14 @@ model EmailEvent {
   url               String? // clicked link
   providerMessageId String?        @map("provider_message_id")
   occurredAt        DateTime       @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  lastOpenedAt      DateTime?      @map("last_opened_at") @db.Timestamptz(3)
+  receivedAt        DateTime?      @default(now()) @map("received_at") @db.Timestamptz(3)
 
   send       EmailSend  @relation(fields: [sendId], references: [id], onDelete: Cascade)
   subscriber Subscriber @relation(fields: [subscriberId], references: [id], onDelete: Cascade)
 
   @@index([sendId, type])
+  @@index([sendId, subscriberId, type])
   @@index([subscriberId, occurredAt])
   @@map("email_events")
 }

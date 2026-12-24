@@ -5,6 +5,7 @@ import { isSafeUrl } from '../documents/safe-url.js';
 import { scheduleFields } from '../email/email.schemas.js';
 import { documentSchema } from '../documents/puck-document.js';
 import { BODY_SPEC, EMAIL_LAYOUT_SPEC } from '../documents/post-documents.js';
+import { PostAudience } from '../generated/prisma/enums.js';
 
 const uniqueIds = (max: number, what: string) =>
   z
@@ -14,6 +15,14 @@ const uniqueIds = (max: number, what: string) =>
       (ids) => new Set(ids).size === ids.length,
       `Each of the ${what} can appear only once`,
     );
+
+const segmentIds = z
+  .array(z.uuid().toLowerCase())
+  .max(20, 'Choose at most 20 segments')
+  .refine(
+    (ids) => new Set(ids).size === ids.length,
+    'Each segment can appear only once',
+  );
 
 /** Everything a client can set on a post draft. Mirrors the editor's ArticleDocument. */
 const fields = {
@@ -50,9 +59,19 @@ const fields = {
   seoDescription: z.string().trim().max(500).nullable(),
   sendEmail: z.boolean(),
   publishOnWeb: z.boolean(),
+  emailAudience: z.enum(PostAudience).nullable(),
+  emailIncludeSegments: segmentIds,
+  emailExcludeSegments: segmentIds,
   authorIds: uniqueIds(10, 'authors'),
   categoryIds: uniqueIds(5, 'categories'),
 };
+
+export const audiencePreviewSchema = z.strictObject({
+  audience: z.enum(PostAudience),
+  emailIncludeSegments: segmentIds,
+  emailExcludeSegments: segmentIds,
+});
+export type AudiencePreviewInput = z.infer<typeof audiencePreviewSchema>;
 
 export const createPostSchema = z.object(fields).partial().strict();
 export type CreatePostInput = z.infer<typeof createPostSchema>;

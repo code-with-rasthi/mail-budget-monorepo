@@ -38,6 +38,7 @@ const MATRIX = {
   'subscribers.suppress': ADMINS, // import a do-not-send list
   'subscribers.export': ADMINS,
   'subscribers.exportRecords': ADMINS,
+  'subscribers.remove': ADMINS, // bulk-unsubscribe or permanently delete subscribers
 
   'publication.delete': OWNER,
   'publication.transfer': OWNER,

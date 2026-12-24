@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Membership } from '../access/access.decorators.js';
+import { hasPermission } from '../access/permissions.js';
 import { AssetsService } from '../assets/assets.service.js';
 import { NewslettersService } from '../email/newsletters.service.js';
 import { alreadySent, isWaiting, sendState } from '../email/send-state.js';
@@ -9,7 +10,15 @@ import { nextFreeSlug, slugFrom } from '../common/slugs.js';
 import { EMPTY_BODY, hasUnsubscribe, visibleEmailBlocks } from '../documents/post-documents.js';
 import type { PuckDocument } from '../documents/puck-document.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { lockedActor } from '../members/members.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import {
+  audienceSegmentsQuery,
+  campaignAudienceCountQuery,
+  requireCampaignSendGuards,
+  validateCampaignSegments,
+} from '../segments/campaign-audience.js';
+import { SegmentMembershipService } from '../segments/segment-membership.service.js';
 import {
   byline,
   canAssignAuthor,
@@ -21,8 +30,14 @@ import {
   postEmailFields,
   publishProblems,
 } from './post-rules.js';
-import { lockPost, publishedSlugTaken } from './post-publishing.js';
+import {
+  lockPost,
+  lockPostRow,
+  publishedSlugTaken,
+  publishLockTransaction,
+} from './post-publishing.js';
 import type {
+  AudiencePreviewInput,
   CreatePostInput,
   ListPostsQuery,
   PublishPostInput,
@@ -90,6 +105,9 @@ const SUMMARY_SELECT = {
   sendEmail: true,
   publishOnWeb: true,
   audience: true,
+  emailAudience: true,
+  emailIncludeSegments: true,
+  emailExcludeSegments: true,
   reviewRequestedAt: true,
   scheduledAt: true,
   publishedAt: true,
@@ -179,6 +197,20 @@ const cannotDelete = () =>
     'forbidden',
     'Contributors can only delete their own drafts that were never published',
   );
+const cannotSetEmailAudience = () =>
+  apiError(
+    403,
+    'forbidden',
+    'Contributors can’t change the email audience. Ask a Member to change it.',
+  );
+const setsEmailAudience = (input: {
+  emailAudience?: unknown;
+  emailIncludeSegments?: unknown;
+  emailExcludeSegments?: unknown;
+}) =>
+  input.emailAudience !== undefined ||
+  input.emailIncludeSegments !== undefined ||
+  input.emailExcludeSegments !== undefined;
 
 const emailPending = (action: string) =>
   apiError(
@@ -193,7 +225,36 @@ export class PostsService {
     private readonly prisma: PrismaService,
     private readonly assets: AssetsService,
     private readonly newsletters: NewslettersService,
+    private readonly membership: SegmentMembershipService,
   ) {}
+
+  audienceSegments(publicationId: string) {
+    return this.membership.read(publicationId, (tx) =>
+      tx.$queryRaw<{ id: string; name: string; members: number }[]>(
+        audienceSegmentsQuery(publicationId),
+      ),
+    );
+  }
+
+  previewAudience(publicationId: string, input: AudiencePreviewInput) {
+    return this.membership.read(publicationId, async (tx) => {
+      await validateCampaignSegments(
+        tx,
+        publicationId,
+        input.emailIncludeSegments,
+        input.emailExcludeSegments,
+      );
+      const [row] = await tx.$queryRaw<{ count: number }[]>(
+        campaignAudienceCountQuery(
+          publicationId,
+          input.audience,
+          input.emailIncludeSegments,
+          input.emailExcludeSegments,
+        ),
+      );
+      return { count: row?.count ?? 0 };
+    });
+  }
 
   async list(actor: Membership, query: ListPostsQuery) {
     const after = query.cursor
@@ -249,6 +310,8 @@ export class PostsService {
    * the post owns its copy, so later template saves don't change it.
    */
   async create(actor: Membership, input: CreatePostInput) {
+    if (setsEmailAudience(input) && !hasPermission(actor.role, 'posts.publish'))
+      throw cannotSetEmailAudience();
     const selectedDefault =
       input.emailTemplateId === undefined && input.emailLayout === undefined &&
       input.body === undefined && input.sendEmail !== false
@@ -326,6 +389,8 @@ export class PostsService {
    * post so the editor can offer to merge or reload without losing work.
    */
   async update(actor: Membership, postId: string, input: UpdatePostInput) {
+    if (setsEmailAudience(input) && !hasPermission(actor.role, 'posts.publish'))
+      throw cannotSetEmailAudience();
     const { version, authorIds, categoryIds, body, emailLayout, ...fields } =
       input;
     const current = await this.findFull(
@@ -421,8 +486,7 @@ export class PostsService {
    * This never emails the post; `send` does.
    */
   async publish(actor: Membership, postId: string, input: PublishPostInput) {
-    return this.prisma.$transaction(async (tx) => {
-      await lockPost(tx, actor.publicationId, postId);
+    return this.publishTransaction(actor, postId, async (tx) => {
       const post = await this.findFull(tx, actor.publicationId, postId);
       if (post.version !== input.version) throw this.conflict(post);
       this.checkPublishable(post);
@@ -484,10 +548,15 @@ export class PostsService {
     // A design that can't be built is reported now, not when the email is due.
     await this.newsletters.checkRender(actor.publicationId, postId);
 
-    const sendId = await this.prisma.$transaction(async (tx) => {
-      await lockPost(tx, actor.publicationId, postId);
+    const sendId = await this.publishTransaction(actor, postId, async (tx) => {
       const post = await this.findFull(tx, actor.publicationId, postId);
       check(post);
+      if (post.emailAudience !== null && post.emailAudience !== input.audience)
+        throw apiError(
+          409,
+          'audience_mismatch',
+          'Choose the same audience in the Send window or change the audience saved on the post.',
+        );
       await this.checkPublishedSlug(tx, actor, post);
       const snapshot = await this.snapshot(tx, actor, post);
       const { emailSubject, emailPreheader } = postEmailFields(post);
@@ -500,6 +569,8 @@ export class PostsService {
         subject: emailSubject,
         preheader: emailPreheader,
         audience: input.audience,
+        includeSegments: post.emailIncludeSegments,
+        excludeSegments: post.emailExcludeSegments,
         scheduledAt,
         timeZone: input.timeZone ?? null,
         userId: actor.userId,
@@ -519,9 +590,27 @@ export class PostsService {
     return this.newsletters.get(actor.publicationId, sendId);
   }
 
+  private publishTransaction<T>(
+    actor: Membership,
+    postId: string,
+    action: (tx: Tx) => Promise<T>,
+  ): Promise<T> {
+    return publishLockTransaction(this.prisma, async (tx) => {
+      const current = await lockedActor(tx, actor);
+      if (!hasPermission(current.role, 'posts.publish'))
+        throw apiError(
+          403,
+          'forbidden',
+          'Your role in this publication does not allow this',
+        );
+      await lockPostRow(tx, postId);
+      return action(tx);
+    });
+  }
+
   /** Takes the post off the website. The draft and published history stay. */
   async unpublish(actor: Membership, postId: string) {
-    await this.prisma.$transaction(async (tx) => {
+    await publishLockTransaction(this.prisma, async (tx) => {
       await lockPost(tx, actor.publicationId, postId);
       const post = await this.findFull(tx, actor.publicationId, postId);
       if (post.status !== 'PUBLISHED')
@@ -551,7 +640,7 @@ export class PostsService {
 
   /** Soft delete. The slug is freed so a new post can use it. */
   async remove(actor: Membership, postId: string) {
-    await this.prisma.$transaction(async (tx) => {
+    await publishLockTransaction(this.prisma, async (tx) => {
       await lockPost(tx, actor.publicationId, postId);
       const post = await this.findFull(tx, actor.publicationId, postId);
       if (!canDeletePost(actor, post)) throw cannotDelete();
@@ -673,10 +762,20 @@ export class PostsService {
       coverAssetId?: string | null;
       emailTemplateId?: string | null;
       categoryIds?: string[];
+      emailAudience?: CreatePostInput['emailAudience'];
+      emailIncludeSegments?: string[];
+      emailExcludeSegments?: string[];
     },
     previousAuthorIds: string[],
     authorIds: string[] | undefined,
   ) {
+    await requireCampaignSendGuards(this.prisma, input);
+    await validateCampaignSegments(
+      this.prisma,
+      publicationId,
+      input.emailIncludeSegments,
+      input.emailExcludeSegments,
+    );
     if (input.coverAssetId)
       await this.assets.assertUsable(
         publicationId,

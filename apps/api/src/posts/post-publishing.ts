@@ -1,11 +1,46 @@
+import { apiError } from '../common/errors.js';
 import type { PostAudience, Prisma } from '../generated/prisma/client.js';
+import { lockPublication } from '../members/members.service.js';
+import type { PrismaService } from '../prisma/prisma.service.js';
+import {
+  contended,
+  poolExhausted,
+  timedOut,
+} from '../segments/segment-errors.js';
 
 type Tx = Prisma.TransactionClient;
 
-/** One publish, send or removal of a post at a time, and one claim on a published URL. */
-export async function lockPost(tx: Tx, publicationId: string, postId: string) {
-  await tx.$queryRaw`SELECT id FROM publications WHERE id = ${publicationId}::uuid FOR UPDATE`;
+export function publishLockTransaction<T>(
+  prisma: PrismaService,
+  action: (tx: Tx) => Promise<T>,
+): Promise<T> {
+  return prisma
+    .$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT set_config('lock_timeout', '20000', true)`;
+        return action(tx);
+      },
+      { timeout: 30_000 },
+    )
+    .catch((error: unknown) => {
+      if (poolExhausted(error) || contended(error) || timedOut(error))
+        throw apiError(
+          503,
+          'publish_busy',
+          'Something else is changing this publication. Try again shortly.',
+        );
+      throw error;
+    });
+}
+
+export async function lockPostRow(tx: Tx, postId: string) {
   await tx.$queryRaw`SELECT id FROM posts WHERE id = ${postId}::uuid FOR UPDATE`;
+}
+
+/** Serialize with other operations that can change a published URL. */
+export async function lockPost(tx: Tx, publicationId: string, postId: string) {
+  await lockPublication(tx, publicationId);
+  await lockPostRow(tx, postId);
 }
 
 /** Whether another article on the website already has this URL. */

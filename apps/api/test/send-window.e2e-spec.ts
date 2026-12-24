@@ -667,6 +667,68 @@ describe('The Send window (e2e)', () => {
     });
   });
 
+  it('cancels and reschedules during a long publication lock while a due ordinary send waits', async () => {
+    const cancelPost = await draft('Cancel during delete');
+    const reschedulePost = await draft('Reschedule during delete');
+    const duePost = await draft('Due during delete');
+    const { body: cancelled } = await send(cancelPost).expect(200);
+    const { body: scheduled } = await send(reschedulePost, {
+      scheduledAt: tomorrow(),
+      timeZone: zone,
+    }).expect(200);
+    const { body: ordinary } = await send(duePost).expect(200);
+    await due(ordinary.id);
+
+    const locked = Promise.withResolvers<number>();
+    const unlock = Promise.withResolvers<void>();
+    const transaction = prisma.$transaction(async (tx) => {
+      const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`
+        SELECT pg_backend_pid() AS pid FROM publications
+        WHERE id = ${publicationId}::uuid FOR NO KEY UPDATE
+      `;
+      locked.resolve(pid);
+      await unlock.promise;
+    }, { timeout: 15_000 });
+    let work: Promise<boolean> | undefined;
+    try {
+      const lockPid = await locked.promise;
+      const minimumHold = new Promise<void>((resolve) => setTimeout(resolve, 5_500));
+      work = newsletters.work();
+      await vi.waitFor(async () => {
+        const [{ blocked }] = await prisma.$queryRaw<{ blocked: number }[]>`
+          SELECT count(*)::int AS blocked FROM pg_stat_activity
+          WHERE ${lockPid}::int = ANY(pg_blocking_pids(pid))
+        `;
+        expect(blocked).toBe(1);
+      }, { timeout: 2_000 });
+
+      const changedTime = new Date(Date.now() + 2 * 86_400_000).toISOString();
+      const [stopped, moved] = await Promise.all([
+        as.post(`${base}/email-sends/${cancelled.id}/cancel`).expect(200),
+        as.post(`${base}/email-sends/${scheduled.id}/reschedule`, {
+          scheduledAt: changedTime,
+          timeZone: 'UTC',
+        }).expect(200),
+      ]);
+      expect(stopped.body.state).toBe('cancelled');
+      expect(moved.body).toMatchObject({ state: 'scheduled', scheduledAt: changedTime });
+
+      await minimumHold;
+      expect(await sendOf(ordinary.id)).toMatchObject({ status: 'SENDING', fromAddress: null });
+      unlock.resolve();
+      await transaction;
+      expect(await work).toBe(true);
+
+      expect(await sendOf(ordinary.id)).toMatchObject({ status: 'SENT', sentCount: 2 });
+      expect(await emailed(cancelled.id)).toEqual([]);
+      expect(await emailed(scheduled.id)).toEqual([]);
+      await as.post(`${base}/email-sends/${scheduled.id}/cancel`).expect(200);
+    } finally {
+      unlock.resolve();
+      await Promise.allSettled([transaction, work]);
+    }
+  }, 15_000);
+
   describe('tests to other people', () => {
     const test = (id: string, to: string[]) =>
       as.post(`${base}/posts/${id}/test-emails`, { to });
@@ -687,6 +749,29 @@ describe('The Send window (e2e)', () => {
         expect(mail.headers['List-Unsubscribe']).toBeUndefined();
       }
       expect((await postOf(post.id)).email).toBeNull();
+    });
+
+    it('refuses an address left on the do-not-send list after bulk deletion', async () => {
+      const email = at('bulk-deleted');
+      const subscriber = await prisma.subscriber.create({
+        data: { publicationId, email, status: 'BOUNCED' },
+      });
+      const segment = await prisma.segment.create({
+        data: { publicationId, name: 'Bulk-deleted test reader', type: 'MANUAL' },
+      });
+      await prisma.segmentMember.create({
+        data: { publicationId, segmentId: segment.id, subscriberId: subscriber.id },
+      });
+      await as.post(`${base}/segments/${segment.id}/bulk`, {
+        action: 'delete',
+        confirmed: true,
+      }).expect(200);
+      expect(await prisma.subscriber.findUnique({ where: { id: subscriber.id } })).toBeNull();
+
+      const { id } = await draft('Durable opt-out');
+      const blocked = await test(id, [at('friend'), email]).expect(409);
+      expect(blocked.body.code).toBe('address_blocked');
+      expect(mailbox.filter({ subject: '[Test] Durable opt-out' })).toHaveLength(0);
     });
 
     it('limits the addresses, the rate and who can be emailed', async () => {

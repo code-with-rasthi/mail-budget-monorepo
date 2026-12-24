@@ -282,7 +282,7 @@ export class WebsiteService {
     },
   ): Promise<{ websiteId: string }> {
     const { content } = input;
-    await tx.$queryRaw`SELECT id FROM publications WHERE id = ${actor.publicationId}::uuid FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM publications WHERE id = ${actor.publicationId}::uuid FOR NO KEY UPDATE`;
     const existing = await tx.website.findUnique({
       where: { publicationId: actor.publicationId },
       select: { id: true, _count: { select: { pages: true } } },

@@ -1,15 +1,19 @@
 import {
+  applyDecorators,
   Body,
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   Param,
   Patch,
   Post,
   Query,
   UseFilters,
+  UseGuards,
 } from '@nestjs/common';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import {
   CurrentMembership,
   RequirePermission,
@@ -18,11 +22,13 @@ import {
 import { MissingTableFilter } from '../prisma/missing-table.js';
 import { uuidParam } from '../members/members.schemas.js';
 import {
+  audiencePreviewSchema,
   createPostSchema,
   listPostsQuerySchema,
   publishPostSchema,
   sendPostSchema,
   updatePostSchema,
+  type AudiencePreviewInput,
   type CreatePostInput,
   type ListPostsQuery,
   type PublishPostInput,
@@ -30,6 +36,18 @@ import {
   type UpdatePostInput,
 } from './posts.schemas.js';
 import { PostsService } from './posts.service.js';
+
+const LimitPerUser = (limit: number) =>
+  applyDecorators(
+    UseGuards(ThrottlerGuard),
+    Throttle({
+      default: {
+        limit,
+        ttl: 60_000,
+        getTracker: (req) => req.membership.userId,
+      },
+    }),
+  );
 
 /**
  * Everyone on the team writes and previews posts. Members and above also publish
@@ -54,6 +72,25 @@ export class PostsController {
     @Body({ schema: createPostSchema }) body: CreatePostInput,
   ) {
     return this.posts.create(m, body);
+  }
+
+  @Get('audience/segments')
+  @RequirePermission('subscribers.manage')
+  @Header('Cache-Control', 'private, no-store')
+  audienceSegments(@CurrentMembership() m: Membership) {
+    return this.posts.audienceSegments(m.publicationId);
+  }
+
+  @Post('audience/preview')
+  @RequirePermission('subscribers.manage')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @LimitPerUser(60)
+  previewAudience(
+    @CurrentMembership() m: Membership,
+    @Body({ schema: audiencePreviewSchema }) body: AudiencePreviewInput,
+  ) {
+    return this.posts.previewAudience(m.publicationId, body);
   }
 
   @Get(':postId')

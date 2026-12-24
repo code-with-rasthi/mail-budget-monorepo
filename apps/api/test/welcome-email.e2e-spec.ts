@@ -527,10 +527,14 @@ describe('Welcome email (e2e)', () => {
         ],
       },
     }).expect(201);
-    const { body: queued } = await send('post', `${base}/posts/${post.id}/send`, {
-      version: post.version,
-      audience: 'EVERYONE',
-    }).expect(200);
+    const { body: queued } = await send(
+      'post',
+      `${base}/posts/${post.id}/send`,
+      {
+        version: post.version,
+        audience: 'EVERYONE',
+      },
+    ).expect(200);
     await prisma.emailSend.update({
       where: { id: queued.id },
       data: { scheduledAt: new Date(Date.now() - 1000) },

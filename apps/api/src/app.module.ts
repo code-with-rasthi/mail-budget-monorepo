@@ -21,6 +21,7 @@ import { PostsModule } from './posts/posts.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { PublicationsModule } from './publications/publications.module.js';
 import { PublicSitesModule } from './public-sites/public-sites.module.js';
+import { SegmentsModule } from './segments/segments.module.js';
 import { SubscribersModule } from './subscribers/subscribers.module.js';
 import { TemplatesModule } from './templates/templates.module.js';
 import { WebsiteModule } from './website/website.module.js';
@@ -50,6 +51,7 @@ import { WebsiteModule } from './website/website.module.js';
     DomainsModule,
     EmailModule,
     SubscribersModule,
+    SegmentsModule,
     ImportsModule,
   ],
   providers: [

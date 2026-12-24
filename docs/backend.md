@@ -11,7 +11,7 @@ The first template is now **Cloudline**, with **Your Publication** demo branding
 1. A publication owns a website, pages, shared header/footer, article layout, newsletter templates, posts, authors and subscribers. A user can belong to multiple publications with different roles.
 2. Default templates are immutable, versioned product assets. Selecting a website template copies its pages, parts and article layout into that publication's website. It never changes the source template or another publication.
 3. Header/footer are shared across pages **within one website**. Posts share that website's article layout. Saved newsletter templates are copied into each post; later template edits do not rewrite existing posts or emails.
-4. Each post has one structured body. The website article layout and the email’s single Article Content block (`EmailArticleBody`) render that same body. Email layouts with `layoutVersion: 2` use sections, containers and individual widgets around it. The Unsubscribe widget takes its URL from delivery context. Drafts may omit it, but email export, email publishing and saved templates require it. Legacy post layouts convert when opened in the editor. Welcome emails retain their own layout.
+4. Each post has one structured body. The website article layout and the email’s single Article Content block (`EmailArticleBody`) render that same body. Email layouts with `layoutVersion: 2` use sections, containers and individual widgets around it. The Unsubscribe widget takes its URL from delivery context. Drafts may omit it, but email export, sending and saved templates require it. Legacy post layouts convert when opened in the editor. Welcome emails retain their own layout.
 5. Saving a draft, saving a reusable template, publishing on the website and sending an email are separate operations. Sent content must be immutable. Editing a published post does not resend it.
 
 ## Current frontend sources
@@ -61,6 +61,7 @@ Permission matrix. The source of truth is `apps/api/src/access/permissions.ts`; 
 | Import subscribers                                        | Yes   | Yes              | Yes    | No                         |
 | Apply a do-not-send list                                  | Yes   | Yes              | No     | No                         |
 | Export subscribers                                        | Yes   | Yes              | No     | No                         |
+| Unsubscribe or delete segment members                     | Yes   | Yes              | No     | No                         |
 | Free web address, domains and sending domains             | Yes   | Yes              | No     | No                         |
 | Import content                                            | Yes   | Yes              | No     | No                         |
 | Manage members and invitations                            | Yes   | Except the Owner | No     | No                         |
@@ -104,7 +105,8 @@ All management routes below are authenticated and publication scoped under `/v1/
 | `GET/PATCH /`                                                                   | Publication details and allowed settings                                            |
 | `/members`, `/invitations`                                                      | List/invite/update/revoke; invitation acceptance under authenticated account routes |
 | `GET/POST /authors`, `PATCH /authors/:id`                                       | Public profiles and authorized fields; return assignable authors for writer         |
-| `GET/POST /posts`, `GET/PATCH /posts/:id`                                       | Metadata/body draft, author IDs, category IDs; search/filter/pagination             |
+| `GET/POST /posts`, `GET/PATCH /posts/:id`                                       | Metadata/body draft, author IDs, category IDs, email audience/segments; search/filter/pagination |
+| `GET /posts/audience/segments`, `POST /posts/audience/preview`                  | Saved segments with member counts and live recipient count preview for campaign targeting ([campaign-audiences.md](campaign-audiences.md)) |
 | `POST /posts/:id/publish`, `/unpublish`                                         | Publish website snapshot or remove public visibility                                |
 | `POST /posts/:id/send`, `/email-sends`                                          | Email a post now or later, its status and results: see "The Send window"            |
 | `/website`, `/website/pages`, `/website/parts/:part`, `/website/article-layout` | Draft documents and explicit publish operation                                      |
@@ -124,6 +126,8 @@ In the Subscribers dashboard, Members and above can import Generic CSV or beehii
 The API checks publication permissions on every transfer request and the dashboard origin on POST requests. Confirmations and downloads require a sign-in within the last 30 minutes. Previews expire after 30 minutes. The original CSV stays in browser memory between review and confirmation. The database stores a keyed fingerprint, approved row numbers and a receipt. Confirmation commits the bounded batch atomically and can be retried with the same preview. Imports accept up to 1 MiB and 10,000 data rows. Exports return up to 25,000 matching rows per file, with a continuation for larger audiences.
 
 Import a beehiiv segment for the same newsletter using Active status and no suppression. Import source opt-outs separately before starting the first campaign. Do-not-send imports durably block addresses in the publication, including addresses without an existing subscription. A delivery worker must select only active recipients and recheck their status before sending. The transfer flow does not send campaigns or migrate paid entitlements.
+
+The same transfer endpoints also accept `segmentId` (and `segmentColumns` on generic exports) so Members and above can import CSVs or pasted addresses into manual segments, and Admins and Owners can export any segment's members with chosen identity, subscription and 30-day activity columns. See [Segment CSV transfers](segment-transfers.md). For bulk tagging, unsubscribing and deleting segment members, see [Segment bulk actions](segment-bulk-actions.md).
 
 Public endpoints, resolved to a publication by verified host/subdomain, must return **published** data only: site/page config, article by slug, archive with search/category/cursor, subscription/confirmation, and unsubscribe. Rate-limit and validate public writes. Profile/canonical URLs must use the publication's resolved public host, not `/editor` or an arbitrary client origin. Render published pages/articles on the server for SEO, Open Graph metadata and social sharing.
 
@@ -177,9 +181,9 @@ Use optimistic concurrency (`version` or ETag/If-Match). Reject stale saves with
 
 How a send runs:
 
-- The request locks the post, checks its version, copies it into an immutable `PostVersion` and queues one `email_sends` row. The unique index `email_sends_post_id_once_key` allows one send per post that was not stopped, so double clicks, two tabs or two servers cannot create a second one (`409 already_sent`). A send that failed before its first email is replaced by the next one.
-- "Send now" waits 20 seconds on the server (`UNDO_MS`); a scheduled send waits for its time. Both are rows in the database, so a restart does not lose them. The worker checks for due sends every few seconds. A waiting send has `locked_until` in the year 9999, which older versions of the worker leave alone.
-- When it is due, the worker claims the send in one statement, so either the worker or a cancel wins, never both. It renders the copy, publishes it on its channels and then emails active subscribers of the audience at that moment. Up to 5 sends run at the same time, so a long one does not delay a scheduled one.
+- The request locks the post, checks its version, copies it into an immutable `PostVersion` and queues one `email_sends` row with the requested tier and the saved segment IDs. The unique index `email_sends_post_id_once_key` allows one send per post that was not stopped, so double clicks, two tabs or two servers cannot create a second one (`409 already_sent`). A send that failed before its first email is replaced by the next one.
+- "Send now" waits 20 seconds on the server (`UNDO_MS`); a scheduled send waits for its time. Both are rows in the database, so a restart does not lose them. The worker checks for due sends every few seconds. Waiting sends use markers in the year 9999. Segment sends also keep their active and expired leases far ahead so the original worker leaves them alone. During deployment, targeted drafts can be saved after the send guards are installed. See [campaign audiences](campaign-audiences.md) for migration recovery and rollback.
+- When it is due, the worker claims the send in one statement, so either the worker or a cancel wins, never both. It renders the copy and publishes it on its channels. For segment sends, that transaction stores a fixed recipient list from current membership. [Campaign audiences](campaign-audiences.md) covers audience errors and rollback. Up to 5 sends run at the same time, so a long one does not delay a scheduled one.
 - A delivery row is written right before each email. An email whose outcome is unknown, such as a timeout, is never sent again: a reader may miss a post, but does not get it twice.
 
 What happens to a post that changes while its email waits:
@@ -192,7 +196,7 @@ What happens to a post that changes while its email waits:
 Other rules:
 
 - The Send window suggests the publication's time zone, or the device's while the publication is still on the default UTC. The Posts list shows times in the device's time zone and names it.
-- `email_send_plans` holds the chosen time zone and template version, `test_emails` the test emails of the last 24 hours for the limits: 30 an hour per publication and 20 a day per address. Tests to your own address are not limited this way, only by the general request limit. Bounced, complained and suppressed addresses are refused. Tests never contain a subscriber's unsubscribe link.
+- `email_send_plans` holds the chosen time zone and template version, `test_emails` the test emails of the last 24 hours for the limits: 30 an hour per publication and 20 a day per address. Tests to your own address are not limited this way, only by the general request limit. Tests to other addresses also respect the publication’s do-not-send list. Tests never contain a subscriber's unsubscribe link.
 - An editor opened before Send existed gets `409 use_send` when it publishes a post for the first time, because it still promises an email.
 - Delivered and bounced counts come from SES events. Locally emails are only written to the log, so these stay 0.
 

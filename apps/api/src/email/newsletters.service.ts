@@ -6,19 +6,28 @@ import type { Membership } from '../access/access.decorators.js';
 import { AssetsService } from '../assets/assets.service.js';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
-import type {
-  EmailSendStatus,
-  PostAudience,
+import {
   Prisma,
+  type EmailSendStatus,
+  type PostAudience,
 } from '../generated/prisma/client.js';
+import { lockPublication } from '../members/members.service.js';
 import {
   lockPost,
+  lockPostRow,
   publishForSend,
+  publishLockTransaction,
   releasePost,
 } from '../posts/post-publishing.js';
 import { byline } from '../posts/post-rules.js';
 import { isMissingTable } from '../prisma/missing-table.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import {
+  campaignAudienceCountQuery,
+  insertSendRecipientsQuery,
+  lockCampaignSegments,
+} from '../segments/campaign-audience.js';
+import { blockedEmailsQuery } from '../subscribers/do-not-send.js';
 import { EmailConfig } from './email.config.js';
 import type { ScheduleInput } from './email.schemas.js';
 import {
@@ -31,9 +40,11 @@ import { SendPacer } from './send-pacer.js';
 import {
   alreadySent,
   isWaiting,
+  SEGMENT_LEASE_OFFSET_MS,
   sendState,
   UNDO_MS,
   WAITING,
+  WAITING_FOR_SEGMENTS,
 } from './send-state.js';
 import { SenderDomainsService, type Sender } from './sender-domains.service.js';
 import {
@@ -85,6 +96,8 @@ const SEND_VIEW = {
   postId: true,
   subject: true,
   audience: true,
+  includeSegments: true,
+  excludeSegments: true,
   status: true,
   fromAddress: true,
   recipientCount: true,
@@ -159,14 +172,37 @@ export class NewslettersService {
       subject: string;
       preheader: string;
       audience: PostAudience;
+      includeSegments: string[];
+      excludeSegments: string[];
       scheduledAt: Date | null;
       timeZone: string | null;
       userId: string;
     },
   ): Promise<string> {
-    const recipientCount = (await this.audiences(input.publicationId, tx))[
-      input.audience
-    ];
+    const { publicationId, audience, includeSegments, excludeSegments } = input;
+    const hasSegments = targetsSegments(input);
+    let recipientCount: number;
+    if (hasSegments) {
+      const errors = await lockCampaignSegments(
+        tx,
+        publicationId,
+        includeSegments,
+        excludeSegments,
+      );
+      if (errors.length)
+        throw apiError(400, 'cannot_publish', errors[0].message, errors);
+      const [row] = await tx.$queryRaw<{ count: number }[]>(
+        campaignAudienceCountQuery(
+          publicationId,
+          audience,
+          includeSegments,
+          excludeSegments,
+        ),
+      );
+      recipientCount = row.count;
+    } else {
+      recipientCount = (await this.audiences(publicationId, tx))[audience];
+    }
     if (!recipientCount)
       throw apiError(
         409,
@@ -186,11 +222,13 @@ export class NewslettersService {
         templateId: input.templateId,
         subject: input.subject,
         previewText: input.preheader || null,
-        audience: input.audience,
+        audience,
+        includeSegments,
+        excludeSegments,
         recipientCount,
         status: 'QUEUED',
         scheduledAt: input.scheduledAt ?? new Date(Date.now() + UNDO_MS),
-        lockedUntil: WAITING,
+        lockedUntil: hasSegments ? WAITING_FOR_SEGMENTS : WAITING,
         createdById: input.userId,
         sentById: input.userId,
         plan: {
@@ -271,8 +309,7 @@ export class NewslettersService {
     return rows.map(({ lockedUntil, scheduledAt, ...row }) => {
       const timeZone = plans.find((p) => p.sendId === row.id)?.timeZone ?? null;
       const state = sendState({ ...row, lockedUntil }, !!timeZone);
-      const undoing =
-        state === 'sending' && isWaiting({ ...row, lockedUntil });
+      const undoing = state === 'sending' && isWaiting({ ...row, lockedUntil });
       return {
         ...row,
         state,
@@ -289,33 +326,48 @@ export class NewslettersService {
 
   /** Stops a send that hasn't started: in its undo time, or scheduled for later. */
   async cancel(publicationId: string, sendId: string) {
-    await this.changeWaiting(publicationId, sendId, async (tx, waiting, postId) => {
-      const { count } = await tx.emailSend.updateMany({
-        where: waiting,
-        data: { status: 'CANCELED', lockedUntil: null },
-      });
-      if (count && postId) await releasePost(tx, postId);
-      return count;
-    });
+    await this.changeWaiting(
+      publicationId,
+      sendId,
+      async (tx, waiting, postId) => {
+        const { count } = await tx.emailSend.updateMany({
+          where: waiting,
+          data: { status: 'CANCELED', lockedUntil: null },
+        });
+        if (count && postId) await releasePost(tx, postId);
+        return count;
+      },
+    );
     return this.get(publicationId, sendId);
   }
 
-  async reschedule(publicationId: string, sendId: string, input: ScheduleInput) {
+  async reschedule(
+    publicationId: string,
+    sendId: string,
+    input: ScheduleInput,
+  ) {
     const scheduledAt = new Date(input.scheduledAt);
-    await this.changeWaiting(publicationId, sendId, async (tx, waiting, postId) => {
-      const { count } = await tx.emailSend.updateMany({
-        where: { ...waiting, plan: { is: { timeZone: { not: null } } } },
-        data: { scheduledAt },
-      });
-      if (!count) return 0;
-      await tx.emailSendPlan.update({
-        where: { sendId },
-        data: { timeZone: input.timeZone },
-      });
-      if (postId)
-        await tx.post.update({ where: { id: postId }, data: { scheduledAt } });
-      return count;
-    });
+    await this.changeWaiting(
+      publicationId,
+      sendId,
+      async (tx, waiting, postId) => {
+        const { count } = await tx.emailSend.updateMany({
+          where: { ...waiting, plan: { is: { timeZone: { not: null } } } },
+          data: { scheduledAt },
+        });
+        if (!count) return 0;
+        await tx.emailSendPlan.update({
+          where: { sendId },
+          data: { timeZone: input.timeZone },
+        });
+        if (postId)
+          await tx.post.update({
+            where: { id: postId },
+            data: { scheduledAt },
+          });
+        return count;
+      },
+    );
     return this.get(publicationId, sendId);
   }
 
@@ -328,22 +380,22 @@ export class NewslettersService {
     sendId: string,
     change: (
       tx: Tx,
-      waiting: { id: string; status: 'QUEUED'; lockedUntil: Date },
+      waiting: { id: string; status: 'QUEUED'; lockedUntil: { in: Date[] } },
       postId: string | null,
     ) => Promise<number>,
   ) {
     const send = await this.prisma.emailSend.findFirst({
       where: { id: sendId, publicationId },
-      select: { postId: true },
+      select: { postId: true, includeSegments: true, excludeSegments: true },
     });
     if (!send) throw apiError(404, 'not_found', 'Email not found');
     await this.prisma.$transaction(async (tx) => {
-      if (send.postId) await lockPost(tx, publicationId, send.postId);
+      if (send.postId) await lockPostRow(tx, send.postId);
       const waiting = {
         id: sendId,
-        status: 'QUEUED',
-        lockedUntil: WAITING,
-      } as const;
+        status: 'QUEUED' as const,
+        lockedUntil: { in: [WAITING, WAITING_FOR_SEGMENTS] },
+      };
       if (!(await change(tx, waiting, send.postId)))
         throw apiError(
           409,
@@ -357,13 +409,16 @@ export class NewslettersService {
   async retry(publicationId: string, sendId: string) {
     const send = await this.prisma.emailSend.findFirst({
       where: { id: sendId, publicationId },
-      select: { id: true },
+      select: { includeSegments: true, excludeSegments: true },
     });
     if (!send) throw apiError(404, 'not_found', 'Email not found');
+    const lockedUntil = targetsSegments(send)
+      ? new Date(Date.now() + SEGMENT_LEASE_OFFSET_MS - LEASE_MS)
+      : null;
     await this.prisma.$transaction(async (tx) => {
       const { count } = await tx.emailSend.updateMany({
         where: { id: sendId, status: 'FAILED' },
-        data: { status: 'QUEUED', lastError: null, lockedUntil: null },
+        data: { status: 'QUEUED', lastError: null, lockedUntil },
       });
       if (!count)
         throw apiError(
@@ -426,8 +481,8 @@ export class NewslettersService {
     if (!emails.length) return;
     const { publicationId } = m;
     const ago = (ms: number) => new Date(Date.now() - ms);
-    await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM publications WHERE id = ${publicationId}::uuid FOR UPDATE`;
+    await publishLockTransaction(this.prisma, async (tx) => {
+      await lockPublication(tx, publicationId);
       const blocked = await tx.subscriber.findFirst({
         where: {
           publicationId,
@@ -436,11 +491,18 @@ export class NewslettersService {
         },
         select: { email: true },
       });
-      if (blocked)
+      const blockedEmail =
+        blocked?.email ??
+        (
+          await tx.$queryRaw<{ email: string }[]>(
+            blockedEmailsQuery(publicationId, emails),
+          )
+        )[0]?.email;
+      if (blockedEmail)
         throw apiError(
           409,
           'address_blocked',
-          `${blocked.email} can’t be emailed: it bounced, reported spam or is on your do-not-send list.`,
+          `${blockedEmail} can’t be emailed: it bounced, reported spam or is on your do-not-send list.`,
         );
       await tx.testEmail.deleteMany({
         where: { createdAt: { lt: ago(24 * HOUR_MS) } },
@@ -612,21 +674,33 @@ export class NewslettersService {
 
   private async claim(): Promise<string | undefined> {
     const [claimed] = await this.prisma.$queryRaw<{ id: string }[]>`
-      UPDATE email_sends
-      SET status = 'SENDING',
-          locked_until = now() + ${`${LEASE_MS} milliseconds`}::interval,
-          started_at = coalesce(started_at, now()),
-          updated_at = now()
-      WHERE id = (
-        SELECT id FROM email_sends
-        WHERE (status IN ('QUEUED', 'SENDING')
-            AND (locked_until IS NULL OR locked_until < now()))
-          OR (status = 'QUEUED' AND locked_until = ${WAITING} AND scheduled_at <= now())
-        ORDER BY coalesce(scheduled_at, created_at)
+      WITH due AS (
+        SELECT s.id, lease_offset
+        FROM email_sends s
+        CROSS JOIN LATERAL (
+          SELECT CASE
+            WHEN cardinality(s.include_segments) > 0 OR cardinality(s.exclude_segments) > 0
+              THEN ${`${SEGMENT_LEASE_OFFSET_MS / 3_600_000} hours`}::interval
+            ELSE interval '0'
+          END AS lease_offset
+        ) lease
+        WHERE (s.status IN ('QUEUED', 'SENDING')
+            AND (s.locked_until IS NULL OR s.locked_until < now() + lease_offset))
+          OR (s.status = 'QUEUED'
+            AND s.locked_until IN (${WAITING}, ${WAITING_FOR_SEGMENTS})
+            AND s.scheduled_at <= now())
+        ORDER BY coalesce(s.scheduled_at, s.created_at)
         LIMIT 1
-        FOR UPDATE SKIP LOCKED
+        FOR UPDATE OF s SKIP LOCKED
       )
-      RETURNING id`;
+      UPDATE email_sends s
+      SET status = 'SENDING',
+          locked_until = now() + ${`${LEASE_MS} milliseconds`}::interval + due.lease_offset,
+          started_at = coalesce(s.started_at, now()),
+          updated_at = now()
+      FROM due
+      WHERE s.id = due.id
+      RETURNING s.id`;
     return claimed?.id;
   }
 
@@ -651,6 +725,8 @@ export class NewslettersService {
         postId: true,
         postVersionId: true,
         audience: true,
+        includeSegments: true,
+        excludeSegments: true,
         html: true,
         subject: true,
         fromAddress: true,
@@ -678,6 +754,8 @@ export class NewslettersService {
     }
     const fromAddress = send.fromAddress!;
     const from = parseFrom(fromAddress);
+    const hasSegments = targetsSegments(send);
+    let afterId: string | null = null;
     let streak = 0;
     let renewAt = 0;
     const keepLease = async () => {
@@ -685,24 +763,31 @@ export class NewslettersService {
       renewAt = Date.now() + LEASE_MS / 4;
       await this.prisma.emailSend.update({
         where: { id: sendId },
-        data: { lockedUntil: new Date(Date.now() + LEASE_MS) },
+        data: {
+          lockedUntil: new Date(
+            Date.now() + LEASE_MS + (hasSegments ? SEGMENT_LEASE_OFFSET_MS : 0),
+          ),
+        },
         select: { id: true },
       });
     };
 
     for (;;) {
-      const batch = await this.prisma.subscriber.findMany({
-        where: {
-          publicationId: send.publicationId,
-          status: 'ACTIVE',
-          ...audienceFilter(send.audience),
-          deliveries: { none: { sendId } },
-        },
-        orderBy: { id: 'asc' },
-        take: BATCH,
-        select: { id: true, email: true, name: true, subscribedAt: true },
-      });
+      const batch: Recipient[] = hasSegments
+        ? await this.nextSegmentBatch(sendId, send.publicationId, afterId)
+        : await this.prisma.subscriber.findMany({
+            where: {
+              publicationId: send.publicationId,
+              status: 'ACTIVE',
+              ...audienceFilter(send.audience),
+              deliveries: { none: { sendId } },
+            },
+            orderBy: { id: 'asc' },
+            take: BATCH,
+            select: { id: true, email: true, name: true, subscribedAt: true },
+          });
       if (!batch.length) break;
+      if (hasSegments) afterId = batch.at(-1)!.id;
       for (const subscriber of batch) {
         await keepLease();
         await this.pacer.turn();
@@ -712,64 +797,156 @@ export class NewslettersService {
         const claimed = await this.prisma.$executeRaw`
           INSERT INTO email_deliveries (send_id, subscriber_id)
           SELECT ${sendId}::uuid, id FROM subscribers
-          WHERE id = ${subscriber.id}::uuid AND status = 'ACTIVE'
+          WHERE id = ${subscriber.id}::uuid
+            AND publication_id = ${send.publicationId}::uuid
+            AND status = 'ACTIVE'::"SubscriberStatus"
+          FOR KEY SHARE
           ON CONFLICT DO NOTHING`;
         if (!claimed) continue;
         const result = await this.deliver(send, from, subscriber);
         if (result.ok) {
           streak = 0;
-          await this.prisma.$transaction([
-            this.prisma.emailDelivery.update({
-              where: {
-                sendId_subscriberId: { sendId, subscriberId: subscriber.id },
-              },
-              data: { messageId: result.messageId, sentAt: new Date() },
-            }),
-            this.prisma.emailSend.update({
-              where: { id: sendId },
-              data: { sentCount: { increment: 1 } },
-            }),
-          ]);
+          // Single statement outside a Prisma transaction so waiting behind a
+          // long bulk delete cannot hit Prisma's 5 s transaction timeout.
+          // Reading the CTE in WHERE makes PostgreSQL wait on the delivery row
+          // before locking email_sends.
+          await this.prisma.$executeRaw`
+            WITH updated AS (
+              UPDATE email_deliveries
+              SET message_id = ${result.messageId}, sent_at = now()
+              WHERE send_id = ${sendId}::uuid
+                AND subscriber_id = ${subscriber.id}::uuid
+              RETURNING send_id
+            )
+            UPDATE email_sends
+            SET sent_count = sent_count + 1, updated_at = now()
+            WHERE id = COALESCE((SELECT send_id FROM updated), ${sendId}::uuid)
+          `;
         } else {
           streak++;
-          await this.prisma.$transaction([
-            this.prisma.emailDelivery.update({
-              where: {
-                sendId_subscriberId: { sendId, subscriberId: subscriber.id },
-              },
-              data: {
-                error: result.error.slice(0, 500),
-                // Without an answer it may have arrived: never sent to them again.
-                ...(result.maybeSent && { sentAt: new Date() }),
-              },
-            }),
-            this.prisma.emailSend.update({
-              where: { id: sendId },
-              data: { failedCount: { increment: 1 } },
-            }),
-          ]);
-          if (streak >= FAILURE_STREAK)
-            return this.fail(
-              sendId,
-              `Stopped after ${streak} emails in a row failed: ${result.error}`,
-            );
+          const stop =
+            streak >= FAILURE_STREAK
+              ? `Stopped after ${streak} emails in a row failed: ${result.error}`
+              : null;
+          const failure =
+            stop === null
+              ? Prisma.empty
+              : Prisma.sql`, status = 'FAILED'::"EmailSendStatus",
+                last_error = ${stop}, locked_until = NULL`;
+          await this.prisma.$executeRaw`
+            WITH updated AS (
+              UPDATE email_deliveries
+              SET error = ${result.error.slice(0, 500)},
+                  sent_at = CASE WHEN ${result.maybeSent} THEN now() ELSE sent_at END
+              WHERE send_id = ${sendId}::uuid
+                AND subscriber_id = ${subscriber.id}::uuid
+              RETURNING send_id
+            )
+            UPDATE email_sends
+            SET failed_count = failed_count + 1, updated_at = now() ${failure}
+            WHERE id = COALESCE((SELECT send_id FROM updated), ${sendId}::uuid)
+          `;
+          if (stop !== null) {
+            this.logger.warn(`Send ${sendId} failed: ${stop}`);
+            return;
+          }
         }
       }
     }
 
-    const recipients = await this.prisma.emailDelivery.count({
-      where: { sendId },
-    });
-    await this.prisma.emailSend.update({
-      where: { id: sendId },
-      data: {
-        status: 'SENT',
-        recipientCount: recipients,
-        completedAt: new Date(),
-        lockedUntil: null,
-      },
-    });
-    this.logger.log(`Send ${sendId} finished: ${recipients} recipients`);
+    // A retry can clear claims while this statement waits for the send row.
+    // Check that the recipient snapshot still describes the same lease.
+    const pending = hasSegments
+      ? Prisma.sql`AND locked_until IS NOT DISTINCT FROM (
+          SELECT locked_until FROM email_sends WHERE id = ${sendId}::uuid
+        )
+        AND NOT EXISTS (
+          SELECT 1
+          FROM email_send_recipients r
+          JOIN subscribers s ON s.id = r.subscriber_id
+          WHERE r.send_id = ${sendId}::uuid
+            AND s.publication_id = ${send.publicationId}::uuid
+            AND s.status = 'ACTIVE'::"SubscriberStatus"
+            AND NOT EXISTS (
+              SELECT 1 FROM email_deliveries d
+              WHERE d.send_id = r.send_id AND d.subscriber_id = r.subscriber_id
+            )
+        )`
+      : Prisma.empty;
+    const [finished] = await this.prisma.$queryRaw<
+      { recipientCount: number }[]
+    >`
+      WITH finished AS (
+        UPDATE email_sends
+        SET status = 'SENT'::"EmailSendStatus",
+            recipient_count = GREATEST(
+              (SELECT count(*)::int FROM email_deliveries WHERE send_id = ${sendId}::uuid),
+              sent_count + failed_count
+            ),
+            completed_at = now(),
+            locked_until = NULL,
+            updated_at = now()
+        WHERE id = ${sendId}::uuid AND status IN ('SENDING', 'SENT')
+          ${pending}
+        RETURNING id, recipient_count
+      ), cleaned AS (
+        DELETE FROM email_send_recipients r
+        WHERE r.send_id IN (SELECT id FROM finished)
+          AND NOT EXISTS (
+            SELECT 1 FROM email_deliveries d
+            WHERE d.send_id = r.send_id
+              AND d.subscriber_id = r.subscriber_id
+              AND d.message_id IS NULL
+              AND d.sent_at IS NULL
+          )
+      )
+      SELECT recipient_count AS "recipientCount" FROM finished
+    `;
+    if (finished)
+      this.logger.log(
+        `Send ${sendId} finished: ${finished.recipientCount} recipients`,
+      );
+  }
+
+  private nextSegmentBatch(
+    sendId: string,
+    publicationId: string,
+    afterId: string | null,
+  ): Promise<
+    { id: string; email: string; name: string | null; subscribedAt: Date }[]
+  > {
+    const cursor = afterId
+      ? Prisma.sql`AND r.subscriber_id > ${afterId}::uuid`
+      : Prisma.empty;
+    // Drive from the fixed recipient list in PK order and look up each active
+    // subscriber via LATERAL LIMIT 1 so PostgreSQL cannot flip the join to scan
+    // subscribers first when email_send_recipients has not been analyzed yet.
+    return this.prisma.$queryRaw<
+      { id: string; email: string; name: string | null; subscribedAt: Date }[]
+    >`
+      SELECT s.id, s.email, s.name, s.subscribed_at AS "subscribedAt"
+      FROM (
+        SELECT r.subscriber_id
+        FROM email_send_recipients r
+        WHERE r.send_id = ${sendId}::uuid
+          ${cursor}
+          AND NOT EXISTS (
+            SELECT 1 FROM email_deliveries d
+            WHERE d.send_id = r.send_id AND d.subscriber_id = r.subscriber_id
+          )
+        ORDER BY r.subscriber_id ASC
+      ) pending
+      JOIN LATERAL (
+        SELECT id, email, name, subscribed_at
+        FROM subscribers
+        WHERE id = pending.subscriber_id
+          AND publication_id = ${publicationId}::uuid
+          AND status = 'ACTIVE'::"SubscriberStatus"
+        LIMIT 1
+      ) s ON true
+      ORDER BY pending.subscriber_id ASC
+      LIMIT ${BATCH}
+    `;
   }
 
   /**
@@ -780,6 +957,8 @@ export class NewslettersService {
     id: string;
     publicationId: string;
     audience: PostAudience;
+    includeSegments: string[];
+    excludeSegments: string[];
     postId: string | null;
     postVersionId: string | null;
     scheduledAt: Date | null;
@@ -860,46 +1039,88 @@ export class NewslettersService {
       throw err; // the web app is down or restarting: try again when the lease runs out
     }
     const sender = await this.senders.senderFor(send.publicationId);
-    const recipients = await this.prisma.subscriber.count({
-      where: {
-        publicationId: send.publicationId,
-        status: 'ACTIVE',
-        ...audienceFilter(send.audience),
-      },
+    const tracking = await this.prisma.emailSettings.findUnique({
+      where: { publicationId: send.publicationId },
+      select: { trackOpens: true, trackClicks: true },
     });
+    const { publicationId, audience, includeSegments, excludeSegments } = send;
+    const hasSegments = targetsSegments(send);
+    const recipients = hasSegments
+      ? 0
+      : await this.prisma.subscriber.count({
+          where: {
+            publicationId,
+            status: 'ACTIVE',
+            ...audienceFilter(audience),
+          },
+        });
     const prepared = {
       html: rendered.html,
       subject: rendered.subject,
       fromAddress: formatFrom(sender),
       replyTo: sender.replyTo,
     };
-    const problem = await this.prisma.$transaction(async (tx) => {
+    const result = await publishLockTransaction(this.prisma, async (tx) => {
+      if (hasSegments) {
+        await lockPost(tx, publicationId, version.post.id);
+        // Another preparation may have finished while this worker was rendering.
+        const saved = await tx.emailSend.findUniqueOrThrow({
+          where: { id: send.id },
+          select: {
+            html: true,
+            subject: true,
+            fromAddress: true,
+            replyTo: true,
+          },
+        });
+        if (saved.html !== null) return saved;
+        const errors = await lockCampaignSegments(
+          tx,
+          publicationId,
+          includeSegments,
+          excludeSegments,
+        );
+        if (errors.length) return errors[0].message;
+      }
       // Publishing emailed the post before the Send window: those are live already.
       const reason =
         send.scheduledAt &&
         (await publishForSend(tx, {
-          publicationId: send.publicationId,
+          publicationId,
           postId: version.post.id,
           versionId: send.postVersionId!,
           userId: send.sentById,
         }));
       if (reason) return reason;
+      const recipientCount = hasSegments
+        ? await tx.$executeRaw(
+            insertSendRecipientsQuery(
+              send.id,
+              publicationId,
+              audience,
+              includeSegments,
+              excludeSegments,
+            ),
+          )
+        : recipients;
       await tx.emailSend.update({
         where: { id: send.id },
         data: {
           ...prepared,
+          trackOpens: tracking?.trackOpens ?? true,
+          trackClicks: tracking?.trackClicks ?? true,
           previewText: rendered.preheader || null,
-          recipientCount: recipients,
+          recipientCount,
         },
         select: { id: true },
       });
-      return null;
+      return prepared;
     });
-    if (problem) {
-      await this.fail(send.id, problem);
+    if (typeof result === 'string') {
+      await this.fail(send.id, result);
       return null;
     }
-    return prepared;
+    return result;
   }
 
   private async deliver(
@@ -1083,6 +1304,13 @@ export class NewslettersService {
       'We couldn’t build the email. Please try again in a minute.',
     );
   }
+}
+
+function targetsSegments(send: {
+  includeSegments: string[];
+  excludeSegments: string[];
+}) {
+  return send.includeSegments.length > 0 || send.excludeSegments.length > 0;
 }
 
 function audienceFilter(audience: PostAudience): Prisma.SubscriberWhereInput {
