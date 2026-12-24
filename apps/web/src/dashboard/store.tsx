@@ -9,13 +9,24 @@ import {
   type SetStateAction,
 } from "react";
 import { createDashboardState, type SampleSeed } from "./data";
+import { registerDemoSegmentSizes } from "./segment-demo";
+import { useSegmentsApi } from "./segment-source";
 import { makeId, type DashboardState } from "./model";
 import { readSelectedPublication, rememberSelectedPublication } from "./selected-publication";
+type NotificationOptions = {
+  path: string;
+  detail: string;
+  tone?: "orange";
+  dismissAfterMs?: number;
+};
+
 interface DashboardContextValue {
   state: DashboardState;
   setState: Dispatch<SetStateAction<DashboardState>>;
-  notify: (message: string) => void;
-  message: string;
+  notify: (message: string, options?: NotificationOptions) => void;
+  notification: ({ message: string } & Partial<NotificationOptions>) | null;
+  heading: { path: string; title: string } | null;
+  setHeading: Dispatch<SetStateAction<{ path: string; title: string } | null>>;
   dismiss: () => void;
   record: (text: string) => void;
 }
@@ -47,7 +58,20 @@ export function DashboardProvider({
       window.history.replaceState(null, "", url.pathname + url.search + url.hash);
     }
   }, [state.selectedId]);
-  const [message, setMessage] = useState("");
+  useEffect(() => {
+    if (!useSegmentsApi && seeds) registerDemoSegmentSizes(seeds.map(({ publication, size }) => ({
+      publicationId: publication.id, count: size === "full" ? 12480 : 240,
+    })));
+  }, [seeds]);
+  const [notification, setNotification] = useState<DashboardContextValue["notification"]>(null);
+  useEffect(() => {
+    if (notification?.dismissAfterMs === undefined) return;
+    const timer = window.setTimeout(() => {
+      setNotification((current) => current === notification ? null : current);
+    }, notification.dismissAfterMs);
+    return () => window.clearTimeout(timer);
+  }, [notification]);
+  const [heading, setHeading] = useState<DashboardContextValue["heading"]>(null);
   function record(text: string) {
     setState((s) => ({
       ...s,
@@ -62,9 +86,11 @@ export function DashboardProvider({
       value={{
         state,
         setState,
-        message,
-        notify: setMessage,
-        dismiss: () => setMessage(""),
+        notification,
+        heading,
+        setHeading,
+        notify: (message, options) => setNotification({ message, ...options }),
+        dismiss: () => setNotification(null),
         record,
       }}
     >

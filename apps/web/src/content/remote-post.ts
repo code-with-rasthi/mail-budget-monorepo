@@ -66,6 +66,10 @@ export interface ApiFullPost {
   featured: boolean;
   readingMinutes: number | null;
   sendEmail: boolean;
+  audience?: "EVERYONE" | "FREE" | "PAID";
+  emailAudience?: "EVERYONE" | "FREE" | "PAID" | null;
+  emailIncludeSegments?: string[];
+  emailExcludeSegments?: string[];
   publishOnWeb: boolean;
   reviewRequestedAt: string | null;
   publishedAt: string | null;

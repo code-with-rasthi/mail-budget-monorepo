@@ -1,6 +1,9 @@
 "use client";
 import { useEffect, useSyncExternalStore } from "react";
 import { api, type ApiError } from "@/lib/api";
+import { audienceChanges, campaignAudienceFor, type CampaignAudience } from "@/dashboard/posts-api";
+import { useSegmentsApi } from "@/dashboard/segment-source";
+import { saveDemoAudience } from "@/dashboard/segment-demo";
 import type { ApiPublication } from "@/lib/publication";
 import type { EmailFooterPublication } from "../puck/newsletter/footer";
 import {
@@ -43,6 +46,7 @@ export type RemotePost = {
   canCreateCategories: boolean;
   /** Editors and above publish; writers send posts for review. */
   canPublish: boolean;
+  campaignAudience: CampaignAudience;
   live: boolean;
   /** Live, but the draft has edits that aren't published yet. */
   changesNotLive: boolean;
@@ -200,6 +204,7 @@ const remoteInfo = (
   publicationId: remote!.publicationId,
   postId: remote!.postId,
   canPublish: options.canPublish,
+  campaignAudience: campaignAudienceFor(remote!.publicationId, post ?? { id: "" }),
   canEditTemplates: options.canEditTemplates,
   canCreateCategories: options.canCreateCategories,
   publicationName: options.publicationName,
@@ -369,6 +374,23 @@ function syncRemote(): Promise<void> {
 /** Saves any pending edits now, e.g. before leaving the editor. */
 export function flushRemotePost() {
   return syncRemote();
+}
+
+export async function saveRemoteCampaignAudience(audience: CampaignAudience) {
+  await syncRemote();
+  if (!remote?.postId || !snapshot?.remote?.canPublish) throw new Error("Open a post to change its email audience.");
+  if (snapshot.error) throw new Error(snapshot.error);
+  if (!useSegmentsApi) {
+    saveDemoAudience(remote.publicationId, remote.postId, audience);
+    emit({ ...snapshot, remote: { ...snapshot.remote, campaignAudience: audience } });
+    return;
+  }
+  const post = await api<ApiFullPost>(postUrl(), {
+    method: "PATCH",
+    body: { version: remote.version, ...audienceChanges(audience) },
+  });
+  remote.version = post.version;
+  emit({ ...snapshot, remote: remoteInfo(post, snapshot.remote) });
 }
 
 /** Publishes the saved draft, or sends it for review when the person can't publish. */
