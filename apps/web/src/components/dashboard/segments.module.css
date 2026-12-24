@@ -294,8 +294,34 @@ button.newSegmentButton {
   min-height: 44px;
   padding-inline: 17px;
 }
-.readerPanel .bar > div {
-  width: min(100%, 280px);
+.readerControls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 1 1 400px;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.readerControls > div:first-child {
+  flex: 0 1 280px;
+  min-width: min(200px, 100%);
+}
+.readerControls > button {
+  flex: none;
+}
+.readerControls .menuItems {
+  width: max-content;
+  min-width: 210px;
+}
+.detailToolbar > div .menuItems :is(a, button) {
+  min-height: 38px;
+  padding-inline: 12px;
+}
+.segmentSummary .summaryAction {
+  margin-inline-start: auto;
+  flex: none;
+  background: var(--dashboard-card);
 }
 .segmentSummary {
   display: flex;
@@ -332,8 +358,8 @@ button.newSegmentButton {
   gap: 4px;
 }
 .readerTags > span {
-  color: #275981;
-  background: #eaf5ff;
+  color: hsl(var(--tag-hue, 207) 58% 28%);
+  background: hsl(var(--tag-hue, 207) 75% 94%);
   border-radius: 5px;
   padding: 2px 7px;
   font-size: 11px;
@@ -1455,6 +1481,12 @@ button.newSegmentButton {
   font-size: 13px;
   font-weight: 650;
 }
+.readerAvatar img {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
 .readerIdentity {
   flex: 1;
   min-width: 0;
@@ -1642,6 +1674,25 @@ button.newSegmentButton {
 }
 .monthlyChange[data-direction="-1"] {
   color: var(--dashboard-danger);
+}
+.card .monthlyChange {
+  margin-bottom: 3px;
+}
+@media (max-width: 540px) {
+  .readerControls {
+    justify-content: flex-start;
+  }
+  .segmentSummary {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .segmentSummary > div {
+    flex: 1;
+    min-width: 180px;
+  }
+  .segmentSummary .summaryAction {
+    margin-inline-start: 32px;
+  }
 }
 .rowMenu :is(button, a) {
   display: flex;

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState, type ReactNode } from "react";
 import { useDashboard } from "@/dashboard/store";
 import { useSegmentsApi } from "@/dashboard/segment-source";
 import {
@@ -43,12 +43,14 @@ export function SegmentAction({
   close,
   refresh,
   removed,
+  stale = false,
 }: {
   segment: Segment;
   action: SegmentActionName;
   close: () => void;
   refresh: () => void;
   removed?: () => void;
+  stale?: boolean;
 }) {
   const { publication, notify } = useDashboard();
   const publicationId = publication.id;
@@ -57,6 +59,7 @@ export function SegmentAction({
   const [error, setError] = useState("");
   const [tag, setTag] = useState("");
   const count = number(segment._count.members);
+  const readerScope = `This applies to all current members of ${segment.name}, regardless of your search.`;
   const tagAction = action === "tag" || action === "untag";
   if (action === "export")
     return (
@@ -73,7 +76,7 @@ export function SegmentAction({
 
   async function confirm(tagValue?: string) {
     const tagName = tagValue?.trim();
-    if (busy || (tagAction && !tagName)) return;
+    if (busy || stale || (tagAction && !tagName)) return;
     setBusy(true);
     setError("");
     try {
@@ -101,10 +104,19 @@ export function SegmentAction({
           action,
           tagName,
         );
-        notify(
-          number(result.count) + (result.count === 1 ? " reader updated." : " readers updated."),
-          { publicationId },
-        );
+        if (action === "tag" && tagName) {
+          notify("Tag added", {
+            publicationId,
+            path: pathname,
+            detail: `“${tagName}” was added to ${number(result.count)} ${result.count === 1 ? "reader" : "readers"}.`,
+            dismissAfterMs: segmentNoticeDuration,
+          });
+        } else {
+          notify(
+            number(result.count) + (result.count === 1 ? " reader updated." : " readers updated."),
+            { publicationId },
+          );
+        }
       }
       refresh();
       close();
@@ -120,6 +132,8 @@ export function SegmentAction({
     return (
       <AddTagDialog
         readerCount={segment._count.members}
+        scope={readerScope}
+        stale={stale}
         busy={busy}
         error={error}
         close={dismiss}
@@ -145,12 +159,12 @@ export function SegmentAction({
       label: "Remove tag",
     },
     unsubscribe: {
-      title: "Unsubscribe " + count + " readers?",
+      title: "Unsubscribe readers?",
       detail: "Active readers in this segment will stop receiving this publication’s emails.",
       label: "Unsubscribe readers",
     },
     delete: {
-      title: "Delete " + count + " subscriber records?",
+      title: `Delete ${count} subscriber ${segment._count.members === 1 ? "record" : "records"}?`,
       detail:
         "This permanently deletes these subscribers and their membership and engagement records.",
       label: "Delete subscriber records",
@@ -165,6 +179,8 @@ export function SegmentAction({
         void confirm(removingTag ? tag : undefined);
       }}>
         <p>{choice.detail}</p>
+        {(removingTag || action === "unsubscribe" || action === "delete") && <p>{readerScope}</p>}
+        {stale && <p role="status">Waiting for the segment to refresh…</p>}
         {removingTag && <RemoveTagField value={tag} change={setTag} />}
         <SegmentProblem error={error} />
         <div className={s.formActions}>
@@ -174,7 +190,7 @@ export function SegmentAction({
           <Button
             type="submit"
             variant={destructive ? "danger" : "primary"}
-            disabled={busy || (removingTag && !tag.trim())}
+            disabled={busy || stale || (removingTag && !tag.trim())}
           >
             {busy ? "Working…" : choice.label}
           </Button>
@@ -184,8 +200,10 @@ export function SegmentAction({
   );
 }
 
-function AddTagDialog({ readerCount, busy, error, close, submit }: {
+function AddTagDialog({ readerCount, scope, stale, busy, error, close, submit }: {
   readerCount: number;
+  scope: string;
+  stale: boolean;
   busy: boolean;
   error: string;
   close: () => void;
@@ -216,6 +234,8 @@ function AddTagDialog({ readerCount, busy, error, close, submit }: {
         <p className={css.tagIntro}>{creating
           ? `It will be added to ${readers}.`
           : "Tags are labels that help you find these readers later."}</p>
+        <p className={css.tagIntro}>{scope}</p>
+        {stale && <p className={css.tagIntro} role="status">Waiting for the segment to refresh…</p>}
         {creating ? (
           <div className={css.tagNameField}>
             <label htmlFor={nameId}>Tag name</label>
@@ -285,7 +305,7 @@ function AddTagDialog({ readerCount, busy, error, close, submit }: {
           } : close}>
             {creating ? "Back" : "Cancel"}
           </Button>
-          <Button type="submit" variant="primary" disabled={busy || !value.trim()}>
+          <Button type="submit" variant="primary" disabled={busy || stale || !value.trim()}>
             {busy ? "Adding…" : creating ? "Create and add" : "Add tag"}
           </Button>
         </div>
@@ -447,88 +467,113 @@ function EmailSegment({ segment, close }: { segment: Segment; close: () => void 
   );
 }
 
-export function SegmentMenu({
-  segment,
-  select,
-  row = false,
-  recalculate,
-  recalculating,
-  duplicating = false,
+function ActionPopover({
+  label,
+  triggerContent,
+  disabled,
+  children,
 }: {
-  segment: Segment;
-  select: (action: SegmentActionName) => void;
-  row?: boolean;
-  recalculate?: () => void;
-  recalculating?: boolean;
-  duplicating?: boolean;
+  label: string;
+  triggerContent: ReactNode;
+  disabled?: boolean;
+  children: ReactNode;
 }) {
-  const id = segmentPath + "/" + segment.id;
   const menuId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <Button
-        onClick={(event) => {
-          trigger.current = event.currentTarget;
-        }}
+      <button
+        type="button"
+        className={`${s.button} ${s.secondary}`}
+        ref={trigger}
         popoverTarget={menuId}
-        disabled={duplicating}
-        aria-label={row ? "More actions for " + segment.name : "Segment actions"}
+        disabled={disabled}
+        aria-label={label}
       >
-        {duplicating ? <span role="status">Duplicating…</span> : <Icon name="more" size={17} />}
-      </Button>
+        {triggerContent}
+      </button>
       <div
         id={menuId}
-        className={row ? `${css.menuItems} ${css.rowMenu}` : css.menuItems}
+        className={`${css.menuItems} ${css.rowMenu}`}
         popover="auto"
+        inert={disabled || undefined}
         onToggle={(event) => positionSegmentPopover(event.currentTarget, trigger.current)}
         onClick={(event) => {
           if ((event.target as HTMLElement).closest("a, button")) event.currentTarget.hidePopover();
         }}
       >
-        {row && (
-          <>
-            <Link href={id}><Icon name="eye" size={16} /> See readers</Link>
-            <Link href={id + "?configure=1"}>
-              <Icon name="edit" size={16} /> Edit
-            </Link>
-          </>
-        )}
-        <button type="button" onClick={() => select("tag")}>
-          {row && <Icon name="tag" size={16} />} Add a tag
-        </button>
-        {!row && (
-          <button type="button" onClick={() => select("untag")}>
-            Remove a tag
-          </button>
-        )}
-        <button type="button" onClick={() => select("duplicate")}>
-          {row && <Icon name="copy" size={16} />} Duplicate
-        </button>
-        {recalculate && (
-          <button type="button" disabled={recalculating} onClick={recalculate}>Recalculate</button>
-        )}
-        {row && (
-          <button type="button" onClick={() => select("export")}>
-            <Icon name="download" size={16} /> Export
-          </button>
-        )}
-        {!row && (
-          <>
-            <button type="button" onClick={() => select("unsubscribe")}>
-              Unsubscribe readers
-            </button>
-            <button type="button" onClick={() => select("delete")}>
-              Delete subscriber records
-            </button>
-          </>
-        )}
-        {row && <hr />}
-        <button type="button" className={row ? css.deleteMenuItem : undefined} onClick={() => select("remove")}>
-          {row && <Icon name="trash" size={16} />}
-          {row ? "Delete" : "Delete segment"}
-        </button>
+        {children}
       </div>
     </>
+  );
+}
+
+export function SegmentMenu({
+  segment,
+  select,
+  row = false,
+  duplicating = false,
+  disabled = false,
+}: {
+  segment: Segment;
+  select: (action: SegmentActionName) => void;
+  row?: boolean;
+  duplicating?: boolean;
+  disabled?: boolean;
+}) {
+  const path = segmentPath + "/" + segment.id;
+  return (
+    <ActionPopover
+      label={row ? "More actions for " + segment.name : "More actions"}
+      disabled={disabled || duplicating}
+      triggerContent={duplicating ? <span role="status">Duplicating…</span> : <Icon name="more" size={17} />}
+    >
+      {row && (
+        <>
+          <Link href={path}><Icon name="eye" size={16} /> See readers</Link>
+          <Link href={path + "?configure=1"}><Icon name="edit" size={16} /> Edit</Link>
+        </>
+      )}
+      <button type="button" onClick={() => select("tag")}>
+        <Icon name="tag" size={16} /> Add a tag
+      </button>
+      <button type="button" onClick={() => select("duplicate")}>
+        <Icon name="copy" size={16} /> Duplicate
+      </button>
+      <button type="button" onClick={() => select("export")}>
+        <Icon name="download" size={16} /> Export
+      </button>
+      <hr />
+      <button type="button" className={css.deleteMenuItem} onClick={() => select("remove")}>
+        <Icon name="trash" size={16} /> {row ? "Delete" : "Delete segment"}
+      </button>
+    </ActionPopover>
+  );
+}
+
+export function SegmentReaderActions({
+  select,
+  disabled,
+}: {
+  select: (action: SegmentActionName) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <ActionPopover
+      label="Reader actions"
+      triggerContent={<>Reader actions <Icon name="down" size={15} /></>}
+      disabled={disabled}
+    >
+      <button type="button" onClick={() => select("untag")}>
+        <Icon name="tag" size={16} /> Remove a tag
+      </button>
+      <hr />
+      <button type="button" className={css.deleteMenuItem} onClick={() => select("unsubscribe")}>
+        <Icon name="mail" size={16} /> Unsubscribe readers
+      </button>
+      <button type="button" className={css.deleteMenuItem} onClick={() => select("delete")}>
+        <Icon name="trash" size={16} /> Delete subscriber records
+      </button>
+    </ActionPopover>
   );
 }

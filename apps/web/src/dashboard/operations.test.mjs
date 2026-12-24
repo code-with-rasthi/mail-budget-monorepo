@@ -4,9 +4,14 @@ import { previewSubscriberImport, sampleImport } from "./operations.ts";
 import { selectEmailTemplate } from "./email-template-selection.ts";
 import { createDashboardState } from "./data.ts";
 import { presetCopyInput, presetReaderRules, readySegments, suggestedSegments } from "../components/dashboard/segment-presets.ts";
-import { demoPreview, demoSave, demoList, registerDemoSegmentSizes, writeDemo } from "./segment-demo.ts";
+import {
+  demoBulk, demoPreview, demoSave, demoList, demoOverview, readDemo, registerDemoSegmentSizes, writeDemo,
+} from "./segment-demo.ts";
 import { exportDemoSegment } from "./segment-demo-transfers.ts";
 import { notificationForPublication } from "./notifications.ts";
+import {
+  readerTagHue, savedSegmentMessage, segmentActivityDate, updatesPatch,
+} from "../components/dashboard/segment-detail-model.ts";
 import {
   conditionFor, describeSegmentRules, ruleChoiceField, rulesAreComplete, smallerNumber,
 } from "../components/dashboard/segment-rule-language.ts";
@@ -258,6 +263,37 @@ test("ready-to-use reader search, export, and an explicit saved copy keep the pr
   assert.equal(copy._count.members, 3);
   assert.deepEqual(copy.rules, preset.rules);
   assert.deepEqual(demoList(publicationId).map(({ id }) => id), [copy.id]);
+
+  const fixed = demoSave(publicationId, { ...presetCopyInput(preset, "Fixed audience"), type: "STATIC" });
+  const state = readDemo(publicationId);
+  state.readers.e = reader("e", "Latest reader", "latest@example.test", 1);
+  writeDemo(publicationId, state);
+  assert.equal(demoOverview(publicationId, fixed.id).segment._count.members, 3);
+  const patch = updatesPatch(fixed);
+  assert.deepEqual(patch, { type: "DYNAMIC", version: fixed.version });
+  const enabled = demoSave(publicationId, patch, fixed.id);
+  assert.equal(enabled.type, "DYNAMIC");
+  assert.equal(enabled.version, fixed.version + 1);
+  assert.equal(enabled.name, fixed.name);
+  assert.equal(enabled.description, fixed.description);
+  assert.deepEqual(enabled.rules, fixed.rules);
+  assert.equal(enabled._count.members, 4);
+  assert.throws(() => demoSave(publicationId, patch, fixed.id), /The segment changed/);
+  assert.equal(updatesPatch(enabled), null);
+  assert.equal(updatesPatch({ ...fixed, type: "MANUAL" }), null);
+
+  assert.equal(demoBulk(publicationId, fixed.id, "tag", "VIP").count, 4);
+  assert.equal(demoBulk(publicationId, fixed.id, "tag", "vip").count, 0);
+  assert.equal(demoBulk(publicationId, fixed.id, "untag", "viP").count, 4);
+  assert.equal(demoBulk(publicationId, fixed.id, "untag", "VIP").count, 0);
+
+  const statuses = readDemo(publicationId);
+  statuses.readers.b.pending = true;
+  statuses.readers.e.status = "UNSUBSCRIBED";
+  writeDemo(publicationId, statuses);
+  assert.equal(demoBulk(publicationId, fixed.id, "unsubscribe").count, 2);
+  assert.equal(demoBulk(publicationId, fixed.id, "unsubscribe").count, 0);
+  assert.equal(readDemo(publicationId).readers.b.status, "ACTIVE");
 });
 
 test("a scoped segment notification is visible only in its originating publication", async () => {
@@ -354,4 +390,22 @@ test("name validation ignores the edited segment and handles API or demo conflic
   assert.equal(isSegmentNameConflict(Object.assign(new Error("Conflict"), { code: "segment_name_taken" })), true);
   assert.equal(isSegmentNameConflict(new Error("A segment with that name already exists.")), true);
   assert.equal(isSegmentNameConflict(new Error("Network error")), false);
+});
+
+test("segment detail distinguishes saved changes and local calendar activity", () => {
+  assert.equal(savedSegmentMessage("STATIC"), "Fixed list saved");
+  assert.equal(savedSegmentMessage("DYNAMIC", "STATIC"), "Automatic updates are on");
+  assert.equal(savedSegmentMessage("STATIC", "STATIC"), "Changes saved");
+  assert.equal(savedSegmentMessage("DYNAMIC"), "Segment saved");
+
+  const now = new Date(2027, 0, 1, 18);
+  const today = new Date(2027, 0, 1, 2);
+  const yesterday = new Date(2026, 11, 31, 2);
+  const older = new Date(2026, 11, 30, 23);
+  assert.equal(segmentActivityDate(today.toISOString(), now), "Today");
+  assert.equal(segmentActivityDate(yesterday.toISOString(), now), "Yesterday");
+  assert.equal(segmentActivityDate(older.toISOString(), now),
+    older.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }));
+  assert.equal(readerTagHue("VIP"), readerTagHue("vip"));
+  assert.notEqual(readerTagHue("VIP"), readerTagHue("Engaged"));
 });

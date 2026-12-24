@@ -12,6 +12,8 @@ import {
   previewSegment,
   saveSegment,
   type Segment,
+  type SegmentInput,
+  type SegmentMember,
   type SegmentRules,
   type SegmentType,
   type SegmentPreview,
@@ -82,10 +84,19 @@ export function usePreview(publicationId: string, rules: SegmentRules, enabled: 
   };
 }
 
-export function ReaderAvatar({ reader }: { reader: Pick<SegmentPreview["sample"][number], "name" | "email"> }) {
+export function ReaderAvatar({ reader }: { reader: Pick<SegmentMember, "name" | "email" | "avatarUrl"> }) {
+  const avatar = reader.avatarUrl?.trim();
+  const [failed, setFailed] = useState<string>();
   const initials = reader.name?.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join("")
     || reader.email.slice(0, 2);
-  return <span className={css.readerAvatar} aria-hidden="true">{initials.toUpperCase()}</span>;
+  return (
+    <span className={css.readerAvatar} aria-hidden="true">
+      {avatar && avatar !== failed && /^https?:\/\//i.test(avatar) ? (
+        <Image src={avatar} alt="" width={37} height={37} unoptimized
+          referrerPolicy="no-referrer" onError={() => setFailed(avatar)} />
+      ) : initials.toUpperCase()}
+    </span>
+  );
 }
 
 function MatchReaders({
@@ -287,19 +298,13 @@ export function SegmentEditor({
     setError("");
     setBusy(true);
     try {
-      saved(
-        await saveSegment(
-          publication.id,
-          {
-            name: name.trim(),
-            description: description.trim(),
-            ...(segment && type === "MANUAL" ? {} : { type }),
-            ...(type === "MANUAL" ? {} : { rules }),
-            ...(segment ? { version: segment.version } : {}),
-          },
-          segment?.id,
-        ),
-      );
+      const fields: SegmentInput = { name: name.trim(), description: description.trim() };
+      if (!segment || type !== "MANUAL") fields.type = type;
+      if (type !== "MANUAL") fields.rules = rules;
+      const updated = segment
+        ? await saveSegment(publication.id, { ...fields, version: segment.version }, segment.id)
+        : await saveSegment(publication.id, fields);
+      saved(updated);
     } catch (reason) {
       if (isSegmentNameConflict(reason)) setConflict(normalized);
       else setError(errorMessage(reason));
@@ -313,7 +318,17 @@ export function SegmentEditor({
     <form className={css.editor} onSubmit={(event) => void submit(event)}>
       <div className={css.startToolbar}>
         {segment ? (
-          <h2>Edit segment</h2>
+          <Link className={css.startBack} href={segmentPath + "/" + segment.id}
+            aria-label={`Back to ${segment.name}`}
+            aria-disabled={busy || undefined}
+            onNavigate={(event) => {
+              event.preventDefault();
+              if (!busy) close();
+            }}
+          >
+            <span><Icon name="arrow" size={17} /></span>
+            {segment.name}
+          </Link>
         ) : (
           <Link className={css.startBack} href={createBack}>
             <span>

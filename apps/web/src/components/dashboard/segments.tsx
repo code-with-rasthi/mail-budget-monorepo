@@ -3,8 +3,9 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useDashboard } from "@/dashboard/store";
+import { ApiError } from "@/lib/api";
 import {
   getSegment,
   getSegmentMembers,
@@ -12,15 +13,18 @@ import {
   listSegments,
   previewSegment,
   runSegmentAction,
+  saveSegment,
   type Segment,
   type SegmentMember,
   type SegmentOverview,
 } from "@/dashboard/segments-api";
 import { useSegmentsApi } from "@/dashboard/segment-source";
 import { Icon } from "./icon";
-import { SegmentAction, SegmentMenu, type SegmentActionName } from "./segment-actions";
+import { SegmentAction, SegmentMenu, SegmentReaderActions, type SegmentActionName } from "./segment-actions";
 import { ReaderAvatar, SegmentEditor } from "./segment-editor";
 import { segmentDescription } from "./segment-editor-model";
+import { readerTagHue, savedSegmentMessage, segmentActivityDate, updatesPatch } from "./segment-detail-model";
+import { describeSegmentRules } from "./segment-rule-language";
 import { SegmentStart } from "./segment-start";
 import { presetCopyInput, readySegments, suggestedSegments, type SegmentPreset } from "./segment-presets";
 import { PresetOverview } from "./segment-preset-overview";
@@ -166,13 +170,13 @@ export function NewSegmentScreen({
   );
 }
 
-function segmentSavedNotice(publicationId: string, segment: Segment, enabledUpdates = false) {
+function segmentSavedNotice(publicationId: string, segment: Segment) {
   const count = segment._count.members;
   return {
     publicationId,
     path: segmentPath + "/" + segment.id,
     detail: `It has ${number(count)} ${count === 1 ? "reader" : "readers"} right now.` +
-      (enabledUpdates ? " Automatic updates are on." : ""),
+      (segment.type === "STATIC" ? " Its membership is fixed until you run new rules." : ""),
     dismissAfterMs: segmentNoticeDuration,
   };
 }
@@ -194,7 +198,7 @@ function CreateSegmentEditor({
       close={() => router.push(backTo ?? newSegmentPath)}
       saved={(segment) => {
         const notice = segmentSavedNotice(publicationId, segment);
-        notify("Segment saved", notice);
+        notify(savedSegmentMessage(segment.type), notice);
         router.push(notice.path + (segment.type === "MANUAL" ? "?import=1" : ""));
       }}
     />
@@ -329,14 +333,7 @@ function SegmentList() {
                   </td>
                   <td>
                     {number(segment._count.members)}
-                    {segment.monthlyChange != null && (
-                      <span
-                        className={css.monthlyChange}
-                        data-direction={Math.sign(segment.monthlyChange)}
-                      >
-                        {segment.monthlyChange > 0 ? "+" : ""}{number(segment.monthlyChange)} this month
-                      </span>
-                    )}
+                    <MonthlyReaderChange change={segment.monthlyChange} />
                   </td>
                   <td>{percent(segment.openRate ?? null)}</td>
                   <td>{segment.lastEmailedAt ? date(segment.lastEmailedAt) : "Never"}</td>
@@ -453,7 +450,7 @@ export function SegmentScreen({
 }) {
   return (
     <Access>
-      <SegmentDetail id={id} configure={configure} importing={importing} />
+      <SegmentDetail key={id} id={id} configure={configure} importing={importing} />
     </Access>
   );
 }
@@ -473,29 +470,32 @@ function SegmentDetail({
   const load = useCallback(() => getSegment(publicationId, id), [publicationId, id]);
   const overview = useLoad(load);
   const loadTotal = useCallback(() => getSegmentReaderCount(publicationId), [publicationId]);
-  const { data: total } = useLoad(loadTotal);
+  const publicationTotal = useLoad(loadTotal);
   const [editing, setEditing] = useState(false);
   const [importOpen, setImportOpen] = useState(importing);
   const [action, setAction] = useState<SegmentActionName>();
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"updates" | "recalculate">();
+  const [activatedVersion, setActivatedVersion] = useState<number>();
   const [revision, setRevision] = useState(0);
   const refresh = () => {
     overview.refresh();
+    publicationTotal.refresh();
     setRevision((value) => value + 1);
   };
   const segment = overview.data?.segment;
   const name = segment?.name;
   const path = segmentPath + "/" + id;
+  const editorOpen = editing || configure;
   const closeEditor = () => {
     setEditing(false);
     if (configure) router.replace(path);
   };
   useEffect(() => {
     if (!name) return;
-    setHeading({ path, title: name });
+    setHeading({ path, title: editorOpen ? "Edit Segment" : name });
     return () => setHeading(null);
-  }, [path, name, setHeading]);
+  }, [path, name, editorOpen, setHeading]);
   const back = (
     <Link className={css.startBack} href={segmentPath}>
       <span><Icon name="arrow" size={17} /></span>
@@ -504,7 +504,8 @@ function SegmentDetail({
   );
 
   async function refreshDynamic() {
-    setBusy(true);
+    if (busy || overview.pending || overview.error) return;
+    setBusy("recalculate");
     setError("");
     try {
       await runSegmentAction(publicationId, id, "recalculate");
@@ -513,7 +514,29 @@ function SegmentDetail({
     } catch (reason) {
       setError(errorMessage(reason));
     } finally {
-      setBusy(false);
+      setBusy(undefined);
+    }
+  }
+
+  async function turnUpdatesOn() {
+    if (!segment || busy || activatedVersion === segment.version || overview.pending || overview.error) return;
+    const patch = updatesPatch(segment);
+    if (!patch) return;
+    setBusy("updates");
+    setError("");
+    try {
+      const updated = await saveSegment(publicationId, patch, id);
+      setActivatedVersion(segment.version);
+      notify(savedSegmentMessage(updated.type, segment.type), segmentSavedNotice(publicationId, updated));
+      refresh();
+    } catch (reason) {
+      setError(errorMessage(reason));
+      if ((reason instanceof ApiError && reason.code === "version_conflict") ||
+          (!useSegmentsApi && reason instanceof Error && reason.message === "The segment changed. Reopen it and try again.")) {
+        refresh();
+      }
+    } finally {
+      setBusy(undefined);
     }
   }
 
@@ -525,17 +548,21 @@ function SegmentDetail({
         {!overview.error && <p role="status">Loading segment…</p>}
       </>
     );
+  const ruleSummary = segment.rules && describeSegmentRules(segment.rules);
+  const description = segmentDescription(segment);
+  const updating = busy === "updates" || activatedVersion === segment.version;
+  const stale = updating || !!busy || overview.pending || !!overview.error;
+  const total = overview.pending || publicationTotal.pending ? undefined : publicationTotal.data;
   return (
     <div className={`${css.screen} ${css.detail}`}>
       <SegmentProblem error={error || overview.error} />
-      {editing || configure ? (
+      {editorOpen ? (
         <SegmentEditor
           key={segment.version}
           segment={segment}
           close={closeEditor}
           saved={(updated) => {
-            const enabledUpdates = segment.type !== "DYNAMIC" && updated.type === "DYNAMIC";
-            notify("Segment saved", segmentSavedNotice(publicationId, updated, enabledUpdates));
+            notify(savedSegmentMessage(updated.type, segment.type), segmentSavedNotice(publicationId, updated));
             refresh();
             closeEditor();
           }}
@@ -545,18 +572,13 @@ function SegmentDetail({
           <div className={`${css.bar} ${css.detailToolbar}`}>
             {back}
             <div className={s.actions}>
-              <SegmentMenu
-                segment={segment}
-                select={setAction}
-                recalculate={segment.type === "DYNAMIC" ? () => void refreshDynamic() : undefined}
-                recalculating={busy}
-              />
-              <Button onClick={() => setAction("export")}>Export</Button>
-              <Button onClick={() => setEditing(true)}>Edit</Button>
+              <SegmentMenu segment={segment} select={setAction} disabled={stale} />
+              <Button disabled={stale} onClick={() => setAction("export")}>Export</Button>
+              <Button disabled={stale} onClick={() => setEditing(true)}>Edit</Button>
               {segment.type === "MANUAL" && (
-                <Button onClick={() => setImportOpen(true)}>Add subscribers</Button>
+                <Button disabled={stale} onClick={() => setImportOpen(true)}>Add subscribers</Button>
               )}
-              <Button variant="primary" onClick={() => setAction("email")}>
+              <Button variant="primary" disabled={stale} onClick={() => setAction("email")}>
                 Email this segment
               </Button>
             </div>
@@ -566,7 +588,8 @@ function SegmentDetail({
           <div className={css.segmentSummary}>
             <Icon name={segment.type === "DYNAMIC" ? "refresh" : "list"} size={19} />
             <div>
-              <h3>{segmentDescription(segment) || segmentTypes[segment.type]}</h3>
+              <h3>{ruleSummary || description || segmentTypes[segment.type]}</h3>
+              {ruleSummary && description && description !== ruleSummary && <p>{description}</p>}
               <p>
                   {segment.type === "DYNAMIC"
                     ? "Updates automatically every day."
@@ -576,8 +599,20 @@ function SegmentDetail({
                   {segment.calculatedAt && " Last updated " + date(segment.calculatedAt) + "."}
               </p>
             </div>
+            {segment.type === "STATIC" && segment.rules && (
+              <Button className={css.summaryAction} disabled={stale} onClick={() => void turnUpdatesOn()}>
+                <Icon name="refresh" size={15} /> {updating ? "Turning updates on…" : "Turn updates on"}
+              </Button>
+            )}
+            {segment.type === "DYNAMIC" && (
+              <Button className={css.summaryAction} disabled={stale} onClick={() => void refreshDynamic()}>
+                <Icon name="refresh" size={15} /> {busy === "recalculate" ? "Recalculating…" : "Recalculate"}
+              </Button>
+            )}
           </div>
-          <ReaderList key={revision} id={id} />
+          <ReaderList id={id} revision={revision}
+            actions={<SegmentReaderActions select={setAction} disabled={stale} />}
+          />
         </>
       )}
       {importOpen && segment.type === "MANUAL" && (
@@ -595,6 +630,7 @@ function SegmentDetail({
         <SegmentAction
           segment={segment}
           action={action}
+          stale={stale}
           close={() => setAction(undefined)}
           refresh={refresh}
           removed={() => router.push(segmentPath)}
@@ -604,58 +640,91 @@ function SegmentDetail({
   );
 }
 
+function MonthlyReaderChange({ change }: { change?: number | null }) {
+  if (change == null) return null;
+  return (
+    <span className={css.monthlyChange} data-direction={Math.sign(change)}>
+      {change > 0 ? "+" : ""}{number(change)} this month
+    </span>
+  );
+}
+
 function SegmentMetrics({ overview, total }: { overview: SegmentOverview; total?: number }) {
   const count = overview.segment._count.members;
   return (
     <div className={css.metrics}>
-      {[
-        {
-          label: "Readers in this segment",
-          value: number(count),
-          note: total
-            ? `${Math.round((count / total) * 100)}% of your ${number(total)} readers`
-            : `${number(overview.active)} eligible for email`,
-        },
-        { label: "Average open rate", value: percent(overview.openRate) },
-        { label: "Average click rate", value: percent(overview.clickRate) },
-      ].map(({ label, value, note }) => (
-        <Panel className={css.card} key={label}>
-          <h3>{label}</h3>
-          <strong>{value}</strong>
-          {note && <p className={s.muted}>{note}</p>}
-        </Panel>
-      ))}
+      <Panel className={css.card}>
+        <h3>Readers in this segment</h3>
+        <strong>{number(count)}</strong>
+        <MonthlyReaderChange change={overview.segment.monthlyChange} />
+        {total != null && total > 0 && (
+          <p className={s.muted}>{percent((count / total) * 100)} of your {number(total)} readers</p>
+        )}
+      </Panel>
+      <RateCard label="Average open rate" rate={overview.openRate} publicationRate={overview.allReaders?.openRate} />
+      <RateCard label="Average click rate" rate={overview.clickRate} publicationRate={overview.allReaders?.clickRate} />
     </div>
   );
 }
 
-function ReaderList({ id }: { id: string }) {
-  const { publication } = useDashboard();
-  const [query, setQuery] = useState("");
-  const [after, setAfter] = useState<string>();
-  const [pages, setPages] = useState<Array<string | undefined>>([]);
-  const load = useCallback(
-    () => getSegmentMembers(publication.id, id, query, after),
-    [publication.id, id, query, after],
+function RateCard({
+  label,
+  rate,
+  publicationRate,
+}: {
+  label: string;
+  rate: number | null;
+  publicationRate?: number | null;
+}) {
+  return (
+    <Panel className={css.card}>
+      <h3>{label}</h3>
+      <strong>{percent(rate)}</strong>
+      {rate != null && publicationRate != null && (
+        <p className={s.muted}>vs. {percent(publicationRate)} for all readers</p>
+      )}
+    </Panel>
   );
-  const page = useLoad(load);
+}
+
+function ReaderList({ id, revision, actions }: { id: string; revision: number; actions: ReactNode }) {
+  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setQuery(search.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
   return (
     <Panel className={`${css.surface} ${css.recordsPanel} ${css.readerPanel}`}>
       <div className={css.bar}>
         <h2>Readers</h2>
-        <Search
-          value={query}
-          onChange={(text) => {
-            setQuery(text);
-            setAfter(undefined);
-            setPages([]);
-          }}
-          placeholder="Search by name or email"
-        />
+        <div className={css.readerControls}>
+          <Search value={search} onChange={(text) => setSearch(text.slice(0, 254))} placeholder="Search by name or email" />
+          {actions}
+        </div>
       </div>
-      <SegmentProblem error={page.error} retry={page.refresh} />
-      {!page.data && !page.error && <p role="status">Loading readers…</p>}
-      {page.data?.items.length === 0 && (
+      {search.trim() === query ? (
+        <ReaderResults key={revision + "/" + query} id={id} query={query} />
+      ) : <p role="status">Loading readers…</p>}
+    </Panel>
+  );
+}
+
+function ReaderResults({ id, query }: { id: string; query: string }) {
+  const { publication } = useDashboard();
+  const [after, setAfter] = useState<string>();
+  const [pages, setPages] = useState<Array<string | undefined>>([]);
+  const load = useCallback(
+    async () => ({ after, result: await getSegmentMembers(publication.id, id, query, after) }),
+    [publication.id, id, query, after],
+  );
+  const { data, error, refresh } = useLoad(load);
+  const page = data?.after === after ? data?.result : undefined;
+  return (
+    <>
+      <SegmentProblem error={error} retry={refresh} />
+      {!page && !error && <p role="status">Loading readers…</p>}
+      {page?.items.length === 0 && (
         <Empty
           title={query ? "No readers found" : "No readers in this segment"}
           description={
@@ -665,7 +734,7 @@ function ReaderList({ id }: { id: string }) {
           }
         />
       )}
-      {!!page.data?.items.length && (
+      {!!page?.items.length && (
         <div className={css.tableWrap}>
           <table className={s.table}>
             <thead>
@@ -679,7 +748,7 @@ function ReaderList({ id }: { id: string }) {
               </tr>
             </thead>
             <tbody>
-              {page.data.items.map((reader) => (
+              {page.items.map((reader) => (
                 <tr key={reader.id}>
                   <td>
                     <div className={css.readerCell}>
@@ -699,10 +768,16 @@ function ReaderList({ id }: { id: string }) {
                       ? "—"
                       : number(reader.opens) + " of " + number(reader.openSample)}
                   </td>
-                  <td>{reader.lastActive ? date(reader.lastActive) : "—"}</td>
+                  <td>
+                    {reader.lastActive
+                      ? <time dateTime={reader.lastActive} title={date(reader.lastActive)}>{segmentActivityDate(reader.lastActive)}</time>
+                      : "—"}
+                  </td>
                   <td>
                     <div className={css.readerTags}>
-                      {reader.tags.length ? reader.tags.map((tag) => <span key={tag}>{tag}</span>) : "—"}
+                      {reader.tags.length ? reader.tags.map((tag) => (
+                        <span key={tag} style={{ "--tag-hue": readerTagHue(tag) } as CSSProperties}>{tag}</span>
+                      )) : "—"}
                     </div>
                   </td>
                 </tr>
@@ -711,7 +786,7 @@ function ReaderList({ id }: { id: string }) {
           </table>
         </div>
       )}
-      {(after || page.data?.next) && (
+      {(after || page?.next) && (
         <div className={s.actions}>
           <Button
             disabled={!after}
@@ -723,11 +798,11 @@ function ReaderList({ id }: { id: string }) {
             Previous
           </Button>
           <Button
-            disabled={!page.data?.next}
+            disabled={!page?.next}
             onClick={() => {
-              if (page.data?.next) {
+              if (page?.next) {
                 setPages([...pages, after]);
-                setAfter(page.data.next);
+                setAfter(page.next);
               }
             }}
           >
@@ -735,6 +810,6 @@ function ReaderList({ id }: { id: string }) {
           </Button>
         </div>
       )}
-    </Panel>
+    </>
   );
 }

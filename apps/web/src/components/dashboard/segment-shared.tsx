@@ -27,22 +27,32 @@ export const errorMessage = (error: unknown) =>
 export const segmentTypes = { DYNAMIC: "Dynamic", STATIC: "Fixed list", MANUAL: "Manual" };
 
 export function useLoad<T>(load: () => Promise<T>) {
-  const [state, setState] = useState<{ data?: T; error?: string }>({});
+  const [state, setState] = useState<{
+    load: () => Promise<T>;
+    attempt: number;
+    data?: T;
+    error?: string;
+  }>();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let current = true;
     load()
       .then((data) => {
-        if (current) setState({ data });
+        if (current) setState({ load, attempt, data });
       })
       .catch((error: unknown) => {
-        if (current) setState({ error: errorMessage(error) });
+        if (current) setState({ load, attempt, error: errorMessage(error) });
       });
     return () => {
       current = false;
     };
   }, [load, attempt]);
-  return { ...state, refresh: () => setAttempt((value) => value + 1) };
+  return {
+    data: state?.data,
+    error: state?.error,
+    pending: state?.load !== load || state.attempt !== attempt,
+    refresh: () => setAttempt((value) => value + 1),
+  };
 }
 
 export function positionSegmentPopover(
