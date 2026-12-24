@@ -3,10 +3,16 @@ import assert from "node:assert/strict";
 import { previewSubscriberImport, sampleImport } from "./operations.ts";
 import { selectEmailTemplate } from "./email-template-selection.ts";
 import { createDashboardState } from "./data.ts";
-import { presetCopyInput, presetReaderRules, readySegments } from "../components/dashboard/segment-presets.ts";
+import { presetCopyInput, presetReaderRules, readySegments, suggestedSegments } from "../components/dashboard/segment-presets.ts";
 import { demoPreview, demoSave, demoList, registerDemoSegmentSizes, writeDemo } from "./segment-demo.ts";
 import { exportDemoSegment } from "./segment-demo-transfers.ts";
 import { notificationForPublication } from "./notifications.ts";
+import {
+  conditionFor, describeSegmentRules, ruleChoiceField, rulesAreComplete, smallerNumber,
+} from "../components/dashboard/segment-rule-language.ts";
+import {
+  isSegmentNameConflict, nameAlreadyUsed, segmentDescription,
+} from "../components/dashboard/segment-editor-model.ts";
 
 test("subscriber imports normalize addresses and reject existing and within-file duplicates", () => {
   const existing = [{ email: " OlIvIa.RhYe@example.com " }];
@@ -285,4 +291,67 @@ test("a scoped segment notification is visible only in its originating publicati
   );
   current = other;
   assert.deepEqual(await Promise.all([duplicate, exported]), [null, null]);
+});
+
+test("conversational rules use the existing country and engagement predicates", () => {
+  const none = { match: "all", conditions: [], groups: [] };
+  const country = conditionFor("country");
+  assert.deepEqual(country, { field: "country", operator: "oneOf", value: [] });
+  assert.equal(rulesAreComplete(none), false);
+  assert.equal(rulesAreComplete({ ...none, conditions: [country] }), false);
+
+  const didNotClick = conditionFor("notClicked");
+  assert.deepEqual(didNotClick, { field: "clicks", operator: "eq", value: 0, windowDays: 30 });
+  assert.equal(ruleChoiceField(didNotClick), "notClicked");
+  assert.equal(ruleChoiceField({ ...didNotClick, value: 2 }), "clicks");
+  assert.equal(rulesAreComplete({ ...none, conditions: [didNotClick] }), true);
+  assert.equal(rulesAreComplete({ ...none, conditions: [{ ...didNotClick, value: -1 }] }), false);
+  assert.equal(rulesAreComplete({ ...none, conditions: [{ ...didNotClick, value: 1.5 }] }), false);
+  assert.equal(rulesAreComplete({ ...none, conditions: [{ ...conditionFor("openRate"), value: 101 }] }), false);
+  assert.equal(rulesAreComplete({ ...none, conditions: [{ field: "postOpened", operator: "is", value: "demo-post-1" }] }), true);
+  assert.equal(rulesAreComplete({ ...none, conditions: [didNotClick], groups: [{ match: "any", conditions: [] }] }), false);
+});
+
+test("rule summaries read current thresholds, windows, countries and logic", () => {
+  const clicks = { field: "clicks", operator: "gte", value: 5, windowDays: 7 };
+  const country = { field: "country", operator: "oneOf", value: ["US", "CA"] };
+  const rules = { match: "all", conditions: [clicks, country], groups: [] };
+  assert.equal(describeSegmentRules(rules),
+    "Readers who clicked a link at least 5 times in the last 7 days and are in the United States or Canada.");
+  assert.equal(describeSegmentRules({ ...rules, match: "any" }),
+    "Readers who clicked a link at least 5 times in the last 7 days or are in the United States or Canada.");
+  assert.match(describeSegmentRules({ ...rules, match: "none" }), /match none of these rules/);
+  assert.match(describeSegmentRules({ ...rules, conditions: [clicks], groups: [{ match: "any", conditions: [country, conditionFor("tier")] }] }),
+    /and \(are in the United States or Canada or are on the free plan\)/);
+  assert.equal(describeSegmentRules({ ...rules, conditions: [{ ...conditionFor("openRate"), value: 52.5 }] }),
+    "Readers who have an open rate of at least 52.5% in the last 30 days.");
+  for (const [operator, phrase] of [["withinDays", "in the last 1 day"], ["outsideDays", "at least 1 day ago"]]) {
+    assert.equal(describeSegmentRules({ ...rules, conditions: [{ field: "lastOpened", operator, value: 1 }] }),
+      "Readers who last opened an email " + phrase + ".");
+  }
+});
+
+test("old preset summaries follow edits and custom descriptions keep their wording", () => {
+  const preset = suggestedSegments.find(({ id }) => id === "frequent-clickers");
+  const rules = { ...preset.rules, conditions: [{ ...preset.rules.conditions[0], value: 50 }] };
+  const segment = { description: preset.description, rules };
+  assert.match(segmentDescription(segment), /50 times/);
+  assert.equal(segment.description, preset.description);
+  assert.equal(segmentDescription({ ...segment, description: "Potential beta readers" }), "Potential beta readers");
+  assert.equal(segmentDescription({ ...segment, description: "Import history", rules: null }), "Import history");
+  const reset = smallerNumber(rules, preset.rules);
+  assert.equal(reset.value, 3);
+  assert.deepEqual(reset.rules, preset.rules);
+  assert.equal(smallerNumber({ ...rules, match: "none" }, preset.rules), undefined);
+});
+
+test("name validation ignores the edited segment and handles API or demo conflicts", () => {
+  const segments = [{ id: "a", name: "Frequent clickers" }, { id: "b", name: "Most engaged" }];
+  assert.equal(nameAlreadyUsed(" frequent CLICKERS ", segments), true);
+  assert.equal(nameAlreadyUsed("Frequent clickers", segments, "a"), false);
+  assert.equal(nameAlreadyUsed("Frequent clickers", segments, "b"), true);
+  assert.equal(nameAlreadyUsed("A unique segment", segments), false);
+  assert.equal(isSegmentNameConflict(Object.assign(new Error("Conflict"), { code: "segment_name_taken" })), true);
+  assert.equal(isSegmentNameConflict(new Error("A segment with that name already exists.")), true);
+  assert.equal(isSegmentNameConflict(new Error("Network error")), false);
 });

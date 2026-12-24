@@ -26,10 +26,11 @@ function PresetCard({ preset }: { preset: (typeof suggestedSegments)[number] }) 
               : "Counting…"}
         </span>
       </div>
-      <div>
+      <div className={css.startCardCopy}>
         <h3>{preset.name}</h3>
         <p>{"detail" in preset ? preset.detail : preset.description}</p>
       </div>
+      <Icon name="arrow" size={16} />
     </Link>
   );
 }

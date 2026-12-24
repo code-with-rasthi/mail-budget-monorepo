@@ -53,14 +53,14 @@ export const suggestedSegments = [
   },
   {
     id: "frequent-clickers",
-    icon: "external",
+    icon: "cursorClick",
     name: "Frequent clickers",
     description: "Clicked a link at least 3 times in the last 30 days",
     rules: all({ field: "clicks", operator: "gte", value: 3, windowDays: 30 }),
   },
   {
     ...readySegments[2],
-    icon: "users",
+    icon: "userPlus",
     detail: "Joined in the last 30 days. Say hello and share your best posts.",
   },
   {
@@ -77,7 +77,7 @@ export const suggestedSegments = [
   },
   {
     id: "emails-that-bounced",
-    icon: "mail",
+    icon: "mailWarning",
     name: "Emails that bounced",
     description: "Had an email bounce in the last 30 days",
     detail: "Your email could not reach them in the last 30 days.",

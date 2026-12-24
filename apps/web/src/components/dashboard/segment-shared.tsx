@@ -45,7 +45,11 @@ export function useLoad<T>(load: () => Promise<T>) {
   return { ...state, refresh: () => setAttempt((value) => value + 1) };
 }
 
-export function positionSegmentPopover(panel: HTMLElement, trigger: HTMLElement | null) {
+export function positionSegmentPopover(
+  panel: HTMLElement,
+  trigger: HTMLElement | null,
+  align: "start" | "end" = "end",
+) {
   if (!trigger || !panel.matches(":popover-open")) return;
   const anchor = trigger.getBoundingClientRect();
   const { width, height } = panel.getBoundingClientRect();
@@ -60,7 +64,7 @@ export function positionSegmentPopover(panel: HTMLElement, trigger: HTMLElement 
   panel.style.left =
     Math.max(
       edge,
-      Math.min(anchor.right - width, document.documentElement.clientWidth - width - edge),
+      Math.min(align === "start" ? anchor.left : anchor.right - width, document.documentElement.clientWidth - width - edge),
     ) + "px";
   panel.style.top = Math.max(edge, top) + "px";
 }

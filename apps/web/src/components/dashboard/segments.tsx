@@ -20,7 +20,7 @@ import { useSegmentsApi } from "@/dashboard/segment-source";
 import { Icon } from "./icon";
 import { SegmentAction, SegmentMenu, type SegmentActionName } from "./segment-actions";
 import { ReaderAvatar, SegmentEditor } from "./segment-editor";
-import { describeSegmentRules } from "./segment-rule-builder";
+import { segmentDescription } from "./segment-editor-model";
 import { SegmentStart } from "./segment-start";
 import { presetCopyInput, readySegments, suggestedSegments, type SegmentPreset } from "./segment-presets";
 import { PresetOverview } from "./segment-preset-overview";
@@ -236,9 +236,10 @@ function SegmentList() {
       {createLabel}
     </Link>
   );
-  const visible = items?.filter(({ name, description }) =>
-    (name + " " + description).toLowerCase().includes(search.trim().toLowerCase()),
-  );
+  const visible = items?.map((segment) => ({ segment, description: segmentDescription(segment) }))
+    .filter(({ segment, description }) =>
+      (segment.name + " " + (description ?? "")).toLowerCase().includes(search.trim().toLowerCase()),
+    );
   async function duplicate(segment: Segment) {
     const publicationId = publication.id;
     if (pendingDuplicates.current.has(segment.id)) return;
@@ -313,7 +314,7 @@ function SegmentList() {
         {!!items?.length && (
           <>
             <SegmentTable>
-              {visible?.map((segment) => (
+              {visible?.map(({ segment, description }) => (
                 <tr key={segment.id}>
                   <td>
                     <Link className={css.rowTitle} href={segmentPath + "/" + segment.id}>
@@ -322,8 +323,8 @@ function SegmentList() {
                     {segment.type !== "DYNAMIC" && (
                       <Badge status={segmentTypes[segment.type]} />
                     )}
-                    {segment.description && (
-                      <span className={css.rowNote}>{segment.description}</span>
+                    {description && (
+                      <span className={css.rowNote}>{description}</span>
                     )}
                   </td>
                   <td>
@@ -524,7 +525,6 @@ function SegmentDetail({
         {!overview.error && <p role="status">Loading segment…</p>}
       </>
     );
-  const ruleSummary = segment.rules && describeSegmentRules(segment.rules);
   return (
     <div className={`${css.screen} ${css.detail}`}>
       <SegmentProblem error={error || overview.error} />
@@ -566,7 +566,7 @@ function SegmentDetail({
           <div className={css.segmentSummary}>
             <Icon name={segment.type === "DYNAMIC" ? "refresh" : "list"} size={19} />
             <div>
-              <h3>{segment.description || ruleSummary || segmentTypes[segment.type]}</h3>
+              <h3>{segmentDescription(segment) || segmentTypes[segment.type]}</h3>
               <p>
                   {segment.type === "DYNAMIC"
                     ? "Updates automatically every day."

@@ -1,7 +1,10 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { listAudienceSegments } from "@/dashboard/posts-api";
+import { ApiError } from "@/lib/api";
 import { useDashboard } from "@/dashboard/store";
 import { useSegmentsApi } from "@/dashboard/segment-source";
 import {
@@ -13,7 +16,14 @@ import {
   type SegmentType,
   type SegmentPreview,
 } from "@/dashboard/segments-api";
-import { describeSegmentRules, SegmentRuleBuilder } from "./segment-rule-builder";
+import { SegmentRuleBuilder } from "./segment-rule-builder";
+import { describeSegmentRules, isActivityRule, rulesAreComplete, smallerNumber } from "./segment-rule-language";
+import {
+  isSegmentNameConflict,
+  nameAlreadyUsed,
+  normalizeSegmentName,
+} from "./segment-editor-model";
+import { PostComposer } from "./posts";
 import { Icon } from "./icon";
 import type { SegmentPreset } from "./segment-presets";
 import {
@@ -24,55 +34,50 @@ import {
   SegmentProblem,
   useLoad,
 } from "./segment-shared";
-import { Button, Empty, Field, Panel } from "./ui";
+import { Button, Field, Panel } from "./ui";
 import css from "./segments.module.css";
 import s from "./dashboard.module.css";
 
 const blankRules: SegmentRules = { match: "all", conditions: [], groups: [] };
-const scratchRules: SegmentRules = {
-  ...blankRules,
-  conditions: [{ field: "clicks", operator: "gte", value: 3, windowDays: 30 }],
-};
 
 export function usePreview(publicationId: string, rules: SegmentRules, enabled: boolean) {
   const signature = JSON.stringify(rules);
-  const [result, setResult] = useState<{ key: string; data?: SegmentPreview; error?: string }>();
   const [retry, setRetry] = useState(0);
-  const ready =
-    enabled &&
-    (rules.conditions.length > 0 || rules.groups.length > 0) &&
-    rules.groups.every((group) => group.conditions.length > 0) &&
-    [...rules.conditions, ...rules.groups.flatMap(({ conditions }) => conditions)].every(
-      (rule) =>
-        (rule.operator === "present" ||
-          rule.operator === "missing" ||
-          (rule.value !== undefined &&
-            rule.value !== "" &&
-            (!Array.isArray(rule.value) || rule.value.length > 0))) &&
-        (rule.field !== "customField" || !!rule.reference),
-    );
+  const ready = enabled && rulesAreComplete(rules);
+  const request = useMemo(() => ({ signature, publicationId, ready, retry }), [signature, publicationId, ready, retry]);
+  const [result, setResult] = useState<{
+    request: typeof request;
+    data?: SegmentPreview;
+    error?: string;
+    invalid?: boolean;
+  }>();
   useEffect(() => {
-    if (!ready) return;
+    if (!request.ready) return;
     let current = true;
     const timer = window.setTimeout(() => {
-      previewSegment(publicationId, JSON.parse(signature) as SegmentRules)
+      previewSegment(request.publicationId, JSON.parse(request.signature) as SegmentRules)
         .then((data) => {
-          if (current) setResult({ key: signature, data });
+          if (current) setResult({ request, data });
         })
         .catch((error: unknown) => {
-          if (current) setResult({ key: signature, error: errorMessage(error) });
+          if (current) setResult({
+            request,
+            error: errorMessage(error),
+            invalid: error instanceof ApiError && error.status === 400,
+          });
         });
     }, 500);
     return () => {
       current = false;
       window.clearTimeout(timer);
     };
-  }, [signature, publicationId, ready, retry]);
-  const visible = ready && result?.key === signature ? result : undefined;
+  }, [request]);
+  const visible = ready && result?.request === request ? result : undefined;
   return {
     ready,
     data: visible?.data,
     error: visible?.error,
+    invalid: visible?.invalid,
     retry: () => setRetry((value) => value + 1),
   };
 }
@@ -83,7 +88,13 @@ export function ReaderAvatar({ reader }: { reader: Pick<SegmentPreview["sample"]
   return <span className={css.readerAvatar} aria-hidden="true">{initials.toUpperCase()}</span>;
 }
 
-function MatchReaders({ readers }: { readers: SegmentPreview["sample"] }) {
+function MatchReaders({
+  readers,
+  showClicks,
+}: {
+  readers: SegmentPreview["sample"];
+  showClicks: boolean;
+}) {
   return (
     <ul className={css.matchPeople}>
       {readers.map((reader) => (
@@ -93,7 +104,7 @@ function MatchReaders({ readers }: { readers: SegmentPreview["sample"] }) {
               <strong>{reader.name || reader.email}</strong>
               {reader.name && <small>{reader.email}</small>}
             </div>
-            {reader.clicks != null && (
+            {showClicks && reader.clicks != null && (
               <small>
                 {number(reader.clicks)} {reader.clicks === 1 ? "click" : "clicks"}
               </small>
@@ -104,7 +115,7 @@ function MatchReaders({ readers }: { readers: SegmentPreview["sample"] }) {
   );
 }
 
-function AllMatchReaders({ rules }: { rules: SegmentRules }) {
+function AllMatchReaders({ rules, showClicks }: { rules: SegmentRules; showClicks: boolean }) {
   const { publication } = useDashboard();
   const [after, setAfter] = useState<string>();
   const [pages, setPages] = useState<(string | undefined)[]>([]);
@@ -121,7 +132,7 @@ function AllMatchReaders({ rules }: { rules: SegmentRules }) {
     <>
       <SegmentProblem error={error} retry={refresh} />
       {!page && !error && <p role="status">Loading readers…</p>}
-      {page && <MatchReaders readers={page.sample} />}
+      {page && <MatchReaders readers={page.sample} showClicks={showClicks} />}
       {(after || page?.next) && (
         <div className={s.actions}>
           <Button
@@ -149,82 +160,83 @@ function AllMatchReaders({ rules }: { rules: SegmentRules }) {
   );
 }
 
-export function MatchPanel({
+function MatchPanel({
   preview,
-  activity,
   rules,
+  reset,
+  writePost,
 }: {
   preview: ReturnType<typeof usePreview>;
-  activity: boolean;
-  rules?: SegmentRules;
+  rules: SegmentRules;
+  reset?: { value: number; apply: () => void };
+  writePost: () => void;
 }) {
   const { data, error, ready, retry } = preview;
   const [showAll, setShowAll] = useState(false);
+  const conditions = [...rules.conditions, ...rules.groups.flatMap(({ conditions }) => conditions)];
+  const activity = conditions.some(isActivityRule);
+  const waiting = activity && data?.measured === 0 && data.matches === 0;
+  const zero = data?.matches === 0 && !waiting;
   const share = data?.total ? (data.matches / data.total) * 100 : 0;
+  const openRateOnly = conditions.length === 1 && conditions[0].field === "openRate";
+  const showClicks = conditions.some(({ field }) => field === "clicks" || field === "postClicked" || field === "clickRate");
+  const status = error ? "error" : waiting ? "waiting" : data ? (useSegmentsApi ? "live" : "sample") : null;
+
   return (
     <Panel className={css.match}>
       <div className={css.matchHeader}>
         <h2>Who matches</h2>
-        <span>{useSegmentsApi ? "Live" : "Sample data"}</span>
+        {status && <span data-status={status}>
+          {{ error: "Failed", waiting: "Waiting", live: "Live", sample: "Sample data" }[status]}
+        </span>}
       </div>
+      <p className={css.bigValue} role="status">
+        {data && !waiting ? number(data.matches) : "—"} <small>{data?.matches === 1 ? "reader" : "readers"}</small>
+      </p>
       {error ? (
-        <>
-          <p className={css.bigValue}>—</p>
+        <div className={css.previewEmpty} role="alert">
+          <span className={css.previewIllustration} data-tone="error"><Icon name="info" size={28} /></span>
           <h3>We could not count your readers</h3>
-          <SegmentProblem error={error} retry={retry} />
-        </>
+          <p>{error}</p>
+          <Button onClick={retry}><Icon name="refresh" size={15} /> Retry</Button>
+        </div>
+      ) : waiting ? (
+        <div className={css.previewEmpty}>
+          <span className={css.previewIllustration}><Icon name="mail" size={28} /></span>
+          <h3>Waiting for email activity</h3>
+          <p>This preview fills in when readers receive and interact with your emails.</p>
+          <Button onClick={writePost}>Write a post <Icon name="arrow" size={15} /></Button>
+        </div>
       ) : data ? (
         <>
-          <p className={css.bigValue} role="status">
-            {number(data.matches)} <small>{data.matches === 1 ? "reader" : "readers"}</small>
-          </p>
-          <progress
-            className={css.matchProgress}
-            max={100}
-            value={share}
-            aria-label="Share of readers who match"
-          />
-          <p className={css.matchShare}>
-            {percent(share)} of your {number(data.total)} readers
-          </p>
-          {data.matches ? (
+          <progress className={css.matchProgress} max={100} value={share}
+            aria-label="Share of readers who match" />
+          <p className={css.matchShare}>{percent(share)} of your {number(data.total)} readers</p>
+          {openRateOnly && data.measured > 0 && (
+            <p className={css.matchShare}>Open rate measured for {number(data.measured)} {data.measured === 1 ? "reader" : "readers"}.</p>
+          )}
+          {zero ? (
+            <div className={css.previewEmpty}>
+              <Image src="/images/empty-segments-screen-img.png" alt="" width={112} height={86} unoptimized />
+              <h3>{reset ? "Try a smaller number" : "No readers match"}</h3>
+              <p>{reset ? "A lower threshold may include more readers." : "You can save this segment or change a rule to reach more readers."}</p>
+              {reset && <Button onClick={reset.apply}>Go back to {number(reset.value)}</Button>}
+            </div>
+          ) : (
             <>
-              {rules && showAll ? (
-                <AllMatchReaders key={JSON.stringify(rules)} rules={rules} />
-              ) : (
-                <MatchReaders readers={data.sample} />
-              )}
-              {rules && (data.next || showAll) && (
-                <Button
-                  className={css.allReaders}
-                  variant="ghost"
-                  onClick={() => setShowAll(!showAll)}
-                >
+              {showAll ? (
+                <AllMatchReaders key={JSON.stringify(rules)} rules={rules} showClicks={showClicks} />
+              ) : <MatchReaders readers={data.sample} showClicks={showClicks} />}
+              {(data.next || showAll) && (
+                <Button className={css.allReaders} variant="ghost" onClick={() => setShowAll(!showAll)}>
                   {showAll ? "Show sample" : "See all " + number(data.matches) + " readers"}
                 </Button>
               )}
             </>
-          ) : activity && data.measured === 0 ? (
-            <Empty
-              title="No activity yet"
-              description="Engagement rules use the email activity recorded for this publication."
-            />
-          ) : (
-            <Empty
-              title="No readers match"
-              description="Try changing a rule to reach more readers."
-            />
           )}
         </>
       ) : (
-        <>
-          <p className={css.bigValue}>
-            — <small>readers</small>
-          </p>
-          <p role="status" className={s.muted}>
-            {ready ? "Counting readers…" : "Add a rule to see matching readers."}
-          </p>
-        </>
+        <p role="status" className={s.muted}>{ready ? "Counting readers…" : "Add a rule to see matching readers."}</p>
       )}
     </Panel>
   );
@@ -244,26 +256,34 @@ export function SegmentEditor({
   createBack?: string;
 }) {
   const { publication } = useDashboard();
-  const [name, setName] = useState(segment?.name ?? preset?.name ?? "");
-  const [description, setDescription] = useState(segment?.description ?? preset?.description ?? "");
+  const initialName = segment?.name ?? preset?.name ?? "";
+  const [name, setName] = useState(initialName);
+  const [description, setDescription] = useState(segment?.description ?? "");
   const [type, setType] = useState<SegmentType>(segment?.type ?? "DYNAMIC");
-  const [rules, setRules] = useState<SegmentRules>(segment ? (segment.rules ?? blankRules) : (preset?.rules ?? scratchRules));
+  const baseline = segment?.rules ?? preset?.rules ?? blankRules;
+  const [rules, setRules] = useState<SegmentRules>(baseline);
+  const [nameTouched, setNameTouched] = useState(false);
+  const [conflict, setConflict] = useState("");
+  const [writing, setWriting] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => getSegmentOptions(publication.id), [publication.id]);
   const options = useLoad(load);
+  const loadNames = useCallback(() => listAudienceSegments(publication.id), [publication.id]);
+  const names = useLoad(loadNames);
+  const normalized = normalizeSegmentName(name);
+  const duplicate = !!normalized && (conflict === normalized || nameAlreadyUsed(name, names.data ?? [], segment?.id));
+  const showNameError = nameTouched || normalized === normalizeSegmentName(initialName);
+  const nameError = showNameError && duplicate ? "A segment with that name already exists." : undefined;
   const preview = usePreview(publication.id, rules, type !== "MANUAL");
   const ruleSummary = describeSegmentRules(rules);
-  const activity = [
-    ...rules.conditions,
-    ...rules.groups.flatMap(({ conditions }) => conditions),
-  ].some(({ field }) =>
-    /Rate|post|^opens|^clicks|^lastOpened|delivered|bounce|complaints/.test(field),
-  );
+  const reset = smallerNumber(rules, baseline);
+  const canSave = !busy && !!normalized && !nameError && (type === "MANUAL" || (preview.ready && !preview.invalid));
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || (type !== "MANUAL" && !preview.ready)) return;
+    setNameTouched(true);
+    if (!canSave || duplicate) return;
     setError("");
     setBusy(true);
     try {
@@ -271,8 +291,8 @@ export function SegmentEditor({
         await saveSegment(
           publication.id,
           {
-            name,
-            description,
+            name: name.trim(),
+            description: description.trim(),
             ...(segment && type === "MANUAL" ? {} : { type }),
             ...(type === "MANUAL" ? {} : { rules }),
             ...(segment ? { version: segment.version } : {}),
@@ -281,13 +301,15 @@ export function SegmentEditor({
         ),
       );
     } catch (reason) {
-      setError(errorMessage(reason));
+      if (isSegmentNameConflict(reason)) setConflict(normalized);
+      else setError(errorMessage(reason));
     } finally {
       setBusy(false);
     }
   }
 
   return (
+    <>
     <form className={css.editor} onSubmit={(event) => void submit(event)}>
       <div className={css.startToolbar}>
         {segment ? (
@@ -307,7 +329,7 @@ export function SegmentEditor({
           <Button
             type="submit"
             variant="primary"
-            disabled={busy || !name.trim() || (type !== "MANUAL" && !preview.ready)}
+            disabled={!canSave}
           >
             {busy ? "Saving…" : segment ? "Save changes" : "Save segment"}
           </Button>
@@ -318,10 +340,12 @@ export function SegmentEditor({
         <div className={css.editorMain}>
           <Panel className={css.namePanel}>
             <fieldset className={s.plainFieldset} disabled={busy}>
-              <Field label="Segment name">
+              <Field label="Segment name" error={nameError}>
                 <input
                   value={name}
                   onChange={(event) => setName(event.target.value)}
+                  onBlur={() => setNameTouched(true)}
+                  aria-invalid={!!nameError}
                   maxLength={120}
                   placeholder="e.g., Frequent clickers"
                   required
@@ -333,6 +357,7 @@ export function SegmentEditor({
                   <Field label="Description">
                     <textarea
                       value={description}
+                      placeholder={type !== "MANUAL" ? ruleSummary ?? undefined : undefined}
                       onChange={(event) => setDescription(event.target.value)}
                       maxLength={1000}
                       rows={2}
@@ -396,8 +421,15 @@ export function SegmentEditor({
             </fieldset>
           </Panel>
         </div>
-        {type !== "MANUAL" && <MatchPanel preview={preview} activity={activity} rules={rules} />}
+        {type !== "MANUAL" && <MatchPanel
+          preview={preview}
+          rules={rules}
+          reset={reset && { value: reset.value, apply: () => setRules(reset.rules) }}
+          writePost={() => setWriting(true)}
+        />}
       </div>
     </form>
+    {writing && <PostComposer onClose={() => setWriting(false)} />}
+    </>
   );
 }
