@@ -140,6 +140,7 @@ model User {
 
   accounts            OAuthAccount[]
   sessions            Session[]
+  passwordReset       PasswordReset?
   memberships         PublicationMember[]
   templates           Template[]
   authorProfiles      AuthorProfile[]
@@ -180,6 +181,19 @@ model Session {
 
   @@index([userId])
   @@map("sessions")
+}
+
+// The latest password reset link of a user. A new request replaces the row, using
+// the link deletes it. Only a hash of the token is stored.
+model PasswordReset {
+  userId      String   @id @map("user_id") @db.Uuid
+  tokenHash   String   @unique @map("token_hash")
+  requestedAt DateTime @map("requested_at") @db.Timestamptz(3)
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("password_resets")
 }
 
 // ─── Publications ────────────────────────────────────────────────────────────

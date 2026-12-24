@@ -54,6 +54,8 @@ Users sign up with **email and password** or **Google**. Code lives in `src/auth
 | --- | --- | --- |
 | `POST /v1/auth/signup` `{ email, password, name? }` | public, 5/min per IP | Creates the account, signs in, returns the user (409 if the email is taken) |
 | `POST /v1/auth/login` `{ email, password }` | public, 10/min per IP | Signs in, returns the user (401 "Incorrect email or password") |
+| `POST /v1/auth/forgot-password` `{ email }` | public, 5/min per IP | Emails a reset link if the account exists. Always 204 (503 when email is off) |
+| `POST /v1/auth/reset-password` `{ token, password }` | public, 10/min per IP | Sets the password and signs out every device (400 `password_reset_invalid` for an old or used link) |
 | `GET /v1/auth/providers` | public | Enabled OAuth providers (`["google"]` when configured) |
 | `GET /v1/auth/google?redirectTo=/path` | public | Redirects to Google |
 | `GET /v1/auth/google/callback` | public | Creates/links the user, sets cookies, redirects to the web app (`/onboarding` for new users, `/login?error=…` on failure) |
@@ -66,6 +68,7 @@ Users sign up with **email and password** or **Google**. Code lives in `src/auth
 - **Refresh token**: random, 30 days, `mb_refresh` cookie scoped to `/v1/auth`; only its SHA-256 hash is stored in `sessions`. Each refresh replaces it.
 - **Every route needs sign-in** (global `AuthGuard`) unless marked `@Public()`. Use `@CurrentUser()` to get `{ id, sessionId }`.
 - **Google + existing email**: signing in with Google links to an existing account with the same email. Sign-up emails aren't verified yet, so if that account's email was unverified, its password and sessions are removed (Google proved who owns the inbox).
+- **Password reset**: the emailed link works once, for 1 hour. A new link replaces the old one; repeat requests within a minute send nothing. It also verifies the email address, and lets Google-only users add a password (Google sign-in keeps working).
 - To turn Google on, set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env` and register the redirect URI shown in `.env.example`.
 
 ## API conventions
