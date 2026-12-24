@@ -5,6 +5,7 @@ import { WebsiteEnvironmentContext } from "@/puck/website/environment";
 import type { Article } from "@/puck/website/queries";
 import type { ArticleDocument } from "@/content/model";
 import { POST_PLACEHOLDER } from "@/puck/website/placeholder-articles";
+import { formsOnPage } from "@/lib/site-forms";
 import type { PublicPost, PublicSite } from "./site-api";
 
 const EMPTY: Data = { root: { props: {} }, content: [] };
@@ -84,6 +85,7 @@ export function SiteView({
         published: true,
         publicationSlug: site.publication.slug,
         onboardingFormBlockId,
+        forms: article ? {} : formsOnPage(site.website, pagePath),
         pagePath,
         parts: { header: parts.header ?? EMPTY, footer: parts.footer ?? EMPTY },
         pages: pages.map((page) => ({ id: page.id, name: page.title, path: page.path })),

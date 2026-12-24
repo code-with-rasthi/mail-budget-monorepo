@@ -46,6 +46,7 @@ export const navigation: { group: string; links: NavLink[] }[] = [
     group: "Website",
     links: [
       { label: "Website", href: "/dashboard/website", icon: "globe", needs: "website.edit" },
+      { label: "Messages", href: "/dashboard/messages", icon: "message", needs: "forms.read" },
       { label: "Web Templates", href: "/dashboard/web-templates", icon: "template", needs: "website.edit" },
     ],
   },

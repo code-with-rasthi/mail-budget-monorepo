@@ -44,12 +44,13 @@ test("each role's menu holds only the pages it can use", () => {
 });
 
 test("a hidden page can't be opened by its address either", () => {
-  for (const page of ["subscribers", "website", "web-templates", "email", "domains", "settings"])
+  for (const page of ["subscribers", "website", "messages", "web-templates", "email", "domains", "settings"])
     assert.equal(canOpen(as("Contributor"), "/dashboard/" + page), false, page);
   for (const page of ["", "/posts", "/email-templates", "/media", "/publications"])
     assert.equal(canOpen(as("Contributor"), "/dashboard" + page), true, page);
   assert.equal(canOpen(as("Member"), "/dashboard/domains"), false);
   assert.equal(canOpen(as("Member"), "/dashboard/settings"), true);
+  assert.equal(canOpen(as("Member"), "/dashboard/messages"), true);
   // Sample publications have no permissions and show everything.
   assert.equal(canOpen({}, "/dashboard/domains"), true);
 });
