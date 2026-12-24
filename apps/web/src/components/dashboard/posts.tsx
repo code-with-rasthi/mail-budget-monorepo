@@ -98,7 +98,7 @@ function NewPostForm({ publicationId, onClose }: { publicationId: string; onClos
   const [chosenTemplate, setChosenTemplate] = useState<string | null>(null);
   const ready = templates.state === "ready" ? templates : null;
   const defaultTemplate = ready?.selected;
-  const templateId = chosenTemplate ?? defaultTemplate?.id ?? "";
+  const templateId = chosenTemplate ?? defaultTemplate?.id ?? ready?.blank?.id ?? "";
 
   useEffect(() => {
     let active = true;
@@ -161,6 +161,7 @@ function NewPostForm({ publicationId, onClose }: { publicationId: string; onClos
             {ready && !templateId && <option value="">No email templates available</option>}
             {ready && (
               <>
+                {ready.blank && <option value={ready.blank.id}>Start from scratch</option>}
                 {!!ready.catalog.length && (
                   <optgroup label="Default templates">
                     {ready.catalog.map((template) => (

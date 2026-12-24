@@ -10,6 +10,134 @@ import { queryArticles } from "../puck/website/queries.ts";
 import { upgradeContentBranding } from "../puck/website/templates/cloudline/branding.ts";
 import { logoipsumNewsletterTemplate } from "./logoipsum-newsletter.ts";
 import { logoipsumSampleIssue } from "../puck/website/templates/logoipsum/article-preview.ts";
+import { insertNewsletterSection, newsletterSectionTemplates } from "./section-templates.ts";
+import { snapshotEmailSection, isSavedEmailSection, reusableEmailSection, savedSectionImages } from "./saved-email-section.ts";
+import { defaultEmailMasthead, emailHeaderBanner, postHeaderSection } from "../puck/newsletter/masthead.ts";
+import { clonePageData } from "../components/editor/workspace-model.ts";
+import { withoutPostEnvelope } from "../puck/newsletter/email-envelope.ts";
+import { localDateKey, reviewEmail, scheduleTime, testRecipients } from "./email-delivery.ts";
+import { postHasFirstName } from "../puck/shared/first-name.ts";
+
+test("send review checks the current draft and returns editable targets", () => {
+  const draft = structuredClone(logoipsumNewsletterTemplate);
+  draft.email.root.props.subjectOverride = "A different subject";
+  draft.email.root.props.preheaderOverride = "";
+  const banner = draft.email.content[0].props.content.find(({ type }) => type === "EmailImage");
+  banner.props.style.alt = "";
+  const button = { type: "EmailButton", props: { id: "check-this-button", name: "Main story link",
+    style: { url: "", label: "Read the story" } } };
+  draft.email.content[0].props.content.push(button);
+  const before = structuredClone(draft);
+  const result = reviewEmail(draft, logoipsumSampleIssue, undefined, "https://publication.test");
+  assert.equal(result.subject, "A different subject");
+  assert.equal(result.checks.find(({ kind }) => kind === "links").fix.blockId, button.props.id);
+  assert.equal(result.checks.find(({ kind }) => kind === "pictures").fix.blockId, banner.props.id);
+  assert.equal(result.checks.find(({ kind }) => kind === "envelope").tone, "warning");
+  assert.deepEqual(draft, before);
+});
+
+test("a hidden header is excluded from review and its references survive template cloning", () => {
+  const draft = structuredClone(logoipsumNewsletterTemplate);
+  const original = postHeaderLayout(draft.email);
+  const header = postHeaderSection(original);
+  const banner = emailHeaderBanner(original).banner;
+  banner.props.style.alt = "";
+  header.props.content.push(emailWidget("EmailUnsubscribe", "header-unsubscribe"));
+  draft.email = setPostHeaderVisible(original, false);
+  draft.email.content.pop();
+  const result = reviewEmail(draft, logoipsumSampleIssue, undefined, "https://publication.test");
+  assert.equal(result.checks.find(({ kind }) => kind === "pictures").tone, "pass");
+  assert.match(result.checks.find(({ kind }) => kind === "layout").detail, /Unsubscribe/);
+  const cloned = clonePageData(draft.email, "clone");
+  assert.equal(postHeaderSection(cloned), cloned.content[0]);
+  assert.equal(cloned.root.props.showHeader, false);
+  assert.equal(emailHeaderBanner(cloned).banner.props.src, banner.props.src);
+  assert.notEqual(emailHeaderBanner(cloned).banner.props.id, banner.props.id);
+});
+
+test("missing unsubscribe is a blocking layout check", () => {
+  const draft = structuredClone(logoipsumNewsletterTemplate);
+  draft.email.content.pop();
+  const result = reviewEmail(draft, logoipsumSampleIssue, undefined, "https://publication.test");
+  assert.equal(result.checks.find(({ kind }) => kind === "layout").tone, "blocking");
+  assert.match(result.checks.find(({ kind }) => kind === "layout").detail, /Unsubscribe/);
+});
+
+test("test recipients are normalized and reject invalid or duplicate addresses", () => {
+  assert.deepEqual(testRecipients([" editor@example.test ", "review@example.test"]), { addresses: ["editor@example.test", "review@example.test"] });
+  assert.match(testRecipients(["Editor@example.test", "editor@example.test"]).error, /once/);
+  assert.match(testRecipients(["editor@example.test,other@example.test"]).error, /valid email/);
+  assert.match(testRecipients(["editor@example.test", ""]).error, /valid email/);
+});
+
+test("schedule uses the chosen time zone and rejects past, skipped, and repeated times", () => {
+  const now = Date.parse("2027-01-01T00:00:00Z");
+  assert.deepEqual(scheduleTime("2027-01-14", "09:00", "Asia/Karachi", now), {
+    scheduledAt: "2027-01-14T04:00:00.000Z", timeZone: "Asia/Karachi",
+  });
+  assert.equal(localDateKey(new Date("2027-01-01T03:00:00Z"), "America/New_York"), "2026-12-31");
+  assert.match(scheduleTime("2026-12-31", "09:00", "UTC", now).error, /future/);
+  assert.match(scheduleTime("2027-02-31", "09:00", "UTC", now).error, /valid date/);
+  assert.match(scheduleTime("2027-03-14", "02:30", "America/New_York", now).error, /skipped or repeated/);
+  assert.match(scheduleTime("2027-11-07", "01:30", "America/New_York", now).error, /skipped or repeated/);
+});
+
+test("saved email sections preserve nested layout, with optional authored content", () => {
+  const source = structuredClone(newsletterSectionTemplates.find(({ id }) => id === "side-story").section);
+  const columns = source.props.content[0];
+  const picture = columns.props.left[0];
+  picture.props.src = "/private-photo.jpg";
+  picture.props.crop = { src: "/private-original.jpg", x: 0, y: 0.25, width: 1, height: 0.75 };
+  picture.props.href = "https://publication.test/private-link";
+  picture.props.style.alt = "Private photo description";
+  picture.props.style.backgroundImageMobile = "/private-mobile.jpg";
+  const copy = columns.props.right[1];
+  copy.props.name = "Private name";
+  copy.props.text = "Private copy";
+  copy.props.inlineContent = { html: '<ul><li><strong>Private item</strong> <a href="https://example.com/private-link">Private link</a></li></ul>' };
+  const original = structuredClone(source);
+  const appearance = { colors: [], headingFont: "Georgia" };
+  const layout = snapshotEmailSection(source, false, appearance);
+  const withContent = snapshotEmailSection(source, true, appearance);
+  const layoutColumns = layout.props.content[0];
+  assert.deepEqual(layoutColumns.props.columnLayout, columns.props.columnLayout);
+  assert.equal(layoutColumns.props.stackOnMobile, true);
+  assert.equal(layoutColumns.props.right[0].props.style.font, "Georgia");
+  assert.equal(layoutColumns.props.right[0].props.style.useEmailFont, false);
+  assert.match(layoutColumns.props.right[1].props.inlineContent.html, /^<ul><li><strong>Your text here<\/strong> <u>Your text here<\/u><\/li><\/ul>$/);
+  assert.doesNotMatch(JSON.stringify(layout), /private|Private/);
+  assert.deepEqual(savedSectionImages(layout), []);
+  assert.deepEqual(savedSectionImages(withContent), ["/private-photo.jpg"]);
+  assert.deepEqual(withContent.props.content[0].props.left[0].props.crop, picture.props.crop);
+  assert.equal(withContent.props.content[0].props.left[0].props.href, picture.props.href);
+  assert.equal(withContent.props.content[0].props.right[1].props.text, "Private copy");
+  assert.deepEqual(source, original);
+});
+
+test("layout-only headers drop custom logo assets and saved copies receive new nested ids", () => {
+  const source = structuredClone(newsletterSectionTemplates.find(({ id }) => id === "color-header").section.props.content[0]);
+  source.props.masthead = { ...defaultEmailMasthead, logoSource: "custom", logoSrc: "/my-logo.png", lineLogoSrc: "/credit.png",
+    words: "A custom line", strength: 71, logoSize: 54 };
+  source.props.bannerStyle = { paddingLeft: 6, borderColor: "#2370D5", borderWidth: 2, radius: 15 };
+  const root = reusableEmailSection(source);
+  const snapshot = snapshotEmailSection(root, false, { colors: [{ source: "#2370D5", value: "#FF7045" }] });
+  assert.ok(isSavedEmailSection({ id: "example", name: "Header layout", includeContent: false, section: snapshot }));
+  const props = snapshot.props.content[0].props;
+  assert.equal(props.masthead.logoSize, 54);
+  assert.equal(props.masthead.strength, 71);
+  assert.deepEqual(props.bannerStyle, { ...source.props.bannerStyle, borderColor: "#FF7045" });
+  assert.doesNotMatch(JSON.stringify(snapshot), /my-logo|credit.png|A custom line/);
+  const preset = { name: "Header layout", section: snapshot, category: "Saved" };
+  const first = insertNewsletterSection({ root: { props: {} }, content: [] }, preset, 0);
+  const second = insertNewsletterSection(first, preset, 1);
+  assert.notEqual(second.content[0].props.id, second.content[1].props.id);
+  assert.notEqual(second.content[0].props.content[0].props.id, second.content[1].props.content[0].props.id);
+  second.content[0].props.content[0].props.masthead.logoSize = 80;
+  second.content[0].props.content[0].props.bannerStyle.paddingLeft = 16;
+  assert.equal(second.content[1].props.content[0].props.bannerStyle.paddingLeft, 6);
+  assert.equal(second.content[1].props.content[0].props.masthead.logoSize, 54);
+  assert.equal(props.masthead.logoSize, 54);
+});
 
 test("Cloudline content migration preserves author references and custom content while moving bundled assets", () => {
   const source = upgradeAuthors(library());
@@ -197,7 +325,14 @@ test("local drafts preserve edited samples and skip untouched preview posts", ()
   stored.activeNewsletter = `post:${stored.records[1].id}`;
   const before = structuredClone(stored);
   const loaded = localDraftLibrary(stored);
-  assert.deepEqual(loaded.records[0], changed);
+  assert.deepEqual(loaded.records[0], {
+    ...changed,
+    draft: {
+      ...changed.draft,
+      emailSubject: changed.draft.title,
+      emailPreheader: changed.draft.excerpt,
+    },
+  });
   assert.equal(loaded.records.length, 2);
   assert.deepEqual(loaded.records[1].draft.body, written.draft.body);
   assert.equal(loaded.records[1].draft.title, written.draft.title);
@@ -222,6 +357,21 @@ test("all shared demo covers and author avatars are bundled local SVG placeholde
   }
 });
 import { contentUrl, normalizedBodyStyle, renderBody, renderRichText } from "./render.ts";
+
+test("inline font, size and color render safely in web and email with palette links intact", () => {
+  const source = '<span data-budgetly-font="Georgia" onclick="alert(1)"><span data-budgetly-size="24px"><span data-budgetly-color="#2370D5" style="position:fixed">Styled</span> <span data-budgetly-color="#2370D5FF">Independent</span></span></span>';
+  const palette = { colors: [{ source: "#2370D5", value: "#7B3030" }] };
+  for (const email of [false, true]) {
+    const html = renderRichText(source, { email, palette });
+    assert.match(html, /font-family:Georgia,\s*serif;/);
+    assert.match(html, /font-size:24px;/);
+    assert.match(html, /color:#7B3030;/);
+    assert.match(html, /color:#2370D5;/);
+    assert.doesNotMatch(html, /onclick|position:fixed|#2370D5FF;/);
+  }
+  const unsafe = renderRichText('<span data-budgetly-font="Arial;position:fixed">Unsafe</span><span data-budgetly-size="9999px">Huge</span>');
+  assert.doesNotMatch(unsafe, /<span|style="/);
+});
 
 test("shared buttons keep their legacy colors and render authored colors in Email and Web", () => {
   const props = {
@@ -254,9 +404,12 @@ import {
   validLibrary,
 } from "./library.ts";
 import { articleEmailTemplate, linkBlankButtons, prepareArticleEmail } from "./email-template.ts";
+import { emailWidget, postHeaderLayout, postSections, setPostHeaderVisible } from "../puck/newsletter/post-sections.ts";
+import { hasUnsubscribe } from "../puck/newsletter/widgets.ts";
 import { emailStyle, renderNewsletter } from "../puck/newsletter/render.ts";
 import {
   blankNewsletterDesign,
+  validateDesign,
   createPostFromTemplate,
   newsletterBody,
   saveNewsletterTemplate,
@@ -267,6 +420,29 @@ import {
 const block = (type, id, props = {}) => ({
   type,
   props: { id, name: id, style: { ...defaultBodyStyle }, ...props },
+});
+test("cropped article pictures render the new source in both channels", () => {
+  const image = block("BodyImage", "crop", { src: "/crop.jpg", alt: "Cropped picture", crop: {
+    src: "/original.jpg", x: 0, y: 0.25, width: 1, height: 0.75,
+  } });
+  const data = { root: { props: {} }, content: [image] };
+  for (const target of ["web", "email"]) {
+    const result = renderBody(data, target, "https://publication.test");
+    assert.match(result.html, /\/crop\.jpg" alt="Cropped picture"/);
+    assert.doesNotMatch(result.html, /original\.jpg/);
+    assert.deepEqual(result.issues, []);
+  }
+});
+test("article image links are rendered and validated in both web and email", () => {
+  const image = block("BodyImage", "picture", { src: "https://publication.test/photo.jpg", alt: "Photo", href: "https://publication.test/story" });
+  for (const target of ["web", "email"]) {
+    const doc = { root: { props: {} }, content: [image] };
+    assert.match(renderBody(doc, target).html, /<a href="https:\/\/publication\.test\/story"[^>]*><img/);
+    const invalid = { ...doc, content: [{ ...image, props: { ...image.props, href: "javascript:alert(1)" } }] };
+    const result = renderBody(invalid, target);
+    assert.ok(result.issues.some(({ message }) => message.includes("image link URL")));
+    assert.doesNotMatch(result.html, /href="javascript:/);
+  }
 });
 const body = () => ({
   root: { props: {} },
@@ -495,6 +671,116 @@ const design = () => ({
   body: body(),
   email: articleEmailTemplate(template()),
 });
+test("all starters share one editable story and isolate the email sections from the website", async () => {
+  const { avenueNewsletterTemplate } = await import("./avenue-newsletter.ts");
+  const { aeraNewsletterTemplate } = await import("./aera-newsletter.ts");
+  const { formaNewsletterTemplate } = await import("./forma-newsletter.ts");
+  for (const starter of [blankNewsletterDesign(), logoipsumNewsletterTemplate,
+    avenueNewsletterTemplate, aeraNewsletterTemplate, formaNewsletterTemplate]) {
+    validateDesign(starter);
+    const { email } = starter;
+    assert.deepEqual(email.content.map((node) => node.type),
+      ["EmailSection", "EmailArticleBody", "EmailSection"], starter.name);
+    assert.equal(email.root.props.layoutVersion, 2);
+    assert.equal(hasUnsubscribe(email.content[2].props.content), true);
+    assert.doesNotMatch(JSON.stringify(email), /"type":"Email(Header|Footer)"/);
+    const story = { ...article(), emailTemplate: email };
+    story.body.content[0].props.html = "<p>One change in both views</p>";
+    const source = library();
+    source.records[0].draft = story;
+    assert.ok(validLibrary(source), starter.name);
+    const prepared = prepareArticleEmail(story, email, "https://publication.example", "2026-12-08", {
+      publication: { name: "Test publication", mailingAddress: "123 Editorial Lane" },
+      unsubscribeUrl: "https://publication.example/leave/reader",
+    });
+    assert.equal(prepared.subject, story.title);
+    assert.equal(prepared.preheader, story.excerpt);
+    assert.equal(prepared.html.match(/One change in both views/g)?.length, 1);
+    assert.match(prepared.html, /123 Editorial Lane/);
+    assert.match(prepared.html, /href="https:\/\/publication.example\/leave\/reader"/);
+    const web = renderBody(story.body, "web").html;
+    assert.match(web, /One change in both views/);
+    assert.doesNotMatch(web, /123 Editorial Lane|Unsubscribe/);
+  }
+});
+
+test("section templates insert independent email blocks without changing the article or moving its body", () => {
+  const starter = blankNewsletterDesign();
+  const ids = (node) => [node.props.id, ...["content", "left", "right", "third", "fourth"].flatMap((slot) =>
+    (node.props[slot] ?? []).flatMap(ids),
+  )];
+  for (const preset of newsletterSectionTemplates) {
+    const original = structuredClone(preset.section);
+    const first = insertNewsletterSection(starter.email, preset, 1);
+    const second = insertNewsletterSection(first, preset, 3);
+    assert.equal(first.root, starter.email.root);
+    assert.equal(first.content[2], starter.email.content[1]);
+    assert.equal(second.content[2], starter.email.content[1]);
+    assert.equal(second.content[1].props.name, preset.name);
+    const allIds = second.content.flatMap(ids);
+    assert.equal(new Set(allIds).size, allIds.length, preset.name);
+    assert.deepEqual(preset.section, original);
+    assert.equal(starter.email.content.length, 3);
+    validateDesign({ ...starter, email: second });
+    const rendered = renderNewsletter(second, {
+      article: article(), baseUrl: "https://publication.example",
+      publication: { name: "Test publication", mailingAddress: "123 Editorial Lane" },
+    });
+    assert.deepEqual(rendered.issues, [], preset.name);
+    assert.equal(rendered.subject, article().title);
+  }
+});
+
+test("a missing unsubscribe widget blocks email export and template saves but allows web-only publishing", () => {
+  const starter = blankNewsletterDesign();
+  const columns = block("EmailColumns", "columns", {
+    columnLayout: { desktop: [50, 50] }, left: [], right: [],
+    third: [emailWidget("EmailUnsubscribe", "hidden")],
+  });
+  starter.email.content[2].props.content = [columns];
+  assert.equal(hasUnsubscribe(starter.email.content), false);
+  assert.throws(() => validateDesign(starter), /Unsubscribe/);
+  assert.throws(() => prepareArticleEmail(article(), starter.email, "https://example.com", "2026-12-08"), /Unsubscribe/);
+  const source = library();
+  Object.assign(source.records[0].draft, { sendEmail: false, emailTemplate: starter.email });
+  assert.ok(publishArticle(source, "one").records[0].published);
+  columns.props.right = [block("EmailContainer", "links", {
+    content: [emailWidget("EmailUnsubscribe", "leave", {}, "Leave this list")],
+  })];
+  validateDesign(starter);
+  const result = renderNewsletter(starter.email, { article: article() });
+  assert.deepEqual(result.issues, []);
+  assert.match(result.html, /href="{{unsubscribe_url}}"[^>]*>Leave this list/);
+});
+
+test("the text-only AERA header keeps its original columns, typography and credit", async () => {
+  const { aeraNewsletterTemplate } = await import("./aera-newsletter.ts");
+  const source = aeraNewsletterTemplate.email;
+  const layout = postHeaderLayout(source);
+  assert.equal(postHeaderSection(layout), source.content[0]);
+  assert.equal(emailHeaderBanner(layout), undefined);
+  const context = { body: aeraNewsletterTemplate.body, baseUrl: "https://publication.example" };
+  const original = renderNewsletter(source, context);
+  const hidden = setPostHeaderVisible(layout, false);
+  assert.doesNotMatch(renderNewsletter(hidden, context).html, /Powered by/);
+  assert.deepEqual(renderNewsletter(setPostHeaderVisible(hidden, true), context), original);
+});
+
+test("opening a legacy post converts its layout once and preserves the original design", () => {
+  const legacy = articleEmailTemplate(template());
+  const original = structuredClone(legacy);
+  const migrated = postSections(legacy);
+  assert.deepEqual(legacy, original);
+  assert.equal(postSections(migrated), migrated);
+  assert.deepEqual(migrated.content.map((node) => node.type),
+    ["EmailSection", "EmailArticleBody", "EmailSection"]);
+  assert.equal(hasUnsubscribe(migrated.content), true);
+  const html = renderNewsletter(migrated, { article: article() }).html;
+  assert.match(html, /Cloudline/);
+  assert.match(html, /Publication details/);
+  assert.equal(html.match(/Left content/g)?.length, 1);
+});
+
 const newRecord = (id) => ({
   id,
   placeholder: false,
@@ -580,11 +866,8 @@ test("Logoipsum's sample issue applies email canvas styling around its shared ed
   const web = renderBody(issue.body, "web");
   assert.deepEqual(email.issues, []);
   assert.deepEqual(web.issues, []);
-  assert.deepEqual(template.email.content.map((block) => block.type), ["EmailHeader", "EmailArticleBody", "EmailFooter"]);
-  assert.deepEqual(
-    Object.entries(template.email.root.props.articleHeader).filter(([, shown]) => shown).map(([name]) => name),
-    ["cover", "readOnline"],
-  );
+  assert.deepEqual(template.email.content.map((block) => block.type), ["EmailSection", "EmailArticleBody", "EmailSection"]);
+  assert.deepEqual(template.email.content[0].props.content.map((node) => node.type), ["EmailReadOnline", "EmailImage"]);
   const banner = origin + "/templates/logoipsum/newsletter/logoipsum-newsletter-banner.png";
   assert.ok(email.html.includes(banner));
   assert.doesNotMatch(web.html, /logoipsum-newsletter-banner/);
@@ -631,6 +914,28 @@ test("Logoipsum's sample issue applies email canvas styling around its shared ed
   const solid = renderBody(fallback, "email", origin);
   assert.match(solid.html, /background-color:#3B1716;[^>]*>[^]*Quick Hits/);
   assert.doesNotMatch(solid.html, /linear-gradient|position:absolute/);
+});
+
+test("post dividers keep their label typography, line settings and four padding sides in both views", () => {
+  const style = { ...defaultBodyStyle, dividerStyle: "dashed", dividerWidth: 65, borderWidth: 3,
+    borderColor: "#173052", font: "Georgia", fontStyle: "italic", fontWeight: 700,
+    fontSize: 14, color: "#123456", background: "#EFF7FF",
+    paddingTop: 30, paddingRight: 12, paddingBottom: 0, paddingLeft: 24 };
+  const item = block("BodyDivider", "rule", { label: "News & notes", style });
+  const draft = { root: { props: {} }, content: [item] };
+  const saved = JSON.parse(JSON.stringify(draft));
+  for (const view of ["web", "email"]) {
+    const rendered = renderBody(saved, view);
+    assert.deepEqual(rendered.issues, []);
+    assert.match(rendered.html, /padding:30px 12px 0px 24px;background-color:#EFF7FF;/);
+    assert.match(rendered.html, /align="center" width="65%" style="width:65%;margin:0 auto;"/);
+    assert.equal(rendered.html.match(/border-top:3px dashed #173052;/g)?.length, 2);
+    assert.match(rendered.html, /font-family:Georgia,serif;font-style:italic;font-size:14px;[^"]*color:#123456;[^"]*font-weight:700;[^"]*">News &amp; notes/);
+    saved.content[0].props.label = "";
+    assert.match(renderBody(saved, view).html, /border-top:3px dashed #173052;margin:0 auto;width:65%;/);
+    saved.content[0].props.label = item.props.label;
+  }
+  assert.deepEqual(saved, draft);
 });
 
 test("Avenue shares its editable dividers and serif headings across email and web", async () => {
@@ -758,7 +1063,80 @@ test("published posts and prepared emails retain the selected template snapshot"
     invalid.records[1].draft.emailTemplate.content.filter(
       (node) => node.type !== "EmailArticleBody",
     );
-  assert.throws(() => publishArticle(invalid, "two"), /Newsletter body/);
+  assert.throws(() => publishArticle(invalid, "two"), /Article Content/);
+});
+
+test("published post images retain responsive web styling and a separate email width", () => {
+  const source = library();
+  const image = block("BodyImage", "styled-picture", {
+    src: "/crop.jpg",
+    alt: "A cropped picture",
+    href: "https://publication.example/story",
+    emailWidth: 280,
+    style: { ...defaultBodyStyle, radius: 14, align: "right", padding: 8, borderWidth: 2, borderColor: "#123456" },
+    webFrame: {
+      width: 640,
+      height: 360,
+      fit: "Contain",
+      opacity: 80,
+      shadow: "Soft",
+      responsive: { tablet: { width: 480 }, mobile: { width: 0, height: 0 } },
+    },
+  });
+  source.records[0].draft.body.content.push(image);
+  const published = publishArticle(source, "one", "https://publication.example").records[0].published;
+  const web = renderBody(published.body, "web");
+  assert.deepEqual(web.issues, []);
+  assert.match(web.html, /border:2px solid #123456;border-radius:14px/);
+  assert.match(web.html, /<img src="\/crop\.jpg" alt="A cropped picture" class="post-image-frame"/);
+  assert.match(web.html, /--post-image-desktop-width:640px;--post-image-desktop-height:360px;--post-image-desktop-object-fit:contain;--post-image-desktop-opacity:0\.8/);
+  assert.match(web.html, /--post-image-tablet-width:480px;--post-image-tablet-height:360px/);
+  assert.match(web.html, /--post-image-mobile-width:100%;--post-image-mobile-height:auto/);
+  assert.match(web.html, /width:var\(--post-image-width, var\(--post-image-desktop-width\)\)/);
+  assert.doesNotMatch(web.html, /280px/);
+
+  const email = renderNewsletter(articleEmailTemplate(template()), {
+    article: published,
+    baseUrl: "https://publication.example",
+  });
+  assert.deepEqual(email.issues, []);
+  assert.match(email.html, /border:2px solid #123456;border-radius:14px/);
+  assert.match(email.html, /<table role="presentation" width="280" align="right"/);
+  assert.match(email.html, /<a href="https:\/\/publication\.example\/story"[^>]*><img src="https:\/\/publication\.example\/crop\.jpg" alt="A cropped picture" width="280" style="display:block;width:100%;height:auto;border-radius:14px;/);
+  assert.doesNotMatch(email.html, /post-image-frame|--post-image-|object-fit:contain/);
+});
+
+test("the post first-name field previews the sample, exports the fallback, and stays with its original block", () => {
+  const html = '<p>Hello <strong><budgetly-first-name data-owner="greeting" data-fallback="friend &amp; neighbor">dear reader</budgetly-first-name></strong>!</p>';
+  const greeting = block("BodyText", "greeting", { html });
+  const duplicate = block("BodyText", "greeting-copy", { html });
+  const source = { ...article(), body: { root: { props: {} }, content: [greeting, duplicate] } };
+  const templateData = articleEmailTemplate(template());
+  assert.equal(postHasFirstName(source.body, templateData), true);
+  assert.equal(postHasFirstName({ ...source.body, content: [duplicate] }, templateData), false);
+
+  const publishedBody = renderBody(source.body, "web").html;
+  const delivered = prepareArticleEmail(source, templateData, "https://publication.example", source.publishedAt).html;
+  for (const output of [publishedBody, delivered]) {
+    assert.match(output, /Hello <strong>friend &amp; neighbor<\/strong>!/);
+    assert.match(output, /Hello <strong>dear reader<\/strong>!/);
+    assert.doesNotMatch(output, /budgetly-first-name|data-fallback/);
+  }
+  const preview = renderNewsletter(templateData, { article: source, firstName: "Sara <reader>" }).html;
+  assert.match(preview, /Hello <strong>Sara &lt;reader&gt;<\/strong>!/);
+  assert.doesNotMatch(preview, /friend &amp; neighbor/);
+  assert.match(renderRichText(html, { blockId: "greeting", canvas: true }), /<budgetly-first-name data-owner="greeting"/);
+  const headingBody = { ...source.body, content: [block("BodyHeading", "greeting", { level: "h2", html })] };
+  assert.match(renderBody(headingBody, "web").html, /<h2[^>]*>Hello <strong>friend &amp; neighbor<\/strong>!<\/h2>/);
+  for (const type of ["EmailHeading", "EmailText"]) {
+    const layout = { ...templateData, content: [
+      { type, props: { id: "greeting", name: "Greeting", text: "Hello dear reader!", inlineContent: { html }, style: emailStyle() } },
+      ...templateData.content,
+    ] };
+    const result = renderNewsletter(layout, { article: { ...source, body: body() }, firstName: "Sara" });
+    assert.deepEqual(result.issues, []);
+    assert.match(result.html, /Hello <strong>Sara<\/strong>!/);
+  }
 });
 test("saved template libraries roundtrip with drafts, selection and legacy compatibility", () => {
   const storage = memoryStorage(),
@@ -782,7 +1160,7 @@ test("saved template libraries roundtrip with drafts, selection and legacy compa
   duplicate.templates.push(duplicate.templates[0]);
   assert.equal(validLibrary(duplicate), false);
 });
-test("newsletter import keeps bold copy and nested column content editable", () => {
+test("newsletter import keeps bold copy, nested columns and divider styling editable", () => {
   const source = template();
   source.content[1].props.style = emailStyle({ weight: "Bold" });
   source.content.splice(2, 0, {
@@ -805,10 +1183,16 @@ test("newsletter import keeps bold copy and nested column content editable", () 
       right: [],
     },
   });
+  source.content.splice(3, 0, block("EmailDivider", "old-divider", {
+    style: emailStyle({ dividerWidth: 60, dividerStyle: "dotted", borderColor: "#123456",
+      borderWidth: 2, padding: 0, paddingTop: 15, paddingLeft: 6 }),
+  }));
   const converted = newsletterBody(source);
   assert.ok(converted.content[0].props.html.includes("<strong>Example story to replace</strong>"));
   assert.equal(converted.content[1].type, "BodyColumns");
   assert.ok(converted.content[1].props.left[0].props.html.includes("Left story"));
+  assert.equal(converted.content[2].type, "BodyDivider");
+  assert.match(renderBody(converted, "web").html, /padding:15px 0px 0px 6px;[^"]*"><hr style="border:0;border-top:2px dotted #123456;margin:0 auto;width:60%;/);
   assert.equal(validBody(converted), true);
 });
 
@@ -833,8 +1217,9 @@ test("one body renders formatted content in web and email with independent layou
   assert.ok(!email.html.includes("display:grid"));
   assert.ok(email.html.includes('role="presentation"'));
   assert.ok(email.html.includes("{{unsubscribe_url}}"));
-  assert.ok(email.html.includes("<title>Your weekly story</title>"));
-  assert.ok(email.html.includes("Read on"));
+  assert.ok(email.html.includes("<title>A shared story</title>"));
+  assert.match(email.html, /mso-hide:all;">Demo<\/div>/);
+  assert.doesNotMatch(email.html, /Your weekly story|Read on<\/div>/);
   source.body.content[0].props.html = "<p>A new shared paragraph</p>";
   assert.ok(renderBody(source.body, "web").html.includes("A new shared paragraph"));
   assert.ok(
@@ -847,6 +1232,95 @@ test("one body renders formatted content in web and email with independent layou
     "<p>Shared <strong>story</strong> &amp; ideas.</p>",
   );
 });
+test("post emails use the latest title and excerpt even with legacy or template overrides", () => {
+  const layout = articleEmailTemplate(template());
+  const source = { ...article(), title: "Tom & Ana", excerpt: "A <new> idea & more" };
+  const preview = renderNewsletter(layout, { article: source });
+  assert.equal(preview.subject, source.title);
+  assert.equal(preview.preheader, source.excerpt);
+  assert.match(preview.html, /<title>Tom &amp; Ana<\/title>/);
+  assert.match(preview.html, /mso-hide:all;">A &lt;new&gt; idea &amp; more<\/div>/);
+
+  const draft = updateArticleDraft(library(), source.id, { ...source, title: "Revised", excerpt: "" });
+  const edited = draft.records[0].draft;
+  assert.equal(edited.emailSubject, "Revised");
+  assert.equal(edited.emailPreheader, "");
+  const cleared = renderNewsletter(layout, { article: { ...source, excerpt: "" } });
+  assert.equal(cleared.preheader, "");
+  assert.match(cleared.html, /mso-hide:all;"><\/div>/);
+
+  const published = publishArticle(library(), "one").records[0].published;
+  assert.equal(published.emailSubject, published.title);
+  assert.equal(published.emailPreheader, published.excerpt);
+  const sample = renderNewsletter(layout, { article: source, templatePreview: true });
+  assert.equal(sample.subject, source.emailSubject);
+  assert.equal(sample.preheader, source.emailPreheader);
+  const welcome = renderNewsletter(layout, { body: source.body });
+  assert.equal(welcome.subject, layout.root.props.subject);
+  assert.equal(welcome.preheader, layout.root.props.preheader);
+});
+
+// The inbox subject and hidden preheader precede the visible email layout.
+const visibleEmail = (html) => html.slice(html.indexOf("<table"));
+
+test("custom inbox text persists independently of the post title and excerpt", () => {
+  const source = library();
+  const original = source.records[0].draft;
+  const emailTemplate = blankNewsletterDesign().email;
+  Object.assign(emailTemplate.root.props, { subjectOverride: "An inbox-only subject", preheaderOverride: "" });
+  const edited = updateArticleDraft(source, source.records[0].id, {
+    ...original, emailTemplate, title: "New web title", excerpt: "New web excerpt",
+  }).records[0].draft;
+  const reloaded = JSON.parse(JSON.stringify(edited));
+  assert.equal(reloaded.emailSubject, "An inbox-only subject");
+  assert.equal(reloaded.emailPreheader, "");
+  assert.deepEqual(postChanges(original, edited, new Set()).emailLayout, emailTemplate);
+  const snapshot = prepareArticleEmail(reloaded, emailTemplate, "https://publication.example", "2026-12-08");
+  assert.equal(snapshot.subject, "An inbox-only subject");
+  assert.equal(snapshot.preheader, "");
+  assert.match(snapshot.html, /<title>An inbox-only subject<\/title>/);
+  const reset = withoutPostEnvelope(emailTemplate);
+  const automatic = renderNewsletter(reset, { article: edited });
+  assert.equal(automatic.subject, "New web title");
+  assert.equal(automatic.preheader, "New web excerpt");
+  assert.equal(emailTemplate.root.props.subjectOverride, "An inbox-only subject");
+});
+
+test("email-wide style affects templates and shared story output while preserving block overrides and web rendering", () => {
+  const source = article();
+  source.body = { root: { props: {} }, content: [
+    { type: "BodyHeading", props: { id: "heading", html: "A themed headline", level: "h2", style: { color: "#243247" } } },
+    { type: "BodyText", props: { id: "paragraph", html: '<p>Body with <a href="https://example.com">a link</a></p>', style: { color: "#243247" } } },
+    { type: "BodyText", props: { id: "custom", html: "Custom type", style: { font: "Georgia", color: "#A12050" } } },
+  ] };
+  const email = blankNewsletterDesign().email;
+  email.content[0].props.content.push({
+    type: "EmailText", props: { id: "custom-font", text: "Email override", style: emailStyle({ font: "Arial", useEmailFont: false }) },
+  });
+  const appearance = {
+    colors: [
+      { source: "#FFFFFF", value: "#FFF4DB" },
+      { source: "#243247", value: "#581631" },
+      { source: "#2370D5", value: "#23553A" },
+    ],
+    headingFont: "Outfit",
+    bodyFont: "Verdana",
+  };
+  email.root.props.emailAppearance = appearance;
+  const original = structuredClone(email);
+  const themed = renderNewsletter(email, { article: source }).html;
+  assert.match(themed, /font-family:Outfit, Arial, sans-serif;[^>]*>A themed headline|font-family:Outfit, Arial, sans-serif;[^>]*><h2[^>]*>A themed headline/);
+  assert.match(themed, /font-family:Verdana, sans-serif;[^>]*color:#581631/);
+  assert.match(themed, /background-color:#FFF4DB/);
+  assert.match(themed, /style="color:#23553A;text-decoration:underline;">a link/);
+  assert.match(themed, /font-family:Georgia,serif;[^>]*color:#A12050/);
+  assert.match(themed, /font-family:Arial, sans-serif;[^>]*>Email override/);
+  assert.match(themed, /fonts.googleapis.com\/css2\?family=Outfit/);
+  assert.deepEqual(email, original);
+  assert.deepEqual(renderBody(source.body, "web", undefined, undefined, undefined, false, undefined,
+    { emailAppearance: appearance }), renderBody(source.body, "web"));
+});
+
 test("email metadata moves to one header and keeps legacy visibility and the shared body", () => {
   const source = {
     ...article(),
@@ -861,7 +1335,7 @@ test("email metadata moves to one header and keeps legacy visibility and the sha
   story.props.showMeta = false;
   const before = structuredClone(email);
   const legacy = renderNewsletter(email, { article: source }).html;
-  assert.doesNotMatch(legacy, /A shared story|Demo author/);
+  assert.doesNotMatch(visibleEmail(legacy), /A shared story|Demo author/);
   assert.match(legacy, /Left content/);
   assert.deepEqual(email, before);
 
@@ -871,9 +1345,10 @@ test("email metadata moves to one header and keeps legacy visibility and the sha
   };
   const { html, issues } = renderNewsletter(email, { article: source, baseUrl: "https://example.com" });
   assert.deepEqual(issues, []);
-  assert.equal((html.match(/A shared story/g) ?? []).length, 1);
-  assert.ok(html.indexOf("A shared story") < html.indexOf("Left content"));
-  assert.match(html, /A &lt;useful&gt; preview/);
+  const visible = visibleEmail(html);
+  assert.equal((visible.match(/A shared story/g) ?? []).length, 1);
+  assert.ok(visible.indexOf("A shared story") < visible.indexOf("Left content"));
+  assert.match(visible, /A &lt;useful&gt; preview/);
   assert.match(html.replace(/<[^>]+>/g, ""), /Demo author \| Dec 8, 2026 · 3 min read/);
   assert.doesNotMatch(html, /Ideas, Guides/);
   assert.match(html, /https:\/\/example\.mailbudget\.app\/articles\/shared-story/);
@@ -897,7 +1372,7 @@ test("email header fields keep separate styles when toggled and leave the shared
   assert.doesNotMatch(before, /3 min read/);
 
   email.root.props.articleHeader.subtitle = false;
-  assert.doesNotMatch(render(), /An individual subtitle/);
+  assert.doesNotMatch(visibleEmail(render()), /An individual subtitle/);
   assert.equal(email.root.props.articleHeaderStyles.subtitle.fontSize, 19);
   email.root.props.articleHeader.subtitle = true;
   assert.equal(render(), before);
@@ -1112,6 +1587,17 @@ test("body validation protects structure, IDs, depth and library ownership", () 
   assert.equal(validLibrary(source), false);
   assert.equal(validLibrary({ version: 1, records: [] }), true);
 });
+test("formatted article headings preserve their level and inline markup across both views", () => {
+  const data = { root: { props: {} }, content: [
+    block("BodyHeading", "lead", { level: "h4", html: '<p>A <a href="/story"><u><s>linked</s></u></a> title</p>' }),
+  ] };
+  for (const target of ["web", "email"]) {
+    const { html } = renderBody(data, target, "https://example.org");
+    assert.match(html, /<h4 [^>]*>A <a [^>]*><u><s>linked<\/s><\/u><\/a> title<\/h4>/);
+    assert.ok(html.includes(target === "email" ? 'href="https://example.org/story"' : 'href="/story"'));
+  }
+});
+
 test("rich text preserves formatting and safely rebuilds text and links", () => {
   const unsafe =
     '<p onclick="bad()">A &amp; B <strong>bold</strong><a href="java&#x73;cript:alert(1)">bad</a><img src=x onerror=bad()><script>alert(1)</script></p>';
@@ -1223,6 +1709,10 @@ test("prepared email payload freezes content and template from later edits", () 
   source.body.content = [];
   layout.content = [];
   assert.equal(snapshot.article.title, "A shared story");
+  assert.equal(snapshot.subject, "A shared story");
+  assert.equal(snapshot.preheader, "Demo");
+  assert.equal(snapshot.article.emailSubject, snapshot.subject);
+  assert.equal(snapshot.article.emailPreheader, snapshot.preheader);
   assert.ok(snapshot.article.body.content.length);
   assert.equal(snapshot.template.content.length, 3);
   assert.ok(snapshot.html.includes("Shared <strong>story"));
@@ -1267,8 +1757,8 @@ test("API posts map to editor articles, and saving sends only the fields that ch
     excerpt: "",
     coverUrl: null,
     body: { root: { props: {} }, content: [] },
-    emailSubject: "",
-    emailPreheader: "",
+    emailSubject: "Outdated subject",
+    emailPreheader: "Outdated preview",
     emailLayout: null,
     featured: false,
     readingMinutes: null,
@@ -1284,6 +1774,8 @@ test("API posts map to editor articles, and saving sends only the fields that ch
     published: null,
   };
   const saved = toArticle(post);
+  assert.equal(saved.emailSubject, post.title);
+  assert.equal(saved.emailPreheader, post.excerpt);
   assert.equal(saved.image, "");
   assert.equal(saved.readingMinutes, 3);
   assert.equal(saved.status, "draft");
@@ -1292,6 +1784,9 @@ test("API posts map to editor articles, and saving sends only the fields that ch
   const edited = {
     ...saved,
     title: "Hello again",
+    excerpt: "New preview",
+    emailSubject: "Ignored",
+    emailPreheader: "Ignored",
     image: "  ",
     sendEmail: true,
     body: { root: { props: {} }, content: [{ type: "BodyDivider", props: { id: "d" } }] },
@@ -1300,6 +1795,7 @@ test("API posts map to editor articles, and saving sends only the fields that ch
   // The unknown local author isn't sent, so the API never sees an id it doesn't have.
   assert.deepEqual(postChanges(saved, edited, new Set(["a1"])), {
     title: "Hello again",
+    excerpt: "New preview",
     coverUrl: null,
     sendEmail: true,
     body: edited.body,
@@ -1327,7 +1823,11 @@ test("ordered categories save by id and drive the email header without changing 
   assert.deepEqual(postChanges(both, { ...both, title: "Title update" }, new Set()), {
     title: "Title update",
   });
-  const { categories: _categories, ...olderDraft } = both;
+  const { categories, ...olderDraft } = both;
+  assert.deepEqual(categories, [ideas, design]);
+  const layout = blankNewsletterDesign().email;
+  layout.content[0].props.content.push(emailWidget("EmailCategories", "categories"));
+  assert.match(renderNewsletter(layout, { article: both }).html, /Ideas, Design/);
   assert.deepEqual(postChanges(both, olderDraft, new Set()), {});
   const one = withPostCategory(both, ideas, false);
   const none = withPostCategory(one, design, false);

@@ -1,3 +1,4 @@
+import { banner, emailSection, emailWidget, footerSection } from "../puck/newsletter/post-sections.ts";
 import { defaultBodyStyle, type BodyStyle, type NewsletterDesign } from "./model.ts";
 import { emailStyle } from "../puck/newsletter/render.ts";
 
@@ -118,39 +119,24 @@ export const avenueNewsletterTemplate: NewsletterDesign & { id: string; descript
       props: {
         subject: "Your email subject goes here",
         preheader: "Write one short line that tells readers what is inside.",
-        readOnlinePosition: "top",
-        articleHeader: {
-          headerText: false, title: false, subtitle: false, date: false, authors: false,
-          readingTime: false, cover: true, readOnline: true,
-        },
-        articleHeaderImage: { src: "/templates/email/avenue/masthead.png", alt: "Avenue. Powered by Publinn." },
-        articleHeaderStyles: {
-          cover: { width: 560, radius: 0, align: "center" },
-          readOnline: { align: "right", fontSize: 11, color: ink },
-        },
+        layoutVersion: 2,
       },
     },
     content: [
-      {
-        type: "EmailHeader",
-        props: {
-          id: "avenue-email-header", name: "Email header", text: "",
-          style: emailStyle({ background: paper, padding: 0, paddingTop: 12, paddingBottom: 14, paddingLeft: inset, paddingRight: inset }),
-        },
-      },
+      emailSection("avenue-email-header", "Masthead", [
+        emailWidget("EmailReadOnline", "avenue-online", { align: "right", fontSize: 11, color: ink, paddingBottom: 6 }),
+        banner("avenue-banner", "/templates/email/avenue/masthead.png", "Avenue. Powered by Publinn.", { widthMode: "Fixed", width: 560 }),
+      ], { background: paper, paddingTop: 12, paddingBottom: 14, paddingLeft: inset, paddingRight: inset }),
       {
         type: "EmailArticleBody",
         props: {
-          id: "avenue-email-body", name: "Email body", showTitle: false, showMeta: false,
+          id: "avenue-email-body", name: "Article Content", showTitle: false, showMeta: false,
           style: emailStyle({ padding: 0, paddingLeft: inset + 8, paddingRight: inset + 8, paddingBottom: 22 }),
         },
       },
-      {
-        type: "EmailFooter",
-        props: {
-          id: "avenue-email-footer", name: "Email footer",
+      footerSection({
+          id: "avenue-email-footer",
           text: "You’re receiving this letter because you subscribed.",
-          unsubscribeLabel: "Unsubscribe", unsubscribeUrl: "{{unsubscribe_url}}",
           style: emailStyle({ background: cream, color: ink, font: "Georgia", fontSize: 12, align: "center", padding: 25 }),
           social: [{
             type: "EmailSocialLinks",
@@ -160,8 +146,7 @@ export const avenueNewsletterTemplate: NewsletterDesign & { id: string; descript
               style: emailStyle({ align: "center", padding: 0, gap: 12, fontSize: 10, color: muted }),
             },
           }],
-        },
-      },
+      }),
     ],
   },
 };

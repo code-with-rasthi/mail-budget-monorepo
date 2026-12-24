@@ -5,9 +5,15 @@ import { MAX_PAGE_CSS_LENGTH, pageCssError } from "@/puck/website/page-custom-cs
 import type { WebsiteRoot } from "@/puck/website/model";
 import type { WebsiteSitePart } from "@/puck/website/page-site-parts";
 import { EditorIcon } from "./editor-icon";
-import { Disclosure } from "./style-inspector";
+import { NumberInput } from "./style-inspector";
 import styles from "./editor-shell.module.css";
 import switchStyles from "./page-site-part-switches.module.css";
+import { type SiteAppearance } from "@/puck/website/site-appearance";
+import { InspectorGroup, SiteAppearanceControls } from "./site-appearance-controls";
+import controlStyles from "./site-appearance-controls.module.css";
+import pageStyles from "./page-settings-inspector.module.css";
+import { paletteHex, resolvePaletteColor } from "@/puck/shared/palette";
+import { ColorPicker } from "./color-picker";
 
 export function PageSettingsInspector({
   pageName,
@@ -16,152 +22,134 @@ export function PageSettingsInspector({
   saveLabel,
   pagePath,
   onEditDetails,
+  onEditSeo,
+  allowIndexing,
   sitePartVisibility,
   onSitePartChange,
   onApplyCss,
+  appearance,
+  onAppearanceChange,
 }: {
   pageName: string;
   saveLabel: string;
   pagePath?: string;
   onEditDetails?: () => void;
+  onEditSeo?: () => void;
+  allowIndexing?: boolean;
   value: Partial<WebsiteRoot>;
   onChange: (patch: Partial<WebsiteRoot>) => void;
   sitePartVisibility?: Record<WebsiteSitePart, boolean>;
   onSitePartChange?: (part: WebsiteSitePart, show: boolean) => void;
   onApplyCss?: (css: string) => void;
+  appearance?: SiteAppearance;
+  onAppearanceChange?: (appearance: SiteAppearance) => void;
 }) {
   const background = value.background ?? "#FFFFFF";
+  const resolvedBackground = resolvePaletteColor(background, appearance);
+  const displayedBackground = paletteHex(resolvedBackground) ?? resolvedBackground;
+  const backgroundLabel = displayedBackground === "#FFFFFF" ? "White" : displayedBackground === "#000000" ? "Black"
+    : displayedBackground === "transparent" ? "Transparent" : displayedBackground;
   return (
     <aside
       id="editor-page-settings"
       className={styles.inspector}
       aria-label="Page settings inspector"
     >
-      <div className={styles.selectionHeading}>
-        <span>
-          <EditorIcon name="settings" size={15} />
-          <strong>{value.partOnly ? "Document settings" : "Page settings"}</strong>
-        </span>
-        <span className={styles.blockType}>Page</span>
+      <div className={pageStyles.pageHeading}>
+        <span className={pageStyles.pageIcon}><EditorIcon name={pagePath === "/" ? "home" : value.partOnly ? "settings" : "pages"} size={17} /></span>
+        <div className={pageStyles.pageIdentity}>
+          <strong title={pageName}>{pageName}</strong>
+          <span>Nothing selected</span>
+        </div>
+        {onEditDetails && <button type="button" className={pageStyles.more} aria-label="Edit page details" onClick={onEditDetails}>•••</button>}
       </div>
       <div className={styles.inspectorScroll}>
-        <div className={styles.pageSettingsForm}>
-          <p className={styles.pageSettingsContext}>{pageName}</p>
-          {pagePath && (
-            <div className={styles.pageSettingsField}>
-              <span>Page URL</span>
-              <code>{pagePath}</code>
-              <button type="button" onClick={onEditDetails}>
-                Edit page details
-              </button>
+        {appearance && onAppearanceChange && <SiteAppearanceControls appearance={appearance} onChange={onAppearanceChange} />}
+        {!value.partOnly && (
+          <InspectorGroup title="Page">
+            <div className={controlStyles.row}>
+              <span>Background</span>
+              <ColorPicker label="Page background colour" value={background} palette={appearance} scope="site"
+                onChange={(background) => onChange({ background })}
+                triggerButton={{
+                  className: pageStyles.backgroundButton,
+                  "aria-label": "Page background colour picker",
+                  children: <>
+                    <span className={pageStyles.backgroundSwatch} style={{ backgroundColor: displayedBackground }} />
+                    <span>{backgroundLabel}</span>
+                    <EditorIcon name="chevron" size={12} />
+                  </>,
+                }} />
             </div>
-          )}
-          {sitePartVisibility && onSitePartChange && (
-            <fieldset className={switchStyles.group}>
-              <legend>Header and footer</legend>
-              {(["header", "footer"] as const).map((part) => (
-                <label key={part} className={switchStyles.row}>
-                  <span>Show {part}</span>
-                  <span className={switchStyles.switch}>
-                    <input
-                      type="checkbox"
-                      role="switch"
-                      aria-label={`Show ${part}`}
-                      aria-describedby="page-parts-hint"
-                      checked={sitePartVisibility[part]}
-                      onChange={(event) => onSitePartChange(part, event.target.checked)}
-                    />
-                    <span aria-hidden="true" className={switchStyles.track} />
-                  </span>
-                </label>
-              ))}
-              <p id="page-parts-hint" className={styles.pageSettingsHint}>
-                Applies only to this page. Device visibility in Advanced still applies.
-              </p>
-            </fieldset>
-          )}
-          {!value.partOnly && (
-            <>
-              <label className={styles.pageSettingsField} htmlFor="page-background">
-                Background colour
+            <label className={controlStyles.row}>
+              <span>Width</span>
+              <span className={controlStyles.valueControl}>
+                <NumberInput label="Page content width" value={value.contentWidth ?? 1120} min={600} max={1600}
+                  onChange={(contentWidth) => onChange({ contentWidth })} />
+                <span>px</span>
+              </span>
+            </label>
+          </InspectorGroup>
+        )}
+        {onEditSeo && (
+          <button type="button" className={pageStyles.detailRow} onClick={onEditSeo}>
+            <span>Google and sharing</span>
+            <span className={pageStyles.detailValue}>{allowIndexing === false ? "Hidden" : "Ready"}<EditorIcon name="chevron" size={13} /></span>
+          </button>
+        )}
+        {pagePath && onEditDetails && (
+          <button type="button" className={pageStyles.detailRow} onClick={onEditDetails}>
+            <span>Page address</span>
+            <span className={pageStyles.detailValue}><span title={pagePath}>{pagePath}</span><EditorIcon name="chevron" size={13} /></span>
+          </button>
+        )}
+        {(!value.partOnly || sitePartVisibility || !onEditDetails) && (
+          <InspectorGroup title="Advanced" initiallyOpen={false}>
+            {!value.partOnly && (
+              <label className={controlStyles.row}>
+                <span>Outside spacing</span>
+                <span className={controlStyles.valueControl}>
+                  <NumberInput label="Page outside spacing" value={value.gutter ?? 24} min={0} max={100}
+                    onChange={(gutter) => onChange({ gutter })} />
+                  <span>px</span>
+                </span>
               </label>
-              <div className={styles.pageBackgroundControl}>
-                <input
-                  type="color"
-                  aria-label="Page background colour picker"
-                  value={/^#[0-9a-f]{6}$/i.test(background) ? background : "#FFFFFF"}
-                  onChange={(event) => onChange({ background: event.target.value.toUpperCase() })}
-                />
-                <input
-                  id="page-background"
-                  aria-label="Page background colour"
-                  type="text"
-                  value={background}
-                  maxLength={7}
-                  spellCheck={false}
-                  placeholder="#FFFFFF"
-                  onChange={(event) => onChange({ background: event.target.value })}
-                />
-              </div>
-              <p className={styles.pageSettingsHint}>
-                Sets the colour behind this page’s sections.
-              </p>
+            )}
+            {sitePartVisibility && onSitePartChange && (
+              <fieldset className={switchStyles.group}>
+                <legend>Header and footer</legend>
+                {(["header", "footer"] as const).map((part) => (
+                  <label key={part} className={switchStyles.row}>
+                    <span>Show {part}</span>
+                    <span className={switchStyles.switch}>
+                      <input type="checkbox" role="switch" aria-label={`Show ${part}`} aria-describedby="page-parts-hint"
+                        checked={sitePartVisibility[part]} onChange={(event) => onSitePartChange(part, event.target.checked)} />
+                      <span aria-hidden="true" className={switchStyles.track} />
+                    </span>
+                  </label>
+                ))}
+                <p id="page-parts-hint" className={styles.pageSettingsHint}>
+                  Applies only to this page. Device visibility in Advanced still applies.
+                </p>
+              </fieldset>
+            )}
+            {!onEditDetails && (
               <label className={styles.pageSettingsField}>
-                Content width (px)
-                <input
-                  aria-label="Page content width"
-                  type="number"
-                  min={600}
-                  max={1600}
-                  value={value.contentWidth ?? 1120}
-                  onChange={(event) => {
-                    const next = Number(event.target.value);
-                    if (Number.isFinite(next))
-                      onChange({ contentWidth: Math.max(600, Math.min(1600, next)) });
-                  }}
-                />
+                Document title
+                <input aria-label="Document title" type="text" value={value.title ?? ""}
+                  onChange={(event) => onChange({ title: event.target.value })} />
               </label>
-              <label className={styles.pageSettingsField}>
-                Outside spacing (px)
-                <input
-                  aria-label="Page outside spacing"
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={value.gutter ?? 24}
-                  onChange={(event) => {
-                    const next = Number(event.target.value);
-                    if (Number.isFinite(next))
-                      onChange({ gutter: Math.max(0, Math.min(100, next)) });
-                  }}
-                />
-              </label>
-            </>
-          )}
-          <label className={styles.pageSettingsField}>
-            {value.partOnly ? "Document title" : "Page title"}
-            <input
-              aria-label={value.partOnly ? "Document title" : "Page title"}
-              type="text"
-              value={value.title ?? ""}
-              onChange={(event) => onChange({ title: event.target.value })}
-            />
-          </label>
-          {onApplyCss && !value.partOnly && (
-            <Disclosure title="Advanced">
-              <PageCustomCssField
-                key={JSON.stringify([pagePath, value.customCss])}
-                value={value.customCss ?? ""}
-                onApply={onApplyCss}
-              />
-            </Disclosure>
-          )}
-          <p className={styles.pageSettingsHint}>
-            {value.partOnly
-              ? "Select a header or footer block to edit its background and style."
-              : "Select a block on the canvas or in Layers to edit that block’s style."}
-          </p>
-        </div>
+            )}
+            {onApplyCss && !value.partOnly && (
+              <PageCustomCssField key={JSON.stringify([pagePath, value.customCss])} value={value.customCss ?? ""} onApply={onApplyCss} />
+            )}
+          </InspectorGroup>
+        )}
+        <p className={pageStyles.selectionHint}>
+          <EditorIcon name="arrow" size={14} />
+          {value.partOnly ? "Select a header or footer block to change how it looks."
+            : "Click anything on the page to change how it looks."}
+        </p>
       </div>
       <div className={styles.inspectorFoot}>
         <span className={styles.previewDot} />

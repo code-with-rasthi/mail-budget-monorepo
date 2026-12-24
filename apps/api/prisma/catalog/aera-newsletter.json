@@ -1192,117 +1192,43 @@
       "root": {
         "props": {
           "subject": "Your email subject goes here",
-          "preheader": "Write one short line that tells readers what is inside."
+          "preheader": "Write one short line that tells readers what is inside.",
+          "layoutVersion": 2
         }
       },
       "content": [
         {
-          "type": "EmailColumns",
+          "type": "EmailSection",
           "props": {
-            "id": "aera-email-masthead",
+            "id": "aera-email-header",
             "name": "Masthead",
-            "columnLayout": {
-              "desktop": [
-                65,
-                35
-              ]
-            },
-            "stackOnMobile": false,
-            "style": {
-              "width": 552,
-              "height": 220,
-              "widthMode": "Fill",
-              "heightMode": "Hug",
-              "align": "left",
-              "verticalAlign": "middle",
-              "direction": "Vertical",
-              "gap": 12,
-              "padding": 20,
-              "font": "Arial",
-              "weight": "Regular",
-              "color": "#29334A",
-              "fontSize": 16,
-              "fontUnit": "Px",
-              "letterSpacing": 0,
-              "lineHeight": 1.6,
-              "background": "#101010",
-              "borderColor": "#E6E8ED",
-              "borderWidth": 0,
-              "radius": 0,
-              "opacity": 100,
-              "shadow": "None",
-              "overlay": "#000000",
-              "overlayOpacity": 0,
-              "label": "Read the story",
-              "url": "https://example.com/story",
-              "fit": "Contain",
-              "alt": "",
-              "columns": 2,
-              "paddingLeft": 34,
-              "paddingRight": 34
-            },
-            "left": [
+            "content": [
               {
-                "type": "EmailText",
+                "type": "EmailColumns",
                 "props": {
-                  "id": "aera-email-wordmark",
-                  "name": "Publication name",
-                  "text": "YOUR BRAND",
+                  "id": "aera-email-masthead",
+                  "name": "Masthead",
+                  "columnLayout": {
+                    "desktop": [
+                      65,
+                      35
+                    ]
+                  },
+                  "stackOnMobile": false,
                   "style": {
                     "width": 552,
                     "height": 220,
                     "widthMode": "Fill",
                     "heightMode": "Hug",
                     "align": "left",
-                    "verticalAlign": "top",
+                    "verticalAlign": "middle",
                     "direction": "Vertical",
-                    "gap": 20,
-                    "padding": 0,
-                    "font": "Arial",
-                    "weight": "Bold",
-                    "color": "#FFFFFF",
-                    "fontSize": 25,
-                    "fontUnit": "Px",
-                    "letterSpacing": 2,
-                    "lineHeight": 1.6,
-                    "background": "#101010",
-                    "borderColor": "#E6E8ED",
-                    "borderWidth": 0,
-                    "radius": 0,
-                    "opacity": 100,
-                    "shadow": "None",
-                    "overlay": "#000000",
-                    "overlayOpacity": 0,
-                    "label": "Read the story",
-                    "url": "https://example.com/story",
-                    "fit": "Contain",
-                    "alt": "",
-                    "columns": 2
-                  }
-                }
-              }
-            ],
-            "right": [
-              {
-                "type": "EmailText",
-                "props": {
-                  "id": "aera-email-credit",
-                  "name": "Publinn credit",
-                  "text": "Powered by\nPublinn",
-                  "style": {
-                    "width": 552,
-                    "height": 220,
-                    "widthMode": "Fill",
-                    "heightMode": "Hug",
-                    "align": "right",
-                    "verticalAlign": "top",
-                    "direction": "Vertical",
-                    "gap": 20,
-                    "padding": 0,
+                    "gap": 12,
+                    "padding": 20,
                     "font": "Arial",
                     "weight": "Regular",
-                    "color": "#FFFFFF",
-                    "fontSize": 11,
+                    "color": "#29334A",
+                    "fontSize": 16,
                     "fontUnit": "Px",
                     "letterSpacing": 0,
                     "lineHeight": 1.6,
@@ -1318,18 +1244,133 @@
                     "url": "https://example.com/story",
                     "fit": "Contain",
                     "alt": "",
-                    "columns": 2
-                  }
+                    "columns": 2,
+                    "paddingLeft": 34,
+                    "paddingRight": 34
+                  },
+                  "left": [
+                    {
+                      "type": "EmailText",
+                      "props": {
+                        "id": "aera-email-wordmark",
+                        "name": "Publication name",
+                        "text": "YOUR BRAND",
+                        "style": {
+                          "width": 552,
+                          "height": 220,
+                          "widthMode": "Fill",
+                          "heightMode": "Hug",
+                          "align": "left",
+                          "verticalAlign": "top",
+                          "direction": "Vertical",
+                          "gap": 20,
+                          "padding": 0,
+                          "font": "Arial",
+                          "weight": "Bold",
+                          "color": "#FFFFFF",
+                          "fontSize": 25,
+                          "fontUnit": "Px",
+                          "letterSpacing": 2,
+                          "lineHeight": 1.6,
+                          "background": "#101010",
+                          "borderColor": "#E6E8ED",
+                          "borderWidth": 0,
+                          "radius": 0,
+                          "opacity": 100,
+                          "shadow": "None",
+                          "overlay": "#000000",
+                          "overlayOpacity": 0,
+                          "label": "Read the story",
+                          "url": "https://example.com/story",
+                          "fit": "Contain",
+                          "alt": "",
+                          "columns": 2
+                        }
+                      }
+                    }
+                  ],
+                  "right": [
+                    {
+                      "type": "EmailText",
+                      "props": {
+                        "id": "aera-email-credit",
+                        "name": "Publinn credit",
+                        "text": "Powered by\nPublinn",
+                        "style": {
+                          "width": 552,
+                          "height": 220,
+                          "widthMode": "Fill",
+                          "heightMode": "Hug",
+                          "align": "right",
+                          "verticalAlign": "top",
+                          "direction": "Vertical",
+                          "gap": 20,
+                          "padding": 0,
+                          "font": "Arial",
+                          "weight": "Regular",
+                          "color": "#FFFFFF",
+                          "fontSize": 11,
+                          "fontUnit": "Px",
+                          "letterSpacing": 0,
+                          "lineHeight": 1.6,
+                          "background": "#101010",
+                          "borderColor": "#E6E8ED",
+                          "borderWidth": 0,
+                          "radius": 0,
+                          "opacity": 100,
+                          "shadow": "None",
+                          "overlay": "#000000",
+                          "overlayOpacity": 0,
+                          "label": "Read the story",
+                          "url": "https://example.com/story",
+                          "fit": "Contain",
+                          "alt": "",
+                          "columns": 2
+                        }
+                      }
+                    }
+                  ]
                 }
               }
-            ]
+            ],
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "left",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 0,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#29334A",
+              "fontSize": 16,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "transparent",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2
+            }
           }
         },
         {
           "type": "EmailArticleBody",
           "props": {
             "id": "aera-email-body",
-            "name": "Email body",
+            "name": "Article Content",
             "showTitle": false,
             "showMeta": false,
             "style": {
@@ -1366,13 +1407,303 @@
           }
         },
         {
-          "type": "EmailFooter",
+          "type": "EmailSection",
           "props": {
             "id": "aera-email-footer",
-            "name": "Email footer",
-            "text": "You get this email because you subscribed.",
-            "unsubscribeLabel": "Unsubscribe",
-            "unsubscribeUrl": "{{unsubscribe_url}}",
+            "name": "Publication details",
+            "content": [
+              {
+                "type": "EmailColumns",
+                "props": {
+                  "id": "aera-email-footer-links",
+                  "name": "Publication and social links",
+                  "left": [
+                    {
+                      "type": "EmailPublicationLogo",
+                      "props": {
+                        "id": "aera-email-footer-logo",
+                        "name": "Publication logo",
+                        "style": {
+                          "width": 120,
+                          "height": 220,
+                          "widthMode": "Fixed",
+                          "heightMode": "Hug",
+                          "align": "left",
+                          "verticalAlign": "top",
+                          "direction": "Vertical",
+                          "gap": 20,
+                          "padding": 0,
+                          "font": "Arial",
+                          "weight": "Regular",
+                          "color": "#E5E5E5",
+                          "fontSize": 12,
+                          "fontUnit": "Px",
+                          "letterSpacing": 0,
+                          "lineHeight": 1.6,
+                          "background": "transparent",
+                          "borderColor": "#E6E8ED",
+                          "borderWidth": 0,
+                          "radius": 0,
+                          "opacity": 100,
+                          "shadow": "None",
+                          "overlay": "#000000",
+                          "overlayOpacity": 0,
+                          "label": "Read the story",
+                          "url": "https://example.com/story",
+                          "fit": "Contain",
+                          "alt": "",
+                          "columns": 2,
+                          "paddingBottom": 8
+                        }
+                      }
+                    }
+                  ],
+                  "right": [
+                    {
+                      "type": "EmailSocialLinks",
+                      "props": {
+                        "id": "aera-email-socials",
+                        "name": "Social Links",
+                        "display": "Icons only",
+                        "iconTone": "Light",
+                        "iconSize": 15,
+                        "profiles": {
+                          "instagram": "https://www.instagram.com/",
+                          "linkedin": "https://www.linkedin.com/",
+                          "facebook": "https://www.facebook.com/"
+                        },
+                        "style": {
+                          "width": 552,
+                          "height": 220,
+                          "widthMode": "Fill",
+                          "heightMode": "Hug",
+                          "align": "right",
+                          "verticalAlign": "top",
+                          "direction": "Vertical",
+                          "gap": 7,
+                          "padding": 0,
+                          "font": "Arial",
+                          "weight": "Regular",
+                          "color": "#FFFFFF",
+                          "fontSize": 16,
+                          "fontUnit": "Px",
+                          "letterSpacing": 0,
+                          "lineHeight": 1.6,
+                          "background": "#101010",
+                          "borderColor": "#D0D0D0",
+                          "borderWidth": 1,
+                          "radius": 30,
+                          "opacity": 100,
+                          "shadow": "None",
+                          "overlay": "#000000",
+                          "overlayOpacity": 0,
+                          "label": "Read the story",
+                          "url": "https://example.com/story",
+                          "fit": "Contain",
+                          "alt": "",
+                          "columns": 2
+                        }
+                      }
+                    }
+                  ],
+                  "columnLayout": {
+                    "desktop": [
+                      45,
+                      55
+                    ]
+                  },
+                  "stackOnMobile": true,
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "left",
+                    "verticalAlign": "middle",
+                    "direction": "Vertical",
+                    "gap": 12,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#29334A",
+                    "fontSize": 16,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2
+                  }
+                }
+              },
+              {
+                "type": "EmailAddress",
+                "props": {
+                  "id": "aera-email-footer-address",
+                  "name": "Mailing address",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "left",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#E5E5E5",
+                    "fontSize": 12,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingBottom": 8
+                  }
+                }
+              },
+              {
+                "type": "EmailText",
+                "props": {
+                  "id": "aera-email-footer-note",
+                  "name": "Subscription note",
+                  "text": "You get this email because you subscribed.",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "left",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#E5E5E5",
+                    "fontSize": 12,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2
+                  }
+                }
+              },
+              {
+                "type": "EmailUnsubscribe",
+                "props": {
+                  "id": "aera-email-footer-unsubscribe",
+                  "name": "Unsubscribe",
+                  "label": "Unsubscribe",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "left",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#E5E5E5",
+                    "fontSize": 12,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingTop": 12
+                  }
+                }
+              },
+              {
+                "type": "EmailBrand",
+                "props": {
+                  "id": "aera-email-footer-brand",
+                  "name": "Powered by",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "left",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#E5E5E5",
+                    "fontSize": 12,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingTop": 10
+                  }
+                }
+              }
+            ],
             "style": {
               "width": 552,
               "height": 220,
@@ -1403,59 +1734,11 @@
               "fit": "Contain",
               "alt": "",
               "columns": 2
-            },
-            "social": [
-              {
-                "type": "EmailSocialLinks",
-                "props": {
-                  "id": "aera-email-socials",
-                  "name": "Social Links",
-                  "display": "Icons only",
-                  "iconTone": "Light",
-                  "iconSize": 15,
-                  "profiles": {
-                    "instagram": "https://www.instagram.com/",
-                    "linkedin": "https://www.linkedin.com/",
-                    "facebook": "https://www.facebook.com/"
-                  },
-                  "style": {
-                    "width": 552,
-                    "height": 220,
-                    "widthMode": "Fill",
-                    "heightMode": "Hug",
-                    "align": "right",
-                    "verticalAlign": "top",
-                    "direction": "Vertical",
-                    "gap": 7,
-                    "padding": 0,
-                    "font": "Arial",
-                    "weight": "Regular",
-                    "color": "#FFFFFF",
-                    "fontSize": 16,
-                    "fontUnit": "Px",
-                    "letterSpacing": 0,
-                    "lineHeight": 1.6,
-                    "background": "#101010",
-                    "borderColor": "#D0D0D0",
-                    "borderWidth": 1,
-                    "radius": 30,
-                    "opacity": 100,
-                    "shadow": "None",
-                    "overlay": "#000000",
-                    "overlayOpacity": 0,
-                    "label": "Read the story",
-                    "url": "https://example.com/story",
-                    "fit": "Contain",
-                    "alt": "",
-                    "columns": 2
-                  }
-                }
-              }
-            ]
+            }
           }
         }
       ]
     }
   },
-  "version": 3
+  "version": 4
 }

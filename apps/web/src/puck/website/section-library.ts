@@ -3,7 +3,7 @@ import { cloneWebsiteBlocks } from "./document-utils.ts";
 import { marginTopOverlap } from "../shared/margin.ts";
 
 export type SectionPreset = import("./templates/template-model").TemplateSection;
-export type SectionTarget = { afterId: string } | { end: true };
+export type SectionTarget = { afterId: string } | { end: true } | { pageIndex: number };
 export type SectionLocation = {
   id: string;
   name: string;
@@ -41,6 +41,14 @@ export function standaloneSections(blocks: ComponentData[]): ComponentData[] {
   });
 }
 
+/** Page sections belong between the shared header and footer. */
+export function pageSectionIndex(content: ComponentData[], index: number) {
+  const footer = content.findIndex((item) => item.type === "SitePart" && item.props.part === "footer");
+  const end = footer < 0 ? content.length : footer;
+  const header = content.findIndex((item) => item.type === "SitePart" && item.props.part === "header");
+  return Math.max(header >= 0 && header < end ? header + 1 : 0, Math.min(index, end));
+}
+
 export function insertSections(
   data: Data,
   blocks: ComponentData[],
@@ -59,14 +67,13 @@ export function insertSections(
       : undefined;
   if ("afterId" in target && !location)
     throw new Error("The insertion section is no longer available. Choose a new location.");
-  const footer = data.content.findIndex(
-    (item) => item.type === "SitePart" && item.props.part === "footer",
-  );
+  if ("pageIndex" in target && !Number.isInteger(target.pageIndex))
+    throw new Error("Choose a position on the page.");
   const destination = location
     ? { zone: location.zone, index: location.index + 1 }
     : {
         zone: "root:default-zone",
-        index: footer < 0 ? data.content.length : footer,
+        index: pageSectionIndex(data.content, "pageIndex" in target ? target.pageIndex : data.content.length),
       };
   const copies = cloneWebsiteBlocks(standaloneSections(blocks), makeId);
   function update(items: ComponentData[], zone: string): ComponentData[] {

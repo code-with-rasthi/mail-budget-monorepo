@@ -14,6 +14,7 @@ export type TemplateSection = TemplatePreset & {
   description: string;
   preview: string;
 };
+export type CatalogSection = TemplateSection & { templateId: string; templateName: string };
 export type WebsiteTemplate = {
   id: string;
   aliases?: string[];
@@ -61,14 +62,33 @@ export function upgradeTemplateWorkspace(
 export function templatePageTargets(
   template: WebsiteTemplate | undefined,
   pages: WebsitePage[],
+  matchPath = false,
 ): Record<string, string> {
   return Object.fromEntries(
     (template?.pages ?? []).flatMap((source) => {
       const target = pages.find(
         (page) => page.templatePageId === source.id || page.id === source.id,
-      );
+      ) ?? (matchPath ? pages.find((page) => page.path === source.path) : undefined);
       return target ? [[source.id, target.id]] : [];
     }),
+  );
+}
+
+export function websiteSectionCatalog(templates: WebsiteTemplate[], currentTemplateId?: string): CatalogSection[] {
+  const categories = ["Heroes", "Articles", "CTA", "Forms", "About"];
+  const categoryRank = (category: string) => {
+    const index = categories.indexOf(category);
+    return index < 0 ? categories.length : index;
+  };
+  return templates.flatMap((template) => template.sections.map((section) => ({
+    ...section,
+    id: `${template.id}/${section.id}`,
+    templateId: template.id,
+    templateName: template.name,
+  }))).sort((a, b) =>
+    categoryRank(a.category) - categoryRank(b.category) ||
+    Number(b.templateId === currentTemplateId) - Number(a.templateId === currentTemplateId) ||
+    Number(b.id.endsWith("/hero")) - Number(a.id.endsWith("/hero")),
   );
 }
 export function rebindTemplatePageLinks<T>(source: T, targets: Record<string, string>): T {

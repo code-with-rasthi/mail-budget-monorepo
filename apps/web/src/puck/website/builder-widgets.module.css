@@ -283,7 +283,7 @@
   cursor: pointer;
 }
 .submit:hover:not(:disabled) {
-  background: var(--form-buttonHover);
+  background: var(--button-hover-background, var(--form-buttonHover));
 }
 .submit:focus-visible,
 .flowButton:focus-visible,
@@ -326,7 +326,7 @@
 }
 @media (hover: hover) {
   .flowButton[data-inherit-hover]:hover:not(:disabled) {
-    background: var(--form-buttonHover);
+    background: var(--button-hover-background, var(--form-buttonHover));
   }
 }
 .flowButton:disabled,

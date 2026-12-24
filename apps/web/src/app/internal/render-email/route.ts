@@ -4,13 +4,14 @@ import { toArticle, type ApiFullPost } from "@/content/remote-post";
 import { renderWelcomeEmail, type SavedWelcomeEmail } from "@/content/welcome-email";
 import type { EmailFooterPublication } from "@/puck/newsletter/footer";
 import type { NewsletterData } from "@/puck/newsletter/model";
+import { FIRST_NAME_PLACEHOLDER } from "@/puck/shared/first-name";
 
 /**
  * Renders a newsletter or welcome email for the API's sender, with the same code as the
  * editor's email preview. The API and this app run in the same task; RENDER_TOKEN keeps the route
  * private (outside production it may be left unset).
  *
- * Personal parts are left as {{unsubscribe_url}} and {{first_name}}: the API renders a
+ * Personal parts are left as {{unsubscribe_url}}, {{first_name}} and {{first_name|fallback}}: the API renders a
  * send once and fills them in for each subscriber.
  */
 interface RenderRequest {
@@ -61,6 +62,7 @@ export async function POST(request: Request) {
       publication: input.publication,
       postUrl: input.postUrl,
       unsubscribeUrl: "{{unsubscribe_url}}",
+      firstName: FIRST_NAME_PLACEHOLDER,
     }),
   );
 }

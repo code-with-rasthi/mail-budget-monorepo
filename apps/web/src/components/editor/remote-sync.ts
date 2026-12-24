@@ -5,6 +5,9 @@
  */
 import type { Data } from "@puckeditor/core";
 import type { WebsitePage, Workspace } from "./workspace-model.ts";
+import { pageSeo } from "../../puck/website/page-seo.ts";
+
+type PageChanges = { title?: string; path?: string; data?: Data; seoTitle?: string | null; seoDescription?: string | null };
 
 export type PartKey = "header" | "footer" | "article-layout";
 export type SyncOp =
@@ -12,7 +15,7 @@ export type SyncOp =
   | {
       kind: "update";
       id: string;
-      changes: { title?: string; path?: string; data?: Data };
+      changes: PageChanges;
     }
   | { kind: "create"; localId: string; title: string; path: string; data: Data }
   | { kind: "order"; ids: string[] }
@@ -35,10 +38,16 @@ export function planSync(saved: Workspace, current: Workspace): SyncOp[] {
   for (const page of current.pages) {
     const before = savedPages.get(page.id);
     if (!before) continue;
-    const changes: { title?: string; path?: string; data?: Data } = {};
+    const changes: PageChanges = {};
     if (page.name !== before.name) changes.title = page.name;
     if (page.path !== before.path) changes.path = page.path;
-    if (page.data !== before.data) changes.data = page.data;
+    if (page.data !== before.data) {
+      changes.data = page.data;
+      const oldSeo = pageSeo(before.data);
+      const seo = pageSeo(page.data);
+      if (oldSeo.seoTitle !== seo.seoTitle) changes.seoTitle = seo.seoTitle || null;
+      if (oldSeo.seoDescription !== seo.seoDescription) changes.seoDescription = seo.seoDescription || null;
+    }
     if (Object.keys(changes).length) ops.push({ kind: "update", id: page.id, changes });
   }
   for (const page of current.pages)

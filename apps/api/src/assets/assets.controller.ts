@@ -5,11 +5,12 @@ import {
   RequirePermission,
   type Membership,
 } from '../access/access.decorators.js';
-import { pageQuerySchema, type PageQuery } from '../common/pagination.js';
 import { AssetsService } from './assets.service.js';
 import {
   createUploadSchema,
+  imagePageQuerySchema,
   type CreateUploadInput,
+  type ImagePageQuery,
 } from './assets.schemas.js';
 
 /**
@@ -24,7 +25,7 @@ export class AssetsController {
   @RequirePermission('assets.upload')
   listImages(
     @CurrentMembership() m: Membership,
-    @Query({ schema: pageQuerySchema }) page: PageQuery,
+    @Query({ schema: imagePageQuerySchema }) page: ImagePageQuery,
   ) {
     return this.assets.listImages(m.publicationId, page);
   }

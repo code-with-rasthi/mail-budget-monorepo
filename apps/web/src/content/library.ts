@@ -1,5 +1,5 @@
 import type { ArticleDocument, BodyData, ContentLibrary } from "./model";
-import { BODY_HEADING_LEVELS, BODY_TYPES, CONTENT_KEY, DIVIDER_LABEL_LIMIT } from "./model.ts";
+import { BODY_HEADING_LEVELS, BODY_TYPES, CONTENT_KEY, DIVIDER_LABEL_LIMIT, postEmailFields } from "./model.ts";
 import { renderBody } from "./render.ts";
 import { COLUMN_SLOTS } from "../puck/shared/columns.ts";
 import { newsletterColumnSlots } from "./columns.ts";
@@ -189,7 +189,7 @@ export function updateArticleDraft(
   return {
     ...library,
     records: library.records.map((record) =>
-      record.id === id ? { ...record, draft: structuredClone(draft) } : record,
+      record.id === id ? { ...record, draft: structuredClone({ ...draft, ...postEmailFields(draft) }) } : record,
     ),
   };
 }
@@ -227,9 +227,9 @@ export function publishArticle(
     throw new Error("Choose a valid publication date.");
   const issues = renderBody(draft.body, "web").issues;
   if (issues.length) throw new Error(issues[0].message);
-  if (draft.emailTemplate) {
+  if (draft.emailTemplate && draft.sendEmail !== false) {
     if (draft.emailTemplate.content.filter((node) => node.type === "EmailArticleBody").length !== 1)
-      throw new Error("Add exactly one Newsletter body block in Email layout before publishing.");
+      throw new Error("Include Article Content exactly once before publishing.");
     const email = renderNewsletter(draft.emailTemplate, {
       article: draft,
       baseUrl,
@@ -238,6 +238,7 @@ export function publishArticle(
   }
   const published = structuredClone({
     ...draft,
+    ...postEmailFields(draft),
     status: "published" as const,
     href: `/articles/${draft.slug}`,
   });

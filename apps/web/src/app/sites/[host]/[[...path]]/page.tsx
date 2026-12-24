@@ -3,6 +3,7 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { cloudlineArticle } from "@/puck/website/templates/cloudline/article";
 import { getPost, getSite, type PublicSite } from "@/sites/site-api";
 import { SiteView } from "@/sites/site-view";
+import { pageMetadataText, pageSeo } from "@/puck/website/page-seo";
 
 // Public sites: proxy.ts rewrites <host>/<path> here. Each request waits for
 // the site's (briefly cached) published data, so missing pages answer 404.
@@ -55,13 +56,21 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
     };
   }
   const page = to?.page;
-  const title = page && page.path !== "/" ? `${page.seoTitle || page.title} · ${name}` : name;
-  const description = page?.seoDescription || site.publication.description || undefined;
+  const { title, description } = pageMetadataText({
+    pageName: page?.title ?? name, path: page?.path ?? "/",
+    seoTitle: page?.seoTitle, seoDescription: page?.seoDescription,
+    publicationName: name, publicationDescription: site.publication.description,
+  });
+  const sharing = page ? pageSeo(page.data) : undefined;
   return {
     title,
     description,
     alternates: { canonical },
-    openGraph: { type: "website", title, description, siteName: name, url: canonical },
+    ...(sharing?.allowIndexing === false ? { robots: { index: false, follow: true } } : {}),
+    openGraph: {
+      type: "website", title, description, siteName: name, url: canonical,
+      ...(sharing?.sharingImageUrl ? { images: [sharing.sharingImageUrl] } : {}),
+    },
   };
 }
 

@@ -4,7 +4,7 @@ import { initialNewsletter } from "@/puck/newsletter/document";
 import { websiteTemplates, DEFAULT_WEBSITE_TEMPLATE } from "@/puck/website/templates/registry";
 import { getArticleWebsite } from "@/dashboard/website-api";
 import { api, ApiError } from "@/lib/api";
-import { isEditorId } from "@/lib/editor-routes";
+import { publicationEditorTarget, type PublicationEditorTarget } from "@/lib/editor-routes";
 import { rebindPageIds, type PartKey } from "./remote-sync";
 import { blankWebsitePage } from "./workspace-defaults";
 import { pageView, type Workspace } from "./workspace-model";
@@ -20,6 +20,8 @@ interface PageSummary {
   path: string;
   title: string;
   version: number;
+  seoTitle?: string | null;
+  seoDescription?: string | null;
 }
 interface Overview {
   id: string;
@@ -44,14 +46,10 @@ export type RemoteLoad =
   | { state: "error"; message: string };
 
 /** `/editor?publication=<id>&page=<id>` edits that publication's website through the API. */
-export function remoteTarget(): { publicationId: string; pageId?: string } | null {
+export function remoteTarget(): PublicationEditorTarget | null {
   // The post editor loads the publication website separately, without opening it for editing.
   if (typeof window === "undefined" || window.location.pathname !== "/editor") return null;
-  const params = new URLSearchParams(window.location.search);
-  const publicationId = params.get("publication");
-  if (params.get("local") === "1" || !isEditorId(publicationId)) return null;
-  const page = params.get("page");
-  return { publicationId, pageId: isEditorId(page) ? page : undefined };
+  return publicationEditorTarget(new URLSearchParams(window.location.search));
 }
 
 export const websiteUrl = (publicationId: string) => "/publications/" + publicationId + "/website";
@@ -74,7 +72,7 @@ export function saveNewsletter(publicationId: string, data: Data) {
 function toWorkspace(
   publicationId: string,
   website: Pick<Overview, "id" | "template">,
-  pages: Pick<PageFull, "id" | "type" | "path" | "title" | "data">[],
+  pages: Pick<PageFull, "id" | "type" | "path" | "title" | "data" | "seoTitle" | "seoDescription">[],
   parts: { header: Data; footer: Data; article: Data },
   pageId?: string,
 ): Workspace {
@@ -99,13 +97,19 @@ function toWorkspace(
     instanceId: website.id,
     websiteName: website.template?.name ?? "Website",
     ...design?.workspaceDefaults,
-    pages: pages.map((p) => ({
-      id: p.id,
-      name: p.title,
-      path: p.path,
-      data: rebindPageIds(p.data, keys),
-      templatePageId: templatePageIds[p.id],
-    })),
+    pages: pages.map((p) => {
+      const data = rebindPageIds(p.data, keys);
+      return {
+        id: p.id, name: p.title, path: p.path, templatePageId: templatePageIds[p.id],
+        data: {
+          ...data,
+          root: {
+            ...data.root,
+            props: { ...data.root.props, seoTitle: p.seoTitle ?? "", seoDescription: p.seoDescription ?? "" },
+          },
+        },
+      };
+    }),
     parts: {
       header: rebindPageIds(parts.header, keys),
       footer: rebindPageIds(parts.footer, keys),

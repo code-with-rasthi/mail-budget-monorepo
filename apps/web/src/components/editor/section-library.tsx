@@ -1,23 +1,22 @@
 /* Preset thumbnails are bundled assets, intentionally loaded without an image optimizer. */
 /* eslint-disable @next/next/no-img-element */
 import { useEffect, useRef, useState } from "react";
-import type { WebsiteTemplate } from "@/puck/website/templates/template-model";
+import type { CatalogSection } from "@/puck/website/templates/template-model";
 import styles from "./section-library.module.css";
 
 export function SectionLibrary({
-  design,
+  items: sectionCatalog,
   location,
   initial,
   onClose,
   onApply,
 }: {
-  design?: WebsiteTemplate;
+  items: CatalogSection[];
   location: string;
   initial?: string;
   onClose: () => void;
   onApply: (id: string) => void;
 }) {
-  const sectionCatalog = design?.sections ?? [];
   const categories = [
     "All sections",
     ...new Set(sectionCatalog.map((item) => item.category)),
@@ -26,7 +25,7 @@ export function SectionLibrary({
   const [category, setCategory] = useState("All sections");
   const [search, setSearch] = useState("");
   const [choice, setChoice] = useState(initial ?? "");
-  const [preview, setPreview] = useState<string | null>(null);
+  const [preview, setPreview] = useState<string | null>(initial ?? null);
   const [error, setError] = useState("");
   useEffect(() => {
     const previous = document.activeElement;
@@ -41,7 +40,7 @@ export function SectionLibrary({
   const items = sectionCatalog.filter(
     (item) =>
       (category === "All sections" || item.category === category) &&
-      `${item.name} ${item.description} ${item.category}`.toLowerCase().includes(query),
+      `${item.name} ${item.description} ${item.category} ${item.templateName}`.toLowerCase().includes(query),
   );
   const activePreview = sectionCatalog.find((item) => item.id === preview);
   const selectedName = sectionCatalog.find((item) => item.id === choice)?.name;
@@ -142,7 +141,7 @@ export function SectionLibrary({
                     </div>
                   </button>
                   <div className={styles.cardFooter}>
-                    <span>{item.category}</span>
+                    <span>{item.templateName} · {item.category}</span>
                     <button
                       type="button"
                       aria-label={`Preview ${item.name}`}

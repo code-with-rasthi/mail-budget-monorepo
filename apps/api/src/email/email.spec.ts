@@ -10,6 +10,10 @@ describe('newsletter helpers', () => {
     );
     expect(personalize('Hi {{first_name}}', 'Ada<b>', false)).toBe('Hi Ada<b>');
     expect(personalize('Hi {{first_name}}', null, true)).toBe('Hi there');
+    // The first-name field in the editor brings its own word for a missing name.
+    expect(personalize('Hi {{first_name|dear &amp; kind reader}}', null, true)).toBe('Hi dear &amp; kind reader');
+    expect(personalize('Hi {{first_name|friend}}', '$& <Ada>', true)).toBe('Hi $&amp; &lt;Ada&gt;');
+    expect(personalize('Hi {{first_name|}}', null, true)).toBe('Hi there');
   });
 
   it('stores the sender as a From header and reads it back', () => {

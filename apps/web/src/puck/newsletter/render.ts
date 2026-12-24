@@ -1,21 +1,29 @@
 import type { BlockStyle } from "@/components/editor/mock-data";
-import type { ArticleHeaderField, NewsletterData, ExportIssue } from "./model";
+import type { ArticleHeaderField, EmailBannerStyle, NewsletterData, ExportIssue } from "./model";
 import { socialIconPath, socialIconSize, socialLinks, type SocialIconTone, type SocialProfiles } from "./social-links.ts";
 import type { ArticleDocument, BodyData } from "../../content/model";
+import { postEmailFields } from "../../content/model.ts";
+import { emailFont, isEmailFont, readEmailAppearance, resolveEmailStyle } from "./email-appearance.ts";
+import { isPaintHex, resolvePaletteColor } from "../shared/palette.ts";
+import { existingEmailMasthead, isPlainMasthead, readEmailMasthead, visibleEmailBlocks } from "./masthead.ts";
+import { renderEmailMasthead } from "./masthead-render.ts";
+export { EMAIL_FONTS, emailFont } from "./email-appearance.ts";
 import { ARTICLE_HEADER_DETAILS, emailArticleHeader, emailHeaderFieldStyle, emailHeaderFields } from "./article-header.ts";
 import { EMAIL_FOOTER_BRAND, emailFooterContent, emailFooterInset, emailFooterLogoWidth, type EmailFooterPublication } from "./footer.ts";
 import { authorImageUrl, authorInitials } from "../../content/authors.ts";
-import { contentUrl, labeledDivider, linearBackground, renderBody, renderRichText } from "../../content/render.ts";
+import { contentUrl, contentImageUrl, renderDivider, linearBackground, renderBody, renderRichText } from "../../content/render.ts";
 import { emailColumnsTable, newsletterColumnSlots, newsletterColumnWidths } from "../../content/columns.ts";
 import { BORDER_WIDTH_FIELDS, borderWidths } from "../shared/border.ts";
 import {
   PADDING_SIDES,
-  paddingDeclaration,
+  emailPadding,
   paddingLimit,
   paddingNumber,
   paddingPixels,
   safePaddingUnit,
 } from "../shared/padding.ts";
+
+import { EMAIL_CHILD_TYPES, isEmailWidget, isDynamicImage, widgetValue } from "./widgets.ts";
 
 const baseStyle: BlockStyle = {
   width: 552,
@@ -48,8 +56,7 @@ const baseStyle: BlockStyle = {
   alt: "",
   columns: 2,
 };
-export const EMAIL_FONTS = ["Arial", "Verdana", "Georgia", "Times New Roman", "Courier New"];
-export const EMAIL_COLUMN_TYPES = ["EmailText", "EmailImage", "EmailButton", "EmailDivider", "EmailSocialLinks"];
+export const EMAIL_COLUMN_TYPES = EMAIL_CHILD_TYPES;
 export const DEFAULT_EMAIL_IMAGE =
   "https://placehold.co/1120x480/e7eee9/3b6256/png?text=A+fresh+perspective";
 
@@ -64,7 +71,7 @@ export function emailColumnWidth(value: unknown) {
   return typeof value === "number" ? number(value, 50, 15, 85) : 50;
 }
 function color(value: unknown, fallback: string) {
-  return typeof value === "string" && /^#[\da-f]{6}$/i.test(value) ? value : fallback;
+  return isPaintHex(value) ? value : fallback;
 }
 
 export function emailCanvasColor(value: unknown) {
@@ -89,7 +96,7 @@ export function normalizedEmailStyle(value: Partial<BlockStyle> = {}): BlockStyl
           : paddingNumber(s[`padding${side}`], padding, maxPadding),
       ]),
     ),
-    font: EMAIL_FONTS.includes(s.font) ? s.font : "Arial",
+    font: isEmailFont(s.font) ? s.font : "Arial",
     fontUnit: "Px",
     fontSize: number(s.fontSize, 16, 8, 72),
     weight: ["Regular", "Medium", "Semibold", "Bold"].includes(s.weight) ? s.weight : "Regular",
@@ -123,6 +130,23 @@ export function normalizedEmailStyle(value: Partial<BlockStyle> = {}): BlockStyl
   };
 }
 
+/** Old image padding belongs to the outer block. Only the banner's own inset surrounds the logo. */
+export function emailBannerStyle(image: BlockStyle, box: EmailBannerStyle | undefined, plainPhoto: boolean) {
+  const side = box?.padding ?? (plainPhoto ? 0 : 24);
+  return normalizedEmailStyle({
+    radius: image.radius, borderColor: image.borderColor, borderWidth: image.borderWidth,
+    borderTopWidth: image.borderTopWidth, borderRightWidth: image.borderRightWidth,
+    borderBottomWidth: image.borderBottomWidth, borderLeftWidth: image.borderLeftWidth,
+    padding: 0, paddingLeft: side, paddingRight: side,
+    ...box,
+  });
+}
+
+export function bannerFrameStyle(image: BlockStyle): BlockStyle {
+  return { ...image, radius: 0, borderWidth: 0,
+    borderTopWidth: 0, borderRightWidth: 0, borderBottomWidth: 0, borderLeftWidth: 0 };
+}
+
 export function escapeHtml(value: unknown): string {
   return String(value ?? "").replace(
     /[&<>"']/g,
@@ -138,7 +162,7 @@ export function emailUrl(
   const url = value.trim();
   if (options.unsubscribe && url === "{{unsubscribe_url}}") return url;
   if (/[\u0000-\u0020\u007f]/.test(url)) return null;
-  if (!options.image && (/^mailto:[^<>"\s]+$/i.test(url) || /^tel:\+?[\d().-]+$/i.test(url)))
+  if (!options.image && !options.unsubscribe && (/^mailto:[^<>"\s]+$/i.test(url) || /^tel:\+?[\d().-]+$/i.test(url)))
     return url;
   try {
     const parsed = new URL(url);
@@ -155,13 +179,6 @@ export function emailWeight(weight: string): number {
     Bold: 700,
   };
   return weights[weight] ?? 400;
-}
-export function emailFont(font: string) {
-  return font === "Georgia" || font === "Times New Roman"
-    ? `${font}, serif`
-    : font === "Courier New"
-      ? "Courier New, monospace"
-      : `${font}, sans-serif`;
 }
 function text(value: unknown) {
   return escapeHtml(value).replace(/\r\n|\r|\n/g, "<br />");
@@ -182,30 +199,33 @@ function surface(s: BlockStyle, gradient?: string) {
   return `background-color:${s.background};${gradient ? `background-image:${gradient};` : ""}${border}border-radius:${s.radius}px;`;
 }
 
-function emailPadding(s: BlockStyle, available: number) {
-  const fallback = `padding:${PADDING_SIDES.map((side) => `${paddingPixels(s, side, available)}px`).join(" ")};`;
-  return s.paddingUnit === "px" ? paddingDeclaration(s) : fallback + paddingDeclaration(s);
-}
-
 /** Pure renderer: consumes document data, never the editor DOM or React markup. */
 export function renderNewsletter(
   data: NewsletterData,
   context: {
     article?: ArticleDocument;
+    /** Only standalone template samples have their own subject and preview text. */
+    templatePreview?: boolean;
+    allowLocalImages?: boolean;
     body?: BodyData;
     baseUrl?: string;
     publication?: EmailFooterPublication;
     unsubscribeUrl?: string;
     personalize?: (text: string) => string;
+    firstName?: string;
   } = {},
 ): {
   html: string;
+  subject: string;
+  preheader: string;
   issues: ExportIssue[];
 } {
   const issues: ExportIssue[] = [];
   let hasFooter = false;
   const article = context.article;
   const sharedBody = context.body ?? article?.body;
+  const appearance = readEmailAppearance(data.root.props?.emailAppearance);
+  const linkColor = resolvePaletteColor("#2370d5", appearance);
   const personalized = (value: unknown) => context.personalize?.(String(value ?? "")) ?? String(value ?? "");
   const articleHeader = emailArticleHeader(data, !!context.body && !article);
   const metadata = article && emailHeaderFields(article, articleHeader.visibility, articleHeader.image);
@@ -224,9 +244,13 @@ export function renderNewsletter(
           issue(id, `${name}: this block cannot be placed inside an email column.`);
           return "";
         }
-        const s = normalizedEmailStyle((p.style ?? {}) as Partial<BlockStyle>);
+        const bannerBox = node.type === "EmailImage" && p.bannerStyle && typeof p.bannerStyle === "object"
+          ? p.bannerStyle as EmailBannerStyle : undefined;
+        const imageStyle = normalizedEmailStyle((p.style ?? {}) as Partial<BlockStyle>);
+        const rawStyle = bannerBox ? bannerFrameStyle(imageStyle) : imageStyle;
+        const s = resolveEmailStyle(rawStyle, appearance, node.type);
         const borders = borderWidths(s);
-        const inset = node.type === "EmailFooter" ? emailFooterInset(s.footerInset) : 0;
+        const inset = node.type === "EmailFooter" || node.type === "EmailSection" ? emailFooterInset(s.footerInset) : 0;
         const blockWidth = available - 2 * inset;
         const innerWidth = Math.max(
           24,
@@ -236,11 +260,11 @@ export function renderNewsletter(
             borders.borderLeftWidth -
             borders.borderRightWidth,
         );
-        const gradient = node.type === "EmailFooter" ? emailFooterGradient(s) : undefined;
+        const gradient = ["EmailFooter", "EmailSection", "EmailContainer"].includes(node.type) ? emailFooterGradient(s) : undefined;
         const cell = `${emailPadding(s, blockWidth)}${typography(s)}${surface(s, gradient)}`;
         const isArticleHeader = articleHeader.targetId === id;
         const fieldStyle = (field: ArticleHeaderField) =>
-          normalizedEmailStyle(emailHeaderFieldStyle(field, s, articleHeader.styles));
+          resolveEmailStyle(normalizedEmailStyle(emailHeaderFieldStyle(field, rawStyle, articleHeader.styles)), appearance, field);
         let header = "";
         let leadingLink = "";
         if (metadata && isArticleHeader) {
@@ -277,7 +301,48 @@ export function renderNewsletter(
           ].filter(Boolean).join("");
         }
         let body = "";
-        if (node.type === "EmailHeader" && !articleHeader.imageOnly) {
+        if (node.type === "EmailSection" || node.type === "EmailContainer") {
+          const children = rows(p.content, innerWidth);
+          if (!children) return "";
+          body = `<table role="presentation" align="${s.align}" width="100%" cellspacing="0" cellpadding="0" border="0">${children}</table>`;
+        } else if (node.type === "EmailSpacer") {
+          const size = number(p.size, 24, 1, 200);
+          body = `<div style="height:${size}px;line-height:${size}px;font-size:1px;">&#8203;</div>`;
+        } else if (node.type === "EmailHeading") {
+          const html = (p.inlineContent as { html?: unknown } | undefined)?.html;
+          const copy = typeof html === "string"
+            ? renderRichText(html, { baseUrl: context.baseUrl, email: true, personalize: context.personalize, inlineOnly: true,
+                linkColor, palette: appearance, blockId: id, firstName: context.firstName })
+            : text(personalized(p.text));
+          body = `<h2 style="margin:0;${typography(s)}">${copy}</h2>`;
+        } else if (isEmailWidget(node.type)) {
+          const value = widgetValue(node.type, article, context.publication,
+            typeof p.label === "string" ? p.label : undefined, context.unsubscribeUrl);
+          if (isDynamicImage(node.type)) {
+            const src = contentUrl(value.src, { image: true, baseUrl: context.baseUrl });
+            if (!src && value.src) issue(id, `${name}: enter a valid image URL.`);
+            if (!src && (node.type !== "EmailPublicationLogo" || !value.text)) return "";
+            const width = Math.round(s.widthMode === "Fixed" ? Math.min(innerWidth, s.width) : innerWidth);
+            const margin = s.align === "center" ? "0 auto" : s.align === "right" ? "0 0 0 auto" : "0";
+            body = src ? `<img${node.type === "EmailPublicationLogo" ? ' data-email-logo="publication"' : ""} src="${escapeHtml(src)}" alt="${escapeHtml(value.text)}" width="${width}" style="display:block;width:100%;max-width:${width}px;margin:${margin};border-radius:${s.radius}px;" />` : text(value.text);
+          } else if (node.type === "EmailReadOnline" || node.type === "EmailUnsubscribe") {
+            const unsubscribe = node.type === "EmailUnsubscribe";
+            const href = unsubscribe ? emailUrl(value.href, { unsubscribe: true }) : contentUrl(value.href, { baseUrl: context.baseUrl });
+            if (unsubscribe && !href) issue(id, "Invalid unsubscribe link.");
+            if (!href) return "";
+            if (unsubscribe) hasFooter = true;
+            body = `<a href="${escapeHtml(href)}" style="${typography(s)}text-decoration:underline;">${text(value.text)}</a>`;
+          } else {
+            if (!value.text) return "";
+            const avatars = value.authors?.map((author) => {
+              const src = contentUrl(authorImageUrl(author.avatarUrl), { image: true, baseUrl: context.baseUrl });
+              return src ? `<img src="${escapeHtml(src)}" width="24" height="24" alt="" style="vertical-align:middle;border-radius:50%;margin-right:6px;" />` :
+                `<span style="display:inline-block;line-height:24px;width:24px;text-align:center;background:#e8edf3;color:#35465a;border-radius:50%;margin-right:6px;">${text(authorInitials(author.displayName))}</span>`;
+            }).join("") ?? "";
+            const tag = node.type === "EmailPostTitle" ? "h1" : "p";
+            body = `<${tag} style="margin:0;${typography(s)}">${avatars}${text(value.text)}</${tag}>`;
+          }
+        } else if (node.type === "EmailHeader" && !articleHeader.imageOnly) {
           const tag = header || leadingLink ? "p" : "h1";
           const brand = !isArticleHeader || articleHeader.visibility.headerText;
           const style = isArticleHeader ? fieldStyle("headerText") : s;
@@ -286,7 +351,9 @@ export function renderNewsletter(
           if (!sharedBody)
             issue(id, `${name}: select an article for the shared newsletter body.`);
           else {
-            const rendered = renderBody(sharedBody, "email", context.baseUrl, innerWidth, undefined, false, context.personalize);
+            const rendered = renderBody(sharedBody, "email", context.baseUrl, innerWidth, undefined, false, context.personalize, {
+              emailAppearance: appearance, allowLocalImages: context.allowLocalImages, firstName: context.firstName,
+            });
             issues.push(...rendered.issues);
             body = leadingLink + header + rendered.html;
           }
@@ -295,21 +362,40 @@ export function renderNewsletter(
           body = typeof html === "string"
             ? `<div style="${typography(s)}">${renderRichText(html, {
                 baseUrl: context.baseUrl, email: true, personalize: context.personalize, compactParagraphs: true,
+                linkColor, palette: appearance, blockId: id, firstName: context.firstName,
               })}</div>`
             : `<p style="margin:0;${typography(s)}">${text(personalized(p.text))}</p>`;
         } else if (node.type === "EmailImage" || node.type === "EmailHeader") {
           const isWelcomeHeader = node.type === "EmailHeader";
-          if (isWelcomeHeader && (!isArticleHeader || !articleHeader.image?.src)) return "";
-          const src = contentUrl(isWelcomeHeader ? articleHeader.image?.src : p.src, { image: true, baseUrl: context.baseUrl });
-          if (!src) issue(id, `${name}: enter a valid image URL and a website address for local images.`);
+          const masthead = readEmailMasthead(p.masthead, appearance ?? { colors: [] })
+            ?? (bannerBox ? existingEmailMasthead : undefined);
+          if (isWelcomeHeader && (!isArticleHeader || (!articleHeader.image?.src && !masthead))) return "";
+          const rawSrc = isWelcomeHeader ? articleHeader.image?.src : p.src;
           const image = isWelcomeHeader ? fieldStyle("cover") : s;
           const alt = isWelcomeHeader ? articleHeader.image?.alt : s.alt;
+          const href = !isWelcomeHeader && p.href ? emailUrl(p.href) : null;
+          if (!isWelcomeHeader && p.href && !href) issue(id, `${name}: enter a valid image link URL.`);
           const width = Math.round(
             isWelcomeHeader || image.widthMode === "Fixed" ? Math.min(innerWidth, image.width) : innerWidth,
           );
-          body = src
-            ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" width="${width}" border="0" style="display:block;width:100%;max-width:${width}px;height:auto;border:0;border-radius:${image.radius}px;margin:${image.align === "center" ? "0 auto" : image.align === "right" ? "0 0 0 auto" : "0"};" />`
-            : `<p style="margin:0;color:#8a91a0;">Choose an image URL</p>`;
+          if (masthead) {
+            const box = bannerBox ? resolveEmailStyle(
+              emailBannerStyle(imageStyle, bannerBox, isPlainMasthead(masthead)), appearance, "EmailImage",
+            ) : undefined;
+            const rendered = renderEmailMasthead(masthead, { src: String(rawSrc ?? ""), alt: alt ?? "" }, {
+              width, radius: box?.radius ?? image.radius, align: image.align, color: s.color, fontFamily: emailFont(s.font), href, box,
+            }, context.publication, context.baseUrl, context.allowLocalImages);
+            if (rendered.invalidPhoto || rendered.invalidLogo || rendered.invalidLineLogo)
+              issue(id, `${name}: enter a valid photo or logo URL and a website address for local images.`);
+            body = rendered.html;
+          } else {
+            const src = contentImageUrl(rawSrc, { baseUrl: context.baseUrl, allowLocal: context.allowLocalImages });
+            if (!src) issue(id, `${name}: enter a valid image URL and a website address for local images.`);
+            body = src
+              ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" width="${width}" border="0" style="display:block;width:100%;max-width:${width}px;height:auto;border:0;border-radius:${image.radius}px;margin:${image.align === "center" ? "0 auto" : image.align === "right" ? "0 0 0 auto" : "0"};" />`
+              : `<p style="margin:0;color:#8a91a0;">Choose an image URL</p>`;
+            if (src && href) body = `<a href="${escapeHtml(href)}" style="display:block;text-decoration:none;">${body}</a>`;
+          }
         } else if (node.type === "EmailButton") {
           const url = emailUrl(s.url);
           if (!url) issue(id, `${name}: enter an absolute HTTP(S), mailto, or tel link.`);
@@ -325,11 +411,11 @@ export function renderNewsletter(
           const outlookPadding = PADDING_SIDES.map(
             (side) => `${paddingPixels(s, side, buttonWidth)}px`,
           ).join(" ");
-          return `<tr><td align="${s.align}" style="padding:16px 24px;"><table role="presentation" border="0" cellspacing="0" cellpadding="0" align="${s.align}"${width}><tr><td align="${s.align}" bgcolor="${s.background}" style="${surface(s)}mso-padding-alt:${outlookPadding};"><a href="${escapeHtml(url ?? "#")}" style="display:block;${emailPadding(s, buttonWidth)}${typography(s)}text-decoration:none;mso-padding-alt:0;border-radius:${s.radius}px;">${text(personalized(s.label))}</a></td></tr></table></td></tr>`;
+          const destination = url ? ` href="${escapeHtml(url)}"` : "";
+          return `<tr><td align="${s.align}" style="padding:16px 24px;"><table role="presentation" border="0" cellspacing="0" cellpadding="0" align="${s.align}"${width}><tr><td align="${s.align}" bgcolor="${s.background}" style="${surface(s)}mso-padding-alt:${outlookPadding};"><a${destination} style="display:block;${emailPadding(s, buttonWidth)}${typography(s)}text-decoration:none;mso-padding-alt:0;border-radius:${s.radius}px;">${text(personalized(s.label))}</a></td></tr></table></td></tr>`;
         } else if (node.type === "EmailDivider") {
-          const divider = labeledDivider(p.label, s.borderColor, Math.max(1, s.borderWidth), typography(s));
-          if (divider) return `<tr><td style="${emailPadding(s, available)}background-color:${s.background};">${divider}</td></tr>`;
-          return `<tr><td style="${emailPadding(s, available)}background-color:${s.background};"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td height="${Math.max(1, s.borderWidth)}" style="height:${Math.max(1, s.borderWidth)}px;line-height:${Math.max(1, s.borderWidth)}px;font-size:1px;background-color:${s.borderColor};">&#8203;</td></tr></table></td></tr>`;
+          const divider = renderDivider(p.label, s, typography(s), true);
+          return `<tr><td style="${emailPadding(s, available)}background-color:${s.background};">${divider}</td></tr>`;
         } else if (node.type === "EmailSocialLinks") {
           const profiles = p.profiles as SocialProfiles | undefined;
           const links = socialLinks(profiles);
@@ -371,7 +457,7 @@ export function renderNewsletter(
           const logo = contentUrl(footer.logoUrl, { image: true, baseUrl: context.baseUrl });
           const logoWidth = Math.round(Math.min(innerWidth, emailFooterLogoWidth(s.footerLogoWidth)));
           const identity = s.footerLogoHidden ? "" : logo
-            ? `<img src="${escapeHtml(logo)}" alt="${escapeHtml(footer.name)}" width="${logoWidth}" border="0" style="display:inline-block;width:${logoWidth}px;max-width:100%;height:auto;border:0;" />`
+            ? `<img data-email-logo="footer" src="${escapeHtml(logo)}" alt="${escapeHtml(footer.name)}" width="${logoWidth}" border="0" style="display:inline-block;width:${logoWidth}px;max-width:100%;height:auto;border:0;" />`
             : text(footer.name);
           const label = String(p.unsubscribeLabel ?? "").trim() || "Unsubscribe";
           const paragraph = (contents: string, margin: string) =>
@@ -405,30 +491,40 @@ export function renderNewsletter(
       })
       .join("");
   }
-  const content = rows(data.content, 600);
-  if (!data.content.length) issue("root", "Add content before exporting the newsletter.");
-  if (!hasFooter) issue("root", "Add a Footer block with an unsubscribe link before exporting.");
+  const blocks = visibleEmailBlocks(data);
+  const content = rows(blocks, 600);
+  if (!blocks.length) issue("root", "Add content before exporting the newsletter.");
+  if (!hasFooter) issue("root", data.root.props?.layoutVersion === 2
+    ? "Add an Unsubscribe widget before exporting this email."
+    : "Add a Footer block with an unsubscribe link before exporting.");
+  if (data.root.props?.layoutVersion === 2 && data.content.filter((node) => node.type === "EmailArticleBody").length !== 1)
+    issue("root", "Include Article Content exactly once.");
   const shared = data.content.some((node) => node.type === "EmailArticleBody");
-  const subject = escapeHtml(
-    shared && context.article
-      ? context.article.emailSubject || context.article.title
-      : personalized(data.root.props?.subject ?? "Newsletter"),
-  );
-  const preheader = escapeHtml(
-    shared && context.article ? context.article.emailPreheader : personalized(data.root.props?.preheader),
-  );
+  let subject: string;
+  let preheader: string;
+  if (shared && article) {
+    const fields = context.templatePreview ? article : postEmailFields({ ...article, emailTemplate: data });
+    subject = fields.emailSubject || article.title;
+    preheader = fields.emailPreheader;
+  } else {
+    subject = personalized(data.root.props?.subject ?? "Newsletter");
+    preheader = personalized(data.root.props?.preheader);
+  }
   const canvasColor = emailCanvasColor(data.root.props?.canvasColor);
-  const outerColor = canvasColor ?? "#F0F2F5";
-  const frameColor = canvasColor ?? "#FFFFFF";
+  const outerColor = resolvePaletteColor(canvasColor ?? "#F0F2F5", appearance);
+  const frameColor = resolvePaletteColor(canvasColor ?? "#FFFFFF", appearance);
+  const outfitCss = content.includes("font-family:Outfit,")
+    ? "@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap');"
+    : "";
   const html = `<!doctype html>
-<html lang="en" xmlns="http://www.w3.org/1999/xhtml"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><meta name="x-apple-disable-message-reformatting" /><title>${subject}</title>
-<style>html{font-size:16px;}body{margin:0;padding:0;}table{border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt;}img{border:0;outline:none;text-decoration:none;}@media only screen and (max-width:620px){.email-frame{width:100%!important;}.email-column{display:block!important;width:100%!important;box-sizing:border-box!important;padding-left:0!important;padding-right:0!important;}.email-column-right{padding-top:16px!important;}.email-outer{padding:0!important;}}</style>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><meta name="x-apple-disable-message-reformatting" /><title>${escapeHtml(subject)}</title>
+<style>${outfitCss}html{font-size:16px;}body{margin:0;padding:0;}table{border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt;}img{border:0;outline:none;text-decoration:none;}@media only screen and (max-width:620px){.email-frame{width:100%!important;}.email-column{display:block!important;width:100%!important;box-sizing:border-box!important;padding-left:0!important;padding-right:0!important;}.email-column-right{padding-top:16px!important;}.email-outer{padding:0!important;}}</style>
 </head><body style="margin:0;padding:0;background-color:${outerColor};word-break:break-word;">
-<div style="display:none!important;visibility:hidden;opacity:0;color:transparent;height:0;max-height:0;width:0;overflow:hidden;mso-hide:all;">${preheader}</div>
+<div style="display:none!important;visibility:hidden;opacity:0;color:transparent;height:0;max-height:0;width:0;overflow:hidden;mso-hide:all;">${escapeHtml(preheader)}</div>
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="${outerColor}"><tr><td class="email-outer" align="center" style="padding:28px 12px;">
 <!--[if mso]><table role="presentation" width="600" align="center" cellspacing="0" cellpadding="0" border="0"><tr><td><![endif]-->
 <table class="email-frame" role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="${frameColor}" style="width:100%;max-width:600px;background-color:${frameColor};">${content}</table>
 <!--[if mso]></td></tr></table><![endif]-->
 </td></tr></table></body></html>`;
-  return { html, issues };
+  return { html, subject, preheader, issues };
 }

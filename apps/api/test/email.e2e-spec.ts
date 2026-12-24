@@ -43,6 +43,15 @@ const body = {
   ],
 };
 
+// A post's own subject lives in its email layout.
+const emailLayout = {
+  root: { props: { layoutVersion: 2, subjectOverride: 'News for {{first_name}}' } },
+  content: [
+    { type: 'EmailArticleBody', props: { id: 'body', name: 'Article Content', style, showTitle: false, showMeta: false } },
+    { type: 'EmailUnsubscribe', props: { id: 'unsubscribe', name: 'Unsubscribe', style } },
+  ],
+};
+
 describe('Newsletters by email (e2e)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
@@ -70,7 +79,7 @@ describe('Newsletters by email (e2e)', () => {
       .post(`${base}/posts`, {
         title,
         body,
-        emailSubject: 'News for {{first_name}}',
+        emailLayout,
         ...fields,
       })
       .expect(201);

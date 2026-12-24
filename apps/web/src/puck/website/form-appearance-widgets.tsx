@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import { ButtonContent, ButtonIconGlyph } from "./button-icon";
 import type { ButtonIconName } from "./button-icons";
 import { buttonHoverPresentation } from "./button-style";
+import { siteFontStack } from "./site-appearance";
 import type { FormChoice } from "./builder-model";
 import type {
   FormActionStyle,
@@ -91,16 +92,9 @@ export function FormChips({
   );
 }
 
-const stepFonts: Record<FormStepTextStyle["font"], string> = {
-  Inherit: "inherit",
-  Geist: "var(--font-geist-sans), Arial, sans-serif",
-  Arial: "Arial, sans-serif",
-  Georgia: "Georgia, serif",
-};
-
 function stepTypography(style: FormStepTextStyle): CSSProperties {
   return {
-    fontFamily: stepFonts[style.font],
+    fontFamily: style.font === "Inherit" ? "inherit" : siteFontStack(style.font),
     fontSize: style.size,
     fontWeight: style.weight,
     lineHeight: style.lineHeight,
