@@ -268,3 +268,26 @@
   outline: 2px solid #2370d5;
   outline-offset: 2px;
 }
+.menuControl { flex: 0 0 min(58%, 160px); min-width: 0; }
+.menuTrigger {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 7px;
+  min-height: var(--inspector-control-height, 32px);
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: #f2f2f3;
+  color: var(--inspector-ink, #102b50);
+  font: inherit;
+  cursor: pointer;
+}
+.menuTrigger svg { margin-left: auto; }
+.menuSwatch {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 13px;
+  border: 1px solid #d7dce4;
+  border-radius: 4px;
+}

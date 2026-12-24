@@ -10,7 +10,10 @@ import imageStyles from "./image-tools.module.css";
 import { ImageDialog } from "./image-dialog";
 import { contentUrl } from "@/content/render";
 
-function WebsiteImageUpload({ onUpload }: { onUpload: (src: string, name: string) => void }) {
+export function WebsiteImageUpload({ onUpload, onBusyChange }: {
+  onUpload: (src: string, name: string) => void;
+  onBusyChange?: (busy: boolean) => void;
+}) {
   const media = useEditorMedia();
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -33,13 +36,14 @@ function WebsiteImageUpload({ onUpload }: { onUpload: (src: string, name: string
             const file = event.target.files?.[0];
             event.target.value = "";
             if (!file) return;
-            if (!IMAGE_TYPES.includes(file.type) || file.size > limit) {
+            if (!IMAGE_TYPES.includes(file.type) || file.size > limit || !file.size) {
               setError(
                 "Choose a PNG, JPG, WebP or GIF up to " + Math.round(limit / 1024 / 1024) + " MB.",
               );
               return;
             }
             setUploading(true);
+            onBusyChange?.(true);
             setError("");
             try {
               const src = media ? await media.upload(file) : await readLocalImage(file);
@@ -49,7 +53,10 @@ function WebsiteImageUpload({ onUpload }: { onUpload: (src: string, name: string
                 failure instanceof Error ? failure.message : "The image couldn't be uploaded.",
               );
             } finally {
-              if (mounted.current) setUploading(false);
+              if (mounted.current) {
+                setUploading(false);
+                onBusyChange?.(false);
+              }
             }
           }}
         />
@@ -68,8 +75,12 @@ function WebsiteImageUpload({ onUpload }: { onUpload: (src: string, name: string
   );
 }
 
-export function WebsiteMediaLibrary({ onPick }: { onPick?: (src: string) => void }) {
-  const design = useWebsiteTemplate();
+export function WebsiteMediaLibrary({ onPick, publicationOnly = false }: {
+  onPick?: (src: string) => void;
+  publicationOnly?: boolean;
+}) {
+  const template = useWebsiteTemplate();
+  const design = publicationOnly ? null : template;
   const media = useEditorMedia();
   const [source, setSource] = useState<"uploads" | "template">(media || !design ? "uploads" : "template");
   const [images, setImages] = useState<TemplateAsset[]>([]);
@@ -120,6 +131,10 @@ export function WebsiteMediaLibrary({ onPick }: { onPick?: (src: string) => void
     }
   }
 
+  if (publicationOnly && !media) {
+    return <p className={styles.fieldHint}>Open a publication to upload or choose a sharing image.</p>;
+  }
+
   const uploaded = [...new Map([...newImages, ...images].map((item) => [item.src, item])).values()];
   const items = (source === "uploads" ? uploaded : design?.assets ?? []).filter(
     (item) => item.name.toLowerCase().includes(query.trim().toLowerCase()),
@@ -131,7 +146,7 @@ export function WebsiteMediaLibrary({ onPick }: { onPick?: (src: string) => void
         {design && <button type="button" aria-pressed={source === "template"} onClick={() => setSource("template")}>Template images</button>}
       </div>
       {(media || onPick) && <WebsiteImageUpload onUpload={(src, name) => {
-        if (media) {
+        if (media && !publicationOnly) {
           setNewImages((current) => [{ id: crypto.randomUUID(), src, name }, ...current]);
           setQuery("");
           setSource("uploads");
@@ -167,14 +182,14 @@ export function WebsiteMediaLibrary({ onPick }: { onPick?: (src: string) => void
   );
 }
 
-export function ImageReplacementDialog({ src, onPick, onClose, allowRemove = false }: {
-  src: string; onPick: (src: string) => void; onClose: () => void; allowRemove?: boolean;
+export function ImageReplacementDialog({ src, onPick, onClose, allowRemove = false, publicationOnly = false }: {
+  src: string; onPick: (src: string) => void; onClose: () => void; allowRemove?: boolean; publicationOnly?: boolean;
 }) {
   const [url, setUrl] = useState("");
   const [error, setError] = useState(false);
   return <ImageDialog title={src ? "Replace picture" : "Choose picture"} onClose={onClose} className={styles.websiteMediaDialog}>
-    <WebsiteMediaLibrary onPick={onPick} />
-    <form className={imageStyles.urlForm} onSubmit={(event) => {
+    <WebsiteMediaLibrary onPick={onPick} publicationOnly={publicationOnly} />
+    {!publicationOnly && <form className={imageStyles.urlForm} onSubmit={(event) => {
       event.preventDefault();
       const value = contentUrl(url, { image: true, web: true });
       if (!value) { setError(true); return; }
@@ -184,7 +199,7 @@ export function ImageReplacementDialog({ src, onPick, onClose, allowRemove = fal
         aria-invalid={error} onChange={(event) => { setUrl(event.target.value); setError(false); }} /></label>
       <button type="submit" disabled={!url.trim()}>Use image</button>
       {error && <small role="alert">Enter a valid image URL.</small>}
-    </form>
+    </form>}
     {allowRemove && src && <button type="button" className={imageStyles.removeImage} onClick={() => onPick("")}>Remove image</button>}
   </ImageDialog>;
 }

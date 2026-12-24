@@ -5,7 +5,7 @@ import {
   documentSchema,
   type PuckDocument,
 } from '../documents/puck-document.js';
-import { BODY_SPEC, EMAIL_LAYOUT_SPEC, hasUnsubscribe } from '../documents/post-documents.js';
+import { BODY_SPEC, EMAIL_LAYOUT_SPEC, hasUnsubscribe, visibleEmailBlocks } from '../documents/post-documents.js';
 
 /** A newsletter template: starter body for new posts plus the email layout around it. */
 export interface NewsletterDesign {
@@ -57,7 +57,7 @@ export function saveProblems(design: NewsletterDesign): FieldError[] {
       message: 'Include Article Content exactly once in the email layout',
     });
   }
-  if (!hasUnsubscribe(top)) {
+  if (!hasUnsubscribe(visibleEmailBlocks(design.email))) {
     problems.push({
       path: 'email',
       message: 'Add an Unsubscribe widget to the email layout',

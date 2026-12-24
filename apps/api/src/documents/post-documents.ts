@@ -1,4 +1,4 @@
-import { check, checkInlineCopy, type BlockSpec, type DocumentSpec, type PuckBlock } from './puck-document.js';
+import { check, checkInlineCopy, type BlockSpec, type DocumentSpec, type PuckBlock, type PuckDocument } from './puck-document.js';
 import { isSafeUrl } from './safe-url.js';
 import { checkColumnLayout } from './column-layout.js';
 import { checkImageCrop } from './image-crop.js';
@@ -31,6 +31,30 @@ const styled =
     check.object(p, 'style', r);
     if (p.style !== null && typeof p.style === 'object') extra?.(p, r, ctx);
   };
+
+function checkBannerStyle(props: Record<string, unknown>, report: ReportStyle) {
+  if (props.bannerStyle === undefined) return;
+  check.object(props, 'bannerStyle', report);
+  if (!props.bannerStyle || typeof props.bannerStyle !== 'object' || Array.isArray(props.bannerStyle)) return;
+  const box = props.bannerStyle as Record<string, unknown>;
+  const at: ReportStyle = (key, message) => report('bannerStyle.' + key, message);
+  if (box.paddingUnit !== undefined) check.oneOf(box, 'paddingUnit', at, ['px', 'rem', '%']);
+  if (box.paddingLinked !== undefined) check.boolean(box, 'paddingLinked', at);
+  if (box.borderColor !== undefined && (typeof box.borderColor !== 'string' || !/^#[\da-f]{6}(?:ff)?$/i.test(box.borderColor)))
+    at('borderColor', 'Use a hex color');
+  const paddingLimit = box.paddingUnit === '%' ? 100 : box.paddingUnit === 'rem' ? 5 : 80;
+  for (const [fields, max] of [
+    [['padding', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'], paddingLimit],
+    [['borderWidth', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth'], 12],
+    [['radius'], 40],
+  ] as const) {
+    for (const field of fields) {
+      const value = box[field];
+      if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > max))
+        at(field, `Use a number from 0 to ${max}`);
+    }
+  }
+}
 
 function checkMasthead(props: Record<string, unknown>, report: ReportStyle) {
   if (props.masthead === undefined) return;
@@ -126,6 +150,13 @@ export const BODY_SPEC: DocumentSpec = {
   },
 };
 
+export function visibleEmailBlocks(email: PuckDocument) {
+  const root = email.root.props;
+  return root.showHeader === false && root.headerSectionId
+    ? email.content.filter((item) => item.type !== 'EmailSection' || item.props.id !== root.headerSectionId)
+    : email.content;
+}
+
 export function hasUnsubscribe(blocks: PuckBlock[]): boolean {
   return blocks.some(({ type, props }) => {
     if (type === 'EmailUnsubscribe' || type === 'EmailFooter') return true;
@@ -157,6 +188,9 @@ export const EMAIL_LAYOUT_SPEC: DocumentSpec = {
       if (p[field] !== undefined) check.string(p, field, r, 300);
     }
     if (p.layoutVersion !== undefined && p.layoutVersion !== 2) r('layoutVersion', 'Unknown email layout version');
+    if (p.headerSectionId !== undefined) check.string(p, 'headerSectionId', r, 100);
+    if (p.headerImageId !== undefined) check.string(p, 'headerImageId', r, 100);
+    if (p.showHeader !== undefined) check.boolean(p, 'showHeader', r);
     if (p.canvasColor !== undefined) check.string(p, 'canvasColor', r, 9);
     if (p.subjectOverride !== undefined) check.string(p, 'subjectOverride', r, 200);
     if (p.preheaderOverride !== undefined) check.string(p, 'preheaderOverride', r, 1000);
@@ -264,6 +298,7 @@ export const EMAIL_LAYOUT_SPEC: DocumentSpec = {
       if (p.href !== undefined) url('href', false)(p, r);
       checkImageCrop(p, r);
       checkMasthead(p, r);
+      checkBannerStyle(p, r);
     }) },
     // The editor keeps the button's label and link in its style.
     EmailButton: {

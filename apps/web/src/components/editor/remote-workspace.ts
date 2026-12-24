@@ -3,7 +3,7 @@ import type { Data } from "@puckeditor/core";
 import { initialNewsletter } from "@/puck/newsletter/document";
 import { websiteTemplates, DEFAULT_WEBSITE_TEMPLATE } from "@/puck/website/templates/registry";
 import { api, ApiError } from "@/lib/api";
-import { isEditorId } from "@/lib/editor-routes";
+import { publicationEditorTarget, type PublicationEditorTarget } from "@/lib/editor-routes";
 import { rebindPageIds, type PartKey } from "./remote-sync";
 import { blankWebsitePage } from "./workspace-defaults";
 import { pageView, type Workspace } from "./workspace-model";
@@ -44,14 +44,10 @@ export type RemoteLoad =
   | { state: "error"; message: string };
 
 /** `/editor?publication=<id>&page=<id>` edits that publication's website through the API. */
-export function remoteTarget(): { publicationId: string; pageId?: string } | null {
+export function remoteTarget(): PublicationEditorTarget | null {
   // The post editor loads the publication website separately, without opening it for editing.
   if (typeof window === "undefined" || window.location.pathname !== "/editor") return null;
-  const params = new URLSearchParams(window.location.search);
-  const publicationId = params.get("publication");
-  if (params.get("local") === "1" || !isEditorId(publicationId)) return null;
-  const page = params.get("page");
-  return { publicationId, pageId: isEditorId(page) ? page : undefined };
+  return publicationEditorTarget(new URLSearchParams(window.location.search));
 }
 
 export const websiteUrl = (publicationId: string) => "/publications/" + publicationId + "/website";

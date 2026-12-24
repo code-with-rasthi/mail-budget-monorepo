@@ -3,6 +3,7 @@
 import {
   ColorField,
   Disclosure,
+  ImageCornersField,
   Numeric,
   RangeField,
   SegmentedField,
@@ -21,6 +22,7 @@ import type {
   ReadOnlinePosition,
 } from "../puck/newsletter/model";
 import { EMAIL_FONTS, normalizedEmailStyle } from "../puck/newsletter/render";
+import { FontField } from "../components/editor/font-picker";
 import styles from "./newsletter-editor.module.css";
 
 export function EmailHeaderFieldInspector({
@@ -102,15 +104,20 @@ export function EmailHeaderFieldInspector({
               />
             </label>
           </Disclosure>
-          <Disclosure title="Fit" initialOpen summary={style.radius + " px corners"}>
-            <RangeField
-              label="Corners"
-              value={style.radius}
-              min={0}
-              max={40}
+          <Disclosure title="Corners" initialOpen summary={style.radius + " px"}>
+            <ImageCornersField value={style.radius} onChange={(radius) => onChange({ radius })} />
+          </Disclosure>
+          <Disclosure title="Size" initialOpen summary={style.width + " px"}>
+            <Numeric
+              label="Width"
+              value={style.width}
+              min={24}
+              max={600}
               unit="px"
-              onChange={(radius) => onChange({ radius })}
+              onChange={(width) => onChange({ width })}
             />
+          </Disclosure>
+          <Disclosure title="Layout" summary={style.align}>
             <SegmentedField
               label="Align"
               value={style.align}
@@ -122,23 +129,14 @@ export function EmailHeaderFieldInspector({
               onChange={(align) => onChange({ align })}
             />
           </Disclosure>
-          <Disclosure title="Size" initialOpen summary={style.width + " px"}>
-            <Numeric
-              label="Width"
-              value={style.width}
-              min={24}
-              max={600}
-              unit="Px"
-              onChange={(width) => onChange({ width })}
-            />
-          </Disclosure>
         </>
       ) : (
         <Disclosure title="Typography" initialOpen summary={`${style.font}, ${style.fontSize}`}>
-          <SelectField
+          <FontField
             label="Font family"
             value={style.font}
-            options={EMAIL_FONTS}
+            fonts={EMAIL_FONTS}
+            scope="email"
             onChange={(font) => onChange({ font })}
           />
           <Numeric

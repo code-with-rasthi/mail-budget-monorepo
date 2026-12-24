@@ -3,14 +3,12 @@ import {
   usesLegacyWidgetStyles,
   imageObjectFit,
   type MenuTheme,
-  type SubscribeTheme,
 } from "./widget-style";
 import { WidgetThemeControl } from "@/components/editor/widget-theme-control";
 import {
   ButtonIconPicker,
   ButtonIconStyleControl,
   ButtonHoverControl,
-  SignupIconToggle,
 } from "@/components/editor/button-controls";
 import { normalizeButtonIcon } from "./button-icons";
 import { ButtonContent } from "./button-icon";
@@ -47,8 +45,13 @@ import { layoutAlignment } from "../shared/responsive-layout";
 import { resolveResponsiveStyle, WEBSITE_DEVICES } from "../shared/responsive-style";
 import articleStyles from "../../content/article-header.module.css";
 import { builderComponents } from "./builder-config";
+import { WebsiteFormInspector } from "./form-inspector";
+import { LinkPicker } from "@/components/editor/link-picker";
+import { MenuDestinationField } from "@/components/editor/menu-destination-field";
 import { InlineCopy } from "../../components/editor/inline-copy";
 import { EditorImage } from "../../components/editor/editor-image";
+import { DividerRule } from "../../components/editor/divider-rule";
+import { dividerPaint } from "../shared/divider";
 import { HEADING_LEVEL_OPTIONS, isHeadingLevel } from "../shared/heading-levels";
 import { safeHex } from "./builder-model";
 import { ColorPicker } from "@/components/editor/color-picker";
@@ -583,6 +586,29 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       },
       render: (props) => <WebsiteCopy {...props} />,
     },
+    Divider: {
+      label: "Divider",
+      fields: { ...common, label: { type: "custom", render: () => <></> } },
+      defaultProps: {
+        name: "Divider",
+        label: "",
+        style: websiteStyle("Divider", { paddingTop: 12, paddingBottom: 12, dividerColor: "#071C4D", dividerThickness: 1, radius: 0 }),
+      },
+      render: ({ label, ...props }) => {
+        const tablet = dividerPaint(resolveResponsiveStyle(props.style, "tablet"));
+        const phone = dividerPaint(resolveResponsiveStyle(props.style, "mobile"));
+        return (
+          <BlockFrame {...props}>
+            <DividerRule value={props.style} label={label} className={styles.divider} style={{
+              "--tablet-divider-stroke": `${tablet.thickness}px ${tablet.pattern} ${tablet.color}`,
+              "--tablet-divider-width": `${tablet.width}%`,
+              "--phone-divider-stroke": `${phone.thickness}px ${phone.pattern} ${phone.color}`,
+              "--phone-divider-width": `${phone.width}%`,
+            } as CSSProperties} />
+          </BlockFrame>
+        );
+      },
+    },
     Image: {
       label: "Image",
       inline: true,
@@ -613,7 +639,8 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       fields: {
         ...common,
         src: { type: "text" },
-        href: { type: "text", label: "Logo link" },
+        href: { type: "custom", label: "Logo link", render: ({ value, onChange, readOnly }) =>
+          <LinkPicker label="Logo link" value={{ href: value }} disabled={readOnly} onSave={({ href }) => onChange(href)} /> },
       },
       renderFields: renderExtra,
       defaultProps: {
@@ -656,16 +683,6 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           ),
         },
         hover: buttonHoverField(),
-        pageId: {
-          type: "custom",
-          label: "Link to a page",
-          render: ({ value, onChange }) => <PageLinkField value={value} onChange={onChange} />,
-        },
-        newTab: {
-          type: "radio",
-          label: "Open in new tab",
-          options: boolOptions,
-        },
       },
       renderFields: renderExtra,
       resolveFields: ({ props }, { fields }) => {
@@ -768,12 +785,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           type: "array",
           arrayFields: {
             label: { type: "text" },
-            href: { type: "text", label: "Link" },
-            pageId: {
-              type: "custom",
-              label: "Website page",
-              render: ({ value, onChange }) => <PageLinkField value={value} onChange={onChange} />,
-            },
+            href: { type: "custom", label: "Link", render: (props) => <MenuDestinationField {...props} /> },
           },
           defaultItemProps: { label: "New link", href: "#home" },
           getItemSummary: (item) => item.label,
@@ -801,54 +813,8 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
     SubscribeForm: {
       label: "Subscribe form",
       inline: true,
-      fields: {
-        ...common,
-        layout: {
-          type: "select",
-          label: "Form layout",
-          options: [
-            { label: "Automatic", value: "auto" },
-            { label: "Inline", value: "inline" },
-            { label: "Stacked", value: "stacked" },
-          ],
-        },
-        theme: {
-          type: "custom",
-          label: "Form appearance",
-          render: ({ value, onChange }) => (
-            <WidgetThemeControl
-              kind="subscribe"
-              value={value}
-              onChange={(next) => onChange(next as Partial<SubscribeTheme>)}
-            />
-          ),
-        },
-        placeholder: { type: "text" },
-        label: { type: "text", label: "Submit label" },
-        compact: { type: "radio", options: boolOptions },
-        icon: { type: "text", label: "Arrow icon URL" },
-        showIcon: {
-          type: "custom",
-          label: "Submit icon",
-          render: ({ value, onChange }) => <SignupIconToggle value={value} onChange={onChange} />,
-        },
-        hover: buttonHoverField(false),
-      },
-      renderFields: renderExtra,
-      resolveFields: ({ props }, { fields }) => {
-        return {
-          ...Object.fromEntries(
-            Object.entries(fields).filter(
-              ([key]) =>
-                (key !== "label" || !props.compact || props.showIcon === false) &&
-                (key !== "icon" || props.showIcon !== false),
-            ),
-          ),
-          hover: buttonHoverField(
-            props.showIcon !== false && !/^(https?:\/\/|\/(?!\/))/i.test(props.icon ?? ""),
-          ),
-        } as typeof fields;
-      },
+      fields: { ...common, label: { type: "text" }, placeholder: { type: "text" }, compact: common.style },
+      renderFields: () => <WebsiteFormInspector />,
       defaultProps: {
         name: "Subscribe form",
         layout: "auto",
@@ -863,7 +829,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           align: "center",
         }),
       },
-      render: ({ placeholder, label, compact, icon, showIcon, hover, theme, layout, ...props }) => (
+      render: ({ placeholder, label, compact, icon, showIcon, hover, theme, layout, afterSubmit, font, ...props }) => (
         <BlockFrame {...props}>
           <SubscribeWidget
             placeholder={placeholder}
@@ -874,6 +840,8 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
             hover={hover}
             theme={theme}
             layout={layout}
+            afterSubmit={afterSubmit}
+            font={font}
             legacy={usesLegacyWidgetStyles(props.style)}
           />
         </BlockFrame>
@@ -1202,7 +1170,8 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           arrayFields: {
             label: { type: "text" },
             icon: { type: "text", label: "Icon URL" },
-            href: { type: "text", label: "Link" },
+            href: { type: "custom", label: "Link", render: ({ value, onChange, readOnly }) =>
+              <LinkPicker value={{ href: value }} disabled={readOnly} onSave={({ href }) => onChange(href)} /> },
           },
           defaultItemProps: {
             label: "Social profile",
@@ -1322,31 +1291,6 @@ export const websiteConfig: typeof baseWebsiteConfig = {
   })) as unknown as typeof baseWebsiteConfig.components,
 };
 
-function PageLinkField({ value, onChange }: { value?: string; onChange: (value: string) => void }) {
-  const { pages } = useWebsiteEnvironment();
-  return (
-    <label style={{ display: "grid", gap: 6, fontSize: 12 }}>
-      Link to a page
-      <select
-        aria-label="Link to a page"
-        value={value ?? ""}
-        onChange={(event) => onChange(event.target.value)}
-        style={{ padding: 8, border: "1px solid #d7dde5", borderRadius: 4 }}
-      >
-        <option value="">Custom link</option>
-        {value && !pages?.some((page) => page.id === value) && (
-          <option value={value}>Deleted page — choose another</option>
-        )}
-        {pages?.map((page) => (
-          <option key={page.id} value={page.id}>
-            {page.name} ({page.path})
-          </option>
-        ))}
-      </select>
-      <small>A selected page follows URL changes. The Link field can hold a #section anchor.</small>
-    </label>
-  );
-}
 function QueriedPosts({
   query,
   layout,

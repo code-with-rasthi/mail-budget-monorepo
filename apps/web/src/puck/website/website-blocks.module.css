@@ -105,6 +105,19 @@
   isolation: isolate;
 }
 
+@container (min-width: 620.01px) and (max-width: 850px) {
+  .divider {
+    --divider-stroke: var(--tablet-divider-stroke);
+    --divider-width: var(--tablet-divider-width);
+  }
+}
+@container (max-width: 620px) {
+  .divider {
+    --divider-stroke: var(--phone-divider-stroke);
+    --divider-width: var(--phone-divider-width);
+  }
+}
+
 .block:global(.forma-edition-content) {
   padding-block: clamp(60px, 8cqw, 112px) clamp(48px, 6cqw, 90px) !important;
   padding-inline: clamp(18px, 2.4cqw, 36px) !important;

@@ -20,6 +20,8 @@ import type { ArticleBodyLayout } from "../../content/web-body";
 import type { ColumnLayout } from "../shared/columns";
 import type { HeadingLevel } from "../shared/heading-levels";
 import type { ImageCrop } from "../shared/image-crop";
+import type { FormCompletion } from "./form-completion";
+import type { SiteFont } from "./site-appearance";
 
 type SharedProps = { name: string; style: BlockStyle; anchor?: string };
 export type TeamMember = { name: string; role: string; image: string };
@@ -38,6 +40,9 @@ export type WebsiteProps = {
     layout: "stacked" | "two-column";
     theme: FormTheme;
     submitLabel: string;
+    afterSubmit?: FormCompletion;
+    hover?: Partial<ButtonHoverStyle>;
+    font?: SiteFont;
   };
   CustomHtml: SharedProps & {
     html: string;
@@ -72,6 +77,7 @@ export type WebsiteProps = {
   Container: SharedProps & { content: Slot };
   Heading: SharedProps & { text: string; inlineContent?: { html: string }; level: HeadingLevel };
   Text: SharedProps & { text: string; inlineContent?: { html: string }; accentColor?: string };
+  Divider: SharedProps & { label?: string };
   Image: SharedProps & { src: string; href?: string; crop?: ImageCrop };
   Logo: SharedProps & { src: string; href: string };
   Button: SharedProps & {
@@ -96,6 +102,8 @@ export type WebsiteProps = {
     icon?: string;
     showIcon?: boolean;
     hover?: Partial<ButtonHoverStyle>;
+    afterSubmit?: FormCompletion;
+    font?: SiteFont;
   };
   Posts: SharedProps & {
     query: PostQuery;
@@ -299,6 +307,7 @@ export const WEBSITE_BLOCKS: {
     description: "Introduce an idea",
   },
   { type: "Text", kind: "text", name: "Text", description: "Tell your story" },
+  { type: "Divider", kind: "divider", name: "Divider", description: "Separate sections with a line" },
   {
     type: "Image",
     kind: "image",
@@ -334,7 +343,7 @@ export const WEBSITE_BLOCKS: {
     type: "SubscribeForm",
     kind: "form",
     name: "Subscribe form",
-    description: "An email form with a demo response",
+    description: "Collect email sign-ups for your publication",
   },
   {
     type: "Posts",

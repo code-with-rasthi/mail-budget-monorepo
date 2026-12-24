@@ -14,6 +14,7 @@ import { createPortal } from "react-dom";
 import type { Overrides } from "@puckeditor/core";
 import { CanvasDragOverlay } from "./editor-drag";
 import { EditorIcon } from "./editor-icon";
+import { LayoutToolbarTheme } from "./layout-toolbar";
 import type { SectionLocation, SectionTarget } from "@/puck/website/section-library";
 import styles from "./section-library.module.css";
 
@@ -57,7 +58,7 @@ function SectionOverlay({
       componentType={componentType}
       isSelected={isSelected}
     >
-      {children}
+      <LayoutToolbarTheme componentType={componentType}>{children}</LayoutToolbarTheme>
     </CanvasDragOverlay>
   );
 }

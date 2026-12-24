@@ -11,6 +11,17 @@ const paths = (d: unknown) =>
   documentIssues(d, WEBSITE_SPEC).map((i) => i.path.join('.'));
 
 describe('website documents', () => {
+  it('accepts a styled divider inside a website section and bounds its optional label', () => {
+    const divider = (label: unknown) => ({
+      type: 'Divider', props: { id: 'line', label, style: {
+        dividerStyle: 'dashed', dividerWidth: 60, dividerThickness: 3, dividerColor: '#123456', paddingTop: 20,
+      } },
+    });
+    expect(paths(doc([{ type: 'Section', props: { id: 's', style, content: [divider('Chapter two')] } }]))).toEqual([]);
+    expect(paths(doc([divider(undefined)]))).toEqual([]);
+    expect(paths(doc([divider('a'.repeat(81))]))).toContain('content.0.props.label');
+  });
+
   it('accepts a cropped image and validates its original source and rectangle', () => {
     const crop = { src: '/original.png', x: 0, y: 0.25, width: 1, height: 0.75 };
     const image = (value: Record<string, unknown>) => doc([

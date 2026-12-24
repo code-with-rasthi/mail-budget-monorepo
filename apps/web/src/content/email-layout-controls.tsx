@@ -1,6 +1,5 @@
 import { ColorField, Disclosure, Numeric, SelectField, TextField } from "../components/editor/style-inspector";
 import type { NewsletterProps } from "../puck/newsletter/model";
-import { DIVIDER_LABEL_LIMIT } from "./model";
 import styles from "./newsletter-editor.module.css";
 import { normalizedEmailStyle } from "../puck/newsletter/render";
 import { isEmailWidget, widgetNames } from "../puck/newsletter/widgets";
@@ -36,15 +35,6 @@ export function EmailLayoutControls({ type, value, onChange }: {
   }
 
   if (type === "EmailColumns") return <PostColumnsControls value={value} emailOnly onChange={onChange} />;
-
-  if (type === "EmailDivider") {
-    return (
-      <Disclosure title="Divider label" initialOpen>
-        <TextField label="Label" value={String(value.label ?? "")} placeholder="Optional"
-          onChange={(label) => onChange({ label: label.slice(0, DIVIDER_LABEL_LIMIT) })} />
-      </Disclosure>
-    );
-  }
 
   if (type !== "EmailSocialLinks") return null;
   const social = value as NewsletterProps["EmailSocialLinks"];

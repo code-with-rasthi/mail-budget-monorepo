@@ -22,6 +22,7 @@ export type IconName =
   | "footer"
   | "globe"
   | "mail"
+  | "person"
   | "desktop"
   | "tablet"
   | "phone"
@@ -57,6 +58,7 @@ export type IconName =
   | "divider";
 
 const paths: Record<IconName, ReactNode> = {
+  person: <><circle cx="12" cy="7.5" r="3.5" /><path d="M5 21v-2a7 7 0 0 1 14 0v2" /></>,
   "replace-image": <path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4" />,
   crop: <path d="M7 3v14h14M3 7h14v14" />,
   duplicate: <><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></>,

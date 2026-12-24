@@ -8,6 +8,9 @@ import type { EmailAppearance } from "./email-appearance";
 import type { EmailMasthead } from "./masthead";
 
 type Shared = { name: string; style: BlockStyle };
+export type EmailBannerStyle = import("../shared/padding").PaddingStyle & Partial<Pick<BlockStyle,
+  "borderColor" | "borderWidth" | "borderTopWidth" | "borderRightWidth" | "borderBottomWidth" | "borderLeftWidth" | "radius"
+>>;
 export type NewsletterProps = Record<EmailWidgetType, Shared & { label?: string }> & {
   EmailSection: Shared & { content: Slot };
   EmailContainer: Shared & { content: Slot };
@@ -15,7 +18,13 @@ export type NewsletterProps = Record<EmailWidgetType, Shared & { label?: string 
   EmailHeading: Shared & { text: string; inlineContent?: { html: string } };
   EmailHeader: Shared & { text: RichText; masthead?: EmailMasthead };
   EmailText: Shared & { text: RichText; inlineContent?: { html: string } };
-  EmailImage: Shared & { src: string; href?: string; crop?: import("../shared/image-crop").ImageCrop; masthead?: EmailMasthead };
+  EmailImage: Shared & {
+    src: string;
+    href?: string;
+    crop?: import("../shared/image-crop").ImageCrop;
+    masthead?: EmailMasthead;
+    bannerStyle?: EmailBannerStyle;
+  };
   EmailButton: Shared;
   EmailDivider: Shared & { label?: string };
   EmailFooter: Shared & {
@@ -58,6 +67,9 @@ export type ReadOnlinePosition = "top" | "bottom";
 
 export type EmailDetails = {
   layoutVersion?: 2;
+  headerSectionId?: string;
+  headerImageId?: string;
+  showHeader?: boolean;
   canvasColor?: string;
   emailAppearance?: EmailAppearance;
   subjectOverride?: string;

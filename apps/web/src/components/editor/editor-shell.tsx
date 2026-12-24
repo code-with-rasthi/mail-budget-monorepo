@@ -120,6 +120,8 @@ import {
   type RemoteInfo,
 } from "./workspace-store";
 import { PublicationEditorMediaProvider } from "./editor-media";
+import { WebsiteFormInspector } from "@/puck/website/form-inspector";
+import { fontsInDocument, UsedFontsContext } from "./font-picker";
 import { replaceImageSource } from "@/puck/shared/image-crop";
 import styles from "./editor-shell.module.css";
 import { useContentLibrary } from "@/content/store";
@@ -128,7 +130,7 @@ import { usePosts, websiteArticles } from "@/dashboard/posts-api";
 import { publishedArticles } from "@/content/library";
 import { articleEmailTemplate } from "@/content/email-template";
 import { EmailArticleContext } from "@/content/email-context";
-import { localDraftsHref, publicationWebsiteHref } from "@/lib/editor-routes";
+import { localDraftsHref, publicationWebsiteHref, type PublicationEditorTarget } from "@/lib/editor-routes";
 
 const useEditorPuck = createUsePuck();
 const websiteBlocks: EditorBlockOption[] = WEBSITE_BLOCKS.map((block) => ({
@@ -150,8 +152,8 @@ const templates: Record<EditorMode, EditorTemplate> = {
   },
 };
 
-export function EditorShell() {
-  const state = useWorkspace();
+export function EditorShell({ target }: { target: PublicationEditorTarget | null }) {
+  const state = useWorkspace(target);
   const [sessions, setSessions] = useState<Record<string, EditorSession>>({});
   if (!state || state.blocked === "loading") return <EditorLoading />;
   if (state.blocked)
@@ -745,6 +747,7 @@ function EditorInterface({
     </div>
   );
   const saved = ["All changes saved", "Saved on this browser", "Published"].includes(saveLabel);
+  const usedFonts = useMemo(() => fontsInDocument(email ? workspace.newsletter : [workspace.pages, workspace.parts, workspace.articleTemplate]), [email, workspace]);
   const saveStatus = (
     <span className={styles.workspaceStatus} data-saved={saved || undefined} role="status">
       {email ? <span className={styles.previewDot} /> : <EditorIcon name="cloud-check" size={15} />}
@@ -754,6 +757,7 @@ function EditorInterface({
 
   return (
     <EmailArticleContext.Provider value={sampleArticle}>
+      <UsedFontsContext.Provider value={usedFonts}>
       <SiteAppearanceInspectorContext.Provider value={email ? null : appearance}>
       <WebsiteEnvironmentContext.Provider
         value={{
@@ -1175,7 +1179,6 @@ function EditorInterface({
             {selected && selectedStyle ? (
               <StyleInspector
                 key={selected.id}
-                live
                 saveLabel={saveLabel}
                 email={email}
                 responsiveDevice={
@@ -1190,6 +1193,8 @@ function EditorInterface({
                 }
                 content={{
                   name: selected.name,
+                  ...(["Divider", "EmailDivider"].includes(selectedItem!.type)
+                    ? { label: String(selectedItem!.props.label ?? "") } : {}),
                   anchor:
                     typeof selectedItem?.props.anchor === "string"
                       ? selectedItem.props.anchor
@@ -1217,6 +1222,11 @@ function EditorInterface({
                     : {}),
                 }}
                 onContentChange={replaceProps}
+                buttonDestination={!email && selectedItem?.type === "Button" ? {
+                  value: { href: selectedStyle.url ?? "", pageId: selectedItem.props.pageId, newTab: selectedItem.props.newTab },
+                  onSave: ({ href, pageId, newTab }) => replaceProps({ pageId: pageId ?? "", newTab: !!newTab,
+                    style: { ...selectedStyle, url: href } }),
+                } : undefined}
                 columnTarget={
                   email && selectedItem?.type === "EmailColumns"
                     ? { value: columnTarget, onChange: setColumnTarget }
@@ -1259,7 +1269,8 @@ function EditorInterface({
                           </button>
                         </div>
                       )}
-                      <Puck.Fields />
+                      {selectedItem?.type === "Form" || selectedItem?.type === "SubscribeForm"
+                        ? <WebsiteFormInspector /> : selectedItem?.type !== "Divider" && <Puck.Fields />}
                     </>
                   ) : undefined
                 }
@@ -1465,6 +1476,7 @@ function EditorInterface({
         </SectionInsertionContext.Provider>
       </WebsiteEnvironmentContext.Provider>
       </SiteAppearanceInspectorContext.Provider>
+      </UsedFontsContext.Provider>
     </EmailArticleContext.Provider>
   );
 }

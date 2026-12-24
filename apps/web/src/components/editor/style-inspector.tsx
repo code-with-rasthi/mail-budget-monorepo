@@ -15,6 +15,9 @@ import { replaceImageSource } from "@/puck/shared/image-crop";
 import { Fragment, useState, type ReactNode } from "react";
 import { InspectorHeader, InspectorSection } from "./inspector-section";
 import { InlineLink, InlineLook } from "./inline-inspector";
+import { FontField } from "./font-picker";
+import { LinkField } from "./link-picker";
+import type { LinkDestination } from "./link-destination";
 import type { IconName } from "./editor-icon";
 import { marginValues } from "@/puck/shared/margin";
 import { paddingUnit, paddingValues } from "@/puck/shared/padding";
@@ -43,7 +46,8 @@ import {
 import { getBackgroundType } from "@/puck/website/background";
 import { SITE_FONTS, siteFontRole, usesSiteFont } from "@/puck/website/site-appearance";
 import { useSiteAppearanceInspector } from "./site-appearance-context";
-import { ColorField } from "./color-picker";
+import { ColorField, ColorMenuField } from "./color-picker";
+import { DIVIDER_LABEL_LIMIT, DIVIDER_PATTERNS, dividerPaint, type DividerPaint } from "@/puck/shared/divider";
 export { ColorField } from "./color-picker";
 import { useEmailAppearance } from "@/puck/newsletter/email-appearance-context";
 import { emailFontRole, followsEmailFont } from "@/puck/newsletter/email-appearance";
@@ -81,6 +85,7 @@ export function Disclosure({
     "Surface",
     "Typography",
     "Image",
+    "Line",
     "Effects",
     "Overlays",
     "Background",
@@ -218,15 +223,17 @@ export function SegmentedField({
   value,
   options,
   onChange,
+  fullWidth,
 }: {
   label: string;
   value: string;
   options: readonly Segment[];
   onChange: (value: string) => void;
+  fullWidth?: boolean;
 }) {
   return (
     <div className={styles.fieldRow}>
-      {!["Background type", "Fit", "Button style"].includes(label) && <span>{label}</span>}
+      {!fullWidth && !["Background type", "Fit", "Button style"].includes(label) && <span>{label}</span>}
       <div className={styles.inspectorSegments} role="group" aria-label={label}>
         {options.map((option) => (
           <button
@@ -291,6 +298,39 @@ export function RangeField({
   );
 }
 
+export function DividerLineControls({ value, onChange, maxThickness = 12, website = false }: {
+  value: DividerPaint;
+  onChange: (patch: DividerPaint) => void;
+  maxThickness?: number;
+  website?: boolean;
+}) {
+  const email = useEmailAppearance();
+  const site = useSiteAppearanceInspector();
+  const { pattern, width, thickness, color } = dividerPaint(value);
+  return (
+    <Disclosure title="Line" initialOpen>
+      <SegmentedField label="Line style" fullWidth value={pattern}
+        options={DIVIDER_PATTERNS.map((style) => ({ value: style, label: style[0].toUpperCase() + style.slice(1) }))}
+        onChange={(style) => onChange({ dividerStyle: DIVIDER_PATTERNS.find((option) => option === style) })} />
+      <ColorMenuField label="Color" palette={email ?? site ?? undefined} value={color}
+        onChange={(color) => onChange(website ? { dividerColor: color } : { borderColor: color })} />
+      <RangeField label="Thickness" value={thickness} min={1} max={maxThickness}
+        onChange={(width) => onChange(website ? { dividerThickness: width } : { borderWidth: width })} />
+      <RangeField label="Width" value={width} min={1} max={100} unit="%"
+        onChange={(dividerWidth) => onChange({ dividerWidth })} />
+    </Disclosure>
+  );
+}
+
+export function DividerLabelControls({ value, onChange }: { value: string; onChange: (label: string) => void }) {
+  return (
+    <Disclosure title="Label" initialOpen>
+      <TextField label="Label" value={value} placeholder="Optional"
+        onChange={(label) => onChange(label.slice(0, DIVIDER_LABEL_LIMIT))} />
+    </Disclosure>
+  );
+}
+
 const imageShapes = [
   { label: "Wide, 16:9", ratio: 16 / 9 },
   { label: "Landscape, 4:3", ratio: 4 / 3 },
@@ -298,12 +338,14 @@ const imageShapes = [
   { label: "Portrait, 4:5", ratio: 4 / 5 },
 ] as const;
 
-function ImageShape({
+type ImageDimensions = Pick<BlockStyle, "width" | "height" | "widthMode" | "heightMode">;
+
+export function ImageShape({
   value,
   onChange,
 }: {
-  value: BlockStyle;
-  onChange: (patch: Partial<BlockStyle>) => void;
+  value: ImageDimensions;
+  onChange: (patch: Partial<ImageDimensions>) => void;
 }) {
   const ratio =
     value.widthMode === "Fixed" && value.heightMode === "Fixed" && value.height > 0
@@ -337,6 +379,54 @@ function ImageShape({
       }}
     />
   );
+}
+
+export function ImageFitField({ value, onChange, includeOriginal = true }: {
+  value: string;
+  onChange: (fit: "Cover" | "Contain" | "Original") => void;
+  includeOriginal?: boolean;
+}) {
+  return <SegmentedField label="Fit" value={value}
+    options={[
+      { value: "Cover", label: "Fill" },
+      { value: "Contain", label: "Fit" },
+      ...(includeOriginal ? [{ value: "Original", label: "Original" }] : []),
+    ]}
+    onChange={(fit) => onChange(fit === "Contain" || fit === "Original" ? fit : "Cover")}
+  />;
+}
+
+export function ImageCornersField({ value, max = 40, onChange }: {
+  value: number;
+  max?: number;
+  onChange: (radius: number) => void;
+}) {
+  return <RangeField label="Corners" value={value} max={max} unit="px" onChange={onChange} />;
+}
+
+export function ImageDimensionField({ label, value, flexible, fixedDefault, min = 1, max = 4000, onChange }: {
+  label: "Width" | "Height";
+  value: number;
+  flexible: "Fill" | "Auto";
+  fixedDefault: number;
+  min?: number;
+  max?: number;
+  onChange: (value: number) => void;
+}) {
+  return <div className={styles.dimensionRow}>
+    <span>{label}</span>
+    {value > 0
+      ? <NumberInput label={label + " in pixels"} value={value} min={min} max={max} onChange={onChange} />
+      : <span>{flexible === "Fill" ? "100%" : "Auto"}</span>}
+    <label className={styles.selectField}>
+      <select aria-label={label + " sizing"} value={value > 0 ? "Fixed" : flexible}
+        onChange={(event) => onChange(event.target.value === "Fixed" ? fixedDefault : 0)}>
+        <option>{flexible}</option>
+        <option>Fixed</option>
+      </select>
+      <EditorIcon name="chevron" size={11} />
+    </label>
+  </div>;
 }
 
 function PrimaryLayoutAlignment({
@@ -413,6 +503,7 @@ type InspectorProps = {
     name: string;
     anchor?: string;
     text?: string;
+    label?: string;
     src?: string;
     href?: string;
     icon?: string;
@@ -421,8 +512,8 @@ type InspectorProps = {
     unsubscribeUrl?: string;
   };
   onContentChange?: (patch: Record<string, unknown>) => void;
+  buttonDestination?: { value: LinkDestination; onSave: (destination: LinkDestination) => void };
   imageReadOnly?: boolean;
-  live?: boolean;
   saveLabel?: string;
   email?: boolean;
   columnTarget?: {
@@ -463,8 +554,8 @@ function InspectorPanel({
   actions,
   content,
   onContentChange,
+  buttonDestination,
   imageReadOnly,
-  live = false,
   saveLabel = "Not saved",
   email = false,
   columnTarget,
@@ -478,18 +569,18 @@ function InspectorPanel({
   const emailFontLabel = emailDefault ? `Email font (${emailDefault})` : "Email font";
   const defaultFont = appearance?.[siteFontRole(blockType)];
   const siteFontLabel = defaultFont ? `Site font (${defaultFont})` : "Site font";
-  const websiteFonts = [
-    ...new Set([siteFontLabel, ...SITE_FONTS, ...(value.font ? [value.font] : [])]),
-  ];
   const controls = inspectorControls(blockType, value);
   const has = (control: Parameters<typeof controls.has>[0]) => controls.has(control);
+  const divider = blockType === "EmailDivider" || blockType === "Divider";
+  const form = blockType === "Form" || blockType === "SubscribeForm";
   const layout = has("direction") || has("columns") || has("emailColumns") || has("footerInset");
   const heading = ["Heading", "EmailHeading", "EmailHeader"].includes(blockType);
   const emailSurface =
     email &&
     (blockType === "EmailFooter" || blockType === "EmailSection" || blockType === "EmailContainer");
   const gradient = (!email || emailSurface) && getBackgroundType(value) === "gradient";
-  const image = has("imageSource") || has("imageFit");
+  const emailImageCorners = (blockType === "EmailImage" || blockType === "EmailCover") && has("radius");
+  const image = has("imageSource") || has("imageFit") || emailImageCorners;
   const inlineCopy = ["Heading", "Text", "RichText", "EmailHeading", "EmailText"].includes(
     blockType,
   );
@@ -501,7 +592,7 @@ function InspectorPanel({
         ? has("typography")
           ? "Fits the text"
           : "Fits content"
-        : value.width + " px";
+        : value.width == null ? "Auto" : value.width + " px";
   const sizeSummary =
     has("width") || value.contentWidth
       ? width
@@ -595,7 +686,7 @@ function InspectorPanel({
   );
 
   const groups = {
-    content: content && onContentChange && (
+    content: !form && content && onContentChange && (
       <Disclosure
         title="Content"
         summary={content.name}
@@ -681,12 +772,9 @@ function InspectorPanel({
     button: has("button") && (
       <Disclosure title="Button" initialOpen>
         <TextField label="Text" value={value.label} onChange={(label) => onChange({ label })} />
-        <TextField
-          label="Goes to"
-          value={value.url}
-          placeholder="https://"
-          onChange={(url) => onChange({ url })}
-        />
+        <LinkField label="Goes to" absolute={email} keepPageId={!!buttonDestination}
+          allowNewTab={!!buttonDestination} value={buttonDestination?.value ?? { href: value.url ?? "" }}
+          onSave={buttonDestination?.onSave ?? (({ href }) => onChange({ url: href }))} />
         {!email && content?.icon !== undefined && onContentChange && (
           <label className={styles.fieldRow}>
             <span>Show arrow</span>
@@ -755,7 +843,7 @@ function InspectorPanel({
       </Disclosure>
     ),
     typography: has("typography") && (
-      <Disclosure title="Typography" initialOpen={!has("button")} summary={fontSummary}>
+      <Disclosure title="Typography" initialOpen={!has("button") && !divider} summary={fontSummary}>
         {has("headingLevel") && content && onContentChange && (
           <SelectField
             label="Style"
@@ -764,8 +852,9 @@ function InspectorPanel({
             onChange={(level) => onContentChange({ level })}
           />
         )}
-        <SelectField
+        <FontField
           label="Font"
+          scope={email ? "email" : "site"}
           value={
             email && emailAppearance && followsEmailFont(value)
               ? emailFontLabel
@@ -773,17 +862,11 @@ function InspectorPanel({
                 ? siteFontLabel
                 : value.font
           }
-          options={
-            email
-              ? emailAppearance
-                ? [emailFontLabel, ...EMAIL_FONTS]
-                : EMAIL_FONTS
-              : appearance
-                ? websiteFonts
-                : live
-                  ? ["Geist", "Arial", "Georgia", "Anton"]
-                  : ["Inter", "Geist", "Arial", "Georgia"]
-          }
+          fonts={email ? EMAIL_FONTS : SITE_FONTS}
+          defaultOption={email && emailAppearance ? { value: emailFontLabel, label: emailFontLabel }
+            : !email && appearance ? { value: siteFontLabel, label: siteFontLabel } : undefined}
+          displayFont={email && emailAppearance && followsEmailFont(value) ? emailDefault
+            : !email && appearance && usesSiteFont(value) ? defaultFont : undefined}
           onChange={(font) =>
             onChange(
               email && emailAppearance
@@ -918,24 +1001,15 @@ function InspectorPanel({
           )}
       </Disclosure>
     ),
-    imageFit: has("imageFit") && (
-      <Disclosure title="Fit" initialOpen summary={value.fit}>
-        <SegmentedField
-          value={value.fit}
-          label="Fit"
-          options={[
-            { value: "Cover", label: "Fill" },
-            { value: "Contain", label: "Fit" },
-            ...(blockType === "ArticleCover" ? [] : [{ value: "Original", label: "Original" }]),
-          ]}
-          onChange={(fit) => onChange({ fit })}
-        />
+    imageFit: (has("imageFit") || emailImageCorners) && (
+      <Disclosure title={emailImageCorners ? "Corners" : "Fit"} initialOpen
+        summary={emailImageCorners ? value.radius + " px" : value.fit}>
+        {has("imageFit") && <ImageFitField value={value.fit} includeOriginal={blockType !== "ArticleCover"}
+          onChange={(fit) => onChange({ fit })} />}
         {has("radius") && (
-          <RangeField
-            label="Corners"
+          <ImageCornersField
             value={value.radius}
             max={email ? 40 : 120}
-            unit="px"
             onChange={(radius) => onChange({ radius })}
           />
         )}
@@ -946,12 +1020,8 @@ function InspectorPanel({
       <InlineLink id={block.id} />
     ) : ["Image", "EmailImage"].includes(blockType) && content && onContentChange ? (
       <Disclosure title="Link" summary={content.href || "None"} add={!content.href}>
-        <TextField
-          label="Destination URL"
-          value={content.href ?? ""}
-          placeholder="https://"
-          onChange={(href) => onContentChange({ href })}
-        />
+        <LinkField label="Destination" absolute={email} disabled={imageReadOnly} value={{ href: content.href ?? "" }}
+          onSave={({ href }) => onContentChange({ href })} />
       </Disclosure>
     ) : null,
     layout: (layout ||
@@ -1050,7 +1120,7 @@ function InspectorPanel({
     padding: has("padding") && (
       <Disclosure
         title="Space inside"
-        initialOpen={layout}
+        initialOpen={layout || divider}
         summary={
           padding.Top + " / " + padding.Right + " / " + padding.Bottom + " / " + padding.Left
         }
@@ -1065,7 +1135,7 @@ function InspectorPanel({
         initialOpen={layout || block.kind === "footer"}
         summary={backgroundSummary}
       >
-        {email && !emailSurface ? (
+        {divider || (email && !emailSurface) ? (
           <ColorField
             label="Background"
             value={value.background}
@@ -1252,7 +1322,7 @@ function InspectorPanel({
           onChange={(borderColor) => onChange({ borderColor })}
         />
         <BorderWidthControl value={value} onChange={onChange} />
-        {has("radius") && !has("imageFit") && !has("button") && (
+        {has("radius") && !has("imageFit") && !emailImageCorners && !has("button") && (
           <Numeric
             label="Radius"
             value={value.radius}
@@ -1459,25 +1529,15 @@ function InspectorPanel({
         </p>
       </Disclosure>
     ),
-    divider: blockType === "EmailDivider" && (
-      <Disclosure title="Divider" initialOpen>
-        <ColorField
-          label="Divider color"
-          value={value.borderColor}
-          onChange={(borderColor) => onChange({ borderColor })}
-        />
-        <Numeric
-          label="Thickness"
-          value={value.borderWidth}
-          min={1}
-          max={12}
-          unit="Px"
-          onChange={(borderWidth) => onChange({ borderWidth })}
-        />
-      </Disclosure>
+    divider: divider && (
+      <DividerLineControls value={value} onChange={onChange} website={!email} />
+    ),
+    dividerLabel: divider && content && onContentChange && (
+      <DividerLabelControls value={content.label ?? ""} onChange={(label) => onContentChange({ label })} />
     ),
     attributes: responsive.enabled && content && onContentChange && (
       <Disclosure title="Attributes" summary={content.anchor ? "#" + content.anchor : "None"}>
+        {form && <TextField label="Layer name" value={content.name} onChange={(name) => onContentChange({ name })} />}
         <TextField
           label="CSS ID"
           value={content.anchor ?? ""}
@@ -1506,7 +1566,7 @@ function InspectorPanel({
     extra: extra,
   };
   type Group = keyof typeof groups;
-  const preferred: Group[] = layout
+  const preferred: Group[] = form ? ["extra", "effects", "size", "layout", "padding", "background"] : layout
     ? [
         "layout",
         "padding",
@@ -1535,7 +1595,9 @@ function InspectorPanel({
         : has("typography")
           ? ["typography", "link", "size", "layout", "effects", "extra"]
           : ["extra", "logo", "divider", "layout", "padding", "background", "size"];
-  const ordered = [...new Set<Group>(["content", ...preferred, ...(Object.keys(groups) as Group[])])];
+  const first: Group[] = divider
+    ? ["divider", "padding", "dividerLabel", "typography", "background", "content", "extra"] : ["content", ...preferred];
+  const ordered = [...new Set<Group>([...first, ...(Object.keys(groups) as Group[])])];
   return (
     <aside className={styles.inspector} aria-label="Widget settings">
       <InspectorHeader

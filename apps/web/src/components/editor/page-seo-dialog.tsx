@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { pageMetadataText, sharingImageUrl, type PageSeo } from "@/puck/website/page-seo";
 import { api } from "@/lib/api";
 import { siteUrl, type ApiPublication } from "@/lib/publication";
+import { EditorIcon } from "./editor-icon";
+import { ImageReplacementDialog } from "./website-image-input";
 import switchStyles from "./page-site-part-switches.module.css";
 import styles from "./page-seo-dialog.module.css";
 
@@ -20,7 +22,7 @@ export function PageSeoDialog({ value, pageName, path, publicationId, onSave, on
   const [draft, setDraft] = useState(value);
   const [error, setError] = useState("");
   const [publication, setPublication] = useState<Pick<ApiPublication, "slug" | "name" | "description">>();
-  const [imageEditor, setImageEditor] = useState(false);
+  const [imagePickerOpen, setImagePickerOpen] = useState(false);
   useEffect(() => {
     const element = dialog.current!;
     const opener = document.activeElement;
@@ -48,17 +50,12 @@ export function PageSeoDialog({ value, pageName, path, publicationId, onSave, on
   const previewImage = sharingImageUrl(draft.sharingImageUrl.trim());
   const descriptionLength = draft.seoDescription.length;
   const previewPath = domain ? domain + (path === "/" ? "" : path) : path;
-  return (
+  return <>
     <dialog ref={dialog} className={styles.dialog}
       aria-labelledby="page-seo-title"
       onCancel={(event) => { event.preventDefault(); onClose(); }}>
       <form onSubmit={(event) => {
         event.preventDefault();
-        if (draft.sharingImageUrl.trim() && !previewImage) {
-          setError("Enter an HTTP or HTTPS image address.");
-          setImageEditor(true);
-          return;
-        }
         onSave({ ...draft, seoTitle: draft.seoTitle.trim(), seoDescription: description, sharingImageUrl: previewImage ?? "" });
       }}>
         <header className={styles.heading}>
@@ -104,26 +101,36 @@ export function PageSeoDialog({ value, pageName, path, publicationId, onSave, on
                 <strong>{preview.title}</strong>
               </div>
             </div>
-            <details className={styles.imageEditor} open={imageEditor}
-              onToggle={(event) => setImageEditor(event.currentTarget.open)}>
-              <summary>{previewImage ? "Edit sharing image" : "Add sharing image"}</summary>
-              <label>
-                Sharing image URL
-                <input type="text" inputMode="url" value={draft.sharingImageUrl} maxLength={2048} placeholder="https://"
-                  onChange={(event) => {
-                    setError("");
-                    setDraft({ ...draft, sharingImageUrl: event.target.value });
-                  }} />
-              </label>
-            </details>
+            <button className={styles.imageButton} type="button" aria-haspopup="dialog" onClick={() => setImagePickerOpen(true)}>
+              <EditorIcon name="image" size={15} />
+              {previewImage ? "Replace sharing image" : "Add sharing image"}
+            </button>
+            {error && <p role="alert" className={styles.error}>{error}</p>}
           </div>
         </div>
-        {error && <p role="alert" className={styles.error}>{error}</p>}
         <div className={styles.actions}>
           <button type="button" onClick={onClose}>Cancel</button>
           <button type="submit" className={styles.save}>Save</button>
         </div>
       </form>
     </dialog>
-  );
+    {imagePickerOpen && (
+      <ImageReplacementDialog
+        src={previewImage ?? ""}
+        publicationOnly
+        allowRemove
+        onClose={() => setImagePickerOpen(false)}
+        onPick={(src) => {
+          const image = src ? sharingImageUrl(src) : "";
+          setImagePickerOpen(false);
+          if (image === undefined) {
+            setError("Choose an image with a public address for sharing.");
+            return;
+          }
+          setError("");
+          setDraft((current) => ({ ...current, sharingImageUrl: image }));
+        }}
+      />
+    )}
+  </>;
 }

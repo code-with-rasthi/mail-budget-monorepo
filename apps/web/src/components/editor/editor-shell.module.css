@@ -1048,7 +1048,7 @@ body:has(.shell) {
 }
 .elementGrid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 .elementCard {
@@ -1070,6 +1070,9 @@ body:has(.shell) {
   color: #8b96af;
 }
 .elementCard strong {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: center;
   font-weight: 500;
 }
 .elementCard:hover {
@@ -2563,7 +2566,6 @@ body:has(.shell) {
 }
 .emailShell .elementGrid {
   gap: 5px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .emailShell .elementCard {
   min-height: 64px;

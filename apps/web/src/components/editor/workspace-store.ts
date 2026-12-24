@@ -1,5 +1,5 @@
 "use client";
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import {
   createDefaultWorkspace,
   createTemplateWorkspace,
@@ -12,7 +12,7 @@ import {
 } from "./website-copies";
 import { createWorkspaceRepository, LEGACY_KEY, type Workspace } from "./workspace-model";
 import { api, type ApiError } from "@/lib/api";
-import { publicationWebsiteHref } from "@/lib/editor-routes";
+import { localDraftsHref, publicationEditorHref, publicationWebsiteHref, type PublicationEditorTarget } from "@/lib/editor-routes";
 import type { WebsiteOverview } from "@/dashboard/website-api";
 import { pageSeo } from "@/puck/website/page-seo";
 import { applyOp, planSync, renamePageId, type SyncOp } from "./remote-sync";
@@ -36,6 +36,8 @@ type Snapshot = {
   blocked?: "loading" | "error";
 };
 let snapshot: Snapshot | null = null;
+let workspaceHref: string | undefined;
+let switching = false;
 let repository: ReturnType<typeof createWorkspaceRepository> | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let dirty = false;
@@ -49,13 +51,17 @@ let remote: {
   running: Promise<void> | null;
   again: boolean;
 } | null = null;
-function emit(next: Snapshot) {
+function emit(next: Snapshot | null) {
   snapshot = next;
   listeners.forEach((listener) => listener());
 }
-function initialize() {
+function workspaceAddress(target: PublicationEditorTarget | null) {
+  return target ? publicationEditorHref(target.publicationId, target.pageId) : localDraftsHref;
+}
+
+function initialize(target = remoteTarget()) {
   if (snapshot) return snapshot;
-  const target = remoteTarget();
+  workspaceHref = workspaceAddress(target);
   if (target) {
     snapshot = {
       workspace: null,
@@ -63,7 +69,7 @@ function initialize() {
       remote: { publicationId: target.publicationId },
       blocked: "loading",
     };
-    void openRemote(target.publicationId, target.pageId);
+    void openRemote(target);
     return snapshot;
   }
   try {
@@ -115,16 +121,21 @@ function initialize() {
     });
   }
 }
-async function openRemote(publicationId: string, pageId?: string) {
+async function openRemote(target: PublicationEditorTarget) {
+  const { publicationId, pageId } = target;
   const info = { publicationId };
   const loaded = await loadRemoteWorkspace(publicationId, pageId);
-  if (loaded.state === "signed-out") {
+  if (loaded.state === "signed-out" || loaded.state === "missing") {
+    // A late response from the previous URL must not redirect the next editor.
+    if (workspaceAddress(remoteTarget()) !== workspaceAddress(target)) {
+      workspaceHref = undefined;
+      emit(null);
+      return;
+    }
     const here = window.location.pathname + window.location.search;
-    window.location.replace("/login?next=" + encodeURIComponent(here));
-    return;
-  }
-  if (loaded.state === "missing") {
-    window.location.replace(publicationWebsiteHref(publicationId));
+    window.location.replace(loaded.state === "signed-out"
+      ? "/login?next=" + encodeURIComponent(here)
+      : publicationWebsiteHref(publicationId));
     return;
   }
   if (loaded.state === "error")
@@ -386,19 +397,52 @@ function subscribe(listener: () => void) {
   const onLeave = (event: BeforeUnloadEvent) => {
     if (remote && (dirty || remote.running)) event.preventDefault();
   };
+  const onRestore = (event: PageTransitionEvent) => {
+    if (event.persisted && remoteTarget()) window.location.reload();
+  };
   window.addEventListener("beforeunload", onLeave);
   window.addEventListener("pagehide", flushWorkspace);
+  window.addEventListener("pageshow", onRestore);
   document.addEventListener("visibilitychange", onHidden);
   if (dirty) queueMicrotask(flushWorkspace);
   return () => {
     listeners.delete(listener);
     window.removeEventListener("beforeunload", onLeave);
     window.removeEventListener("pagehide", flushWorkspace);
+    window.removeEventListener("pageshow", onRestore);
     document.removeEventListener("visibilitychange", onHidden);
   };
 }
-export function useWorkspace() {
-  const value = useSyncExternalStore(subscribe, initialize, () => null);
+async function reloadForWorkspace(address: string) {
+  if (!workspaceHref || workspaceHref === address || switching) return;
+  switching = true;
+  try {
+    if (timer) clearTimeout(timer);
+    if (remote) await syncRemote();
+    else saveLocalNow();
+    const currentAddress = workspaceAddress(remoteTarget());
+    if (workspaceHref !== currentAddress) {
+      if (dirty) {
+        // Keep the original editor available for retry or download if saving failed.
+        window.history.replaceState(null, "", workspaceHref);
+      } else window.location.reload();
+    }
+  } finally {
+    switching = false;
+  }
+}
+
+export function useWorkspace(target: PublicationEditorTarget | null = null) {
+  const address = workspaceAddress(target);
+  const value = useSyncExternalStore(
+    subscribe,
+    () => {
+      if (workspaceHref) return workspaceHref === address ? snapshot : null;
+      return workspaceAddress(remoteTarget()) === address ? initialize(target) : null;
+    },
+    () => null,
+  );
+  useEffect(() => { void reloadForWorkspace(address); }, [address]);
   return value ? { ...value, copies: savedCopies } : null;
 }
 export function downloadDraft(raw?: string) {

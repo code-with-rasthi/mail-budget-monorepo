@@ -1,12 +1,15 @@
 import { emailSection, emailWidget, footerSection } from "../puck/newsletter/post-sections.ts";
 import { hasUnsubscribe } from "../puck/newsletter/widgets.ts";
+import { visibleEmailBlocks } from "../puck/newsletter/masthead.ts";
 import type { BodyData, BodyStyle, ContentLibrary, NewsletterDesign } from "./model";
 import type { Data } from "@puckeditor/core";
-import { defaultBodyStyle, postEmailFields } from "./model.ts";
+import { BODY_FONTS, defaultBodyStyle, postEmailFields } from "./model.ts";
+import { dividerLine } from "../puck/shared/divider.ts";
 import type { NewsletterData } from "../puck/newsletter/model";
 import { articleEmailTemplate } from "./email-template.ts";
 import { newPostEmailLayout } from "../puck/newsletter/article-header.ts";
 import { emailStyle, normalizedEmailStyle } from "../puck/newsletter/render.ts";
+import { followsEmailFont } from "../puck/newsletter/email-appearance.ts";
 import { escapeContent, renderRichText } from "./render.ts";
 import { clonePageData } from "../components/editor/workspace-model.ts";
 import { validBody } from "./library.ts";
@@ -19,9 +22,9 @@ export function newsletterBody(
   if (source.content.some((node) => node.type === "EmailArticleBody"))
     return structuredClone(fallback);
   type Node = { type: string; props: Record<string, unknown> };
-  const walk = (items: unknown): unknown[] =>
+  const walk = (items: unknown): Node[] =>
     Array.isArray(items)
-      ? items.flatMap((node: Node) => {
+      ? items.flatMap<Node>((node: Node) => {
           const p = node.props;
           const old = normalizedEmailStyle(p.style as Parameters<typeof normalizedEmailStyle>[0]);
           const style: BodyStyle = {
@@ -56,9 +59,19 @@ export function newsletterBody(
             return [{ type: "BodyButton", props: { ...common, label: old.label, href: old.url } }];
           if (node.type === "EmailDivider") return [{
             type: "BodyDivider",
-            props: typeof p.label === "string" && p.label.trim()
-              ? { ...common, label: p.label, style: { ...style, borderWidth: Math.max(1, old.borderWidth), borderColor: old.borderColor } }
-              : common,
+            props: {
+              ...common,
+              ...(typeof p.label === "string" && p.label.trim() && { label: p.label }),
+              style: {
+                ...style, ...dividerLine(old),
+                borderWidth: Math.max(1, old.borderWidth), borderColor: old.borderColor,
+                paddingUnit: old.paddingUnit, paddingLinked: old.paddingLinked,
+                paddingTop: old.paddingTop, paddingRight: old.paddingRight,
+                paddingBottom: old.paddingBottom, paddingLeft: old.paddingLeft,
+                font: followsEmailFont(old) ? undefined : BODY_FONTS.find((family) => family === old.font),
+                fontWeight: old.weight === "Bold" || old.weight === "Semibold" ? 700 : 400,
+              },
+            },
           }];
           if (node.type === "EmailColumns")
             return [
@@ -124,7 +137,7 @@ export function validateDesign(design: NewsletterDesign) {
   if (!validBody(design.body)) throw new Error("This template has invalid content blocks.");
   if (design.email.content.filter((node) => node.type === "EmailArticleBody").length !== 1)
     throw new Error("Include Article Content exactly once in the email layout.");
-  if (!hasUnsubscribe(design.email.content))
+  if (!hasUnsubscribe(visibleEmailBlocks(design.email)))
     throw new Error("Add an Unsubscribe widget to the email layout.");
 }
 export function saveNewsletterTemplate(

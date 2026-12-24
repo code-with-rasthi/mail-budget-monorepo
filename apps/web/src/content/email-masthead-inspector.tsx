@@ -1,31 +1,50 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
 import { useEffect, useRef, useState } from "react";
-import { ColorField, Disclosure, SelectField } from "../components/editor/style-inspector";
+import { ColorField, Disclosure, ImageCornersField, SelectField } from "../components/editor/style-inspector";
+import { PaddingControl } from "../components/editor/padding-control";
+import { BorderWidthControl } from "../components/editor/border-width-control";
+import type { BlockStyle } from "../components/editor/mock-data";
 import { EditorIcon } from "../components/editor/editor-icon";
-import { MASTHEAD_LOGO_SIZE, MASTHEAD_PHOTOS, MASTHEAD_WORDS, type EmailMasthead } from "../puck/newsletter/masthead";
+import { MASTHEAD_LOGO_SIZE, MASTHEAD_WORDS, type EmailMasthead } from "../puck/newsletter/masthead";
 import type { EmailHeaderImage } from "../puck/newsletter/model";
-import { PublicationImagePicker } from "./publication-image-picker";
-import { contentUrl } from "./render";
-import shell from "../components/editor/editor-shell.module.css";
+import { MastheadMediaDialog, type MastheadMedia } from "./email-masthead-picker";
+import { contentImageUrl } from "./render";
 import styles from "./email-masthead.module.css";
 
-export type MastheadPanel = "background" | "logo" | "line";
-type Media = "photo" | "logo" | "line";
+export type MastheadPanel = "header" | "background" | "logo" | "line";
+type BoxControls = { value: BlockStyle; onChange: (patch: Partial<BlockStyle>) => void };
 
-export function EmailMastheadInspector({ value, photo, publicationId, publicationLogo, disabled, onChange, focus }: {
+export function HeaderBoxControls({ value, onChange, target }: BoxControls & { target: "header" | "banner" }) {
+  return (
+    <div className={styles.boxControls} role="group" aria-label={target === "header" ? "Header layout" : "Background layout"}>
+      <span>Space inside {target}</span>
+      <PaddingControl email value={value} onChange={onChange} />
+      <ColorField label="Border" value={value.borderColor} onChange={(borderColor) => onChange({ borderColor })} />
+      <BorderWidthControl value={value} onChange={onChange} />
+      <ImageCornersField value={value.radius} onChange={(radius) => onChange({ radius })} />
+    </div>
+  );
+}
+
+export function EmailMastheadInspector({ value, photo, publicationLogo, disabled, onChange, focus, header, background }: {
   value: EmailMasthead;
   photo: EmailHeaderImage;
-  publicationId?: string;
   publicationLogo?: string | null;
   disabled: boolean;
   onChange: (patch: Partial<EmailMasthead>, photo?: EmailHeaderImage) => void;
   focus?: { panel: MastheadPanel };
+  header?: BoxControls;
+  background?: BoxControls;
 }) {
-  const [media, setMedia] = useState<Media>();
+  const [media, setMedia] = useState<MastheadMedia>();
   const groups = useRef<Partial<Record<MastheadPanel, HTMLDivElement | null>>>({});
   useEffect(() => {
-    if (focus) groups.current[focus.panel]?.scrollIntoView({ block: "nearest" });
+    if (!focus) return;
+    const group = groups.current[focus.panel];
+    group?.querySelectorAll<HTMLButtonElement>(':scope > section > button[aria-expanded="false"]')
+      .forEach((button) => button.click());
+    group?.scrollIntoView({ block: "nearest" });
   }, [focus]);
   const logo = value.logoSource === "custom" ? value.logoSrc : value.logoSource === "publication" ? publicationLogo : undefined;
   const preset = MASTHEAD_WORDS.find((words) => words === value.words) ?? "Your own words";
@@ -34,14 +53,22 @@ export function EmailMastheadInspector({ value, photo, publicationId, publicatio
   return (
     <>
       <fieldset className={styles.controls} disabled={disabled}>
+        {header && <div ref={(element) => { groups.current.header = element; }}>
+          <Disclosure title="Header" initialOpen>
+            <HeaderBoxControls target="header" {...header} />
+          </Disclosure>
+        </div>}
         <div ref={(element) => { groups.current.background = element; }}>
           <Disclosure title="Background" initialOpen>
             <div className={styles.segmented} role="group" aria-label="Header background">
               <button type="button" aria-pressed={value.mode === "photo"} onClick={() => onChange({ mode: "photo" })}>Photo</button>
               <button type="button" aria-pressed={value.mode === "color"} onClick={() => onChange({ mode: "color" })}>Color</button>
             </div>
-            {value.mode === "photo" ? <MediaButton src={photo.src} label="Replace photo" onClick={() => setMedia("photo")} />
-              : <ColorField label="Background color" value={value.backgroundColor} onChange={(backgroundColor) => onChange({ backgroundColor })} />}
+            <MediaButton src={value.mode === "photo" ? photo.src : undefined}
+              label={value.mode === "photo" ? "Replace photo" : "Change background"} onClick={() => setMedia("photo")} />
+            {value.mode === "color" && <ColorField label="Background color" value={value.backgroundColor}
+              onChange={(backgroundColor) => onChange({ backgroundColor })} />}
+            {background && <HeaderBoxControls target="banner" {...background} />}
           </Disclosure>
           {value.mode === "photo" && <Disclosure title="Color over the photo" initialOpen>
             <ColorField label="Overlay color" value={value.tintColor} opacity={value.strength} onOpacityChange={(strength) => onChange({ strength })} onChange={(tintColor) => onChange({ tintColor })} />
@@ -90,7 +117,12 @@ export function EmailMastheadInspector({ value, photo, publicationId, publicatio
           </Disclosure>
         </div>
       </fieldset>
-      {media && <MastheadMediaDialog key={media} kind={media} selected={asset} publicationId={publicationId}
+      {media && <MastheadMediaDialog key={media} kind={media} selected={asset}
+        backgroundColor={value.backgroundColor} colorMode={media === "photo" && value.mode === "color"}
+        onColor={media === "photo" ? (backgroundColor) => {
+          onChange({ mode: "color", backgroundColor });
+          setMedia(undefined);
+        } : undefined}
         onClose={() => setMedia(undefined)} onSelect={(next) => {
           if (media === "photo") onChange({ mode: "photo" }, next);
           else if (media === "logo") onChange({ logoSource: next.src ? "custom" : "none", logoSrc: next.src, logoAlt: next.alt });
@@ -115,54 +147,9 @@ function Range({ label, value, min, max, unit, onChange }: {
 }
 
 function MediaButton({ src, label, onClick }: { src?: string | null; label: string; onClick: () => void }) {
-  const safe = contentUrl(src, { web: true, image: true });
+  const safe = contentImageUrl(src, { web: true, allowLocal: true });
   return <div className={styles.mediaButton}>
     {safe ? <img src={safe} alt="" /> : <span aria-hidden="true"><EditorIcon name="image" size={15} /></span>}
     <button type="button" onClick={onClick}><EditorIcon name="upload" size={13} />{label}</button>
   </div>;
-}
-
-function MastheadMediaDialog({ kind, selected, publicationId, onClose, onSelect }: {
-  kind: Media; selected: EmailHeaderImage; publicationId?: string; onClose: () => void; onSelect: (image: EmailHeaderImage) => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [image, setImage] = useState(selected);
-  const [problem, setProblem] = useState("");
-  const title = kind === "photo" ? "Change the background" : kind === "logo" ? "Change the logo" : "Change the attribution logo";
-  useEffect(() => {
-    const previous = document.activeElement;
-    const element = dialog.current!;
-    element.showModal();
-    return () => { element.close(); if (previous instanceof HTMLElement) previous.focus(); };
-  }, []);
-  return (
-    <dialog ref={dialog} className={`${shell.pageDialog} ${styles.mediaDialog}`} aria-label={title}
-      onCancel={(event) => { event.preventDefault(); onClose(); }}>
-      <form onSubmit={(event) => {
-        event.preventDefault();
-        const src = image.src.trim();
-        if (src && !contentUrl(src, { web: true, image: true })) { setProblem("Enter an HTTP(S) or site-relative image URL."); return; }
-        onSelect({ src, alt: image.alt.trim() });
-      }}>
-        <h2>{title}</h2>
-        {kind === "photo" && (
-          <div className={styles.photoGrid} role="group" aria-label="Sample header photos">
-            {MASTHEAD_PHOTOS.map((item) => <button type="button" key={item.src} aria-pressed={image.src === item.src}
-              onClick={() => { setImage(item); setProblem(""); }}><img src={item.src} alt={item.alt} /></button>)}
-          </div>
-        )}
-        {publicationId && <PublicationImagePicker publicationId={publicationId} src={image.src}
-          onSelect={(item) => { setImage({ src: item?.url ?? "", alt: item ? image.alt : "" }); setProblem(""); }} />}
-        <label>Image URL<input value={image.src} maxLength={2048}
-          onChange={(event) => { setImage({ ...image, src: event.target.value }); setProblem(""); }} /></label>
-        <label>Alt text<input value={image.alt} maxLength={1000} onChange={(event) => setImage({ ...image, alt: event.target.value })} /></label>
-        {problem && <p className={shell.pageError} role="alert">{problem}</p>}
-        <div className={shell.pageDialogActions}>
-          {selected.src && <button className={styles.remove} type="button" onClick={() => onSelect({ src: "", alt: "" })}>Remove image</button>}
-          <button type="button" onClick={onClose}>Cancel</button>
-          <button className={shell.pagePrimary} type="submit">{kind === "photo" ? "Use this photo" : "Use this logo"}</button>
-        </div>
-      </form>
-    </dialog>
-  );
 }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttribu
 import { customPaletteColor, paletteHex, resolvePaletteColor, type ColorPalette } from "@/puck/shared/palette";
 import { useEmailAppearance } from "@/puck/newsletter/email-appearance-context";
 import { useSiteAppearanceInspector } from "./site-appearance-context";
+import { EditorIcon } from "./editor-icon";
 import { contrastRatio, hexToHsv, hsvToHex, type Hsv } from "./color-picker-model";
 import shell from "./editor-shell.module.css";
 import styles from "./color-picker.module.css";
@@ -251,6 +252,28 @@ export function ColorField(props: PickerProps) {
   return <div className={`${shell.fieldRow} ${styles.field}`}>
     <span>{props.label}</span>
     <ColorPicker {...props} />
+  </div>;
+}
+
+export function ColorMenuField({ emptyLabel = "Use normal", ...props }: PickerProps & { emptyLabel?: string }) {
+  const site = useSiteAppearanceInspector();
+  const palette = props.palette ?? site ?? undefined;
+  const color = resolvePaletteColor(props.value ?? "", palette);
+  const hex = paletteHex(color);
+  const swatch = palette?.colors.findIndex(({ source }) => source === paletteHex(props.value));
+  const name = color === "transparent" ? "Transparent"
+    : hex === "#FFFFFF" ? "White" : hex === "#000000" ? "Black"
+    : hex === "#2370D5" ? "Main blue" : swatch !== undefined && swatch >= 0 ? `Site color ${swatch + 1}`
+    : hex ?? emptyLabel;
+  return <div className={shell.fieldRow}>
+    <span>{props.label}</span>
+    <div className={styles.menuControl}>
+      <ColorPicker {...props} triggerButton={{
+        className: styles.menuTrigger,
+        children: <><span className={styles.menuSwatch} style={{ background: hex }} aria-hidden="true" />
+          <span>{name}</span><EditorIcon name="chevron" size={12} /></>,
+      }} />
+    </div>
   </div>;
 }
 

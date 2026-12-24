@@ -1,4 +1,4 @@
-import { useContext, type CSSProperties, type ReactNode } from "react";
+import { createContext, useContext, type CSSProperties, type ReactNode } from "react";
 import { puckColorField } from "@/components/editor/color-picker";
 import type { Config } from "@puckeditor/core";
 import type { BlockStyle } from "@/components/editor/mock-data";
@@ -10,6 +10,8 @@ import {
   DEFAULT_EMAIL_IMAGE,
   EMAIL_COLUMN_TYPES,
   emailStyle,
+  emailBannerStyle,
+  bannerFrameStyle,
   emailCanvasColor,
   emailFooterGradient,
   normalizedEmailStyle,
@@ -20,8 +22,11 @@ import {
 import styles from "./newsletter-blocks.module.css";
 import { ArticleHeaderContext, EmailArticleContext, EmailArticleCanvas, EmailFooterContext, EmailHeaderCopy, EmailHeaderMetadata } from "../../content/email-context";
 import { EmailMastheadCanvas } from "../../content/email-masthead-canvas";
+import { MastheadMediaDialog } from "../../content/email-masthead-picker";
+import { existingEmailMasthead, headerPhotoPatch, isPlainMasthead } from "./masthead";
 import { emailHeaderFieldStyle } from "./article-header";
-import { contentUrl, contentImageUrl, labeledDivider } from "../../content/render";
+import { contentUrl, contentImageUrl } from "../../content/render";
+import { DividerRule } from "../../components/editor/divider-rule";
 import { InlineCopy } from "../../components/editor/inline-copy";
 import { EditorImage } from "../../components/editor/editor-image";
 import { newsletterColumnWidths } from "../../content/columns";
@@ -250,17 +255,24 @@ function widgetConfig(type: EmailWidgetType): Config<NewsletterProps>["component
 const widgets = Object.fromEntries(widgetTypes.map((type) => [type, widgetConfig(type)])) as
   Pick<Config<NewsletterProps>["components"], EmailWidgetType>;
 
+const HeaderSectionContext = createContext<{ id?: string; imageId?: string; visible: boolean } | null>(null);
+
 function groupConfig(section: boolean): Config<NewsletterProps>["components"]["EmailSection"] {
   const label = section ? "Section" : "Container";
   return {
     label,
     fields: { name: nameField, style: hiddenStyle, content: { type: "slot", allow: EMAIL_SECTION_TYPES } },
     defaultProps: { name: label, style: emailStyle({ padding: section ? 20 : 12, background: "transparent" }), content: [] },
-    render: ({ id, name, style, content: Content }) => (
-      <Frame id={id} name={name} value={style} footer inset={section ? emailFooterInset(style.footerInset) : 0}>
-        <Content minEmptyHeight={48} />
-      </Frame>
-    ),
+    render: function EmailGroup({ id, name, style, content: Content }) {
+      const header = useContext(HeaderSectionContext);
+      const isHeader = section && id === header?.id;
+      if (isHeader && !header.visible) return <div hidden data-hidden-email-header />;
+      return (
+        <Frame id={id} name={isHeader ? "Header" : name} value={style} footer inset={section ? emailFooterInset(style.footerInset) : 0}>
+          <Content minEmptyHeight={48} />
+        </Frame>
+      );
+    },
   };
 }
 
@@ -271,14 +283,16 @@ export const newsletterConfig: Config<NewsletterProps, EmailDetails> = {
       preheader: "A few good ideas, delivered with care.",
     },
     fields: { subject: { type: "text" }, preheader: { type: "text" }, canvasColor: puckColorField("Canvas color") },
-    render: ({ children, canvasColor, emailAppearance }) => {
+    render: ({ children, canvasColor, emailAppearance, showHeader, headerSectionId, headerImageId }) => {
       const appearance = readEmailAppearance(emailAppearance);
       return (
         <EmailAppearanceContext.Provider value={appearance}>
-          <div className={styles.page} style={{
-            backgroundColor: resolvePaletteColor(emailCanvasColor(canvasColor) ?? "#FFFFFF", appearance),
-            "--email-link-color": resolvePaletteColor("#2370d5", appearance),
-          } as CSSProperties}>{children}</div>
+          <HeaderSectionContext.Provider value={{ id: headerSectionId, imageId: headerImageId, visible: showHeader !== false }}>
+            <div className={styles.page} style={{
+              backgroundColor: resolvePaletteColor(emailCanvasColor(canvasColor) ?? "#FFFFFF", appearance),
+              "--email-link-color": resolvePaletteColor("#2370d5", appearance),
+            } as CSSProperties}>{children}</div>
+          </HeaderSectionContext.Provider>
         </EmailAppearanceContext.Provider>
       );
     },
@@ -374,27 +388,56 @@ export const newsletterConfig: Config<NewsletterProps, EmailDetails> = {
     },
     EmailImage: {
       label: "Image",
-      fields: { name: nameField, style: hiddenStyle, src: { type: "text" }, masthead: hiddenStyle },
+      fields: { name: nameField, style: hiddenStyle, src: { type: "text" }, masthead: hiddenStyle, bannerStyle: hiddenStyle },
       defaultProps: {
         name: "Image",
         src: DEFAULT_EMAIL_IMAGE,
         style: emailStyle({ padding: 24, alt: "Your newsletter image" }),
       },
-      render: ({ id, name, src, style, masthead, href, puck }) => {
+      render: function EmailImage({ id, name, src, style, masthead, bannerStyle, href, puck }) {
+        const header = useContext(HeaderSectionContext);
+        const appearance = useEmailAppearance();
+        const isHeader = !!masthead || !!bannerStyle || header?.imageId === id;
         const s = normalizedEmailStyle(style);
         const url = contentImageUrl(src, { web: true, allowLocal: true });
         const link = emailUrl(href);
+        const image = { src, alt: s.alt };
+        const design = masthead ?? existingEmailMasthead;
+        const box = bannerStyle ? resolveEmailStyle(
+          emailBannerStyle(s, bannerStyle, isPlainMasthead(design)), appearance, "EmailImage",
+        ) : undefined;
         const picture = (
-          <EditorImage id={id} editing={puck.isEditing} src={url} alt={s.alt} className={styles.image} style={{
-            maxWidth: s.widthMode === "Fixed" ? s.width : "100%",
-            margin: s.align === "center" ? "0 auto" : s.align === "right" ? "0 0 0 auto" : "0",
-            borderRadius: s.radius,
-          }} fallback={<div className={styles.missingImage}>Choose an image URL</div>} />
+          <EditorImage id={id} editing={puck.isEditing} src={url} alt={s.alt} className={styles.image}
+            style={{
+              maxWidth: s.widthMode === "Fixed" ? s.width : "100%",
+              margin: s.align === "center" ? "0 auto" : s.align === "right" ? "0 0 0 auto" : "0",
+              borderRadius: s.radius,
+            }}
+            canCrop={design.mode === "photo"}
+            renderReplacement={isHeader ? (replace, close) => (
+              <MastheadMediaDialog kind="photo" selected={image} backgroundColor={design.backgroundColor}
+                colorMode={design.mode === "color"} onClose={close}
+                onSelect={(photo) => {
+                  replace({
+                    ...headerPhotoPatch({ src, style }, photo),
+                    ...(masthead && { masthead: { ...masthead, mode: "photo" } }),
+                  });
+                  close();
+                }}
+                onColor={(backgroundColor) => {
+                  replace({ masthead: { ...design, mode: "color", backgroundColor } });
+                  close();
+                }} />
+            ) : undefined}
+            fallback={<div className={styles.missingImage}>Choose an image URL</div>}>
+            {(masthead || box) && <EmailMastheadCanvas value={design} image={image} style={s} box={box} />}
+          </EditorImage>
         );
         return (
-          <Frame id={id} name={name} value={s}>
-            {masthead ? <EmailMastheadCanvas value={masthead} image={{ src, alt: s.alt }} style={s} /> : url ? (
-              link ? <a href={link} onClick={(event) => { if (puck.isEditing) event.preventDefault(); }} style={{ display: "block" }}>{picture}</a> : picture
+          <Frame id={id} name={name} value={box ? bannerFrameStyle(s) : s}>
+            {link && (url || masthead || box) ? (
+              <a href={link} onClick={(event) => { if (puck.isEditing) event.preventDefault(); }}
+                style={{ display: "block" }}>{picture}</a>
             ) : picture}
           </Frame>
         );
@@ -427,7 +470,7 @@ export const newsletterConfig: Config<NewsletterProps, EmailDetails> = {
             }}
           >
             <a
-              href={emailUrl(s.url) ?? "#"}
+              href={emailUrl(s.url) ?? undefined}
               onClick={puck.isEditing ? (event) => event.preventDefault() : undefined}
               className={styles.button}
               style={{
@@ -454,16 +497,9 @@ export const newsletterConfig: Config<NewsletterProps, EmailDetails> = {
       },
       render: function EmailDivider({ id, name, style, label }) {
         const s = resolveEmailStyle(normalizedEmailStyle(style), useEmailAppearance(), "EmailDivider");
-        const divider = labeledDivider(label, s.borderColor, Math.max(1, s.borderWidth));
         return (
           <Frame id={id} name={name} value={style} divider>
-            {divider ? <div dangerouslySetInnerHTML={{ __html: divider }} /> : <hr
-              style={{
-                margin: 0,
-                border: 0,
-                borderTop: `${Math.max(1, s.borderWidth)}px solid ${s.borderColor}`,
-              }}
-            />}
+            <DividerRule label={label} value={s} />
           </Frame>
         );
       },

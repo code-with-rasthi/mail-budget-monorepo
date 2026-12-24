@@ -1,15 +1,17 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { createUsePuck, registerOverlayPortal, useGetPuck } from "@puckeditor/core";
 import { createPortal } from "react-dom";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
-import { contentUrl, normalizedBodyStyle } from "../../content/render";
+import { normalizedBodyStyle } from "../../content/render";
 import { BODY_FONTS, bodyHeadingLevel, type BodyStyle } from "../../content/model";
 import { emailFontRole, followsEmailFont, EMAIL_FONTS } from "../../puck/newsletter/email-appearance";
 import { useEmailAppearance } from "../../puck/newsletter/email-appearance-context";
 import { normalizedEmailStyle } from "../../puck/newsletter/render";
 import { SITE_FONTS, siteFontRole, usesSiteFont } from "../../puck/website/site-appearance";
+import { FontPicker } from "./font-picker";
+import { LinkPickerPanel } from "./link-picker";
 import { websiteStyle, type WebsiteBlockType } from "../../puck/website/model";
 import { changeResponsiveStyle, resolveResponsiveStyle, type WebsiteDevice } from "../../puck/shared/responsive-style";
 import { resolvePaletteColor } from "../../puck/shared/palette";
@@ -41,7 +43,9 @@ function useToolbarDevice(view: EditorView) {
   return useSyncExternalStore<WebsiteDevice>(subscribe, getDevice, () => "desktop");
 }
 
-export function FormattingToolbar({ id, view, onLink }: { id: string; view: EditorView; onLink: () => void }) {
+export function FormattingToolbar({ id, view, onLink, onFirstName }: {
+  id: string; view: EditorView; onLink: () => void; onFirstName?: () => void;
+}) {
   const [bar, setBar] = useState<HTMLDivElement | null>(null);
   useFloatingPosition(view.dom, bar);
   useLayoutEffect(() => {
@@ -166,14 +170,10 @@ export function FormattingToolbar({ id, view, onLink }: { id: string; view: Edit
       onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
       <InlineInspectorBridge id={id} controls={{ pressed: stylePressed, toggle: toggleStyle, openLink: onLink,
         href: view.state.schema.marks.link.isInSet(active)?.attrs.href ?? "", disabled }} />
-      <label className={styles.fontControl} title={displayFont}>
-        <span>{displayFont}</span><EditorIcon name="chevron" size={12} />
-        <select aria-label="Font family" value={fontValue} disabled={disabled}
-          onChange={(event) => changeFont(event.target.value)}>
-          {(hasRange || hasGlobalFont) && <option value={fontDefault}>{hasRange ? "Block font" : `Inherited font (${inheritedLabel})`}</option>}
-          {[...new Set([...fontOptions, ...(selectedFont ? [selectedFont] : [])])].map((font) => <option key={font}>{font}</option>)}
-        </select>
-      </label>
+      <FontPicker compact scope={email || (body && emailAppearance) ? "email" : "site"} displayFont={displayFont}
+        value={fontValue} disabled={disabled} fonts={fontOptions}
+        defaultOption={hasRange || hasGlobalFont ? { value: fontDefault, label: hasRange ? "Block font" : `Inherited font (${inheritedLabel})` } : undefined}
+        onChange={changeFont} />
       <span className={styles.divider} />
       <div className={styles.sizeControl}>
         <button type="button" aria-label="Decrease font size" title="Decrease font size" disabled={disabled || size <= min}
@@ -208,6 +208,10 @@ export function FormattingToolbar({ id, view, onLink }: { id: string; view: Edit
         disabled={disabled} onPointerDown={(event) => event.preventDefault()} onClick={onLink}>
         <EditorIcon name="link" size={17} />
       </button>
+      {onFirstName && <button type="button" className={styles.addFirstName} aria-haspopup="dialog"
+        disabled={disabled} onPointerDown={(event) => event.preventDefault()} onClick={onFirstName}>
+        <EditorIcon name="person" size={15} /> Add first name
+      </button>}
       <span className={styles.divider} />
       <ToolbarMenu label="More text options" icon={<span className={styles.ellipsis}>···</span>}>
         {(close) => <>
@@ -227,44 +231,40 @@ export function FormattingToolbar({ id, view, onLink }: { id: string; view: Edit
 }
 
 export function LinkDialog({
+  id,
   view,
   range,
   onClose,
 }: {
+  id: string;
   view: EditorView;
   range: ReturnType<typeof linkRange>;
   onClose: () => void;
 }) {
-  const [dialog, setDialog] = useState<HTMLDialogElement | null>(null);
-  const input = useRef<HTMLInputElement>(null);
-  const [error, setError] = useState(false);
+  const getPuck = useGetPuck();
+  const email = useEmailAppearance();
+  const type = getPuck().getItemById(id)?.type ?? "";
   useLayoutEffect(() => {
-    if (!dialog) return;
     // Keep the range visible while the URL input owns the browser selection.
     const { from, to } = range;
     if (from !== to) {
       const selection = Decoration.inline(from, to, { class: styles.linkSelection });
       view.setProps({ decorations: ({ doc }) => DecorationSet.create(doc, [selection]) });
     }
-    dialog.showModal();
-    input.current?.focus();
-    input.current?.select();
     return () => {
-      dialog.close();
       if (!view.isDestroyed) view.setProps({ decorations: undefined });
     };
-  }, [dialog, range, view]);
-  useFloatingPosition(view.dom, dialog);
+  }, [range, view]);
 
   function close() {
-    dialog?.close();
     onClose();
     if (!view.isDestroyed) view.focus();
   }
 
-  function apply(remove: boolean) {
-    const href = remove ? null : contentUrl(input.current?.value, { web: true });
-    if (!remove && !href) return setError(true);
+  function apply(href: string) {
+    const api = getPuck();
+    const item = api.getItemById(id);
+    if (view.isDestroyed || !item || !api.getPermissions({ item }).edit) return close();
     const { from, to } = range;
     const { schema, tr } = view.state;
     const link = schema.marks.link;
@@ -275,49 +275,6 @@ export function LinkDialog({
     close();
   }
 
-  return createPortal(
-    <dialog
-      ref={setDialog}
-      className={styles.dialog}
-      aria-label="Edit text link"
-      onPointerDown={(event) => event.stopPropagation()}
-      onClick={(event) => event.stopPropagation()}
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
-    >
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          apply(false);
-        }}
-      >
-        <label>
-          Link URL
-          <input
-            ref={input}
-            defaultValue={range.href}
-            maxLength={2048}
-            placeholder="https://example.com"
-            aria-invalid={error}
-            onChange={() => setError(false)}
-          />
-        </label>
-        {error && <p role="alert">Enter a valid URL, such as https://example.com.</p>}
-        <div>
-          {view.state.doc.rangeHasMark(range.from, range.to, view.state.schema.marks.link) && (
-            <button type="button" onClick={() => apply(true)}>
-              Remove link
-            </button>
-          )}
-          <button type="button" onClick={close}>
-            Cancel
-          </button>
-          <button type="submit">Apply</button>
-        </div>
-      </form>
-    </dialog>,
-    document.body,
-  );
+  return <LinkPickerPanel anchor={view.dom} value={{ href: range.href }} onClose={close}
+    absolute={type.startsWith("Email") || (!!email && type.startsWith("Body")) || undefined} onSave={({ href }) => apply(href)} />;
 }

@@ -1,14 +1,18 @@
 "use client";
 import type { BodyProps, BodyStyle } from "./model";
-import { BODY_FONTS, DIVIDER_LABEL_LIMIT, bodyHeadingLevel } from "./model";
+import { BODY_FONTS, bodyHeadingLevel } from "./model";
 import { HEADING_LEVEL_OPTIONS } from "../puck/shared/heading-levels";
-import { bodyButtonColors, decodeEntities, escapeContent, normalizedBodyStyle } from "./render";
+import { bodyButtonColors, decodeEntities, escapeContent, normalizedBodyDividerStyle, normalizedBodyStyle } from "./render";
+import { emailStyle } from "../puck/newsletter/render";
+import { PaddingControl } from "../components/editor/padding-control";
 import { bodyConfig } from "./config";
 import { useEmailAppearance } from "../puck/newsletter/email-appearance-context";
 import { emailFontRole } from "../puck/newsletter/email-appearance";
 import {
   ColorField,
   Disclosure,
+  DividerLabelControls,
+  DividerLineControls,
   Numeric,
   RangeField,
   SegmentedField,
@@ -16,8 +20,8 @@ import {
   TextField,
 } from "../components/editor/style-inspector";
 import { InlineLink, InlineLook } from "../components/editor/inline-inspector";
-import { ImageInput } from "../components/editor/website-image-input";
-import { replaceImageSource } from "../puck/shared/image-crop";
+import { FontField } from "../components/editor/font-picker";
+import { LinkField } from "../components/editor/link-picker";
 import { PostColumnsControls } from "./post-columns-controls";
 import shell from "../components/editor/editor-shell.module.css";
 import styles from "./newsletter-editor.module.css";
@@ -39,7 +43,8 @@ export function BodyInspector({
   const appearance = useEmailAppearance();
   const inherited = appearance?.[emailFontRole(type)];
   const fontLabel = inherited ? `Email font (${inherited})` : "Email font";
-  const style = normalizedBodyStyle(
+  const divider = type === "BodyDivider";
+  const style = divider ? normalizedBodyDividerStyle(savedStyle) : normalizedBodyStyle(
     savedStyle,
     type === "BodyHeading" ? bodyHeadingLevel(value.level) : undefined,
   );
@@ -52,7 +57,6 @@ export function BodyInspector({
     : ["Solid", "Transparent"];
 
   const copy = ["BodyText", "BodyHeading", "BodyList"].includes(type);
-  const image = type === "BodyImage";
   const isButton = type === "BodyButton";
   const id = String(value.id ?? "");
   const alignment = allowed.has("align") && (
@@ -67,17 +71,16 @@ export function BodyInspector({
       onChange={(align) => change({ align: align as BodyStyle["align"] })}
     />
   );
+  const layerName = (
+    <TextField label="Layer name" value={String(value.name ?? "")} onChange={(name) => onChange({ name })} />
+  );
   const content = (
     <Disclosure
-      title={image ? "Picture" : isButton ? "Button" : type === "BodyVideo" ? "Video" : "Content"}
+      title={isButton ? "Button" : type === "BodyVideo" ? "Video" : "Content"}
       initialOpen={!copy}
       summary={String(value.name ?? "")}
     >
-      <TextField
-        label="Layer name"
-        value={String(value.name ?? "")}
-        onChange={(name) => onChange({ name })}
-      />
+      {layerName}
       {(type === "BodyText" || type === "BodyList" || type === "BodyHeading") && (
         <p className={shell.fieldHint}>Select text on the canvas to format it.</p>
       )}
@@ -90,30 +93,6 @@ export function BodyInspector({
               onChange={(text) => onChange({ html: escapeContent(text) })}
             />
           )}
-        </>
-      )}
-      {type === "BodyDivider" && (
-        <TextField
-          label="Label"
-          value={String(value.label ?? "")}
-          placeholder="Optional"
-          onChange={(label) => onChange({ label: label.slice(0, DIVIDER_LABEL_LIMIT) })}
-        />
-      )}
-      {type === "BodyImage" && (
-        <>
-          <ImageInput compact allowRemove disabled={disabled} src={String(value.src ?? "")}
-            onChange={(src) => onChange(replaceImageSource(src))} />
-          <TextField
-            label="Image URL"
-            value={String(value.src ?? "")}
-            onChange={(src) => onChange(replaceImageSource(src))}
-          />
-          <TextField
-            label="Describe the picture"
-            value={String(value.alt ?? "")}
-            onChange={(alt) => onChange({ alt })}
-          />
         </>
       )}
       {type === "BodyVideo" && (
@@ -145,11 +124,8 @@ export function BodyInspector({
             value={String(value.label ?? "")}
             onChange={(label) => onChange({ label })}
           />
-          <TextField
-            label="Goes to"
-            value={String(value.href ?? "")}
-            onChange={(href) => onChange({ href })}
-          />
+          <LinkField label="Goes to" disabled={disabled}
+            value={{ href: String(value.href ?? "") }} onSave={({ href }) => onChange({ href })} />
         </>
       )}
     </Disclosure>
@@ -158,7 +134,7 @@ export function BodyInspector({
     <Disclosure
       title="Layout"
       summary={style.padding + " px padding"}
-      initialOpen={!copy && !image && !isButton}
+      initialOpen={!copy && !isButton}
     >
       {!allowed.has("fontSize") && alignment}
       <Numeric
@@ -184,7 +160,7 @@ export function BodyInspector({
   const typography = allowed.has("fontSize") && (
     <Disclosure
       title="Typography"
-      initialOpen={!isButton}
+      initialOpen={!isButton && !divider}
       summary={(style.font ?? inherited ?? "Arial") + ", " + style.fontSize}
     >
       {type === "BodyHeading" && (
@@ -196,9 +172,10 @@ export function BodyInspector({
         />
       )}
       {allowed.has("font") && (
-        <SelectField
+        <FontField
           label="Font family"
-          options={appearance ? [fontLabel, ...BODY_FONTS] : BODY_FONTS}
+          fonts={BODY_FONTS}
+          defaultOption={appearance ? { value: fontLabel, label: fontLabel } : undefined}
           value={style.font ?? (appearance ? fontLabel : "Arial")}
           onChange={(font) => change({ font: BODY_FONTS.find((family) => family === font) })}
         />
@@ -207,7 +184,7 @@ export function BodyInspector({
         <SelectField
           label="Font weight"
           options={["Regular", "Bold"]}
-          value={style.fontWeight === 400 ? "Regular" : "Bold"}
+          value={style.fontWeight === 700 || (style.fontWeight === undefined && !divider) ? "Bold" : "Regular"}
           onChange={(weight) => change({ fontWeight: weight === "Regular" ? 400 : 700 })}
         />
       )}
@@ -313,7 +290,7 @@ export function BodyInspector({
       )}
     </Disclosure>
   );
-  const border = allowed.has("borderWidth") && (
+  const border = !divider && allowed.has("borderWidth") && (
     <Disclosure
       title="Border"
       summary={style.borderWidth ? style.borderWidth + " px" : "None"}
@@ -321,23 +298,16 @@ export function BodyInspector({
     >
       <Numeric
         label="Border width"
-        value={style.borderWidth ?? (type === "BodyDivider" ? 1 : 0)}
-        min={type === "BodyDivider" ? 1 : 0}
+        value={style.borderWidth ?? 0}
+        min={0}
         max={8}
         unit="px"
-        onChange={(borderWidth) =>
-          change({
-            borderWidth,
-            ...(type === "BodyDivider" && !savedStyle?.borderColor
-              ? { borderColor: "#DCE5EF" }
-              : {}),
-          })
-        }
+        onChange={(borderWidth) => change({ borderWidth })}
       />
-      {(!!style.borderWidth || type === "BodyDivider") && (
+      {!!style.borderWidth && (
         <ColorField
           label="Border color"
-          value={savedStyle?.borderColor ?? (type === "BodyDivider" ? "#DCE5EF" : "#E4D8D4")}
+          value={savedStyle?.borderColor ?? "#E4D8D4"}
           onChange={(borderColor) => change({ borderColor, borderWidth: style.borderWidth ?? 1 })}
         />
       )}
@@ -345,9 +315,9 @@ export function BodyInspector({
   );
   const corners = allowed.has("radius") && (
     <Disclosure
-      title={image ? "Fit" : "Corners"}
+      title="Corners"
       summary={style.radius + " px"}
-      initialOpen={image || isButton}
+      initialOpen={isButton}
     >
       <RangeField
         label="Radius"
@@ -359,6 +329,23 @@ export function BodyInspector({
       />
     </Disclosure>
   );
+
+  if (divider) {
+    return (
+      <fieldset className={styles.bodyInspectorFields} disabled={disabled}>
+        <DividerLineControls value={style} onChange={change} maxThickness={8} />
+        <Disclosure title="Space inside" initialOpen>
+          <PaddingControl value={emailStyle(style)} email onChange={change} />
+        </Disclosure>
+        <DividerLabelControls value={String(value.label ?? "")} onChange={(label) => onChange({ label })} />
+        {typography}
+        {background}
+        <Disclosure title="Content" summary={String(value.name ?? "")}>
+          {layerName}
+        </Disclosure>
+      </fieldset>
+    );
+  }
 
   return (
     <fieldset className={styles.bodyInspectorFields} disabled={disabled}>
@@ -375,16 +362,6 @@ export function BodyInspector({
           {buttonStyle}
           {corners}
           {typography}
-          {image && (
-            <Disclosure title="Link" summary={String(value.href || "None")} add={!value.href}>
-              <TextField
-                label="Destination URL"
-                value={String(value.href ?? "")}
-                placeholder="https://"
-                onChange={(href) => onChange({ href })}
-              />
-            </Disclosure>
-          )}
           {layout}
         </>
       )}

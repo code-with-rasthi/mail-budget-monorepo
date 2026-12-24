@@ -9,6 +9,11 @@
   font-size: var(--inspector-hint-size, 11px);
   line-height: 1.55;
 }
+.hoverDetails > summary {
+  cursor: pointer;
+  color: var(--inspector-muted, #6e7889);
+}
+.hoverDetails > div { margin-top: 10px; }
 .iconGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

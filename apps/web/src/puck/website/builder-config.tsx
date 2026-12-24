@@ -9,18 +9,9 @@ import {
   defaultInquiryFields,
   defaultProcess,
   defaultProcessSteps,
-  normalizeFormTheme,
-  type FormTheme,
 } from "./builder-model";
 import { CustomHtmlWidget, FormWidget, ProcessWidget, RichTextWidget } from "./builder-widgets";
-import { FormFieldsEditor, MultiStepFormField } from "./form-fields-editor";
-import {
-  FormChipControls,
-  FormNavigationControls,
-  FormProgressControls,
-  FormStepButtonControls,
-  FormStepHeadingControls,
-} from "./form-style-controls";
+import { WebsiteFormInspector } from "./form-inspector";
 const common = {
   name: { type: "text" },
   style: { type: "custom", render: () => <></> },
@@ -56,52 +47,6 @@ const codeField = (label: string, limit: number): Fields<{ value: string }>["val
     />
   ),
 });
-const themeFields: Fields<FormTheme> = {
-  fieldBackground: colorField("Input background"),
-  fieldColor: colorField("Input text"),
-  placeholderColor: colorField("Placeholder colour"),
-  borderColor: colorField("Input border"),
-  focusColor: colorField("Focus colour"),
-  labelColor: colorField("Label colour"),
-  errorColor: colorField("Error colour"),
-  buttonBackground: colorField("Button background"),
-  buttonColor: colorField("Button text"),
-  buttonHover: colorField("Button hover"),
-  fontSize: { type: "number", label: "Input font size", min: 10, max: 28 },
-  labelSize: { type: "number", label: "Label font size", min: 10, max: 24 },
-  labelWeight: {
-    type: "select",
-    label: "Label weight",
-    options: [
-      { label: "Regular", value: 400 },
-      { label: "Medium", value: 500 },
-      { label: "Semibold", value: 600 },
-      { label: "Bold", value: 700 },
-    ],
-  },
-  borderWidth: { type: "number", label: "Input border width", min: 0, max: 4 },
-  radius: { type: "number", label: "Input radius", min: 0, max: 40 },
-  inputHeight: { type: "number", label: "Input minimum height", min: 32, max: 90 },
-  fieldPadding: { type: "number", label: "Input padding", min: 4, max: 30 },
-  labelGap: { type: "number", label: "Label spacing", min: 0, max: 24 },
-  gap: { type: "number", label: "Field spacing", min: 4, max: 64 },
-  buttonSize: { type: "number", label: "Button font size", min: 10, max: 28 },
-  buttonRadius: { type: "number", label: "Button radius", min: 0, max: 99 },
-  buttonPadding: { type: "number", label: "Button padding", min: 4, max: 40 },
-  buttonWidth: {
-    type: "select",
-    label: "Button width",
-    options: [
-      { label: "Automatic", value: "auto" },
-      { label: "Full width", value: "full" },
-    ],
-  },
-  buttonAlign: {
-    type: "select",
-    label: "Button alignment",
-    options: ["left", "center", "right"].map((value) => ({ label: value, value })),
-  },
-};
 export const builderComponents: Pick<
   Config<WebsiteProps, WebsiteRoot>["components"],
   "ProcessSteps" | "Form" | "CustomHtml" | "RichText"
@@ -160,90 +105,8 @@ export const builderComponents: Pick<
   },
   Form: {
     label: "Form",
-    fields: {
-      ...common,
-      formMode: {
-        type: "select",
-        label: "Form mode",
-        options: [
-          { label: "Single step", value: "single-step" },
-          { label: "Multi-step", value: "multi-step" },
-        ],
-      },
-      fields: {
-        type: "custom",
-        key: "single-step-fields",
-        label: "Form fields",
-        render: ({ value, onChange, readOnly }) => (
-          <FormFieldsEditor value={value} onChange={onChange} readOnly={readOnly} />
-        ),
-      },
-      layout: {
-        type: "select",
-        label: "Form layout",
-        options: [
-          { label: "Single column", value: "stacked" },
-          { label: "Two columns", value: "two-column" },
-        ],
-      },
-      submitLabel: { type: "text", label: "Submit button text" },
-      theme: { type: "object", label: "Labels, inputs and button", objectFields: themeFields },
-    },
-    resolveFields: ({ props }, { fields }) => {
-      const resolved = { ...fields };
-      const theme = normalizeFormTheme(props.theme);
-      if (props.fields?.some((field) => field.type === "multi-select")) {
-        resolved.chipStyle = {
-          type: "custom",
-          label: "Chips",
-          render: ({ value, onChange }) => (
-            <FormChipControls value={value} onChange={onChange} theme={theme} />
-          ),
-        };
-      }
-      if (props.formMode !== "multi-step") {
-        return resolved;
-      }
-      return {
-        ...resolved,
-        fields: {
-          type: "custom",
-          key: "multi-step-fields",
-          label: "Form steps",
-          render: MultiStepFormField,
-        },
-        submitLabel: { type: "text", label: "Finish button text" },
-        stepButtons: {
-          type: "custom",
-          label: "Step buttons",
-          render: ({ value, onChange }) => (
-            <FormStepButtonControls value={value} onChange={onChange} />
-          ),
-        },
-        stepButtonStyle: {
-          type: "custom",
-          label: "Step button styling",
-          render: ({ value, onChange }) => (
-            <FormNavigationControls value={value} onChange={onChange} theme={theme} />
-          ),
-        },
-        stepProgress: {
-          type: "custom",
-          label: "Step progress",
-          render: ({ value, onChange }) => (
-            <FormProgressControls value={value} onChange={onChange} theme={theme} />
-          ),
-        },
-        stepHeading: {
-          type: "custom",
-          label: "Step headings",
-          render: ({ value, onChange }) => (
-            <FormStepHeadingControls value={value} onChange={onChange} theme={theme} />
-          ),
-        },
-      };
-    },
-    renderFields,
+    fields: { ...common, layout: common.style, theme: common.style, fields: common.style, submitLabel: { type: "text" } },
+    renderFields: () => <WebsiteFormInspector />,
     defaultProps: {
       name: "Inquiry form",
       style: websiteStyle("Form", { maxWidth: 520, align: "center" }),

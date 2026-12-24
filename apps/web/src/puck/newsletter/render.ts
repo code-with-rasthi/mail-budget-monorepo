@@ -1,22 +1,22 @@
 import type { BlockStyle } from "@/components/editor/mock-data";
-import type { ArticleHeaderField, NewsletterData, ExportIssue } from "./model";
+import type { ArticleHeaderField, EmailBannerStyle, NewsletterData, ExportIssue } from "./model";
 import { socialIconPath, socialIconSize, socialLinks, type SocialIconTone, type SocialProfiles } from "./social-links.ts";
 import type { ArticleDocument, BodyData } from "../../content/model";
 import { postEmailFields } from "../../content/model.ts";
 import { emailFont, isEmailFont, readEmailAppearance, resolveEmailStyle } from "./email-appearance.ts";
 import { isPaintHex, resolvePaletteColor } from "../shared/palette.ts";
-import { readEmailMasthead } from "./masthead.ts";
+import { existingEmailMasthead, isPlainMasthead, readEmailMasthead, visibleEmailBlocks } from "./masthead.ts";
 import { renderEmailMasthead } from "./masthead-render.ts";
 export { EMAIL_FONTS, emailFont } from "./email-appearance.ts";
 import { ARTICLE_HEADER_DETAILS, emailArticleHeader, emailHeaderFieldStyle, emailHeaderFields } from "./article-header.ts";
 import { EMAIL_FOOTER_BRAND, emailFooterContent, emailFooterInset, emailFooterLogoWidth, type EmailFooterPublication } from "./footer.ts";
 import { authorImageUrl, authorInitials } from "../../content/authors.ts";
-import { contentUrl, contentImageUrl, labeledDivider, linearBackground, renderBody, renderRichText } from "../../content/render.ts";
+import { contentUrl, contentImageUrl, renderDivider, linearBackground, renderBody, renderRichText } from "../../content/render.ts";
 import { emailColumnsTable, newsletterColumnSlots, newsletterColumnWidths } from "../../content/columns.ts";
 import { BORDER_WIDTH_FIELDS, borderWidths } from "../shared/border.ts";
 import {
   PADDING_SIDES,
-  paddingDeclaration,
+  emailPadding,
   paddingLimit,
   paddingNumber,
   paddingPixels,
@@ -130,6 +130,23 @@ export function normalizedEmailStyle(value: Partial<BlockStyle> = {}): BlockStyl
   };
 }
 
+/** Old image padding belongs to the outer block. Only the banner's own inset surrounds the logo. */
+export function emailBannerStyle(image: BlockStyle, box: EmailBannerStyle | undefined, plainPhoto: boolean) {
+  const side = box?.padding ?? (plainPhoto ? 0 : 24);
+  return normalizedEmailStyle({
+    radius: image.radius, borderColor: image.borderColor, borderWidth: image.borderWidth,
+    borderTopWidth: image.borderTopWidth, borderRightWidth: image.borderRightWidth,
+    borderBottomWidth: image.borderBottomWidth, borderLeftWidth: image.borderLeftWidth,
+    padding: 0, paddingLeft: side, paddingRight: side,
+    ...box,
+  });
+}
+
+export function bannerFrameStyle(image: BlockStyle): BlockStyle {
+  return { ...image, radius: 0, borderWidth: 0,
+    borderTopWidth: 0, borderRightWidth: 0, borderBottomWidth: 0, borderLeftWidth: 0 };
+}
+
 export function escapeHtml(value: unknown): string {
   return String(value ?? "").replace(
     /[&<>"']/g,
@@ -182,11 +199,6 @@ function surface(s: BlockStyle, gradient?: string) {
   return `background-color:${s.background};${gradient ? `background-image:${gradient};` : ""}${border}border-radius:${s.radius}px;`;
 }
 
-function emailPadding(s: BlockStyle, available: number) {
-  const fallback = `padding:${PADDING_SIDES.map((side) => `${paddingPixels(s, side, available)}px`).join(" ")};`;
-  return s.paddingUnit === "px" ? paddingDeclaration(s) : fallback + paddingDeclaration(s);
-}
-
 /** Pure renderer: consumes document data, never the editor DOM or React markup. */
 export function renderNewsletter(
   data: NewsletterData,
@@ -200,6 +212,7 @@ export function renderNewsletter(
     publication?: EmailFooterPublication;
     unsubscribeUrl?: string;
     personalize?: (text: string) => string;
+    firstName?: string;
   } = {},
 ): {
   html: string;
@@ -231,7 +244,10 @@ export function renderNewsletter(
           issue(id, `${name}: this block cannot be placed inside an email column.`);
           return "";
         }
-        const rawStyle = normalizedEmailStyle((p.style ?? {}) as Partial<BlockStyle>);
+        const bannerBox = node.type === "EmailImage" && p.bannerStyle && typeof p.bannerStyle === "object"
+          ? p.bannerStyle as EmailBannerStyle : undefined;
+        const imageStyle = normalizedEmailStyle((p.style ?? {}) as Partial<BlockStyle>);
+        const rawStyle = bannerBox ? bannerFrameStyle(imageStyle) : imageStyle;
         const s = resolveEmailStyle(rawStyle, appearance, node.type);
         const borders = borderWidths(s);
         const inset = node.type === "EmailFooter" || node.type === "EmailSection" ? emailFooterInset(s.footerInset) : 0;
@@ -295,7 +311,8 @@ export function renderNewsletter(
         } else if (node.type === "EmailHeading") {
           const html = (p.inlineContent as { html?: unknown } | undefined)?.html;
           const copy = typeof html === "string"
-            ? renderRichText(html, { baseUrl: context.baseUrl, email: true, personalize: context.personalize, inlineOnly: true, linkColor, palette: appearance })
+            ? renderRichText(html, { baseUrl: context.baseUrl, email: true, personalize: context.personalize, inlineOnly: true,
+                linkColor, palette: appearance, blockId: id, firstName: context.firstName })
             : text(personalized(p.text));
           body = `<h2 style="margin:0;${typography(s)}">${copy}</h2>`;
         } else if (isEmailWidget(node.type)) {
@@ -334,7 +351,9 @@ export function renderNewsletter(
           if (!sharedBody)
             issue(id, `${name}: select an article for the shared newsletter body.`);
           else {
-            const rendered = renderBody(sharedBody, "email", context.baseUrl, innerWidth, undefined, false, context.personalize, { emailAppearance: appearance, allowLocalImages: context.allowLocalImages });
+            const rendered = renderBody(sharedBody, "email", context.baseUrl, innerWidth, undefined, false, context.personalize, {
+              emailAppearance: appearance, allowLocalImages: context.allowLocalImages, firstName: context.firstName,
+            });
             issues.push(...rendered.issues);
             body = leadingLink + header + rendered.html;
           }
@@ -342,23 +361,30 @@ export function renderNewsletter(
           const html = (p.inlineContent as { html?: unknown } | undefined)?.html;
           body = typeof html === "string"
             ? `<div style="${typography(s)}">${renderRichText(html, {
-                baseUrl: context.baseUrl, email: true, personalize: context.personalize, compactParagraphs: true, linkColor, palette: appearance,
+                baseUrl: context.baseUrl, email: true, personalize: context.personalize, compactParagraphs: true,
+                linkColor, palette: appearance, blockId: id, firstName: context.firstName,
               })}</div>`
             : `<p style="margin:0;${typography(s)}">${text(personalized(p.text))}</p>`;
         } else if (node.type === "EmailImage" || node.type === "EmailHeader") {
           const isWelcomeHeader = node.type === "EmailHeader";
-          const masthead = readEmailMasthead(p.masthead, appearance ?? { colors: [] });
+          const masthead = readEmailMasthead(p.masthead, appearance ?? { colors: [] })
+            ?? (bannerBox ? existingEmailMasthead : undefined);
           if (isWelcomeHeader && (!isArticleHeader || (!articleHeader.image?.src && !masthead))) return "";
           const rawSrc = isWelcomeHeader ? articleHeader.image?.src : p.src;
           const image = isWelcomeHeader ? fieldStyle("cover") : s;
           const alt = isWelcomeHeader ? articleHeader.image?.alt : s.alt;
+          const href = !isWelcomeHeader && p.href ? emailUrl(p.href) : null;
+          if (!isWelcomeHeader && p.href && !href) issue(id, `${name}: enter a valid image link URL.`);
           const width = Math.round(
             isWelcomeHeader || image.widthMode === "Fixed" ? Math.min(innerWidth, image.width) : innerWidth,
           );
           if (masthead) {
+            const box = bannerBox ? resolveEmailStyle(
+              emailBannerStyle(imageStyle, bannerBox, isPlainMasthead(masthead)), appearance, "EmailImage",
+            ) : undefined;
             const rendered = renderEmailMasthead(masthead, { src: String(rawSrc ?? ""), alt: alt ?? "" }, {
-              width, radius: image.radius, align: image.align, color: s.color, fontFamily: emailFont(s.font),
-            }, context.publication, context.baseUrl);
+              width, radius: box?.radius ?? image.radius, align: image.align, color: s.color, fontFamily: emailFont(s.font), href, box,
+            }, context.publication, context.baseUrl, context.allowLocalImages);
             if (rendered.invalidPhoto || rendered.invalidLogo || rendered.invalidLineLogo)
               issue(id, `${name}: enter a valid photo or logo URL and a website address for local images.`);
             body = rendered.html;
@@ -368,11 +394,7 @@ export function renderNewsletter(
             body = src
               ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" width="${width}" border="0" style="display:block;width:100%;max-width:${width}px;height:auto;border:0;border-radius:${image.radius}px;margin:${image.align === "center" ? "0 auto" : image.align === "right" ? "0 0 0 auto" : "0"};" />`
               : `<p style="margin:0;color:#8a91a0;">Choose an image URL</p>`;
-            if (!isWelcomeHeader && src && p.href) {
-              const href = emailUrl(p.href);
-              if (href) body = `<a href="${escapeHtml(href)}" style="display:block;text-decoration:none;">${body}</a>`;
-              else issue(id, `${name}: enter a valid image link URL.`);
-            }
+            if (src && href) body = `<a href="${escapeHtml(href)}" style="display:block;text-decoration:none;">${body}</a>`;
           }
         } else if (node.type === "EmailButton") {
           const url = emailUrl(s.url);
@@ -389,11 +411,11 @@ export function renderNewsletter(
           const outlookPadding = PADDING_SIDES.map(
             (side) => `${paddingPixels(s, side, buttonWidth)}px`,
           ).join(" ");
-          return `<tr><td align="${s.align}" style="padding:16px 24px;"><table role="presentation" border="0" cellspacing="0" cellpadding="0" align="${s.align}"${width}><tr><td align="${s.align}" bgcolor="${s.background}" style="${surface(s)}mso-padding-alt:${outlookPadding};"><a href="${escapeHtml(url ?? "#")}" style="display:block;${emailPadding(s, buttonWidth)}${typography(s)}text-decoration:none;mso-padding-alt:0;border-radius:${s.radius}px;">${text(personalized(s.label))}</a></td></tr></table></td></tr>`;
+          const destination = url ? ` href="${escapeHtml(url)}"` : "";
+          return `<tr><td align="${s.align}" style="padding:16px 24px;"><table role="presentation" border="0" cellspacing="0" cellpadding="0" align="${s.align}"${width}><tr><td align="${s.align}" bgcolor="${s.background}" style="${surface(s)}mso-padding-alt:${outlookPadding};"><a${destination} style="display:block;${emailPadding(s, buttonWidth)}${typography(s)}text-decoration:none;mso-padding-alt:0;border-radius:${s.radius}px;">${text(personalized(s.label))}</a></td></tr></table></td></tr>`;
         } else if (node.type === "EmailDivider") {
-          const divider = labeledDivider(p.label, s.borderColor, Math.max(1, s.borderWidth), typography(s));
-          if (divider) return `<tr><td style="${emailPadding(s, available)}background-color:${s.background};">${divider}</td></tr>`;
-          return `<tr><td style="${emailPadding(s, available)}background-color:${s.background};"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td height="${Math.max(1, s.borderWidth)}" style="height:${Math.max(1, s.borderWidth)}px;line-height:${Math.max(1, s.borderWidth)}px;font-size:1px;background-color:${s.borderColor};">&#8203;</td></tr></table></td></tr>`;
+          const divider = renderDivider(p.label, s, typography(s), true);
+          return `<tr><td style="${emailPadding(s, available)}background-color:${s.background};">${divider}</td></tr>`;
         } else if (node.type === "EmailSocialLinks") {
           const profiles = p.profiles as SocialProfiles | undefined;
           const links = socialLinks(profiles);
@@ -469,8 +491,9 @@ export function renderNewsletter(
       })
       .join("");
   }
-  const content = rows(data.content, 600);
-  if (!data.content.length) issue("root", "Add content before exporting the newsletter.");
+  const blocks = visibleEmailBlocks(data);
+  const content = rows(blocks, 600);
+  if (!blocks.length) issue("root", "Add content before exporting the newsletter.");
   if (!hasFooter) issue("root", data.root.props?.layoutVersion === 2
     ? "Add an Unsubscribe widget before exporting this email."
     : "Add a Footer block with an unsubscribe link before exporting.");

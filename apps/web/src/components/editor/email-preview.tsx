@@ -13,6 +13,7 @@ import type { ArticleDocument, BodyData } from "@/content/model";
 import { welcomePersonalization } from "@/content/welcome-email";
 import { articlePreviewRecord } from "@/content/fixtures";
 import { useContentLibrary } from "@/content/store";
+import { FIRST_NAME_SAMPLE, postHasFirstName } from "@/puck/shared/first-name";
 
 export function downloadEmailHtml(html: string) {
   const url = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
@@ -35,6 +36,7 @@ export function EmailPreview({
   onArticleChange,
   onFixHeader,
   onSendTest,
+  showFirstNameSample,
 }: {
   data: NewsletterData;
   onClose: () => void;
@@ -45,6 +47,7 @@ export function EmailPreview({
   onArticleChange?: (id: string) => void;
   onFixHeader?: () => void;
   onSendTest?: () => void;
+  showFirstNameSample?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -63,7 +66,14 @@ export function EmailPreview({
     [data, selectedArticle, templatePreview, welcomeBody, baseUrl, publication],
   );
   const shared = data.content.some((node) => node.type === "EmailArticleBody");
-  const preview = useMemo(() => emailPreviewDocument(result.html, theme), [result.html, theme]);
+  const preview = useMemo(() => {
+    const html = showFirstNameSample && postHasFirstName(selectedArticle?.body, data)
+      ? renderNewsletter(data, {
+          article: selectedArticle, templatePreview, baseUrl, publication, allowLocalImages: true, firstName: FIRST_NAME_SAMPLE,
+        }).html
+      : result.html;
+    return emailPreviewDocument(html, theme);
+  }, [baseUrl, data, publication, result.html, selectedArticle, showFirstNameSample, templatePreview, theme]);
   const subject = result.subject || "Untitled email";
   const sender = publication?.name.trim() || "Your publication";
   useEffect(() => {

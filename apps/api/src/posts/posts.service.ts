@@ -4,7 +4,7 @@ import { AssetsService } from '../assets/assets.service.js';
 import { apiError } from '../common/errors.js';
 import { decodeCursor, toPage } from '../common/pagination.js';
 import { nextFreeSlug, slugFrom } from '../common/slugs.js';
-import { EMPTY_BODY, hasUnsubscribe } from '../documents/post-documents.js';
+import { EMPTY_BODY, hasUnsubscribe, visibleEmailBlocks } from '../documents/post-documents.js';
 import type { PuckDocument } from '../documents/puck-document.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -379,7 +379,7 @@ export class PostsService {
       if (post.sendEmail && email?.root.props.layoutVersion === 2) {
         if (email.content.filter((item) => item.type === 'EmailArticleBody').length !== 1)
           problems.push({ path: 'emailLayout', message: 'Include Article Content exactly once' });
-        if (!hasUnsubscribe(email.content))
+        if (!hasUnsubscribe(visibleEmailBlocks(email)))
           problems.push({ path: 'emailLayout', message: 'Add an Unsubscribe widget to the email layout' });
       }
       if (problems.length)

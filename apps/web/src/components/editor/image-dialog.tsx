@@ -8,12 +8,14 @@ import styles from "./image-tools.module.css";
 
 export function ImageDialog({
   title,
+  subtitle,
   onClose,
   busy = false,
   children,
   className = "",
 }: {
   title: string;
+  subtitle?: string;
   onClose: () => void;
   busy?: boolean;
   children: ReactNode;
@@ -46,7 +48,10 @@ export function ImageDialog({
       }}
     >
       <header className={styles.dialogHeader}>
-        <h2>{title}</h2>
+        <div>
+          <h2>{title}</h2>
+          {subtitle && <p>{subtitle}</p>}
+        </div>
         <button type="button" aria-label="Close dialog" disabled={busy} onClick={onClose}>
           ×
         </button>

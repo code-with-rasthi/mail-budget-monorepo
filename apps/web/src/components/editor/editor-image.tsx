@@ -4,14 +4,13 @@
 import { useLayoutEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { createUsePuck, registerOverlayPortal, useGetPuck } from "@puckeditor/core";
-import { contentImageUrl, contentUrl } from "@/content/render";
-import { emailUrl } from "@/puck/newsletter/render";
+import { contentImageUrl } from "@/content/render";
 import { readImageCrop, replaceImageSource, type ImageCrop } from "@/puck/shared/image-crop";
 import { EditorIcon, type IconName } from "./editor-icon";
 import { runBlockAction, ToolbarMenu, useFloatingPosition } from "./floating-toolbar";
 import { ImageReplacementDialog } from "./website-image-input";
 import { ImageCropDialog } from "./image-crop-dialog";
-import { ImageDialog } from "./image-dialog";
+import { LinkPicker } from "./link-picker";
 import toolbar from "./formatting-toolbar.module.css";
 import styles from "./image-tools.module.css";
 
@@ -23,26 +22,27 @@ type ImageProps = {
   className?: string;
   style?: CSSProperties;
   fallback?: ReactNode;
+  children?: ReactNode;
+  renderReplacement?: (replace: (patch: Record<string, unknown>) => boolean, close: () => void) => ReactNode;
+  canCrop?: boolean;
 };
 
 export function EditorImage({ editing, ...props }: ImageProps) {
-  return editing ? (
-    <EditableImage {...props} />
-  ) : props.src ? (
-    <img src={props.src} alt={props.alt} className={props.className} style={props.style} />
-  ) : (
-    (props.fallback ?? null)
-  );
+  if (editing) return <EditableImage {...props} />;
+  if (props.children) return props.children;
+  if (!props.src) return props.fallback ?? null;
+  return <img src={props.src} alt={props.alt} className={props.className} style={props.style} />;
 }
-
 const useImagePuck = createUsePuck();
 
-function EditableImage({ id, src, alt, className, style, fallback }: Omit<ImageProps, "editing">) {
+function EditableImage({ id, src, alt, className, style, fallback, children, renderReplacement, canCrop }: Omit<ImageProps, "editing">) {
   const selected = useImagePuck((state) => state.selectedItem?.props.id === id);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   return (
     <>
-      {src ? (
+      {children ? (
+        <div ref={setAnchor}>{children}</div>
+      ) : src ? (
         <img
           ref={setAnchor}
           src={src}
@@ -54,16 +54,18 @@ function EditableImage({ id, src, alt, className, style, fallback }: Omit<ImageP
       ) : (
         <div ref={setAnchor}>{fallback ?? <p>Choose an image URL</p>}</div>
       )}
-      {selected && anchor && <ImageToolbar id={id} anchor={anchor} />}
+      {selected && anchor && <ImageToolbar id={id} anchor={anchor} renderReplacement={renderReplacement} canCrop={canCrop} />}
     </>
   );
 }
 
-function ImageToolbar({ id, anchor }: { id: string; anchor: HTMLElement }) {
+function ImageToolbar({ id, anchor, renderReplacement, canCrop = true }: Pick<ImageProps, "id" | "renderReplacement" | "canCrop"> & {
+  anchor: HTMLElement;
+}) {
   const getPuck = useGetPuck();
   const item = useImagePuck((state) => state.selectedItem);
   const [bar, setBar] = useState<HTMLDivElement | null>(null);
-  const [modal, setModal] = useState<"replace" | "crop" | "link" | null>(null);
+  const [modal, setModal] = useState<"replace" | "crop" | null>(null);
   useFloatingPosition(anchor, bar);
   useLayoutEffect(() => {
     if (bar) return registerOverlayPortal(bar, { disableDrag: true });
@@ -74,7 +76,7 @@ function ImageToolbar({ id, anchor }: { id: string; anchor: HTMLElement }) {
   const src = typeof item.props.src === "string" ? item.props.src : "";
   const href = typeof item.props.href === "string" ? item.props.href : "";
   const crop = readImageCrop(item.props.crop);
-  const cropSource = contentImageUrl(crop?.src ?? src, { web: true, allowLocal: true });
+  const cropSource = canCrop && contentImageUrl(crop?.src ?? src, { web: true, allowLocal: true });
   const close = () => setModal(null);
 
   function replace(patch: Record<string, unknown>, expectedSrc?: string) {
@@ -135,7 +137,8 @@ function ImageToolbar({ id, anchor }: { id: string; anchor: HTMLElement }) {
       {button("Replace", "replace-image", () => setModal("replace"), !editable, true)}
       {button("Crop", "crop", () => setModal("crop"), !editable || !cropSource, true)}
       <span className={toolbar.divider} />
-      {button("Link", "link", () => setModal("link"), !editable, false, !!href)}
+      <LinkPicker icon label="Link" disabled={!editable} absolute={item.type === "EmailImage" || undefined}
+        value={{ href }} onSave={({ href: next }) => replace({ href: next })} />
       <span className={toolbar.divider} />
       {button(
         "Duplicate",
@@ -177,7 +180,7 @@ function ImageToolbar({ id, anchor }: { id: string; anchor: HTMLElement }) {
           </>
         )}
       </ToolbarMenu>
-      {editable && modal === "replace" && (
+      {editable && modal === "replace" && (renderReplacement ? renderReplacement(replace, close) : (
         <ImageReplacementDialog
           src={src}
           allowRemove
@@ -187,86 +190,11 @@ function ImageToolbar({ id, anchor }: { id: string; anchor: HTMLElement }) {
             close();
           }}
         />
-      )}
+      ))}
       {editable && modal === "crop" && cropSource && (
         <ImageCropDialog src={src} crop={crop} onClose={close} onApply={applyCrop} />
       )}
-      {editable && modal === "link" && (
-        <ImageLinkDialog
-          href={href}
-          email={item.type === "EmailImage"}
-          onClose={close}
-          onApply={(next) => {
-            replace({ href: next });
-            close();
-          }}
-        />
-      )}
     </div>,
     document.body,
-  );
-}
-
-function ImageLinkDialog({
-  href,
-  email,
-  onClose,
-  onApply,
-}: {
-  href: string;
-  email: boolean;
-  onClose: () => void;
-  onApply: (href: string) => void;
-}) {
-  const [value, setValue] = useState(href);
-  const [error, setError] = useState(false);
-  return (
-    <ImageDialog title="Image link" onClose={onClose}>
-      <form
-        className={styles.linkForm}
-        onSubmit={(event) => {
-          event.preventDefault();
-          const next = value.trim();
-          const valid = email ? emailUrl(next) : contentUrl(next, { web: true });
-          if (next && !valid) {
-            setError(true);
-            return;
-          }
-          onApply(valid ?? "");
-        }}
-      >
-        <label>
-          Destination URL
-          <input
-            value={value}
-            maxLength={2048}
-            placeholder="https://"
-            aria-invalid={error}
-            onChange={(event) => {
-              setValue(event.target.value);
-              setError(false);
-            }}
-          />
-        </label>
-        {error && (
-          <p role="alert" className={styles.cropError}>
-            Enter a valid link URL.
-          </p>
-        )}
-        <div className={styles.linkFooter}>
-          {href && (
-            <button type="button" onClick={() => onApply("")}>
-              Remove link
-            </button>
-          )}
-          <button type="button" onClick={onClose}>
-            Cancel
-          </button>
-          <button className={styles.primary} type="submit">
-            Save
-          </button>
-        </div>
-      </form>
-    </ImageDialog>
   );
 }

@@ -10,7 +10,35 @@ import {
   typographySelection,
   inheritedEmphasis,
   toggleInheritedEmphasis,
+  firstNameSelection,
+  addFirstName,
+  editFirstName,
+  pasteWithoutFirstName,
 } from "./inline-format.ts";
+
+test("first name replaces a text selection and removal restores its original formatting", () => {
+  const { marks } = inlineSchema;
+  const doc = inlineSchema.node("doc", null, [
+    inlineSchema.text("Hello "),
+    inlineSchema.text("dear ", [marks.bold.create()]),
+    inlineSchema.text("reader", [marks.italic.create()]),
+    inlineSchema.text("!"),
+  ]);
+  let state = EditorState.create({ doc, selection: TextSelection.create(doc, 6, 17) });
+  const selection = firstNameSelection(state);
+  assert.deepEqual(selection, { from: 6, to: 17 });
+  state = state.apply(addFirstName(state, selection, "greeting", " friend "));
+  const field = state.doc.nodeAt(6);
+  assert.equal(field.type.name, "first_name");
+  assert.deepEqual({ ...field.attrs }, { owner: "greeting", fallback: "friend" });
+  assert.equal(field.textContent, "dear reader");
+  const copied = state.doc.slice(6, 6 + field.nodeSize);
+  assert.deepEqual(pasteWithoutFirstName(copied).content.toJSON(), field.content.toJSON());
+  state = state.apply(editFirstName(state, 6, ""));
+  assert.equal(state.doc.nodeAt(6).attrs.fallback, "there");
+  state = state.apply(editFirstName(state, 6, null));
+  assert.ok(state.doc.eq(doc));
+});
 
 test("formatting and clearing part of a link keeps its URL, wording and backward selection", () => {
   const { marks } = inlineSchema;

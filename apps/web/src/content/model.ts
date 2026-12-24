@@ -4,11 +4,14 @@ import type { NewsletterData } from "../puck/newsletter/model";
 import type { ColumnLayout } from "../puck/shared/columns";
 import { HEADING_LEVELS, isHeadingLevel, type HeadingLevel } from "../puck/shared/heading-levels.ts";
 import type { ImageCrop } from "../puck/shared/image-crop";
+import type { ResponsiveStyle } from "../puck/shared/responsive-style";
+import type { DividerStyle } from "../puck/shared/divider";
+import type { PaddingStyle } from "../puck/shared/padding";
 
 export const BODY_FONTS = ["Arial", "Georgia", "Times New Roman"] as const;
-export const DIVIDER_LABEL_LIMIT = 80;
+export { DIVIDER_LABEL_LIMIT } from "../puck/shared/divider.ts";
 
-export type BodyStyle = {
+export type BodyStyle = DividerStyle & PaddingStyle & {
   font?: (typeof BODY_FONTS)[number];
   fontStyle?: "normal" | "italic";
   fontWeight?: 400 | 700;
@@ -45,11 +48,23 @@ export function bodyHeadingLevel(value: unknown): BodyHeadingLevel {
 type BodyHeadingStyle = Omit<BodyStyle, "fontSize"> & { fontSize?: number };
 
 type Shared = { name: string; style: BodyStyle };
+export type PostImageFrame = ResponsiveStyle & {
+  width?: number;
+  height?: number;
+  fit?: "Cover" | "Contain" | "Original";
+  opacity?: number;
+  shadow?: "None" | "Soft" | "Medium" | "Strong";
+};
+
 export type BodyProps = {
   BodyText: Shared & { html: string };
   BodyHeading: Omit<Shared, "style"> & { html: string; level: BodyHeadingLevel; style: BodyHeadingStyle };
   BodyList: Shared & { html: string };
-  BodyImage: Shared & { src: string; alt: string; href?: string; crop?: ImageCrop };
+  BodyImage: Shared & {
+    src: string; alt: string; href?: string; crop?: ImageCrop;
+    emailWidth?: number;
+    webFrame?: PostImageFrame;
+  };
   BodyVideo: Shared & { url: string; thumbnail: string; title: string };
   BodyButton: Shared & { label: string; href: string };
   BodyDivider: Shared & { label?: string };

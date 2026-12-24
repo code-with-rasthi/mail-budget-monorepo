@@ -70,6 +70,7 @@ export function NavigationRail({
 
 type LayerTreeProps = {
   layers: MockLayer[];
+  renderLayer?: (layer: MockLayer, depth: number, drag: ReturnType<typeof useLayerDrag>) => ReactNode;
   selectedId: string;
   onSelect: (layer: MockLayer) => void;
   depth?: number;
@@ -79,7 +80,7 @@ type LayerTreeProps = {
 };
 
 export function LayerRow({
-  id, name, kind, slotLabel, depth = 0, selected, open, onSelect, onToggle, drag, dropTarget,
+  id, name, kind, slotLabel, depth = 0, selected, open, onSelect, onToggle, drag, dropTarget, hideDragHandle,
 }: {
   id?: string;
   name: string;
@@ -91,6 +92,7 @@ export function LayerRow({
   onSelect: () => void;
   onToggle?: () => void;
   drag: ReturnType<typeof useLayerDrag>;
+  hideDragHandle?: boolean;
   dropTarget?: { scope: string; zone: string; index: number; key: string; active: boolean };
 }) {
   const indicator = id && drag?.target?.startsWith(`${id}:`)
@@ -115,7 +117,7 @@ export function LayerRow({
       data-layer-index={dropTarget?.index}
       data-layer-target={dropTarget?.key}
     >
-      {id && drag && !drag.disabled && (
+      {id && drag && !drag.disabled && !hideDragHandle && (
         <button
           type="button"
           className={styles.layerDragHandle}
@@ -165,6 +167,7 @@ export function LayerTree(props: LayerTreeProps) {
 
 export function LayerRows({
   layers,
+  renderLayer,
   selectedId,
   onSelect,
   depth = 0,
@@ -181,7 +184,7 @@ export function LayerRows({
         const children = !!layer.children?.length || !!slots.length;
         return (
           <li key={layer.id}>
-            <LayerRow
+            {renderLayer?.(layer, depth, drag) ?? <LayerRow
               id={layer.id}
               name={layer.name}
               kind={layer.kind}
@@ -192,7 +195,7 @@ export function LayerRows({
               onSelect={() => onSelect(layer)}
               onToggle={children ? () => onExpand(layer.id, !open) : undefined}
               drag={drag}
-            />
+            />}
             {children &&
               open &&
               (slots.length ? (
@@ -211,6 +214,7 @@ export function LayerRows({
                       </div>
                     )}
                     <LayerTree
+                      renderLayer={renderLayer}
                       layers={(layer.children ?? []).filter((child) => slot.ids.includes(child.id))}
                       selectedId={selectedId}
                       onSelect={onSelect}
@@ -222,6 +226,7 @@ export function LayerRows({
                 ))
               ) : (
                 <LayerTree
+                  renderLayer={renderLayer}
                   layers={layer.children!}
                   selectedId={selectedId}
                   onSelect={onSelect}

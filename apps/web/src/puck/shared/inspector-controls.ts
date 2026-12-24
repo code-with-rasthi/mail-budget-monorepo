@@ -83,6 +83,7 @@ export const inspectorProfiles = {
   RichText: [...websiteBox, "typography", "fluidText"],
   Heading: [...websiteBox, ...copy, "headingLevel"],
   Text: [...websiteBox, ...copy],
+  Divider: ["padding", "background", "typography"],
   Image: [...websiteBox, "imageSource", "imageAlt", "imageFit", "overlay"],
   Logo: [...websiteBox, "imageSource", "imageAlt"],
   Button: [...websiteBox, "button", "typography", "fluidText"],
@@ -127,7 +128,7 @@ export const inspectorProfiles = {
   EmailText: [...emailBox, "text", "typography"],
   EmailImage: [...emailBox, "width", "imageSource", "imageAlt"],
   EmailButton: [...emailBox, "width", "button", "typography"],
-  EmailDivider: ["padding", "background"],
+  EmailDivider: ["padding", "background", "typography"],
   EmailFooter: [...emailBox, "text", "typography", "unsubscribe", "footerLogoWidth", "footerInset"],
   EmailSocialLinks: ["horizontalAlign", "padding", "gap", "typography"],
   EmailColumns: [

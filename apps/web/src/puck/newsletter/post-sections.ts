@@ -1,6 +1,7 @@
 import type { BlockStyle } from "../../components/editor/mock-data";
 import type { NewsletterData, ArticleHeaderField, NewsletterProps } from "./model";
 import { emailArticleHeader, emailArticleSections, emailHeaderFieldStyle } from "./article-header.ts";
+import { defaultEmailMasthead, emailHeaderBanner, MASTHEAD_PHOTOS, postHeaderSection } from "./masthead.ts";
 import { emailStyle } from "./render.ts";
 import { widgetNames, type EmailWidgetType } from "./widgets.ts";
 
@@ -28,6 +29,59 @@ export function banner(id: string, src: string, alt: string, style: Style = {}):
   return { type: "EmailImage", props: {
     id, name: "Banner", src, style: emailStyle({ padding: 0, align: "center", background: "transparent", alt, ...style }),
   } };
+}
+
+/** Bind the header to its existing section, even if the author later renames or moves it. */
+export function bindPostHeader(data: NewsletterData, section: Node, imageId?: string): NewsletterData {
+  return {
+    ...data,
+    root: { ...data.root, props: {
+      subject: "", preheader: "", ...data.root.props,
+      headerSectionId: section.props.id, headerImageId: imageId,
+    } },
+  };
+}
+
+export function postHeaderLayout(data: NewsletterData): NewsletterData {
+  if (data.root.props?.headerSectionId) return data;
+  const opening = emailHeaderBanner(data);
+  let section = postHeaderSection(data);
+  let content = data.content;
+  // The original Add email header shortcut inserted a bare image at the root.
+  if (opening && !opening.parentId) {
+    const ids = new Set<string>();
+    const collect = (items: unknown[]) => {
+      for (const item of items) {
+        if (!item || typeof item !== "object" || !("props" in item)) continue;
+        const props = item.props as Record<string, unknown>;
+        if (typeof props.id === "string") ids.add(props.id);
+        for (const value of Object.values(props)) if (Array.isArray(value)) collect(value);
+      }
+    };
+    collect(content);
+    let id = "email-header";
+    for (let index = 2; ids.has(id); index++) id = "email-header-" + index;
+    const wrapper = emailSection(id, "Header", [opening.banner]);
+    section = wrapper;
+    content = content.map((block) => block === opening.banner ? wrapper : block);
+  }
+  if (!section) return data;
+  return bindPostHeader({ ...data, content }, section, opening?.banner.props.id);
+}
+
+export function setPostHeaderVisible(data: NewsletterData, showHeader: boolean): NewsletterData {
+  const current = postHeaderLayout(data);
+  const root = { subject: "", preheader: "", ...current.root.props, showHeader };
+  if (!showHeader || postHeaderSection(current)) {
+    return { ...current, root: { ...current.root, props: root } };
+  }
+  const photo = MASTHEAD_PHOTOS[0];
+  const image = banner(crypto.randomUUID(), photo.src, photo.alt);
+  const section = emailSection(crypto.randomUUID(), "Header", [
+    { ...image, props: { ...image.props, masthead: defaultEmailMasthead } },
+  ], { paddingTop: 16, paddingLeft: 18, paddingRight: 18 });
+  return bindPostHeader({ ...current, content: [section, ...current.content], root: { ...current.root, props: root } },
+    section, image.props.id);
 }
 
 export function footerSection(props: Partial<NewsletterProps["EmailFooter"]> & { id: string; style: BlockStyle }): Node {

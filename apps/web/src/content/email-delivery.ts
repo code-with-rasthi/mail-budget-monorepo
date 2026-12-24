@@ -3,7 +3,7 @@ import { newsletterColumnSlots } from "./columns.ts";
 import { renderNewsletter } from "../puck/newsletter/render.ts";
 import { hasUnsubscribe } from "../puck/newsletter/widgets.ts";
 import type { EmailFooterPublication } from "../puck/newsletter/footer";
-import type { EmailMasthead } from "../puck/newsletter/masthead";
+import { visibleEmailBlocks, type EmailMasthead } from "../puck/newsletter/masthead.ts";
 
 export const EMAIL_AUDIENCES = {
   EVERYONE: "All readers",
@@ -72,7 +72,7 @@ function missingDescriptions(design: NewsletterDesign) {
       }
     }
   }
-  walk(design.email.content);
+  walk(visibleEmailBlocks(design.email));
   return items;
 }
 
@@ -110,8 +110,8 @@ export function reviewEmail(design: NewsletterDesign, article: ArticleDocument, 
     },
   ];
   const layoutIssue = result.issues.find((issue) => !linkIssues.includes(issue));
-  if (!hasUnsubscribe(design.email.content) || layoutIssue) {
-    const unsubscribe = hasUnsubscribe(design.email.content);
+  const unsubscribe = hasUnsubscribe(visibleEmailBlocks(design.email));
+  if (!unsubscribe || layoutIssue) {
     checks.push({ kind: "layout", tone: "blocking", title: "Update your email layout",
       detail: unsubscribe ? layoutIssue!.message : "Add an Unsubscribe widget to your email.",
       fix: { label: "Show me", blockId: unsubscribe ? layoutIssue?.blockId : undefined } });

@@ -26,6 +26,26 @@ describe('email header controls', () => {
     expect(paths(email({ src: 'javascript:alert(1)' }), EMAIL_LAYOUT_SPEC)).toContain('content.0.props.src');
   });
 
+  it('validates saved header visibility and block references', () => {
+    const doc = email({ masthead });
+    const root = { ...doc.root.props, headerSectionId: 'intro', headerImageId: 'header', showHeader: false };
+    const layout = { root: { props: root }, content: [
+      { type: 'EmailSection', props: { id: 'intro', name: 'Masthead', style, content: doc.content } },
+    ] };
+    expect(paths(layout, EMAIL_LAYOUT_SPEC)).toEqual([]);
+    const invalid = { ...layout, root: { props: { ...root, headerSectionId: 42, showHeader: 'false' } } };
+    expect(paths(invalid, EMAIL_LAYOUT_SPEC)).toEqual(expect.arrayContaining(['root.props.headerSectionId', 'root.props.showHeader']));
+  });
+
+  it('accepts independent banner styles and checks their units, colors and dimensions', () => {
+    const bannerStyle = { paddingUnit: 'rem', paddingLeft: 1.5, borderWidth: 2, borderColor: '#12AB34FF', radius: 12 };
+    expect(paths(email({ masthead, bannerStyle }), EMAIL_LAYOUT_SPEC)).toEqual([]);
+    const invalid = { ...bannerStyle, paddingLeft: 6, borderColor: 'red', radius: -1 };
+    expect(paths(email({ masthead, bannerStyle: invalid }), EMAIL_LAYOUT_SPEC)).toEqual(expect.arrayContaining([
+      'content.0.props.bannerStyle.paddingLeft', 'content.0.props.bannerStyle.borderColor', 'content.0.props.bannerStyle.radius',
+    ]));
+  });
+
   it('accepts an optional image destination and rejects unsafe links in email and article images', () => {
     expect(paths(email({ href: 'https://publication.test/story' }), EMAIL_LAYOUT_SPEC)).toEqual([]);
     expect(paths(email({ href: 'javascript:alert(1)' }), EMAIL_LAYOUT_SPEC)).toContain('content.0.props.href');

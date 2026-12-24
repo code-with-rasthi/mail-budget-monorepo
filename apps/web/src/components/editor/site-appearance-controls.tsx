@@ -10,6 +10,7 @@ import {
 import { MAX_SWATCHES, type ColorPalette, type ColorSwatch } from "@/puck/shared/palette";
 import { EditorIcon } from "./editor-icon";
 import { ColorPicker } from "./color-picker";
+import { FontField } from "./font-picker";
 import { InspectorSection } from "./inspector-section";
 import switchStyles from "./site-appearance-controls.module.css";
 
@@ -65,17 +66,9 @@ export function SiteAppearanceControls({ appearance, onChange }: Props) {
       <PaletteColors appearance={appearance} onChange={(colors) => onChange({ ...appearance, colors })} />
       <InspectorGroup title="Site fonts">
         {([["headingFont", "Headings"], ["bodyFont", "Body text"]] as [SiteFontRole, string][]).map(([role, label]) => (
-          <label key={role} className={switchStyles.row}>
-            <span>{label}</span>
-            <span className={switchStyles.select}>
-              <select aria-label={`Site font for ${label.toLowerCase()}`} value={appearance[role] ?? ""}
-                onChange={(event) => onChange({ ...appearance, [role]: (event.target.value || undefined) as SiteFont | undefined })}>
-                <option value="">Template default</option>
-                {SITE_FONTS.map((font) => <option key={font} value={font}>{font}</option>)}
-              </select>
-              <EditorIcon name="chevron" size={12} />
-            </span>
-          </label>
+          <FontField key={role} scope="site" label={`Site font for ${label.toLowerCase()}`} fieldLabel={label}
+            value={appearance[role] ?? ""} fonts={SITE_FONTS} defaultOption={{ value: "", label: "Template default" }}
+            onChange={(font) => onChange({ ...appearance, [role]: (font || undefined) as SiteFont | undefined })} />
         ))}
       </InspectorGroup>
     </>

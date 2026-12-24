@@ -15,6 +15,8 @@ import {
 import type { PuckContext } from "@puckeditor/core";
 import { API_URL } from "@/lib/api";
 import { rememberOnboardingSignup } from "@/lib/subscriber-onboarding";
+import { formCompletionResult, type FormCompletion } from "./form-completion";
+import { SITE_FONTS, siteFontStack, type SiteFont } from "./site-appearance";
 import type { BlockStyle } from "@/components/editor/mock-data";
 import {
   usesLegacyWidgetStyles,
@@ -322,6 +324,8 @@ export function SubscribeWidget({
   hover,
   theme,
   layout,
+  afterSubmit,
+  font,
   legacy = false,
 }: {
   theme?: Partial<SubscribeTheme>;
@@ -333,8 +337,10 @@ export function SubscribeWidget({
   icon?: string;
   showIcon?: boolean;
   hover?: Partial<ButtonHoverStyle>;
+  afterSubmit?: FormCompletion;
+  font?: SiteFont;
 }) {
-  const { editing, publicationSlug } = useWebsiteEnvironment();
+  const { editing, publicationSlug, pages } = useWebsiteEnvironment();
   const appearance = useSiteAppearance();
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -376,7 +382,9 @@ export function SubscribeWidget({
           window.location.assign(onboardingPath);
           return;
         }
-        setMessage("Thanks for signing up.");
+        const result = formCompletionResult(afterSubmit, pages, { message: "Thanks for signing up." });
+        if (result.path) window.location.assign(result.path);
+        else setMessage(result.message);
       } else {
         setMessage("We couldn’t save your signup. Please try again.");
       }
@@ -393,9 +401,10 @@ export function SubscribeWidget({
       data-compact={button.compact || undefined}
       data-legacy={legacy || undefined}
       data-form-layout={resolveSubscribeLayout(layout, legacy, button.compact)}
-      style={subscribeThemeVariables(theme, button.compact, legacy, appearance) as CSSProperties}
+      style={{ ...subscribeThemeVariables(theme, button.compact, legacy, appearance),
+        ...(font && SITE_FONTS.includes(font) && { fontFamily: siteFontStack(font) }) } as CSSProperties}
     >
-      <form onSubmit={subscribe} aria-busy={submitting}>
+      <form method="post" onSubmit={subscribe} aria-busy={submitting}>
         <input
           aria-label="Email address"
           name="email"

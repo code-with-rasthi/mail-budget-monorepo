@@ -66,6 +66,7 @@ export const RESPONSIVE_GROUPS = {
     "minFontSize",
   ],
   Image: ["fit"],
+  Line: ["dividerStyle", "dividerWidth", "dividerThickness", "dividerColor"],
   Effects: ["opacity", "shadow"],
   Overlays: ["overlay", "overlayOpacity"],
   Background: [

@@ -69,6 +69,22 @@
   user-select: none;
   font: 13px/1.4 var(--font-site-inter, Arial), sans-serif;
 }
+/* The selection border and action bar are siblings in Puck's overlay. */
+:global([data-puck-overlay]):has(.lightLayoutToolbar) :global([class^="_ActionBar_"]) {
+  --puck-actionbar-color-bg: #fff;
+  --puck-actionbar-color-text: #273145;
+  --puck-actionbar-color-action-disabled: #273145;
+  --puck-actionbar-color-action-hover: #b34828;
+  --puck-actionbar-color-action-active: #b34828;
+  --puck-actionbar-color-separator: #e7e8ed;
+  --puck-actionbar-opacity-text: 1;
+  --puck-actionbar-radius: 9px;
+  --puck-actionbar-font-size: 13px;
+  color: var(--puck-actionbar-color-text);
+  border: 1px solid #e7e8ed;
+  box-shadow: 0 6px 20px #15254530, 0 1px 4px #15254524;
+  font-family: var(--font-site-inter, Arial), sans-serif;
+}
 .bar .tool, .bar .colorTrigger, .sizeControl button {
   display: grid;
   place-items: center;
@@ -102,6 +118,63 @@
   margin-inline: 2px;
   background: #e7e8ed;
 }
+.addFirstName, .firstNameChip {
+  border: 0;
+  border-radius: 5px;
+  background: #fff0e9;
+  color: #b34828;
+  -webkit-text-fill-color: currentColor;
+  cursor: pointer;
+}
+.addFirstName {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 7px;
+  height: 30px;
+  font: inherit;
+  white-space: nowrap;
+}
+.firstNameChip {
+  padding: 0 4px;
+  font: inherit;
+  line-height: inherit;
+  white-space: nowrap;
+}
+.addFirstName:hover, .firstNameChip:hover { background: #ffe1d2; }
+.firstNamePicker[popover] { width: min(270px, calc(100vw - 16px)); }
+.firstNamePicker label {
+  display: grid;
+  gap: 5px;
+  color: #172c4d;
+  font-size: 12px;
+}
+.firstNamePicker input {
+  min-width: 0;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: #f2f2f3;
+  color: inherit;
+  font: inherit;
+}
+.firstNameActions {
+  display: flex;
+  gap: 8px;
+  margin-top: 9px;
+}
+.firstNameActions button {
+  flex: 1;
+  min-height: 32px;
+  border: 0;
+  border-radius: 7px;
+  background: #fff0e9;
+  color: #a93e1c;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.firstNameActions button[type="submit"] { background: #f57043; color: #fff; }
 .fontControl {
   position: relative;
   display: flex;

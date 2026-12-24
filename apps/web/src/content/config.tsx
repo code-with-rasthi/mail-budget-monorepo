@@ -1,12 +1,16 @@
 "use client";
 import { puckColorField } from "../components/editor/color-picker";
+import { FontPicker } from "../components/editor/font-picker";
+import { LinkPicker } from "../components/editor/link-picker";
 import { useSiteAppearanceInspector } from "../components/editor/site-appearance-context";
 import type { CSSProperties } from "react";
 import type { Config, Fields } from "@puckeditor/core";
 import type { BodyHeadingLevel, BodyProps, BodyStyle } from "./model";
 import { BODY_FONTS, BODY_TYPES, bodyHeadingLevel, defaultBodyHeadingStyle, defaultBodyStyle } from "./model";
 import { HEADING_LEVEL_OPTIONS } from "../puck/shared/heading-levels";
-import { bodyButtonColors, bodyFont, labeledDivider, linearBackground, contentUrl, contentImageUrl, normalizedBodyStyle, renderBodyVideo } from "./render";
+import { bodyButtonColors, bodyFont, linearBackground, contentUrl, contentImageUrl, normalizedBodyStyle, normalizedBodyDividerStyle, renderBodyVideo } from "./render";
+import { DividerRule } from "../components/editor/divider-rule";
+import { paddingStyles } from "../puck/shared/padding";
 import { EditorImage } from "../components/editor/editor-image";
 import { DEFAULT_EMAIL_IMAGE } from "../puck/newsletter/render";
 import styles from "./content.module.css";
@@ -18,6 +22,7 @@ import { newsletterColumnWidths } from "./columns";
 import { useEmailAppearance } from "../puck/newsletter/email-appearance-context";
 import { emailBodyFont } from "../puck/newsletter/email-appearance";
 import { resolvePaletteColor, resolvePalettePaint } from "../puck/shared/palette";
+import { postImageStyle } from "./post-image-style";
 
 export const BODY_BLOCKS: EditorBlockOption[] = [
   { type: "BodyText", kind: "text", name: "Text", description: "Write and format your story" },
@@ -55,7 +60,9 @@ const styleField: Extract<Fields<{ style: BodyStyle }>["style"], { type: "object
   label: "Appearance",
   objectFields: {
     fontSize: fontSizeField,
-    font: { type: "select", label: "Font family", options: BODY_FONTS.map((value) => ({ label: value, value })) },
+    font: { type: "custom", label: "Font family", render: ({ value, onChange, readOnly }) =>
+      <FontPicker value={value ?? ""} fonts={BODY_FONTS} disabled={readOnly} defaultOption={{ value: "", label: "Inherit" }}
+        onChange={(font) => onChange(BODY_FONTS.find((family) => family === font))} /> },
     fontWeight: { type: "radio", label: "Font weight", options: [
       { label: "Regular", value: 400 }, { label: "Bold", value: 700 },
     ] },
@@ -104,7 +111,7 @@ const textAppearance = appearance(textStyleKeys);
 const headingAppearance = appearance([...textStyleKeys, "fontWeight"]);
 function frameStyle(s: BodyStyle, fontFamily = bodyFont(s.font)): CSSProperties {
   return {
-    padding: s.padding,
+    ...paddingStyles(s),
     backgroundColor: s.background,
     color: s.color,
     fontSize: s.fontSize,
@@ -116,11 +123,14 @@ function frameStyle(s: BodyStyle, fontFamily = bodyFont(s.font)): CSSProperties 
   };
 }
 function useBodyStyle(value: Partial<BodyStyle>, heading?: BodyHeadingLevel) {
+  return useResolvedBodyStyle(normalizedBodyStyle(value, heading), heading ? "BodyHeading" : "BodyText");
+}
+function useResolvedBodyStyle(value: BodyStyle, type: keyof BodyProps) {
   const emailAppearance = useEmailAppearance();
   const siteAppearance = useSiteAppearanceInspector();
   const appearance = emailAppearance ?? siteAppearance ?? undefined;
-  const style = resolvePalettePaint(normalizedBodyStyle(value, heading), appearance);
-  const font = emailBodyFont(style.font, emailAppearance, heading ? "BodyHeading" : "BodyText", true);
+  const style = resolvePalettePaint(value, appearance);
+  const font = emailBodyFont(style.font, emailAppearance, type, true);
   return { style, css: frameStyle(style, font), appearance };
 }
 const canvasField = { type: "custom" as const, render: () => <></> };
@@ -225,12 +235,17 @@ export const bodyConfig: Config<BodyProps> = {
         src: DEFAULT_EMAIL_IMAGE,
         alt: "Describe your image",
       },
-      render: function BodyImage({ id, style, src, alt, href, puck }) {
+      render: function BodyImage({ id, style, src, alt, href, emailWidth, webFrame, puck }) {
         const surface = useBodyStyle(style);
+        const target = useNewsletterBodyTarget();
+        const device = useNewsletterColumnDevice();
         const url = contentImageUrl(src, { web: true, allowLocal: true });
         const link = contentUrl(href, { web: true });
-        const picture = <EditorImage id={id} editing={puck.isEditing} src={url} alt={alt} style={{ width: "100%", height: "auto", borderRadius: style.radius }} fallback={<p>Choose an image URL</p>} />;
-        return <div style={surface.css}>
+        const imageStyle = postImageStyle({ emailWidth, webFrame }, surface.style, target, device);
+        const picture = <EditorImage id={id} editing={puck.isEditing} src={url} alt={alt}
+          style={imageStyle} fallback={<p>Choose an image URL</p>} />;
+        const border = surface.style.borderWidth ? `${surface.style.borderWidth}px solid ${surface.style.borderColor}` : undefined;
+        return <div style={{ ...surface.css, border }}>
           {url && link ? <a href={link} onClick={(event) => { if (puck.isEditing) event.preventDefault(); }}>{picture}</a> : picture}
         </div>;
       },
@@ -255,7 +270,8 @@ export const bodyConfig: Config<BodyProps> = {
         ...common,
         style: appearance(["padding", "background", "buttonFill", "buttonTextColor", "radius", "fontSize", "lineHeight", "align"]),
         label: { type: "text" },
-        href: { type: "text", label: "Link" },
+        href: { type: "custom", label: "Link", render: ({ value, onChange, readOnly }) =>
+          <LinkPicker label="Link" disabled={readOnly} value={{ href: value }} onSave={({ href }) => onChange(href)} /> },
       },
       defaultProps: {
         name: "Button",
@@ -282,20 +298,12 @@ export const bodyConfig: Config<BodyProps> = {
       fields: {
         name: common.name,
         label: { type: "text", label: "Label" },
-        style: appearance(["padding", "background", "borderWidth", "borderColor", "font", "fontStyle", "fontSize", "color"]),
+        style: appearance(["padding", "background", "borderWidth", "borderColor", "font", "fontStyle", "fontWeight", "fontSize", "color"]),
       },
       defaultProps: { name: "Divider", style: { ...defaultBodyStyle } },
       render: function BodyDivider({ style, label }) {
-        const { style: s, css, appearance } = useBodyStyle(style);
-        const stroke = s.borderColor ?? resolvePaletteColor("#dce5ef", appearance);
-        const width = Math.max(1, s.borderWidth ?? 1);
-        const divider = labeledDivider(label, stroke, width);
-        return (
-          <div style={css}>
-            {divider ? <div dangerouslySetInnerHTML={{ __html: divider }} /> :
-              <hr style={{ border: 0, borderTop: `${width}px solid ${stroke}` }} />}
-          </div>
-        );
+        const { style: s, css } = useResolvedBodyStyle(normalizedBodyDividerStyle(style), "BodyDivider");
+        return <DividerRule label={label} value={s} style={{ ...css, fontWeight: s.fontWeight }} />;
       },
     },
     BodyColumns: {

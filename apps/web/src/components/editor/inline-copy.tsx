@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, useEffect, type CSSProperties } from "react";
+import { useContext, useLayoutEffect, useRef, useState, useEffect, type CSSProperties } from "react";
 import { createUsePuck, registerOverlayPortal, useGetPuck } from "@puckeditor/core";
 import { baseKeymap, chainCommands, toggleMark } from "@tiptap/pm/commands";
 import { keymap } from "@tiptap/pm/keymap";
@@ -13,7 +13,9 @@ import { useEmailAppearance } from "../../puck/newsletter/email-appearance-conte
 import { useSiteAppearance } from "../../puck/website/environment";
 import { useSiteAppearanceInspector } from "./site-appearance-context";
 import { inlineColorVariable } from "../../puck/shared/inline-typography";
-import { inlineSchema, linkRange, richSchema } from "./inline-format";
+import { addFirstName, editFirstName, firstNameSelection, inlineSchema, linkRange, pasteWithoutFirstName, richSchema } from "./inline-format";
+import { FIRST_NAME_FALLBACK, firstNameFallback, postHasFirstName, supportsFirstName } from "../../puck/shared/first-name";
+import { FirstNamePicker, PostFirstNameContext } from "./first-name-picker";
 import { FormattingToolbar, LinkDialog } from "./formatting-toolbar";
 import styles from "./formatting-toolbar.module.css";
 const useInlinePuck = createUsePuck();
@@ -57,6 +59,7 @@ export function InlineCopy({
           resolveHref: editing ? undefined : resolveHref,
           palette,
           canvas: editing,
+          blockId: id,
         })
       : escapeContent(text).replace(/\r\n?|\n/g, "<br>");
   const classes = [styles.copy, compact && styles.compact, className].filter(Boolean).join(" ");
@@ -86,7 +89,7 @@ function textProps(doc: EditorState["doc"]) {
     : doc.childCount === 1 && doc.firstChild?.type === doc.type.schema.nodes.paragraph
       ? doc.firstChild
       : null;
-  const plain = line?.children.every((node) => !node.marks.length);
+  const plain = line?.children.every((node) => !node.marks.length && node.type.name !== "first_name");
   return { text, inlineContent: plain ? undefined : { html: serialize(doc) } };
 }
 
@@ -109,12 +112,21 @@ function EditableCopy({
 }) {
   const getPuck = useGetPuck();
   const selected = useInlinePuck((state) => state.selectedItem?.props.id === id);
+  const type = useInlinePuck((state) => state.getItemById(id)?.type ?? "");
+  const firstNameScope = useContext(PostFirstNameContext);
+  const firstNameEnabled = firstNameScope.enabled && supportsFirstName(type);
   const mount = useRef<HTMLElement | null>(null);
   const editor = useRef<EditorView | null>(null);
   const [selection, setSelection] = useState<{ view: EditorView; state: EditorState } | null>(null);
   const [link, setLink] = useState<{
     view: EditorView;
     range: ReturnType<typeof linkRange>;
+  } | null>(null);
+  const [firstName, setFirstName] = useState<{
+    view: EditorView;
+    doc: EditorState["doc"];
+    anchor: HTMLElement;
+    field: { from: number; to: number } | { pos: number; fallback: string };
   } | null>(null);
   const schema = Tag === "div" ? richSchema : inlineSchema;
   const initial = useRef(markup);
@@ -152,6 +164,41 @@ function EditableCopy({
           const api = getPuck();
           const item = api.getItemById(id);
           return !!item && api.getPermissions({ item }).edit;
+        },
+        transformPasted: pasteWithoutFirstName,
+        nodeViews: {
+          first_name(node, activeView, getPos) {
+            const dom = document.createElement("span");
+            dom.contentEditable = "false";
+            const contentDOM = document.createElement("span");
+            contentDOM.hidden = true;
+            const trigger = document.createElement(firstNameEnabled ? "button" : "span");
+            trigger.textContent = firstNameEnabled ? "First name" : firstNameFallback(node.attrs.fallback);
+            if (trigger instanceof HTMLButtonElement) {
+              trigger.type = "button";
+              trigger.className = styles.firstNameChip;
+              trigger.setAttribute("aria-label", "Edit first name");
+              trigger.setAttribute("aria-haspopup", "dialog");
+              trigger.addEventListener("mousedown", (event) => event.preventDefault());
+              trigger.addEventListener("click", (event) => {
+                event.stopPropagation();
+                const pos = getPos();
+                if (!activeView.editable || typeof pos !== "number") return;
+                const current = activeView.state.doc.nodeAt(pos);
+                if (current?.type !== node.type) return;
+                setFirstName({
+                  view: activeView, doc: activeView.state.doc, anchor: trigger,
+                  field: { pos, fallback: firstNameFallback(current.attrs.fallback) },
+                });
+              });
+            }
+            dom.append(trigger, contentDOM);
+            return {
+              dom,
+              contentDOM,
+              stopEvent: (event) => firstNameEnabled && event.target instanceof Node && trigger.contains(event.target),
+            };
+          },
         },
         handleDOMEvents: {
           focus(view) {
@@ -218,7 +265,7 @@ function EditableCopy({
       view.destroy();
       editor.current = null;
     };
-  }, [Tag, getPuck, id, schema]);
+  }, [Tag, firstNameEnabled, getPuck, id, schema]);
 
   useEffect(() => {
     const view = editor.current;
@@ -242,6 +289,31 @@ function EditableCopy({
     setSelection({ view, state: view.state });
   }, [markup, schema]);
 
+  const firstNameRange = firstNameEnabled && !firstNameScope.added && selection
+    ? firstNameSelection(selection.state) : null;
+
+  function closeFirstName() {
+    setFirstName(null);
+    if (firstName && !firstName.view.isDestroyed) firstName.view.focus();
+  }
+
+  function applyFirstName(fallback: string | null) {
+    if (!firstName) return;
+    const { view, doc, field } = firstName;
+    const api = getPuck();
+    const item = api.getItemById(id);
+    if (view.isDestroyed || !view.state.doc.eq(doc) || !item || !api.getPermissions({ item }).edit || !firstNameEnabled) {
+      closeFirstName();
+      return;
+    }
+    if ("pos" in field) {
+      view.dispatch(editFirstName(view.state, field.pos, fallback));
+    } else if (fallback !== null && !firstNameScope.added && !postHasFirstName(api.appState.data)) {
+      view.dispatch(addFirstName(view.state, field, id, fallback));
+    }
+    closeFirstName();
+  }
+
   return (
     <>
       <Tag
@@ -251,10 +323,13 @@ function EditableCopy({
         className={className}
         style={style}
       />
-      {selected && selection && !selection.view.isDestroyed && !link && (
+      {selected && selection && !selection.view.isDestroyed && !link && !firstName && (
         <FormattingToolbar
           id={id}
           view={selection.view}
+          onFirstName={firstNameRange ? () => setFirstName({
+            view: selection.view, doc: selection.state.doc, anchor: selection.view.dom, field: firstNameRange,
+          }) : undefined}
           onLink={() => {
             const range = linkRange(selection.state);
             setLink({
@@ -266,7 +341,12 @@ function EditableCopy({
           }}
         />
       )}
-      {link && <LinkDialog {...link} onClose={() => setLink(null)} />}
+      {link && <LinkDialog {...link} id={id} onClose={() => setLink(null)} />}
+      {firstName && !firstName.view.isDestroyed && firstNameEnabled && (
+        <FirstNamePicker anchor={firstName.anchor}
+          fallback={"fallback" in firstName.field ? firstName.field.fallback : FIRST_NAME_FALLBACK}
+          onClose={closeFirstName} onSave={applyFirstName} onRemove={() => applyFirstName(null)} />
+      )}
     </>
   );
 }

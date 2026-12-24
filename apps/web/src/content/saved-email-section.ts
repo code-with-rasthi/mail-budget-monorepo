@@ -6,7 +6,7 @@ import type { NewsletterData } from "../puck/newsletter/model";
 import { emailSection } from "../puck/newsletter/post-sections.ts";
 import { widgetNames, type EmailWidgetType } from "../puck/newsletter/widgets.ts";
 import { inlineTypographyAttribute } from "../puck/shared/inline-typography.ts";
-import { customPaletteColor, resolvePaletteColor } from "../puck/shared/palette.ts";
+import { customPaletteColor, resolvePaletteColor, resolvePalettePaint } from "../puck/shared/palette.ts";
 
 type Block = NewsletterData["content"][number];
 export type ReusableEmailSection = Extract<Block, { type: "EmailSection" }>;
@@ -67,6 +67,9 @@ export function snapshotEmailSection(section: ReusableEmailSection, includeConte
     const props = item.props;
     const authoredStyle = props.style;
     props.style = resolveEmailStyle(authoredStyle, appearance, item.type, true);
+    if (item.type === "EmailImage" && item.props.bannerStyle) {
+      item.props.bannerStyle = resolvePalettePaint(item.props.bannerStyle, appearance, true);
+    }
     if (props.style.font !== authoredStyle.font) props.style.useEmailFont = false;
     if ((item.type === "EmailImage" || item.type === "EmailHeader") && item.props.masthead) {
       item.props.masthead = readEmailMasthead(item.props.masthead, appearance, true);

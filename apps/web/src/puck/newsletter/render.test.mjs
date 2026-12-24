@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { renderNewsletter, emailStyle, normalizedEmailStyle, emailUrl } from "./render.ts";
-import { defaultEmailMasthead, emailHeaderBanner, readEmailMasthead } from "./masthead.ts";
+import { renderNewsletter, emailStyle, emailBannerStyle, normalizedEmailStyle, emailUrl } from "./render.ts";
+import { defaultEmailMasthead, emailHeaderBanner, headerPhotoPatch, readEmailMasthead } from "./masthead.ts";
+import { postHeaderLayout, setPostHeaderVisible } from "./post-sections.ts";
+import { EMAIL_SECTION_TYPES } from "./widgets.ts";
+import { planElementDrop, planLayerDrop } from "../../components/editor/layer-drop.ts";
 import { customPaletteColor } from "../shared/palette.ts";
 import { darkPreviewSurface, darkPreviewText } from "../../components/editor/email-preview-theme.ts";
 
@@ -18,6 +21,28 @@ const footer = () =>
 const document = (content, details = {}) => ({
   root: { props: { subject: "Newsletter", preheader: "Hello", ...details } },
   content,
+});
+
+test("email dividers export dotted lines, width, inside padding, and optional label typography", () => {
+  const divider = node("EmailDivider", { label: "A note",
+    style: emailStyle({ dividerStyle: "dotted", dividerWidth: 72, borderWidth: 4, borderColor: "#345678",
+      paddingUnit: "rem", padding: 0, paddingTop: 1.25, paddingRight: 0.5, paddingLeft: 1,
+      font: "Georgia", fontSize: 13, weight: "Bold", color: "#123456", background: "#DDEEFF" }),
+  });
+  const layout = document([divider, footer()]);
+  const result = renderNewsletter(layout);
+  assert.deepEqual(result.issues, []);
+  assert.match(result.html, /padding:20px 8px 0px 16px;padding:1.25rem 0.5rem 0rem 1rem;background-color:#DDEEFF;/);
+  assert.match(result.html, /align="center" width="72%" style="width:72%;margin:0 auto;"/);
+  assert.equal(result.html.match(/border-top:4px dotted #345678;/g)?.length, 2);
+  assert.match(result.html, /font-family:Georgia, serif;font-size:13px;font-weight:700;[^"]*color:#123456;[^"]*">A note/);
+  delete divider.props.label;
+  assert.equal(renderNewsletter(layout).html.match(/border-top:4px dotted #345678;/g)?.length, 1);
+  divider.props.style.dividerStyle = "unsafe;display:none";
+  divider.props.style.dividerWidth = 250;
+  const safe = renderNewsletter(layout).html;
+  assert.match(safe, /align="center" width="100%"[^>]*><tr><td bgcolor="#345678" height="4"/);
+  assert.doesNotMatch(safe, /unsafe/);
 });
 
 test("cropped pictures use the saved output and retain the original outside the email markup", () => {
@@ -50,8 +75,167 @@ test("image link settings preserve legacy unlinked images and validate authored 
   assert.doesNotMatch(invalid.html, /href="javascript:/);
 });
 
-test("customizes an existing header banner while retaining its source and sibling blocks", () => {
-  const header = node("EmailImage", { src: "/header.png", masthead: { ...defaultEmailMasthead, strength: 72,
+test("header links apply to the banner and leave its credit separate", () => {
+  const image = node("EmailImage", { src: "/banner.png", href: "https://publication.test/story?a=1&b=2",
+    masthead: { ...defaultEmailMasthead, logoSource: "custom", logoSrc: "/brand.png", logoAlt: "My logo",
+      lineLogoSrc: "/partner.png", lineLogoAlt: "Partner" } });
+  const render = () => renderNewsletter(document([image, footer()]), { baseUrl: "https://publication.test" });
+  const result = render();
+  assert.deepEqual(result.issues, []);
+  assert.match(result.html, /href="https:\/\/publication\.test\/story\?a=1&amp;b=2"[^>]*><img data-email-logo="header"[^>]*><\/a>/);
+  assert.match(result.html, /<\/a><\/td><\/tr><\/table><p[^>]*>Powered by <img data-email-logo="attribution"/);
+  image.props.masthead.mode = "color";
+  assert.match(render().html, /data-email-masthead="color"[^>]*><a href="https:\/\/publication\.test\/story/);
+  assert.doesNotMatch(render().html, /banner\.png/);
+  image.props.masthead.mode = "photo";
+  assert.match(render().html, /banner\.png/);
+  image.props.href = "javascript:alert(1)";
+  const unsafe = render();
+  assert.doesNotMatch(unsafe.html, /javascript:/);
+  assert.ok(unsafe.issues.some(({ message }) => message.includes("image link URL")));
+});
+
+test("replacing a cropped header resets the crop only for a new image and retains its design", () => {
+  const crop = { src: "/original.png", x: 0, y: 0, width: 1, height: 0.5 };
+  const props = { src: "/crop.png", style: emailStyle({ radius: 12, alt: "Old" }), crop,
+    masthead: { ...defaultEmailMasthead, logoSrc: "/logo.png", lineLogoSrc: "/credit.png" } };
+  const update = (src) => ({ ...props, ...headerPhotoPatch(props, { src, alt: "New" }) });
+  assert.deepEqual(update(props.src).crop, crop);
+  const replaced = update("/different.png");
+  assert.equal(replaced.crop, undefined);
+  assert.equal(replaced.src, "/different.png");
+  assert.equal(replaced.style.alt, "New");
+  assert.equal(replaced.style.radius, 12);
+  assert.deepEqual(replaced.masthead, props.masthead);
+});
+
+test("local header photos and both logos are available in preview only", () => {
+  const src = "data:image/png;base64," + "A".repeat(4096);
+  const image = node("EmailImage", { src, masthead: { ...defaultEmailMasthead, logoSource: "custom",
+    logoSrc: src, logoAlt: "My logo", lineLogoSrc: src, lineLogoAlt: "Partner" } });
+  const layout = document([image, footer()]);
+  const preview = renderNewsletter(layout, { allowLocalImages: true });
+  assert.deepEqual(preview.issues, []);
+  assert.ok(preview.html.includes('background="' + src + '"'));
+  assert.equal(preview.html.split('src="' + src + '"').length, 3);
+  const exported = renderNewsletter(layout);
+  assert.doesNotMatch(exported.html, /data:image/);
+  assert.ok(exported.issues.some(({ blockId }) => blockId === image.props.id));
+});
+
+test("showing a header creates one real section and hiding it preserves every child", () => {
+  const data = document([footer()]);
+  const enabled = setPostHeaderVisible(data, true);
+  const [header] = enabled.content;
+  assert.equal(header.type, "EmailSection");
+  assert.equal(header.props.name, "Header");
+  const image = header.props.content[0];
+  assert.deepEqual(image.props.masthead, defaultEmailMasthead);
+  header.props.content.unshift(node("EmailImage", { id: "story", src: "/story.jpg" }));
+  header.props.content.push(node("EmailText", { text: "Added to the header" }));
+  header.props.name = "Custom title";
+  assert.equal(emailHeaderBanner(enabled).banner, image);
+  const render = (data) => renderNewsletter(data, { baseUrl: "https://publication.test" });
+  const visible = render(enabled);
+  assert.match(visible.html, /Added to the header/);
+  assert.match(visible.html, /data-email-masthead/);
+  const hidden = JSON.parse(JSON.stringify(setPostHeaderVisible(enabled, false)));
+  const result = render(hidden);
+  assert.doesNotMatch(result.html, /Added to the header|data-email-masthead|story\.jpg/);
+  assert.match(result.html, /Publication address/);
+  const restored = setPostHeaderVisible(postHeaderLayout(hidden), true);
+  assert.deepEqual(restored, enabled);
+  assert.deepEqual(render(restored), visible);
+});
+
+test("header layers accept new blocks, sibling moves and reordering in the existing section slot", () => {
+  const data = setPostHeaderVisible(document([node("EmailText", { text: "Move me" }), footer()]), true);
+  const header = data.content[0];
+  const zone = header.props.id + ":content";
+  const config = { components: {
+    EmailSection: { fields: { content: { type: "slot", allow: EMAIL_SECTION_TYPES } } },
+    EmailText: {}, EmailImage: {}, EmailButton: {},
+  } };
+  for (const type of ["EmailText", "EmailButton", "EmailImage"]) {
+    assert.equal(planElementDrop(data, config, type, zone, 1).destinationZone, zone);
+  }
+  const move = planLayerDrop(data, config, "EmailText", zone, 0);
+  assert.equal(move.type, "move");
+  header.props.content.splice(move.destinationIndex, 0, ...data.content.splice(move.sourceIndex, 1));
+  const reorder = planLayerDrop(data, config, "EmailText", zone, 2);
+  assert.equal(reorder.destinationIndex, 1);
+  assert.equal(emailHeaderBanner(data).banner, header.props.content[1]);
+  assert.equal(planLayerDrop(data, config, header.props.id, zone, 0), null);
+});
+
+test("a standalone legacy banner gets a section without changing the original image or nearby sections", () => {
+  const image = node("EmailImage", { name: "Header", src: "/cropped.jpg", href: "https://publication.test",
+    crop: { src: "/original.jpg", x: 0, y: 0, width: 1, height: 0.5 } });
+  const story = node("EmailSection", { id: "email-header", name: "Story", content: [node("EmailText", { text: "Story" })] });
+  const source = document([image, story, footer()]);
+  const layout = postHeaderLayout(source);
+  assert.equal(layout.content[0].type, "EmailSection");
+  assert.notEqual(layout.content[0].props.id, story.props.id);
+  assert.deepEqual(layout.content[0].props.content, [image]);
+  assert.equal(postHeaderLayout(layout), layout);
+  assert.equal(source.content[0], image);
+  const hidden = renderNewsletter(setPostHeaderVisible(layout, false));
+  assert.match(hidden.html, /Story/);
+  assert.deepEqual(hidden.issues, []);
+});
+
+test("header and banner spacing, borders and corners remain independent around the credit and added blocks", () => {
+  const image = node("EmailImage", {
+    src: "/header.png", masthead: { ...defaultEmailMasthead },
+    style: emailStyle({ padding: 8, paddingLeft: 12, paddingRight: 16, radius: 7 }),
+    bannerStyle: { paddingTop: 3, paddingRight: 12, paddingBottom: 5, paddingLeft: 20,
+      borderColor: "#F4724C", borderWidth: 2, borderLeftWidth: 4, radius: 13 },
+  });
+  const section = node("EmailSection", { name: "Masthead",
+    style: emailStyle({ padding: 10, borderColor: "#123456", borderWidth: 3, radius: 20 }),
+    content: [image, node("EmailText", { text: "Extra header text" })],
+  });
+  const layout = document([section, footer()]);
+  const before = structuredClone(layout);
+  const render = (data) => renderNewsletter(data, { baseUrl: "https://publication.test" });
+  const result = render(layout);
+  assert.deepEqual(result.issues, []);
+  assert.deepEqual(layout, before);
+  assert.match(result.html, /padding:10px 10px 10px 10px;[^"]*border:3px solid #123456;border-radius:20px;/);
+  assert.match(result.html, /padding:8px 16px 8px 12px;[^"]*border:0px solid [^;]+;border-radius:0px;/);
+  assert.match(result.html, /max-width:546px;[^>]*><tr><td><table[^>]*><tr><td data-email-masthead="photo"/);
+  assert.match(result.html, /data-email-masthead="photo"[^>]*padding:3px 12px 5px 20px;border-style:solid;border-width:2px 2px 2px 4px;border-color:#F4724C;border-radius:13px;/);
+  assert.match(result.html, /<\/table><p[^>]*>Powered by/);
+  assert.ok(result.html.indexOf("Powered by") < result.html.indexOf("Extra header text"));
+  image.props.masthead.mode = "color";
+  assert.match(render(layout).html, /data-email-masthead="color"[^>]*border-color:#F4724C;border-radius:13px;/);
+  assert.deepEqual(render(JSON.parse(JSON.stringify(layout))), render(layout));
+});
+
+test("plain banners keep their intrinsic photo and saved exterior spacing when inner padding is added", () => {
+  const style = emailStyle({ padding: 18, radius: 9, borderWidth: 1, borderColor: "#ABCDEF" });
+  const image = node("EmailImage", { name: "Banner", style, src: "/photo.jpg" });
+  const layout = document([image, footer()]);
+  const render = () => renderNewsletter(layout, { baseUrl: "https://publication.test" });
+  assert.match(render().html, /padding:18px 18px 18px 18px;[^"]*border:1px solid #ABCDEF;border-radius:9px;/);
+  const inner = emailBannerStyle(style, undefined, true);
+  assert.equal(inner.padding, 0);
+  assert.equal(inner.paddingLeft, 0);
+  assert.equal(inner.radius, 9);
+  assert.equal(emailBannerStyle(style, undefined, false).paddingLeft, 24);
+  image.props.bannerStyle = { paddingUnit: "%", paddingLeft: 5, paddingRight: 7, radius: 4 };
+  const { html, issues } = render();
+  assert.deepEqual(issues, []);
+  assert.match(html, /padding:18px 18px 18px 18px;[^"]*border:0px solid #ABCDEF;border-radius:0px;/);
+  assert.match(html, /<img src="https:\/\/publication.test\/photo.jpg"[^>]*padding:0% 7% 0% 5%;[^>]*border-width:1px;border-color:#ABCDEF;border-radius:4px;/);
+  assert.doesNotMatch(html, /Powered by/);
+  assert.deepEqual(image.props.style, style);
+});
+
+test("header banner sizing and corners render alongside Header design settings", () => {
+  const header = node("EmailImage", { src: "/header.png",
+    style: emailStyle({ widthMode: "Fixed", width: 320, align: "right", radius: 17 }),
+    masthead: { ...defaultEmailMasthead, strength: 72,
     logoSource: "custom", logoSrc: "/mark.png", logoAlt: "Publication mark", logoSize: 64, logoAlign: "right",
     words: "Together with", lineLogoSrc: "/partner.png", lineLogoAlt: "Partner" } });
   const section = node("EmailSection", { name: "Masthead", content: [header, node("EmailText", { text: "Still here" })] });
@@ -59,7 +243,9 @@ test("customizes an existing header banner while retaining its source and siblin
   assert.deepEqual(emailHeaderBanner(data), { banner: header, parentId: section.props.id });
   const { html, issues } = renderNewsletter(data, { baseUrl: "https://publication.test" });
   assert.deepEqual(issues, []);
+  assert.match(html, /align="right" style="width:100%;max-width:320px;"/);
   assert.match(html, /data-email-masthead="photo" background="https:\/\/publication.test\/header.png"[^>]*align="right"/);
+  assert.match(html, /data-email-masthead="photo"[^>]+border-radius:17px/);
   assert.match(html, /linear-gradient\(rgba\(21,35,21,0.72\)/);
   assert.match(html, /data-email-logo="header"[^>]*alt="Publication mark" height="64"/);
   assert.match(html, /Together with <img data-email-logo="attribution"[^>]*alt="Partner"/);

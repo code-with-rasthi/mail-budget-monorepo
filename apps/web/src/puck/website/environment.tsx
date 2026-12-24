@@ -21,6 +21,7 @@ export type WebsiteEnvironment = {
   published?: boolean;
   publicationSlug?: string;
   onboardingFormBlockId?: string | null;
+  publishedForms?: Record<string, string>;
   resolveHref?: (href: string) => string;
   pagePath?: string;
   parts?: SiteParts;

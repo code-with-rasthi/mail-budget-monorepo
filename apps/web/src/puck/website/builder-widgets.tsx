@@ -2,9 +2,12 @@
 import { useEffect, useRef, useState, type CSSProperties, type ComponentProps } from "react";
 import { ApiError } from "@/lib/api";
 import { submitSubscriberOnboarding } from "@/lib/subscriber-onboarding";
+import { submitPublishedForm } from "@/lib/published-form";
+import { formCompletionResult, SUBSCRIBER_ONBOARDING_FORM_ID, type FormCompletion } from "./form-completion";
+import { buttonHoverPresentation, type ButtonHoverStyle } from "./button-style";
 import { BlockFrame } from "./widgets";
 import { useSiteAppearance, useWebsiteEnvironment } from "./environment";
-import { resolveSitePaint } from "./site-appearance";
+import { resolveSitePaint, SITE_FONTS, siteFontStack, type SiteFont } from "./site-appearance";
 import { InlineCopy } from "../../components/editor/inline-copy";
 import {
   customHtmlDocument,
@@ -115,6 +118,9 @@ export function FormWidget({
   layout,
   theme,
   submitLabel,
+  hover,
+  afterSubmit,
+  font,
   ...props
 }: Frame &
   FormAppearance & {
@@ -124,8 +130,11 @@ export function FormWidget({
     layout: "stacked" | "two-column";
     theme: FormTheme;
     submitLabel: string;
+    hover?: Partial<ButtonHoverStyle>;
+    afterSubmit?: FormCompletion;
+    font?: SiteFont;
   }) {
-  const { editing, published, publicationSlug, onboardingFormBlockId, renderingPart } =
+  const { editing, published, publicationSlug, onboardingFormBlockId, renderingPart, publishedForms, pages } =
     useWebsiteEnvironment();
   const onboardingSlug =
     published && !renderingPart && onboardingFormBlockId === props.id ? publicationSlug : undefined;
@@ -133,7 +142,9 @@ export function FormWidget({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [completed, setCompleted] = useState(false);
+  const [completed, setCompleted] = useState("");
+  const inFlight = useRef(false);
+  const lastRequest = useRef<{ body: string; id: string } | null>(null);
   const [selectedStep, setSelectedStep] = useState<string>();
   const form = useRef<HTMLFormElement>(null);
   const fieldGrid = useRef<HTMLDivElement>(null);
@@ -196,11 +207,13 @@ export function FormWidget({
     return true;
   };
   const submitText = submitLabel?.trim() || "Send request";
+  const submitHover = buttonHoverPresentation(hover);
   if (completed) {
     return (
       <BlockFrame {...props}>
-        <p role="status" className={styles.response} style={{ color: t.labelColor }}>
-          Thanks! Your preferences are saved.
+        <p role="status" className={styles.response} style={{ color: t.labelColor,
+          fontFamily: font && SITE_FONTS.includes(font) ? siteFontStack(font) : undefined }}>
+          {completed}
         </p>
       </BlockFrame>
     );
@@ -209,6 +222,7 @@ export function FormWidget({
     <BlockFrame {...props}>
       <form
         ref={form}
+        method="post"
         noValidate
         aria-busy={submitting}
         className={styles.form}
@@ -216,6 +230,7 @@ export function FormWidget({
         style={
           {
             ...variables,
+            ...(font && SITE_FONTS.includes(font) && { fontFamily: siteFontStack(font) }),
             "--button-width": t.buttonWidth === "full" ? "100%" : "auto",
             "--button-align":
               t.buttonAlign === "center"
@@ -227,7 +242,7 @@ export function FormWidget({
         }
         onSubmit={async (event) => {
           event.preventDefault();
-          if (editing || submitting) return;
+          if (editing || inFlight.current) return;
           if (!fields.length) {
             setMessage("Add a form field before testing this form.");
             return;
@@ -238,33 +253,43 @@ export function FormWidget({
             setMessage("");
             return;
           }
-          if (onboardingSlug) {
-            setSubmitting(true);
-            setMessage("Saving your preferences…");
-            try {
-              await submitSubscriberOnboarding(onboardingSlug, values);
-              setCompleted(true);
-              window.location.replace("/");
-            } catch (problem) {
-              if (problem instanceof ApiError) {
-                const issues = Object.fromEntries(
-                  fields.flatMap(({ id }) => {
-                    const message = problem.field(`values.${id}`);
-                    return message ? [[id, message]] : [];
-                  }),
-                );
-                if (!showErrors(issues)) setMessage(problem.message);
-              } else setMessage("We couldn’t save your preferences. Please try again.");
-            } finally {
-              setSubmitting(false);
-            }
+          const formId = published && !renderingPart && props.id !== SUBSCRIBER_ONBOARDING_FORM_ID
+            ? publishedForms?.[props.id] : undefined;
+          if (!onboardingSlug && !formId) {
+            setMessage(published ? "Online inquiries aren’t available yet." : "Preview only. Your response was validated.");
             return;
           }
-          setMessage(
-            published
-              ? "Online inquiries aren’t available yet."
-              : "Demo only — your request was validated, but it was not sent or saved. Backend delivery will be connected later.",
-          );
+          inFlight.current = true;
+          setSubmitting(true);
+          setMessage(onboardingSlug ? "Saving your preferences…" : "Submitting…");
+          try {
+            if (onboardingSlug) {
+              await submitSubscriberOnboarding(onboardingSlug, values);
+            } else if (formId) {
+              const body = JSON.stringify({ values: Object.fromEntries(fields.map(({ id }) => [id, values[id]])) });
+              if (lastRequest.current?.body !== body) lastRequest.current = { body, id: crypto.randomUUID() };
+              await submitPublishedForm(formId, body, lastRequest.current.id);
+            }
+            const result = formCompletionResult(afterSubmit, pages, onboardingSlug
+              ? { message: "Thanks! Your preferences are saved.", path: "/" }
+              : { message: "Thanks! Your response was submitted." });
+            setCompleted(result.message);
+            if (result.path) {
+              if (onboardingSlug) window.location.replace(result.path);
+              else window.location.assign(result.path);
+            }
+          } catch (problem) {
+            if (problem instanceof ApiError) {
+              const issues = Object.fromEntries(fields.flatMap(({ id }) => {
+                const message = problem.field(`values.${id}`);
+                return message ? [[id, message]] : [];
+              }));
+              if (!showErrors(issues)) setMessage(problem.message);
+            } else setMessage("We couldn’t save your response. Please try again.");
+          } finally {
+            inFlight.current = false;
+            setSubmitting(false);
+          }
         }}
       >
         {progress.placement === "above" && (
@@ -392,7 +417,7 @@ export function FormWidget({
             );
           })}
         </div>
-        {!fields.length && <p>Add fields in Content to build your form.</p>}
+        {!fields.length && <p>Add fields to build your form.</p>}
         {multiStep ? (
           <div
             className={styles.formActions}
@@ -415,14 +440,15 @@ export function FormWidget({
             <FormStepButton
               primary
               disabled={editing || submitting}
-              style={navigation.primary}
-              inheritHover={!stepButtonStyle?.primary?.background}
+              style={nextStep ? navigation.primary : navigation.finish}
+              inheritHover={!stepButtonStyle?.primary?.background && (!!nextStep || !stepButtonStyle?.finish?.background)}
               label={nextStep ? stepButtons?.nextLabel?.trim() || "Continue" : submitText}
               icon={nextStep ? stepButtons?.nextIcon : stepButtons?.finishIcon}
             />
           </div>
         ) : (
-          <button className={styles.submit} type="submit" disabled={editing || submitting}>
+          <button className={`${styles.submit} ${websiteStyles.buttonInteraction}`} type="submit"
+            disabled={editing || submitting} style={submitHover.variables as CSSProperties} {...submitHover.attributes}>
             {submitLabel || "Send request"}
           </button>
         )}

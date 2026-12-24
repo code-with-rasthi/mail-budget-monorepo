@@ -6,7 +6,9 @@ import { adjustCrop, cropPixels, FULL_CROP, isFullCrop, readImageCrop, replaceIm
 import { buttonVariant, buttonVariantPatch, buttonSizePatch } from "../shared/button-presets.ts";
 import { pageMetadataText, pageSeo, sharingImageUrl } from "./page-seo.ts";
 import { deviceOverrides } from "../shared/responsive-style.ts";
-import { renderBody } from "../../content/render.ts";
+import { renderBody, renderDivider } from "../../content/render.ts";
+import { dividerPaint } from "../shared/divider.ts";
+import { WEBSITE_BLOCKS, websiteStyle } from "./model.ts";
 import { customPaletteColor, resolvePalettePaint } from "../shared/palette.ts";
 import { contrastRatio, hexToHsv, hsvToHex } from "../../components/editor/color-picker-model.ts";
 import {
@@ -615,12 +617,40 @@ import {
 } from "./builder-model.ts";
 import { validDocument } from "../../components/editor/workspace-model.ts";
 import { MAX_PAGE_CSS_LENGTH, pageCssError, scopedPageCss } from "./page-custom-css.ts";
+import { formCompletionResult } from "./form-completion.ts";
+import { linkedPage, saveDestination } from "../../components/editor/link-destination.ts";
 import {
   normalizeFormChips,
   normalizeFormNavigation,
   normalizeFormProgress,
   normalizeFormStepHeading,
 } from "./form-appearance.ts";
+
+test("form completion keeps legacy destinations and resolves custom published pages by ID", () => {
+  const fallback = { message: "Thanks", path: "/" };
+  const pages = [{ id: "thanks", path: "/renamed-thank-you" }, { id: "unsafe", path: "/\\example.test" }];
+  assert.deepEqual(formCompletionResult(undefined, pages, fallback), { path: "/", message: "Thanks" });
+  assert.deepEqual(formCompletionResult({ action: "message", message: "  Saved  " }, pages, fallback),
+    { path: undefined, message: "Saved" });
+  assert.equal(formCompletionResult({ action: "page", pageId: "thanks" }, pages, fallback).path, "/renamed-thank-you");
+  for (const pageId of ["removed", "unsafe"]) {
+    assert.deepEqual(formCompletionResult({ action: "page", pageId }, pages, fallback), { path: undefined, message: "Thanks" });
+  }
+});
+
+test("link chooser preserves site page IDs and sections and turns email page links into absolute URLs", () => {
+  const page = { id: "newsletter", name: "Newsletter", path: "/newsletter" };
+  const defaults = { address: "", email: "", fragment: "#issues", newTab: true };
+  const pageLink = saveDestination({ ...defaults, mode: "page", page, keepPageId: true });
+  assert.deepEqual(pageLink, { href: "/newsletter#issues", pageId: "newsletter", newTab: true });
+  assert.equal(linkedPage(pageLink, [{ ...page, path: "/archive" }]).path, "/archive");
+  const emailPage = saveDestination({ ...defaults, mode: "page", page, absolute: true, origin: "https://example.test" });
+  assert.equal(emailPage.href, "https://example.test/newsletter#issues");
+  assert.equal(saveDestination({ ...defaults, mode: "page", page, absolute: true }), null);
+  assert.equal(saveDestination({ ...defaults, mode: "email", email: "team@example.test" }).href, "mailto:team@example.test");
+  assert.equal(saveDestination({ ...defaults, mode: "address", address: "#top" }).href, "#top");
+  assert.equal(saveDestination({ ...defaults, mode: "address", address: "javascript:alert(1)" }), null);
+});
 
 test("inquiry validation checks required fields, email, URL, select choices and consent independently", () => {
   const fields = [
@@ -745,6 +775,10 @@ test("form appearance preserves stage-one defaults and normalizes authored style
   assert.equal(navigation.layout, "spread");
   assert.equal(navigation.back.borderWidth, 2);
   assert.equal(navigation.primary.radius, 0);
+  assert.deepEqual(navigation.finish, navigation.primary);
+  const finish = normalizeFormNavigation({ primary: { background: "#224466" }, finish: { radius: 8 } }, base);
+  assert.equal(finish.finish.background, finish.primary.background);
+  assert.equal(finish.finish.radius, 8);
   assert.equal(normalizeFormNavigation(undefined, base).primary.background, base.buttonBackground);
   assert.equal(normalizeFormProgress(undefined, base).mode, "count");
   const progress = normalizeFormProgress({ mode: "segmented", placement: "below", thickness: 100 }, base);
@@ -1742,6 +1776,33 @@ test("inspector profiles distinguish widgets sharing the same editor icon", () =
   for (const key of ["background", "padding", "direction", "position", "typography"])
     assert.equal(controls("SitePart").has(key), false, `shared placement: ${key}`);
   assert.equal(controls("toString").size, 0);
+});
+
+test("website dividers keep their palette colors, independent line overrides and inside padding on reload", () => {
+  assert.equal(WEBSITE_BLOCKS.find(({ type }) => type === "Divider").kind, "divider");
+  for (const group of ["padding", "background", "typography"]) {
+    assert.equal(inspectorControls("Divider", {}).has(group), true);
+  }
+  assert.equal(inspectorControls("Divider", {}).has("border"), false);
+  const desktop = websiteStyle("Divider", {
+    dividerWidth: 75, dividerStyle: "dashed", dividerColor: "#2370D5", dividerThickness: 3, paddingTop: 16,
+  });
+  const patch = changeResponsiveStyle(desktop, "mobile", { dividerStyle: "dotted", dividerWidth: 50, paddingTop: 8 });
+  const divider = { type: "Divider", props: { id: "line", name: "Divider", label: "What's next", style: { ...desktop, ...patch } } };
+  const page = JSON.parse(JSON.stringify({
+    root: { props: {} },
+    content: [{ type: "Section", props: { id: "section", style: websiteStyle("Section"), content: [divider] } }],
+  }));
+  assert.ok(validDocument(page));
+  const saved = page.content[0].props.content[0].props;
+  const themed = resolveSiteBlockStyle(saved.style, { colors: [{ source: "#2370D5", value: "#963311" }] }, "Divider");
+  assert.equal(themed.borderWidth, 0);
+  assert.deepEqual(dividerPaint(themed), { pattern: "dashed", width: 75, color: "#963311", thickness: 3 });
+  const mobile = resolveResponsiveStyle(themed, "mobile");
+  assert.equal(mobile.paddingTop, 8);
+  assert.match(renderDivider(saved.label, mobile), /width="50%"[^>]*>/);
+  assert.match(renderDivider(saved.label, mobile), /border-top:3px dotted #963311;/);
+  assert.match(renderDivider(saved.label, mobile), /What&#39;s next/);
 });
 
 test("email inspectors expose only settings supported by the email renderer", () => {

@@ -1,6 +1,7 @@
 import { EMAIL_SECTION_TYPES } from "../../puck/newsletter/widgets.ts";
 import type { Data } from "@puckeditor/core";
 import { validBuilderProps } from "../../puck/website/builder-model.ts";
+import { DIVIDER_LABEL_LIMIT } from "../../puck/shared/divider.ts";
 import { MAX_PAGE_CSS_LENGTH } from "../../puck/website/page-custom-css.ts";
 import { preserveSiteAppearance } from "../../puck/website/site-appearance.ts";
 
@@ -136,6 +137,13 @@ export function clonePageData(source: Data, prefix: string): Data {
   };
   walk(data.content);
   if (data.zones) Object.values(data.zones).forEach(walk);
+  const root = data.root.props as Record<string, unknown> | undefined;
+  if (root) {
+    for (const key of ["headerSectionId", "headerImageId"]) {
+      const id = root[key];
+      if (typeof id === "string" && blockIds.has(id)) root[key] = blockIds.get(id);
+    }
+  }
   if (data.zones)
     data.zones = Object.fromEntries(
       Object.entries(data.zones).map(([zone, items]) => {
@@ -227,6 +235,7 @@ const websiteTypes = new Set([
   "Container",
   "Heading",
   "Text",
+  "Divider",
   "Image",
   "Logo",
   "Button",
@@ -291,6 +300,8 @@ export function validDocument(value: unknown, email = false): value is Data {
       ids.add(props.id);
       if (email && depth > 0 && ["EmailArticleBody", "EmailSection"].includes(block.type)) return false;
       if (!email && !validBuilderProps(block.type, props)) return false;
+      if (block.type === "Divider" && props.label !== undefined &&
+        (typeof props.label !== "string" || props.label.length > DIVIDER_LABEL_LIMIT)) return false;
       if (
         ["Section", "Container", "Columns", "Slide", "Carousel", "ArticleByline", "EmailSection", "EmailContainer"].includes(
           block.type,

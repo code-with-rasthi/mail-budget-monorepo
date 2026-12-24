@@ -1,5 +1,5 @@
 import type { BodyData, BodyHeadingLevel, BodyStyle } from "./model";
-import { BODY_FONTS, BODY_HEADING_SIZES, DIVIDER_LABEL_LIMIT, bodyHeadingLevel, defaultBodyStyle } from "./model.ts";
+import { BODY_FONTS, BODY_HEADING_SIZES, bodyHeadingLevel, defaultBodyStyle } from "./model.ts";
 import { youtubeId } from "../puck/website/queries.ts";
 import { resolveSitePaint, siteFontRole, siteFontStack, type SiteAppearance } from "../puck/website/site-appearance.ts";
 import { emailBodyFont, type EmailAppearance } from "../puck/newsletter/email-appearance.ts";
@@ -7,7 +7,11 @@ import { isPaintHex, resolvePaletteColor, resolvePalettePaint, type ColorPalette
 import { inlineTypographyAttribute, inlineTypographyStyle } from "../puck/shared/inline-typography.ts";
 import { columnDeviceWidths, columnTrackStyles } from "../puck/shared/columns.ts";
 import { localRasterImage } from "../puck/shared/image-crop.ts";
+import { dividerLabel, dividerLine, dividerPaint, type DividerPaint } from "../puck/shared/divider.ts";
+import { emailPadding, paddingDeclaration, paddingLimit, paddingNumber, PADDING_SIDES, safePaddingUnit } from "../puck/shared/padding.ts";
 import { emailColumnsTable, newsletterColumnSlots, newsletterColumnWidths } from "./columns.ts";
+import { postEmailImageWidth, postImageStyle } from "./post-image-style.ts";
+import { FIRST_NAME_TAG, firstNameAttributes, firstNameFallback, firstNameMarkup, firstNameOwner } from "../puck/shared/first-name.ts";
 
 export const escapeContent = (value: unknown) =>
   String(value ?? "").replace(
@@ -93,6 +97,21 @@ export function normalizedBodyStyle(value: Partial<BodyStyle> = {}, heading?: Bo
     align: ["left", "center", "right"].includes(value.align ?? "") ? value.align! : "left",
   };
 }
+export function normalizedBodyDividerStyle(value: Partial<BodyStyle> = {}): BodyStyle {
+  const style = normalizedBodyStyle(value);
+  const paddingUnit = safePaddingUnit(value?.paddingUnit);
+  const limit = paddingLimit(paddingUnit, true);
+  const padding = paddingNumber(value?.padding, Math.min(12, limit), limit);
+  return {
+    ...style, ...dividerLine(value ?? {}), padding, paddingUnit, paddingLinked: value?.paddingLinked,
+    ...Object.fromEntries(PADDING_SIDES.map((side) => [
+      `padding${side}`, paddingNumber(value?.[`padding${side}`], padding, limit),
+    ])),
+    borderWidth: Math.max(1, style.borderWidth ?? 1),
+    borderColor: color(value?.borderColor, style.borderColor ?? "#dce5ef"),
+  };
+}
+
 export function linearBackground(style: Pick<BodyStyle, "gradientTo" | "gradientAngle" | "background">) {
   return style.gradientTo && style.background !== "transparent"
     ? `linear-gradient(${style.gradientAngle ?? 135}deg, ${style.background}, ${style.gradientTo})`
@@ -107,11 +126,21 @@ export function bodyFont(font: BodyStyle["font"]) {
   }
 }
 
-export function labeledDivider(label: unknown, stroke: string, width: number, typeStyle = "") {
-  const text = typeof label === "string" ? label.trim().slice(0, DIVIDER_LABEL_LIMIT) : "";
-  if (!text) return "";
-  const rule = `<td width="50%" valign="middle"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td bgcolor="${stroke}" height="${width}" style="height:${width}px;background-color:${stroke};font-size:1px;line-height:${width}px;">&#8203;</td></tr></table></td>`;
-  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;"><tr>${rule}<td align="center" valign="middle" style="${typeStyle}padding:0 12px;text-align:center;word-break:normal;overflow-wrap:break-word;">${escapeContent(text)}</td>${rule}</tr></table>`;
+export function renderDivider(label: unknown, style: DividerPaint,
+  typeStyle = "", emailTable = false) {
+  const text = dividerLabel(label);
+  const { pattern, width, thickness, color: stroke } = dividerPaint(style);
+  const border = `${thickness}px ${pattern} ${stroke}`;
+  if (!text && !emailTable) {
+    return `<hr style="border:0;border-top:${border};margin:0 auto;width:${width}%;" />`;
+  }
+  const table = 'role="presentation" cellspacing="0" cellpadding="0" border="0"';
+  const line = pattern === "solid"
+    ? `<td bgcolor="${stroke}" height="${thickness}" style="height:${thickness}px;background-color:${stroke};font-size:1px;line-height:${thickness}px;">&#8203;</td>`
+    : `<td style="border-top:${border};height:0;font-size:0;line-height:0;">&#8203;</td>`;
+  const rule = `<td width="50%" valign="middle"><table ${table} width="100%"><tr>${line}</tr></table></td>`;
+  const row = text ? `${rule}<td align="center" valign="middle" style="${typeStyle}padding:0 12px;text-align:center;word-break:normal;overflow-wrap:break-word;">${escapeContent(text)}</td>${rule}` : line;
+  return `<table ${table} align="center" width="${width}%" style="width:${width}%;margin:0 auto;"><tr>${row}</tr></table>`;
 }
 
 /** Rebuild the small rich-text vocabulary; authored attributes/HTML never pass through. */
@@ -127,6 +156,8 @@ export function renderRichText(
     linkColor?: string;
     palette?: ColorPalette;
     canvas?: boolean;
+    blockId?: string;
+    firstName?: string;
   } = {},
 ) {
   const allowed = new Set([
@@ -148,8 +179,16 @@ export function renderRichText(
     "code",
   ]);
   let hasParagraph = false;
+  let hasFirstName = false;
   const spans: boolean[] = [];
-  return (String(value ?? "").match(/<[^>]*>|[^<]+|</g) ?? [])
+  const owner = options.blockId ? firstNameOwner(options.blockId) : undefined;
+  const source = String(value ?? "").replace(firstNameMarkup, (markup, attributes: string, original: string) => {
+    const field = firstNameAttributes(attributes);
+    if (!field || field.owner !== owner || hasFirstName) return original;
+    hasFirstName = true;
+    return options.canvas ? markup : escapeContent(options.firstName?.trim() || firstNameFallback(decodeEntities(field.fallback)));
+  });
+  return (source.match(/<[^>]*>|[^<]+|</g) ?? [])
     .map((token) => {
       if (!token.startsWith("<")) {
         const decoded = decodeEntities(token);
@@ -159,6 +198,13 @@ export function renderRichText(
       if (!match) return escapeContent(token);
       const [, closing, original, attributes] = match;
       const tag = /^(strike|del)$/i.test(original) ? "s" : original.toLowerCase();
+      if (tag === FIRST_NAME_TAG && options.canvas && owner) {
+        if (closing) return `</${FIRST_NAME_TAG}>`;
+        const field = firstNameAttributes(attributes);
+        if (field?.owner === owner) {
+          return `<${FIRST_NAME_TAG} data-owner="${escapeContent(owner)}" data-fallback="${escapeContent(firstNameFallback(decodeEntities(field.fallback)))}">`;
+        }
+      }
       if (tag === "span") {
         if (closing) return spans.pop() ? "</span>" : escapeContent(token);
         const mark = inlineTypographyAttribute(attributes);
@@ -225,7 +271,7 @@ export function renderBody(
   resolveHref?: (href: string) => string,
   preview = false,
   personalize?: (text: string) => string,
-  theming: { websiteAppearance?: SiteAppearance; emailAppearance?: EmailAppearance; allowLocalImages?: boolean } = {},
+  theming: { websiteAppearance?: SiteAppearance; emailAppearance?: EmailAppearance; allowLocalImages?: boolean; firstName?: string } = {},
 ) {
   const issues: { blockId: string; message: string }[] = [];
   const email = target === "email";
@@ -249,21 +295,26 @@ export function renderBody(
       .map((node) => {
         const p = node?.props ?? {};
         const heading = node.type === "BodyHeading" ? bodyHeadingLevel(p.level) : undefined;
-        const normalized = normalizedBodyStyle(p.style, heading);
+        const normalized = node.type === "BodyDivider" ? normalizedBodyDividerStyle(p.style) : normalizedBodyStyle(p.style, heading);
         const s = appearance ? resolveSitePaint(normalized, appearance) : resolvePalettePaint(normalized, emailAppearance);
         const siteFont = appearance?.[siteFontRole(node.type)];
         const family = siteFont && !s.font ? siteFontStack(siteFont) : emailBodyFont(s.font, emailAppearance, node.type) ?? bodyFont(s.font);
         const typography = `font-family:${family};${s.fontStyle ? "font-style:italic;" : ""}font-size:${s.fontSize}px;line-height:${s.lineHeight};color:${s.color};text-align:${s.align};overflow-wrap:break-word;`;
         const gradient = node.type === "BodyContainer" ? linearBackground(s) : undefined;
-        const borderWidth = node.type === "BodyContainer" ? s.borderWidth ?? 0 : 0;
+        const borderWidth = node.type === "BodyContainer" || node.type === "BodyImage" ? s.borderWidth ?? 0 : 0;
         const border = borderWidth ? `border:${borderWidth}px solid ${s.borderColor};` : "";
-        const surface = `padding:${s.padding}px;background-color:${s.background};${gradient ? `background-image:${gradient};` : ""}${border}border-radius:${s.radius}px;${typography}`;
+        const padding = node.type === "BodyDivider"
+          ? email ? emailPadding(s, available) : paddingDeclaration(s)
+          : `padding:${s.padding}px;`;
+        const surface = `${padding}background-color:${s.background};${gradient ? `background-image:${gradient};` : ""}${border}border-radius:${s.radius}px;${typography}`;
         const inner = Math.max(24, available - (s.padding + borderWidth) * 2);
         let html = "";
+        const copyOptions = { email, baseUrl, resolveHref, personalize, linkColor, palette: appearance ?? emailAppearance,
+          blockId: p.id, firstName: email ? theming.firstName : undefined };
         if (node.type === "BodyText" || node.type === "BodyList")
-          html = renderRichText(p.html, { email, baseUrl, resolveHref, personalize, linkColor, palette: appearance ?? emailAppearance });
+          html = renderRichText(p.html, copyOptions);
         else if (heading) {
-          html = `<${heading} style="margin:0;font-size:inherit;line-height:inherit;${s.fontWeight ? `font-weight:${s.fontWeight};` : ""}">${renderRichText(p.html, { email, baseUrl, resolveHref, personalize, linkColor, inlineOnly: true, palette: appearance ?? emailAppearance })}</${heading}>`;
+          html = `<${heading} style="margin:0;font-size:inherit;line-height:inherit;${s.fontWeight ? `font-weight:${s.fontWeight};` : ""}">${renderRichText(p.html, { ...copyOptions, inlineOnly: true })}</${heading}>`;
         } else if (node.type === "BodyImage") {
           const src = contentImageUrl(p.src, { web: !email || preview, baseUrl, allowLocal: !email || preview || theming.allowLocalImages });
           if (!src)
@@ -271,14 +322,22 @@ export function renderBody(
               blockId: p.id,
               message: `${p.name ?? "Image"}: enter a valid image URL${email ? " and a website address for local images" : ""}.`,
             });
+          const fixedWidth = email ? postEmailImageWidth(p.emailWidth) : 0;
+          const width = Math.round(Math.min(inner, fixedWidth || inner));
+          const pictureStyle = Object.entries(postImageStyle(p, s, target))
+            .map(([key, value]) => `${key.replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase())}:${value};`).join("");
+          const frameClass = !email && p.webFrame ? ' class="post-image-frame"' : "";
           html = src
-            ? `<img src="${escapeContent(src)}" alt="${escapeContent(p.alt)}"${email ? ` width="${Math.round(inner)}"` : ""} style="display:block;width:100%;height:auto;border-radius:${s.radius}px;" />`
+            ? `<img src="${escapeContent(src)}" alt="${escapeContent(p.alt)}"${frameClass}${email ? ` width="${width}"` : ""} style="${pictureStyle}" />`
             : "<p>Choose an image URL</p>";
           if (src && p.href) {
             const source = contentUrl(p.href, { web: !email || preview, baseUrl });
             const href = source && (resolveHref?.(source) ?? source);
             if (href) html = `<a href="${escapeContent(href)}" style="display:block;text-decoration:none;">${html}</a>`;
             else issues.push({ blockId: p.id, message: `${p.name ?? "Image"}: enter a valid image link URL.` });
+          }
+          if (src && fixedWidth) {
+            html = `<table role="presentation" width="${width}" align="${s.align}" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:${width}px;"><tr><td>${html}</td></tr></table>`;
           }
         } else if (node.type === "BodyVideo") {
           const video = renderBodyVideo(p, target, s.radius, inner, baseUrl, preview);
@@ -294,10 +353,7 @@ export function renderBody(
           const button = resolvePalettePaint(colors, appearance ?? emailAppearance);
           html = `<a${href ? ` href="${escapeContent(href)}"` : ""} style="display:inline-block;background-color:${button.backgroundColor};color:${button.color};padding:12px 20px;border-radius:${s.radius}px;text-decoration:none;font-weight:600;">${escapeContent(personalize?.(String(p.label ?? "")) ?? p.label)}</a>`;
         } else if (node.type === "BodyDivider") {
-          const stroke = s.borderColor ?? resolvePaletteColor("#dce5ef", emailAppearance);
-          const thickness = Math.max(1, s.borderWidth ?? 1);
-          html = labeledDivider(p.label, stroke, thickness, typography) ||
-            `<hr style="border:0;border-top:${thickness}px solid ${stroke};margin:0;" />`;
+          html = renderDivider(p.label, s, typography + (s.fontWeight ? `font-weight:${s.fontWeight};` : ""));
         } else if (node.type === "BodyContainer")
           html = email
             ? table(walk(p.content, inner, depth + 1))

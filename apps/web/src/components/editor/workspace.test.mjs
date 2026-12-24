@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { publicationEditorHref, publicationEditorTarget } from "../../lib/editor-routes.ts";
 import { readFileSync as readLogoipsumAsset } from "node:fs";
 import { logoipsumTemplate } from "../../puck/website/templates/logoipsum/template.ts";
 import { legacyLogoipsumArticle } from "../../puck/website/templates/logoipsum/article.ts";
@@ -33,6 +34,16 @@ import {
   saveWebsiteSwitch,
   WEBSITE_COPIES_KEY,
 } from "./website-copies.ts";
+
+test("editor query identifies the publication and requested page separately from local drafts", () => {
+  const publicationId = "00000000-0000-4000-8000-000000000001";
+  const pageId = "00000000-0000-4000-8000-000000000002";
+  const href = publicationEditorHref(publicationId, pageId);
+  assert.deepEqual(publicationEditorTarget(new URLSearchParams(href.split("?")[1])), { publicationId, pageId });
+  assert.deepEqual(publicationEditorTarget(new URLSearchParams({ publication: publicationId, page: "unknown" })), { publicationId, pageId: undefined });
+  assert.equal(publicationEditorTarget(new URLSearchParams({ local: "1", publication: publicationId })), null);
+  assert.equal(publicationEditorTarget(new URLSearchParams("publication=unknown")), null);
+});
 
 function registryFixture(id = "cloudline") {
   const document = (name) => ({

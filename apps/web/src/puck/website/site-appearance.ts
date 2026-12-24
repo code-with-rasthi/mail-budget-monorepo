@@ -5,7 +5,7 @@ import { readSwatches, resolvePalettePaint, type ColorPalette } from "../shared/
 
 export { paletteHex as siteHex, resolvePaletteColor as resolveSiteColor, resolvePalettePaint as resolveSitePaint } from "../shared/palette.ts";
 
-export const SITE_FONTS = ["Inter", "Geist", "Arial", "Georgia", "Times New Roman", "Anton"] as const;
+export const SITE_FONTS = ["Inter", "Outfit", "Bricolage Grotesque", "DM Sans", "Playfair Display", "Lora", "Space Grotesk", "Geist", "Arial", "Georgia", "Times New Roman", "Anton"] as const;
 export type SiteFont = (typeof SITE_FONTS)[number];
 export type SiteFontRole = "headingFont" | "bodyFont";
 export type SiteAppearance = ColorPalette & {
@@ -71,6 +71,12 @@ export function siteFontStack(font: SiteFont): string {
   switch (font) {
     case "Inter": return "var(--font-site-inter, Arial), sans-serif";
     case "Geist": return "var(--font-geist-sans, Arial), sans-serif";
+    case "Outfit": return "var(--font-email-outfit, Outfit), Arial, sans-serif";
+    case "Bricolage Grotesque": return "var(--font-site-bricolage, Arial), sans-serif";
+    case "DM Sans": return "var(--font-site-dm-sans, Arial), sans-serif";
+    case "Playfair Display": return "var(--font-site-playfair, Georgia), serif";
+    case "Lora": return "var(--font-site-lora, Georgia), serif";
+    case "Space Grotesk": return "var(--font-site-space-grotesk, Arial), sans-serif";
     case "Anton": return "Anton, Impact, sans-serif";
     case "Georgia": return "Georgia, serif";
     case "Times New Roman": return "'Times New Roman', serif";
