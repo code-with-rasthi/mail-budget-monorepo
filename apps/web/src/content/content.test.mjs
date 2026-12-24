@@ -46,7 +46,7 @@ import {
 import { articleShareLinks } from "./article-links.ts";
 import { upgradeArticleLayout } from "./article-layout.ts";
 import { BODY_HEADING_SIZES, defaultBodyStyle, CONTENT_KEY } from "./model.ts";
-import { createWelcomeDesign, openWelcomeDesign, welcomePersonalization, welcomeStarters } from "./welcome-email.ts";
+import { createWelcomeDesign, openWelcomeDesign, renderWelcomeEmail, welcomePersonalization, welcomeStarters } from "./welcome-email.ts";
 
 test("shared demo articles provide complete, varied and template-independent content", () => {
   const dataset = createDemoArticleDataset();
@@ -1455,4 +1455,46 @@ test("buttons with their own link keep it, and a mistyped link is still reported
     ["https://example.org/shop", "https://publication.example/post", "not a link"]);
   assert.equal(linkBlankButtons(body, null).content.length, 2);
   assert.equal(renderBody(linked, "email").issues.length, 1);
+});
+
+test("the welcome email is rendered for sending with absolute images and the API's placeholders", () => {
+  const publication = { name: "Morning Post", logoUrl: "/logo.png", mailingAddress: "18 Test Lane" };
+  const baseUrl = "https://app.example";
+  for (const { id } of welcomeStarters) {
+    const design = createWelcomeDesign(id, publication.name);
+    const saved = { subject: "Hello {{first_name}}", body: "", design };
+    const { html, subject } = renderWelcomeEmail(saved, publication, baseUrl);
+    assert.equal(subject, "Hello {{first_name}}");
+    assert.deepEqual([...new Set(html.match(/\{\{[^}]*\}\}/g))].sort(), ["{{first_name}}", "{{unsubscribe_url}}"]);
+    const images = [...html.matchAll(/<img[^>]+src="([^"]+)"/g)].map((match) => match[1]);
+    assert.ok(images.length > 1);
+    for (const src of images) assert.ok(src.startsWith("https://"), src);
+    assert.ok(html.includes("18 Test Lane"));
+  }
+});
+
+test("older welcome emails with only a subject and message can still be sent", () => {
+  const saved = { subject: "Hi", body: "Hello {{first_name}}\n\nThanks & bye", design: null };
+  const { html } = renderWelcomeEmail(saved, { name: "Morning Post" }, "https://app.example");
+  assert.ok(html.includes("Hello {{first_name}}"));
+  assert.ok(html.includes("Thanks &amp; bye"));
+  assert.ok(html.includes('href="{{unsubscribe_url}}"'));
+  assert.throws(() => renderWelcomeEmail({ ...saved, subject: "", body: "" }, { name: "Morning Post" }, "https://app.example"));
+});
+
+test("a welcome email leaves out buttons without a link and reports broken ones", () => {
+  const design = createWelcomeDesign("logoipsum", "Morning Post");
+  const button = (href) => ({ type: "BodyButton", props: { id: "b", name: "Go", label: "Start reading", href, style: defaultBodyStyle } });
+  const send = (href) => renderWelcomeEmail(
+    { subject: "Hi", body: "", design: { ...design, body: { root: { props: {} }, content: [button(href)] } } },
+    { name: "Morning Post" }, "https://app.example").html;
+  assert.ok(!send("").includes("Start reading"));
+  assert.ok(send("https://example.org/a").includes("Start reading"));
+  assert.throws(() => send("not a link"), /valid link/);
+});
+
+test("the welcome email settings say who gets it", () => {
+  const source = readFileSync(new URL("../components/dashboard/welcome-email-settings.tsx", import.meta.url), "utf8");
+  assert.ok(!source.includes("requires a connected email service"));
+  assert.ok(source.includes("Imported subscribers do not get it."));
 });

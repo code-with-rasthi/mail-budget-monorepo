@@ -5,6 +5,7 @@ import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { PublicationAccessGuard } from './access/publication-access.guard.js';
 import { AuthGuard } from './auth/auth.guard.js';
 import { AuthModule } from './auth/auth.module.js';
+import { PasswordResetModule } from './auth/password-reset.module.js';
 import { AuthorsModule } from './authors/authors.module.js';
 import { CategoriesModule } from './categories/categories.module.js';
 import { HttpErrorFilter, validationException } from './common/errors.js';
@@ -35,6 +36,7 @@ import { WebsiteModule } from './website/website.module.js';
     PrismaModule,
     HealthModule,
     AuthModule,
+    PasswordResetModule,
     PublicationsModule,
     MembersModule,
     AuthorsModule,

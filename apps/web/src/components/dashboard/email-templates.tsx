@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { can } from "@/dashboard/access";
 import { useDashboard } from "@/dashboard/store";
 import type { Publication } from "@/dashboard/model";
 import type { NewsletterDesign } from "@/content/model";
@@ -113,7 +114,8 @@ export function EmailTemplatesScreen() {
 
 function PublicationTemplates() {
   const { publication, notify } = useDashboard();
-  const canEdit = publication.permissions?.includes("templates.edit") ?? true;
+  const canEdit = can(publication, "templates.edit");
+  const canDelete = can(publication, "templates.delete");
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [tab, setTab] = useState<"library" | "mine">("library");
@@ -241,11 +243,11 @@ function PublicationTemplates() {
                             event.currentTarget.closest("details")?.removeAttribute("open");
                             void copy(template, "duplicate");
                           }}>Duplicate</Button>
-                          <Button variant="ghost" disabled={!!busy} onClick={(event) => {
+                          {canDelete && <Button variant="ghost" disabled={!!busy} onClick={(event) => {
                             event.currentTarget.closest("details")?.removeAttribute("open");
                             setError("");
                             setRemoving(template);
-                          }}>Delete</Button>
+                          }}>Delete</Button>}
                         </div>
                       </details>
                     )}

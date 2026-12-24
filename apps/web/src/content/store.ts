@@ -41,10 +41,16 @@ export type RemotePost = {
   postId: string | null;
   canEditTemplates: boolean;
   canCreateCategories: boolean;
-  /** Owners and admins change the publication's email settings. */
+  /** Members and above change the publication's email settings. */
   canEditSettings: boolean;
-  /** Editors and above publish; writers send posts for review. */
+  /** Contributors see the post inside the website, but not the website's other pages. */
+  canEditWebsite: boolean;
+  /** How emails went: not for contributors. */
+  canReadResults: boolean;
+  /** Members and above publish; contributors send posts for review. */
   canPublish: boolean;
+  /** Published before, so a contributor can only look at it. */
+  viewOnly: boolean;
   live: boolean;
   /** Published at least once, even if unpublished since. Only the first publish emails subscribers. */
   everPublished: boolean;
@@ -197,9 +203,12 @@ export function changeContent(update: (library: ContentLibrary) => ContentLibrar
   }
 }
 
+const isViewOnly = (post: ApiFullPost | null, canPublish: boolean) =>
+  !!post && !canPublish && (post.status !== "DRAFT" || !!post.publishedAt);
+
 const remoteInfo = (
   post: ApiFullPost | null,
-  options: Pick<RemotePost, "canPublish" | "canEditTemplates" | "canCreateCategories" | "canEditSettings" | "publicationName" | "publicationSlug" | "emailPublication">,
+  options: Pick<RemotePost, "canPublish" | "canEditTemplates" | "canCreateCategories" | "canEditSettings" | "canEditWebsite" | "canReadResults" | "publicationName" | "publicationSlug" | "emailPublication">,
 ): RemotePost => ({
   publicationId: remote!.publicationId,
   postId: remote!.postId,
@@ -207,6 +216,9 @@ const remoteInfo = (
   canEditTemplates: options.canEditTemplates,
   canCreateCategories: options.canCreateCategories,
   canEditSettings: options.canEditSettings,
+  canEditWebsite: options.canEditWebsite,
+  canReadResults: options.canReadResults,
+  viewOnly: isViewOnly(post, options.canPublish),
   publicationName: options.publicationName,
   publicationSlug: options.publicationSlug,
   emailPublication: options.emailPublication,
@@ -258,6 +270,8 @@ async function openRemote() {
         placeholder: false,
       };
     }
+    const canPublish = publication.permissions.includes("posts.publish");
+    const viewOnly = isViewOnly(post, canPublish);
     emit({
       library: {
         version: 1,
@@ -266,16 +280,18 @@ async function openRemote() {
         templates: remote!.savedTemplates,
         activeNewsletter: post ? "post:" + post.id : "template:" + templateId,
       },
-      status: "All changes saved",
-      writable: true,
+      status: viewOnly ? "View only" : "All changes saved",
+      writable: !viewOnly,
       remote: remoteInfo(post, {
         publicationName: publication.name,
         publicationSlug: publication.slug,
         emailPublication: { name: publication.name, logoUrl: publication.logoUrl, mailingAddress: publication.mailingAddress },
-        canPublish: publication.permissions.includes("posts.publish"),
+        canPublish,
         canEditTemplates: publication.permissions.includes("templates.edit"),
         canCreateCategories: publication.permissions.includes("categories.manage"),
         canEditSettings: publication.permissions.includes("publication.update"),
+        canEditWebsite: publication.permissions.includes("website.edit"),
+        canReadResults: publication.permissions.includes("analytics.read"),
       }),
     });
     if (post) void loadRemoteCategories();

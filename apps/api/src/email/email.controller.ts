@@ -18,6 +18,7 @@ import {
   RequirePermission,
   type Membership,
 } from '../access/access.decorators.js';
+import { hasPermission } from '../access/permissions.js';
 import { uuidParam } from '../members/members.schemas.js';
 import { NewslettersService } from './newsletters.service.js';
 import { SenderDomainsService } from './sender-domains.service.js';
@@ -28,8 +29,8 @@ const addressSchema = z.strictObject({
 });
 
 /**
- * The address a publication's newsletters come from. Every member sees it; owners
- * and admins connect, check and remove their own sending domain.
+ * The address a publication's newsletters come from. Members see it in the email
+ * settings; admins connect, check and remove the publication's own sending domain.
  */
 @Controller('publications/:publicationId/sending-domains')
 export class SendingDomainsController {
@@ -37,9 +38,13 @@ export class SendingDomainsController {
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
-  @RequirePermission('publication.read')
-  list(@CurrentMembership() m: Membership) {
-    return this.senders.list(m.publicationId);
+  @RequirePermission('publication.update')
+  async list(@CurrentMembership() m: Membership) {
+    const senders = await this.senders.list(m.publicationId);
+    // The domain's DNS records and checks are only for people who manage it.
+    return hasPermission(m.role, 'domains.manage')
+      ? senders
+      : { ...senders, domain: null };
   }
 
   @Post()
@@ -93,7 +98,7 @@ export class EmailSendsController {
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
-  @RequirePermission('publication.read')
+  @RequirePermission('analytics.read')
   list(
     @CurrentMembership() m: Membership,
     @Query({ schema: z.object({ postId: uuidParam.optional() }) })

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Membership } from '../access/access.decorators.js';
+import { hasPermission } from '../access/permissions.js';
 import { apiError } from '../common/errors.js';
 import { decodeCursor, toPage, type PageQuery } from '../common/pagination.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -32,13 +33,28 @@ const view = (m: MemberRow) => ({
 });
 
 /**
- * Serializes membership changes per publication, so two owners demoting each
- * other at the same moment can't leave it with none. NO KEY: plain FOR UPDATE
- * would also wait for every transaction that inserted a row in the publication,
- * such as a long segment calculation.
+ * Serializes membership changes per publication, so two changes at the same
+ * moment can't leave it without an owner or with a new second one. NO KEY: plain
+ * FOR UPDATE would also wait for every transaction that inserted a row in the
+ * publication, such as a long segment calculation.
  */
 export async function lockPublication(tx: Tx, publicationId: string) {
   await tx.$queryRaw`SELECT id FROM publications WHERE id = ${publicationId}::uuid FOR NO KEY UPDATE`;
+}
+
+/**
+ * The caller's role once the publication is locked: another change may have
+ * demoted or removed them after the request was let in.
+ */
+export async function lockedActor(tx: Tx, { publicationId, userId }: Membership) {
+  await lockPublication(tx, publicationId);
+  const row = await tx.publicationMember.findUnique({
+    where: { publicationId_userId: { publicationId, userId } },
+    select: { role: true, status: true },
+  });
+  if (row?.status !== 'ACTIVE')
+    throw apiError(403, 'forbidden', 'You no longer have access to this team.');
+  return { userId, role: row.role };
 }
 
 @Injectable()
@@ -114,13 +130,54 @@ export class MembersService {
     });
   }
 
+  /**
+   * Makes an active team member the owner and the caller an admin. Both change
+   * together, and concurrent transfers wait for each other: the second one finds
+   * its caller is no longer the owner.
+   */
+  async transferOwnership(actor: Membership, targetUserId: string) {
+    const { publicationId } = actor;
+    const key = (userId: string) => ({
+      publicationId_userId: { publicationId, userId },
+    });
+    return this.prisma.$transaction(async (tx) => {
+      const current = await lockedActor(tx, actor);
+      if (!hasPermission(current.role, 'publication.transfer'))
+        throw apiError(403, 'forbidden', 'Only the Owner can transfer ownership');
+      const target = await tx.publicationMember.findUnique({
+        where: key(targetUserId),
+        select: { role: true, status: true },
+      });
+      if (!target) throw apiError(404, 'member_not_found', 'Member not found');
+      if (target.role === 'OWNER')
+        throw apiError(409, 'already_owner', 'This person is already an Owner');
+      if (target.status !== 'ACTIVE')
+        throw apiError(
+          409,
+          'member_not_active',
+          'Reactivate this person before you transfer ownership to them',
+        );
+      const owner = await tx.publicationMember.update({
+        where: key(targetUserId),
+        data: { role: 'OWNER' },
+        select: MEMBER_SELECT,
+      });
+      const previousOwner = await tx.publicationMember.update({
+        where: key(actor.userId),
+        data: { role: 'ADMIN' },
+        select: MEMBER_SELECT,
+      });
+      return { owner: view(owner), previousOwner: view(previousOwner) };
+    });
+  }
+
   private async checkAll(
     tx: Tx,
     actor: Membership,
     targetUserId: string,
     changes: MemberChange[],
   ) {
-    await lockPublication(tx, actor.publicationId);
+    const current = await lockedActor(tx, actor);
     const target = await tx.publicationMember.findUnique({
       where: {
         publicationId_userId: {
@@ -139,7 +196,7 @@ export class MembersService {
       },
     });
     for (const change of changes) {
-      const error = checkMemberChange(actor, target, change, activeOwners);
+      const error = checkMemberChange(current, target, change, activeOwners);
       if (error) throw apiError(error.status, error.code, error.message);
     }
   }

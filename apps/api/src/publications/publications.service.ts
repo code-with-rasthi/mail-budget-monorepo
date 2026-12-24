@@ -98,10 +98,15 @@ function view(
   role: MemberRole,
   urlFor: (storageKey: string) => string | null,
 ) {
+  const mailingAddress = mailingAddressView(emailSettings?.mailingAddress);
   return {
     ...publication,
     logoUrl: logo ? urlFor(logo.storageKey) : null,
-    ...mailingAddressView(emailSettings?.mailingAddress),
+    ...mailingAddress,
+    // The separate fields are for the settings form only.
+    mailingAddressFields: hasPermission(role, 'publication.update')
+      ? mailingAddress.mailingAddressFields
+      : null,
     role,
     permissions: permissionsFor(role),
   };
@@ -257,6 +262,19 @@ export class PublicationsService {
         { path: 'slug', message },
       ]);
     }
+    // The slug is the free website address and part of the sending address.
+    if (input.slug && !hasPermission(role, 'domains.manage')) {
+      const { slug } = await this.prisma.publication.findUniqueOrThrow({
+        where: { id: publicationId },
+        select: { slug: true },
+      });
+      if (input.slug !== slug)
+        throw apiError(
+          403,
+          'forbidden',
+          'Only the Owner and Admins can change the web address',
+        );
+    }
     if (input.logoAssetId)
       await this.assets.assertUsable(
         publicationId,
@@ -305,11 +323,14 @@ export class PublicationsService {
     return welcomeEmailView(settings);
   }
 
-  async getEmailSettings(publicationId: string) {
+  /** Contributors get only what starting a post needs: which template is the default. */
+  async getEmailSettings(publicationId: string, role: MemberRole) {
     const { name, emailSettings } = await this.prisma.publication.findUniqueOrThrow({
       where: { id: publicationId },
       select: { name: true, emailSettings: { select: EMAIL_SETTINGS_SELECT } },
     });
+    if (!hasPermission(role, 'publication.update'))
+      return { defaultTemplateId: emailSettings?.defaultTemplateId ?? null };
     return emailSettings ?? {
       fromName: name, fromEmail: null, replyToEmail: null, defaultTemplateId: null,
       trackOpens: true, trackClicks: true, showReadOnline: true, paywallPreview: false,
@@ -350,13 +371,16 @@ export class PublicationsService {
       welcomeEmailSubject: input.subject,
       welcomeEmailBody: input.body,
     };
-    const settings = await this.prisma.emailSettings.upsert({
-      where: { publicationId },
-      create: { publicationId, fromName: name, ...values },
-      update: { ...values, welcomeEmailRevision: { increment: 1 } },
-      select: WELCOME_EMAIL_SELECT,
+    return this.prisma.$transaction(async (tx) => {
+      const settings = await tx.emailSettings.upsert({
+        where: { publicationId },
+        create: { publicationId, fromName: name, ...values },
+        update: { ...values, welcomeEmailRevision: { increment: 1 } },
+        select: WELCOME_EMAIL_SELECT,
+      });
+      if (!input.enabled) await this.cancelWaitingWelcomes(tx, publicationId);
+      return welcomeEmailView(settings);
     });
-    return welcomeEmailView(settings);
   }
 
   async getWelcomeDesign(publicationId: string) {
@@ -403,7 +427,16 @@ export class PublicationsService {
         select: WELCOME_DESIGN_SELECT,
       });
       if (!updated) throw apiError(409, 'version_conflict', 'The welcome email changed. Refresh and try again.');
+      if (!enabled) await this.cancelWaitingWelcomes(tx, publicationId);
       return welcomeDesignView(updated);
+    });
+  }
+
+  /** Emails waiting when the switch goes off stay unsent, even if it is soon on again. */
+  private cancelWaitingWelcomes(tx: Prisma.TransactionClient, publicationId: string) {
+    return tx.welcomeEmail.updateMany({
+      where: { publicationId, status: 'QUEUED' },
+      data: { status: 'CANCELED' },
     });
   }
 

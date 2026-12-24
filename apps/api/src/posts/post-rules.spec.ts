@@ -1,7 +1,10 @@
 import {
   byline,
   canAssignAuthor,
+  canDeletePost,
   canEditPost,
+  deletablePostScope,
+  editablePostScope,
   newlyAdded,
   publishProblems,
 } from './post-rules.js';
@@ -13,40 +16,41 @@ const m = (role: 'OWNER' | 'ADMIN' | 'EDITOR' | 'WRITER', userId = 'me') => ({
 });
 
 describe('post rules', () => {
-  it('editors edit anything; writers only their own never-published drafts', () => {
-    expect(
-      canEditPost(m('EDITOR'), { createdById: 'other', status: 'PUBLISHED' }),
-    ).toBe(true);
-    expect(
-      canEditPost(m('WRITER'), { createdById: 'me', status: 'DRAFT' }),
-    ).toBe(true);
-    expect(
-      canEditPost(m('WRITER'), { createdById: 'other', status: 'DRAFT' }),
-    ).toBe(false);
-    expect(
-      canEditPost(m('WRITER'), { createdById: 'me', status: 'PUBLISHED' }),
-    ).toBe(false);
-    expect(
-      canEditPost(m('WRITER'), { createdById: 'me', status: 'ARCHIVED' }),
-    ).toBe(false);
+  const draft = { createdById: 'me', status: 'DRAFT', publishedAt: null } as const;
+  const live = new Date(0);
+
+  // Whose post and in what state, then whether a contributor may edit / delete it.
+  it.each([
+    ['own draft', draft, true, true],
+    ["someone else's draft", { ...draft, createdById: 'other' }, true, false],
+    ['a draft whose author left', { ...draft, createdById: null }, true, false],
+    ['own published post', { ...draft, status: 'PUBLISHED', publishedAt: live }, false, false],
+    ['own unpublished post', { ...draft, status: 'ARCHIVED', publishedAt: live }, false, false],
+    ['own scheduled post', { ...draft, status: 'SCHEDULED' }, false, false],
+    ['a draft that was live once', { ...draft, publishedAt: live }, false, false],
+  ] as const)('contributor and %s', (_name, post, edit, remove) => {
+    expect(canEditPost(m('WRITER'), post)).toBe(edit);
+    expect(canDeletePost(m('WRITER'), post)).toBe(remove);
+    for (const role of ['OWNER', 'ADMIN', 'EDITOR'] as const) {
+      expect(canEditPost(m(role), post)).toBe(true);
+      expect(canDeletePost(m(role), post)).toBe(true);
+    }
   });
 
-  it('writers can only add their own active profile as an author', () => {
-    expect(
-      canAssignAuthor(m('WRITER'), { userId: 'me', status: 'ACTIVE' }),
-    ).toBe(true);
-    expect(
-      canAssignAuthor(m('WRITER'), { userId: 'x', status: 'ACTIVE' }),
-    ).toBe(false);
-    expect(
-      canAssignAuthor(m('WRITER'), { userId: null, status: 'ACTIVE' }),
-    ).toBe(false);
-    expect(
-      canAssignAuthor(m('EDITOR'), { userId: null, status: 'ACTIVE' }),
-    ).toBe(true);
-    expect(
-      canAssignAuthor(m('OWNER'), { userId: null, status: 'ARCHIVED' }),
-    ).toBe(false);
+  it('filters writes the same way', () => {
+    expect(editablePostScope(m('WRITER'))).toEqual({ status: 'DRAFT', publishedAt: null });
+    expect(deletablePostScope(m('WRITER'))).toEqual({
+      createdById: 'me', status: 'DRAFT', publishedAt: null,
+    });
+    for (const role of ['OWNER', 'ADMIN', 'EDITOR'] as const) {
+      expect(editablePostScope(m(role))).toEqual({});
+      expect(deletablePostScope(m(role))).toEqual({});
+    }
+  });
+
+  it('only active authors can be credited', () => {
+    expect(canAssignAuthor({ status: 'ACTIVE' })).toBe(true);
+    expect(canAssignAuthor({ status: 'ARCHIVED' })).toBe(false);
   });
 
   it('only new authors need to be assignable', () => {

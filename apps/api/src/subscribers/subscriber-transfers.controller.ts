@@ -32,7 +32,7 @@ import {
 import { SubscriberTransfersService } from './subscriber-transfers.service.js';
 
 @Controller('publications/:publicationId/subscriber-transfers')
-@RequirePermission('subscribers.transfer')
+@RequirePermission('subscribers.import')
 @UseGuards(ThrottlerGuard)
 export class SubscriberTransfersController {
   constructor(
@@ -103,6 +103,7 @@ export class SubscriberTransfersController {
   }
 
   @Post('export')
+  @RequirePermission('subscribers.export')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
   @Throttle({ default: { limit: 6, ttl: 60_000 } })
@@ -125,6 +126,7 @@ export class SubscriberTransfersController {
     return this.transfers.export(membership, user, input);
   }
 
+  /** Subscriber imports for everyone who can import; the rest only for people who can export. */
   @Get('history')
   @Header('Cache-Control', 'private, no-store')
   @Throttle({ default: { limit: 30, ttl: 60_000 } })

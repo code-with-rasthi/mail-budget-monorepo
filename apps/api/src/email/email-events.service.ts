@@ -45,7 +45,8 @@ function eligibleLink(value: unknown): string | null {
 /**
  * Reads SES delivery, open, click, bounce and complaint events from the queue and
  * records them against the newsletter send and subscriber, matched by SES message id.
- * A hard bounce or a spam complaint stops all further email to that subscriber.
+ * A hard bounce or a spam complaint stops all further email to that subscriber, also
+ * when it comes from their welcome email; nothing else is kept for welcome emails.
  * Events for other email (sign-in links, test emails) have no delivery row and are dropped.
  */
 @Injectable()
@@ -133,7 +134,7 @@ export class EmailEventsService
         },
       },
     });
-    if (!delivery) return;
+    if (!delivery) return this.recordWelcome(event, messageId, now);
     // Respect a current opt-out as well as a send originally prepared without tracking.
     const tracking = delivery.send.publication.emailSettings;
     if (
@@ -151,7 +152,7 @@ export class EmailEventsService
     let type: EmailEventType;
     let counter: keyof Prisma.EmailSendUpdateInput;
     let url: string | null = null;
-    let subscriberStatus: 'BOUNCED' | 'COMPLAINED' | null = null;
+    const subscriberStatus = suppression(event);
     let timestamp: string | undefined;
     switch (event.eventType) {
       case 'Delivery':
@@ -172,18 +173,15 @@ export class EmailEventsService
         if (!url) return;
         break;
       case 'Bounce':
+        if (!subscriberStatus) return;
         timestamp = event.bounce?.timestamp;
-        // Transient bounces (a full mailbox) are retried by SES; only permanent ones count.
-        if (event.bounce?.bounceType !== 'Permanent') return;
         type = 'BOUNCED';
         counter = 'bounceCount';
-        subscriberStatus = 'BOUNCED';
         break;
       case 'Complaint':
         timestamp = event.complaint?.timestamp;
         type = 'COMPLAINED';
         counter = 'complaintCount';
-        subscriberStatus = 'COMPLAINED';
         break;
       default:
         return; // Send, Reject, DeliveryDelay, RenderingFailure: nothing to show yet
@@ -235,10 +233,38 @@ export class EmailEventsService
           data: { [counter]: { increment: 1 } },
         });
       if (subscriberStatus)
-        await tx.subscriber.updateMany({
-          where: { id: subscriberId, status: 'ACTIVE' },
-          data: { status: subscriberStatus, unsubscribedAt: now },
-        });
+        await suppress(tx, subscriberId, subscriberStatus, now);
     });
   }
+
+  private async recordWelcome(event: SesEvent, messageId: string, now: Date) {
+    const status = suppression(event);
+    if (!status) return;
+    const welcome = await this.prisma.welcomeEmail.findUnique({
+      where: { messageId },
+      select: { subscriberId: true },
+    });
+    if (welcome)
+      await suppress(this.prisma, welcome.subscriberId, status, now);
+  }
+}
+
+/** What an event does to the subscriber, if anything. */
+function suppression(event: SesEvent): 'BOUNCED' | 'COMPLAINED' | null {
+  // Transient bounces (a full mailbox) are retried by SES; only permanent ones count.
+  if (event.eventType === 'Bounce')
+    return event.bounce?.bounceType === 'Permanent' ? 'BOUNCED' : null;
+  return event.eventType === 'Complaint' ? 'COMPLAINED' : null;
+}
+
+function suppress(
+  tx: Prisma.TransactionClient,
+  subscriberId: string,
+  status: 'BOUNCED' | 'COMPLAINED',
+  now: Date,
+) {
+  return tx.subscriber.updateMany({
+    where: { id: subscriberId, status: 'ACTIVE' },
+    data: { status, unsubscribedAt: now },
+  });
 }

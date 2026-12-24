@@ -6,6 +6,7 @@ import { InvitationMailer } from './invitation-mailer.js';
 import {
   AcceptInvitationController,
   InvitationsController,
+  OwnershipController,
   MembersController,
 } from './members.controller.js';
 import { MembersService } from './members.service.js';
@@ -15,6 +16,7 @@ import { MembersService } from './members.service.js';
   controllers: [
     MembersController,
     InvitationsController,
+    OwnershipController,
     AcceptInvitationController,
   ],
   providers: [MembersService, InvitationsService, InvitationMailer],

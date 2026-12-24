@@ -4,7 +4,7 @@ How a saved segment's readers are listed and how its engagement is measured. The
 
 ## Reads
 
-Paths are relative to `/v1/publications/:publicationId`. All three need `subscribers.manage` (owner or admin), send `Cache-Control: private, no-store` and write nothing.
+Paths are relative to `/v1/publications/:publicationId`. All three need `subscribers.manage` (Member, Admin or Owner), send `Cache-Control: private, no-store` and write nothing.
 
 | Route | Returns |
 | --- | --- |
@@ -97,7 +97,7 @@ GET /segments/:empty/members?q=                  200  {"items":[],"next":null}
 GET /segments/:sixty/members?q=                  200  50 items, next = the last one's ID
 GET /segments/:sixty/members?after=<next>        200  10 items, next = null
 GET /segments/:id/members   signed out           401  unauthorized
-  as an editor                                   403  forbidden
+  as a Contributor                               403  forbidden
   through another publication                    404  segment_not_found
 GET /segments/:foreign/members                   404  segment_not_found
 GET /segments/:id/members?after=nope             400  validation_failed, path "after"

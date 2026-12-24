@@ -1,16 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Interval } from '@nestjs/schedule';
-import { GetAccountCommand, SESv2Client } from '@aws-sdk/client-sesv2';
-import { Mailer, MailError } from '@nestjs/mail';
+import { Mailer } from '@nestjs/mail';
 import type { Membership } from '../access/access.decorators.js';
 import { AssetsService } from '../assets/assets.service.js';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
 import type { Prisma, PostAudience } from '../generated/prisma/client.js';
-import { byline, writerDraftScope } from '../posts/post-rules.js';
+import { byline } from '../posts/post-rules.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { UnsubscribeTokens } from '../subscribers/unsubscribe-tokens.js';
 import { EmailConfig } from './email.config.js';
 import {
   NewsletterRenderer,
@@ -18,7 +16,15 @@ import {
   type RenderInput,
   type RenderPost,
 } from './newsletter-renderer.js';
+import { SendPacer } from './send-pacer.js';
 import { SenderDomainsService, type Sender } from './sender-domains.service.js';
+import {
+  escapeHtml,
+  mailErrorMessage,
+  personalize,
+  SubscriberMailer,
+  type Recipient,
+} from './subscriber-mailer.js';
 
 const BATCH = 50;
 const LEASE_MS = 2 * 60_000;
@@ -82,7 +88,6 @@ const SEND_VIEW = {
 export class NewslettersService {
   private readonly logger = new Logger(NewslettersService.name);
   private working = false;
-  private sendRate: number | null = null;
   private readonly siteDomain: string;
 
   constructor(
@@ -91,7 +96,8 @@ export class NewslettersService {
     private readonly config: EmailConfig,
     private readonly senders: SenderDomainsService,
     private readonly renderer: NewsletterRenderer,
-    private readonly tokens: UnsubscribeTokens,
+    private readonly subscriberMailer: SubscriberMailer,
+    private readonly pacer: SendPacer,
     private readonly assets: AssetsService,
     env: ConfigService<Env, true>,
   ) {
@@ -190,7 +196,6 @@ export class NewslettersService {
           id: postId,
           publicationId: m.publicationId,
           deletedAt: null,
-          ...writerDraftScope(m),
         },
         select: {
           id: true,
@@ -382,9 +387,8 @@ export class NewslettersService {
         data: batch.map((s) => ({ sendId, subscriberId: s.id })),
         skipDuplicates: true,
       });
-      const pace = 1000 / (await this.rate());
       for (const subscriber of batch) {
-        const started = Date.now();
+        await this.pacer.turn();
         const result = await this.deliver(send, from, subscriber);
         if (result.ok) {
           streak = 0;
@@ -420,8 +424,6 @@ export class NewslettersService {
               `Stopped after ${streak} emails in a row failed: ${result.error}`,
             );
         }
-        const wait = pace - (Date.now() - started);
-        if (wait > 0) await sleep(wait);
       }
     }
 
@@ -549,45 +551,20 @@ export class NewslettersService {
       replyTo: string | null;
     },
     from: { name: string; address: string },
-    subscriber: {
-      id: string;
-      email: string;
-      name: string | null;
-      subscribedAt: Date;
-    },
+    subscriber: Recipient,
   ): Promise<{ ok: true; messageId: string } | { ok: false; error: string }> {
-    const token = await this.tokens.sign({
-      subscriberId: subscriber.id,
-      publicationId: send.publicationId,
-      subscribedAt: subscriber.subscribedAt,
-    });
-    const page = new URL('/unsubscribe', this.config.webOrigin);
-    page.searchParams.set('token', token);
-    const oneClick = new URL(
-      '/v1/public/unsubscribe/one-click',
-      this.config.apiUrl,
-    );
-    oneClick.searchParams.set('token', token);
-    const firstName = subscriber.name?.trim().split(/\s+/)[0] ?? null;
     try {
-      const result = await this.mailer.send({
-        from,
-        ...(send.replyTo ? { replyTo: send.replyTo } : {}),
-        to: subscriber.email,
-        subject: personalize(send.subject, firstName, false),
-        html: personalize(send.html!, firstName, true).replaceAll(
-          '{{unsubscribe_url}}',
-          escapeHtml(page.href),
-        ),
-        headers: {
-          'List-Unsubscribe': `<${oneClick.href}>`,
-          'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+      const messageId = await this.subscriberMailer.send(
+        {
+          publicationId: send.publicationId,
+          from,
+          replyTo: send.replyTo,
+          subject: send.subject,
+          html: send.html!,
         },
-      });
-      return {
-        ok: true,
-        messageId: result.providerMessageId ?? result.messageId,
-      };
+        subscriber,
+      );
+      return { ok: true, messageId };
     } catch (err) {
       return { ok: false, error: mailErrorMessage(err) };
     }
@@ -717,28 +694,6 @@ export class NewslettersService {
     this.logger.warn(`Send ${sendId} failed: ${message}`);
   }
 
-  /** SES's sending rate for this account: 1 a second in the sandbox, 14+ in production. */
-  private async rate() {
-    if (this.sendRate !== null) return this.sendRate;
-    this.sendRate = 10;
-    if (this.config.mode === 'ses') {
-      try {
-        const account = await new SESv2Client({
-          region: this.config.region!,
-        }).send(new GetAccountCommand({}));
-        // Leave room for sign-in and test emails sent at the same time.
-        this.sendRate = Math.max(
-          1,
-          Math.floor((account.SendQuota?.MaxSendRate ?? 1) * 0.8),
-        );
-      } catch (err) {
-        this.logger.warn(`Couldn't read the SES send rate: ${String(err)}`);
-        this.sendRate = 1;
-      }
-    }
-    return this.sendRate;
-  }
-
   private requireSending() {
     if (this.config.mode === 'off')
       throw apiError(
@@ -775,24 +730,6 @@ function list<T>(value: unknown): T[] {
   return Array.isArray(value) ? (value as T[]) : [];
 }
 
-export function personalize(
-  text: string,
-  firstName: string | null,
-  html: boolean,
-) {
-  const name = firstName || 'there';
-  return text.replaceAll('{{first_name}}', html ? escapeHtml(name) : name);
-}
-
-export function escapeHtml(value: string) {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
-
 /** Stored as `"Name" <address>` on the send, so a later settings change doesn't affect it. */
 export function formatFrom(sender: Sender) {
   return `${JSON.stringify(sender.name.replace(/[\r\n]/g, ' '))} <${sender.address}>`;
@@ -802,13 +739,4 @@ export function parseFrom(value: string): { name: string; address: string } {
   const match = /^(".*") <([^<>]+)>$/.exec(value);
   if (!match) return { name: '', address: value };
   return { name: JSON.parse(match[1]) as string, address: match[2] };
-}
-
-function mailErrorMessage(err: unknown) {
-  if (err instanceof MailError) return err.message;
-  return err instanceof Error ? err.message : String(err);
-}
-
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }

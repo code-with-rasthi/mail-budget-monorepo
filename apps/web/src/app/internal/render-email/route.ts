@@ -1,12 +1,13 @@
 import { timingSafeEqual } from "node:crypto";
 import { prepareArticleEmail } from "@/content/email-template";
 import { toArticle, type ApiFullPost } from "@/content/remote-post";
+import { renderWelcomeEmail, type SavedWelcomeEmail } from "@/content/welcome-email";
 import type { EmailFooterPublication } from "@/puck/newsletter/footer";
 import type { NewsletterData } from "@/puck/newsletter/model";
 
 /**
- * Renders a newsletter for the API's sender, with the same code as the editor's email
- * preview. The API and this app run in the same task; RENDER_TOKEN keeps the route
+ * Renders a newsletter or welcome email for the API's sender, with the same code as the
+ * editor's email preview. The API and this app run in the same task; RENDER_TOKEN keeps the route
  * private (outside production it may be left unset).
  *
  * Personal parts are left as {{unsubscribe_url}} and {{first_name}}: the API renders a
@@ -23,11 +24,22 @@ interface RenderRequest {
   baseUrl: string;
 }
 
+interface WelcomeRequest {
+  welcome: SavedWelcomeEmail;
+  publication: EmailFooterPublication;
+  baseUrl: string;
+}
+
 export async function POST(request: Request) {
   if (!authorized(request.headers.get("authorization")))
     return Response.json({ message: "Not found" }, { status: 404 });
 
-  const input = (await request.json().catch(() => null)) as RenderRequest | null;
+  const input = (await request.json().catch(() => null)) as
+    | (RenderRequest & { welcome?: never })
+    | (WelcomeRequest & { post?: never })
+    | null;
+  if (input?.welcome && typeof input.baseUrl === "string")
+    return rendered(() => renderWelcomeEmail(input.welcome, input.publication, input.baseUrl));
   if (!input?.post || typeof input.post !== "object" || typeof input.baseUrl !== "string")
     return Response.json({ message: "Invalid render request" }, { status: 400 });
 
@@ -44,12 +56,18 @@ export async function POST(request: Request) {
       },
       { status: 422 },
     );
-  try {
-    const email = prepareArticleEmail(article, template, input.baseUrl, new Date().toISOString(), {
+  return rendered(() =>
+    prepareArticleEmail(article, template, input.baseUrl, new Date().toISOString(), {
       publication: input.publication,
       postUrl: input.postUrl,
       unsubscribeUrl: "{{unsubscribe_url}}",
-    });
+    }),
+  );
+}
+
+function rendered(render: () => { html: string; subject: string; preheader: string }) {
+  try {
+    const email = render();
     return Response.json(
       { html: email.html, subject: email.subject, preheader: email.preheader },
       { headers: { "Cache-Control": "no-store" } },

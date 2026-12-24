@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { can } from "@/dashboard/access";
 import {
   commitSubscriberTransfer, exportSubscriberTransfer, inspectSubscriberCsv,
   listSubscriberTransfers, previewSubscriberTransfer,
@@ -13,7 +14,7 @@ import { Button, Field, Modal } from "./ui";
 import s from "./dashboard.module.css";
 import styles from "./subscriber-transfers.module.css";
 
-type Publication = { id: string; name: string; slug: string };
+type Publication = { id: string; name: string; slug: string; permissions?: string[] };
 type Inspection = Awaited<ReturnType<typeof inspectSubscriberCsv>>;
 type Problem = { message: string; signIn: boolean };
 
@@ -162,7 +163,7 @@ export function SubscriberImportDialog({ publication, close, refresh }: {
               <Field label="Import type">
                 <select value={mode} onChange={(event) => setMode(event.target.value as TransferMode)}>
                   <option value="audience">Add free subscribers</option>
-                  <option value="suppression">Apply a do-not-send list</option>
+                  {can(publication, "subscribers.suppress") && <option value="suppression">Apply a do-not-send list</option>}
                 </select>
               </Field>
               <Field label="CSV file" hint="UTF-8 CSV, up to 1 MB and 10,000 data rows.">

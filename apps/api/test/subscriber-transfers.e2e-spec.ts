@@ -5,6 +5,8 @@ import type { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { setupApp } from '../src/setup.js';
+import type { AuthUser } from '../src/auth/token.service.js';
+import { SubscriberTransfersService } from '../src/subscribers/subscriber-transfers.service.js';
 
 const suffix = 'subscriber-test-' + Date.now().toString(36);
 const origin = process.env.WEB_ORIGIN ?? 'http://localhost:3000';
@@ -21,7 +23,7 @@ describe('Subscriber transfers (e2e)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
   let owner: TestUser;
-  let editor: TestUser;
+  let editor: TestUser; // shown as Member
   let admin: TestUser;
   let publicationId: string;
   let otherId: string;
@@ -97,7 +99,6 @@ describe('Subscriber transfers (e2e)', () => {
     const input = upload('email,name\nreader@example.test,"Lee, Kai"', {
       mapping: { email: 0, name: 1 },
     });
-    await post(editor, path + '/preview', input).expect(403);
     await post(
       owner,
       path + '/preview',
@@ -193,9 +194,80 @@ describe('Subscriber transfers (e2e)', () => {
     expect(older.body.code).toBe('transfer_sign_in_required');
     await prisma.publicationMember.update({
       where: { publicationId_userId: { publicationId, userId: admin.id } },
-      data: { role: 'EDITOR' },
+      data: { role: 'WRITER' },
     });
     await post(admin, commit, { ...input, confirmed: true }).expect(403);
+    await prisma.publicationMember.update({
+      where: { publicationId_userId: { publicationId, userId: admin.id } },
+      data: { role: 'ADMIN' },
+    });
+  });
+
+  it('lets a member import but never export, and shows them no export receipts', async () => {
+    const input = upload('email\nfrom-member@example.test');
+    const preview = await post(editor, path + '/preview', input).expect(200);
+    await post(editor, path + '/' + preview.body.id + '/commit', {
+      ...input,
+      confirmed: true,
+    }).expect(200);
+    for (const audience of ['eligible', 'records'])
+      await post(editor, path + '/export', { format: 'generic', audience }).expect(403);
+
+    const history = async (user: typeof owner) => {
+      const { body } = await request(app.getHttpServer())
+        .get(path + '/history')
+        .set('Cookie', user.cookie)
+        .expect(200);
+      return new Set(body.map((item: { operation: string }) => item.operation));
+    };
+    expect(await history(owner)).toEqual(
+      new Set(['audience', 'suppression', 'export', 'export_records']),
+    );
+    expect(await history(editor)).toEqual(new Set(['audience']));
+  });
+
+  it('keeps do-not-send lists for admins, also when the role changed after the preview', async () => {
+    const block = upload('email\nblock-me@example.test', { mode: 'suppression' });
+    await post(editor, path + '/preview', block).expect(403);
+
+    const setRole = (role: 'ADMIN' | 'EDITOR') =>
+      prisma.publicationMember.update({
+        where: { publicationId_userId: { publicationId, userId: editor.id } },
+        data: { role },
+      });
+    await setRole('ADMIN');
+    const preview = await post(editor, path + '/preview', block).expect(200);
+    await setRole('EDITOR');
+    // Straight to the service: the route allows only a few confirmations a minute.
+    const session = await prisma.session.findFirstOrThrow({ where: { userId: editor.id } });
+    const commit = (mode: 'suppression' | 'audience') =>
+      app.get(SubscriberTransfersService).commit(
+        { publicationId, userId: editor.id, role: 'ADMIN' },
+        { id: editor.id, sessionId: session.id } as AuthUser,
+        preview.body.id,
+        { ...block, mode } as Parameters<SubscriberTransfersService['commit']>[3],
+      );
+    await expect(commit('suppression')).rejects.toMatchObject({ status: 403 });
+    // Naming it a subscriber import doesn't get around the check.
+    await expect(commit('audience')).rejects.toMatchObject({ status: 409 });
+    expect(
+      await prisma.subscriber.count({
+        where: { publicationId, email: 'block-me@example.test' },
+      }),
+    ).toBe(0);
+  });
+
+  it('rechecks a role lost after the request was let in', async () => {
+    // As if the member was still an admin when the guard checked.
+    const transfers = app.get(SubscriberTransfersService);
+    const session = await prisma.session.findFirstOrThrow({ where: { userId: editor.id } });
+    const user = { id: editor.id, sessionId: session.id } as AuthUser;
+    await expect(
+      transfers.export({ publicationId, userId: editor.id, role: 'ADMIN' }, user, {
+        format: 'generic',
+        audience: 'eligible',
+      }),
+    ).rejects.toMatchObject({ status: 403 });
   });
 
   it('keeps transfer history publication-scoped and does not return CSV content', async () => {

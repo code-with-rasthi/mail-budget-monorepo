@@ -408,12 +408,11 @@ describe('Segment members and analytics', () => {
       const { headers } = await api('get', target).expect(200);
       expect(headers['cache-control']).toBe('private, no-store');
     }
-    for (const role of ['EDITOR', 'WRITER'] as const) {
-      const denied = await publication(role);
-      await fails(403, at(denied, ''));
-      await fails(403, at(denied));
-      await fails(403, at(denied, '/' + id + '/members'));
-    }
+    const denied = await publication('WRITER');
+    await fails(403, at(denied, ''));
+    await fails(403, at(denied));
+    await fails(403, at(denied, '/' + id + '/members'));
+    expect(await get(at(await publication('EDITOR'), ''))).toEqual([]);
     const admin = await publication('ADMIN');
     expect(await get(at(admin, ''))).toEqual([]);
     for (const target of [at(admin), path + '/' + randomUUID()]) {

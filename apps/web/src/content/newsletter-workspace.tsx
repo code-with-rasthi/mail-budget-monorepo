@@ -55,7 +55,7 @@ import { ArticleHeaderContext, EmailArticleContext, EmailBodyMountContext, Email
 import { BodyInspector } from "./body-inspector";
 import type { BodyProps } from "./model";
 import { useWorkspace } from "../components/editor/workspace-store";
-import { loadRemoteWorkspace, type RemoteLoad } from "../components/editor/remote-workspace";
+import { loadArticleWebsite, loadRemoteWorkspace, type RemoteLoad } from "../components/editor/remote-workspace";
 import { WebsitePreview } from "../components/editor/website-preview";
 import { EmailPreview } from "../components/editor/email-preview";
 import { EditorLoading } from "../components/editor/editor-loading";
@@ -167,6 +167,7 @@ export function ContentEditor() {
   const [site, setSite] = useState<{ publicationId: string; result: RemoteLoad }>();
   const remote = state?.remote;
   const publicationId = remote?.publicationId;
+  const canEditWebsite = remote?.canEditWebsite ?? true;
   const remoteSite = site?.publicationId === publicationId ? site?.result : undefined;
   const articleWebsite = publicationId
     ? remoteSite?.state === "ready" ? remoteSite.workspace : undefined
@@ -202,11 +203,11 @@ export function ContentEditor() {
   useEffect(() => {
     if (!publicationId) return;
     let active = true;
-    void loadRemoteWorkspace(publicationId).then((result) => {
+    void (canEditWebsite ? loadRemoteWorkspace : loadArticleWebsite)(publicationId).then((result) => {
       if (active) setSite({ publicationId, result });
     });
     return () => { active = false; };
-  }, [publicationId]);
+  }, [publicationId, canEditWebsite]);
   const [sessions, setSessions] = useState<Record<string, DocumentSessions>>({});
   const [startOpen, setStartOpen] = useState(false);
   const [nameDialog, setNameDialog] = useState<{
@@ -479,7 +480,7 @@ export function ContentEditor() {
           .then((result) =>
             setMessage(
               result === "review"
-                ? "Sent to an editor for review."
+                ? "Sent for review. A Member can publish it."
                 : "Post published." +
                     (emails ? " It’s now being emailed to your active subscribers." : ""),
             ),
@@ -643,6 +644,7 @@ export function ContentEditor() {
           publicationPosts={remotePreviewPosts}
           parts={articleWebsite?.parts ?? { header: { root: {}, content: [] }, footer: { root: {}, content: [] } }}
           pages={articleWebsite?.pages ?? []}
+          articleOnly={!canEditWebsite}
           onClose={() => setPreview(null)}
         />
       )}
@@ -1475,7 +1477,9 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
               {props.welcome ? props.welcome.saving ? "Saving…" : "Save welcome email" : props.template
                 ? "Save template"
                 : props.remote
-                  ? !props.remote.canPublish
+                  ? props.remote.viewOnly
+                    ? "View only"
+                    : !props.remote.canPublish
                     ? props.remote.inReview
                       ? "In review"
                       : "Send for review"
@@ -1795,6 +1799,12 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                     {!web && props.layoutEditor.canvasOutlet}
                     <Puck.Preview />
                   </>
+                ) : props.remote?.viewOnly ? (
+                  <div className={styles.emptyBody}>
+                    <h2>You can view this post, but not change it</h2>
+                    <p>It has been published, so only a Member, an Admin or the Owner can edit it.</p>
+                    <button onClick={() => props.onPreview(props.view, current)}>Preview the post</button>
+                  </div>
                 ) : (
                   <div className={styles.emptyBody}>
                     <h2>Editing is paused</h2>
@@ -2038,14 +2048,14 @@ function NewsletterDetails(props: Extract<InterfaceProps, { welcome?: never }>) 
                   publicationId={props.remote.publicationId}
                   postId={props.remote.postId}
                   published={props.remote.everPublished}
+                  canReadResults={props.remote.canReadResults}
                 />
               )}
-              {props.remote.postId && (
+              {props.remote.postId && props.remote.canEditSettings && (
                 <MissingReplyNote
                   publicationId={props.remote.publicationId}
                   sendEmail={article.sendEmail}
                   everPublished={props.remote.everPublished}
-                  canEditSettings={props.remote.canEditSettings}
                 />
               )}
             </fieldset>

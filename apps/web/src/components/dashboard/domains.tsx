@@ -175,7 +175,7 @@ export function DomainsScreen() {
       <SendingSection canManage={canManage} />
 
       {!canManage && (
-        <p className={s.domainNote}>Only owners and admins can add or remove domains.</p>
+        <p className={s.domainNote}>Only Admins and the Owner can add or remove domains.</p>
       )}
 
       {adding && (

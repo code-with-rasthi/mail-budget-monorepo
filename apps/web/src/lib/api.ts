@@ -1,3 +1,5 @@
+import { refreshSession } from "./session-refresh";
+
 /**
  * Small client for the Publinn API (apps/api). The session lives in
  * HttpOnly cookies set by the API, so every request sends credentials, and a
@@ -46,11 +48,10 @@ export async function api<T>(
   try {
     res = await send();
     if (res.status === 401 && !NO_REFRESH.includes(path)) {
-      const refreshed = await fetch(API_URL + "/v1/auth/refresh", {
-        method: "POST",
-        credentials: "include",
-      });
-      if (refreshed.ok) res = await send();
+      const session = await refreshSession(API_URL);
+      if (session === "renewed") res = await send();
+      // Don't report a 401 for this: callers would send the person to the login page.
+      if (session === "unavailable") throw new Error("Couldn't renew the session");
     }
   } catch {
     throw new ApiError(

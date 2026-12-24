@@ -308,7 +308,7 @@ describe('Newsletters by email (e2e)', () => {
       expect(bobRow.status).toBe('BOUNCED');
     });
 
-    it('emails a team invitation, and a writer can only test their own drafts', async () => {
+    it('emails a team invitation, and a contributor can test any post but not see results', async () => {
       const email = `writer@${runId}.test`;
       const invite = await as
         .post(`${base}/invitations`, { email, role: 'WRITER', sendEmail: true })
@@ -319,6 +319,7 @@ describe('Newsletters by email (e2e)', () => {
         address: `no-reply@${app.get(EmailConfig).platformDomain}`,
       });
       expect(mail.text).toContain(invite.body.acceptUrl);
+      expect(mail.text).toContain('as a Contributor.');
       expect(mail.html).toBeFalsy(); // SES would rewrite the secret link
 
       const signup = await api()
@@ -347,7 +348,11 @@ describe('Newsletters by email (e2e)', () => {
       await api()
         .post(`${base}/posts/${postId}/test-email`)
         .set('Cookie', writer)
-        .expect(404);
+        .expect(200);
+      await api()
+        .get(`${base}/email-sends?postId=${postId}`)
+        .set('Cookie', writer)
+        .expect(403);
       const own = await api()
         .post(`${base}/posts`)
         .set('Cookie', writer)

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
-import { toPublication, useAccount } from "@/dashboard/account";
+import { canEditPublication, toPublication, useAccount } from "@/dashboard/account";
 import { DEFAULT_EMAIL_TEMPLATE_ID } from "@/dashboard/data";
 import { makeId, type Publication } from "@/dashboard/model";
 import { useDashboard } from "@/dashboard/store";
@@ -220,7 +220,9 @@ function PublicationCard({ publication, overview, selected, onOpen }: {
           <Link href="/dashboard" className={s.button + " " + (selected ? s.secondary : s.soft)} onClick={onOpen}>
             {selected ? "Currently open" : "Open"}
           </Link>
-          <Link href={settingsHref} className={s.button + " " + s.secondary} onClick={onOpen}>Settings</Link>
+          {canEditPublication(publication) && (
+            <Link href={settingsHref} className={s.button + " " + s.secondary} onClick={onOpen}>Settings</Link>
+          )}
         </div>
       </div>
     </Panel>

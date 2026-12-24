@@ -89,7 +89,7 @@ describe('Segment membership', () => {
     });
     return calculatedAt;
   };
-  async function publication(role: 'OWNER' | 'EDITOR' = 'OWNER') {
+  async function publication(role: 'OWNER' | 'WRITER' = 'OWNER') {
     const id = randomUUID();
     publications.push(id);
     await db.publication.create({
@@ -548,14 +548,14 @@ describe('Segment membership', () => {
   it('checks access and never touches another publication', async () => {
     const segment = await create('Scoped');
     const other = await publication();
-    const editor = await publication('EDITOR');
+    const contributor = await publication('WRITER');
     const outsider = await db.subscriber.create({
       data: { publicationId: other, email: 'other@example.test', tier: 'PAID' },
     });
     const url = (id: string, segmentId = segment.id) =>
       `/v1/publications/${id}/segments/${segmentId}/recalculate`;
     await request(app.getHttpServer()).post(url(publicationId)).expect(401);
-    await api('post', url(editor)).expect(403);
+    await api('post', url(contributor)).expect(403);
     await api('post', url(publicationId, 'invalid')).expect(400);
     for (const target of [
       url(other),

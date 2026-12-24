@@ -1,0 +1,118 @@
+/** What each role is called and which parts of the dashboard it opens. The API enforces the same rules. */
+
+export type RoleLabel = "Owner" | "Admin" | "Member" | "Contributor";
+export type ApiRole = "OWNER" | "ADMIN" | "EDITOR" | "WRITER";
+
+/** The API keeps its stored role names; people see these. */
+export const ROLE_LABELS: Record<ApiRole, RoleLabel> = {
+  OWNER: "Owner",
+  ADMIN: "Admin",
+  EDITOR: "Member",
+  WRITER: "Contributor",
+};
+
+export const roleLabel = (apiRole: string): RoleLabel =>
+  ROLE_LABELS[apiRole.toUpperCase() as ApiRole] ?? "Contributor";
+
+/** The roles someone can be invited to or changed to, with one line on what each adds. */
+export const ASSIGNABLE_ROLES: { value: Exclude<ApiRole, "OWNER">; label: RoleLabel; summary: string }[] = [
+  { value: "WRITER", label: "Contributor", summary: "Writes and edits drafts, but can’t publish." },
+  { value: "EDITOR", label: "Member", summary: "Also publishes, and runs the website, subscribers and settings." },
+  { value: "ADMIN", label: "Admin", summary: "Also manages the team, domains and subscriber exports." },
+];
+
+/** Whether the signed-in person may do something here. Sample publications have no permissions and allow all. */
+export const can = (publication: { permissions?: string[] }, permission: string) =>
+  publication.permissions?.includes(permission) ?? true;
+
+interface NavLink {
+  label: string;
+  href: string;
+  icon: string;
+  /** The permission the page needs; none means everyone. */
+  needs?: string;
+}
+
+export const navigation: { group: string; links: NavLink[] }[] = [
+  {
+    group: "Main",
+    links: [
+      { label: "Dashboard", href: "/dashboard", icon: "grid" },
+      { label: "Posts", href: "/dashboard/posts", icon: "posts", needs: "posts.edit" },
+      { label: "Subscribers", href: "/dashboard/subscribers", icon: "users", needs: "subscribers.manage" },
+    ],
+  },
+  {
+    group: "Website",
+    links: [
+      { label: "Website", href: "/dashboard/website", icon: "globe", needs: "website.edit" },
+      { label: "Web Templates", href: "/dashboard/web-templates", icon: "template", needs: "website.edit" },
+    ],
+  },
+  {
+    group: "Email",
+    links: [
+      { label: "Email", href: "/dashboard/email", icon: "mail", needs: "publication.update" },
+      { label: "Email Templates", href: "/dashboard/email-templates", icon: "template", needs: "templates.edit" },
+    ],
+  },
+  {
+    group: "Manage",
+    links: [
+      { label: "Domains", href: "/dashboard/domains", icon: "domain", needs: "domains.manage" },
+      { label: "Publications", href: "/dashboard/publications", icon: "publication" },
+      { label: "Settings", href: "/dashboard/settings", icon: "settings", needs: "publication.update" },
+    ],
+  },
+];
+
+const links = navigation.flatMap((group) => group.links);
+
+export const pageTitle = (pathname: string) => links.find((link) => link.href === pathname)?.label;
+
+/** Whether the signed-in person may open a dashboard page. Pages without a rule are open to everyone. */
+export function canOpen(publication: { permissions?: string[] }, pathname: string) {
+  const needs = links.find((link) => link.href === pathname)?.needs;
+  return !needs || can(publication, needs);
+}
+
+/** The menu for a role, without groups that would be empty. */
+export const navigationFor = (publication: { permissions?: string[] }) =>
+  navigation
+    .map(({ group, links: all }) => ({ group, links: all.filter((link) => canOpen(publication, link.href)) }))
+    .filter((group) => group.links.length);
+
+const SETTINGS_TABS = [
+  { value: "general", label: "General" },
+  { value: "team", label: "Team", needs: "members.manage" },
+  { value: "billing", label: "Plan & billing", needs: "members.manage" },
+  { value: "payments", label: "Payments", needs: "members.manage" },
+  { value: "notifications", label: "Notifications" },
+  { value: "welcome-email", label: "Welcome email" },
+  { value: "subscriber-onboarding", label: "Subscriber onboarding" },
+];
+
+export const isSettingsTab = (tab: string) => SETTINGS_TABS.some(({ value }) => value === tab);
+
+/** The sections of Settings a role sees. The page itself needs `publication.update`. */
+export const settingsTabsFor = (publication: { permissions?: string[] }) =>
+  SETTINGS_TABS.filter(({ needs }) => !needs || can(publication, needs)).map(({ value, label }) => ({ value, label }));
+
+interface PostState {
+  status: string;
+  publishedAt: string | null;
+  createdById?: string | null;
+}
+
+/** Contributors change posts only until the first publish. */
+export const canEditPost = (publication: { permissions?: string[] }, post: PostState) =>
+  can(publication, "posts.publish") || (post.status === "DRAFT" && !post.publishedAt);
+
+/** Contributors delete only their own posts, and only until the first publish. */
+export const canDeletePost = (
+  publication: { permissions?: string[] },
+  post: PostState,
+  userId: string,
+) =>
+  can(publication, "posts.delete") ||
+  (post.createdById === userId && post.status === "DRAFT" && !post.publishedAt);

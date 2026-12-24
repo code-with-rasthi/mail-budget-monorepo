@@ -29,7 +29,7 @@ describe('Segment management', () => {
   let cookie: string;
   const publicationId = randomUUID();
   const otherId = randomUUID();
-  const editorId = randomUUID();
+  const contributorId = randomUUID();
   const email = publicationId + '@example.test';
   const base = (id: string) => '/v1/publications/' + id + '/segments';
   const path = base(publicationId);
@@ -51,7 +51,7 @@ describe('Segment management', () => {
     cookie = cookies
       .find((item) => item.startsWith('mb_access='))!
       .split(';')[0];
-    for (const id of [publicationId, otherId, editorId]) {
+    for (const id of [publicationId, otherId, contributorId]) {
       await db.publication.create({
         data: {
           id,
@@ -61,7 +61,11 @@ describe('Segment management', () => {
             create: {
               userId: signup.body.id,
               role:
-                id === editorId ? 'EDITOR' : id === otherId ? 'ADMIN' : 'OWNER',
+                id === contributorId
+                  ? 'WRITER'
+                  : id === otherId
+                    ? 'EDITOR'
+                    : 'OWNER',
             },
           },
         },
@@ -83,7 +87,7 @@ describe('Segment management', () => {
     if (!db) return;
     try {
       await db.publication.deleteMany({
-        where: { id: { in: [publicationId, otherId, editorId] } },
+        where: { id: { in: [publicationId, otherId, contributorId] } },
       });
       await db.user.deleteMany({ where: { email } });
     } finally {
@@ -93,8 +97,8 @@ describe('Segment management', () => {
 
   it('requires subscriber management permission and scopes every operation to its publication', async () => {
     await request(app.getHttpServer()).get(path).expect(401);
-    await api('get', base(editorId)).expect(403);
-    await api('post', base(editorId))
+    await api('get', base(contributorId)).expect(403);
+    await api('post', base(contributorId))
       .send({ name: 'Denied', rules })
       .expect(403);
     await api('get', base(randomUUID())).expect(404);
@@ -589,10 +593,10 @@ describe('Segment management', () => {
     });
 
     it('rejects unauthorized, malformed and out-of-publication rules on preview and save', async () => {
-      await api('post', base(editorId) + '/preview')
+      await api('post', base(contributorId) + '/preview')
         .send(rules)
         .expect(403);
-      await api('get', base(editorId) + '/options').expect(403);
+      await api('get', base(contributorId) + '/options').expect(403);
       await api('post', url + '?limit=101')
         .send(rules)
         .expect(400);

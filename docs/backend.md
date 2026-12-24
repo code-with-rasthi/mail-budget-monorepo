@@ -39,22 +39,37 @@ Extract shared pure schemas/renderers into `packages/` when integrating the API.
 
 Use an authenticated `users` identity and publication-scoped `memberships`. An author profile is a public byline, **not an access role**. A member may have an author profile; a guest author can have a byline without a login. Public API responses must exclude emails, invitation tokens and role/security data.
 
-Proposed MVP permission matrix:
+Permission matrix. The source of truth is `apps/api/src/access/permissions.ts`; the dashboard hides what a role cannot use in `apps/web/src/dashboard/access.ts`. The database keeps the older names `EDITOR` for Member and `WRITER` for Contributor.
 
-| Capability                               | Owner | Admin           | Editor                   | Writer             |
-| ---------------------------------------- | ----- | --------------- | ------------------------ | ------------------ |
-| Read publication workspace               | Yes   | Yes             | Yes                      | Yes                |
-| Create/edit posts                        | All   | All             | All                      | Own drafts         |
-| Assign same-publication authors          | Yes   | Yes             | Yes                      | Own linked profile |
-| Publish/schedule/send posts              | Yes   | Yes             | Yes                      | Submit for review  |
-| Edit website and reusable templates      | Yes   | Yes             | Yes                      | No                 |
-| Manage author directory                  | Yes   | Yes             | Yes                      | Own name/image/bio |
-| Manage members/invitations               | Yes   | Non-owner roles | No                       | No                 |
-| Subscriber exports/imports and analytics | Yes   | Yes             | Read aggregate analytics | No                 |
-| Configure domains/senders                | Yes   | Yes             | No                       | No                 |
-| Transfer ownership/delete publication    | Yes   | No              | No                       | No                 |
+| Capability                                                | Owner | Admin            | Member | Contributor                |
+| --------------------------------------------------------- | ----- | ---------------- | ------ | -------------------------- |
+| Read the publication, posts, categories and authors       | Yes   | Yes              | Yes    | Yes                        |
+| Create, edit, preview and test posts                      | All   | All              | All    | All drafts never published |
+| Publish, unpublish and retry sends                        | Yes   | Yes              | Yes    | Send for review            |
+| Delete posts                                              | All   | All              | All    | Own drafts never published |
+| Create and edit email templates                           | Yes   | Yes              | Yes    | Yes                        |
+| Delete email templates                                    | Yes   | Yes              | Yes    | No                         |
+| Media library                                             | Yes   | Yes              | Yes    | Yes                        |
+| Manage guest authors                                      | Yes   | Yes              | Yes    | Yes                        |
+| Link author profiles to team members                      | Yes   | Yes              | Yes    | No                         |
+| Manage categories                                         | Yes   | Yes              | Yes    | No                         |
+| Website builder and web templates                         | Yes   | Yes              | Yes    | Post preview only          |
+| Publication, email, welcome email and onboarding settings | Yes   | Yes              | Yes    | No                         |
+| Reports and email send results                            | Yes   | Yes              | Yes    | No                         |
+| Subscriber list, forms and responses                      | Yes   | Yes              | Yes    | No                         |
+| Import subscribers                                        | Yes   | Yes              | Yes    | No                         |
+| Apply a do-not-send list                                  | Yes   | Yes              | No     | No                         |
+| Export subscribers                                        | Yes   | Yes              | No     | No                         |
+| Free web address, domains and sending domains             | Yes   | Yes              | No     | No                         |
+| Import content                                            | Yes   | Yes              | No     | No                         |
+| Manage members and invitations                            | Yes   | Except the Owner | No     | No                         |
+| Delete the publication, transfer ownership                | Yes   | No               | No     | No                         |
 
-Enforce this on every API operation and queued action. Membership statuses: invited, active, suspended. Invitations are single-use, expiring and tied to the invited email/publication. Only owners can grant ownership; preserve at least one active owner. Record `createdBy`, `updatedBy`, `publishedBy` and `sentBy` separately from visible authors. Cross-publication IDs must fail even when a user belongs to both publications. Reject unauthorized property updates rather than trusting hidden UI controls.
+A publication has one Owner and any number of Admins. Nobody can be invited or promoted to Owner: only the Owner can hand it over with `POST /publications/:id/transfer-ownership`, which makes the old Owner an Admin in the same transaction. An old pending Owner invitation joins as Admin. Publications that already had several Owners keep them all until an Owner changes that.
+
+Contributors cannot edit a post once it has been published, because a queued or retried email can still read the post's current email template. They can view, preview and test it.
+
+Enforce this on every API operation and queued action. Membership statuses: invited, active, suspended. Invitations are single-use, expiring and tied to the invited email/publication. Preserve at least one active Owner. Record `createdBy`, `updatedBy`, `publishedBy` and `sentBy` separately from visible authors. Cross-publication IDs must fail even when a user belongs to both publications. Reject unauthorized property updates rather than trusting hidden UI controls.
 
 An editor chooses ordered `authorIds` (MVP maximum 10). The API validates all profiles belong to the post's publication, are active and are assignable by that member. Store ordering in `post_authors`. Require at least one author before publish/send. A profile contains `id`, `publicationId`, optional `userId`, `displayName`, `avatarAssetId`/resolved `avatarUrl`, `bio`, status and timestamps. No image is required: show initials; broken images also fall back to initials.
 
@@ -103,7 +118,7 @@ Global authenticated endpoints: current account, memberships/publications, creat
 
 ### Subscriber CSV transfers
 
-In the Subscribers dashboard, owners and admins can import Generic CSV or beehiiv files, apply a separate do-not-send list, export eligible free readers or audience records, and view recent transfer receipts. Apply the Prisma migration before enabling the dashboard on an existing database. Set `SUBSCRIBER_TRANSFERS_ENABLED=false` and restart the API to pause transfers. Completed receipts remain available.
+In the Subscribers dashboard, Members and above can import Generic CSV or beehiiv files and view recent subscriber import receipts. Only Admins and the Owner can apply a separate do-not-send list, export eligible free readers or audience records, and see those receipts. Apply the Prisma migration before enabling the dashboard on an existing database. Set `SUBSCRIBER_TRANSFERS_ENABLED=false` and restart the API to pause transfers. Completed receipts remain available.
 
 The API checks publication permissions on every transfer request and the dashboard origin on POST requests. Confirmations and downloads require a sign-in within the last 30 minutes. Previews expire after 30 minutes. The original CSV stays in browser memory between review and confirmation. The database stores a keyed fingerprint, approved row numbers and a receipt. Confirmation commits the bounded batch atomically and can be retried with the same preview. Imports accept up to 1 MiB and 10,000 data rows. Exports return up to 25,000 matching rows per file, with a continuation for larger audiences.
 
@@ -159,7 +174,7 @@ Provider-generated DNS records and verification checks must come from the select
 
 ## Integration sequence and acceptance checks
 
-1. **Identity and tenancy:** auth, publications, memberships/roles, author profiles and assets. Test cross-publication access, writer restrictions, invitations and last-owner protection.
+1. **Identity and tenancy:** auth, publications, memberships/roles, author profiles and assets. Test cross-publication access, role restrictions, invitations and last-owner protection.
 2. **Persistent drafts:** repositories/API for website/pages/parts, posts and saved templates; shared schema validation, versions and conflict recovery. Test template cloning isolation and independent post copies. Back up and explicitly import local drafts after authentication; validate imports, remap IDs/asset references, assign ownership, deduplicate imports and retain originals until success. Do not silently upload browser data on login.
 3. **Public website publishing:** published snapshots and domain-aware SSR, article header/body, archive search/category pagination, canonical/OG metadata. Test that unpublished drafts never appear publicly and slug changes have a redirect policy.
 4. **Subscribers and delivery:** consent/subscription confirmation, unsubscribe/suppression, verified sender, one campaign worker and webhooks. Test duplicate sends/retries, stale revisions, scheduled cancellation, unsubscribe during a queued send and profile/template edits after snapshot creation.

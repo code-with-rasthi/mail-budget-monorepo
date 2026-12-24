@@ -31,7 +31,7 @@ type Snapshot = {
   recoveryRaw?: string;
   remote?: RemoteInfo;
   /** API mode only: why the website can't be opened. */
-  blocked?: "loading" | "error";
+  blocked?: "loading" | "error" | "forbidden";
 };
 let snapshot: Snapshot | null = null;
 let repository: ReturnType<typeof createWorkspaceRepository> | undefined;
@@ -125,6 +125,8 @@ async function openRemote(publicationId: string, pageId?: string) {
     window.location.replace(publicationWebsiteHref(publicationId));
     return;
   }
+  if (loaded.state === "forbidden")
+    return emit({ workspace: null, remote: info, blocked: "forbidden", status: "Not loaded" });
   if (loaded.state === "error")
     return emit({
       workspace: null,

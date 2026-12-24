@@ -82,7 +82,7 @@ POST /segments/:id/recalculate   (nothing changed)                  200  no new 
 PATCH /segments/:id {"version":1,"name":"Paying readers","rules":…} 200  version 2, same timestamps
 POST /segments/:static/recalculate                                  400  invalid_segment_type
 POST …/another-publication/segments/:id/recalculate                 404  segment_not_found
-  as an editor                                                      403  forbidden
+  as a Contributor                                                  403  forbidden
   signed out                                                        401  unauthorized
 ```
 

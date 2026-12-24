@@ -47,6 +47,8 @@ export interface ApiAuthor {
   status?: string;
   /** From GET /authors: whether the signed-in person may put this author on a post. */
   assignable?: boolean;
+  /** Whether they may change this profile. */
+  editable?: boolean;
 }
 
 /** A post as GET /publications/:id/posts/:postId returns it. */
@@ -85,6 +87,7 @@ export function toAuthorProfile(author: ApiAuthor): AuthorProfile {
     avatarAssetId: author.avatarAssetId,
     bio: author.bio ?? "",
     ...(author.userId ? { userId: author.userId } : {}),
+    ...(author.editable === false ? { editable: false } : {}),
   };
 }
 

@@ -1,27 +1,28 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { ASSIGNABLE_ROLES, can, ROLE_LABELS, type ApiRole } from "@/dashboard/access";
 import { useAccount } from "@/dashboard/account";
+import { useApplyPublication } from "@/dashboard/apply-publication";
 import { initials } from "@/dashboard/model";
 import { useDashboard } from "@/dashboard/store";
 import { api, type ApiError } from "@/lib/api";
+import type { ApiPublication } from "@/lib/publication";
 import { Badge, Button, Field, Modal, Panel } from "./ui";
 import s from "./dashboard.module.css";
 
-const roles = { OWNER: "Owner", ADMIN: "Admin", EDITOR: "Editor", WRITER: "Writer" } as const;
-type Role = keyof typeof roles;
 type TeamMember = {
   userId: string;
   name: string | null;
   email: string;
   avatarUrl: string | null;
-  role: Role;
+  role: ApiRole;
   status: "ACTIVE" | "SUSPENDED";
   joinedAt: string;
 };
-type Invitation = { id: string; email: string; role: Role; expiresAt: string };
+type Invitation = { id: string; email: string; role: ApiRole; expiresAt: string };
 type Team = { members: TeamMember[]; invitations: Invitation[]; emailDeliveryAvailable: boolean };
-type Confirmation = { kind: "member"; member: TeamMember } | { kind: "invitation"; invitation: Invitation };
+type Confirmation = { kind: "member" | "transfer"; member: TeamMember } | { kind: "invitation"; invitation: Invitation };
 const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
 
 async function listMembers(path: string) {
@@ -37,14 +38,31 @@ async function listMembers(path: string) {
   return members;
 }
 
+const displayName = (member: TeamMember) => member.name || member.email;
+
+/** The words of the confirmation dialog. */
+function describe(confirmation: Confirmation, publicationName: string) {
+  if (confirmation.kind === "invitation")
+    return {
+      title: "Revoke invitation?",
+      text: "The invitation for " + confirmation.invitation.email + " will stop working.",
+      action: "Revoke invitation",
+    };
+  const name = displayName(confirmation.member);
+  return confirmation.kind === "transfer"
+    ? {
+        title: "Transfer ownership?",
+        text: `${name} becomes the Owner of ${publicationName}, and you become an Admin. You can’t undo this yourself: only ${name} can transfer it back.`,
+        action: "Transfer ownership",
+      }
+    : { title: "Remove team member?", text: name + " will lose access to this publication.", action: "Remove member" };
+}
+
 export function TeamSettings() {
   const { publication, notify } = useDashboard();
   const { me } = useAccount();
-  const canManage = publication.permissions?.includes("members.manage")
-    ?? (publication.role === "Owner" || publication.role === "Admin");
-  const assignable = (Object.keys(roles) as Role[]).filter((role) =>
-    role !== "OWNER" || publication.role === "Owner",
-  );
+  const canTransfer = can(publication, "publication.transfer");
+  const apply = useApplyPublication();
   const path = "/publications/" + encodeURIComponent(publication.id);
   const [team, setTeam] = useState<Team>();
   const [attempt, setAttempt] = useState(0);
@@ -52,6 +70,7 @@ export function TeamSettings() {
   const [inviteError, setInviteError] = useState("");
   const [changeError, setChangeError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [inviteRole, setInviteRole] = useState<ApiRole>("WRITER");
   const [link, setLink] = useState<{ email: string; url: string }>();
   const [confirmation, setConfirmation] = useState<Confirmation>();
 
@@ -59,17 +78,16 @@ export function TeamSettings() {
     let active = true;
     Promise.all([
       listMembers(path + "/members"),
-      canManage ? api<{ items: Invitation[]; emailDeliveryAvailable: boolean }>(path + "/invitations")
-        : { items: [], emailDeliveryAvailable: false },
+      api<{ items: Invitation[]; emailDeliveryAvailable: boolean }>(path + "/invitations"),
     ]).then(([members, { items, emailDeliveryAvailable }]) => {
       if (active) setTeam({ members, invitations: items, emailDeliveryAvailable });
     }).catch((error: ApiError) => {
       if (active) setLoadError(error.message);
     });
     return () => { active = false; };
-  }, [attempt, canManage, path]);
+  }, [attempt, path]);
 
-  async function invite(email: string, role: Role, form?: HTMLFormElement, sendEmail = false) {
+  async function invite(email: string, role: ApiRole, form?: HTMLFormElement, sendEmail = false) {
     if (busy) return;
     setBusy(true);
     setInviteError("");
@@ -84,6 +102,7 @@ export function TeamSettings() {
       }));
       setLink({ email: invitation.email, url: acceptUrl });
       form?.reset();
+      if (form) setInviteRole("WRITER");
       if (sendEmail && !emailSent) setInviteError("The email couldn’t be sent. You can share the invitation link below.");
       notify(emailSent ? "Invitation email sent." : "Invitation link created.");
     } catch (problem) {
@@ -97,7 +116,7 @@ export function TeamSettings() {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const sendEmail = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "email";
-    void invite(String(form.get("email")), form.get("role") as Role, event.currentTarget, sendEmail);
+    void invite(String(form.get("email")), inviteRole, event.currentTarget, sendEmail);
   }
 
   async function updateMember(member: TeamMember, changes: Partial<Pick<TeamMember, "role" | "status">>) {
@@ -119,11 +138,11 @@ export function TeamSettings() {
   }
 
   async function remove() {
-    if (!confirmation || busy) return;
+    if (!confirmation || confirmation.kind === "transfer" || busy) return;
     setBusy(true);
     setChangeError("");
     try {
-      if (confirmation.kind === "member") {
+      if (confirmation.kind !== "invitation") {
         await api(path + "/members/" + confirmation.member.userId, { method: "DELETE" });
         setTeam((current) => current && ({
           ...current,
@@ -147,6 +166,32 @@ export function TeamSettings() {
     }
   }
 
+  async function transferOwnership() {
+    if (confirmation?.kind !== "transfer" || busy) return;
+    const { member } = confirmation;
+    setBusy(true);
+    setChangeError("");
+    try {
+      const { owner, previousOwner } = await api<{ owner: TeamMember; previousOwner: TeamMember }>(
+        path + "/transfer-ownership",
+        { method: "POST", body: { userId: member.userId } },
+      );
+      const changed = [owner, previousOwner];
+      setTeam((current) => current && ({
+        ...current,
+        members: current.members.map((entry) => changed.find(({ userId }) => userId === entry.userId) ?? entry),
+      }));
+      setConfirmation(undefined);
+      notify(displayName(member) + " is now the Owner. You are an Admin.");
+      // This person can do less now, so the dashboard needs their new permissions.
+      await api<ApiPublication>(path).then(apply, () => window.location.reload());
+    } catch (problem) {
+      setChangeError((problem as ApiError).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function copyLink() {
     if (!link) return;
     try {
@@ -157,9 +202,11 @@ export function TeamSettings() {
     }
   }
 
+  const dialog = confirmation && describe(confirmation, publication.name);
+  const successors = team?.members.filter(({ role, status }) => role !== "OWNER" && status === "ACTIVE") ?? [];
+
   return (
     <div className={s.settingsStack}>
-      {canManage && (
         <Panel className={s.settingsPanel}>
           <h2>Invite a team member</h2>
           <p>Invitees must verify that they own the email address you enter.</p>
@@ -169,8 +216,8 @@ export function TeamSettings() {
                 <input type="email" name="email" required maxLength={254} placeholder="name@example.com" />
               </Field>
               <Field label="Role">
-                <select name="role" defaultValue="WRITER">
-                  {assignable.map((role) => <option key={role} value={role}>{roles[role]}</option>)}
+                <select value={inviteRole} onChange={(event) => setInviteRole(event.target.value as ApiRole)}>
+                  {ASSIGNABLE_ROLES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
                 </select>
               </Field>
               <div className={s.actions}>
@@ -179,6 +226,11 @@ export function TeamSettings() {
               </div>
             </fieldset>
           </form>
+          <ul className={s.settingsRoles} aria-label="What each role can do">
+            {ASSIGNABLE_ROLES.map(({ value, label, summary }) => (
+              <li key={value} data-selected={value === inviteRole}><strong>{label}</strong> {summary}</li>
+            ))}
+          </ul>
           {inviteError && <p className={s.settingsError} role="alert">{inviteError}</p>}
           {link && (
             <div className={s.settingsInviteLink}>
@@ -189,9 +241,8 @@ export function TeamSettings() {
             </div>
           )}
         </Panel>
-      )}
       <Panel className={s.settingsPanel}>
-        <h2>Members</h2>
+        <h2>Team</h2>
         {loadError ? (
           <>
             <p className={s.settingsError} role="alert">{loadError}</p>
@@ -199,19 +250,18 @@ export function TeamSettings() {
           </>
         ) : !team ? <p role="status">Loading team members…</p> : (
           <>
-            <p>{team.members.filter(({ status }) => status === "ACTIVE").length} active
-              {canManage && ` · ${team.invitations.length} pending invitations`}
+            <p>{team.members.filter(({ status }) => status === "ACTIVE").length} active · {team.invitations.length} pending invitations
             </p>
             {!team.members.length && !team.invitations.length ? (
               <div className={s.settingsEmpty}><h3>No team members yet</h3><p>Invitations and members will appear here.</p></div>
             ) : (
               <div className={s.tableScroll} role="region" aria-label="Team member list" tabIndex={0}>
                 <table className={s.table + " " + s.settingsTeamTable}>
-                  <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Joined</th>{canManage && <th scope="col">Actions</th>}</tr></thead>
+                  <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Joined</th><th scope="col">Actions</th></tr></thead>
                   <tbody>
                     {team.members.map((member) => {
-                      const name = member.name || member.email;
-                      const canChange = canManage && me.id !== member.userId && (member.role !== "OWNER" || publication.role === "Owner");
+                      const name = displayName(member);
+                      const canChange = me.id !== member.userId && (member.role !== "OWNER" || canTransfer);
                       return (
                         <tr key={member.userId}>
                           <th scope="row">
@@ -228,14 +278,15 @@ export function TeamSettings() {
                           <td>
                             {canChange ? (
                               <select className={s.select} aria-label={"Role for " + name} value={member.role} disabled={busy}
-                                onChange={(event) => void updateMember(member, { role: event.target.value as Role })}>
-                                {assignable.map((role) => <option key={role} value={role}>{roles[role]}</option>)}
+                                onChange={(event) => void updateMember(member, { role: event.target.value as ApiRole })}>
+                                {member.role === "OWNER" && <option value="OWNER">{ROLE_LABELS.OWNER}</option>}
+                                {ASSIGNABLE_ROLES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
                               </select>
-                            ) : roles[member.role]}
+                            ) : ROLE_LABELS[member.role]}
                           </td>
                           <td><Badge status={member.status === "ACTIVE" ? "Active" : "Suspended"} /></td>
                           <td>{date.format(new Date(member.joinedAt))}</td>
-                          {canManage && <td>{canChange ? (
+                          <td>{canChange ? (
                             <div className={s.actions}>
                               <Button disabled={busy} onClick={() => void updateMember(member, { status: member.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE" })}>
                                 {member.status === "ACTIVE" ? "Suspend" : "Reactivate"}
@@ -244,23 +295,21 @@ export function TeamSettings() {
                                 Remove
                               </Button>
                             </div>
-                          ) : "—"}</td>}
+                          ) : "—"}</td>
                         </tr>
                       );
                     })}
                     {team.invitations.map((invitation) => (
                       <tr key={invitation.id}>
                         <th scope="row">{invitation.email}</th>
-                        <td>{roles[invitation.role]}</td>
+                        <td>{ROLE_LABELS[invitation.role]}</td>
                         <td><Badge status="Invited" /></td>
                         <td>Expires {date.format(new Date(invitation.expiresAt))}</td>
                         <td>
-                          {(invitation.role !== "OWNER" || publication.role === "Owner") && (
-                            <div className={s.actions}>
-                              <Button disabled={busy} onClick={() => void invite(invitation.email, invitation.role)}>New link</Button>
-                              <Button disabled={busy} onClick={() => { setChangeError(""); setConfirmation({ kind: "invitation", invitation }); }}>Revoke</Button>
-                            </div>
-                          )}
+                          <div className={s.actions}>
+                            <Button disabled={busy} onClick={() => void invite(invitation.email, invitation.role)}>New link</Button>
+                            <Button disabled={busy} onClick={() => { setChangeError(""); setConfirmation({ kind: "invitation", invitation }); }}>Revoke</Button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -272,16 +321,45 @@ export function TeamSettings() {
           </>
         )}
       </Panel>
+      {canTransfer && team && (
+        <Panel className={s.settingsPanel}>
+          <h2>Transfer ownership</h2>
+          <p>A publication has one Owner. The person you choose becomes the Owner, and you become an Admin.</p>
+          {successors.length ? (
+            <form onSubmit={(event) => {
+              event.preventDefault();
+              const userId = new FormData(event.currentTarget).get("owner");
+              const member = successors.find((entry) => entry.userId === userId);
+              if (!member) return;
+              setChangeError("");
+              setConfirmation({ kind: "transfer", member });
+            }}>
+              <fieldset className={s.plainFieldset + " " + s.settingsInvite} disabled={busy}>
+                <Field label="New owner">
+                  <select name="owner" required defaultValue="">
+                    <option value="" disabled>Choose a team member</option>
+                    {successors.map((member) => (
+                      <option key={member.userId} value={member.userId}>
+                        {displayName(member)} ({ROLE_LABELS[member.role]})
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <div className={s.actions}>
+                  <Button type="submit">Transfer ownership</Button>
+                </div>
+              </fieldset>
+            </form>
+          ) : <p>Invite someone first. You can transfer ownership to anyone active on your team.</p>}
+        </Panel>
+      )}
       {confirmation && (
-        <Modal title={confirmation.kind === "member" ? "Remove team member?" : "Revoke invitation?"}
-          onClose={() => { if (!busy) setConfirmation(undefined); }}>
-          <p className={s.settingsDialogText}>{confirmation.kind === "member"
-            ? (confirmation.member.name || confirmation.member.email) + " will lose access to this publication."
-            : "The invitation for " + confirmation.invitation.email + " will stop working."}</p>
+        <Modal title={dialog!.title} onClose={() => { if (!busy) setConfirmation(undefined); }}>
+          <p className={s.settingsDialogText}>{dialog!.text}</p>
           {changeError && <p className={s.settingsError} role="alert">{changeError}</p>}
           <div className={s.formActions}>
             <Button disabled={busy} onClick={() => setConfirmation(undefined)}>Cancel</Button>
-            <Button disabled={busy} variant="danger" onClick={remove}>{confirmation.kind === "member" ? "Remove member" : "Revoke invitation"}</Button>
+            <Button disabled={busy} variant="danger" onClick={confirmation.kind === "transfer" ? transferOwnership : remove}>{dialog!.action}</Button>
           </div>
         </Modal>
       )}
