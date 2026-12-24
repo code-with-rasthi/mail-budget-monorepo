@@ -2,8 +2,11 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useDashboard } from "@/dashboard/store";
+import { useSegmentsApi } from "@/dashboard/segment-source";
 import type { ApiError } from "@/lib/api";
 import {
+  audienceChanges,
+  audienceOf,
   createPost,
   deletePost,
   newPostTemplates,
@@ -17,6 +20,7 @@ import {
   type PostRow,
 } from "@/dashboard/posts-api";
 import { Icon } from "./icon";
+import { CampaignAudiencePicker } from "./campaign-audience";
 import { Badge, Button, ChannelIcons, Empty, Field, Modal, Pagination, Panel, Search, Tabs } from "./ui";
 import s from "./dashboard.module.css";
 
@@ -28,6 +32,15 @@ export function formatPostDate(iso: string) {
     day: "numeric",
     month: "short",
     year: "numeric",
+  });
+}
+
+function formatPostListDate(iso: string) {
+  const date = new Date(iso);
+  return date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: date.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
   });
 }
 
@@ -76,13 +89,13 @@ type TemplateLoad =
   | { state: "error"; message: string };
 
 /** "New Post": creates a draft in the API, then opens it in the editor. */
-export function PostComposer({ onClose }: { onClose: () => void }) {
+export function PostComposer({ onClose, segment }: { onClose: () => void; segment?: { id: string; name: string } }) {
   const { publication } = useDashboard();
-  return <NewPostForm key={publication.id} publicationId={publication.id} onClose={onClose} />;
+  return <NewPostForm key={publication.id} publicationId={publication.id} onClose={onClose} segment={segment} />;
 }
 
-function NewPostForm({ publicationId, onClose }: { publicationId: string; onClose: () => void }) {
-  const [channels, setChannels] = useState({ publishOnWeb: true, sendEmail: true });
+function NewPostForm({ publicationId, onClose, segment }: { publicationId: string; onClose: () => void; segment?: { id: string; name: string } }) {
+  const [channels, setChannels] = useState({ publishOnWeb: !segment, sendEmail: true });
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [templates, setTemplates] = useState<TemplateLoad>({ state: "loading" });
@@ -116,6 +129,7 @@ function NewPostForm({ publicationId, onClose }: { publicationId: string; onClos
         title,
         excerpt,
         ...channels,
+        ...(segment ? { emailIncludeSegments: [segment.id] } : {}),
         emailTemplateId: templateId,
       });
       window.location.assign(postEditorHref(publicationId, post.id));
@@ -187,6 +201,7 @@ function NewPostForm({ publicationId, onClose }: { publicationId: string; onClos
             </Button>
           </div>
         )}
+        {segment && <p className={s.info}>Email audience: {segment.name}</p>}
         <ChannelChoice
           web={channels.publishOnWeb}
           email={channels.sendEmail}
@@ -280,6 +295,7 @@ export function PostsScreen() {
     <>
       <div className={`${s.toolbar} ${s.postsToolbar}`}>
         {canPublish ? <Tabs
+          label="Filter posts by status"
           value={tab}
           onChange={(v) => {
             setTab(v);
@@ -342,9 +358,9 @@ export function PostsScreen() {
                   {filtered
                     .slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
                     .map((p) => (
-                      <tr key={p.id} role="row">
+                      <tr key={p.id} role="row" data-status={p.status}>
                         <td role="cell">
-                          <div className={s.tableTitle + " " + s.postTitle} data-status={p.status}>
+                          <div className={`${s.tableTitle} ${s.postTitle}`}>
                             <button
                               onClick={() => {
                                 setError("");
@@ -353,7 +369,7 @@ export function PostsScreen() {
                             >
                               {p.title}
                             </button>
-                            <small>{p.note || p.post.byline || "Live"}</small>
+                            <small>{p.note || p.excerpt || p.post.byline || "Live"}</small>
                           </div>
                         </td>
                         <td role="cell">
@@ -370,7 +386,7 @@ export function PostsScreen() {
                         <td role="cell">
                           <span className={s.postMobileLabel}>Date</span>
                           {p.status === "Published" ? "" : "Edited "}
-                          {formatPostDate(p.date)}
+                          <time dateTime={p.date} title={formatPostDate(p.date)}>{formatPostListDate(p.date)}</time>
                         </td>
                         <td role="cell">
                           <span className={s.postMobileLabel}>Opens</span>
@@ -460,11 +476,18 @@ export function PostsScreen() {
               )
             }
           />
-          {viewing.post.sendEmail && (
-            <p className={s.info}>
-              Email sending isn’t connected yet, so publishing doesn’t email subscribers for now.
-            </p>
+          {viewing.post.sendEmail && canPublish && (
+            <CampaignAudiencePicker
+              key={viewing.id + ":" + viewing.post.version}
+              publicationId={pub}
+              initial={audienceOf(viewing.post)}
+              disabled={busy}
+              onSave={(audience) =>
+                run(async () => toPostRow(await updatePost(pub, viewing.post, audienceChanges(audience))), "Email audience saved.")
+              }
+            />
           )}
+          {viewing.post.sendEmail && <p className={s.info}>{useSegmentsApi ? "Publishing submits the email audience to the connected API." : "Publishing uses the website workflow. This email audience is a sample saved in your browser."}</p>}
           <p className={s.detailBody}>{viewing.excerpt || "No excerpt added yet."}</p>
           {error && (
             <p className={s.error} role="alert">
