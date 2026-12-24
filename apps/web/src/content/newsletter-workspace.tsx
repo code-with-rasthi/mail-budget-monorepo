@@ -282,6 +282,8 @@ export function ContentEditor() {
   const [message, setMessage] = useState("");
   const [sampleWarning, setSampleWarning] = useState<(PublishWarning & { proceed: () => void }) | null>(null);
   const [delivery, setDelivery] = useState<Delivery | null>(null);
+  /** The email being reviewed for sample segments. */
+  const [reviewDesign, setReviewDesign] = useState<NewsletterDesign>();
   const [openingDelivery, setOpeningDelivery] = useState(false);
   // `?goto=` is how the Posts list opens the block or field its own warning points at.
   const [goTo, setGoTo] = useState<SampleTarget | null>(() =>
@@ -588,6 +590,10 @@ export function ContentEditor() {
   /** Opens the Send window: on the checks, on a test, or on the email the post already has. */
   function openDelivery(entry: DeliveryEntry, value: NewsletterDesign) {
     if (!remote?.postId || openingDelivery) return;
+    if (entry === "review" && usesSampleSegments(remote)) {
+      setReviewDesign(value);
+      return;
+    }
     const starts = entry === "review" && !remote.email;
     if (starts) {
       const warning = sendWarning(
@@ -619,7 +625,7 @@ export function ContentEditor() {
         entry,
         testAddress: me.email,
         audienceCounts,
-        audience: useSegmentsApi ? campaignAudience.audience : "EVERYONE",
+        audience: campaignAudience.audience,
         targeted,
         ...(sends[0] && { status: toDeliveryStatus(sends[0]) }),
       });
@@ -715,6 +721,15 @@ export function ContentEditor() {
           onWent={() => setGoTo(null)}
         />
       </NewsletterDocument>
+      {reviewDesign && remote && (
+        <SegmentSendReview
+          article={article}
+          design={reviewDesign}
+          remote={remote}
+          close={() => setReviewDesign(undefined)}
+          preview={() => openPreview("email", reviewDesign)}
+        />
+      )}
       {sampleWarning && (
         <SampleContentDialog
           items={sampleWarning.items}
@@ -900,11 +915,14 @@ export function WelcomeEmailEditor({ publicationId, starter }: { publicationId: 
   return <WelcomeWorkspace path={path + "/welcome-email/design"} href={href} design={design} {...loaded} />;
 }
 
+const usesSampleSegments = (post: RemotePost) =>
+  !useSegmentsApi && !post.email && targetsSegments(post.campaignAudience);
+
 function PostEmailAudience({ remote }: { remote: RemotePost }) {
   const [open, setOpen] = useState(false);
   return <>
-    <button className={shell.previewButton} type="button" aria-label="Who gets it" onClick={() => setOpen(true)}>
-      Who gets it
+    <button className={shell.previewButton} type="button" aria-label="Who gets it" title="Who gets it" onClick={() => setOpen(true)}>
+      <EditorIcon name="person" size={18} />
     </button>
     {open && <Modal title="Email audience" onClose={() => setOpen(false)}>
       <CampaignAudiencePicker publicationId={remote.publicationId} initial={remote.campaignAudience} onSave={saveRemoteCampaignAudience} />
@@ -1193,7 +1211,6 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
   const phone = canvasDevice === "mobile";
   const [zoom, setZoom] = useState("100%");
   const [column, setColumn] = useState<ColumnSlot>("left");
-  const [reviewDesign, setReviewDesign] = useState<NewsletterDesign>();
   const pending = useRef<{ id: string; scope: EditorScope } | null>(null);
   const templateList = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1698,8 +1715,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
   const emailPlanned = !!post?.email && post.email.state !== "failed";
   const canSendTest = canSend && props.writable;
   /** Sample segments can be reviewed, but never sent to. */
-  const reviewOnly = !useSegmentsApi && canSend && !post.email && targetsSegments(post.campaignAudience);
-  const openSend = () => reviewOnly ? setReviewDesign(current) : props.onDelivery?.("review", current);
+  const reviewOnly = canSend && usesSampleSegments(post);
   // A post that only goes out by email has nothing to publish here.
   const canPublishHere = !post?.canPublish || article.publishOnWeb !== false || post.onWeb || !canSend;
   function updateHeader(patch: Partial<EmailDetails>) {
@@ -1756,7 +1772,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
     if (!params.has("send")) return;
     params.delete("send");
     window.history.replaceState(null, "", window.location.pathname + "?" + params);
-    openSend();
+    props.onDelivery("review", current);
   });
   useEffect(() => {
     if (sendRequested.current) return;
@@ -1972,8 +1988,8 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                     : "Publish locally"}
             </button>}
             {canSend && <button type="button" className={emailPlanned ? styles.publishAlongsideDelivery : shell.publishButton} disabled={props.openingDelivery}
-              onClick={openSend}>
-              {props.openingDelivery ? "Opening…" : reviewOnly ? "Review email" : sendButtonLabel(post?.email)}
+              onClick={() => props.onDelivery?.("review", current)}>
+              {props.openingDelivery ? "Opening…" : reviewOnly ? "Review" : sendButtonLabel(post?.email)}
             </button>}
           </div>
           <NavigationRail
@@ -2471,15 +2487,6 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
             onClose={() => props.onDeliveryClose?.()} onFix={fixDeliveryCheck}
             onWriteAnother={props.onStart ? () => leave(props.onStart!) : undefined} />}
         </div>
-        {reviewDesign && props.remote && (
-          <SegmentSendReview
-            article={article}
-            design={reviewDesign}
-            remote={props.remote}
-            close={() => setReviewDesign(undefined)}
-            preview={() => props.onPreview("email", reviewDesign)}
-          />
-        )}
     </NewsletterCanvasContext.Provider>
     </EmailAppearanceContext.Provider>
     </SiteAppearanceInspectorContext.Provider>

@@ -244,7 +244,7 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
                 <label>Who gets it<select value={audience} disabled={busy || targeted} onChange={(event) => setAudience(event.target.value as EmailAudience)}>
                   {Object.entries(EMAIL_AUDIENCES).map(([key, label]) => {
                     const size = audienceCounts?.[key as EmailAudience];
-                    return <option key={key} value={key}>{targeted ? `${label} in your segments` : label}{size === undefined ? "" : `, ${people(size)}`}</option>;
+                    return <option key={key} value={key}>{targeted ? key === "EVERYONE" ? "Your segments" : `Your segments, ${label.toLowerCase()}` : label}{size === undefined ? "" : `, ${people(size)}`}</option>;
                   })}
                 </select></label>
                 <label>When<select value="now" disabled={busy} onChange={() => { setWhen("later"); go("schedule"); }}>
