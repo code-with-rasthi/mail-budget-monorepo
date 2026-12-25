@@ -58,8 +58,14 @@ export class StripeAccountsService {
 
   /** Asks Stripe now, and fails if it can't be reached. */
   async isReady(publicationId: string) {
+    return (await this.readyAccount(publicationId)) !== null;
+  }
+
+  /** The Stripe account that takes this publication's payments now, or null. */
+  async readyAccount(publicationId: string) {
     const account = await this.find(await ownerOf(this.prisma, publicationId));
-    return !!account && (await this.refresh(account)).status === 'READY';
+    const ready = account && (await this.refresh(account)).status === 'READY';
+    return ready ? account.stripeAccountId : null;
   }
 
   /** Starts onboarding on Stripe's page, or continues it with the same account. */

@@ -68,3 +68,13 @@ export function planProblems(plan: {
     ...price('yearlyCents', plan.yearlyCents),
   ];
 }
+
+export const checkoutStatusSchema = z.strictObject({ token: z.string().min(1).max(1024) });
+export type CheckoutStatusInput = z.infer<typeof checkoutStatusSchema>;
+
+/** Only a choice. The price and everything else come from the plan. */
+export const checkoutSchema = checkoutStatusSchema.extend({
+  planId: z.uuid(),
+  period: z.enum(['MONTHLY', 'YEARLY']),
+});
+export type CheckoutInput = z.infer<typeof checkoutSchema>;
