@@ -13,7 +13,11 @@ import { ApiError } from "@/lib/api";
 import { Icon } from "./icon";
 import { Button, Empty, Modal, Panel } from "./ui";
 import { PaidPlanEditor, PaidPlanGlyph, ReaderCard } from "./paid-plan-editor";
+import { ReaderPagePreview } from "./paid-plan-management-dialogs";
 import { Detail, StripeCard, StripeStep } from "./paid-plan-stripe";
+import {
+  planEditPatch, planPriceChanges, priceChangeNotice, readerPreviewState,
+} from "@/dashboard/paid-plans-management";
 import css from "./paid-plans.module.css";
 
 const sampleReaders = 12480;
@@ -72,7 +76,7 @@ function Review({ draft, live, payments, busy, onBack, onEdit, onSave, onLive }:
   draft: PlanDraft; live: boolean; payments: Payments; busy: boolean;
   onBack: () => void; onEdit: () => void; onSave: () => void; onLive: () => void;
 }) {
-  const ready = payments.status === "READY";
+  const ready = payments.available && payments.status === "READY";
   return <div className={css.split}>
     <Panel className={css.panel}>
       <h2>Last look</h2>
@@ -81,7 +85,7 @@ function Review({ draft, live, payments, busy, onBack, onEdit, onSave, onLive }:
         <div><dt>Each month</dt><dd>{money(planPrice(draft, "monthly"))}</dd></div>
         <div><dt>Each year</dt><dd>{money(planPrice(draft, "yearly"))}</dd></div>
         <div><dt>Free first</dt><dd>{draft.trial ? `${draft.days} days` : "None"}</dd></div>
-        <div><dt>Stripe</dt><dd>{stripeLabels[payments.status]}</dd></div>
+        <div><dt>Stripe</dt><dd>{payments.available ? stripeLabels[payments.status] : "Unavailable"}</dd></div>
       </dl>
       <p className={css.hint}><Icon name="info" size={16} />{ready
         ? "You can turn a live plan back into a draft at any time."
@@ -101,15 +105,20 @@ function Review({ draft, live, payments, busy, onBack, onEdit, onSave, onLive }:
   </div>;
 }
 
-function Live({ plan, onDone }: { plan: PaidPlan; onDone: () => void }) {
+function Live({ plan, plans, payments, isOwner, onDone }: {
+  plan: PaidPlan; plans: PaidPlan[]; payments: Payments; isOwner: boolean; onDone: () => void;
+}) {
   const [showPreview, setShowPreview] = useState(false);
+  const preview = readerPreviewState(plans, payments, isOwner);
   return <Panel className={css.saved}>
     <div className={css.liveMark}><PaidPlanGlyph name="check" size={27} /></div>
     <h2>{plan.name} is live</h2>
-    <p>Readers can’t buy it yet. Checkout is the next part we’re adding.</p>
+    <p>New readers can choose this plan right after signing up on your published website.</p>
     <Button variant="primary" className={css.action} onClick={onDone}>Go to Paid Plans</Button>
     <button className={css.textAction} type="button" onClick={() => setShowPreview(true)}>Preview what readers will see</button>
-    {showPreview && <Modal title="What readers will see" onClose={() => setShowPreview(false)}><ReaderCard draft={draftFromPlan(plan)} /></Modal>}
+    {showPreview && <Modal title="What readers will see" wide={preview.status === "ready"} onClose={() => setShowPreview(false)}>
+      <ReaderPagePreview preview={preview} />
+    </Modal>}
   </Panel>;
 }
 
@@ -186,9 +195,9 @@ function PaidPlans({ publication }: { publication: Publication }) {
       if (!arrival.stripe) return;
       window.history.replaceState(null, "", window.location.pathname);
       const plan = plans.find(({ id }) => id === arrival.planId);
-      if (plan) setEditing({ plan, draft: draftFromPlan(plan), step: payments.status === "READY" ? 2 : 1 });
+      if (plan) setEditing({ plan, draft: draftFromPlan(plan), step: payments.available && payments.status === "READY" ? 2 : 1 });
       // Stripe's link had expired: get a new one and carry on, as Stripe asks for.
-      if (arrival.stripe === "refresh" && isOwner && payments.status !== "NOT_CONNECTED") void openStripe(undefined, plan?.id);
+      if (arrival.stripe === "refresh" && isOwner && payments.available && payments.status !== "NOT_CONNECTED") void openStripe(undefined, plan?.id);
     }, (reason) => {
       if (current) setLoadError(messageOf(reason));
     });
@@ -236,17 +245,31 @@ function PaidPlans({ publication }: { publication: Publication }) {
     window.scrollTo(0, 0);
   }
   async function save({ plan, draft }: Editing) {
-    const saved = await savePlan(publication.id, plan?.id ?? null, planFromDraft(draft));
+    let saved: PaidPlan;
+    if (plan) {
+      const patch = planEditPatch(plan, draft);
+      if (!patch) return plan;
+      saved = await savePlan(publication.id, plan.id, patch);
+    } else {
+      saved = await savePlan(publication.id, null, planFromDraft(draft));
+    }
     keep(saved);
     return saved;
   }
   const saveAndGo = (step: Step) => editing && run(async () => {
-    open({ plan: await save(editing), draft: editing.draft, step });
+    const saved = await save(editing);
+    open({ plan: saved, draft: { ...draftFromPlan(saved), custom: editing.draft.custom }, step });
   });
   const saveAndExit = () => editing && run(async () => {
+    const previous = editing.plan?.status === "LIVE" ? draftFromPlan(editing.plan) : null;
     await save(editing);
     open(null);
-    notify("Plan saved");
+    if (previous && planPriceChanges(previous, editing.draft).length) {
+      const notice = priceChangeNotice(previous, editing.draft);
+      notify(notice.detail ? `${notice.title}. ${notice.detail}` : notice.title);
+    } else {
+      notify("Plan saved");
+    }
   });
   const checkStripe = () => run(async () => {
     const fresh = await getPayments(publication.id);
@@ -272,7 +295,7 @@ function PaidPlans({ publication }: { publication: Publication }) {
 
   return <div className={css.root} data-paid-plans-viewport={live || (!editing && !plans.length) ? "" : undefined}>
     {error && <p className={css.storageError} role="alert">{error}</p>}
-    {live ? <Live plan={live} onDone={() => setLive(null)} />
+    {live ? <Live plan={live} plans={plans} payments={payments} isOwner={isOwner} onDone={() => setLive(null)} />
       : !editing ? plans.length ? <div className={css.split}>
         <PlanList plans={plans} busy={busy} onAdd={addPlan}
           onEdit={(plan) => open({ plan, draft: draftFromPlan(plan), step: 0 })}
@@ -290,9 +313,12 @@ function PaidPlans({ publication }: { publication: Publication }) {
               <StepDot index={index} current={editing.step} />{step}
             </li>)}
           </ol>
-          <Button className={css.action} disabled={busy} onClick={saveAndExit}>Save and exit</Button>
+          {editing.plan?.status === "LIVE" ? <Button className={css.action} disabled={busy} onClick={() => open(null)}>Back to plans</Button>
+            : <Button className={css.action} disabled={busy} onClick={saveAndExit}>Save and exit</Button>}
         </div>
-        {editing.step === 0 && <PaidPlanEditor draft={editing.draft} update={update} busy={busy} onNext={() => saveAndGo(1)} />}
+        {editing.step === 0 && <PaidPlanEditor draft={editing.draft} savedDraft={editing.plan ? draftFromPlan(editing.plan) : undefined}
+          update={update} busy={busy} editingLive={editing.plan?.status === "LIVE"}
+          onNext={() => editing.plan?.status === "LIVE" ? saveAndExit() : saveAndGo(1)} />}
         {editing.step === 1 && <StripeStep price={money(planPrice(editing.draft, "monthly"))} payments={payments} isOwner={isOwner}
           busy={busy} onConnect={(country) => openStripe(country, editing.plan?.id)} onCheck={checkStripe}
           onBack={() => open({ ...editing, step: 0 })} onNext={() => open({ ...editing, step: complete ? 2 : 0 })} />}

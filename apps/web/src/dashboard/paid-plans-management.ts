@@ -1,7 +1,13 @@
-import { money, planFromDraft, planPrice, type PaidPlan, type PlanDraft, type PlanInput } from "./paid-plans.ts";
+import type { PlanForSale } from "../lib/reader-checkout";
+import { money, planFromDraft, planPrice, type PaidPlan, type Payments, type PlanDraft, type PlanInput } from "./paid-plans.ts";
 
 export type ManagedPlan = Pick<PaidPlan, "id" | "status"> & { draft: PlanDraft };
 export type PlanPricePatch = Partial<Pick<PlanInput, "monthlyCents" | "yearlyCents">>;
+
+export type ReaderPreviewState =
+  | { status: "ready"; reason: null; plans: PlanForSale[] }
+  | { status: "empty"; reason: "no-live-plans"; plans: []; title: string; description: string }
+  | { status: "unavailable"; reason: "stripe-unavailable" | "stripe-not-ready"; plans: []; title: string; description: string };
 
 export type ManagementTab = "overview" | "plans";
 
@@ -54,4 +60,78 @@ export function priceChangeNotice(previous: PlanDraft, next: PlanDraft) {
     title: `The ${first.period} price is now ${money(first.to)}`,
     detail: second && `The ${second.period} price is now ${money(second.to)}.`,
   };
+}
+
+export const isCheckoutAvailable = (payments: Pick<Payments, "available" | "status">) =>
+  payments.available && payments.status === "READY";
+
+/** Only show live plans with complete prices while checkout is available. */
+export function plansForReaderSale(
+  plans: readonly PaidPlan[],
+  payments: Pick<Payments, "available" | "status">,
+): PlanForSale[] {
+  if (!isCheckoutAvailable(payments)) return [];
+  return plans.flatMap((plan) =>
+    plan.status === "LIVE"
+    && plan.name.trim()
+    && plan.monthlyCents !== null && plan.monthlyCents >= 100
+    && plan.yearlyCents !== null && plan.yearlyCents >= 100
+      ? [{
+          id: plan.id,
+          name: plan.name.trim(),
+          monthlyCents: plan.monthlyCents,
+          yearlyCents: plan.yearlyCents,
+          benefits: plan.benefits,
+          trialDays: plan.trialDays,
+        }]
+      : [],
+  );
+}
+
+/** What the reader plan screen shows right after a sign-up, or why nothing is for sale. */
+export function readerPreviewState(
+  plans: readonly PaidPlan[],
+  payments: Pick<Payments, "available" | "status">,
+  isOwner: boolean,
+): ReaderPreviewState {
+  if (!payments.available) {
+    return {
+      status: "unavailable",
+      reason: "stripe-unavailable",
+      plans: [],
+      title: "Reader checkout isn’t available",
+      description: "Stripe isn’t configured right now. Readers won’t see paid plans after signing up until Stripe is available.",
+    };
+  }
+  if (payments.status !== "READY") {
+    if (payments.status === "IN_REVIEW") {
+      return {
+        status: "unavailable",
+        reason: "stripe-not-ready",
+        plans: [],
+        title: "Stripe is checking your details",
+        description: "Readers won’t see paid plans after signing up until Stripe is ready to take payments.",
+      };
+    }
+    return {
+      status: "unavailable",
+      reason: "stripe-not-ready",
+      plans: [],
+      title: isOwner ? "Finish setting up Stripe" : "Stripe isn’t ready yet",
+      description: isOwner
+        ? "Readers won’t see paid plans after signing up until your Stripe account is ready to take payments."
+        : "The Owner needs to finish setting up Stripe before readers can see paid plans after signing up.",
+    };
+  }
+  const forSale = plansForReaderSale(plans, payments);
+  if (!forSale.length) {
+    return {
+      status: "empty",
+      reason: "no-live-plans",
+      plans: [],
+      title: "No paid plans are live",
+      description: "Readers finish signing up as free readers until you turn on a paid plan.",
+    };
+  }
+  return { status: "ready", reason: null, plans: forSale };
 }

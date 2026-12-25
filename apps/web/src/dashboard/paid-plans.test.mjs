@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import {
-  planPriceChanges, planPriceChangeSummary,
-  planEditPatch, planPricePatch, priceChangeNotice,
+  isCheckoutAvailable, planPriceChanges, planPriceChangeSummary,
+  planEditPatch, planPricePatch, plansForReaderSale, priceChangeNotice, readerPreviewState,
 } from "./paid-plans-management.ts";
 import { draftFromPlan, estimateEarnings, money, newPlanDraft, planErrors, planFromDraft, planPrice, planPriceChange, trialDays } from "./paid-plans.ts";
 
@@ -159,4 +159,40 @@ test("price change patch sends only changed price fields and skips no-op writes"
     { path: "/publications/pub-1/paid-plans/plan-1", method: "PATCH", body: { monthlyCents: 1000, yearlyCents: 12000 } },
     { path: "/publications/pub-1/paid-plans", method: "POST", body: planFromDraft(previous) },
   ]);
+});
+
+test("reader preview matches checkout forSale: all live plans only when payments are available and READY", () => {
+  const liveOne = { ...plan, id: "live-1", status: "LIVE", name: "Plus", monthlyCents: 800, yearlyCents: 8000 };
+  const liveTwo = { ...plan, id: "live-2", status: "LIVE", name: "Patron", monthlyCents: 2000, yearlyCents: 20000 };
+  const draftPlan = { ...plan, id: "draft-1", status: "DRAFT", name: "Draft" };
+  const all = [liveOne, draftPlan, liveTwo];
+
+  const ready = { available: true, status: "READY" };
+  assert.equal(isCheckoutAvailable(ready), true);
+  assert.deepEqual(plansForReaderSale(all, ready).map(({ id }) => id), ["live-1", "live-2"]);
+  const readyState = readerPreviewState(all, ready, true);
+  assert.equal(readyState.status, "ready");
+  assert.deepEqual(readyState.plans.map(({ id }) => id), ["live-1", "live-2"]);
+
+  // Payments unavailable hides all live plans even if status were READY.
+  const unavailable = { available: false, status: "READY" };
+  assert.equal(isCheckoutAvailable(unavailable), false);
+  assert.deepEqual(plansForReaderSale(all, unavailable), []);
+  assert.equal(readerPreviewState(all, unavailable, true).reason, "stripe-unavailable");
+
+  // Stripe not READY hides all live plans and adapts copy by Owner vs Admin.
+  for (const status of ["NOT_CONNECTED", "NEEDS_INFORMATION", "IN_REVIEW"]) {
+    assert.deepEqual(plansForReaderSale(all, { available: true, status }), []);
+    assert.equal(readerPreviewState(all, { available: true, status }, true).reason, "stripe-not-ready");
+  }
+  const ownerNeedsSetup = readerPreviewState(all, { available: true, status: "NEEDS_INFORMATION" }, true);
+  const adminNeedsSetup = readerPreviewState(all, { available: true, status: "NEEDS_INFORMATION" }, false);
+  assert.match(ownerNeedsSetup.title, /Finish setting up Stripe/);
+  assert.match(adminNeedsSetup.description, /Owner/);
+
+  // READY with only drafts shows an empty state.
+  const emptyState = readerPreviewState([draftPlan], ready, true);
+  assert.equal(emptyState.status, "empty");
+  assert.equal(emptyState.reason, "no-live-plans");
+  assert.deepEqual(emptyState.plans, []);
 });
