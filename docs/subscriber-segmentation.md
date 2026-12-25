@@ -38,5 +38,7 @@ The following table uses paths relative to `/v1/publications/:publicationId`. Th
 | `GET /posts/audience/segments`, `POST /posts/audience/preview` | Options and eligible recipient count using the same selection rules as `POST /posts/:id/send`. |
 | `POST /posts`, `PATCH /posts/:id` | Accept and return `emailAudience`, `emailIncludeSegments`, and `emailExcludeSegments` as applicable. |
 
+An empty profile detail (country, name, region and so on) counts as not matching: “is not” rules and “Match no rules” include readers without it. Unknown email activity is different: those readers are left out either way. Saved Dynamic segments follow this from their next recalculation.
+
 A replacement backend should enforce publication access, import consent and permanent suppression. A Static segment stores a match snapshot. Dynamic segments can recalculate and record membership transitions. Campaign previews and dispatch should share audience eligibility and apply send-time unsubscribe and suppression checks. The separate SES/SNS handoff describes the planned delivery correlation and engagement ingestion.
 

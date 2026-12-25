@@ -227,7 +227,7 @@ function describeRule(rule: Condition) {
     return `${actions[field]} ${comparison} ${value} ${value === 1 ? "time" : "times"}${window}`;
   }
   if (field === "country" && Array.isArray(value)) return "are in " + orList.format(value.map(countryInSentence));
-  if (field === "country" && typeof value === "string") return `are ${operator === "isNot" ? "outside" : "in"} ${countryInSentence(value)}`;
+  if (field === "country" && typeof value === "string") return `are ${operator === "isNot" ? "not in" : "in"} ${countryInSentence(value)}`;
   if (field === "subscribedAt") return `joined ${operator} ${value}`;
   if (field === "tag" && typeof value === "string") return `are ${operator === "lacks" ? "without" : "tagged"} “${value}”`;
   if (field === "tier" && typeof value === "string") return `are ${operator === "isNot" ? "not " : ""}on the ${value.toLowerCase()} plan`;

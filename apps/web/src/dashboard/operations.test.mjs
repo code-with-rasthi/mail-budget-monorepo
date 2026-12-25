@@ -207,7 +207,8 @@ test("email settings and new posts use the saved design, website companion, then
   assert.equal(selectEmailTemplate([], null).selected, undefined);
 });
 
-test("ready-to-use reader search, export, and an explicit saved copy keep the preset audience", (t) => {
+/** Gives one test its own empty browser storage. */
+function emptyStorage(t) {
   for (const key of ["localStorage", "sessionStorage"]) {
     const old = Object.getOwnPropertyDescriptor(globalThis, key);
     const storage = new Map();
@@ -220,6 +221,10 @@ test("ready-to-use reader search, export, and an explicit saved copy keep the pr
       else delete globalThis[key];
     });
   }
+}
+
+test("ready-to-use reader search, export, and an explicit saved copy keep the preset audience", (t) => {
+  emptyStorage(t);
   const publicationId = "preset-test";
   const secondary = "preset-test-secondary";
   registerDemoSegmentSizes([{ publicationId, count: 0 }, { publicationId: secondary, count: 240 }]);
@@ -299,6 +304,37 @@ test("ready-to-use reader search, export, and an explicit saved copy keep the pr
   assert.equal(demoBulk(publicationId, fixed.id, "unsubscribe").count, 2);
   assert.equal(demoBulk(publicationId, fixed.id, "unsubscribe").count, 0);
   assert.equal(readDemo(publicationId).readers.b.status, "ACTIVE");
+});
+
+test("the sample counts an empty profile detail as not matching, as the API does", (t) => {
+  emptyStorage(t);
+  const pub = "empty-details";
+  registerDemoSegmentSizes([{ publicationId: pub, count: 0 }]);
+  const blankReader = (id, details) => ({
+    id, name: null, email: id + "@example.test", status: "ACTIVE", tier: "FREE", source: "WEBSITE",
+    subscribedAt: "2026-01-01T00:00:00Z", tags: [], opens: null, openSample: 0, clicks: null, lastActive: null, ...details,
+  });
+  writeDemo(pub, {
+    segments: [], audiences: {},
+    readers: {
+      a: blankReader("a", { name: "Ada", country: "US", tier: "PAID", opens: 2, openSample: 4, clicks: 1 }),
+      b: blankReader("b", { name: "Ben", country: "CA", opens: 0, openSample: 4, clicks: 0 }),
+      c: blankReader("c"),
+    },
+  });
+  const ids = (match, conditions, groups = []) =>
+    demoPreview(pub, { match, conditions, groups }).sample.map(({ id }) => id);
+  const us = { field: "country", operator: "is", value: "United States" };
+  assert.equal(demoPreview(pub, { match: "all", conditions: [], groups: [] }).total, 3);
+  assert.deepEqual(ids("none", [{ field: "tier", operator: "is", value: "PAID" }, us]), ["b", "c"]);
+  assert.deepEqual(ids("all", [{ ...us, operator: "isNot" }]), ["b", "c"]);
+  assert.deepEqual(ids("none", [{ ...us, operator: "oneOf", value: ["US", "CA"] }]), ["c"]);
+  assert.deepEqual(ids("all", [{ field: "name", operator: "doesNotContain", value: "ad" }]), ["b", "c"]);
+  assert.deepEqual(ids("none", [], [{ match: "all", conditions: [us, { field: "name", operator: "is", value: "Ada" }] }]), ["b", "c"]);
+  assert.deepEqual(ids("all", [us]), ["a"]);
+
+  // Unknown activity is still left out.
+  assert.deepEqual(ids("none", [{ field: "opens", operator: "gt", value: 0 }]), ["b"]);
 });
 
 test("a scoped segment notification is visible only in its originating publication", async () => {
