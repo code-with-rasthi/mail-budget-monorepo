@@ -19,7 +19,7 @@ import {
   isSegmentNameConflict, nameAlreadyUsed, segmentDescription,
 } from "../components/dashboard/segment-editor-model.ts";
 import {
-  audienceBlocker, audienceChanges, audienceLabel, missingAudienceSegments, needsWholeTierConfirmation, readerCount, retargetDraftAudience, sameCampaignAudience,
+  audienceBlocker, audienceChanges, audienceLabel, audienceRows, missingAudienceSegments, needsWholeTierConfirmation, readerCount, retargetDraftAudience, sameCampaignAudience,
 } from "./campaign-audience-model.ts";
 import { segmentEmailDraft } from "./segment-email-draft.ts";
 import { postEmailFields } from "../puck/newsletter/email-envelope.ts";
@@ -476,6 +476,12 @@ test("audience labels show all filters and flag missing segments without widenin
   assert.equal(sameCampaignAudience(selection, { ...selection, emailExcludeSegments: ["three"] }), false);
 });
 
+test("the audience list opens with what needs removing, then what is selected", () => {
+  const segments = ["a", "b", "c", "d"].map((id) => ({ id, name: id.toUpperCase() }));
+  const rows = audienceRows(segments, ["d", "gone", "b"]);
+  assert.deepEqual(rows.map(({ id }) => id), ["gone", "b", "d", "a", "c"]);
+  assert.deepEqual(rows.filter(({ unavailable }) => unavailable).map(({ name }) => name), ["Unavailable segment"]);
+});
 test("an audience can only be emailed once its saved selection has readers", () => {
   const ready = { saving: false, missing: false, count: 1 };
   assert.equal(audienceBlocker(ready), undefined);

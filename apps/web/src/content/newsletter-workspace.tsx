@@ -1171,7 +1171,8 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
   const managedPost = props.remote?.postId && props.remote.canPublish && !props.template ? props.remote : undefined;
   // A post that has an email still needs the segment names, to say who that email is for.
   const audience = useCampaignAudience(managedPost?.publicationId,
-    managedPost && (managedPost.email || postDestination(props.article) !== "web") ? managedPost.campaignAudience : null, saveRemoteCampaignAudience);
+    managedPost && (managedPost.email || postDestination(props.article) !== "web") ? managedPost.campaignAudience : null, saveRemoteCampaignAudience,
+    managedPost?.canManageSegments);
   const pending = useRef<{ id: string; scope: EditorScope } | null>(null);
   const templateList = useRef<HTMLDivElement>(null);
   useEffect(() => {

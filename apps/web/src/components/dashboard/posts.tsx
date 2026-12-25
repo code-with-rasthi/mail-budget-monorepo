@@ -521,6 +521,7 @@ export function PostsScreen() {
               key={viewing.id + ":" + viewing.post.version}
               publicationId={pub}
               initial={audienceOf(viewing.post)}
+              canCreateSegments={can(publication, "subscribers.manage")}
               disabled={busy}
               onSave={(audience, updateTier) =>
                 run(async () => toPostRow(await updatePost(pub, viewing.post, audienceChanges(audience, updateTier))), "Email audience saved.")

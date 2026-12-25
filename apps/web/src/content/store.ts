@@ -61,6 +61,7 @@ export type RemotePost = {
   canEditWebsite: boolean;
   /** How emails went: not for contributors. */
   canReadResults: boolean;
+  canManageSegments: boolean;
   /** Members and above publish; contributors send posts for review. */
   canPublish: boolean;
   campaignAudience: CampaignAudience;
@@ -231,7 +232,7 @@ const isViewOnly = (post: ApiFullPost | null, canPublish: boolean) =>
 
 const remoteInfo = (
   post: ApiFullPost | null,
-  options: Pick<RemotePost, "canPublish" | "canEditTemplates" | "canCreateCategories" | "canEditSettings" | "canEditWebsite" | "canReadResults" | "publicationName" | "publicationSlug" | "emailPublication" | "timeZone">,
+  options: Pick<RemotePost, "canPublish" | "canEditTemplates" | "canCreateCategories" | "canEditSettings" | "canEditWebsite" | "canReadResults" | "canManageSegments" | "publicationName" | "publicationSlug" | "emailPublication" | "timeZone">,
 ): RemotePost => ({
   publicationId: remote!.publicationId,
   postId: remote!.postId,
@@ -242,6 +243,7 @@ const remoteInfo = (
   canEditSettings: options.canEditSettings,
   canEditWebsite: options.canEditWebsite,
   canReadResults: options.canReadResults,
+  canManageSegments: options.canManageSegments,
   viewOnly: isViewOnly(post, options.canPublish),
   publicationName: options.publicationName,
   publicationSlug: options.publicationSlug,
@@ -319,6 +321,7 @@ async function openRemote() {
         canEditSettings: publication.permissions.includes("publication.update"),
         canEditWebsite: publication.permissions.includes("website.edit"),
         canReadResults: publication.permissions.includes("analytics.read"),
+        canManageSegments: publication.permissions.includes("subscribers.manage"),
       }),
     });
     if (post) void loadRemoteCategories();
