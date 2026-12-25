@@ -7,7 +7,12 @@ export type TransferFormat = "generic" | "beehiiv";
 export type TransferMode = "audience" | "suppression";
 export type TransferField = "email" | "name" | "status" | "tier" | "subscribedAt" | "source" | "suppression";
 export type TransferMapping = Partial<Record<TransferField, number>>;
-export type TransferIssue = { row: number; code: "invalid" | "duplicate" | "conflict" | "excluded" | "review" | "existing" | "blocked" | "changed" };
+export type TransferIssue = {
+  row: number;
+  code: "invalid" | "duplicate" | "conflict" | "excluded" | "review" | "existing" | "blocked" | "changed";
+  /** Why a row is blocked, when the reader opted out themselves. */
+  reason?: "unsubscribed";
+};
 export type TransferPreview = { id: string; expiresAt: string; total: number; ready: number; issues: TransferIssue[] };
 export type TransferResult = { applied: number; skipped: number; issues: TransferIssue[] };
 export type ExportCursor = { after: string; asOf: string };

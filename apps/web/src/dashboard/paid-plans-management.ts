@@ -1,10 +1,6 @@
-import { money, planPrice, type PlanDraft } from "./paid-plans.ts";
+import { money, planPrice, type PaidPlan, type PlanDraft } from "./paid-plans.ts";
 
-export type ManagedPlan = {
-  id: string;
-  draft: PlanDraft;
-  status: "active" | "paused" | "ended";
-};
+export type ManagedPlan = Pick<PaidPlan, "id" | "status"> & { draft: PlanDraft };
 
 export type PlanOffer = {
   id: string;
@@ -19,33 +15,64 @@ export type PlanOffer = {
   ended: boolean;
 };
 
-export type ManagementState = { plans: ManagedPlan[]; offers: PlanOffer[] };
 export type ManagementTab = "overview" | "plans" | "offers";
 
 export const exampleUpgradeLink = "https://publication.example/plus";
+export const offerDiscounts = [10, 20, 30, 40, 50];
+export const offerMonths = [1, 3, 6, 12];
+export const offerFreeDays = [7, 14, 30];
 
-export function priceChangeNotice(previous: PlanDraft, next: PlanDraft, everyone: boolean) {
-  const yearlyOnly = planPrice(previous, "monthly") === planPrice(next, "monthly")
-    && planPrice(previous, "yearly") !== planPrice(next, "yearly");
-  const period = yearlyOnly ? "yearly" : "monthly";
-  const oldPrice = money(planPrice(previous, period));
+export function planPriceChanges(previous: PlanDraft, next: PlanDraft) {
+  return (["monthly", "yearly"] as const).flatMap((period) => {
+    const from = planPrice(previous, period);
+    const to = planPrice(next, period);
+    return from === to ? [] : [{ period, from, to }];
+  });
+}
+
+export function priceChangeNotice(previous: PlanDraft, next: PlanDraft) {
+  const [first, second] = planPriceChanges(previous, next);
+  if (!first) return { title: "Prices saved" };
   return {
-    title: `The ${yearlyOnly ? "yearly " : ""}price is now ${money(planPrice(next, period))}`,
-    detail: everyone ? "In this preview, the change applies to all paid readers."
-      : `In this preview, current readers still pay ${oldPrice} ${yearlyOnly ? "a year" : "a month"}.`,
+    title: `The ${first.period} price is now ${money(first.to)}`,
+    detail: second && `The ${second.period} price is now ${money(second.to)}.`,
   };
 }
 
-export function readManagement(saved: string | null, plan: PlanDraft): ManagementState {
+function isOfferEndDate(value: unknown): value is string {
+  if (value === "") return true;
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function isPlanOffer(value: unknown): value is PlanOffer {
+  if (typeof value !== "object" || value === null) return false;
+  const offer = value as Record<string, unknown>;
+  return typeof offer.id === "string" && /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(offer.id)
+    && typeof offer.planId === "string" && offer.planId.trim().length > 0
+    && typeof offer.name === "string" && offer.name.trim().length > 0 && offer.name.length <= 80
+    && (offer.kind === "discount" || offer.kind === "free-days")
+    && typeof offer.percent === "number" && offerDiscounts.includes(offer.percent)
+    && typeof offer.months === "number" && offerMonths.includes(offer.months)
+    && typeof offer.days === "number" && offerFreeDays.includes(offer.days)
+    && isOfferEndDate(offer.ends)
+    && (offer.audience === "link" || offer.audience === "retention")
+    && typeof offer.ended === "boolean";
+}
+
+export function readPlanOffers(saved: string | null): PlanOffer[] {
   if (saved) {
     try {
-      const state = JSON.parse(saved) as ManagementState | null;
-      if (state && Array.isArray(state.plans) && state.plans.length && Array.isArray(state.offers)) return state;
+      const state: unknown = JSON.parse(saved);
+      if (state && typeof state === "object" && "offers" in state && Array.isArray(state.offers)) {
+        return state.offers.filter(isPlanOffer);
+      }
     } catch {
-      // Fall back to the plan completed during setup.
+      // A malformed preview should not block the saved plans.
     }
   }
-  return { plans: [{ id: "first", draft: plan, status: "active" }], offers: [] };
+  return [];
 }
 
 export function offerDescription(offer: PlanOffer) {
@@ -54,12 +81,16 @@ export function offerDescription(offer: PlanOffer) {
 }
 
 export function offerLink(offer: PlanOffer) {
-  const slug = offer.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-  return `${exampleUpgradeLink}/${slug || "offer"}-${offer.id.slice(0, 6)}`;
+  return `${exampleUpgradeLink}/offers/${encodeURIComponent(offer.id)}`;
 }
 
 export function offerEnded(offer: PlanOffer, today = new Date().toLocaleDateString("sv-SE")) {
   return offer.ended || (!!offer.ends && offer.ends < today);
+}
+
+export function offerStatus(offer: PlanOffer, livePlanIds: ReadonlySet<string>, today?: string) {
+  if (offerEnded(offer, today)) return "ended";
+  return livePlanIds.has(offer.planId) ? "preview" : "unavailable";
 }
 
 export function offerEndLabel(ends: string) {

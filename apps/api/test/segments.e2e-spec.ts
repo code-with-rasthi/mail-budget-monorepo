@@ -570,6 +570,74 @@ describe('Segment management', () => {
       ).toEqual([quiet, newcomer, bounced]);
     });
 
+    it('adds the member columns and rates to a preview only when asked', async () => {
+      const query = all({ field: 'tier', operator: 'is', value: 'PAID' });
+      const full = (await preview(query, { detail: 'full' })).body;
+      expect(full).toEqual({
+        total: 4,
+        measured: 4,
+        matches: 1,
+        next: null,
+        sample: [
+          {
+            id: engaged,
+            name: "Sam O'Neil",
+            email: 'one@example.test',
+            status: 'ACTIVE',
+            tier: 'PAID',
+            source: 'IMPORT',
+            subscribedAt: '2021-01-01T23:59:00.000Z',
+            tags: ['VIP'],
+            opens: 5,
+            openSample: 6,
+            clicks: 1,
+            lastActive: expect.any(String),
+          },
+        ],
+        openRate: expect.closeTo((5 / 6) * 100, 5),
+        clickRate: expect.closeTo((1 / 6) * 100, 5),
+        // Counted as events arrive, and these fixtures were stored directly.
+        allReaders: { openRate: null, clickRate: null },
+      });
+      const page = (await preview(query, { detail: 'readers' })).body;
+      expect(page.sample).toEqual(full.sample);
+      expect(page).not.toHaveProperty('openRate');
+      expect(page).not.toHaveProperty('allReaders');
+      expect(
+        (
+          await preview(
+            all({ field: 'name', operator: 'is', value: 'Nobody' }),
+            { detail: 'full' },
+          )
+        ).body,
+      ).toMatchObject({
+        matches: 0,
+        sample: [],
+        openRate: null,
+        clickRate: null,
+      });
+      await api('post', url + '?detail=everything')
+        .send(query)
+        .expect(400);
+      // A saved segment of the same readers reports the same numbers.
+      const { body: saved } = await api('post', base(pub))
+        .send({ name: 'Paid readers', rules: query })
+        .expect(201);
+      try {
+        const segment = base(pub) + '/' + saved.id;
+        expect((await api('get', segment).expect(200)).body).toMatchObject({
+          openRate: full.openRate,
+          clickRate: full.clickRate,
+          allReaders: full.allReaders,
+        });
+        expect(
+          (await api('get', segment + '/members').expect(200)).body.items,
+        ).toEqual(full.sample);
+      } finally {
+        await db.segment.delete({ where: { id: saved.id } });
+      }
+    });
+
     it('preserves unknowns under negation and distinguishes zero opens from missing data', async () => {
       expect(
         await ids(all({ field: 'opens', operator: 'eq', value: 0 })),
@@ -597,6 +665,111 @@ describe('Segment management', () => {
           match: 'any',
         }),
       ).toEqual([engaged, bounced]);
+    });
+
+    it('counts readers with an empty detail as not matching it', async () => {
+      const none = (...conditions: object[]) => ({
+        ...all(...conditions),
+        match: 'none',
+      });
+      const is = (field: string, value: string) => ({
+        field,
+        operator: 'is',
+        value,
+      });
+      const inCanada = is('country', 'CA');
+      const others = [quiet, newcomer, bounced];
+      const nested = (
+        match: string,
+        inner: string,
+        ...conditions: object[]
+      ) => ({
+        match,
+        conditions: [],
+        groups: [{ match: inner, conditions }],
+      });
+      // The reported case: only readers who are paid or in the country are left out.
+      expect(await ids(none(is('tier', 'PAID'), is('country', 'US')))).toEqual([
+        newcomer,
+        bounced,
+      ]);
+      expect(
+        await ids(none({ ...inCanada, operator: 'oneOf', value: ['CA'] })),
+      ).toEqual(others);
+      expect(await ids(all({ ...inCanada, operator: 'isNot' }))).toEqual(
+        others,
+      );
+      for (const [field, value] of [
+        ['name', "Sam O'Neil"],
+        ['city', 'Toronto'],
+        ['region', 'Ontario'],
+        ['acquisition', 'Referral'],
+      ]) {
+        expect(await ids(all({ field, operator: 'isNot', value }))).toEqual(
+          others,
+        );
+        expect(
+          await ids(all({ field, operator: 'doesNotContain', value })),
+        ).toEqual(others);
+        expect(await ids(none({ field, operator: 'contains', value }))).toEqual(
+          others,
+        );
+        // Not matching a negative rule brings back only the readers who have it.
+        expect(await ids(none({ field, operator: 'isNot', value }))).toEqual([
+          engaged,
+        ]);
+      }
+      expect(
+        await ids(nested('none', 'all', inCanada, is('city', 'Toronto'))),
+      ).toEqual(others);
+      expect(
+        await ids(nested('none', 'any', inCanada, is('city', 'Paris'))),
+      ).toEqual(others);
+      expect(
+        await ids(
+          nested(
+            'any',
+            'any',
+            { ...inCanada, operator: 'isNot' },
+            is('city', 'Paris'),
+          ),
+        ),
+      ).toEqual(others);
+      // Unknown engagement is still left out, whatever the profile says.
+      expect(
+        await ids(
+          none(is('country', 'US'), {
+            field: 'opens',
+            operator: 'gt',
+            value: 0,
+          }),
+        ),
+      ).toEqual([]);
+    });
+
+    it('saves the same readers with empty details that the preview showed', async () => {
+      const body = {
+        match: 'none',
+        conditions: [
+          { field: 'tier', operator: 'is', value: 'PAID' },
+          { field: 'country', operator: 'is', value: 'US' },
+        ],
+        groups: [],
+      };
+      const { body: saved } = await api('post', base(pub))
+        .send({ name: 'Free and elsewhere', rules: body })
+        .expect(201);
+      try {
+        const members = await api(
+          'get',
+          base(pub) + '/' + saved.id + '/members',
+        ).expect(200);
+        expect(members.body.items.map((row: { id: string }) => row.id)).toEqual(
+          [newcomer, bounced],
+        );
+      } finally {
+        await db.segment.delete({ where: { id: saved.id } });
+      }
     });
 
     it('rejects unauthorized, malformed and out-of-publication rules on preview and save', async () => {

@@ -32,6 +32,8 @@ Mail Budget implements four roles for each publication: **Owner, Admin, Editor, 
 | Rename or pause forms, resume submissions, or delete individual responses | Yes | Yes | — | — |
 | Run the project’s workspace content import and view its history | Yes | Yes | — | — |
 | Manage the dashboard’s demo domain controls | Yes | Yes | — | — |
+| Create, edit, delete, or set live paid plans, and see whether Stripe is connected | Yes | Yes | — | — |
+| Connect Stripe or continue its setup | Yes | — | — | — |
 
 ### What each role is for
 
@@ -57,7 +59,7 @@ Mail Budget implements four roles for each publication: **Owner, Admin, Editor, 
 ## Current delivery and product limits
 
 - Publishing posts or a website can make content live on the web. Newsletter sending, live campaign scheduling, and automated welcome-email delivery are disconnected. Publication email settings can be saved. The Resend integration described above handles team invitations and verification emails.
-- The domain dashboard simulates adding and verifying custom domains. Live custom-domain provisioning and sender verification are outside those controls. Billing and Stripe payments are disconnected, and subscription-price previews are temporary.
+- The domain dashboard simulates adding and verifying custom domains. Live custom-domain provisioning and sender verification are outside those controls. Owners and Admins can manage paid plan drafts before Stripe is configured. Going live requires a ready Stripe account, which only the Owner can connect. Checkout and offer previews are separate from plan management. When ownership is transferred, live plans go back to draft, because payments go to the new Owner’s Stripe account. The price preview under **Settings → Payments** is temporary.
 - Subscriber growth uses aggregate subscriber data. Audience segmentation has been removed from the dashboard and API.
 
 ## Verification and code references

@@ -37,16 +37,6 @@ export const operatorLabels: Record<string, string> = {
   lacks: "excludes",
   present: "is known",
   missing: "is missing",
-  eq: "equals",
-  gt: "above",
-  gte: "at least",
-  lt: "below",
-  lte: "at most",
-  on: "on",
-  before: "before",
-  after: "after",
-  withinDays: "in the last (days)",
-  outsideDays: "longer ago than (days)",
 };
 export const enumValues: Record<string, string[]> = {
   status: ["ACTIVE", "UNSUBSCRIBED", "BOUNCED", "COMPLAINED", "SUPPRESSED"],
@@ -110,28 +100,78 @@ export const ruleChoices = [
     choices: [
       { field: "opens", label: "Opened an email", icon: "mailOpen" },
       { field: "clicks", label: "Clicked a link", icon: "cursorClick" },
-      { field: "openRate", label: "Open rate", icon: "openRate" },
+      { field: "openRate", label: "Have an open rate", icon: "openRate" },
       { field: "notOpened", label: "Did not open an email", icon: "mail" },
       { field: "notClicked", label: "Did not click a link", icon: "eyeOff" },
-      { field: "bounces", label: "Email bounced", icon: "mailWarning" },
-      { field: "delivered", label: "Received an email", icon: "mail" },
+      { field: "bounces", label: "Had an email bounce", icon: "mailWarning" },
+      { field: "delivered", label: "Got an email", icon: "mail" },
     ],
   },
   {
     title: "About them",
     choices: [
-      { field: "tier", label: "Plan", icon: "publication" },
-      { field: "country", label: "Country", icon: "globe" },
-      { field: "tag", label: "Tag", icon: "tag" },
-      { field: "subscribedAt", label: "Joined date", icon: "clock" },
-      { field: "source", label: "Signup source", icon: "users" },
+      { field: "tier", label: "Are on a plan", icon: "publication" },
+      { field: "country", label: "Live in a country", icon: "globe" },
+      { field: "tag", label: "Have a tag", icon: "tag" },
+      { field: "subscribedAt", label: "Joined on a date", icon: "clock" },
+      { field: "source", label: "Joined from a place", icon: "users" },
     ],
   },
 ];
 
-export const advancedRuleChoices = Object.entries(labels)
-  .filter(([field]) => !ruleChoices.some(({ choices }) => choices.some((choice) => field === choice.field)))
-  .map(([field, label]) => ({ field, label, icon: "settings" }));
+export const advancedRuleChoices = [
+  { field: "status", label: "Have a subscription status" },
+  { field: "acquisition", label: "Came from a channel" },
+  { field: "email", label: "Have an email address" },
+  { field: "name", label: "Have a name" },
+  { field: "region", label: "Live in a region" },
+  { field: "city", label: "Live in a city" },
+  { field: "customField", label: "Have a custom field" },
+  { field: "clickRate", label: "Have a click rate" },
+  { field: "clickToOpenRate", label: "Have a click-to-open rate" },
+  { field: "complaints", label: "Marked an email as spam" },
+  { field: "opensLastFive", label: "Opened your last 5 emails" },
+  { field: "lastOpened", label: "Last opened an email" },
+  { field: "postOpened", label: "Opened a post" },
+  { field: "postClicked", label: "Clicked a post" },
+].map((choice) => ({ ...choice, icon: "settings" }));
+
+/** The rule, as it reads after “Readers who”. Some comparisons need their own wording to stay grammatical. */
+export function rulePhrase({ field, operator }: Condition) {
+  if (field === "tag" && (operator === "lacks" || operator === "missing")) return "have";
+  if (postFields.includes(field) && operator === "isNot") return "did";
+  if (field === "subscribedAt") return "joined";
+  if (field === "opensLastFive") return "opened";
+  const label = [...ruleChoices.flatMap(({ choices }) => choices), ...advancedRuleChoices]
+    .find((choice) => choice.field === field)?.label;
+  return label ? label[0].toLowerCase() + label.slice(1) : "choose what they did";
+}
+
+/** The comparison, as it reads straight after `rulePhrase`. */
+export function comparisonPhrase(field: string, operator: string) {
+  if (field === "tag")
+    return { has: "called", lacks: "no tag called", present: "of any kind", missing: "no tags at all" }[operator] ?? operator;
+  if (field === "customField")
+    return { has: "that includes", lacks: "that does not include", present: "that is filled in", missing: "that is not filled in" }[operator] ?? operator;
+  if (field === "postOpened") return operator === "is" ? "called" : "not open the post called";
+  if (field === "postClicked") return operator === "is" ? "called" : "not click the post called";
+  if (field === "lastOpened") return operator === "outsideDays" ? "at least" : "in the last";
+  if (field === "subscribedAt") return operator === "withinDays" ? "in the last" : operator;
+  if (numberOps.includes(operator)) return (rateFields.includes(field) ? "of " : "") + comparisonText[operator];
+  if (operator === "present") return "we know";
+  if (operator === "missing") return "we don’t know";
+  return "that " + operatorLabels[operator];
+}
+
+/** The words after the value, before any time period. */
+export function valueSuffix({ field, operator, value }: Condition) {
+  if (absent(operator)) return "";
+  if (rateFields.includes(field)) return "%";
+  if (field === "opensLastFive") return "of your last 5 emails";
+  const unit = operator.endsWith("Days") ? "day" : countFields.includes(field) ? "time" : "";
+  if (!unit) return "";
+  return unit + (value === 1 ? "" : "s") + (operator === "outsideDays" ? " ago" : "");
+}
 
 export function ruleChoiceField({ field, operator, value }: Condition) {
   if (operator === "eq" && value === 0) {
@@ -153,6 +193,40 @@ export function isActivityRule({ field }: Condition) {
 
 const textValue = (value: unknown): value is string =>
   typeof value === "string" && value.trim().length > 0 && value.trim().length <= 1000 && !value.includes("\0");
+/** The numbers a rule accepts. The field's own limits and the messages come from here too. */
+export function valueLimits(rule: Condition) {
+  if (!numeric(rule)) return undefined;
+  if (rateFields.includes(rule.field)) return { min: 0, max: 100, whole: false };
+  if (rule.operator.endsWith("Days")) return { min: 1, max: 3650, whole: true };
+  return { min: 0, max: rule.field === "opensLastFive" ? 5 : 2147483647, whole: true };
+}
+
+const empty = (value: Condition["value"]) =>
+  value === undefined || (Array.isArray(value) ? !value.length : typeof value === "string" && !value.trim());
+
+/** Why a rule that has been filled in can't be used. A rule still missing something has no problem yet. */
+export function ruleProblem(rule: Condition) {
+  if (!rule.field || absent(rule.operator) || empty(rule.value) || validRule(rule)) return undefined;
+  const limits = valueLimits(rule);
+  if (limits) {
+    const value = rule.value;
+    const inRange = typeof value === "number" && value >= limits.min && value <= limits.max;
+    if (inRange && (!limits.whole || Number.isInteger(value))) return undefined;
+    return `Enter a ${limits.whole ? "whole " : ""}number from ${limits.min.toLocaleString("en")} to ${limits.max.toLocaleString("en")}.`;
+  }
+  if (rule.field === "customField" && !rule.reference) return undefined;
+  if (rule.field === "subscribedAt") return "Enter a valid date.";
+  if (Array.isArray(rule.value)) return "Choose up to 20 countries.";
+  return "Use 1,000 characters or fewer.";
+}
+
+export function rulesState(rules: SegmentRules): "none" | "incomplete" | "invalid" | "ready" {
+  if (rulesAreComplete(rules)) return "ready";
+  const conditions = [...rules.conditions, ...rules.groups.flatMap((group) => group.conditions)];
+  if (conditions.some(ruleProblem)) return "invalid";
+  return conditions.some(({ field }) => field) ? "incomplete" : "none";
+}
+
 function validRule(rule: Condition) {
   const { field, operator, value, reference, windowDays } = rule;
   if (!Object.hasOwn(labels, field) || !operators(field).includes(operator)) return false;
@@ -162,11 +236,9 @@ function validRule(rule: Condition) {
   if (absent(operator)) return value === undefined;
   if (operator === "oneOf") return Array.isArray(value) && value.length > 0 && value.length <= 20 && value.every(textValue);
   if (numeric(rule)) {
-    if (typeof value !== "number" || !Number.isFinite(value)) return false;
-    if (rateFields.includes(field)) return value >= 0 && value <= 100;
-    if (!Number.isInteger(value)) return false;
-    if (operator.endsWith("Days")) return value >= 1 && value <= 3650;
-    return value >= 0 && value <= (field === "opensLastFive" ? 5 : 2147483647);
+    const limits = valueLimits(rule)!;
+    return typeof value === "number" && value >= limits.min && value <= limits.max
+      && (!limits.whole || Number.isInteger(value));
   }
   if (!textValue(value)) return false;
   if (enumValues[field]) return enumValues[field].includes(value);
@@ -204,14 +276,15 @@ function countryInSentence(value: string) {
   return ["United States", "United Kingdom"].includes(name) ? "the " + name : name;
 }
 
+const withArticle = (label: string) => (/^[aeiou]/i.test(label) ? "an " : "a ") + label;
+
 function describeRule(rule: Condition) {
   const { field, operator, value, windowDays, reference } = rule;
   const window = windowDays ? ` in the last ${windowDays} ${windowDays === 1 ? "day" : "days"}` : "";
   const comparison = comparisonText[operator];
   if (typeof value === "number") {
     if (rateFields.includes(field)) {
-      const article = field === "openRate" ? "an" : "a";
-      return `have ${article} ${labels[field].toLowerCase()} of ${comparison} ${value}%${window}`;
+      return `have ${withArticle(labels[field].toLowerCase())} of ${comparison} ${value}%${window}`;
     }
     if (field === "subscribedAt") return `joined in the last ${value} ${value === 1 ? "day" : "days"}`;
     if (field === "lastOpened") {
@@ -227,7 +300,7 @@ function describeRule(rule: Condition) {
     return `${actions[field]} ${comparison} ${value} ${value === 1 ? "time" : "times"}${window}`;
   }
   if (field === "country" && Array.isArray(value)) return "are in " + orList.format(value.map(countryInSentence));
-  if (field === "country" && typeof value === "string") return `are ${operator === "isNot" ? "outside" : "in"} ${countryInSentence(value)}`;
+  if (field === "country" && typeof value === "string") return `are ${operator === "isNot" ? "not in" : "in"} ${countryInSentence(value)}`;
   if (field === "subscribedAt") return `joined ${operator} ${value}`;
   if (field === "tag" && typeof value === "string") return `are ${operator === "lacks" ? "without" : "tagged"} “${value}”`;
   if (field === "tier" && typeof value === "string") return `are ${operator === "isNot" ? "not " : ""}on the ${value.toLowerCase()} plan`;
@@ -235,8 +308,8 @@ function describeRule(rule: Condition) {
   if (field === "status" && typeof value === "string") return `are ${operator === "isNot" ? "not " : ""}${value.toLowerCase()}`;
   if (postFields.includes(field)) return `${operator === "isNot" ? "did not " : ""}${field === "postOpened" ? operator === "isNot" ? "open" : "opened" : operator === "isNot" ? "click" : "clicked"} the selected post`;
   const label = field === "customField" && reference ? "custom field" : labels[field].toLowerCase();
-  if (absent(operator)) return `have a ${label} that ${operatorLabels[operator]}`;
-  return `have a ${label} that ${operatorLabels[operator]} “${value}”`;
+  if (absent(operator)) return `have ${withArticle(label)} that ${operatorLabels[operator]}`;
+  return `have ${withArticle(label)} that ${operatorLabels[operator]} “${value}”`;
 }
 
 export function describeSegmentRules(rules: SegmentRules) {

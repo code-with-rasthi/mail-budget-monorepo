@@ -4,12 +4,13 @@ import { useCallback, useRef, useState, type CSSProperties, type ReactNode } fro
 import { defaultBenefits, money, planErrors, planPrice, planPriceChange, trialDays, type PlanDraft } from "@/dashboard/paid-plans";
 import { Icon } from "./icon";
 import { PaidSelect } from "./paid-plan-select";
+import { SettingsSwitch } from "./settings-toggle";
 import { Button, Field, Panel } from "./ui";
 import css from "./paid-plans.module.css";
 
 type EditorProps = { draft: PlanDraft; update: (patch: Partial<PlanDraft>) => void };
 const suggestions = ["No ads", "Monthly live chat"];
-const planGlyphs: Record<string, { file: string; size: number }> = {
+const planGlyphs = {
   tag: { file: "make-plan.svg", size: 22 },
   bank: { file: "bank.svg", size: 22 },
   star: { file: "orange-star.svg", size: 22 },
@@ -18,11 +19,10 @@ const planGlyphs: Record<string, { file: string; size: number }> = {
   text: { file: "text.svg", size: 18 },
   check: { file: "green-tick.svg", size: 20 },
 };
+export type PlanGlyph = keyof typeof planGlyphs;
 
-export function PaidPlanGlyph({ name, size }: { name: string; size?: number }) {
+export function PaidPlanGlyph({ name, size }: { name: PlanGlyph; size?: number }) {
   const glyph = planGlyphs[name];
-  if (!glyph) return <Icon name={name} size={size ?? 19} />;
-
   const dimension = size ?? glyph.size;
   return <span aria-hidden="true" className={css.glyph} style={{
     width: dimension,
@@ -31,12 +31,8 @@ export function PaidPlanGlyph({ name, size }: { name: string; size?: number }) {
   } as CSSProperties} />;
 }
 
-export function PaidIcon({ name }: { name: string }) {
-  return <span className={css.icon}><PaidPlanGlyph name={name} /></span>;
-}
-
-export function PaidSwitch({ label, checked, onChange }: { label: string; checked: boolean; onChange: () => void }) {
-  return <button type="button" role="switch" aria-label={label} aria-checked={checked} onClick={onChange} className={css.switch} />;
+export function PaidIcon({ name }: { name: PlanGlyph | "plus" }) {
+  return <span className={css.icon}>{name === "plus" ? <Icon name="plus" size={19} /> : <PaidPlanGlyph name={name} />}</span>;
 }
 
 export function ReaderCard({ draft }: { draft: PlanDraft }) {
@@ -62,9 +58,8 @@ export function ReaderCard({ draft }: { draft: PlanDraft }) {
   );
 }
 
-export function PaidPlanEditor({ draft, update, onNext, mode = "setup" }: EditorProps & {
-  onNext: () => void;
-  mode?: "setup" | "edit" | "add";
+export function PaidPlanEditor({ draft, update, onNext, busy, editingLive = false }: EditorProps & {
+  onNext: () => void; busy: boolean; editingLive?: boolean;
 }) {
   const [submitted, setSubmitted] = useState(false);
   const [touched, setTouched] = useState({ monthly: false, yearly: false });
@@ -108,12 +103,12 @@ export function PaidPlanEditor({ draft, update, onNext, mode = "setup" }: Editor
   return (
     <div className={css.split}>
       <Panel className={css.panel}>
-        <h2>{mode === "edit" ? `Edit ${draft.name.trim()}` : mode === "add" ? "Add a plan" : "Make your plan"}</h2>
-        <p className={css.subtitle}>{mode === "edit" ? "Changes appear in this preview when you save." : "You can change all of this later."}</p>
+        <h2>{editingLive ? `Edit ${draft.name.trim()}` : "Make your plan"}</h2>
+        <p className={css.subtitle}>You can change all of this later.</p>
         <form className={css.form} onSubmit={(event) => {
           event.preventDefault();
           setSubmitted(true);
-          if (!errors.name && !errors.monthly && !errors.yearly) onNext();
+          if (!busy && !errors.name && !errors.monthly && !errors.yearly) onNext();
         }}>
           <Field label="Plan name" error={submitted ? errors.name : undefined}>
             <input placeholder="For example, Publication Plus" maxLength={80} value={draft.name}
@@ -173,10 +168,11 @@ export function PaidPlanEditor({ draft, update, onNext, mode = "setup" }: Editor
               onChange={(event) => update({ days: Number(event.target.value) as PlanDraft["days"] })}>
               {trialDays.map((days) => <option key={days} value={days}>{days} days</option>)}
             </PaidSelect>}
-            <PaidSwitch label="Let readers try it for free first" checked={draft.trial} onChange={() => update({ trial: !draft.trial })} />
+            <SettingsSwitch aria-label="Let readers try it for free first" checked={draft.trial}
+              onChange={(event) => update({ trial: event.target.checked })} />
           </div>
-          <div className={css.footer}><Button className={css.action} variant="primary" type="submit">
-            {mode === "setup" ? "Next, your bank" : mode === "edit" ? "Save changes" : "Add plan"}
+          <div className={css.footer}><Button className={css.action} variant="primary" type="submit" disabled={busy}>
+            {busy ? "Saving…" : editingLive ? "Save changes" : "Next, your bank"}
           </Button></div>
         </form>
       </Panel>

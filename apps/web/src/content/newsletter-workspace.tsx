@@ -102,12 +102,14 @@ import { logoipsumSampleIssue } from "../puck/website/templates/logoipsum/articl
 import { logoipsumNewsletterTemplate } from "./logoipsum-newsletter";
 import {
   NavigationRail,
+  PhonePanelBar,
   LayerRow,
   LayerRows,
   LayerTree,
   ElementsPanel,
   TextsPanel,
 } from "../components/editor/editor-sidebar";
+import { useEditorPanels } from "../components/editor/phone-panels";
 import { EditorIcon, type IconName } from "../components/editor/editor-icon";
 import { ColorField, StyleInspector } from "../components/editor/style-inspector";
 import { InspectorGroup, PaletteColors } from "../components/editor/site-appearance-controls";
@@ -1163,7 +1165,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
   const [inboxOpen, setInboxOpen] = useState(false);
   const [mastheadFocus, setMastheadFocus] = useState<{ panel: MastheadPanel }>();
   const [mastheadInspector, setMastheadInspector] = useState<{ id: string; panel: "design" | "block" }>();
-  const [panelOpen, setPanelOpen] = useState(true);
+  const panels = useEditorPanels();
   const [canvasDevice, setCanvasDevice] = useState<ColumnDevice>("desktop");
   const phone = canvasDevice === "mobile";
   const [zoom, setZoom] = useState("100%");
@@ -1171,7 +1173,8 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
   const managedPost = props.remote?.postId && props.remote.canPublish && !props.template ? props.remote : undefined;
   // A post that has an email still needs the segment names, to say who that email is for.
   const audience = useCampaignAudience(managedPost?.publicationId,
-    managedPost && (managedPost.email || postDestination(props.article) !== "web") ? managedPost.campaignAudience : null, saveRemoteCampaignAudience);
+    managedPost && (managedPost.email || postDestination(props.article) !== "web") ? managedPost.campaignAudience : null, saveRemoteCampaignAudience,
+    managedPost?.canManageSegments);
   const pending = useRef<{ id: string; scope: EditorScope } | null>(null);
   const templateList = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1480,7 +1483,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
   }
   function showPanel(next: EditorTab) {
     setTab(next);
-    setPanelOpen(true);
+    panels.setSide(true);
     if (next === "templates") setFullTemplates(false);
   }
   async function saveReusableSection(snapshot: SavedEmailSection) {
@@ -1502,6 +1505,8 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
     const layoutSelector = id && emailApi.getSelectorForId(id);
     const contentSelector = id && bodyApi.getSelectorForId(id);
     const target = layoutSelector || contentSelector;
+    // On a phone, what needs fixing is behind the Settings button.
+    if (target || check.kind !== "layout") panels.setSettings(true);
     if (id && target) {
       const editor = layoutSelector ? emailApi : bodyApi;
       focusEditor(layoutSelector ? "layout" : "content");
@@ -1707,6 +1712,8 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
     if (view !== props.view) props.onView?.(view);
     setMastheadFocus(undefined);
     clearSelection();
+    // On a phone, show the post's own fields, or the canvas for a block.
+    panels.setSettings(!id);
     if (id) {
       const editor = email ? emailApi : bodyApi;
       focusEditor(email ? "layout" : "content");
@@ -1837,7 +1844,8 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
       emptyBody,
     }}>
         <div
-          className={`${shell.shell} ${styles.newsletterShell} ${!web ? shell.emailShell : ""} ${!panelOpen ? shell.panelCollapsed : ""}`}
+          className={`${shell.shell} ${styles.newsletterShell} ${!web ? shell.emailShell : ""} ${!panels.phone && !panels.open.side ? shell.panelCollapsed : ""}`}
+          data-phone-panel={panels.phonePanel}
         >
           <Link
             href={props.welcome?.href ?? (props.remote ? backHref(props.remote) : "/")}
@@ -1892,10 +1900,10 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
             </div>}
             <button
               className={shell.panelToggle}
-              aria-label={panelOpen ? "Collapse side panel" : "Expand side panel"}
-              aria-expanded={panelOpen}
+              aria-label={panels.open.side ? "Collapse side panel" : "Expand side panel"}
+              aria-expanded={panels.open.side}
               aria-controls="editor-side-panel"
-              onClick={() => setPanelOpen(!panelOpen)}
+              onClick={() => panels.setSide(!panels.open.side)}
             >
               <EditorIcon name="panel" size={18} />
             </button>
@@ -1918,7 +1926,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
             >
               <EditorIcon name="play" size={18} />
             </button>
-            {/* On a phone the side panel covers the audience in the inspector. */}
+            {/* On a phone the audience in the inspector is behind the Settings button. */}
             {canSend && !emailPlanned && <div className={styles.phoneAudience}>
               <CampaignAudienceControl publicationId={post.publicationId} state={audience} disabled={!props.writable} iconClass={shell.previewButton} />
             </div>}
@@ -1959,13 +1967,14 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
             newsletter={!web}
             footer={!web ? viewSwitch : undefined}
             tab={tab}
-            panelOpen={panelOpen}
+            panels={panels}
             onTab={(next) => {
-              if (tab === next && panelOpen) setPanelOpen(false);
+              if (tab === next && panels.open.side) panels.setSide(false);
               else showPanel(next);
             }}
           />
-          {panelOpen && (
+          <PhonePanelBar panels={panels} />
+          {panels.open.side && (
             <aside
               id="editor-side-panel"
               className={shell.sidebar}

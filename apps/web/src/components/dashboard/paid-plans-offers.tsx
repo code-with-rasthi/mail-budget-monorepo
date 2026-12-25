@@ -2,7 +2,10 @@
 
 import { useState } from "react";
 import { money, planPrice } from "@/dashboard/paid-plans";
-import { offerDescription, offerEnded, offerEndLabel, offerLink, type ManagedPlan, type PlanOffer } from "@/dashboard/paid-plans-management";
+import {
+  offerDescription, offerDiscounts, offerEnded, offerEndLabel, offerFreeDays, offerLink, offerMonths, offerStatus,
+  type ManagedPlan, type PlanOffer,
+} from "@/dashboard/paid-plans-management";
 import { Icon } from "./icon";
 import { ManagementChoice } from "./paid-plan-management-dialogs";
 import { PaidSelect } from "./paid-plan-select";
@@ -14,35 +17,39 @@ const draftOffer = {
   name: "", kind: "discount", percent: 20, months: 3, days: 14, ends: "", audience: "link", ended: false,
 } satisfies Partial<PlanOffer>;
 
-export function OffersList({ offers, onNew, onShare, onEnd }: {
+const statusLabels = { ended: "Ended", unavailable: "Unavailable", preview: "Preview" };
+
+export function OffersList({ offers, livePlanIds, onNew, onShare, onEnd }: {
   offers: PlanOffer[];
+  livePlanIds: ReadonlySet<string>;
   onNew: () => void;
   onShare: (offer: PlanOffer) => void;
   onEnd: (offer: PlanOffer) => void;
 }) {
   if (!offers.length) return <ManagementEmpty title="Give readers a small push"
-    text="A lower price for the first months, or a few extra free days. You choose when it ends.">
-    <Button variant="primary" onClick={onNew}><Icon name="plus" size={16} />Make my first offer</Button>
+    text="Preview a lower price or extra free days. Offer previews are saved in this browser.">
+    <Button variant="primary" onClick={onNew}><Icon name="plus" size={16} />Make my first offer preview</Button>
   </ManagementEmpty>;
 
   return <Panel className={css.surface}>
-    <h2>Your offers</h2><p className={css.caption}>A lower price or extra free days, for a while.</p>
+    <h2>Your offers</h2><p className={css.caption}>Offer previews are saved in this browser.</p>
     <div className={css.tableWrap}>
       <table className={`${css.table} ${css.offerTable}`} aria-label="Your offers">
         <thead><tr><th>Offer</th><th>What readers get</th><th>Used by</th><th>Ends</th><th>Status</th><th><span className={css.srOnly}>Actions</span></th></tr></thead>
         <tbody>{offers.map((offer) => {
-          const ended = offerEnded(offer);
+          const status = offerStatus(offer, livePlanIds);
           return <tr key={offer.id}>
             <th scope="row">{offer.name}<small>{offer.audience === "link" ? "Anyone with the link" : "Shown when a reader wants to cancel"}</small></th>
             <td><span className={css.mobileColumn} aria-hidden="true">What readers get</span>{offerDescription(offer)}</td>
             <td><span className={css.mobileColumn} aria-hidden="true">Used by</span>0 readers</td>
             <td><span className={css.mobileColumn} aria-hidden="true">Ends</span>{offerEndLabel(offer.ends)}</td>
             <td><span className={css.mobileColumn} aria-hidden="true">Status</span>
-              <span className={css.status} data-tone={ended ? "gray" : "green"}>{ended ? "Ended" : "On"}</span></td>
-            <td><div className={css.rowActions}>{!ended && <>
-              <Button variant="soft" onClick={() => onShare(offer)}>Copy link</Button>
-              <OfferMenu offer={offer} onEnd={() => onEnd(offer)} />
-            </>}</div></td>
+              <span className={css.status} data-tone={status === "preview" ? "green" : "gray"}>{statusLabels[status]}</span>
+              {status === "unavailable" && <small>The linked plan isn’t live.</small>}</td>
+            <td><div className={css.rowActions}>
+              {status === "preview" && <Button variant="soft" onClick={() => onShare(offer)}>Copy example link</Button>}
+              {status !== "ended" && <OfferMenu offer={offer} onEnd={() => onEnd(offer)} />}
+            </div></td>
           </tr>;
         })}</tbody>
       </table>
@@ -59,13 +66,13 @@ function OfferMenu({ offer, onEnd }: { offer: PlanOffer; onEnd: () => void }) {
       <Button variant="ghost" onClick={(event) => {
         event.currentTarget.closest("details")?.removeAttribute("open");
         onEnd();
-      }}>End offer</Button>
+      }}>End offer preview</Button>
     </div>
   </details>;
 }
 
-export function NewOfferDialog({ plans, onClose, onSave }: {
-  plans: ManagedPlan[]; onClose: () => void; onSave: (offer: PlanOffer) => void;
+export function NewOfferDialog({ plans, saveError, onClose, onSave }: {
+  plans: ManagedPlan[]; saveError: string; onClose: () => void; onSave: (offer: PlanOffer) => void;
 }) {
   const [offer, setOffer] = useState<PlanOffer>({ id: "", planId: plans[0]?.id ?? "", ...draftOffer });
   const plan = plans.find(({ id }) => id === offer.planId);
@@ -96,13 +103,13 @@ export function NewOfferDialog({ plans, onClose, onSave }: {
       <div className={`${css.fieldGrid} ${css.offerTerms}`}>
         {offer.kind === "discount" ? <>
           <Field label="How much off?"><PaidSelect value={offer.percent} onChange={(event) => setOffer({ ...offer, percent: Number(event.target.value) })}>
-            {[10, 20, 30, 40, 50].map((percent) => <option key={percent} value={percent}>{percent}%</option>)}
+            {offerDiscounts.map((percent) => <option key={percent} value={percent}>{percent}%</option>)}
           </PaidSelect></Field>
           <Field label="For how long?"><PaidSelect value={offer.months} onChange={(event) => setOffer({ ...offer, months: Number(event.target.value) })}>
-            {[1, 3, 6, 12].map((months) => <option value={months} key={months}>First {months} {months === 1 ? "month" : "months"}</option>)}
+            {offerMonths.map((months) => <option value={months} key={months}>First {months} {months === 1 ? "month" : "months"}</option>)}
           </PaidSelect></Field>
         </> : <Field label="Free days"><PaidSelect value={offer.days} onChange={(event) => setOffer({ ...offer, days: Number(event.target.value) })}>
-          {[7, 14, 30].map((days) => <option value={days} key={days}>{days} days</option>)}
+          {offerFreeDays.map((days) => <option value={days} key={days}>{days} days</option>)}
         </PaidSelect></Field>}
         <Field label="Ends on"><input type="date" min={new Date().toLocaleDateString("sv-SE")} value={offer.ends}
           onChange={(event) => setOffer({ ...offer, ends: event.target.value })} /></Field>
@@ -116,8 +123,9 @@ export function NewOfferDialog({ plans, onClose, onSave }: {
           ? `Readers pay ${money(earlyRate, true)} a month for ${offer.months} ${offer.months === 1 ? "month" : "months"}`
           : `Readers get ${offer.days} free days`}
       </strong><small>After that it is {money(planPrice(plan.draft, "monthly"))} a month.</small></div></div>}
+      {saveError && <p className={`${css.note} ${css.warning}`} role="alert">{saveError}</p>}
       <div className={css.dialogActions}><Button onClick={onClose}>Cancel</Button>
-        <Button variant="primary" type="submit" disabled={!plan}>Make offer</Button></div>
+        <Button variant="primary" type="submit" disabled={!plan}>Save offer preview</Button></div>
     </form>
   </Modal>;
 }
@@ -127,19 +135,15 @@ export function ShareOfferDialog({ offer, onClose, onCopy }: {
 }) {
   const [status, setStatus] = useState("");
   const link = offerLink(offer);
-  return <Modal title={`${offer.name} is ready`} onClose={onClose} className={css.modal}>
-    <p className={css.modalIntro}>
-      {offer.audience === "link" ? "Anyone who opens this example link sees the offer preview." : "This offer is for readers who want to cancel."}
-    </p>
+  return <Modal title={`Offer preview for ${offer.name}`} onClose={onClose} className={css.modal}>
+    <p className={css.modalIntro}>This example link is for previewing the URL format. Readers can’t redeem this offer.</p>
     <div className={css.linkBox}><Icon name="domain" size={16} />
       <input aria-label="Example offer link" value={link.replace("https://", "")} readOnly onFocus={(event) => event.target.select()} />
-      <Button variant="primary" onClick={async () => setStatus(await onCopy(link) ? "Link copied" : "Select the link to copy it.")}>Copy link</Button>
+      <Button variant="primary" onClick={async () => setStatus(await onCopy(link) ? "Example link copied" : "Select the example link to copy it.")}>Copy example link</Button>
     </div>
     <span className={css.copyStatus} role="status">{status}</span>
     <p className={css.note}><Icon name="clock" size={16} />
       {offer.ends ? `It stops by itself on ${offerEndLabel(offer.ends)}.` : "This example offer has no end date."}</p>
-    <div className={css.dialogActions}><Button onClick={onClose}>Done</Button>
-      <Button variant="soft" onClick={() => setStatus("Copy the example link to include it in a draft email.")}>Email it to free readers</Button>
-    </div>
+    <div className={css.dialogActions}><Button onClick={onClose}>Done</Button></div>
   </Modal>;
 }

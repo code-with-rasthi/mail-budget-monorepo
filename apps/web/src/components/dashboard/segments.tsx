@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { can } from "@/dashboard/access";
 import { useDashboard } from "@/dashboard/store";
 import { ApiError } from "@/lib/api";
@@ -16,16 +16,15 @@ import {
   runSegmentAction,
   saveSegment,
   type Segment,
-  type SegmentMember,
-  type SegmentOverview,
 } from "@/dashboard/segments-api";
 import { useSegmentsApi } from "@/dashboard/segment-source";
 import { Icon } from "./icon";
 import { NoAccess } from "./no-access";
 import { SegmentAction, SegmentMenu, SegmentReaderActions, type SegmentActionName } from "./segment-actions";
-import { ReaderAvatar, SegmentEditor } from "./segment-editor";
+import { SegmentEditor } from "./segment-editor";
 import { segmentDescription } from "./segment-editor-model";
-import { readerTagHue, savedSegmentMessage, segmentActivityDate, updatesPatch } from "./segment-detail-model";
+import { isSegmentMissing, savedSegmentMessage, segmentUpdatedAt, updatesPatch } from "./segment-detail-model";
+import { MonthlyReaderChange, ReaderTable, SegmentMetrics } from "./segment-readers";
 import { describeSegmentRules } from "./segment-rule-language";
 import { SegmentStart } from "./segment-start";
 import { presetCopyInput, readySegments, suggestedSegments, type SegmentPreset } from "./segment-presets";
@@ -39,6 +38,7 @@ import {
   presetSegmentPath,
   segmentNoticeDuration,
   segmentPath,
+  SegmentNotFound,
   SegmentNotice,
   SegmentProblem,
   segmentTypes,
@@ -48,14 +48,6 @@ import { SubscriberImportDialog } from "./subscriber-transfers";
 import { Badge, Button, Empty, Modal, Panel, Search } from "./ui";
 import css from "./segments.module.css";
 import s from "./dashboard.module.css";
-
-const status: Record<SegmentMember["status"], string> = {
-  ACTIVE: "Active",
-  UNSUBSCRIBED: "Unsubscribed",
-  BOUNCED: "Bounced",
-  COMPLAINED: "Complained",
-  SUPPRESSED: "Suppressed",
-};
 
 function Access({ children }: { children: ReactNode }) {
   const { publication } = useDashboard();
@@ -324,12 +316,16 @@ function SegmentList() {
                       <span className={css.rowNote}>{description}</span>
                     )}
                   </td>
-                  <td>
+                  <td data-label="Readers">
                     {number(segment._count.members)}
                     <MonthlyReaderChange change={segment.monthlyChange} />
                   </td>
-                  <td>{percent(segment.openRate ?? null)}</td>
-                  <td>{segment.lastEmailedAt ? date(segment.lastEmailedAt) : "Never"}</td>
+                  <td data-label="Open rate">
+                    {segment.openRate == null
+                      ? <><span aria-hidden="true">–</span><span className={css.srOnly}>No open rate yet</span></>
+                      : percent(segment.openRate)}
+                  </td>
+                  <td data-label="Last emailed">{segment.lastEmailedAt ? date(segment.lastEmailedAt) : "Never"}</td>
                   <td>
                     <div className={css.rowActions}>
                       <Button onClick={() => setAction({ segment, action: "email" })}>
@@ -533,6 +529,7 @@ function SegmentDetail({
     }
   }
 
+  if (!segment && isSegmentMissing(overview.reason)) return <SegmentNotFound />;
   if (!segment || !overview.data)
     return (
       <>
@@ -579,9 +576,14 @@ function SegmentDetail({
             </div>
           </div>
           <SegmentNotice path={path} />
-          <SegmentMetrics overview={overview.data} total={total} />
+          <SegmentMetrics
+            count={segment._count.members}
+            total={total}
+            monthlyChange={segment.monthlyChange}
+            rates={overview.data}
+          />
           <div className={css.segmentSummary}>
-            <Icon name={segment.type === "DYNAMIC" ? "refresh" : "list"} size={19} />
+            <Icon name={{ DYNAMIC: "refresh", STATIC: "lock", MANUAL: "list" }[segment.type]} size={19} />
             <div>
               <h3>{ruleSummary || description || segmentTypes[segment.type]}</h3>
               {ruleSummary && description && description !== ruleSummary && <p>{description}</p>}
@@ -589,9 +591,9 @@ function SegmentDetail({
                   {segment.type === "DYNAMIC"
                     ? "Updates automatically every day."
                     : segment.type === "STATIC"
-                      ? "Fixed list. Membership changes when you run new rules."
+                      ? `Fixed list${segment.calculatedAt ? ", saved on " + date(segment.calculatedAt) : ""}. Nobody joins or leaves.`
                       : "Readers added through subscriber imports."}
-                  {segment.calculatedAt && " Last updated " + date(segment.calculatedAt) + "."}
+                  {segment.type !== "STATIC" && segment.calculatedAt && " Last updated " + segmentUpdatedAt(segment.calculatedAt) + "."}
               </p>
             </div>
             {segment.type === "STATIC" && segment.rules && (
@@ -632,53 +634,6 @@ function SegmentDetail({
         />
       )}
     </div>
-  );
-}
-
-function MonthlyReaderChange({ change }: { change?: number | null }) {
-  if (change == null) return null;
-  return (
-    <span className={css.monthlyChange} data-direction={Math.sign(change)}>
-      {change > 0 ? "+" : ""}{number(change)} this month
-    </span>
-  );
-}
-
-function SegmentMetrics({ overview, total }: { overview: SegmentOverview; total?: number }) {
-  const count = overview.segment._count.members;
-  return (
-    <div className={css.metrics}>
-      <Panel className={css.card}>
-        <h3>Readers in this segment</h3>
-        <strong>{number(count)}</strong>
-        <MonthlyReaderChange change={overview.segment.monthlyChange} />
-        {total != null && total > 0 && (
-          <p className={s.muted}>{percent((count / total) * 100)} of your {number(total)} readers</p>
-        )}
-      </Panel>
-      <RateCard label="Average open rate" rate={overview.openRate} publicationRate={overview.allReaders?.openRate} />
-      <RateCard label="Average click rate" rate={overview.clickRate} publicationRate={overview.allReaders?.clickRate} />
-    </div>
-  );
-}
-
-function RateCard({
-  label,
-  rate,
-  publicationRate,
-}: {
-  label: string;
-  rate: number | null;
-  publicationRate?: number | null;
-}) {
-  return (
-    <Panel className={css.card}>
-      <h3>{label}</h3>
-      <strong>{percent(rate)}</strong>
-      {rate != null && publicationRate != null && (
-        <p className={s.muted}>vs. {percent(publicationRate)} for all readers</p>
-      )}
-    </Panel>
   );
 }
 
@@ -729,58 +684,7 @@ function ReaderResults({ id, query }: { id: string; query: string }) {
           }
         />
       )}
-      {!!page?.items.length && (
-        <div className={css.tableWrap}>
-          <table className={s.table}>
-            <thead>
-              <tr>
-                <th className={css.identityColumn}>Reader</th>
-                <th>Status</th>
-                <th>Clicks</th>
-                <th>Emails opened</th>
-                <th>Last active</th>
-                <th>Tags</th>
-              </tr>
-            </thead>
-            <tbody>
-              {page.items.map((reader) => (
-                <tr key={reader.id}>
-                  <td>
-                    <div className={css.readerCell}>
-                      <ReaderAvatar reader={reader} />
-                      <div>
-                        <strong>{reader.name || reader.email}</strong>
-                        {reader.name && <span className={css.rowNote}>{reader.email}</span>}
-                      </div>
-                    </div>
-                  </td>
-                  <td>
-                    <Badge status={status[reader.status]} />
-                  </td>
-                  <td>{reader.clicks ?? "—"}</td>
-                  <td>
-                    {reader.opens === null
-                      ? "—"
-                      : number(reader.opens) + " of " + number(reader.openSample)}
-                  </td>
-                  <td>
-                    {reader.lastActive
-                      ? <time dateTime={reader.lastActive} title={date(reader.lastActive)}>{segmentActivityDate(reader.lastActive)}</time>
-                      : "—"}
-                  </td>
-                  <td>
-                    <div className={css.readerTags}>
-                      {reader.tags.length ? reader.tags.map((tag) => (
-                        <span key={tag} style={{ "--tag-hue": readerTagHue(tag) } as CSSProperties}>{tag}</span>
-                      )) : "—"}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      {!!page?.items.length && <ReaderTable readers={page.items} />}
       {(after || page?.next) && (
         <div className={s.actions}>
           <Button

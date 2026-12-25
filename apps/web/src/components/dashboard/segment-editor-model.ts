@@ -20,6 +20,25 @@ export function nameAlreadyUsed(
   return segments.some((segment) => segment.id !== editingId && normalizeSegmentName(segment.name) === normalized);
 }
 
+export const segmentNameLimit = 120;
+
+/** The next free “Name 2”, “Name 3”, … for a name that is taken. */
+export function freeSegmentName(name: string, taken: readonly string[]) {
+  const used = new Set([name, ...taken].map(normalizeSegmentName));
+  // “Clickers 2” continues to 3 only as a copy of “Clickers”, so “Class of 2026” keeps its year.
+  const numbered = /^(.+) (\d{1,6})$/.exec(name.trim());
+  const copy = numbered && used.has(normalizeSegmentName(numbered[1])) ? numbered : null;
+  const base = copy ? copy[1] : name.trim();
+  for (let next = copy ? Number(copy[2]) + 1 : 2; ; next++) {
+    const ending = " " + next;
+    const free = base.slice(0, segmentNameLimit - ending.length).trimEnd() + ending;
+    if (!used.has(normalizeSegmentName(free))) return free;
+  }
+}
+
+export const nameTakenMessage = (name: string, taken: readonly string[] = []) =>
+  `You already have a segment with this name. Try “${freeSegmentName(name, taken)}”.`;
+
 export function isSegmentNameConflict(error: unknown) {
   return error instanceof Error && (
     ("code" in error && error.code === "segment_name_taken") ||

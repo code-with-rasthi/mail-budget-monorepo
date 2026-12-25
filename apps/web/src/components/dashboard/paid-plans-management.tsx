@@ -1,24 +1,31 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { money, newPlanDraft, paidPlanToastDuration, planPrice, type PlanDraft } from "@/dashboard/paid-plans";
+import { useState, type ReactNode } from "react";
+import { draftFromPlan, money, paidPlanToastDuration, planPrice, type PaidPlan, type PlanDraft } from "@/dashboard/paid-plans";
 import {
-  exampleUpgradeLink, offerLink, priceChangeNotice, readManagement,
-  type ManagedPlan, type ManagementState, type ManagementTab, type PlanOffer,
+  exampleUpgradeLink, offerLink, offerStatus, priceChangeNotice, readPlanOffers,
+  type ManagedPlan, type ManagementTab, type PlanOffer,
 } from "@/dashboard/paid-plans-management";
 import { Icon } from "./icon";
-import { PaidIcon, PaidPlanEditor, ReaderCard } from "./paid-plan-editor";
-import { ChangePriceDialog, StopSellingDialog } from "./paid-plan-management-dialogs";
+import { PaidIcon, ReaderCard } from "./paid-plan-editor";
+import { ChangePriceDialog } from "./paid-plan-management-dialogs";
 import { ManagementLoading, PaidPlansOverview } from "./paid-plans-overview";
 import { NewOfferDialog, OffersList, ShareOfferDialog } from "./paid-plans-offers";
 import { Button, Modal, Panel, Tabs, Toast, type ToastMessage } from "./ui";
 import css from "./paid-plans-management.module.css";
 
 const tabs = [{ value: "overview", label: "Overview" }, { value: "plans", label: "Plans" }, { value: "offers", label: "Offers" }];
-type PlanAction = "edit" | "price" | "copy" | "readers" | "stop" | "resume";
+
+export function PaidPlansManagementLoading() {
+  return <div className={css.management}>
+    <div className={css.toolbar} inert><Tabs items={tabs} value="overview" onChange={() => {}} label="Paid Plans views" /></div>
+    <ManagementLoading />
+  </div>;
+}
+type PlanAction = "edit" | "price" | "copy" | "readers" | "draft" | "delete";
 type Dialog =
-  | { type: "reader-preview" | "price" | "stop" | "readers"; plan: ManagedPlan }
-  | { type: "new-offer" }
+  | { type: "price" | "draft" | "delete" | "readers"; plan: ManagedPlan }
+  | { type: "reader-preview" | "new-offer" }
   | { type: "share-offer" | "end-offer"; offer: PlanOffer };
 
 function Benefits({ benefits }: { benefits: string[] }) {
@@ -26,13 +33,11 @@ function Benefits({ benefits }: { benefits: string[] }) {
     <li key={benefit}><Icon name="check" size={16} />{benefit}</li>)}</ul>;
 }
 
-function Plans({ plans, onAdd, onAction }: {
-  plans: ManagedPlan[]; onAdd: () => void;
+function Plans({ plans, busy, onAdd, onAction }: {
+  plans: ManagedPlan[]; busy: boolean; onAdd: () => void;
   onAction: (action: PlanAction, plan: ManagedPlan) => void;
 }) {
-  const stopped = plans.find(({ status }) => status === "paused");
-  return <>
-    <div className={css.planGrid}>
+  return <div className={css.planGrid}>
       <Panel className={css.planCard}>
         <div className={css.sectionHeader}><h2>Free</h2><span className={css.status}>Always on</span></div>
         <p className={css.planPrice}><strong>$0</strong></p><p className={css.caption}>Everyone starts here</p>
@@ -41,22 +46,24 @@ function Plans({ plans, onAdd, onAction }: {
       </Panel>
       {plans.map((plan) => {
         const { draft, status } = plan;
-        return <Panel className={`${css.planCard} ${status === "active" ? css.activePlan : ""}`} key={plan.id}>
-          <div className={css.sectionHeader}><h2>{draft.name}</h2>
+        const active = status === "LIVE";
+        const name = draft.name || "Plan without a name";
+        return <Panel className={`${css.planCard} ${active ? css.activePlan : ""}`} key={plan.id}>
+          <div className={css.sectionHeader}><h2>{name}</h2>
             <div className={css.rowActions}>
-              <span className={css.status} data-tone={status === "active" ? "green" : status === "paused" ? "yellow" : "gray"}>
-                {status === "active" ? "On" : status === "paused" ? "Paused" : "Ended"}
+              <span className={css.status} data-tone={active ? "green" : "gray"}>
+                {active ? "On" : "Draft"}
               </span>
               <details className={css.menu} onBlur={(event) => {
                 if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
               }}>
-                <summary aria-label={`Actions for ${draft.name}`}><Icon name="more" size={17} /></summary>
+                <summary aria-label={`Actions for ${name}`}><Icon name="more" size={17} /></summary>
                 <div className={css.menuItems}>
                   {([
                     ["edit", "edit", "Edit plan"], ["price", "tag", "Change price"],
-                    ["copy", "domain", "Copy upgrade link"], ["readers", "users", "See its readers"],
-                    ...(status === "active" ? [["stop", "close", "Stop selling it"]] as const : []),
-                  ] as const).map(([action, icon, label]) => <Button key={action} variant="ghost" onClick={(event) => {
+                    ...(active ? [["copy", "domain", "Copy example upgrade link"] as const] : []), ["readers", "users", "Preview reader activity"],
+                    active ? ["draft", "close", "Back to draft"] as const : ["delete", "close", "Delete draft"] as const,
+                  ] as const).map(([action, icon, label]) => <Button key={action} variant="ghost" disabled={busy} onClick={(event) => {
                     event.currentTarget.closest("details")?.removeAttribute("open");
                     onAction(action, plan);
                   }}><Icon name={icon} size={15} />{label}</Button>)}
@@ -64,65 +71,63 @@ function Plans({ plans, onAdd, onAction }: {
               </details>
             </div>
           </div>
-          <p className={css.planPrice}><strong>{money(planPrice(draft, "monthly"))}</strong> a month</p>
-          <p className={css.caption}>or {money(planPrice(draft, "yearly"))} a year{draft.trial && `, with ${draft.days} free days`}</p>
+          {draft.monthly ? <>
+            <p className={css.planPrice}><strong>{money(planPrice(draft, "monthly"))}</strong> a month</p>
+            <p className={css.caption}>or {money(planPrice(draft, "yearly"))} a year{draft.trial && `, with ${draft.days} free days`}</p>
+          </> : <p className={css.caption}>No price yet</p>}
           <p className={css.readerCount}><Icon name="users" size={16} />0 paid readers</p>
           <Benefits benefits={draft.benefits} />
           <div className={css.planActions}>
-            {status === "active" ? <>
-              <Button onClick={() => onAction("edit", plan)}>Edit plan</Button>
-              <Button onClick={() => onAction("price", plan)}>Change price</Button>
-            </> : <Button variant="primary" onClick={() => onAction("resume", plan)}>Sell it again</Button>}
+            <Button disabled={busy} onClick={() => onAction("edit", plan)}>{active ? "Edit plan" : "Continue setup"}</Button>
+            {active && <Button disabled={busy} onClick={() => onAction("price", plan)}>Change price</Button>}
           </div>
         </Panel>;
       })}
       <div className={css.addPlan}>
         <PaidIcon name="plus" /><h2>Add another plan</h2>
         <p>One plan is enough for most newsletters. Readers decide faster when there is less to compare.</p>
-        <Button onClick={onAdd}>Add a plan</Button>
+        <Button disabled={busy} onClick={onAdd}>Add a plan</Button>
       </div>
-    </div>
-    {stopped && <p className={`${css.note} ${css.warning}`}><Icon name="info" size={16} />
-      New readers cannot buy {stopped.draft.name} right now. Readers who already pay keep their plan.
-    </p>}
-  </>;
+  </div>;
 }
 
-export function PaidPlansManagement({ draft, storageKey, firstTab = "overview" }: {
-  draft: PlanDraft; storageKey: string; firstTab?: ManagementTab;
+export function PaidPlansManagement({ plans, storageKey, tab, onTab, busy, error, onClearError, stripeCard, onAdd, onEdit, onPrice, onDraft, onDelete }: {
+  plans: PaidPlan[]; storageKey: string; tab: ManagementTab; onTab: (tab: ManagementTab) => void; busy: boolean;
+  error: string; onClearError: () => void;
+  stripeCard: ReactNode; onAdd: () => void; onEdit: (id: string) => void;
+  onPrice: (id: string, draft: PlanDraft) => Promise<boolean>;
+  onDraft: (id: string) => Promise<boolean>; onDelete: (id: string) => Promise<boolean>;
 }) {
-  const [state, setState] = useState<ManagementState | null>(null);
-  const [tab, setTab] = useState<ManagementTab>(firstTab);
   const [notice, setNotice] = useState<ToastMessage | null>(null);
-  const [dialog, setDialog] = useState<Dialog | null>(firstTab === "offers" ? { type: "new-offer" } : null);
-  const [editor, setEditor] = useState<{ id: string | null; draft: PlanDraft } | null>(null);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [offerError, setOfferError] = useState("");
   const key = `${storageKey}:management`;
-
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      try {
-        setState(readManagement(window.localStorage.getItem(key), draft));
-      } catch {
-        setState(readManagement(null, draft));
-      }
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [draft, key]);
-
-  function save(next: ManagementState, message: ToastMessage) {
+  const [storedOffers, setStoredOffers] = useState(() => {
     try {
-      window.localStorage.setItem(key, JSON.stringify(next));
-      setNotice(message);
+      return readPlanOffers(window.localStorage.getItem(key));
     } catch {
-      setNotice({ title: "This browser couldn’t save the changes.", detail: "Keep this tab open to continue.", tone: "error" });
+      return [];
     }
-    setState(next);
+  });
+  const managedPlans = plans.map((plan) => ({ id: plan.id, status: plan.status, draft: draftFromPlan(plan) }));
+
+  function saveOffers(next: PlanOffer[], message: ToastMessage) {
+    try {
+      window.localStorage.setItem(key, JSON.stringify({ offers: next }));
+      setOfferError("");
+      setStoredOffers(next);
+      setNotice(message);
+      return true;
+    } catch {
+      setOfferError("This browser couldn’t save the offer preview.");
+      return false;
+    }
   }
 
   async function copy(link: string) {
     try {
       await navigator.clipboard.writeText(link);
-      setNotice({ title: "Link copied" });
+      setNotice({ title: "Example link copied" });
       return true;
     } catch {
       setNotice({ title: "Could not copy the example link.", detail: link, tone: "error" });
@@ -130,87 +135,83 @@ export function PaidPlansManagement({ draft, storageKey, firstTab = "overview" }
     }
   }
 
-  if (!state) return <div className={css.management}>
-    <div className={css.toolbar}>
-      <Tabs items={tabs} value={tab} onChange={(value) => setTab(value as ManagementTab)} label="Paid Plans views" />
-    </div>
-    <ManagementLoading />
-  </div>;
-
-  const salePlans = state.plans.filter(({ status }) => status === "active");
-  const previewPlan = salePlans[0] ?? state.plans[0];
-  const close = () => setDialog(null);
-  const updatePlan = (plan: ManagedPlan, message: ToastMessage) => {
-    save({ ...state, plans: state.plans.map((item) => item.id === plan.id ? plan : item) }, message);
-    close();
-  };
+  const salePlans = managedPlans.filter(({ status }) => status === "LIVE");
+  const livePlanIds = new Set(salePlans.map(({ id }) => id));
+  const previewPlan = salePlans[0];
+  const copyUpgrade = previewPlan ? () => void copy(exampleUpgradeLink) : undefined;
+  const close = () => { setDialog(null); setOfferError(""); onClearError(); };
   function planAction(action: PlanAction, plan: ManagedPlan) {
-    if (action === "edit") setEditor({ id: plan.id, draft: plan.draft });
-    if (action === "copy") void copy(exampleUpgradeLink);
-    if (action === "price" || action === "readers" || action === "stop") setDialog({ type: action, plan });
-    if (action === "resume") updatePlan({ ...plan, status: "active" }, { title: `${plan.draft.name} is on again.` });
+    if (action === "edit") onEdit(plan.id);
+    else if (action === "copy") {
+      if (livePlanIds.has(plan.id)) void copy(exampleUpgradeLink);
+    }
+    else setDialog({ type: action, plan });
   }
   function newOffer() {
     if (salePlans.length) setDialog({ type: "new-offer" });
     else setNotice({ title: "Turn on a plan before making an offer.", tone: "info" });
   }
-  if (editor) return <div className={css.management}>
-    <div className={css.toolbar}>
-      <button className={`${css.textAction} ${css.backAction}`} type="button" onClick={() => setEditor(null)}><Icon name="arrow" size={16} />Back to plans</button>
-      <Button onClick={() => setEditor(null)}>Cancel</Button>
-    </div>
-    <PaidPlanEditor key={editor.id ?? "new"} draft={editor.draft} mode={editor.id ? "edit" : "add"}
-      update={(patch) => setEditor({ ...editor, draft: { ...editor.draft, ...patch } })}
-      onNext={() => {
-        const selected = state.plans.find(({ id }) => id === editor.id);
-        if (selected) updatePlan({ ...selected, draft: { ...editor.draft, custom: null } }, { title: "Plan changes saved." });
-        else save({
-          ...state,
-          plans: [...state.plans, { id: crypto.randomUUID(), status: "active", draft: { ...editor.draft, custom: null } }],
-        }, { title: "Plan added." });
-        setEditor(null);
-      }} />
-  </div>;
-
   return <div className={css.management}>
     <div className={css.toolbar}>
-      <Tabs items={tabs} value={tab} onChange={(value) => setTab(value as ManagementTab)} label="Paid Plans views" />
+      <Tabs items={tabs} value={tab} onChange={(value) => onTab(value as ManagementTab)} label="Paid Plans views" />
       <div className={css.actions}>
-        {tab === "overview" && <Button className={css.previewAction} onClick={() => void copy(exampleUpgradeLink)}>Copy upgrade link</Button>}
-        {tab !== "offers" && <Button className={css.previewAction} onClick={() => setDialog({ type: "reader-preview", plan: previewPlan })}>See the page</Button>}
-        {tab === "offers" && state.offers.length > 0 && <Button variant="primary" onClick={newOffer}><Icon name="plus" size={16} />New offer</Button>}
+        {tab === "overview" && copyUpgrade && <Button className={css.previewAction} onClick={copyUpgrade}>Copy example upgrade link</Button>}
+        {tab !== "offers" && <Button className={css.previewAction} onClick={() => setDialog({ type: "reader-preview" })}>See the page</Button>}
+        {tab === "offers" && storedOffers.length > 0 && <Button variant="primary" onClick={newOffer}><Icon name="plus" size={16} />New offer preview</Button>}
       </div>
     </div>
-    {tab === "overview" && <PaidPlansOverview onCopy={() => void copy(exampleUpgradeLink)} />}
-    {tab === "plans" && <Plans plans={state.plans} onAction={planAction} onAdd={() => setEditor({ id: null, draft: newPlanDraft() })} />}
-    {tab === "offers" && <OffersList offers={state.offers} onNew={newOffer}
-      onShare={(offer) => { void copy(offerLink(offer)); setDialog({ type: "share-offer", offer }); }}
+    {tab === "overview" && <><PaidPlansOverview onCopy={copyUpgrade} />{stripeCard}</>}
+    {tab === "plans" && <Plans plans={managedPlans} busy={busy} onAction={planAction} onAdd={onAdd} />}
+    {tab === "offers" && <OffersList offers={storedOffers} livePlanIds={livePlanIds} onNew={newOffer}
+      onShare={(offer) => {
+        if (offerStatus(offer, livePlanIds) !== "preview") return;
+        void copy(offerLink(offer));
+        setDialog({ type: "share-offer", offer });
+      }}
       onEnd={(offer) => setDialog({ type: "end-offer", offer })} />}
     {notice && <Toast message={notice} placement="top-right" dismissAfterMs={paidPlanToastDuration}
       onDismiss={(dismissed) => setNotice((current) => current === dismissed ? null : current)} />}
 
-    {dialog?.type === "reader-preview" && <Modal title="What readers will see" onClose={close}><ReaderCard draft={dialog.plan.draft} /></Modal>}
-    {dialog?.type === "readers" && <Modal title={`${dialog.plan.draft.name} readers`} onClose={close} wide>
-      <p>No paid readers for this plan yet.</p>
+    {dialog?.type === "reader-preview" && <Modal title="Reader page preview" onClose={close}>
+      {previewPlan ? <ReaderCard draft={previewPlan.draft} /> : <p>No paid plans are live. Turn on a plan to preview the reader page.</p>}
     </Modal>}
-    {dialog?.type === "price" && <ChangePriceDialog draft={dialog.plan.draft} onClose={close} onSave={(next, everyone) => {
-      updatePlan({ ...dialog.plan, draft: next }, priceChangeNotice(dialog.plan.draft, next, everyone));
+    {dialog?.type === "readers" && <Modal title={`${dialog.plan.draft.name} reader activity preview`} onClose={close} wide>
+      <p>Paid reader activity isn’t available yet.</p>
+    </Modal>}
+    {dialog?.type === "price" && <ChangePriceDialog draft={dialog.plan.draft} busy={busy} error={error} onClose={close} onSave={async (next) => {
+      if (await onPrice(dialog.plan.id, next)) {
+        setNotice(priceChangeNotice(dialog.plan.draft, next));
+        close();
+      }
     }} />}
-    {dialog?.type === "stop" && <StopSellingDialog draft={dialog.plan.draft} onClose={close} onSave={(end) => {
-      updatePlan({ ...dialog.plan, status: end ? "ended" : "paused" }, { title: end ? "Plan ended in this preview." : "Plan paused." });
+    {(dialog?.type === "draft" || dialog?.type === "delete") && <Modal
+      title={dialog.type === "draft" ? "Turn this plan back into a draft?" : "Delete this draft?"} className={css.modal} onClose={close}>
+      <p className={css.modalIntro}>{dialog.type === "draft" ? "You can go live again from the Plans tab." : "This draft will be permanently deleted."}</p>
+      {error && <p className={`${css.note} ${css.warning}`} role="alert">{error}</p>}
+      <div className={css.dialogActions}><Button onClick={close}>Cancel</Button>
+        <Button variant={dialog.type === "draft" ? "primary" : "danger"} disabled={busy} onClick={async () => {
+          const turningOff = dialog.type === "draft";
+          if (await (turningOff ? onDraft : onDelete)(dialog.plan.id)) {
+            setNotice({ title: turningOff ? "Plan moved to drafts." : "Draft deleted." });
+            close();
+          }
+        }}>{dialog.type === "draft" ? "Back to draft" : "Delete draft"}</Button></div>
+    </Modal>}
+    {dialog?.type === "new-offer" && <NewOfferDialog plans={salePlans} saveError={offerError} onClose={close} onSave={(offer) => {
+      if (offerStatus(offer, livePlanIds) !== "preview") return;
+      if (saveOffers([offer, ...storedOffers], { title: "Offer preview saved." })) setDialog({ type: "share-offer", offer });
     }} />}
-    {dialog?.type === "new-offer" && <NewOfferDialog plans={salePlans} onClose={close} onSave={(offer) => {
-      save({ ...state, offers: [offer, ...state.offers] }, { title: "Offer saved." });
-      setDialog({ type: "share-offer", offer });
-    }} />}
-    {dialog?.type === "share-offer" && <ShareOfferDialog offer={dialog.offer} onClose={close} onCopy={copy} />}
-    {dialog?.type === "end-offer" && <Modal title={`End ${dialog.offer.name}?`} className={css.modal} onClose={close}>
+    {dialog?.type === "share-offer" && (offerStatus(dialog.offer, livePlanIds) === "preview"
+      ? <ShareOfferDialog offer={dialog.offer} onClose={close} onCopy={copy} />
+      : <Modal title="Offer preview unavailable" onClose={close}><p>This offer preview can’t be shared.</p></Modal>)}
+    {dialog?.type === "end-offer" && <Modal title={`End the ${dialog.offer.name} preview?`} className={css.modal} onClose={close}>
       <p className={css.modalIntro}>The offer will show as ended in this preview.</p>
+      {offerError && <p className={`${css.note} ${css.warning}`} role="alert">{offerError}</p>}
       <div className={css.dialogActions}><Button onClick={close}>Cancel</Button>
         <Button variant="primary" onClick={() => {
-          save({ ...state, offers: state.offers.map((offer) => offer.id === dialog.offer.id ? { ...offer, ended: true } : offer) }, { title: "Offer ended." });
-          close();
-        }}>End offer</Button></div>
+          const next = storedOffers.map((offer) => offer.id === dialog.offer.id ? { ...offer, ended: true } : offer);
+          if (saveOffers(next, { title: "Offer preview ended." })) close();
+        }}>End offer preview</Button></div>
     </Modal>}
   </div>;
 }

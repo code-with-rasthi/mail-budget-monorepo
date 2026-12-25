@@ -38,7 +38,7 @@ export function ManagementEmpty({ title, text, children }: { title: string; text
   </Panel>;
 }
 
-export function PaidPlansOverview({ onCopy }: { onCopy: () => void }) {
+export function PaidPlansOverview({ onCopy }: { onCopy?: () => void }) {
   return <>
     <div className={css.metrics}>
       <Panel className={css.metric}><h2>Paid readers</h2>
@@ -51,9 +51,10 @@ export function PaidPlansOverview({ onCopy }: { onCopy: () => void }) {
         <div><strong>0</strong></div><small>Nobody yet</small>
       </Panel>
     </div>
-    <ManagementEmpty title="Your first paid reader will show up here"
-      text="Your plan is ready. The best way to get started is to lock part of your next post.">
-      <Button className={css.previewAction} onClick={onCopy}>Copy upgrade link</Button>
+    <ManagementEmpty title={onCopy ? "Your first paid reader will show up here" : "No paid plans are live"}
+      text={onCopy ? "Your plan is ready. The best way to get started is to lock part of your next post."
+        : "Go to Plans to finish setup and turn on a plan."}>
+      {onCopy && <Button className={css.previewAction} onClick={onCopy}>Copy example upgrade link</Button>}
       <Link className={css.primaryLink} href="/dashboard/posts">Lock part of a post</Link>
     </ManagementEmpty>
   </>;

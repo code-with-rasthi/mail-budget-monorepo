@@ -206,7 +206,6 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   }, []);
   const segmentsPage = pathname === segmentPath || pathname.startsWith(segmentPath + "/");
   const subscribersPage = pathname === subscribersPath;
-  const subscribersSectionActive = subscribersPage || segmentsPage;
   const canManageSegments = can(publication, "subscribers.manage");
   const title = heading?.path === pathname ? heading.title : pathname === newSegmentPath ? "New Segment" : segmentsPage ? "Segments" : pathname === "/dashboard"
     ? "Good Morning!"
@@ -260,13 +259,13 @@ export function DashboardShell({ children }: { children: ReactNode }) {
                     title={link.label}
                     aria-current={compact && subscribersPage ? "page" : undefined}
                     className={s.navLink}
-                    data-section-active={subscribersSectionActive}
+                    data-section-active={subscribersPage || segmentsPage}
                     onClick={() => mobile.current?.close()}
                   >
                     <Icon name={link.icon} size={17} />
                     <span>{link.label}</span>
                   </Link>
-                  {subscribersSectionActive && (!compact || canManageSegments) && (
+                  {(!compact || canManageSegments) && (
                     <ul className={s.subnav} aria-label="Subscribers pages">
                       {!compact && (
                         <li>

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError, homeFor, isInvitationPath, safeNext, type Me } from "@/lib/api";
+import { keepsLoginForm } from "@/lib/sign-in-again";
 import {
   AuthHeading,
   FormAlert,
@@ -23,11 +24,12 @@ const OAUTH_ERRORS: Record<string, string> = {
   oauth_failed: "We couldn’t sign you in with Google. Please try again.",
 };
 
-/** Sends people who are already signed in straight on, instead of showing the form. */
-function useSignedInRedirect(next: string) {
+/** Sends people who are already signed in straight on, instead of showing the form, unless `stay` is set. */
+function useSignedInRedirect(next: string, stay = false) {
   const router = useRouter();
   const [checking, setChecking] = useState(true);
   useEffect(() => {
+    if (stay) return;
     let active = true;
     api<Me>("/auth/me")
       .then((me) => active && router.replace(homeFor(me, next)))
@@ -35,8 +37,8 @@ function useSignedInRedirect(next: string) {
     return () => {
       active = false;
     };
-  }, [router, next]);
-  return checking;
+  }, [router, next, stay]);
+  return checking && !stay;
 }
 
 function EmailAuthForm({
@@ -95,7 +97,8 @@ export function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
   const next = safeNext(params.get("next"));
-  const checking = useSignedInRedirect(next);
+  const again = params.get("again") === "1";
+  const checking = useSignedInRedirect(next, keepsLoginForm(params));
   const oauthError = OAUTH_ERRORS[params.get("error") ?? ""];
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
@@ -120,7 +123,11 @@ export function LoginForm() {
   if (checking) return <Loading label="Checking your session…" />;
   return (
     <>
-      <AuthHeading title="Welcome to Publinn!">Publish. Grow. Connect.</AuthHeading>
+      {again ? (
+        <AuthHeading title="Sign in again">
+          We need to check it’s you. Use the same account, then go back to your other tab and try again.
+        </AuthHeading>
+      ) : <AuthHeading title="Welcome to Publinn!">Publish. Grow. Connect.</AuthHeading>}
       <div className={s.authOptions}>
         {oauthError && !error && <FormAlert>{oauthError}</FormAlert>}
         <GoogleButton
@@ -159,12 +166,14 @@ export function LoginForm() {
           <SubmitButton busy={busy}>{busy ? "Logging in…" : "Log in"}</SubmitButton>
         </EmailAuthForm>
       </div>
-      <p className={s.switch}>
-        New to Publinn?{" "}
-        <Link href={"/signup" + (params.get("next") ? "?next=" + encodeURIComponent(next) : "")}>
-          Create an account
-        </Link>
-      </p>
+      {!again && (
+        <p className={s.switch}>
+          New to Publinn?{" "}
+          <Link href={"/signup" + (params.get("next") ? "?next=" + encodeURIComponent(next) : "")}>
+            Create an account
+          </Link>
+        </p>
+      )}
     </>
   );
 }
