@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import Stripe from 'stripe';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
+import { subscriptionState, type SubscriptionState } from './reader-subscription-state.js';
 import { stripeState, type StripeState } from './stripe-state.js';
 
 export interface StripeWebhookEvent {
@@ -10,6 +11,35 @@ export interface StripeWebhookEvent {
   livemode: boolean;
   /** The connected account it is about; events about our own account have none. */
   account?: string;
+  /** The reader's subscription it is about, if it is about one. */
+  subscriptionId?: string;
+  /** Our `ReaderCheckout` id. Subscriptions sold by others have none. */
+  checkoutId?: string;
+}
+
+const CHECKOUT_ID = 'publinn_checkout_id';
+
+/** Which subscription a message is about. Its other contents may be old, so they are not used. */
+function subject(event: Stripe.Event): Pick<StripeWebhookEvent, 'subscriptionId' | 'checkoutId'> {
+  switch (event.type) {
+    case 'checkout.session.completed': {
+      const { subscription, metadata } = event.data.object;
+      return {
+        subscriptionId: typeof subscription === 'string' ? subscription : subscription?.id,
+        checkoutId: metadata?.[CHECKOUT_ID],
+      };
+    }
+    case 'customer.subscription.created':
+    case 'customer.subscription.updated':
+    case 'customer.subscription.deleted':
+    case 'customer.subscription.paused':
+    case 'customer.subscription.resumed': {
+      const { id, metadata } = event.data.object;
+      return { subscriptionId: id, checkoutId: metadata?.[CHECKOUT_ID] };
+    }
+    default:
+      return {};
+  }
 }
 
 const paymentsUnavailable = () =>
@@ -95,6 +125,22 @@ export class StripeGateway {
     return link.url;
   }
 
+  /** The subscription as it is now, or null if this account doesn't have it. */
+  async readSubscription(
+    stripeAccount: string,
+    subscriptionId: string,
+  ): Promise<{ checkoutId?: string; state: SubscriptionState } | null> {
+    return this.call(async (stripe) => {
+      try {
+        const found = await stripe.subscriptions.retrieve(subscriptionId, {}, { stripeAccount });
+        return { checkoutId: found.metadata[CHECKOUT_ID], state: subscriptionState(found) };
+      } catch (err) {
+        if (err instanceof Stripe.errors.StripeError && err.code === 'resource_missing') return null;
+        throw err;
+      }
+    });
+  }
+
   /** Checks Stripe's signature over the exact bytes received. */
   readEvent(
     body: Buffer | undefined,
@@ -102,12 +148,13 @@ export class StripeGateway {
   ): StripeWebhookEvent {
     if (!this.client || !this.webhookSecret) throw paymentsUnavailable();
     try {
-      const { type, livemode, account } = this.client.webhooks.constructEvent(
+      const event = this.client.webhooks.constructEvent(
         body ?? '',
         signature ?? '',
         this.webhookSecret,
       );
-      return { type, livemode, account };
+      const { type, livemode, account } = event;
+      return { type, livemode, account, ...subject(event) };
     } catch {
       throw apiError(400, 'invalid_signature', 'Invalid signature');
     }
