@@ -9,7 +9,7 @@ import {
   draftFromPlan, estimateEarnings, money, newPlanDraft, planErrors, planFromDraft, planPrice, steps,
   stripeLabels, type PaidPlan, type Payments, type PlanDraft, type Step,
 } from "@/dashboard/paid-plans";
-import { connectStripe, deletePlan, getPayments, listPlans, savePlan, setPlanLive } from "@/dashboard/paid-plans-api";
+import { connectStripe, deletePlan, getPayments, listPaymentHistory, listPlans, savePlan, setPlanLive } from "@/dashboard/paid-plans-api";
 import { ApiError } from "@/lib/api";
 import { Icon } from "./icon";
 import { PlanLocked, usePublinnPlan } from "./publinn-plan";
@@ -19,7 +19,8 @@ import { ReaderPagePreview } from "./paid-plan-management-dialogs";
 import { Detail, StripeCard, StripeStep } from "./paid-plan-stripe";
 import { PaidPlansManagement, PaidPlansManagementLoading } from "./paid-plans-management";
 import {
-  planEditPatch, planPriceChanges, priceChangeNotice, readerPreviewState, type ManagementTab,
+  planEditPatch, planPriceChanges, priceChangeNotice, readerPreviewState, shouldShowPaidPlansManagement,
+  type ManagementTab,
 } from "@/dashboard/paid-plans-management";
 import css from "./paid-plans.module.css";
 
@@ -143,7 +144,7 @@ function PaidPlans({ publication }: { publication: Publication }) {
   const { notify } = useDashboard();
   const { me } = useAccount();
   const [arrival] = useState(readArrival);
-  const [data, setData] = useState<{ plans: PaidPlan[]; payments: Payments } | null>(null);
+  const [data, setData] = useState<{ plans: PaidPlan[]; payments: Payments; hasPaymentHistory: boolean } | null>(null);
   const [loadError, setLoadError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -156,18 +157,24 @@ function PaidPlans({ publication }: { publication: Publication }) {
 
   useEffect(() => {
     let current = true;
-    Promise.all([listPlans(publication.id), getPayments(publication.id)]).then(([plans, payments]) => {
-      if (!current) return;
-      setData({ plans, payments });
-      if (!arrival.stripe) return;
-      window.history.replaceState(null, "", window.location.pathname);
-      const plan = plans.find(({ id }) => id === arrival.planId);
-      if (plan) setEditing({ plan, draft: draftFromPlan(plan), step: payments.available && payments.status === "READY" ? 2 : 1 });
-      // Stripe's link had expired: get a new one and carry on, as Stripe asks for.
-      if (arrival.stripe === "refresh" && isOwner && payments.available && payments.status !== "NOT_CONNECTED") void openStripe(undefined, plan?.id);
-    }, (reason) => {
-      if (current) setLoadError(messageOf(reason));
-    });
+    Promise.all([listPlans(publication.id), getPayments(publication.id)])
+      .then(async ([plans, payments]) => {
+        if (!current) return;
+        const hasPaymentHistory = plans.length === 0
+          ? (await listPaymentHistory(publication.id, { limit: 1 })).items.length > 0
+          : false;
+        if (!current) return;
+        setData({ plans, payments, hasPaymentHistory });
+        if (!arrival.stripe) return;
+        window.history.replaceState(null, "", window.location.pathname);
+        const plan = plans.find(({ id }) => id === arrival.planId);
+        if (plan) setEditing({ plan, draft: draftFromPlan(plan), step: payments.available && payments.status === "READY" ? 2 : 1 });
+        // Stripe's link had expired: get a new one and carry on, as Stripe asks for.
+        if (arrival.stripe === "refresh" && isOwner && payments.available && payments.status !== "NOT_CONNECTED") void openStripe(undefined, plan?.id);
+      })
+      .catch((reason) => {
+        if (current) setLoadError(messageOf(reason));
+      });
     return () => { current = false; };
     // Loaded once per publication, and again on retry.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -264,7 +271,7 @@ function PaidPlans({ publication }: { publication: Publication }) {
     <PlanLocked message={refused} banner />
     {error && <p className={css.storageError} role="alert">{error}</p>}
     {live ? <Live plan={live} plans={plans} payments={payments} isOwner={isOwner} onDone={() => setLive(null)} />
-      : !editing ? plans.length ? <PaidPlansManagement canAdd={!refused} plans={plans} payments={payments} isOwner={isOwner} busy={busy} tab={managementTab} onTab={setManagementTab}
+      : !editing ? shouldShowPaidPlansManagement(plans.length, data.hasPaymentHistory) ? <PaidPlansManagement canAdd={!refused} publicationId={publication.id} plans={plans} payments={payments} isOwner={isOwner} busy={busy} tab={managementTab} onTab={setManagementTab}
         error={error} onClearError={() => setError("")}
         storageKey={`publinn:paid-plans:v1:${JSON.stringify([me.id, publication.id])}`}
         stripeCard={<StripeCard payments={payments} isOwner={isOwner} busy={busy} onConnect={(country) => openStripe(country)} onCheck={checkStripe} />}
@@ -276,7 +283,19 @@ function PaidPlans({ publication }: { publication: Publication }) {
         onDraft={(id) => run(async () => keep(await setPlanLive(publication.id, id, false)))}
         onDelete={(id) => run(async () => {
           await deletePlan(publication.id, id);
-          setData((now) => now && { ...now, plans: now.plans.filter((plan) => plan.id !== id) });
+          let hasPaymentHistory = data.hasPaymentHistory;
+          if (!hasPaymentHistory && plans.filter((plan) => plan.id !== id).length === 0) {
+            try {
+              hasPaymentHistory = (await listPaymentHistory(publication.id, { limit: 1 })).items.length > 0;
+            } catch {
+              hasPaymentHistory = true;
+            }
+          }
+          setData((now) => now && {
+            ...now,
+            plans: now.plans.filter((plan) => plan.id !== id),
+            hasPaymentHistory,
+          });
         })} /> : <Start onStart={addPlan} locked={!!refused} />
       : <>
         <div className={css.stepBar}>

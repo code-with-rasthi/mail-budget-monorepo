@@ -1,5 +1,8 @@
 import { api } from "@/lib/api";
 import type { PaidPlan, Payments, PlanInput } from "./paid-plans";
+import type {
+  PaidPlansOverviewData, PaymentHistoryPage, PaymentPayoutData, PaymentStatus,
+} from "./paid-plans-overview";
 
 const base = (publicationId: string) => "/publications/" + encodeURIComponent(publicationId);
 const plan = (publicationId: string, planId: string) =>
@@ -25,6 +28,25 @@ export const deletePlan = (publicationId: string, planId: string) =>
 
 export const getPayments = (publicationId: string) =>
   api<Payments>(base(publicationId) + "/payments");
+
+export const getPaymentOverview = (publicationId: string) =>
+  api<PaidPlansOverviewData>(base(publicationId) + "/payments/overview");
+
+export function listPaymentHistory(
+  publicationId: string,
+  query: { status?: PaymentStatus; after?: string; limit?: number } = {},
+) {
+  const params = new URLSearchParams();
+  if (query.status) params.set("status", query.status);
+  if (query.after) params.set("after", query.after);
+  if (query.limit !== undefined) params.set("limit", String(query.limit));
+  const search = params.toString();
+  return api<PaymentHistoryPage>(base(publicationId) + "/payments/history" + (search ? `?${search}` : ""));
+}
+
+/** Owner only (`payments.connect`). Never call for other roles. */
+export const getPaymentPayout = (publicationId: string) =>
+  api<PaymentPayoutData>(base(publicationId) + "/payments/payout");
 
 /** A single-use address of Stripe's own page. Stripe comes back to `planId`. */
 export const connectStripe = (publicationId: string, body: { country?: string; planId?: string }) =>

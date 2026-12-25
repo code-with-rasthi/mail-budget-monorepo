@@ -54,6 +54,21 @@ class FakeStripe extends StripeGateway {
     this.links.push({ id, ...urls });
     return `https://connect.stripe.test/${id}/${this.links.length}`;
   }
+  payoutAccounts: string[] = [];
+  override async readPayout(account: string) {
+    this.payoutAccounts.push(account);
+    if (this.down) throw apiError(502, 'stripe_unavailable', 'Down');
+    return {
+      payout: { amount: 1250, currency: 'USD', arrivesAt: new Date('2027-01-01T00:00:00Z') },
+      balance: [{ currency: 'USD', amount: -50 }],
+    };
+  }
+  override async readSubscription() {
+    return null;
+  }
+  override async readPayments() {
+    return null;
+  }
 }
 
 async function start(stripe?: StripeGateway) {
@@ -299,6 +314,30 @@ describe('Paid plans and Stripe (e2e)', () => {
     });
   });
 
+  it('only shows payouts from the current owner’s account and keeps Stripe errors separate', async () => {
+    const { owner, base, stripeAccountId } = await connected('payee', READY);
+    const path = `${base}/payments/payout`;
+    const next = await person(app, 'new-payee');
+    await prisma.publicationMember.create({
+      data: { publicationId: base.slice(1), userId: next.id, role: 'ADMIN' },
+    });
+    await next.send('get', path).expect(403);
+    const answer = await owner.send('get', path).expect('Cache-Control', 'private, no-store').expect(200);
+    expect(answer.body).toEqual({
+      payout: { amount: 1250, currency: 'USD', arrivesAt: '2027-01-01T00:00:00.000Z' },
+      balance: [{ currency: 'USD', amount: -50 }],
+    });
+    expect(stripe.payoutAccounts).toEqual([stripeAccountId]);
+
+    stripe.down = true;
+    const outage = await owner.send('get', path).expect(502);
+    expect(outage.body.code).toBe('stripe_unavailable');
+    await owner.send('get', `${base}/payments/overview`).expect(200);
+    await owner.send('post', `${base}/transfer-ownership`, { userId: next.id }).expect(200);
+    await owner.send('get', path).expect(403);
+    await next.send('get', path).expect(200, { payout: null, balance: [] });
+  });
+
   describe('webhook', () => {
     it('refuses a bad signature, a changed body and no signature', async () => {
       const { owner, stripeAccountId } = await connected('signer', READY);
@@ -340,9 +379,10 @@ describe('Paid plans and Stripe (e2e)', () => {
     });
 
     it('closes a disconnected account, for good', async () => {
-      const { owner, stripeAccountId } = await connected('quitter', READY);
+      const { owner, base, stripeAccountId } = await connected('quitter', READY);
       await deliver({ type: 'account.application.deauthorized', account: stripeAccountId }).expect(200);
       expect(await savedStatus(owner.id)).toBe('CLOSED');
+      await owner.send('get', `${base}/payments/payout`).expect(200, { payout: null, balance: [] });
       await deliver({ type: 'account.updated', account: stripeAccountId }).expect(200);
       expect(await savedStatus(owner.id)).toBe('CLOSED');
     });
@@ -366,6 +406,10 @@ describe('Paid plans and Stripe (e2e)', () => {
       expect(publication.body.paymentsAvailable).toBe(false);
       const status = await owner.send('get', `${base}/payments`).expect(200);
       expect(status.body).toMatchObject({ available: false, status: 'NOT_CONNECTED' });
+      await prisma.stripeAccount.create({
+        data: { userId: owner.id, stripeAccountId: `acct_plain_${runId}`, country: 'US', checkedAt: new Date() },
+      });
+      await owner.send('get', `${base}/payments/payout`).expect(200, { payout: null, balance: [] });
       const connect = await owner.send('post', `${base}/payments/connect`, { country: 'US' }).expect(503);
       expect(connect.body.code).toBe('payments_unavailable');
       await owner.send('post', `${base}/paid-plans`, complete).expect(201);

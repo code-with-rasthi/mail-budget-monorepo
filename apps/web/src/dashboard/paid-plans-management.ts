@@ -82,6 +82,9 @@ export function priceChangeNotice(previous: PlanDraft, next: PlanDraft) {
 export const isCheckoutAvailable = (payments: Pick<Payments, "available" | "status">) =>
   payments.available && payments.status === "READY";
 
+export const shouldShowPaidPlansManagement = (planCount: number, hasPaymentHistory: boolean) =>
+  planCount > 0 || hasPaymentHistory;
+
 /** Only show live plans with complete prices while checkout is available. */
 export function plansForReaderSale(
   plans: readonly PaidPlan[],
