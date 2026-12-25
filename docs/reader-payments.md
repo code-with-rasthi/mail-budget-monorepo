@@ -57,6 +57,7 @@ Call Stripe with the row's `stripe_account_id`, then `ReaderSubscriptionsService
 
 ## Not solved yet
 
+- On live, all visitors share one rate limit, because the API doesn't read a visitor's real address behind Cloudflare. For example, only 10 payment pages a minute can be opened in total. This is older than reader payments and affects every public route that is limited by address. Fix it before real payments are switched on.
 - Deleting a paying subscriber or a publication does **not** stop Stripe from charging. The row stays in `reader_subscriptions`.
 - After an ownership transfer, existing subscriptions keep paying the old owner.
 - If an owner disconnects Publinn in Stripe, charges go on but messages stop, so those readers stay Paid.
