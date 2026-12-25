@@ -63,6 +63,7 @@
 .metric small, .caption { color: var(--paid-muted); font-size: 12px; }
 .metric small { font-weight: 400; }
 .management .caption { margin-top: 3px; }
+.management .surface .caption { margin-top: 6px; }
 .management .textAction, .modal .textAction {
   display: inline-flex;
   align-items: center;
@@ -74,13 +75,15 @@
 .textAction:hover { text-decoration: underline; }
 .backAction svg { transform: rotate(180deg); }
 .tableWrap { position: relative; overflow-x: auto; }
-.table { width: 100%; border-collapse: collapse; margin-top: 9px; text-align: left; font-size: 13px; }
-.table th, .table td { border-bottom: 1px solid var(--paid-line); padding: 10px 8px; vertical-align: middle; }
+.table { width: 100%; border-collapse: collapse; margin-top: 16px; text-align: left; font-size: 13px; }
+.table th, .table td { border-bottom: 1px solid var(--paid-line); padding: 14px 8px; vertical-align: middle; }
 .table th:first-child, .table td:first-child { padding-inline-start: 0; }
 .table th:last-child, .table td:last-child { padding-inline-end: 0; }
-.table thead th, .table tbody th { font-weight: 600; }
+.table thead th, .table tbody th { font-size: 14px; font-weight: 600; line-height: 20px; letter-spacing: -0.01em; }
+.table tbody td { font-size: 14px; font-weight: 500; }
 .table tbody tr:last-child :is(th, td) { border-bottom: 0; }
-.table tbody small { display: block; font-size: 12px; }
+.table tbody small { display: block; margin-top: 4px; font-size: 12px; font-weight: 400; line-height: 1.5; letter-spacing: 0; }
+.offerTable .rowActions { justify-content: flex-end; }
 .mobileColumn { display: none; }
 .status { display: inline-block; padding: 4px 7px; border-radius: 5px; background: #f0f0f0; color: #515151; font-size: 12px; font-weight: 500; white-space: nowrap; }
 .status[data-tone="green"] { background: var(--paid-success); color: var(--dashboard-success); }
@@ -109,10 +112,11 @@
 .management .planCard { display: flex; flex-direction: column; }
 .management .activePlan { border: 2px solid #efc2b1; }
 .sectionHeader h2 { min-width: 0; overflow-wrap: anywhere; }
+.planCard .caption { font-size: 14px; }
 .management .planPrice { margin-top: 18px; font-size: 14px; }
 .planPrice strong { font-size: 32px; line-height: 1.2; letter-spacing: -.5px; color: var(--paid-ink); font-weight: 650; }
 .management .readerCount { display: flex; align-items: center; gap: 8px; margin-block: 18px 24px; padding: 10px 12px; font-size: 13px; font-weight: 600; border-radius: 7px; background: #f6f6f6; }
-.benefits { display: grid; gap: 10px; margin-bottom: 24px; font-size: 13px; }
+.benefits { display: grid; gap: 10px; margin-bottom: 24px; font-size: 14px; }
 .benefits li { display: flex; align-items: flex-start; gap: 8px; overflow-wrap: anywhere; }
 .benefits svg { flex: none; color: var(--dashboard-success); }
 .planActions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: auto; }
