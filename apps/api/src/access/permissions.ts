@@ -42,6 +42,7 @@ const MATRIX = {
 
   'publication.delete': OWNER,
   'publication.transfer': OWNER,
+  'payments.connect': OWNER, // their own Stripe account receives the money
 } as const satisfies Record<string, readonly MemberRole[]>;
 
 export type Permission = keyof typeof MATRIX;
