@@ -10,6 +10,7 @@ import {
 import { exportDemoSegment } from "./segment-demo-transfers.ts";
 import { notificationForPublication } from "./notifications.ts";
 import {
+  isSegmentMissing, segmentUpdatedAt,
   readerTagHue, savedSegmentMessage, segmentActivityDate, updatesPatch,
 } from "../components/dashboard/segment-detail-model.ts";
 import {
@@ -229,6 +230,9 @@ test("ready-to-use reader search, export, and an explicit saved copy keep the pr
   assert.equal(secondaryFirst.total, 240);
   assert.equal(secondaryNext.total, secondaryFirst.total);
   assert.ok(secondaryNext.sample.length > 0);
+  // The ready-made page shows the rates and columns of a saved segment.
+  assert.ok(secondaryFirst.openRate > secondaryFirst.allReaders.openRate);
+  assert.equal(secondaryFirst.sample[0].status, "ACTIVE");
   const reader = (id, name, email, daysAgo) => ({
     id, name, email, status: "ACTIVE", tier: "FREE", source: "WEBSITE",
     subscribedAt: new Date(Date.now() - daysAgo * 86_400_000).toISOString(),
@@ -248,6 +252,8 @@ test("ready-to-use reader search, export, and an explicit saved copy keep the pr
   assert.equal(engaged.requiresActivity, true);
   assert.equal(noActivity.measured, 0);
   assert.equal(noActivity.matches, 0);
+  assert.equal(noActivity.openRate, null);
+  assert.equal(noActivity.allReaders.openRate, null);
   const preset = readySegments.find(({ id }) => id === "new-readers");
   const rules = presetReaderRules(preset.rules, " % ");
   const first = demoPreview(publicationId, rules, { limit: 1 });
@@ -415,6 +421,20 @@ test("segment detail distinguishes saved changes and local calendar activity", (
   assert.notEqual(readerTagHue("VIP"), readerTagHue("Engaged"));
 });
 
+test("a missing segment is told apart from a passing problem", () => {
+  const failed = (status) => Object.assign(new Error("Invalid UUID"), { status });
+  assert.equal(isSegmentMissing(failed(400)), true);
+  assert.equal(isSegmentMissing(failed(404)), true);
+  assert.equal(isSegmentMissing(failed(0)), false);
+  assert.equal(isSegmentMissing(failed(503)), false);
+  assert.equal(isSegmentMissing(undefined), false);
+});
+test("the last update shows its time", () => {
+  const now = new Date(2026, 10, 30, 12);
+  assert.match(segmentUpdatedAt(new Date(2026, 10, 30, 6).toISOString(), now), /^today at 0?6:00/);
+  assert.match(segmentUpdatedAt(new Date(2026, 10, 29, 6).toISOString(), now), /^yesterday at 0?6:00/);
+  assert.match(segmentUpdatedAt(new Date(2026, 10, 2, 6).toISOString(), now), /^on .+ at 0?6:00/);
+});
 test("segment composer creates an email-only draft with the explicit envelope and selected template", () => {
   const email = { root: { props: { subject: "Template subject", preheader: "Template preview", subjectOverride: "Old subject" } }, content: [] };
   const draft = segmentEmailDraft({

@@ -3,18 +3,17 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useSegmentsApi } from "@/dashboard/segment-source";
-import { previewSegment, saveSegment, type Segment, type SegmentPreview } from "@/dashboard/segments-api";
+import { previewSegmentReaders, saveSegment, type Segment, type SegmentReaderPreview } from "@/dashboard/segments-api";
 import { can } from "@/dashboard/access";
 import { useDashboard } from "@/dashboard/store";
 import { Icon } from "./icon";
 import { SegmentAction } from "./segment-actions";
-import { ReaderAvatar } from "./segment-editor";
+import { ReaderTable, SegmentMetrics } from "./segment-readers";
+import { describeSegmentRules } from "./segment-rule-language";
 import { presetCopyInput, presetReaderRules, type SegmentPreset } from "./segment-presets";
 import {
   errorMessage,
   newSegmentPath,
-  number,
-  percent,
   presetSegmentPath,
   segmentNoticeDuration,
   segmentPath,
@@ -36,7 +35,7 @@ export function PresetOverview({ preset }: { preset: SegmentPreset }) {
   const [action, setAction] = useState<PresetAction>();
   const [copy, setCopy] = useState<Segment>();
   const load = useCallback(
-    () => previewSegment(publicationId, preset.rules, { limit: readerPageSize }),
+    () => previewSegmentReaders(publicationId, preset.rules, { limit: readerPageSize, detail: "full" }),
     [publicationId, preset.rules],
   );
   const overview = useLoad(load);
@@ -58,7 +57,7 @@ export function PresetOverview({ preset }: { preset: SegmentPreset }) {
       <div className={`${css.bar} ${css.detailToolbar}`}>
         <Link className={css.startBack} href={segmentPath}>
           <span><Icon name="arrow" size={17} /></span>
-          Back to segments
+          Segments
         </Link>
         <div className={s.actions}>
           {can(publication, "subscribers.export") && (
@@ -72,27 +71,17 @@ export function PresetOverview({ preset }: { preset: SegmentPreset }) {
       </div>
       <SegmentNotice path={path} />
       <div className={css.segmentSummary}>
-        <Icon name={preset.icon ?? "users"} size={19} />
+        <Icon name="refresh" size={19} />
         <div>
-          <h3>{preset.description}</h3>
-          <p>{useSegmentsApi ? "Ready to use · Updates automatically" : "Ready to use · Sample data"}</p>
+          <h3>{describeSegmentRules(preset.rules) ?? preset.description}</h3>
+          <p>Made by us and always up to date. Copy it if you want to change the rules.{!useSegmentsApi && " Sample data."}</p>
         </div>
       </div>
       <SegmentProblem error={overview.error} retry={overview.refresh} />
       {!data && !overview.error && <p role="status">Loading segment…</p>}
       {data && (
         <>
-          <div className={`${css.metrics} ${css.presetMetrics}`}>
-            <Panel className={css.card}>
-              <h3>Readers in this segment</h3>
-              <strong>{number(data.matches)}</strong>
-            </Panel>
-            <Panel className={css.card}>
-              <h3>Share of your readers</h3>
-              <strong>{percent(data.total ? 100 * data.matches / data.total : 0)}</strong>
-              <p className={s.muted}>Of {number(data.total)} readers</p>
-            </Panel>
-          </div>
+          <SegmentMetrics count={data.matches} total={data.total} rates={data} />
           <PresetReaders initial={data} preset={preset} publicationId={publicationId} />
         </>
       )}
@@ -177,7 +166,7 @@ function PresetReaders({
   preset,
   publicationId,
 }: {
-  initial: SegmentPreview;
+  initial: SegmentReaderPreview;
   preset: SegmentPreset;
   publicationId: string;
 }) {
@@ -211,7 +200,7 @@ function PresetReaderPages({
   publicationId,
   query,
 }: {
-  initial: SegmentPreview;
+  initial: SegmentReaderPreview;
   preset: SegmentPreset;
   publicationId: string;
   query: string;
@@ -223,8 +212,8 @@ function PresetReaderPages({
       after,
       preview: !query && !after
         ? initial
-        : await previewSegment(publicationId, presetReaderRules(preset.rules, query), {
-          after, limit: readerPageSize,
+        : await previewSegmentReaders(publicationId, presetReaderRules(preset.rules, query), {
+          after, limit: readerPageSize, detail: "readers",
         }),
     }),
     [after, initial, preset.rules, publicationId, query],
@@ -248,34 +237,7 @@ function PresetReaderPages({
               : "Readers will appear as they match these rules."}
         />
       )}
-      {!!page?.sample.length && (
-        <div className={css.tableWrap}>
-          <table className={s.table}>
-            <thead>
-              <tr>
-                <th className={css.identityColumn}>Reader</th>
-                <th>Clicks</th>
-              </tr>
-            </thead>
-            <tbody>
-              {page.sample.map((reader) => (
-                <tr key={reader.id}>
-                  <td>
-                    <div className={css.readerCell}>
-                      <ReaderAvatar reader={reader} />
-                      <div>
-                        <strong>{reader.name || reader.email}</strong>
-                        {reader.name && <span className={css.rowNote}>{reader.email}</span>}
-                      </div>
-                    </div>
-                  </td>
-                  <td>{reader.clicks == null ? "—" : number(reader.clicks)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      {!!page?.sample.length && <ReaderTable readers={page.sample} />}
       {(after || next) && (
         <div className={s.actions}>
           <Button disabled={!after} onClick={() => setPages((current) => current.slice(0, -1))}>Previous</Button>

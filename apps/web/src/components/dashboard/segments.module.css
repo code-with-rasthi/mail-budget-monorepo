@@ -135,9 +135,11 @@
 }
 a.newSegmentButton,
 button.newSegmentButton {
-  min-height: 44px;
+  min-height: 46px;
   padding-inline: 21px;
   color: #fff;
+  font-size: 14px;
+  font-weight: 600;
 }
 .emptyList {
   display: grid;
@@ -1714,11 +1716,59 @@ button.newSegmentButton {
 .rowMenu button.deleteMenuItem:hover {
   background: var(--dashboard-danger-soft);
 }
-.presetMetrics {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
+/* On a phone each row becomes a small card, so nothing hides past the edge. */
 @media (max-width: 560px) {
-  .presetMetrics {
-    grid-template-columns: 1fr;
+  .tableWrap {
+    overflow-x: visible;
+  }
+  .tableWrap table {
+    display: block;
+    min-width: 0;
+  }
+  .tableWrap thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .tableWrap tbody {
+    display: block;
+  }
+  .tableWrap tbody tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px 8px;
+    padding-block: 14px;
+    border-bottom: 1px solid #f0f0f2;
+  }
+  .tableWrap tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .recordsPanel .tableWrap tbody td {
+    display: block;
+    width: auto;
+    height: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .tableWrap td:is(:first-child, :last-child) {
+    grid-column: 1 / -1;
+  }
+  .tableWrap td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 3px;
+    color: var(--dashboard-muted);
+    font-size: 11px;
+  }
+  .tableWrap .rowActions {
+    justify-content: flex-start;
+  }
+  .tableWrap .rowActions > button {
+    min-height: 40px;
   }
 }

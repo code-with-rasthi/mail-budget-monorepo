@@ -76,6 +76,9 @@ export type SegmentPreview = {
   sample: Pick<SegmentMember, "id" | "name" | "email" | "clicks">[];
   next: string | null;
 };
+/** A preview with the reader columns, and on request the rates, of a saved segment. */
+export type SegmentReaderPreview = Omit<SegmentPreview, "sample"> &
+  Partial<Pick<SegmentOverview, "openRate" | "clickRate" | "allReaders">> & { sample: SegmentMember[] };
 export type SegmentInput = {
   name: string;
   description: string;
@@ -118,19 +121,30 @@ export async function getSegmentMembers(
     segments(publicationId) + "/" + id + "/members?" + params,
   );
 }
+type PreviewPage = { after?: string; limit: number };
 export async function previewSegment(
   publicationId: string,
   rules: SegmentRules,
-  page?: { after?: string; limit: number },
-) {
+  page?: PreviewPage,
+): Promise<SegmentPreview> {
   if (!useSegmentsApi) return demoPreview(publicationId, rules, page);
+  return api<SegmentPreview>(previewUrl(publicationId, page), { method: "POST", body: rules });
+}
+/** The matches as a saved segment shows them. `full` also measures their rates, so ask for it once. */
+export async function previewSegmentReaders(
+  publicationId: string,
+  rules: SegmentRules,
+  page: PreviewPage & { detail: "readers" | "full" },
+): Promise<SegmentReaderPreview> {
+  if (!useSegmentsApi) return demoPreview(publicationId, rules, page);
+  return api<SegmentReaderPreview>(previewUrl(publicationId, page), { method: "POST", body: rules });
+}
+function previewUrl(publicationId: string, page?: PreviewPage & { detail?: string }) {
   const query = new URLSearchParams();
   if (page) query.set("limit", String(page.limit));
   if (page?.after) query.set("after", page.after);
-  return api<SegmentPreview>(segments(publicationId) + "/preview" + (page ? "?" + query : ""), {
-    method: "POST",
-    body: rules,
-  });
+  if (page?.detail) query.set("detail", page.detail);
+  return segments(publicationId) + "/preview" + (page ? "?" + query : "");
 }
 export function saveSegment(publicationId: string, body: SegmentInput): Promise<Segment>;
 export function saveSegment(publicationId: string, body: SegmentPatch, id: string): Promise<Segment>;
