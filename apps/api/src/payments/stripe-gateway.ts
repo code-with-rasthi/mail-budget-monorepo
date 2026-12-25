@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import Stripe from 'stripe';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
+import type { BillingPeriod } from '../generated/prisma/client.js';
 import { subscriptionState, type SubscriptionState } from './reader-subscription-state.js';
 import { stripeState, type StripeState } from './stripe-state.js';
 
@@ -15,6 +16,22 @@ export interface StripeWebhookEvent {
   subscriptionId?: string;
   /** Our `ReaderCheckout` id. Subscriptions sold by others have none. */
   checkoutId?: string;
+}
+
+export interface CheckoutPage {
+  checkoutId: string;
+  publicationName: string;
+  planName: string;
+  billingPeriod: BillingPeriod;
+  priceCents: number;
+  currency: string;
+  trialDays: number;
+  /** Publinn's share, in percent. */
+  feePercent: number;
+  email: string;
+  expiresAt: Date;
+  successUrl: string;
+  cancelUrl: string;
 }
 
 const CHECKOUT_ID = 'publinn_checkout_id';
@@ -123,6 +140,75 @@ export class StripeGateway {
       }),
     );
     return link.url;
+  }
+
+  /**
+   * Stripe's payment page on the owner's account, so the money goes straight to
+   * them. The same checkout id returns the same page.
+   */
+  async createCheckout(stripeAccount: string, page: CheckoutPage) {
+    const metadata = { [CHECKOUT_ID]: page.checkoutId };
+    const session = await this.call((stripe) =>
+      stripe.checkout.sessions.create(
+        {
+          mode: 'subscription',
+          // Cards, Apple Pay and Google Pay. Bank payments can take days to confirm; Link offers them too.
+          allowed_payment_method_types: ['card'],
+          wallet_options: { link: { display: 'never' } },
+          // Readers know the publication, not the name on its owner's Stripe account.
+          branding_settings: { display_name: page.publicationName },
+          // Everyone pays the plan's own price, in its own currency.
+          adaptive_pricing: { enabled: false },
+          payment_method_collection: 'always',
+          line_items: [
+            {
+              quantity: 1,
+              price_data: {
+                currency: page.currency.toLowerCase(),
+                unit_amount: page.priceCents,
+                recurring: { interval: page.billingPeriod === 'YEARLY' ? 'year' : 'month' },
+                product_data: { name: page.planName },
+              },
+            },
+          ],
+          subscription_data: {
+            metadata,
+            ...(page.trialDays ? { trial_period_days: page.trialDays } : {}),
+            ...(page.feePercent ? { application_fee_percent: page.feePercent } : {}),
+          },
+          metadata,
+          client_reference_id: page.checkoutId,
+          customer_email: page.email,
+          expires_at: Math.floor(page.expiresAt.getTime() / 1000),
+          success_url: page.successUrl,
+          cancel_url: page.cancelUrl,
+        },
+        { stripeAccount, idempotencyKey: `publinn-checkout:${page.checkoutId}` },
+      ),
+    );
+    return { id: session.id, url: session.url! };
+  }
+
+  async readCheckout(stripeAccount: string, sessionId: string) {
+    const { status, url, subscription } = await this.call((stripe) =>
+      stripe.checkout.sessions.retrieve(sessionId, {}, { stripeAccount }),
+    );
+    return {
+      status,
+      url,
+      subscriptionId: typeof subscription === 'string' ? subscription : (subscription?.id ?? null),
+    };
+  }
+
+  /** Nobody can pay on this page any more. Does nothing if it was already paid or expired. */
+  async expireCheckout(stripeAccount: string, sessionId: string) {
+    await this.call(async (stripe) => {
+      try {
+        await stripe.checkout.sessions.expire(sessionId, {}, { stripeAccount });
+      } catch (err) {
+        if (!(err instanceof Stripe.errors.StripeInvalidRequestError)) throw err;
+      }
+    });
   }
 
   /** The subscription as it is now, or null if this account doesn't have it. */

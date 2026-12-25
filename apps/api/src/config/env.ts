@@ -83,6 +83,8 @@ export const envSchema = z.object({
       )
       .optional(),
   ),
+  // Publinn's share of each reader payment, in percent. 0: Stripe is not asked to take any.
+  READER_PAYMENT_FEE_PERCENT: z.coerce.number().min(0).max(100).multipleOf(0.01).default(0),
   // Signing secret of the webhook endpoint at <API_URL>/v1/stripe/webhook.
   STRIPE_WEBHOOK_SECRET: optional,
 

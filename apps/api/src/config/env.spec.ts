@@ -15,8 +15,20 @@ describe('validateEnv', () => {
       SITE_DOMAIN: 'mailbudget.app',
       RENDER_URL: 'http://localhost:3000/internal/render-email',
       SUBSCRIBER_TRANSFERS_ENABLED: true,
+      READER_PAYMENT_FEE_PERCENT: 0,
       ...base,
     });
+  });
+
+  it('takes a share of reader payments from 0 to 100, with two decimals', () => {
+    const share = (READER_PAYMENT_FEE_PERCENT: string) =>
+      validateEnv({ ...base, READER_PAYMENT_FEE_PERCENT })
+        .READER_PAYMENT_FEE_PERCENT;
+    expect(['', '0', '2.9', '4.35', '10', '33.33'].map(share)).toEqual([
+      0, 0, 2.9, 4.35, 10, 33.33,
+    ]);
+    for (const wrong of ['-1', '101', '1.234', 'ten'])
+      expect(() => share(wrong)).toThrow(/READER_PAYMENT_FEE_PERCENT/);
   });
 
   it('can pause subscriber transfers', () => {
