@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { stripeLabels, type Payments, type StripeStatus } from "@/dashboard/paid-plans";
 import { Icon } from "./icon";
-import { PaidIcon, PaidPlanGlyph, PaidSelect, type PlanGlyph } from "./paid-plan-editor";
+import { PaidIcon, PaidPlanGlyph, type PlanGlyph } from "./paid-plan-editor";
+import { PaidSelect } from "./paid-plan-select";
 import { Button, Field, Panel } from "./ui";
 import css from "./paid-plans.module.css";
 
@@ -26,10 +27,12 @@ export function Detail({ icon, title, text, children }: { icon: PlanGlyph; title
   </div>;
 }
 
-function StripeHeader({ status }: { status: StripeStatus }) {
+function StripeHeader({ available, status }: Pick<Payments, "available" | "status">) {
   return <div className={css.bankHeader}>
     <span className={css.stripe}>stripe</span>
-    <span className={css.status} data-status={tones[status]} role="status">{stripeLabels[status]}</span>
+    <span className={css.status} data-status={available ? tones[status] : undefined} role="status">
+      {available ? stripeLabels[status] : "Unavailable"}
+    </span>
   </div>;
 }
 
@@ -38,6 +41,10 @@ function StripeState({ payments, isOwner, busy, onConnect, onCheck, brief }: Str
   const [country, setCountry] = useState("");
   const [asked, setAsked] = useState(false);
   const { status, informationDue } = payments;
+  if (!payments.available) return <>
+    <h2>Stripe is unavailable</h2>
+    <p>You can save plans as drafts until Stripe is configured.</p>
+  </>;
   if (!isOwner && status !== "READY") return <>
     <h2>The Owner connects Stripe</h2>
     <p>Payments go to the Owner’s Stripe account, so only they can set it up. You can still make plans.</p>
@@ -105,18 +112,18 @@ function Payouts() {
 /** Next to the list of plans. */
 export function StripeCard(props: StripeProps) {
   return <Panel className={`${css.panel} ${css.stripeCard}`}>
-    <StripeHeader status={props.payments.status} />
+    <StripeHeader available={props.payments.available} status={props.payments.status} />
     <StripeState {...props} brief />
-    {props.isOwner && props.payments.status !== "NOT_CONNECTED" && <Payouts />}
+    {props.isOwner && props.payments.available && props.payments.status !== "NOT_CONNECTED" && <Payouts />}
   </Panel>;
 }
 
 /** The second step of making a plan. */
 export function StripeStep({ price, onBack, onNext, ...props }: StripeProps & { price: string; onBack: () => void; onNext: () => void }) {
-  const ready = props.payments.status === "READY";
+  const ready = props.payments.available && props.payments.status === "READY";
   return <div className={css.split}>
     <Panel className={`${css.panel} ${css.bank}`}>
-      <StripeHeader status={props.payments.status} />
+      <StripeHeader available={props.payments.available} status={props.payments.status} />
       <StripeState {...props} />
       <div className={css.footer}>
         <Button className={css.action} disabled={props.busy} onClick={onBack}>Back</Button>
