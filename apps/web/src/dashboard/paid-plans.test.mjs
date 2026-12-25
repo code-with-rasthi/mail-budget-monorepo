@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { offerDescription, offerEnded, offerLink, priceChangeNotice, readManagement } from "./paid-plans-management.ts";
 import { estimateEarnings, money, newPlanDraft, paidPlanDraftKey, planErrors, planPrice, planPriceChange, readPlanDraft, trialDays } from "./paid-plans.ts";
 
 test("a new draft previews zero for both prices and starts with the three default benefits", () => {
@@ -76,4 +77,37 @@ test("the minimum price is shown in USD for entered prices", () => {
   assert.deepEqual(planErrors({ ...newPlanDraft(), name: "Example", monthly: "1,50", yearly: "10" }), {
     name: undefined, monthly: undefined, yearly: undefined,
   });
+});
+
+test("management opens with the completed plan and restores local plan and offer edits", () => {
+  const draft = { ...newPlanDraft(), phase: "complete", name: "Example Plus", monthly: "8" };
+  const initial = readManagement(null, draft);
+  assert.deepEqual(initial, { plans: [{ id: "first", draft, status: "active" }], offers: [] });
+  const changed = { ...initial, plans: [{ ...initial.plans[0], status: "paused" }], offers: [{ id: "example" }] };
+  assert.deepEqual(readManagement(JSON.stringify(changed), draft), changed);
+  assert.deepEqual(readManagement("{", draft), initial);
+});
+
+test("price confirmation shows the changed price and describes who pays it in the preview", () => {
+  const previous = { ...newPlanDraft(), monthly: "8", yearly: "80" };
+  const monthlyEdit = { ...previous, monthly: "10" };
+  assert.deepEqual(priceChangeNotice(previous, monthlyEdit, false), {
+    title: "The price is now $10",
+    detail: "In this preview, current readers still pay $8 a month.",
+  });
+  assert.equal(priceChangeNotice(previous, monthlyEdit, true).detail, "In this preview, the change applies to all paid readers.");
+  assert.deepEqual(priceChangeNotice(previous, { ...previous, yearly: "100" }, false), {
+    title: "The yearly price is now $100",
+    detail: "In this preview, current readers still pay $80 a year.",
+  });
+});
+
+test("offers have readable terms, unique example links, and expire after their end date", () => {
+  const offer = { id: "12345678-demo", name: "Winter welcome!", kind: "discount", percent: 20, months: 3, ends: "2027-01-15", ended: false };
+  assert.equal(offerDescription(offer), "20% off for 3 months");
+  assert.equal(offerDescription({ ...offer, kind: "free-days", days: 14 }), "14 free days");
+  assert.equal(offerLink(offer), "https://publication.example/plus/winter-welcome-123456");
+  assert.equal(offerEnded(offer, "2027-01-15"), false);
+  assert.equal(offerEnded(offer, "2027-01-16"), true);
+  assert.equal(offerEnded({ ...offer, ended: true }, "2027-01-14"), true);
 });

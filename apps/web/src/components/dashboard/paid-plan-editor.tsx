@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { defaultBenefits, money, planErrors, planPrice, planPriceChange, trialDays, type PlanDraft } from "@/dashboard/paid-plans";
 import { Icon } from "./icon";
+import { PaidSelect } from "./paid-plan-select";
 import { Button, Field, Panel } from "./ui";
 import css from "./paid-plans.module.css";
 
@@ -38,10 +39,6 @@ export function PaidSwitch({ label, checked, onChange }: { label: string; checke
   return <button type="button" role="switch" aria-label={label} aria-checked={checked} onClick={onChange} className={css.switch} />;
 }
 
-export function PaidSelect({ children, ...props }: React.ComponentProps<"select">) {
-  return <span className={css.select}><select {...props}>{children}</select></span>;
-}
-
 export function ReaderCard({ draft }: { draft: PlanDraft }) {
   const [period, setPeriod] = useState<"monthly" | "yearly">("monthly");
   const cost = money(planPrice(draft, period));
@@ -65,7 +62,10 @@ export function ReaderCard({ draft }: { draft: PlanDraft }) {
   );
 }
 
-export function PaidPlanEditor({ draft, update, onNext }: EditorProps & { onNext: () => void }) {
+export function PaidPlanEditor({ draft, update, onNext, mode = "setup" }: EditorProps & {
+  onNext: () => void;
+  mode?: "setup" | "edit" | "add";
+}) {
   const [submitted, setSubmitted] = useState(false);
   const [touched, setTouched] = useState({ monthly: false, yearly: false });
   const [editingPrice, setEditingPrice] = useState<"monthly" | "yearly" | null>(null);
@@ -108,8 +108,8 @@ export function PaidPlanEditor({ draft, update, onNext }: EditorProps & { onNext
   return (
     <div className={css.split}>
       <Panel className={css.panel}>
-        <h2>Make your plan</h2>
-        <p className={css.subtitle}>You can change all of this later.</p>
+        <h2>{mode === "edit" ? `Edit ${draft.name.trim()}` : mode === "add" ? "Add a plan" : "Make your plan"}</h2>
+        <p className={css.subtitle}>{mode === "edit" ? "Changes appear in this preview when you save." : "You can change all of this later."}</p>
         <form className={css.form} onSubmit={(event) => {
           event.preventDefault();
           setSubmitted(true);
@@ -169,13 +169,15 @@ export function PaidPlanEditor({ draft, update, onNext }: EditorProps & { onNext
               <strong>Let readers try it for free first</strong>
               <small>They add a card, but pay nothing until the free days end.</small>
             </div>
-            {draft.trial && <PaidSelect name="trialDuration" aria-label="Free trial duration" value={draft.days}
+            {draft.trial && <PaidSelect className={css.trialSelect} name="trialDuration" aria-label="Free trial duration" value={draft.days}
               onChange={(event) => update({ days: Number(event.target.value) as PlanDraft["days"] })}>
               {trialDays.map((days) => <option key={days} value={days}>{days} days</option>)}
             </PaidSelect>}
             <PaidSwitch label="Let readers try it for free first" checked={draft.trial} onChange={() => update({ trial: !draft.trial })} />
           </div>
-          <div className={css.footer}><Button className={css.action} variant="primary" type="submit">Next, your bank</Button></div>
+          <div className={css.footer}><Button className={css.action} variant="primary" type="submit">
+            {mode === "setup" ? "Next, your bank" : mode === "edit" ? "Save changes" : "Add plan"}
+          </Button></div>
         </form>
       </Panel>
       <aside className={css.preview}>

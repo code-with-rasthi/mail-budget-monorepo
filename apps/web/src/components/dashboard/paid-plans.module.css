@@ -129,7 +129,7 @@
 .split { display: grid; grid-template-columns: minmax(0, 1.72fr) minmax(0, 1fr); align-items: start; gap: 12px; }
 .form { display: grid; gap: 24px; margin-top: 22px; }
 .form label, .benefits legend { color: var(--paid-ink); font-size: 14px; font-weight: 500; }
-.root .form input:not([type="checkbox"]):not([type="color"]), .root .select select {
+.root .form input:not([type="checkbox"]):not([type="color"]), .root .trialSelect {
   width: 100%;
   min-width: 0;
   min-height: 0;
@@ -144,7 +144,7 @@
 .root .form input[aria-invalid="true"]:not([type="checkbox"]) { border-color: var(--dashboard-danger); }
 .form label small { font-size: 12px; }
 .prices { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr); gap: 12px; }
-.select { display: block; min-width: 0; }
+.root .trialSelect { width: auto; }
 .benefits { min-width: 0; }
 .benefits legend { padding-bottom: 9px; }
 .benefits ul { display: grid; gap: 8px; }
@@ -189,59 +189,17 @@
 }
 .option > .detail { width: 100%; }
 .option .icon { width: 38px; height: 38px; border-radius: 8px; }
-.root .option .select select {
+.root .option .trialSelect {
   padding: 9px 34px 9px 10px;
   font-size: 13px;
 }
-.root .option .select select:focus {
+.root .option .trialSelect:focus {
   padding: 8px 33px 8px 9px;
   border: 2px solid var(--dashboard-active-border);
   outline: none;
 }
 @media (forced-colors: active) {
-  .root .option .select select:focus { border-color: Highlight; }
-}
-@supports (appearance: base-select) and selector(::picker(select)) {
-  @media (forced-colors: none) {
-    .root .select select,
-    .select select::picker(select) {
-      appearance: base-select;
-    }
-    .select select::picker-icon { display: none; }
-    .select select::picker(select) {
-      inline-size: max-content;
-      min-inline-size: anchor-size(width);
-      max-inline-size: calc(100vi - 24px);
-      margin-block: 6px;
-      padding: 5px;
-      border: 1px solid var(--dashboard-line);
-      border-radius: 10px;
-      background: var(--dashboard-card);
-      color: var(--dashboard-ink);
-      box-shadow: 0 8px 24px rgb(30 33 40 / 14%);
-      font-size: 13px;
-      line-height: 1.5;
-    }
-    .select option {
-      gap: 12px;
-      padding: 9px 10px;
-      border-radius: 6px;
-      cursor: pointer;
-    }
-    .select option + option { margin-block-start: 2px; }
-    .select option:not(:checked):is(:hover, :focus) { background: var(--dashboard-canvas); }
-    .select option:checked {
-      background: var(--paid-tint);
-      color: var(--dashboard-accent-ink);
-      font-weight: 600;
-    }
-    .select option:focus-visible { outline-offset: -2px; }
-    .select option::checkmark {
-      order: 1;
-      margin-inline-start: auto;
-      color: var(--dashboard-accent-ink);
-    }
-  }
+  .root .option .trialSelect:focus { border-color: Highlight; }
 }
 .switch {
   flex: none;
@@ -352,9 +310,7 @@
 .share { display: flex; width: min(100%, 500px); margin: auto; align-items: center; gap: 8px; padding: 3px 3px 3px 13px; border: 1px solid #dedede; border-radius: 10px; }
 .share input { flex: 1; min-width: 0; border: 0; color: var(--paid-ink); font-size: .9375rem; }
 .share svg { flex: none; color: #575757; }
-.copyNotice { display: block; color: var(--dashboard-success); }
-.copyNotice:not(:empty) { margin-top: 6px; }
-.liveIntro > .textAction { min-height: 28px; margin-top: clamp(4px, 1.3dvh, 13px); }
+.liveIntro > .textAction { min-height: 28px; margin-top: clamp(4px, 1.3dvh, 13px); font-weight: 600; }
 .next { width: 100%; text-align: left; }
 .next h3, .next h4 { font-size: clamp(.875rem, .65rem + .7dvh, 1rem); font-weight: 600; }
 .nextGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }

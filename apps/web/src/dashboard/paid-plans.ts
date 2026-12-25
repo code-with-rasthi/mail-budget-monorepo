@@ -5,6 +5,7 @@ export const defaultBenefits = [
 ];
 
 export const planCurrency = "USD";
+export const paidPlanToastDuration = 6000;
 export const trialDays = [7, 14] as const;
 export const steps = ["Your plan", "Your bank", "Go live"] as const;
 export const placements = [

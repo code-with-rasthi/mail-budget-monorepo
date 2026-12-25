@@ -12,7 +12,7 @@ import { NoAccess } from "./no-access";
 import { PostComposer } from "./posts";
 import { newSegmentPath, segmentPath } from "./segment-shared";
 import { Icon } from "./icon";
-import { Button, Modal, Search } from "./ui";
+import { Button, Modal, Search, Toast } from "./ui";
 import s from "./dashboard.module.css";
 
 const subscribersPath = "/dashboard/subscribers";
@@ -404,15 +404,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
         </main>
       </div>
       {notification && !notification.path && (
-        <div className={s.toast} role="status">
-          <span className={s.toastIcon}>
-            <Icon name="check" size={17} />
-          </span>
-          <p>{notification.message}</p>
-          <Button variant="ghost" aria-label="Dismiss notification" onClick={dismiss}>
-            <Icon name="close" size={16} />
-          </Button>
-        </div>
+        <Toast message={{ title: notification.message }} onDismiss={dismiss} />
       )}
       {newPost && <PostComposer onClose={() => setNewPost(false)} />}{" "}
       {searchOpen && (

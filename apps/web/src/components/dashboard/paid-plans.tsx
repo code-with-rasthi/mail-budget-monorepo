@@ -5,12 +5,14 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useAccount } from "@/dashboard/account";
 import { useDashboard } from "@/dashboard/store";
 import {
-  estimateEarnings, money, newPlanDraft, paidPlanDraftKey, placements, planPrice, readPlanDraft, steps,
+  estimateEarnings, money, newPlanDraft, paidPlanDraftKey, paidPlanToastDuration, placements, planPrice, readPlanDraft, steps,
   type PlanDraft, type Step,
 } from "@/dashboard/paid-plans";
 import { Icon } from "./icon";
-import { Button, Modal, Panel } from "./ui";
+import { Button, Modal, Panel, Toast, type ToastMessage } from "./ui";
 import { PaidIcon, PaidPlanEditor, PaidPlanGlyph, PaidSwitch, ReaderCard } from "./paid-plan-editor";
+import { PaidPlansManagement } from "./paid-plans-management";
+import type { ManagementTab } from "@/dashboard/paid-plans-management";
 import css from "./paid-plans.module.css";
 
 const sampleReaders = 12480;
@@ -26,7 +28,7 @@ function Detail({ icon, title, text, children }: { icon: string; title: string; 
   </div>;
 }
 
-function Start({ onStart, onView }: { onStart: () => void; onView?: () => void }) {
+function Start({ onStart }: { onStart: () => void }) {
   const [conversion, setConversion] = useState(2);
   const [price, setPrice] = useState(8);
   const { payingReaders, monthlyEarnings } = estimateEarnings(sampleReaders, conversion, price);
@@ -41,7 +43,7 @@ function Start({ onStart, onView }: { onStart: () => void; onView?: () => void }
       </div>
       <div className={css.startAction}>
         <Button variant="primary" className={css.action} onClick={onStart}>Make my plan</Button>
-        {onView ? <button type="button" className={css.textAction} onClick={onView}>View plan preview</button> : <span>Takes about 5 minutes</span>}
+        <span>Takes about 5 minutes</span>
       </div>
     </div>
     <aside className={css.calculator} aria-labelledby="earnings-heading">
@@ -189,8 +191,8 @@ function Saved({ draft, onEdit, onResume }: { draft: PlanDraft; onEdit: () => vo
   </Panel>;
 }
 
-function Live({ draft, onDone }: { draft: PlanDraft; onDone: () => void }) {
-  const [copyNotice, setCopyNotice] = useState("");
+function Live({ draft, onDone }: { draft: PlanDraft; onDone: (tab?: ManagementTab) => void }) {
+  const [copyNotice, setCopyNotice] = useState<ToastMessage | null>(null);
   const [showPreview, setShowPreview] = useState(false);
   return <Panel className={css.live}>
     <div className={css.liveIntro}>
@@ -203,13 +205,14 @@ function Live({ draft, onDone }: { draft: PlanDraft; onDone: () => void }) {
         <Button className={css.action} variant="primary" onClick={async () => {
           try {
             await navigator.clipboard.writeText(exampleLink);
-            setCopyNotice("Link copied");
+            setCopyNotice({ title: "Link copied" });
           } catch {
-            setCopyNotice("Could not copy the link. You can select and copy it.");
+            setCopyNotice({ title: "Could not copy the link.", detail: "You can select and copy it.", tone: "error" });
           }
         }}>Copy link</Button>
       </div>
-      <span className={css.copyNotice} role="status">{copyNotice}</span>
+      {copyNotice && <Toast message={copyNotice} placement="top-right" dismissAfterMs={paidPlanToastDuration}
+        onDismiss={(dismissed) => setCopyNotice((current) => current === dismissed ? null : current)} />}
       <button className={css.textAction} type="button" onClick={() => setShowPreview(true)}>See the page</button>
     </div>
     <section className={css.next}>
@@ -220,10 +223,10 @@ function Live({ draft, onDone }: { draft: PlanDraft; onDone: () => void }) {
         <article><PaidIcon name="mail" /><h4>Tell your free readers</h4><p>Write a short email for your readers.</p>
           <Link className={css.textAction} href="/dashboard/email">Go to Email</Link></article>
         <article><PaidIcon name="tag" /><h4>Make a welcome offer</h4><p>A lower price for the first months.</p>
-          <button className={css.textAction} type="button" disabled>Make an offer</button></article>
+          <button className={css.textAction} type="button" onClick={() => onDone("offers")}>Make an offer</button></article>
       </div>
     </section>
-    <Button className={css.action} onClick={onDone}>Go to Paid Plans</Button>
+    <Button className={css.action} onClick={() => onDone()}>Go to Paid Plans</Button>
     {showPreview && <Modal title="What readers will see" onClose={() => setShowPreview(false)}><ReaderCard draft={draft} /></Modal>}
   </Panel>;
 }
@@ -244,6 +247,7 @@ function Setup({ storageKey }: { storageKey: string }) {
     }
   });
   const [storageError, setStorageError] = useState(false);
+  const [managementTab, setManagementTab] = useState<ManagementTab>("overview");
 
   function update(patch: Partial<PlanDraft>) {
     const next = { ...draft, ...patch };
@@ -267,9 +271,11 @@ function Setup({ storageKey }: { storageKey: string }) {
     {storageError && <p className={css.storageError} role="alert">This browser couldn’t save your changes. Keep this tab open to continue.</p>}
     {draft.phase === "start" && <Start onStart={() => go(0)} />}
     {draft.phase === "saved" && <Saved draft={draft} onEdit={() => go(0)} onResume={() => go(draft.step)} />}
-    {draft.phase === "live" && <Live draft={draft} onDone={() => update({ phase: "complete" })} />}
-    {draft.phase === "complete" && <Start onStart={() => update({ ...newPlanDraft(), phase: "setup" })}
-      onView={() => update({ phase: "live" })} />}
+    {draft.phase === "live" && <Live draft={draft} onDone={(tab = "overview") => {
+      setManagementTab(tab);
+      update({ phase: "complete" });
+    }} />}
+    {draft.phase === "complete" && <PaidPlansManagement draft={draft} storageKey={storageKey} firstTab={managementTab} />}
     {draft.phase === "setup" && <>
       <div className={css.stepBar}>
         <ol aria-label="Setup progress">
