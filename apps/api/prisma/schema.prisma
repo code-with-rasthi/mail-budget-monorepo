@@ -156,6 +156,7 @@ model User {
   invitationsAccepted Invitation[]        @relation("InvitationAcceptedBy")
   assetsUploaded      Asset[]
   stripeAccount       StripeAccount?
+  publinnPlan         PublinnAccountPlan?
 
   @@map("users")
 }
@@ -190,6 +191,20 @@ model Session {
 
   @@index([userId])
   @@map("sessions")
+}
+
+// The Publinn plan of an account: what a publication owner pays Publinn. It covers every
+// publication they own. No row means the start plan. Not a PaidPlan, which readers buy.
+model PublinnAccountPlan {
+  userId          String   @id @map("user_id") @db.Uuid
+  planId          String   @map("plan_id") // an id from src/publinn-plans/plans.ts
+  subscriberLimit Int?     @map("subscriber_limit") // only for plans with a limit per account
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("publinn_account_plans")
 }
 
 // The latest password reset link of a user. A new request replaces the row, using

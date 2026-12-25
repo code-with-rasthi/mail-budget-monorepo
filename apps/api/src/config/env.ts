@@ -88,6 +88,17 @@ export const envSchema = z.object({
   // Signing secret of the webhook endpoint at <API_URL>/v1/stripe/webhook.
   STRIPE_WEBHOOK_SECRET: optional,
 
+  // Publinn's own plans (src/publinn-plans/plans.ts). Off: no limits, and the plan screen is hidden.
+  PUBLINN_PLANS_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  // Where owners ask for a plan without a fixed price. Without it, the button is hidden.
+  PUBLINN_CONTACT_EMAIL: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.email().optional(),
+  ),
+
   // Media storage, from the Cloudinary console: cloudinary://<api_key>:<api_secret>@<cloud_name>.
   // Uploads are turned off while it is unset.
   CLOUDINARY_URL: z.preprocess(
