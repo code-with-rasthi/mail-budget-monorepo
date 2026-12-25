@@ -132,6 +132,9 @@ const ROUTES: [Level, Method, string, object?][] = [
   ['admins', 'get', '/invitations'],
   ['admins', 'post', '/invitations', {}],
   ['admins', 'delete', `/invitations/${NOWHERE}`],
+  // The owner's Stripe account
+  ['owner', 'get', '/payments'],
+  ['owner', 'post', '/payments/connect', { country: 'nowhere' }],
   ['owner', 'post', '/transfer-ownership', { userId: NOWHERE }],
 ];
 

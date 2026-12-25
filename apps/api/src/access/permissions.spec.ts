@@ -38,6 +38,7 @@ const TABLE: Record<Permission, [boolean, boolean, boolean, boolean]> = {
 
   'publication.delete': [true, false, false, false],
   'publication.transfer': [true, false, false, false],
+  'payments.connect': [true, false, false, false],
 };
 
 describe('permission matrix', () => {
