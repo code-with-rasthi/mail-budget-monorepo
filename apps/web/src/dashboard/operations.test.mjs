@@ -11,6 +11,7 @@ import { exportDemoSegment } from "./segment-demo-transfers.ts";
 import { notificationForPublication } from "./notifications.ts";
 import {
   readerTagHue, savedSegmentMessage, segmentActivityDate, updatesPatch,
+  bulkActionResult,
 } from "../components/dashboard/segment-detail-model.ts";
 import {
   conditionFor, describeSegmentRules, ruleChoiceField, rulesAreComplete, smallerNumber,
@@ -436,6 +437,14 @@ test("segment composer creates an email-only draft with the explicit envelope an
   assert.equal(postEmailFields({ ...blank, emailTemplate: blank.emailLayout }).emailPreheader, "");
 });
 
+test("reader actions say what happened, and say so when nothing did", () => {
+  assert.equal(bulkActionResult("delete", 3).message, "3 readers deleted.");
+  assert.equal(bulkActionResult("unsubscribe", 1).message, "1 reader unsubscribed.");
+  assert.equal(bulkActionResult("unsubscribe", 0).message, "Nothing changed. No readers were unsubscribed.");
+  assert.equal(bulkActionResult("untag", 2, "VIP").detail, "“VIP” was removed from 2 readers.");
+  assert.deepEqual(bulkActionResult("untag", 0, "VIP"), { message: "Nothing changed", detail: "No readers had that tag." });
+  assert.equal(bulkActionResult("tag", 0, "VIP").message, "Nothing changed");
+});
 test("draft reassignment preserves the tier and exclusions, and fails closed for an excluded target", () => {
   const saved = {
     audience: "PAID",
