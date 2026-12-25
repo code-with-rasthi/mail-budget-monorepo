@@ -9,7 +9,7 @@ import css from "./paid-plans.module.css";
 
 type EditorProps = { draft: PlanDraft; update: (patch: Partial<PlanDraft>) => void };
 const suggestions = ["No ads", "Monthly live chat"];
-const planGlyphs: Record<string, { file: string; size: number }> = {
+const planGlyphs = {
   tag: { file: "make-plan.svg", size: 22 },
   bank: { file: "bank.svg", size: 22 },
   star: { file: "orange-star.svg", size: 22 },
@@ -18,11 +18,10 @@ const planGlyphs: Record<string, { file: string; size: number }> = {
   text: { file: "text.svg", size: 18 },
   check: { file: "green-tick.svg", size: 20 },
 };
+export type PlanGlyph = keyof typeof planGlyphs;
 
-export function PaidPlanGlyph({ name, size }: { name: string; size?: number }) {
+export function PaidPlanGlyph({ name, size }: { name: PlanGlyph; size?: number }) {
   const glyph = planGlyphs[name];
-  if (!glyph) return <Icon name={name} size={size ?? 19} />;
-
   const dimension = size ?? glyph.size;
   return <span aria-hidden="true" className={css.glyph} style={{
     width: dimension,
@@ -31,7 +30,7 @@ export function PaidPlanGlyph({ name, size }: { name: string; size?: number }) {
   } as CSSProperties} />;
 }
 
-export function PaidIcon({ name }: { name: string }) {
+export function PaidIcon({ name }: { name: PlanGlyph }) {
   return <span className={css.icon}><PaidPlanGlyph name={name} /></span>;
 }
 
@@ -62,7 +61,7 @@ export function ReaderCard({ draft }: { draft: PlanDraft }) {
   );
 }
 
-export function PaidPlanEditor({ draft, update, onNext }: EditorProps & { onNext: () => void }) {
+export function PaidPlanEditor({ draft, update, onNext, busy }: EditorProps & { onNext: () => void; busy: boolean }) {
   const [submitted, setSubmitted] = useState(false);
   const [touched, setTouched] = useState({ monthly: false, yearly: false });
   const [editingPrice, setEditingPrice] = useState<"monthly" | "yearly" | null>(null);
@@ -173,7 +172,7 @@ export function PaidPlanEditor({ draft, update, onNext }: EditorProps & { onNext
             <SettingsSwitch aria-label="Let readers try it for free first" checked={draft.trial}
               onChange={(event) => update({ trial: event.target.checked })} />
           </div>
-          <div className={css.footer}><Button className={css.action} variant="primary" type="submit">Next, your bank</Button></div>
+          <div className={css.footer}><Button className={css.action} variant="primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Next, your bank"}</Button></div>
         </form>
       </Panel>
       <aside className={css.preview}>
