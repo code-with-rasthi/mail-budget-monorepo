@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import {
-  isCheckoutAvailable, planPriceChanges, planPriceChangeSummary,
-  planEditPatch, planPricePatch, plansForReaderSale, priceChangeNotice, readerPreviewState,
+  isCheckoutAvailable, offerDescription, offerLink, offerStatus, planPriceChanges, planPriceChangeSummary,
+  planEditPatch, planPricePatch, plansForReaderSale, priceChangeNotice, readerPreviewState, readPlanOffers,
 } from "./paid-plans-management.ts";
 import { draftFromPlan, estimateEarnings, money, newPlanDraft, planErrors, planFromDraft, planPrice, planPriceChange, trialDays } from "./paid-plans.ts";
 
@@ -195,4 +195,45 @@ test("reader preview matches checkout forSale: all live plans only when payments
   assert.equal(emptyState.status, "empty");
   assert.equal(emptyState.reason, "no-live-plans");
   assert.deepEqual(emptyState.plans, []);
+
+  // Offers cannot be shared when checkout is unavailable even if their plan is LIVE.
+  const availableIdsWhenNotReady = new Set(plansForReaderSale([liveOne], { available: true, status: "IN_REVIEW" }).map(({ id }) => id));
+  assert.equal(offerStatus({ ...offer, planId: liveOne.id }, availableIdsWhenNotReady, "2027-01-15"), "unavailable");
+});
+
+const offer = {
+  id: "b03e34de-2d2f-44fe-8afb-8cac0544043c", planId: "plan-1", name: "Winter welcome!", kind: "discount",
+  percent: 20, months: 3, days: 14, ends: "2027-01-15", audience: "link", ended: false,
+};
+
+test("offer previews restore valid records and skip malformed entries", () => {
+  assert.deepEqual(readPlanOffers(JSON.stringify({ offers: [offer] })), [offer]);
+  const stored = { plans: [null], offers: [
+    null, { planId: "plan-1" }, { ...offer, id: 1 }, { ...offer, id: "winter-welcome" }, { ...offer, planId: "" }, { ...offer, name: null },
+    { ...offer, kind: "coupon" }, { ...offer, percent: "20" }, { ...offer, months: -1 }, { ...offer, days: 5 },
+    { ...offer, ends: "tomorrow" }, { ...offer, ends: "2027-02-30" }, { ...offer, audience: "all" },
+    { ...offer, ended: "false" }, offer,
+  ] };
+  assert.deepEqual(readPlanOffers(JSON.stringify(stored)), [offer]);
+  assert.deepEqual(readPlanOffers('{"plans":[null],"offers":[]}'), []);
+  assert.deepEqual(readPlanOffers("{"), []);
+  assert.deepEqual(readPlanOffers(null), []);
+});
+
+test("example offer links use the opaque identifier and never the internal name", () => {
+  const link = offerLink(offer);
+  assert.equal(link, `https://publication.example/plus/offers/${offer.id}`);
+  assert.equal(offerLink({ ...offer, name: "A different private name" }), link);
+  assert.ok(!link.includes("winter-welcome"));
+  assert.equal(offerDescription(offer), "20% off for 3 months");
+  assert.equal(offerDescription({ ...offer, kind: "free-days", days: 14 }), "14 free days");
+});
+
+test("offer previews can be shared only while their own plan is live and the offer has not ended", () => {
+  const live = new Set([offer.planId]);
+  assert.equal(offerStatus(offer, live, "2027-01-15"), "preview");
+  assert.equal(offerStatus(offer, new Set(), "2027-01-15"), "unavailable");
+  assert.equal(offerStatus(offer, new Set(["another-plan"]), "2027-01-15"), "unavailable");
+  assert.equal(offerStatus(offer, live, "2027-01-16"), "ended");
+  assert.equal(offerStatus({ ...offer, ended: true }, live, "2027-01-14"), "ended");
 });

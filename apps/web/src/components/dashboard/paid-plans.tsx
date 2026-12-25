@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type CSSProperties } from "react";
 import { can } from "@/dashboard/access";
+import { useAccount } from "@/dashboard/account";
 import type { Publication } from "@/dashboard/model";
 import { useDashboard } from "@/dashboard/store";
 import {
@@ -138,6 +139,7 @@ interface Editing { plan: PaidPlan | null; draft: PlanDraft; step: Step }
 
 function PaidPlans({ publication }: { publication: Publication }) {
   const { notify } = useDashboard();
+  const { me } = useAccount();
   const [arrival] = useState(readArrival);
   const [data, setData] = useState<{ plans: PaidPlan[]; payments: Payments } | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -260,6 +262,7 @@ function PaidPlans({ publication }: { publication: Publication }) {
     {live ? <Live plan={live} plans={plans} payments={payments} isOwner={isOwner} onDone={() => setLive(null)} />
       : !editing ? plans.length ? <PaidPlansManagement plans={plans} payments={payments} isOwner={isOwner} busy={busy} tab={managementTab} onTab={setManagementTab}
         error={error} onClearError={() => setError("")}
+        storageKey={`publinn:paid-plans:v1:${JSON.stringify([me.id, publication.id])}`}
         stripeCard={<StripeCard payments={payments} isOwner={isOwner} busy={busy} onConnect={(country) => openStripe(country)} onCheck={checkStripe} />}
         onAdd={addPlan} onEdit={(id) => {
           const plan = plans.find((item) => item.id === id);

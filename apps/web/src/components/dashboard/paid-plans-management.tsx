@@ -3,18 +3,19 @@
 import { useState, type ReactNode } from "react";
 import { draftFromPlan, money, paidPlanToastDuration, planPrice, type PaidPlan, type Payments } from "@/dashboard/paid-plans";
 import {
-  exampleUpgradeLink, isCheckoutAvailable, planPricePatch, priceChangeNotice,
-  readerPreviewState,
-  type ManagedPlan, type ManagementTab, type PlanPricePatch,
+  exampleUpgradeLink, isCheckoutAvailable, offerLink, offerStatus, planPricePatch, priceChangeNotice,
+  readerPreviewState, readPlanOffers,
+  type ManagedPlan, type ManagementTab, type PlanOffer, type PlanPricePatch,
 } from "@/dashboard/paid-plans-management";
 import { Icon } from "./icon";
 import { PaidIcon } from "./paid-plan-editor";
 import { ChangePriceDialog, ReaderPagePreview } from "./paid-plan-management-dialogs";
 import { ManagementLoading, PaidPlansOverview } from "./paid-plans-overview";
+import { NewOfferDialog, OffersList, ShareOfferDialog } from "./paid-plans-offers";
 import { Button, Modal, Panel, Tabs, Toast, type ToastMessage } from "./ui";
 import css from "./paid-plans-management.module.css";
 
-const tabs = [{ value: "overview", label: "Overview" }, { value: "plans", label: "Plans" }];
+const tabs = [{ value: "overview", label: "Overview" }, { value: "plans", label: "Plans" }, { value: "offers", label: "Offers" }];
 
 export function PaidPlansManagementLoading() {
   return <div className={css.management}>
@@ -25,7 +26,8 @@ export function PaidPlansManagementLoading() {
 type PlanAction = "edit" | "price" | "copy" | "readers" | "draft" | "delete";
 type Dialog =
   | { type: "price" | "draft" | "delete" | "readers"; plan: ManagedPlan }
-  | { type: "reader-preview" };
+  | { type: "reader-preview" | "new-offer" }
+  | { type: "share-offer" | "end-offer"; offer: PlanOffer };
 
 function Benefits({ benefits }: { benefits: string[] }) {
   return <ul className={css.benefits}>{benefits.map((benefit) =>
@@ -100,9 +102,9 @@ function Plans({ plans, availablePlanIds, paymentsAvailable, checkoutReady, busy
 }
 
 export function PaidPlansManagement({
-  plans, payments, isOwner, tab, onTab, busy, error, onClearError, stripeCard, onAdd, onEdit, onPrice, onDraft, onDelete,
+  plans, payments, isOwner, storageKey, tab, onTab, busy, error, onClearError, stripeCard, onAdd, onEdit, onPrice, onDraft, onDelete,
 }: {
-  plans: PaidPlan[]; payments: Payments; isOwner: boolean; tab: ManagementTab; onTab: (tab: ManagementTab) => void; busy: boolean;
+  plans: PaidPlan[]; payments: Payments; isOwner: boolean; storageKey: string; tab: ManagementTab; onTab: (tab: ManagementTab) => void; busy: boolean;
   error: string; onClearError: () => void;
   stripeCard: ReactNode; onAdd: () => void; onEdit: (id: string) => void;
   onPrice: (id: string, patch: PlanPricePatch) => Promise<boolean>;
@@ -110,7 +112,29 @@ export function PaidPlansManagement({
 }) {
   const [notice, setNotice] = useState<ToastMessage | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [offerError, setOfferError] = useState("");
+  const key = `${storageKey}:management`;
+  const [storedOffers, setStoredOffers] = useState(() => {
+    try {
+      return readPlanOffers(window.localStorage.getItem(key));
+    } catch {
+      return [];
+    }
+  });
   const managedPlans = plans.map((plan) => ({ id: plan.id, status: plan.status, draft: draftFromPlan(plan) }));
+
+  function saveOffers(next: PlanOffer[], message: ToastMessage) {
+    try {
+      window.localStorage.setItem(key, JSON.stringify({ offers: next }));
+      setOfferError("");
+      setStoredOffers(next);
+      setNotice(message);
+      return true;
+    } catch {
+      setOfferError("This browser couldn’t save the offer preview.");
+      return false;
+    }
+  }
 
   async function copy(link: string) {
     try {
@@ -128,7 +152,7 @@ export function PaidPlansManagement({
   const availablePlanIds = new Set(preview.plans.map(({ id }) => id));
   const salePlans = managedPlans.filter(({ id }) => availablePlanIds.has(id));
   const copyUpgrade = salePlans.length ? () => void copy(exampleUpgradeLink) : undefined;
-  const close = () => { setDialog(null); onClearError(); };
+  const close = () => { setDialog(null); setOfferError(""); onClearError(); };
   function planAction(action: PlanAction, plan: ManagedPlan) {
     if (action === "edit") onEdit(plan.id);
     else if (action === "copy") {
@@ -136,16 +160,32 @@ export function PaidPlansManagement({
     }
     else setDialog({ type: action, plan });
   }
+  function newOffer() {
+    if (salePlans.length) setDialog({ type: "new-offer" });
+    else if (!checkoutReady) setNotice({
+      title: !payments.available ? "Stripe isn’t available right now." : "Finish setting up Stripe before previewing an offer.",
+      tone: "info",
+    });
+    else setNotice({ title: "Turn on a plan before previewing an offer.", tone: "info" });
+  }
   return <div className={css.management}>
     <div className={css.toolbar}>
       <Tabs items={tabs} value={tab} onChange={(value) => onTab(value as ManagementTab)} label="Paid Plans views" />
       <div className={css.actions}>
         {tab === "overview" && copyUpgrade && <Button className={css.previewAction} onClick={copyUpgrade}>Copy example upgrade link</Button>}
-        <Button className={css.previewAction} onClick={() => setDialog({ type: "reader-preview" })}>See the page</Button>
+        {tab !== "offers" && <Button className={css.previewAction} onClick={() => setDialog({ type: "reader-preview" })}>See the page</Button>}
+        {tab === "offers" && storedOffers.length > 0 && <Button variant="primary" onClick={newOffer}><Icon name="plus" size={16} />New offer preview</Button>}
       </div>
     </div>
     {tab === "overview" && <><PaidPlansOverview preview={preview} onManagePlans={() => onTab("plans")} />{stripeCard}</>}
     {tab === "plans" && <Plans plans={managedPlans} availablePlanIds={availablePlanIds} paymentsAvailable={payments.available} checkoutReady={checkoutReady} busy={busy} onAction={planAction} onAdd={onAdd} />}
+    {tab === "offers" && <OffersList offers={storedOffers} livePlanIds={availablePlanIds} checkoutReady={checkoutReady} onNew={newOffer}
+      onShare={(offer) => {
+        if (offerStatus(offer, availablePlanIds) !== "preview") return;
+        void copy(offerLink(offer));
+        setDialog({ type: "share-offer", offer });
+      }}
+      onEnd={(offer) => setDialog({ type: "end-offer", offer })} />}
     {notice && <Toast message={notice} placement="top-right" dismissAfterMs={paidPlanToastDuration}
       onDismiss={(dismissed) => setNotice((current) => current === dismissed ? null : current)} />}
 
@@ -178,6 +218,22 @@ export function PaidPlansManagement({
             close();
           }
         }}>{dialog.type === "draft" ? "Back to draft" : "Delete draft"}</Button></div>
+    </Modal>}
+    {dialog?.type === "new-offer" && <NewOfferDialog plans={salePlans} saveError={offerError} onClose={close} onSave={(offer) => {
+      if (offerStatus(offer, availablePlanIds) !== "preview") return;
+      if (saveOffers([offer, ...storedOffers], { title: "Offer preview saved." })) setDialog({ type: "share-offer", offer });
+    }} />}
+    {dialog?.type === "share-offer" && (offerStatus(dialog.offer, availablePlanIds) === "preview"
+      ? <ShareOfferDialog offer={dialog.offer} onClose={close} onCopy={copy} />
+      : <Modal title="Offer preview unavailable" onClose={close}><p>This offer preview can’t be shared while checkout isn’t available for its plan.</p></Modal>)}
+    {dialog?.type === "end-offer" && <Modal title={`End the ${dialog.offer.name} preview?`} className={css.modal} onClose={close}>
+      <p className={css.modalIntro}>The offer will show as ended in this preview.</p>
+      {offerError && <p className={`${css.note} ${css.warning}`} role="alert">{offerError}</p>}
+      <div className={css.dialogActions}><Button onClick={close}>Cancel</Button>
+        <Button variant="primary" onClick={() => {
+          const next = storedOffers.map((offer) => offer.id === dialog.offer.id ? { ...offer, ended: true } : offer);
+          if (saveOffers(next, { title: "Offer preview ended." })) close();
+        }}>End offer preview</Button></div>
     </Modal>}
   </div>;
 }
