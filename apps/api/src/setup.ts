@@ -4,11 +4,14 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { ConfigService } from '@nestjs/config';
 import cookieParser from 'cookie-parser';
 import { json, raw } from 'express';
+import { useVisitorIp } from './common/visitor-ip.js';
 import type { Env } from './config/env.js';
 
 /** App-wide HTTP setup, shared by main.ts and the e2e tests so both run the same stack. */
 export function setupApp(app: INestApplication) {
   const config = app.get<ConfigService<Env, true>>(ConfigService);
+  // First, so everything after it sees the visitor's own address in req.ip.
+  app.use(useVisitorIp);
   // Every API route lives under /v1; /health stays at the root for load balancers.
   app.setGlobalPrefix('v1', { exclude: ['health'] });
   // Post bodies are rich documents; 100kb (Express's default) is too small.
