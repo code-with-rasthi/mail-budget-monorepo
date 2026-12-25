@@ -21,6 +21,7 @@ import {
   updatePost,
 } from "@/dashboard/posts-api";
 import { campaignTiers, retargetDraftAudience } from "@/dashboard/campaign-audience-model";
+import { bulkActionResult } from "./segment-detail-model";
 import { useCampaignAudiencePreview } from "./campaign-audience";
 import { SegmentEmailComposer } from "./segment-email-composer";
 import { Icon } from "./icon";
@@ -38,6 +39,7 @@ import { Button, Field, Modal } from "./ui";
 import css from "./segments.module.css";
 import s from "./dashboard.module.css";
 
+type BulkActionName = Parameters<typeof bulkActionResult>[0];
 export type SegmentActionName =
   "remove" | "duplicate" | "export" | "tag" | "untag" | "unsubscribe" | "delete" | "email";
 
@@ -108,19 +110,10 @@ export function SegmentAction({
           action,
           tagName,
         );
-        if (action === "tag" && tagName) {
-          notify("Tag added", {
-            publicationId,
-            path: pathname,
-            detail: `“${tagName}” was added to ${number(result.count)} ${result.count === 1 ? "reader" : "readers"}.`,
-            dismissAfterMs: segmentNoticeDuration,
-          });
-        } else {
-          notify(
-            number(result.count) + (result.count === 1 ? " reader updated." : " readers updated."),
-            { publicationId },
-          );
-        }
+        const { message, detail } = bulkActionResult(action as BulkActionName, result.count, tagName);
+        notify(message, detail
+          ? { publicationId, path: pathname, detail, dismissAfterMs: segmentNoticeDuration }
+          : { publicationId });
       }
       refresh();
       close();
@@ -149,7 +142,7 @@ export function SegmentAction({
     remove: {
       title: "Delete " + segment.name + "?",
       detail:
-        "All " + count + " readers stay in your publication. Sent email history is preserved.",
+        `${segment._count.members === 1 ? "Its 1 reader stays" : `Its ${count} readers stay`} in your publication, and sent emails keep their history. Any drafts that use this segment will need a new audience.`,
       label: "Delete segment",
     },
     duplicate: {
@@ -164,7 +157,7 @@ export function SegmentAction({
     },
     unsubscribe: {
       title: "Unsubscribe readers?",
-      detail: "Active readers in this segment will stop receiving this publication’s emails.",
+      detail: `This segment has ${count} ${segment._count.members === 1 ? "reader" : "readers"}. Everyone who is still subscribed will stop getting this publication’s emails. Some may already be unsubscribed.`,
       label: "Unsubscribe readers",
     },
     delete: {

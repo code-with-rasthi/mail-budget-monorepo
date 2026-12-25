@@ -890,6 +890,24 @@ button.newSegmentButton {
   font-size: 12px;
   font-weight: 550;
 }
+.startCardWrap {
+  position: relative;
+  display: grid;
+}
+button.startRetry {
+  position: absolute;
+  top: 18px;
+  inset-inline-end: 19px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  border: 0;
+  cursor: pointer;
+}
+button.startRetry:is(:hover, :focus-visible) {
+  color: var(--dashboard-accent-ink);
+}
 .startCard h3 {
   font-size: 16px;
   font-weight: 650;

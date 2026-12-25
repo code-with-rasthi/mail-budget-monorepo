@@ -43,3 +43,16 @@ export function readerTagHue(tag: string) {
   for (const char of tag.toLowerCase()) hash = (hash * 31 + char.charCodeAt(0)) % 360;
   return hash;
 }
+
+/** What a reader action did, which can be fewer readers than the segment has. */
+export function bulkActionResult(action: "tag" | "untag" | "unsubscribe" | "delete", count: number, tag = "") {
+  const readers = `${count.toLocaleString()} ${count === 1 ? "reader" : "readers"}`;
+  if (action === "tag") return count
+    ? { message: "Tag added", detail: `“${tag}” was added to ${readers}.` }
+    : { message: "Nothing changed", detail: `No readers needed the tag “${tag}”.` };
+  if (action === "untag") return count
+    ? { message: "Tag removed", detail: `“${tag}” was removed from ${readers}.` }
+    : { message: "Nothing changed", detail: "No readers had that tag." };
+  const done = action === "delete" ? "deleted" : "unsubscribed";
+  return { message: count ? `${readers} ${done}.` : `Nothing changed. No readers were ${done}.` };
+}
