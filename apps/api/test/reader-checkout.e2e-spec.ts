@@ -64,6 +64,9 @@ class FakeStripe extends StripeGateway {
   private check() {
     if (this.down) throw apiError(502, 'stripe_unavailable', 'Down');
   }
+  override async readPayout() {
+    return { payout: null, balance: [] };
+  }
   override async readState() {
     this.check();
     return this.state;
