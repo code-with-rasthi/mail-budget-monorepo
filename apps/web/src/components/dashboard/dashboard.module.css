@@ -363,6 +363,34 @@
 .main {
   min-width: 0;
 }
+.paidPlansMain {
+  background: var(--dashboard-canvas);
+}
+.paidPlansMain .header {
+  padding-right: 12px;
+}
+.paidPlansMain .content {
+  padding-right: 12px;
+}
+.paidPlansMain:has([data-paid-plans-viewport]) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+.paidPlansMain:has([data-paid-plans-viewport]) > .content,
+.paidPlansMain:has([data-paid-plans-viewport]) > .content > div,
+.paidPlansMain [data-paid-plans-viewport] {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  width: 100%;
+}
+@media (max-width: 760px) {
+  .paidPlansMain .header,
+  .paidPlansMain .content {
+    padding-inline: 16px;
+  }
+}
 .header {
   min-height: 76px;
   padding: 12px 20px 12px 30px;
@@ -2660,7 +2688,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
-.notificationRow .settingsSwitch {
+input.settingsSwitch {
   appearance: none;
   flex: none;
   display: grid;
@@ -2682,7 +2710,7 @@
   background: var(--dashboard-card);
   box-shadow: 0 1px 3px #0003;
 }
-.notificationRow .settingsSwitch:checked {
+input.settingsSwitch:checked {
   background: var(--dashboard-switch-on);
 }
 .settingsSwitch:checked::before {
@@ -2696,7 +2724,7 @@
   cursor: default;
 }
 @media (forced-colors: active) {
-  .notificationRow .settingsSwitch {
+  input.settingsSwitch {
     appearance: auto;
     width: 18px;
     height: 18px;

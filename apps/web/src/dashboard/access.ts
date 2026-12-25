@@ -40,6 +40,7 @@ export const navigation: { group: string; links: NavLink[] }[] = [
       { label: "Dashboard", href: "/dashboard", icon: "grid" },
       { label: "Posts", href: "/dashboard/posts", icon: "posts", needs: "posts.edit" },
       { label: "Subscribers", href: "/dashboard/subscribers", icon: "users", needs: "subscribers.manage" },
+      { label: "Paid Plans", href: "/dashboard/paid-plans", icon: "wallet", needs: "members.manage" },
       { label: "Media", href: "/dashboard/media", icon: "image", needs: "assets.upload" },
     ],
   },

@@ -1,4 +1,5 @@
 "use client";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -15,6 +16,7 @@ import { Button, Modal, Search } from "./ui";
 import s from "./dashboard.module.css";
 
 const subscribersPath = "/dashboard/subscribers";
+const paidPlansPath = "/dashboard/paid-plans";
 const segmentsLink = { label: "Segments", href: segmentPath };
 
 function PublicationAvatar({ publication }: { publication: Publication }) {
@@ -214,6 +216,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     "/dashboard": s.overviewMain,
     "/dashboard/posts": s.postsMain,
     [subscribersPath]: s.postsMain,
+    [paidPlansPath]: s.paidPlansMain,
     "/dashboard/website": s.websiteMain,
     "/dashboard/messages": s.settingsMain,
     "/dashboard/web-templates": s.webTemplatesMain,
@@ -301,7 +304,9 @@ export function DashboardShell({ children }: { children: ReactNode }) {
                   aria-current={pathname === link.href ? "page" : undefined}
                   onClick={() => mobile.current?.close()}
                 >
-                  <Icon name={link.icon} size={17} />
+                  {link.href === paidPlansPath && pathname === paidPlansPath ? (
+                    <Image src="/plan-icons/active-plan-icon.svg" alt="" width={18} height={18} unoptimized />
+                  ) : <Icon name={link.icon} size={17} />}
                   <span>{link.label}</span>
                 </Link>
               ))}
