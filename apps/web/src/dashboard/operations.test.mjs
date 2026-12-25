@@ -13,10 +13,11 @@ import {
   readerTagHue, savedSegmentMessage, segmentActivityDate, updatesPatch,
 } from "../components/dashboard/segment-detail-model.ts";
 import {
-  conditionFor, describeSegmentRules, ruleChoiceField, rulesAreComplete, smallerNumber,
+  advancedRuleChoices, comparisonPhrase, conditionFor, describeSegmentRules, operators, ruleChoiceField, ruleChoices,
+  rulePhrase, ruleProblem, rulesAreComplete, rulesState, smallerNumber, valueSuffix,
 } from "../components/dashboard/segment-rule-language.ts";
 import {
-  isSegmentNameConflict, nameAlreadyUsed, segmentDescription,
+  freeSegmentName, isSegmentNameConflict, nameAlreadyUsed, nameTakenMessage, segmentDescription,
 } from "../components/dashboard/segment-editor-model.ts";
 import {
   audienceBlocker, audienceChanges, audienceLabel, missingAudienceSegments, needsWholeTierConfirmation, readerCount, retargetDraftAudience, sameCampaignAudience,
@@ -372,6 +373,52 @@ test("rule summaries read current thresholds, windows, countries and logic", () 
   }
 });
 
+const ruleSet = (...conditions) => ({ match: "all", conditions, groups: [] });
+const ruleRow = (rule) => ["Readers who", rulePhrase(rule), comparisonPhrase(rule.field, rule.operator), rule.value, valueSuffix(rule)]
+  .filter((part) => part !== undefined && part !== "").join(" ");
+test("summaries use the right article for every field", () => {
+  const sentence = (field) => describeSegmentRules(ruleSet({ field, operator: "present" }));
+  assert.equal(sentence("email"), "Readers who have an email address that is known.");
+  assert.equal(sentence("acquisition"), "Readers who have an acquisition channel that is known.");
+  assert.equal(sentence("openRate"), "Readers who have an open rate that is known.");
+  assert.equal(sentence("clickRate"), "Readers who have a click rate that is known.");
+  assert.equal(sentence("region"), "Readers who have a region that is known.");
+});
+test("a rule row reads as a sentence", () => {
+  assert.equal(ruleRow({ field: "clicks", operator: "gte", value: 3 }), "Readers who clicked a link at least 3 times");
+  assert.equal(ruleRow({ field: "clicks", operator: "eq", value: 1 }), "Readers who clicked a link exactly 1 time");
+  assert.equal(ruleRow({ field: "tier", operator: "is", value: "Paid" }), "Readers who are on a plan that is Paid");
+  assert.equal(ruleRow({ field: "country", operator: "missing" }), "Readers who live in a country we don’t know");
+  assert.equal(ruleRow({ field: "openRate", operator: "gte", value: 30 }), "Readers who have an open rate of at least 30 %");
+  assert.equal(ruleRow({ field: "openRate", operator: "missing" }), "Readers who have an open rate we don’t know");
+  assert.equal(ruleRow({ field: "tag", operator: "has", value: "VIP" }), "Readers who have a tag called VIP");
+  assert.equal(ruleRow({ field: "tag", operator: "lacks", value: "VIP" }), "Readers who have no tag called VIP");
+  assert.equal(ruleRow({ field: "tag", operator: "missing" }), "Readers who have no tags at all");
+  assert.equal(ruleRow({ field: "postOpened", operator: "isNot", value: "News" }), "Readers who did not open the post called News");
+  assert.equal(ruleRow({ field: "subscribedAt", operator: "withinDays", value: 30 }), "Readers who joined in the last 30 days");
+  assert.equal(ruleRow({ field: "lastOpened", operator: "outsideDays", value: 1 }), "Readers who last opened an email at least 1 day ago");
+  assert.equal(ruleRow({ field: "opensLastFive", operator: "gte", value: 4 }), "Readers who opened at least 4 of your last 5 emails");
+});
+test("every comparison of every rule has words", () => {
+  for (const { field } of [...ruleChoices.flatMap(({ choices }) => choices), ...advancedRuleChoices]) {
+    const rule = conditionFor(field);
+    for (const operator of operators(rule.field))
+      assert.doesNotMatch(rulePhrase({ ...rule, operator }) + comparisonPhrase(rule.field, operator), /undefined|choose/);
+  }
+});
+test("an impossible value says what is allowed, and an unfinished rule does not", () => {
+  const rate = (value) => ({ field: "openRate", operator: "gte", value });
+  assert.equal(ruleProblem(rate(250)), "Enter a number from 0 to 100.");
+  assert.equal(ruleProblem(rate(0)), undefined);
+  assert.equal(ruleProblem(rate("")), undefined);
+  assert.equal(ruleProblem({ field: "subscribedAt", operator: "withinDays", value: 0 }), "Enter a whole number from 1 to 3,650.");
+  assert.equal(ruleProblem({ field: "opensLastFive", operator: "gte", value: 2.5 }), "Enter a whole number from 0 to 5.");
+  assert.equal(rulesState(ruleSet()), "none");
+  assert.equal(rulesState(ruleSet({ field: "", operator: "" })), "none");
+  assert.equal(rulesState(ruleSet(rate(""))), "incomplete");
+  assert.equal(rulesState(ruleSet(rate(30), rate(250))), "invalid");
+  assert.equal(rulesState(ruleSet(rate(30))), "ready");
+});
 test("old preset summaries follow edits and custom descriptions keep their wording", () => {
   const preset = suggestedSegments.find(({ id }) => id === "frequent-clickers");
   const rules = { ...preset.rules, conditions: [{ ...preset.rules.conditions[0], value: 50 }] };
@@ -397,6 +444,14 @@ test("name validation ignores the edited segment and handles API or demo conflic
   assert.equal(isSegmentNameConflict(new Error("Network error")), false);
 });
 
+test("a taken name comes with a free one", () => {
+  const taken = ["Frequent clickers", "frequent clickers 2"];
+  assert.equal(nameTakenMessage("Frequent clickers"), "You already have a segment with this name. Try “Frequent clickers 2”.");
+  assert.equal(freeSegmentName("Frequent clickers", taken), "Frequent clickers 3");
+  assert.equal(freeSegmentName("Frequent clickers 2", taken), "Frequent clickers 3");
+  assert.equal(freeSegmentName("Class of 2026", []), "Class of 2026 2");
+  assert.equal(freeSegmentName("x".repeat(120), []).length, 120);
+});
 test("segment detail distinguishes saved changes and local calendar activity", () => {
   assert.equal(savedSegmentMessage("STATIC"), "Fixed list saved");
   assert.equal(savedSegmentMessage("DYNAMIC", "STATIC"), "Automatic updates are on");

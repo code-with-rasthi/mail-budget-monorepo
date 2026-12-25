@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { positionSegmentPopover } from "./segment-shared";
 import type { Condition, Group, SegmentOptions, SegmentRules } from "@/dashboard/segments-api";
 import { Button, Field } from "./ui";
@@ -11,6 +11,7 @@ import s from "./dashboard.module.css";
 import {
   absent,
   advancedRuleChoices,
+  comparisonPhrase,
   conditionFor,
   countryLabel,
   countryLabels,
@@ -20,14 +21,17 @@ import {
   matchLabels,
   numeric,
   operators,
-  operatorLabels,
   postFields,
-  rateFields,
   ruleChoiceField,
   ruleChoices,
+  rulePhrase,
+  ruleProblem,
+  valueLimits,
+  valueSuffix,
 } from "./segment-rule-language";
 
 const windowOptions = [7, 30, 90, 365];
+const countryChoices = new Intl.ListFormat("en", { type: "disjunction" });
 
 function RuleField({
   rule,
@@ -88,7 +92,7 @@ function RuleField({
         }}
       >
         {choice && <Icon name={choice.icon} size={16} />}
-        {choice?.label ?? "Choose a rule"}
+        {rule?.field ? rulePhrase(rule) : "choose what they did"}
         <Icon name="down" size={13} />
       </button>
       <div
@@ -159,9 +163,11 @@ function CountryPicker({
         className={`${s.button} ${s.secondary}`}
         ref={trigger}
         popoverTarget={pickerId}
+        aria-label={selected.length ? "Change countries: " + countryChoices.format(selected.map(countryLabel)) : undefined}
       >
         <Icon name="globe" size={15} />
-        {selected.length ? `${selected.length} ${selected.length === 1 ? "country" : "countries"} selected` : "Choose countries"}
+        {!selected.length ? "Choose countries"
+          : selected.length <= 3 ? countryChoices.format(selected.map(countryLabel)) : `${selected.length} countries`}
         <Icon name="down" size={13} />
       </button>
       <div
@@ -178,15 +184,18 @@ function CountryPicker({
           }
         }}
       >
-        <Field label="Search countries">
+        <div className={s.search}>
+          <Icon name="search" size={16} />
           <input
             type="search"
+            aria-label="Search countries"
+            placeholder="Search countries"
             value={query}
             maxLength={80}
             onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }}
             onChange={(event) => setQuery(event.target.value)}
           />
-        </Field>
+        </div>
         <div className={css.countryOptions}>
           {visible.map((country) => (
             <label key={country} className={s.checkLabel}>
@@ -221,7 +230,7 @@ function CountryPicker({
           </Button>
         )}
         <div className={css.countryFooter}>
-          <small role="status">{selected.length} selected</small>
+          <small role="status">{selected.length} {selected.length === 1 ? "country" : "countries"} picked</small>
           <Button variant="primary" onClick={() => {
             popup.current?.hidePopover();
             trigger.current?.focus();
@@ -234,6 +243,7 @@ function CountryPicker({
 
 function RuleRow({
   rule,
+  lead,
   options,
   onChange,
   onDuplicate,
@@ -242,6 +252,8 @@ function RuleRow({
   placeholder,
 }: {
   rule: Condition;
+  /** The words before the rule: “Readers who”, or “and” after another rule. */
+  lead: string;
   options?: SegmentOptions;
   onChange: (value: Condition) => void;
   onDuplicate: () => void;
@@ -251,6 +263,9 @@ function RuleRow({
 }) {
   const { field, operator } = rule;
   const [openCountries, setOpenCountries] = useState(false);
+  const problemId = useId();
+  const problem = ruleProblem(rule);
+  const limits = valueLimits(rule);
   const reference = options?.fields.find((item) => item.id === rule.reference);
   const values =
     enumValues[field]?.map((value) => ({
@@ -270,11 +285,33 @@ function RuleRow({
 
   return (
     <div className={css.rule}>
-      <span>Readers who</span>
+      <span>{lead}</span>
       <RuleField rule={rule} change={(next) => {
         setOpenCountries(next.field === "country");
         onChange(next);
       }} />
+      {field === "customField" && (
+        <Field label="Custom field">
+          <select
+            value={rule.reference ?? ""}
+            required
+            onChange={(event) =>
+              onChange({
+                ...rule,
+                reference: event.target.value,
+                ...(absent(operator) ? {} : { value: "" }),
+              })
+            }
+          >
+            <option value="">Choose a field</option>
+            {options?.fields.map(({ id, label }) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
       {field && <Field label="Comparison">
         <select
           value={operator}
@@ -303,33 +340,11 @@ function RuleRow({
         >
           {operators(field).map((op) => (
             <option key={op} value={op}>
-              {operatorLabels[op]}
+              {comparisonPhrase(field, op)}
             </option>
           ))}
         </select>
       </Field>}
-      {field === "customField" && (
-        <Field label="Custom field">
-          <select
-            value={rule.reference ?? ""}
-            required
-            onChange={(event) =>
-              onChange({
-                ...rule,
-                reference: event.target.value,
-                ...(absent(operator) ? {} : { value: "" }),
-              })
-            }
-          >
-            <option value="">Choose a field</option>
-            {options?.fields.map(({ id, label }) => (
-              <option key={id} value={id}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </Field>
-      )}
       {operator === "oneOf" ? (
         <CountryPicker
           countries={options?.countries ?? []}
@@ -340,7 +355,7 @@ function RuleRow({
         />
       ) : (
         !!field && !absent(operator) && (
-          <Field label={rateFields.includes(field) ? "Percent" : "Value"}>
+          <Field label={limits && !limits.whole ? "Percent" : "Value"}>
             {values ? (
               <select
                 value={rule.value ?? ""}
@@ -357,12 +372,11 @@ function RuleRow({
             ) : (
               <input
                 type={numeric(rule) ? "number" : field === "subscribedAt" ? "date" : "text"}
-                min={numeric(rule) ? (operator.endsWith("Days") ? 1 : 0) : undefined}
-                max={rateFields.includes(field) ? 100
-                  : operator.endsWith("Days") ? 3650
-                    : field === "opensLastFive" ? 5
-                      : numeric(rule) ? 2147483647 : undefined}
-                step={rateFields.includes(field) ? "any" : undefined}
+                min={limits?.min}
+                max={limits?.max}
+                step={limits && !limits.whole ? "any" : undefined}
+                aria-invalid={!!problem}
+                aria-describedby={problem ? problemId : undefined}
                 placeholder={field === "country" ? "US or Canada" : undefined}
                 value={rule.value ?? ""}
                 required
@@ -380,9 +394,10 @@ function RuleRow({
           </Field>
         )
       )}
+      {!!field && valueSuffix(rule) && <span>{valueSuffix(rule)}</span>}
       {isWindowed(rule) && (
         <>
-          <span>{rateFields.includes(field) ? "% " : "times "}{rule.windowDays ? "in the last" : ""}</span>
+          {rule.windowDays && <span>in the last</span>}
           <Field label="Time period">
             <select
               value={rule.windowDays ?? ""}
@@ -412,15 +427,14 @@ function RuleRow({
           <Icon name="close" size={16} />
         </Button>
       </div>}
+      {problem && <p id={problemId} className={css.ruleProblem} role="alert">{problem}</p>}
     </div>
   );
 }
 
 const blankRule = (): Condition => ({ field: "", operator: "" });
 
-function RuleJoin({ match }: { match: SegmentRules["match"] }) {
-  return <span className={css.ruleJoin}>{match === "all" ? "and" : "or"}</span>;
-}
+const joinWord = (match: SegmentRules["match"]) => match === "all" ? "and" : "or";
 
 function Conditions({
   conditions,
@@ -442,22 +456,21 @@ function Conditions({
   return (
     <>
       {displayed.map((rule, index) => (
-        <Fragment key={index}>
-          {index > 0 && <RuleJoin match={match} />}
-          <RuleRow
-            rule={rule}
-            options={options}
-            full={full}
-            placeholder={placeholder}
-            onChange={(next) => onChange(displayed.map((item, i) => (i === index ? next : item)))}
-            onDuplicate={() => onChange([
-              ...conditions.slice(0, index + 1),
-              { ...rule },
-              ...conditions.slice(index + 1),
-            ])}
-            onRemove={() => onChange(conditions.filter((_, i) => i !== index))}
-          />
-        </Fragment>
+        <RuleRow
+          key={index}
+          rule={rule}
+          lead={index > 0 ? joinWord(match) : "Readers who"}
+          options={options}
+          full={full}
+          placeholder={placeholder}
+          onChange={(next) => onChange(displayed.map((item, i) => (i === index ? next : item)))}
+          onDuplicate={() => onChange([
+            ...conditions.slice(0, index + 1),
+            { ...rule },
+            ...conditions.slice(index + 1),
+          ])}
+          onRemove={() => onChange(conditions.filter((_, i) => i !== index))}
+        />
       ))}
       <Button
         className={css.addRule}
@@ -471,10 +484,15 @@ function Conditions({
 }
 
 export function SegmentRuleBuilder({
+  heading,
+  notice,
   rules,
   options,
   onChange,
 }: {
+  /** Shares its line with the match switch when there is room. */
+  heading: ReactNode;
+  notice?: ReactNode;
   rules: SegmentRules;
   options?: SegmentOptions;
   onChange: (rules: SegmentRules) => void;
@@ -521,22 +539,26 @@ export function SegmentRuleBuilder({
           </Button>
         </div>
       </details>
-      {(conditionCount >= 2 || rules.match === "none") && (
-        <fieldset className={css.matchSwitch}>
-          <legend className={css.srOnly}>Combine rules</legend>
-          {(rules.match === "none" ? ["all", "any", "none"] as const : ["all", "any"] as const).map((mode) => (
-            <label key={mode}>
-              <input
-                type="radio"
-                name={matchId}
-                checked={rules.match === mode}
-                onChange={() => onChange({ ...rules, match: mode })}
-              />
-              <span>{matchLabels[mode]}</span>
-            </label>
-          ))}
-        </fieldset>
-      )}
+      <div className={css.rulesTop}>
+        {heading}
+        {(conditionCount >= 2 || rules.match === "none") && (
+          <fieldset className={css.matchSwitch}>
+            <legend className={css.srOnly}>Combine rules</legend>
+            {(rules.match === "none" ? ["all", "any", "none"] as const : ["all", "any"] as const).map((mode) => (
+              <label key={mode}>
+                <input
+                  type="radio"
+                  name={matchId}
+                  checked={rules.match === mode}
+                  onChange={() => onChange({ ...rules, match: mode })}
+                />
+                <span>{matchLabels[mode]}</span>
+              </label>
+            ))}
+          </fieldset>
+        )}
+      </div>
+      {notice}
       <Conditions
         conditions={rules.conditions}
         match={rules.match}
@@ -547,7 +569,7 @@ export function SegmentRuleBuilder({
       />
       {rules.groups.map((group, i) => (
         <Fragment key={i}>
-        {(rules.conditions.length > 0 || i > 0) && <RuleJoin match={rules.match} />}
+        {(rules.conditions.length > 0 || i > 0) && <span className={css.ruleJoin}>{joinWord(rules.match)}</span>}
         <fieldset className={css.group}>
           <legend>Condition group</legend>
           <div className={s.actions}>
