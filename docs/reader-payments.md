@@ -54,12 +54,23 @@ The token lasts one hour and names one new reader. An address that was already o
 - Every subscription, invoice (`invoice.paid`, `invoice.payment_failed`, `invoice.updated`, `invoice.voided`, `invoice.marked_uncollectible`) and refund (`charge.refunded`) webhook triggers a read from Stripe after the subscription itself is saved. Because a Stripe charge has no invoice id in this API version, `charge.refunded` re-reads every saved subscription of that `(stripe_account_id, stripe_customer_id)`.
 - A background job (`ReaderPaymentsSyncService`) also re-checks due subscriptions once a day (`next_check_at`), importing past invoices for existing rows and catching missed webhooks. Failed checks retry in an hour; ended subscriptions are checked daily for 30 days after `ended_at` and then stop (`next_check_at = null`), even after a failed check. A refund whose message was missed more than 30 days after the subscription ended is not recovered by itself; checks also stop for disconnected accounts.
 
-**What this data can answer**:
-- A reader "was paying" on a date if a `PAID` payment with `amount_cents > 0` and `refunded_cents < amount_cents` covers that date (`period_start` to `period_end`). Free trials and retry days are not covered.
-- `refunded_cents` is a running total without dates, so earnings can't be reduced in the month of the refund.
-- For a subscription cancelled at once in the middle of a paid period, use `reader_subscriptions.ended_at`.
-
 **`reader_checkouts`**: visits to Stripe's payment page. These are **not payments**. At most one per reader has no `closed_at`.
+
+## Paid Plans overview
+
+These reads are under `/v1/publications/:publicationId/payments`. Owners and Admins can read the first two from our database, even when Stripe is down.
+
+**GET /overview** uses the publication’s time zone. A paid invoice above zero needs both period dates. Coverage includes the start and excludes the end. A full refund removes that period. A free trial alone never counts. No period runs past `ended_at`. The counted period with the latest start runs until `ended_at` if set, or stays open while `ACTIVE` or `PAST_DUE`, so late renewals and retries keep counting.
+
+- `paidReaders` counts each reader once. A deleted reader counts once per subscription. `totalReaders` is the Subscribers screen’s active email count, so it can be smaller than the paid count or even zero.
+- `monthlyEarnings` adds each paying subscription’s price before fees, with yearly prices divided by 12. We round the total once. Partial refunds do not lower the price. Both changes compare now with the start of this month, using today’s subscription prices for both dates. Refund dates are unavailable.
+- `stoppedThisMonth` counts readers who paid at some point this month and no longer pay. The percentage uses everyone who paid at any point this month, or is null if nobody did.
+- `months` gives 11 month-end counts, oldest first, then the current count.
+- `failedCards` counts readers with an attempted open invoice on a past-due subscription. The retry date is the earliest future attempt, or null.
+
+**GET /history** lists invoices newest first by invoice date, showing the payment date when available. It skips void, zero and unattempted open invoices. Filter by `status` (`PAID`, `PARTLY_REFUNDED`, `REFUNDED`, `TRYING_AGAIN` or `FAILED`). `TRYING_AGAIN` includes each attempted open invoice with a scheduled retry or a past-due subscription, so the list can have more rows than `failedCards.readers`. Pass `next` as `after` for another page. `limit` is 1–100, default 5.
+
+**GET /payout** asks Stripe for the current Owner’s earliest pending or in-transit payout and available plus pending balance per currency, in the smallest currency unit. Payouts due before midnight UTC 14 days ago are hidden even if they’re still on their way. Only the Owner can see this. Both cover the **whole Stripe account**, including other publications. After a transfer, old subscriptions still pay the old owner and still count in this publication’s reports.
 
 ## What each status means
 

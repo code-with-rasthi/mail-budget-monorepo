@@ -271,3 +271,51 @@ describe('StripeGateway.readEvent', () => {
     });
   });
 });
+
+describe('StripeGateway.readPayout', () => {
+  function setup() {
+    const gateway = new StripeGateway({
+      get: () => 'sk_test_only_for_tests',
+    } as unknown as ConfigService<never, true>);
+    const { client } = gateway as unknown as { client: Stripe };
+    const balance = vi.spyOn(client.balance, 'retrieve').mockResolvedValue({
+      available: [{ currency: 'usd', amount: 90 }, { currency: 'eur', amount: 20 }],
+      pending: [
+        { currency: 'usd', amount: 15 }, { currency: 'eur', amount: -20 },
+        { currency: 'jpy', amount: -50 },
+      ],
+    } as never);
+    const payouts = vi.spyOn(client.payouts, 'list');
+    return { gateway, balance, payouts };
+  }
+
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each(['pending', 'in_transit'])('finds the earliest arrival (%s) on a later page', async (status) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-04-08T23:30:00Z') });
+    const cutoff = Date.parse('2026-03-25T00:00:00Z') / 1000;
+    const { gateway, balance, payouts } = setup();
+    payouts.mockReturnValue(asyncItems([
+      ...Array.from({ length: 97 }, () => ({ status: 'paid', arrival_date: cutoff })),
+      { status: 'failed', arrival_date: cutoff },
+      { status: 'canceled', arrival_date: cutoff },
+      { status: 'pending', arrival_date: cutoff + 500, amount: 200, currency: 'usd' },
+      { status, arrival_date: cutoff + 400, amount: 75, currency: 'jpy' },
+      { status: 'in_transit', arrival_date: cutoff + 600, amount: 125, currency: 'usd' },
+    ]) as never);
+    expect(await gateway.readPayout('acct_test')).toEqual({
+      payout: { amount: 75, currency: 'JPY', arrivesAt: new Date((cutoff + 400) * 1000) },
+      balance: [{ currency: 'USD', amount: 105 }, { currency: 'JPY', amount: -50 }],
+    });
+    expect(payouts).toHaveBeenCalledWith({ limit: 100, arrival_date: { gte: cutoff } }, { stripeAccount: 'acct_test' });
+    expect(balance).toHaveBeenCalledWith({}, { stripeAccount: 'acct_test' });
+  });
+
+  it('keeps the balance when nothing is on its way', async () => {
+    const { gateway, payouts } = setup();
+    payouts.mockReturnValue(asyncItems([]) as never);
+    expect(await gateway.readPayout('acct_test')).toEqual({
+      payout: null, balance: [{ currency: 'USD', amount: 105 }, { currency: 'JPY', amount: -50 }],
+    });
+  });
+});
