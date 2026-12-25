@@ -15,26 +15,37 @@ export interface OverviewRow {
   nextAttemptAt: Date | null;
 }
 
-export function overviewQuery(publicationId: string, now: Date) {
+export function reportMonths(now: Date, timeZone: string) {
+  const calendar = new Intl.DateTimeFormat('en', { timeZone, year: 'numeric', month: '2-digit' });
+  const months = [];
+  let asOf = now;
+  while (months.length < 12) {
+    const { year, month } = Object.fromEntries(
+      calendar.formatToParts(asOf).map(({ type, value }) => [type, value]),
+    );
+    const utc = Date.UTC(Number(year), Number(month) - 1);
+    // Find the first instant in this month even if local midnight repeats or is skipped.
+    const target = calendar.format(asOf);
+    let low = utc - 86_400_000;
+    let high = utc + 86_400_000;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (calendar.format(mid) === target) high = mid;
+      else low = mid + 1;
+    }
+    months.push({ month: `${year}-${month}`, start: new Date(low), asOf });
+    asOf = new Date(low - 1);
+  }
+  return months.reverse();
+}
+
+export function overviewQuery(publicationId: string, now: Date, timeZone: string) {
+  const months = reportMonths(now, timeZone).map(({ month, start, asOf }) =>
+    sql`(${month}, ${start.toISOString()}::timestamptz, ${asOf.toISOString()}::timestamptz)`,
+  );
   return sql`
-    WITH zone AS (
-      -- Intl accepts offsets like +0530. PostgreSQL uses the opposite sign for text offsets.
-      SELECT CASE WHEN timezone ~ '^[+-]' THEN
-        translate(left(timezone, 3), '+-', '-+') ||
-          CASE WHEN length(timezone) > 3 THEN ':' || right(timezone, 2) ELSE '' END
-        ELSE timezone END AS timezone
-      FROM publications WHERE id = ${publicationId}::uuid
-    ), calendar AS (
-      -- Step through local dates before converting to instants. UTC offsets can change.
-      SELECT timezone, date_trunc('month', ${now}::timestamptz AT TIME ZONE timezone)
-        - n * interval '1 month' AS local_start
-      FROM zone CROSS JOIN generate_series(0, 11) n
-    ), months AS MATERIALIZED (
-      SELECT to_char(local_start, 'YYYY-MM') AS month,
-        local_start AT TIME ZONE timezone AS starts,
-        least(${now}::timestamptz,
-          ((local_start + interval '1 month') AT TIME ZONE timezone) - interval '1 millisecond') AS as_of
-      FROM calendar
+    WITH months(month, starts, as_of) AS MATERIALIZED (
+      VALUES ${Prisma.join(months)}
     ), counted AS (
       SELECT subscription_id, period_start, period_end,
         row_number() OVER (PARTITION BY subscription_id
@@ -74,7 +85,8 @@ export function overviewQuery(publicationId: string, now: Date) {
       FROM subscriptions GROUP BY month
     ), failures AS (
       SELECT count(DISTINCT coalesce(s.subscriber_id, s.id))::int AS failed,
-        min(p.next_attempt_at) FILTER (WHERE p.next_attempt_at > ${now}) AS "nextAttemptAt"
+        min(p.next_attempt_at) FILTER (WHERE p.next_attempt_at > ${now.toISOString()}::timestamptz)
+          AT TIME ZONE 'UTC' AS "nextAttemptAt"
       FROM reader_payments p JOIN reader_subscriptions s ON s.id = p.subscription_id
       WHERE p.publication_id = ${publicationId}::uuid AND s.publication_id = ${publicationId}::uuid
         AND s.status = 'PAST_DUE' AND p.status = 'OPEN' AND p.attempt_count > 0
@@ -95,6 +107,14 @@ export interface HistoryItem {
   currency: string;
   date: Date;
   status: NonNullable<PaymentHistoryQuery['status']>;
+}
+
+// Narrow the join to possible invoice statuses. The CASE below decides the displayed status.
+function invoiceFilter(status: PaymentHistoryQuery['status']) {
+  if (!status) return Prisma.empty;
+  if (status === 'FAILED') return sql`AND p.status IN ('OPEN', 'UNCOLLECTIBLE')`;
+  if (status === 'TRYING_AGAIN') return sql`AND p.status = 'OPEN'`;
+  return sql`AND p.status = 'PAID'`;
 }
 
 export function historyQuery(publicationId: string, { after, limit, status }: PaymentHistoryQuery) {
@@ -118,14 +138,14 @@ export function historyQuery(publicationId: string, { after, limit, status }: Pa
         END AS status
       FROM reader_payments p JOIN reader_subscriptions s ON s.id = p.subscription_id
       WHERE p.publication_id = ${publicationId}::uuid AND s.publication_id = ${publicationId}::uuid
-        AND p.amount_cents > 0 ${cursor}
+        AND p.amount_cents > 0 ${invoiceFilter(status)} ${cursor}
     ), page AS (
       SELECT * FROM invoices
       WHERE status ${status ? sql`= ${status}` : sql`IS NOT NULL`}
       ORDER BY invoiced_at DESC, id DESC LIMIT ${limit + 1}
     )
     SELECT p.id, p."planName", p."billingPeriod", p."amountCents", p."refundedCents",
-      p.currency, p.date, p.status,
+      p.currency, p.date AT TIME ZONE 'UTC' AS date, p.status,
       CASE WHEN r.id IS NOT NULL THEN json_build_object('id', r.id, 'name', r.name, 'email', r.email) END AS reader
     FROM page p LEFT JOIN subscribers r ON r.id = p.subscriber_id AND r.publication_id = ${publicationId}::uuid
     ORDER BY p.invoiced_at DESC, p.id DESC`;

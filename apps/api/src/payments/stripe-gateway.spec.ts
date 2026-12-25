@@ -289,21 +289,25 @@ describe('StripeGateway.readPayout', () => {
     return { gateway, balance, payouts };
   }
 
-  it.each(['pending', 'in_transit'])('finds the earliest arrival (%s) across the account', async (status) => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each(['pending', 'in_transit'])('finds the earliest arrival (%s) on a later page', async (status) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-04-08T23:30:00Z') });
+    const cutoff = Date.parse('2026-03-25T00:00:00Z') / 1000;
     const { gateway, balance, payouts } = setup();
     payouts.mockReturnValue(asyncItems([
-      { status: 'paid', arrival_date: 1 },
-      { status: 'failed', arrival_date: 2 },
-      { status: 'canceled', arrival_date: 3 },
-      { status: 'pending', arrival_date: 500, amount: 200, currency: 'usd' },
-      { status, arrival_date: 400, amount: 75, currency: 'jpy' },
-      { status: 'in_transit', arrival_date: 600, amount: 125, currency: 'usd' },
+      ...Array.from({ length: 97 }, () => ({ status: 'paid', arrival_date: cutoff })),
+      { status: 'failed', arrival_date: cutoff },
+      { status: 'canceled', arrival_date: cutoff },
+      { status: 'pending', arrival_date: cutoff + 500, amount: 200, currency: 'usd' },
+      { status, arrival_date: cutoff + 400, amount: 75, currency: 'jpy' },
+      { status: 'in_transit', arrival_date: cutoff + 600, amount: 125, currency: 'usd' },
     ]) as never);
     expect(await gateway.readPayout('acct_test')).toEqual({
-      payout: { amount: 75, currency: 'JPY', arrivesAt: new Date(400_000) },
+      payout: { amount: 75, currency: 'JPY', arrivesAt: new Date((cutoff + 400) * 1000) },
       balance: [{ currency: 'USD', amount: 105 }, { currency: 'JPY', amount: -50 }],
     });
-    expect(payouts).toHaveBeenCalledWith({ limit: 100 }, { stripeAccount: 'acct_test' });
+    expect(payouts).toHaveBeenCalledWith({ limit: 100, arrival_date: { gte: cutoff } }, { stripeAccount: 'acct_test' });
     expect(balance).toHaveBeenCalledWith({}, { stripeAccount: 'acct_test' });
   });
 
