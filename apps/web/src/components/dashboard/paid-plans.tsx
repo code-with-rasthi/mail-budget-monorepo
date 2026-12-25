@@ -15,8 +15,9 @@ import { Button, Empty, Modal, Panel } from "./ui";
 import { PaidPlanEditor, PaidPlanGlyph, ReaderCard } from "./paid-plan-editor";
 import { ReaderPagePreview } from "./paid-plan-management-dialogs";
 import { Detail, StripeCard, StripeStep } from "./paid-plan-stripe";
+import { PaidPlansManagement, PaidPlansManagementLoading } from "./paid-plans-management";
 import {
-  planEditPatch, planPriceChanges, priceChangeNotice, readerPreviewState,
+  planEditPatch, planPriceChanges, priceChangeNotice, readerPreviewState, type ManagementTab,
 } from "@/dashboard/paid-plans-management";
 import css from "./paid-plans.module.css";
 
@@ -122,46 +123,6 @@ function Live({ plan, plans, payments, isOwner, onDone }: {
   </Panel>;
 }
 
-function PlanList({ plans, busy, onAdd, onEdit, onDraft, onDelete }: {
-  plans: PaidPlan[]; busy: boolean; onAdd: () => void; onEdit: (plan: PaidPlan) => void;
-  onDraft: (plan: PaidPlan) => void; onDelete: (plan: PaidPlan) => Promise<boolean>;
-}) {
-  const [deleting, setDeleting] = useState<PaidPlan | null>(null);
-  return <Panel className={css.panel}>
-    <div className={css.listHeader}>
-      <h2>Your plans</h2>
-      <Button className={css.action} variant="primary" disabled={busy} onClick={onAdd}>Add another plan</Button>
-    </div>
-    <ul className={css.options}>
-      {plans.map((plan) => {
-        const name = plan.name || "Plan without a name";
-        const draft = draftFromPlan(plan);
-        const price = plan.monthlyCents
-          ? `${money(planPrice(draft, "monthly"))} a month or ${money(planPrice(draft, "yearly"))} a year`
-          : "No price yet";
-        return <li className={css.option} key={plan.id}>
-          <Detail icon="tag" title={name} text={price}>
-            <span className={css.status} data-status={plan.status === "LIVE" ? "success" : undefined}>{plan.status === "LIVE" ? "Live" : "Draft"}</span>
-          </Detail>
-          <div className={css.planActions}>
-            <button className={css.textAction} type="button" disabled={busy} aria-label={`Edit ${name}`} onClick={() => onEdit(plan)}>Edit</button>
-            {plan.status === "LIVE"
-              ? <button className={css.textAction} type="button" disabled={busy} aria-label={`Turn ${name} back into a draft`} onClick={() => onDraft(plan)}>Back to draft</button>
-              : <button className={css.textAction} type="button" disabled={busy} aria-label={`Delete ${name}`} onClick={() => setDeleting(plan)}>Delete</button>}
-          </div>
-        </li>;
-      })}
-    </ul>
-    {deleting && <Modal title="Delete this plan?" onClose={() => setDeleting(null)}>
-      <p>{deleting.name || "This plan"} will be deleted. You can’t undo this.</p>
-      <div className={css.footer}>
-        <Button onClick={() => setDeleting(null)}>Keep plan</Button>
-        <Button variant="danger" disabled={busy} onClick={async () => { await onDelete(deleting); setDeleting(null); }}>Delete plan</Button>
-      </div>
-    </Modal>}
-  </Panel>;
-}
-
 /** Stripe sends people back with `?stripe=return`, or `refresh` when its link had expired. */
 function readArrival() {
   const query = new URLSearchParams(window.location.search);
@@ -183,6 +144,7 @@ function PaidPlans({ publication }: { publication: Publication }) {
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [live, setLive] = useState<PaidPlan | null>(null);
+  const [managementTab, setManagementTab] = useState<ManagementTab>("overview");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const isOwner = can(publication, "payments.connect");
@@ -216,7 +178,7 @@ function PaidPlans({ publication }: { publication: Publication }) {
   if (loadError) return <Panel><Empty title="We couldn’t load your plans" description={loadError}>
     <Button onClick={() => { setLoadError(""); setAttempt((n) => n + 1); }}>Try again</Button>
   </Empty></Panel>;
-  if (!data) return <Panel className={css.loading}><p role="status">Loading your plans…</p></Panel>;
+  if (!data) return <div className={css.root}><PaidPlansManagementLoading /></div>;
   const { plans, payments } = data;
 
   /** Runs one change at a time and shows what went wrong. */
@@ -293,19 +255,22 @@ function PaidPlans({ publication }: { publication: Publication }) {
   const errors = editing && planErrors(editing.draft);
   const complete = !!errors && !errors.name && !errors.monthly && !errors.yearly;
 
-  return <div className={css.root} data-paid-plans-viewport={live || (!editing && !plans.length) ? "" : undefined}>
+  return <div className={css.root} data-paid-plans-viewport={live || !editing ? "" : undefined}>
     {error && <p className={css.storageError} role="alert">{error}</p>}
     {live ? <Live plan={live} plans={plans} payments={payments} isOwner={isOwner} onDone={() => setLive(null)} />
-      : !editing ? plans.length ? <div className={css.split}>
-        <PlanList plans={plans} busy={busy} onAdd={addPlan}
-          onEdit={(plan) => open({ plan, draft: draftFromPlan(plan), step: 0 })}
-          onDraft={(plan) => run(async () => keep(await setPlanLive(publication.id, plan.id, false)))}
-          onDelete={(plan) => run(async () => {
-            await deletePlan(publication.id, plan.id);
-            setData((now) => now && { ...now, plans: now.plans.filter(({ id }) => id !== plan.id) });
-          })} />
-        <StripeCard payments={payments} isOwner={isOwner} busy={busy} onConnect={(country) => openStripe(country)} onCheck={checkStripe} />
-      </div> : <Start onStart={addPlan} />
+      : !editing ? plans.length ? <PaidPlansManagement plans={plans} payments={payments} isOwner={isOwner} busy={busy} tab={managementTab} onTab={setManagementTab}
+        error={error} onClearError={() => setError("")}
+        stripeCard={<StripeCard payments={payments} isOwner={isOwner} busy={busy} onConnect={(country) => openStripe(country)} onCheck={checkStripe} />}
+        onAdd={addPlan} onEdit={(id) => {
+          const plan = plans.find((item) => item.id === id);
+          if (plan) open({ plan, draft: draftFromPlan(plan), step: 0 });
+        }}
+        onPrice={(id, patch) => run(async () => keep(await savePlan(publication.id, id, patch)))}
+        onDraft={(id) => run(async () => keep(await setPlanLive(publication.id, id, false)))}
+        onDelete={(id) => run(async () => {
+          await deletePlan(publication.id, id);
+          setData((now) => now && { ...now, plans: now.plans.filter((plan) => plan.id !== id) });
+        })} /> : <Start onStart={addPlan} />
       : <>
         <div className={css.stepBar}>
           <ol aria-label="Setup progress">
