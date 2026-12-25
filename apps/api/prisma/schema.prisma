@@ -257,6 +257,7 @@ model Publication {
   paidPlans       PaidPlan[]
   readerCheckouts ReaderCheckout[]
   readerSubscriptions ReaderSubscription[]
+  readerPayments  ReaderPayment[]
 
   @@map("publications")
 }
@@ -1490,15 +1491,57 @@ model ReaderSubscription {
   cancelsAt            DateTime?                @map("cancels_at") @db.Timestamptz(3) // when that happens
   endedAt              DateTime?                @map("ended_at") @db.Timestamptz(3)
   checkedAt            DateTime                 @map("checked_at") @db.Timestamptz(3) // when Stripe was asked; older answers never replace newer ones
+  nextCheckAt          DateTime?                @default(now()) @map("next_check_at") @db.Timestamptz(3) // when the daily job next checks Stripe; null once long ended
   createdAt            DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
-  subscriber  Subscriber? @relation(fields: [subscriberId], references: [id], onDelete: SetNull)
-  plan        PaidPlan?   @relation(fields: [planId], references: [id], onDelete: SetNull)
+  publication Publication     @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  subscriber  Subscriber?     @relation(fields: [subscriberId], references: [id], onDelete: SetNull)
+  plan        PaidPlan?       @relation(fields: [planId], references: [id], onDelete: SetNull)
+  payments    ReaderPayment[]
 
   @@index([publicationId, status])
   @@index([subscriberId])
   @@index([planId])
+  @@index([nextCheckAt])
+  @@index([stripeAccountId, stripeCustomerId])
   @@map("reader_subscriptions")
+}
+
+/// Stripe's finalized invoice statuses. Drafts are not saved.
+enum ReaderPaymentStatus {
+  OPEN
+  PAID
+  UNCOLLECTIBLE
+  VOID
+}
+
+/// One Stripe invoice of a known reader subscription. Mirrors what Stripe says now;
+/// $0 invoices (such as a free trial) are skipped until a real charge exists.
+model ReaderPayment {
+  id              String              @id @default(uuid(7)) @db.Uuid
+  publicationId   String              @map("publication_id") @db.Uuid
+  subscriptionId  String              @map("subscription_id") @db.Uuid
+  stripeInvoiceId String              @unique @map("stripe_invoice_id")
+  status          ReaderPaymentStatus
+  amountCents     Int                 @map("amount_cents") // amount_paid when PAID, otherwise amount_due
+  refundedCents   Int                 @default(0) @map("refunded_cents")
+  currency        String
+  billingPeriod   BillingPeriod       @map("billing_period")
+  periodStart     DateTime?           @map("period_start") @db.Timestamptz(3) // from the subscription line, not the invoice
+  periodEnd       DateTime?           @map("period_end") @db.Timestamptz(3)
+  attemptCount    Int                 @map("attempt_count")
+  nextAttemptAt   DateTime?           @map("next_attempt_at") @db.Timestamptz(3)
+  invoicedAt      DateTime            @map("invoiced_at") @db.Timestamptz(3)
+  paidAt          DateTime?           @map("paid_at") @db.Timestamptz(3)
+  checkedAt       DateTime            @map("checked_at") @db.Timestamptz(3) // when Stripe was asked; older answers never replace newer ones
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  publication  Publication        @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  subscription ReaderSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([publicationId, invoicedAt])
+  @@index([subscriptionId, invoicedAt])
+  @@map("reader_payments")
 }

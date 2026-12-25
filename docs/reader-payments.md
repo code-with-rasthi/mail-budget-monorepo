@@ -6,7 +6,7 @@ What a paying reader looks like in our database, for whoever builds locked posts
 
 1. A reader signs up on a published website. If the publication has a `LIVE` plan and its owner's Stripe account is `READY`, the answer carries a token in `X-Subscriber-Checkout-Token`, and the website opens `/subscribe/plan`. Otherwise sign-up works as before.
 2. The reader picks a plan. `POST /v1/public/sites/:slug/checkout` opens Stripe Checkout on the **owner's** account, so the money goes straight to them. Price, currency and free days come from `paid_plans`.
-3. Stripe sends a signed message to `/v1/stripe/webhook`. We read the subscription from Stripe, save it, and set `subscribers.tier`.
+3. Stripe sends a signed message to `/v1/stripe/webhook`. We read the subscription from Stripe, save it, set `subscribers.tier`, and then read its Stripe invoices into `reader_payments`.
 4. The reader comes back to `/subscribe/done`, which only shows what step 3 saved.
 
 `/subscribe/plan` and `/subscribe/done` belong to us on every published website; a writer's own page at one of these addresses is not shown.
@@ -31,10 +31,33 @@ The token lasts one hour and names one new reader. An address that was already o
 | `ended_at` | When it ended. |
 | `stripe_account_id`, `stripe_customer_id`, `stripe_subscription_id` | For calls to Stripe. Always use this row's `stripe_account_id`, not the current owner's. |
 | `checked_at` | When Stripe was asked. An older answer never replaces a newer one. |
+| `next_check_at` | When the daily background job will re-check this subscription and its invoices with Stripe. Null once it has been ended for 30 days. |
+
+**`reader_payments`**: one row per Stripe invoice of a known `reader_subscriptions` row. Draft invoices and `$0` invoices (such as a free trial) are skipped until a real charge exists; an already-saved invoice that is later voided is updated in place.
+
+| Field | Meaning |
+| --- | --- |
+| `subscription_id` | The `reader_subscriptions` row this invoice belongs to. |
+| `stripe_invoice_id` | Stripe's invoice id (unique). |
+| `status` | `OPEN`, `PAID`, `UNCOLLECTIBLE`, or `VOID`. See below. |
+| `amount_cents` | `amount_paid` when `PAID`, otherwise `amount_due`. |
+| `refunded_cents` | Sum of `amount_refunded` across the charges that paid this invoice. |
+| `currency` | Three-letter currency code, upper-cased. |
+| `billing_period` | `MONTHLY` or `YEARLY`, from the invoice line's price when present, otherwise copied from the subscription. |
+| `period_start`, `period_end` | The service period this payment covers, taken from the invoice's last-ending subscription line (not `invoice.period_start`/`end`). |
+| `attempt_count`, `next_attempt_at` | Payment attempts made so far, and when Stripe will retry next (null unless `OPEN` with a retry scheduled). |
+| `invoiced_at`, `paid_at` | When Stripe created the invoice, and when it was paid (`status_transitions.paid_at`, null until paid). |
+| `checked_at` | When Stripe was asked. An older answer never replaces a newer one. |
+
+**How `reader_payments` is filled**:
+- Every subscription, invoice (`invoice.paid`, `invoice.payment_failed`, `invoice.voided`, `invoice.marked_uncollectible`) and refund (`charge.refunded`) webhook triggers a read from Stripe after the subscription itself is saved. Because a Stripe charge has no invoice id in this API version, `charge.refunded` re-reads every saved subscription of that `(stripe_account_id, stripe_customer_id)`.
+- A background job (`ReaderPaymentsSyncService`) also re-checks due subscriptions once a day (`next_check_at`), importing past invoices for existing rows and catching any missed webhooks. Failed checks retry in an hour; ended subscriptions are checked daily for 30 days after `ended_at` and then stop (`next_check_at = null`).
 
 **`reader_checkouts`**: visits to Stripe's payment page. These are **not payments**. At most one per reader has no `closed_at`.
 
 ## What each status means
+
+### Subscription statuses (`reader_subscriptions.status`)
 
 | Status | Meaning | Tier |
 | --- | --- | --- |
@@ -51,12 +74,22 @@ The rule is `tierFor` in `apps/api/src/payments/reader-subscription-state.ts`. C
 
 Paying never changes `subscribers.status`: someone who unsubscribed from emails stays unsubscribed.
 
+### Payment statuses (`reader_payments.status`)
+
+| Status | Meaning |
+| --- | --- |
+| `PAID` | Collected by Stripe. Check `refunded_cents` for partial or full refunds. |
+| `OPEN` | Finalized and awaiting payment; Stripe may still be retrying (`next_attempt_at`). |
+| `UNCOLLECTIBLE` | Stripe gave up trying to collect this invoice. |
+| `VOID` | Canceled after being finalized; kept so a previously saved `OPEN` invoice stops looking due. |
+
 ## If you change something at Stripe
 
-Call Stripe with the row's `stripe_account_id`, then `ReaderSubscriptionsService.sync(accountId, subscriptionId)`, or wait for the webhook. Don't write `status` or `tier` yourself. Every call to Stripe goes through `StripeGateway`.
+Call Stripe with the row's `stripe_account_id`, then `ReaderSubscriptionsService.sync(accountId, subscriptionId)` and `ReaderPaymentsService.sync(accountId, subscriptionId)`, or wait for the webhook. Don't write `status`, `tier` or payment rows yourself. Every call to Stripe goes through `StripeGateway`.
 
 ## Not solved yet
 
+- Disputes and chargebacks are **not** recorded in `reader_payments` (`refunded_cents` tracks Stripe refunds only).
 - Deleting a paying subscriber or a publication does **not** stop Stripe from charging. The row stays in `reader_subscriptions`.
 - After an ownership transfer, existing subscriptions keep paying the old owner.
 - If an owner disconnects Publinn in Stripe, charges go on but messages stop, so those readers stay Paid.
@@ -65,13 +98,13 @@ Call Stripe with the row's `stripe_account_id`, then `ReaderSubscriptionsService
 
 ## Try it on your computer
 
-Use Stripe **test** keys only; the API refuses live ones.
+Use Stripe **test** keys only; the API refuses live ones. Any existing webhook endpoint registered in Stripe must also subscribe to the invoice and refund events below.
 
 1. Put your test key in `STRIPE_SECRET_KEY` in `apps/api/.env`, and run `stripe login` once.
 2. Send Stripe's messages to your computer. The command prints a `whsec_…` secret for `STRIPE_WEBHOOK_SECRET`:
 
    ```bash
-   stripe listen --events account.updated,capability.updated,account.application.deauthorized,checkout.session.completed,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,customer.subscription.paused,customer.subscription.resumed --forward-connect-to localhost:4000/v1/stripe/webhook
+   stripe listen --events account.updated,capability.updated,account.application.deauthorized,checkout.session.completed,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,customer.subscription.paused,customer.subscription.resumed,invoice.paid,invoice.payment_failed,invoice.voided,invoice.marked_uncollectible,charge.refunded --forward-connect-to localhost:4000/v1/stripe/webhook
    ```
 
 3. Start the apps with `pnpm dev`. In Paid Plans, connect Stripe with its test details and put a plan live. Publish the website.

@@ -9,6 +9,17 @@ import { AppModule } from '../src/app.module.js';
 import { apiError } from '../src/common/errors.js';
 import type { Env } from '../src/config/env.js';
 import { CheckoutTokens } from '../src/payments/checkout-tokens.js';
+import {
+  paymentStates,
+  type ChargeFacts,
+  type InvoiceFacts,
+} from '../src/payments/reader-payment-state.js';
+import {
+  ENDED_SYNC_DAYS,
+  ReaderPaymentsSyncService,
+  SYNC_INTERVAL_MS,
+  SYNC_RETRY_MS,
+} from '../src/payments/reader-payments-sync.service.js';
 import type { SubscriptionState } from '../src/payments/reader-subscription-state.js';
 import { StripeGateway, type CheckoutPage } from '../src/payments/stripe-gateway.js';
 import type { StripeState } from '../src/payments/stripe-state.js';
@@ -30,9 +41,14 @@ class FakeStripe extends StripeGateway {
   state: StripeState = READY;
   pages = new Map<string, Page>();
   subscriptions = new Map<string, { account: string; checkoutId?: string; state: SubscriptionState }>();
+  invoices = new Map<string, InvoiceFacts[]>();
+  charges = new Map<string, ChargeFacts[]>();
   down = false;
+  paymentsDown = false;
+  failingSubscriptions = new Set<string>();
   /** Runs while Stripe is "answering", to test answers that arrive late. */
   whileReading: (() => Promise<void>) | null = null;
+  whileReadingPayments: (() => Promise<void>) | null = null;
 
   constructor() {
     super({
@@ -66,12 +82,79 @@ class FakeStripe extends StripeGateway {
   }
   override async readSubscription(account: string, id: string) {
     this.check();
+    if (this.failingSubscriptions.has(id)) throw apiError(502, 'stripe_unavailable', 'Down');
     const found = this.subscriptions.get(id);
     const answer = found?.account === account ? { ...found, state: { ...found.state } } : null;
     const during = this.whileReading;
     this.whileReading = null;
     await during?.();
     return answer;
+  }
+  override async readPayments(account: string, id: string) {
+    if (this.down || this.paymentsDown || this.failingSubscriptions.has(id))
+      throw apiError(502, 'stripe_unavailable', 'Down');
+    const found = this.subscriptions.get(id);
+    const answer =
+      found?.account === account
+        ? paymentStates(
+            this.invoices.get(id) ?? [],
+            this.charges.get(found.state.stripeCustomerId) ?? [],
+          )
+        : null;
+    const during = this.whileReadingPayments;
+    this.whileReadingPayments = null;
+    await during?.();
+    return answer;
+  }
+
+  /** Adds a Stripe invoice (and optional charge) to a subscription in memory. */
+  addInvoice(
+    subscriptionId: string,
+    overrides: Partial<InvoiceFacts> & { id: string; paymentIntent?: string } = { id: 'in_1' },
+  ) {
+    const sub = this.subscriptions.get(subscriptionId)!;
+    const now = Math.floor(Date.now() / 1000);
+    const { paymentIntent = `pi_${overrides.id}`, ...rest } = overrides;
+    const paid = (rest.status ?? 'paid') === 'paid';
+    const inv: InvoiceFacts = {
+      status: 'paid',
+      amount_paid: paid ? sub.state.priceCents : 0,
+      amount_due: sub.state.priceCents,
+      currency: sub.state.currency.toLowerCase(),
+      attempt_count: 1,
+      next_payment_attempt: null,
+      created: now,
+      status_transitions: { paid_at: paid ? now : null },
+      lines: {
+        data: [
+          {
+            period: { start: now, end: now + 30 * 86_400 },
+            parent: {
+              type: 'subscription_item_details',
+              subscription_item_details: { proration: false },
+            },
+          },
+        ],
+      },
+      payments: {
+        data: [{ payment: { type: 'payment_intent', payment_intent: paymentIntent } }],
+      },
+      ...rest,
+    };
+    const list = this.invoices.get(subscriptionId) ?? [];
+    const idx = list.findIndex((item) => item.id === inv.id);
+    if (idx >= 0) list[idx] = inv;
+    else list.push(inv);
+    this.invoices.set(subscriptionId, list);
+    return { invoice: inv, paymentIntent, customerId: sub.state.stripeCustomerId };
+  }
+
+  setRefund(customerId: string, paymentIntent: string, amountRefunded: number) {
+    const list = this.charges.get(customerId) ?? [];
+    const existing = list.find((c) => c.payment_intent === paymentIntent);
+    if (existing) existing.amount_refunded = amountRefunded;
+    else list.push({ id: `ch_${paymentIntent}`, payment_intent: paymentIntent, amount_refunded: amountRefunded });
+    this.charges.set(customerId, list);
   }
 
   /** The reader pays on this page. Stripe has not told us yet. */
@@ -81,17 +164,23 @@ class FakeStripe extends StripeGateway {
     page.status = 'complete';
     page.subscriptionId = `sub_${page.checkoutId}`;
     const ends = new Date(Date.now() + 30 * 86_400_000);
+    const customerId = `cus_${page.checkoutId}`;
     this.subscriptions.set(page.subscriptionId, {
       account: page.account,
       checkoutId: page.checkoutId,
       state: {
-        stripeCustomerId: `cus_${page.checkoutId}`, billingPeriod: page.billingPeriod,
+        stripeCustomerId: customerId, billingPeriod: page.billingPeriod,
         priceCents: page.priceCents, currency: page.currency,
         status: page.trialDays ? 'TRIALING' : 'ACTIVE', trialEndsAt: page.trialDays ? ends : null,
         currentPeriodEnd: ends, cancelAtPeriodEnd: false, cancelsAt: null, endedAt: null,
       },
     });
-    return { id: page.subscriptionId, account: page.account, checkoutId: page.checkoutId };
+    this.addInvoice(page.subscriptionId, {
+      id: `in_first_${page.checkoutId}`,
+      amount_paid: page.trialDays ? 0 : page.priceCents,
+      amount_due: page.trialDays ? 0 : page.priceCents,
+    });
+    return { id: page.subscriptionId, account: page.account, checkoutId: page.checkoutId, customerId };
   }
 }
 type Paid = ReturnType<FakeStripe['pay']>;
@@ -158,12 +247,7 @@ describe('Reader checkout (e2e)', () => {
     return { email, token, paid: stripe.pay(url) };
   };
 
-  function deliver(paid: Paid, type = 'customer.subscription.updated', account = paid.account) {
-    const metadata = { publinn_checkout_id: paid.checkoutId };
-    const object =
-      type === 'checkout.session.completed'
-        ? { id: `cs_${paid.checkoutId}`, subscription: paid.id, metadata }
-        : { id: paid.id, metadata };
+  function deliverEvent(type: string, object: object, account: string) {
     const payload = JSON.stringify({
       id: 'evt_1', object: 'event', livemode: false, type, account, data: { object },
     });
@@ -172,6 +256,21 @@ describe('Reader checkout (e2e)', () => {
       .set('Content-Type', 'application/json')
       .set('Stripe-Signature', signer.generateTestHeaderString({ payload, secret: WEBHOOK_SECRET }))
       .send(payload);
+  }
+  function deliver(paid: Paid, type = 'customer.subscription.updated', account = paid.account) {
+    const metadata = { publinn_checkout_id: paid.checkoutId };
+    const object =
+      type === 'checkout.session.completed'
+        ? { id: `cs_${paid.checkoutId}`, subscription: paid.id, metadata }
+        : type.startsWith('invoice.')
+          ? {
+              id: `in_${paid.checkoutId}`,
+              parent: { type: 'subscription_details', subscription_details: { subscription: paid.id } },
+            }
+          : type === 'charge.refunded'
+            ? { id: `ch_${paid.checkoutId}`, customer: paid.customerId }
+            : { id: paid.id, metadata };
+    return deliverEvent(type, object, account);
   }
   const change = (paid: Paid, state: Partial<SubscriptionState>) =>
     Object.assign(stripe.subscriptions.get(paid.id)!.state, state);
@@ -193,7 +292,10 @@ describe('Reader checkout (e2e)', () => {
   afterEach(() => {
     stripe.state = READY;
     stripe.down = false;
+    stripe.paymentsDown = false;
+    stripe.failingSubscriptions.clear();
     stripe.whileReading = null;
+    stripe.whileReadingPayments = null;
   });
   afterAll(async () => {
     if (!app) return;
@@ -520,6 +622,278 @@ describe('Reader checkout (e2e)', () => {
         where: { stripeSubscriptionId: paid.id },
       });
       expect([left.subscriberId, left.status]).toEqual([null, 'PAST_DUE']);
+    });
+  });
+
+  describe('reader payments', () => {
+    const paymentsFor = (stripeSubscriptionId: string) =>
+      prisma.readerPayment.findMany({
+        where: { subscription: { stripeSubscriptionId } },
+        orderBy: { invoicedAt: 'asc' },
+      });
+
+    it('saves the first payment and deduplicates repeated or concurrent deliveries', async () => {
+      const at = await site();
+      const { paid } = await paidPage(at, { period: 'YEARLY' });
+      const responses = await Promise.all([
+        deliver(paid, 'checkout.session.completed'),
+        deliver(paid, 'customer.subscription.created'),
+        deliver(paid, 'invoice.paid'),
+      ]);
+      expect(responses.map((r) => r.status)).toEqual([200, 200, 200]);
+      await deliver(paid, 'invoice.paid').expect(200);
+
+      const saved = await paymentsFor(paid.id);
+      expect(saved).toEqual([
+        expect.objectContaining({
+          publicationId: at.id,
+          stripeInvoiceId: `in_first_${paid.checkoutId}`,
+          status: 'PAID',
+          amountCents: 8000,
+          refundedCents: 0,
+          currency: 'USD',
+          billingPeriod: 'YEARLY',
+          periodStart: expect.any(Date),
+          periodEnd: expect.any(Date),
+          attemptCount: 1,
+          nextAttemptAt: null,
+          invoicedAt: expect.any(Date),
+          paidAt: expect.any(Date),
+        }),
+      ]);
+    });
+
+    it('tracks an invoice from failed to paid, and updates a saved invoice when voided or uncollectible', async () => {
+      const at = await site();
+      const { paid } = await paidPage(at);
+      await deliver(paid, 'checkout.session.completed').expect(200);
+
+      const retryAt = Math.floor(Date.now() / 1000) + 3 * 86_400;
+      const invId = `in_renew_${paid.checkoutId}`;
+      stripe.addInvoice(paid.id, {
+        id: invId,
+        status: 'open',
+        amount_paid: 0,
+        amount_due: 800,
+        attempt_count: 1,
+        next_payment_attempt: retryAt,
+        status_transitions: { paid_at: null },
+      });
+      await deliver(paid, 'invoice.payment_failed').expect(200);
+      expect(await prisma.readerPayment.findUniqueOrThrow({ where: { stripeInvoiceId: invId } })).toMatchObject({
+        status: 'OPEN',
+        amountCents: 800,
+        attemptCount: 1,
+        nextAttemptAt: new Date(retryAt * 1000),
+        paidAt: null,
+      });
+
+      const paidAt = Math.floor(Date.now() / 1000) + 60;
+      stripe.addInvoice(paid.id, {
+        id: invId,
+        status: 'paid',
+        amount_paid: 800,
+        amount_due: 800,
+        attempt_count: 2,
+        next_payment_attempt: null,
+        status_transitions: { paid_at: paidAt },
+      });
+      await deliver(paid, 'invoice.paid').expect(200);
+      expect(await prisma.readerPayment.findUniqueOrThrow({ where: { stripeInvoiceId: invId } })).toMatchObject({
+        status: 'PAID',
+        amountCents: 800,
+        attemptCount: 2,
+        nextAttemptAt: null,
+        paidAt: new Date(paidAt * 1000),
+      });
+
+      const voidId = `in_void_${paid.checkoutId}`;
+      stripe.addInvoice(paid.id, { id: voidId, status: 'open', amount_paid: 0, amount_due: 800 });
+      await deliver(paid, 'invoice.payment_failed').expect(200);
+      stripe.addInvoice(paid.id, { id: voidId, status: 'void', amount_paid: 0, amount_due: 800 });
+      await deliver(paid, 'invoice.voided').expect(200);
+      expect(await prisma.readerPayment.findUniqueOrThrow({ where: { stripeInvoiceId: voidId } })).toMatchObject({
+        status: 'VOID',
+        nextAttemptAt: null,
+      });
+
+      const badId = `in_bad_${paid.checkoutId}`;
+      stripe.addInvoice(paid.id, { id: badId, status: 'uncollectible', amount_paid: 0, amount_due: 800 });
+      await deliver(paid, 'invoice.marked_uncollectible').expect(200);
+      expect(await prisma.readerPayment.findUniqueOrThrow({ where: { stripeInvoiceId: badId } })).toMatchObject({
+        status: 'UNCOLLECTIBLE',
+      });
+    });
+
+    it('skips a free trial’s $0 invoice and saves the first real payment', async () => {
+      const at = await site({ trialDays: 7 });
+      const { paid } = await paidPage(at);
+      await deliver(paid, 'checkout.session.completed').expect(200);
+      expect(await paymentsFor(paid.id)).toEqual([]);
+
+      stripe.addInvoice(paid.id, {
+        id: `in_real_${paid.checkoutId}`,
+        status: 'paid',
+        amount_paid: 800,
+        amount_due: 800,
+      });
+      await deliver(paid, 'invoice.paid').expect(200);
+      expect(await paymentsFor(paid.id)).toEqual([
+        expect.objectContaining({ stripeInvoiceId: `in_real_${paid.checkoutId}`, amountCents: 800 }),
+      ]);
+    });
+
+    it('records partial and full refunds through charge.refunded', async () => {
+      const at = await site();
+      const { paid } = await paidPage(at);
+      await deliver(paid, 'checkout.session.completed').expect(200);
+      const firstId = `in_first_${paid.checkoutId}`;
+      const pi = `pi_${firstId}`;
+
+      stripe.setRefund(paid.customerId, pi, 300);
+      await deliver(paid, 'charge.refunded').expect(200);
+      expect(await prisma.readerPayment.findUniqueOrThrow({ where: { stripeInvoiceId: firstId } })).toMatchObject({
+        amountCents: 800,
+        refundedCents: 300,
+      });
+
+      stripe.setRefund(paid.customerId, pi, 800);
+      await deliver(paid, 'charge.refunded').expect(200);
+      expect(await prisma.readerPayment.findUniqueOrThrow({ where: { stripeInvoiceId: firstId } })).toMatchObject({
+        amountCents: 800,
+        refundedCents: 800,
+      });
+    });
+
+    it('ignores an invoice event that arrives before our subscription row exists', async () => {
+      const at = await site();
+      const { email, paid } = await paidPage(at);
+      await deliver(paid, 'invoice.paid').expect(200);
+      expect((await reader(at, email)).tier).toBe('FREE');
+      expect(await paymentsFor(paid.id)).toEqual([]);
+
+      await deliver(paid, 'checkout.session.completed').expect(200);
+      expect((await reader(at, email)).tier).toBe('PAID');
+      expect(await paymentsFor(paid.id)).toHaveLength(1);
+    });
+
+    it('ignores an invoice event from another Stripe account', async () => {
+      const [at, other] = [await site(), await site()];
+      const { paid } = await paidPage(at);
+      await deliver(paid, 'checkout.session.completed').expect(200);
+
+      stripe.addInvoice(paid.id, {
+        id: `in_other_${paid.checkoutId}`,
+        status: 'paid',
+        amount_paid: 9900,
+        amount_due: 9900,
+      });
+      await deliver(paid, 'invoice.paid', other.stripeAccountId).expect(200);
+      expect(await paymentsFor(paid.id)).toHaveLength(1);
+    });
+
+    it('ignores an older payment answer when a newer one is already saved', async () => {
+      const at = await site();
+      const { paid } = await paidPage(at);
+      const invId = `in_race_${paid.checkoutId}`;
+      stripe.addInvoice(paid.id, {
+        id: invId,
+        status: 'open',
+        amount_paid: 0,
+        amount_due: 800,
+      });
+      await deliver(paid, 'checkout.session.completed').expect(200);
+
+      stripe.whileReadingPayments = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        stripe.addInvoice(paid.id, {
+          id: invId,
+          status: 'paid',
+          amount_paid: 800,
+          amount_due: 800,
+        });
+        await deliver(paid, 'invoice.paid').expect(200);
+      };
+      await deliver(paid, 'invoice.payment_failed').expect(200);
+
+      expect(await prisma.readerPayment.findUniqueOrThrow({ where: { stripeInvoiceId: invId } })).toMatchObject({
+        status: 'PAID',
+        amountCents: 800,
+      });
+    });
+
+    it('still marks the reader Paid when reading payments fails, and retries cleanly', async () => {
+      const at = await site();
+      const { email, paid } = await paidPage(at);
+      stripe.paymentsDown = true;
+      await deliver(paid, 'checkout.session.completed').expect(502);
+      expect((await reader(at, email)).tier).toBe('PAID');
+      expect(await paymentsFor(paid.id)).toEqual([]);
+
+      stripe.paymentsDown = false;
+      await deliver(paid, 'checkout.session.completed').expect(200);
+      expect(await paymentsFor(paid.id)).toHaveLength(1);
+    });
+
+    it('daily sync job imports history, skips failing rows, reschedules, and stops for long-ended subscriptions', async () => {
+      const [at, other] = [await site(), await site()];
+      const syncJob = app.get(ReaderPaymentsSyncService);
+
+      const { paid: active } = await paidPage(at);
+      const { paid: broken } = await paidPage(at);
+      const { paid: recentEnded } = await paidPage(at);
+      const { paid: oldEnded } = await paidPage(at);
+      const { paid: unrelated } = await paidPage(other);
+
+      // Save subscriptions first without payments (simulating rows from before this feature).
+      stripe.paymentsDown = true;
+      for (const item of [active, broken, recentEnded, oldEnded, unrelated]) {
+        await deliver(item, 'checkout.session.completed').expect(502);
+      }
+      stripe.paymentsDown = false;
+
+      const now = Date.now();
+      change(recentEnded, {
+        status: 'CANCELED',
+        endedAt: new Date(now - 10 * SYNC_INTERVAL_MS),
+      });
+      change(oldEnded, {
+        status: 'CANCELED',
+        endedAt: new Date(now - (ENDED_SYNC_DAYS + 1) * SYNC_INTERVAL_MS),
+      });
+      stripe.failingSubscriptions.add(broken.id);
+
+      const dueAt = new Date(now - 60_000);
+      await prisma.readerSubscription.updateMany({
+        where: { publicationId: { in: [at.id, other.id] } },
+        data: { nextCheckAt: dueAt },
+      });
+
+      const firstPass = await syncJob.run({ publicationId: at.id });
+      expect(firstPass).toEqual({ synced: 3, failed: 1 });
+
+      // History was imported for every succeeding subscription in `at`, including the long-ended one.
+      expect(await paymentsFor(active.id)).toHaveLength(1);
+      expect(await paymentsFor(recentEnded.id)).toHaveLength(1);
+      expect(await paymentsFor(oldEnded.id)).toHaveLength(1);
+      expect(await paymentsFor(broken.id)).toEqual([]);
+      // Scoped run did not touch the other publication.
+      expect(await paymentsFor(unrelated.id)).toEqual([]);
+
+      const rows = await prisma.readerSubscription.findMany({
+        where: { publicationId: { in: [at.id, other.id] } },
+      });
+      const bySub = new Map(rows.map((r) => [r.stripeSubscriptionId, r]));
+
+      expect(bySub.get(active.id)!.nextCheckAt!.getTime()).toBeGreaterThan(now + SYNC_INTERVAL_MS - 10_000);
+      expect(bySub.get(recentEnded.id)!.nextCheckAt!.getTime()).toBeGreaterThan(now + SYNC_INTERVAL_MS - 10_000);
+      expect(bySub.get(oldEnded.id)!.nextCheckAt).toBeNull();
+      expect(bySub.get(broken.id)!.nextCheckAt!.getTime()).toBeGreaterThan(now + SYNC_RETRY_MS - 10_000);
+      expect(bySub.get(broken.id)!.nextCheckAt!.getTime()).toBeLessThan(now + SYNC_INTERVAL_MS);
+      expect(bySub.get(unrelated.id)!.nextCheckAt).toEqual(dueAt);
+
+      // Nothing left due in `at`, and long-ended stays stopped.
+      expect(await syncJob.run({ publicationId: at.id })).toEqual({ synced: 0, failed: 0 });
     });
   });
 });

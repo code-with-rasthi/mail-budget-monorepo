@@ -1,5 +1,5 @@
 import type { ConfigService } from '@nestjs/config';
-import type Stripe from 'stripe';
+import Stripe from 'stripe';
 import { StripeGateway, type CheckoutPage } from './stripe-gateway.js';
 
 const page: CheckoutPage = {
@@ -47,5 +47,149 @@ describe('StripeGateway.createCheckout', () => {
   it('asks for Publinn’s share when there is one', async () => {
     const { params } = await sent({ feePercent: 2.5 });
     expect(params.subscription_data!.application_fee_percent).toBe(2.5);
+  });
+});
+
+function asyncItems<T>(items: T[]) {
+  return {
+    async *[Symbol.asyncIterator]() {
+      for (const item of items) yield item;
+    },
+  };
+}
+
+describe('StripeGateway.readPayments', () => {
+  const makeGateway = () =>
+    new StripeGateway({
+      get: (name: string) =>
+        name === 'STRIPE_SECRET_KEY' ? 'sk_test_only_for_tests' : 'whsec_test',
+    } as unknown as ConfigService<never, true>);
+
+  const baseInvoice = (overrides: Record<string, unknown> = {}) => ({
+    id: 'in_1',
+    status: 'paid',
+    amount_paid: 800,
+    amount_due: 800,
+    currency: 'usd',
+    customer: 'cus_1',
+    attempt_count: 1,
+    next_payment_attempt: null,
+    created: 1_700_000_000,
+    status_transitions: { paid_at: 1_700_000_060 },
+    lines: {
+      has_more: false,
+      data: [
+        {
+          period: { start: 1_700_000_000, end: 1_702_592_000 },
+          parent: { type: 'subscription_item_details', subscription_item_details: { proration: false } },
+        },
+      ],
+    },
+    payments: {
+      has_more: false,
+      data: [{ payment: { type: 'payment_intent', payment_intent: 'pi_1' } }],
+    },
+    ...overrides,
+  });
+
+  it('expands data.payments, lists charges for paid invoices, and matches refunds', async () => {
+    const gateway = makeGateway();
+    const { client } = gateway as unknown as { client: Stripe };
+    const listInvoices = vi
+      .spyOn(client.invoices, 'list')
+      .mockReturnValue(asyncItems([baseInvoice()]) as never);
+    const listCharges = vi
+      .spyOn(client.charges, 'list')
+      .mockReturnValue(
+        asyncItems([{ id: 'ch_1', payment_intent: 'pi_1', amount_refunded: 300 }]) as never,
+      );
+
+    const result = await gateway.readPayments('acct_1', 'sub_1');
+    expect(listInvoices).toHaveBeenCalledWith(
+      { subscription: 'sub_1', limit: 100, expand: ['data.payments'] },
+      { stripeAccount: 'acct_1' },
+    );
+    expect(listCharges).toHaveBeenCalledWith(
+      { customer: 'cus_1', limit: 100 },
+      { stripeAccount: 'acct_1' },
+    );
+    expect(result).toHaveLength(1);
+    expect(result![0]).toMatchObject({ stripeInvoiceId: 'in_1', amountCents: 800, refundedCents: 300 });
+  });
+
+  it('skips listing charges when no invoice was paid', async () => {
+    const gateway = makeGateway();
+    const { client } = gateway as unknown as { client: Stripe };
+    vi.spyOn(client.invoices, 'list').mockReturnValue(
+      asyncItems([
+        baseInvoice({ status: 'open', amount_paid: 0, status_transitions: { paid_at: null } }),
+        baseInvoice({ id: 'in_trial', status: 'paid', amount_paid: 0, amount_due: 0 }),
+      ]) as never,
+    );
+    const listCharges = vi.spyOn(client.charges, 'list');
+
+    const result = await gateway.readPayments('acct_1', 'sub_1');
+    expect(listCharges).not.toHaveBeenCalled();
+    expect(result).toHaveLength(1);
+    expect(result![0].status).toBe('OPEN');
+  });
+
+  it('returns null when Stripe says the subscription does not exist', async () => {
+    const gateway = makeGateway();
+    const { client } = gateway as unknown as { client: Stripe };
+    const missing = new Stripe.errors.StripeInvalidRequestError({
+      message: 'No such subscription',
+      code: 'resource_missing',
+      type: 'invalid_request_error',
+    });
+    vi.spyOn(client.invoices, 'list').mockReturnValue({
+      [Symbol.asyncIterator]: () => ({ next: () => Promise.reject(missing) }),
+    } as never);
+
+    expect(await gateway.readPayments('acct_1', 'sub_missing')).toBeNull();
+  });
+});
+
+describe('StripeGateway.readEvent', () => {
+  const secret = 'whsec_test';
+  const signer = new Stripe('sk_test_only_for_tests').webhooks;
+  const gateway = new StripeGateway({
+    get: (name: string) => (name === 'STRIPE_SECRET_KEY' ? 'sk_test_only_for_tests' : secret),
+  } as unknown as ConfigService<never, true>);
+
+  const read = (type: string, object: object) => {
+    const payload = JSON.stringify({
+      id: 'evt_1',
+      object: 'event',
+      livemode: false,
+      account: 'acct_1',
+      type,
+      data: { object },
+    });
+    const sig = signer.generateTestHeaderString({ payload, secret });
+    return gateway.readEvent(Buffer.from(payload), sig);
+  };
+
+  it.each([
+    'invoice.paid',
+    'invoice.payment_failed',
+    'invoice.voided',
+    'invoice.marked_uncollectible',
+  ])('reads the subscription id from %s', (type) => {
+    expect(
+      read(type, {
+        id: 'in_1',
+        parent: { type: 'subscription_details', subscription_details: { subscription: 'sub_1' } },
+      }),
+    ).toEqual({ type, livemode: false, account: 'acct_1', subscriptionId: 'sub_1' });
+  });
+
+  it('reads the customer id from charge.refunded', () => {
+    expect(read('charge.refunded', { id: 'ch_1', customer: 'cus_1' })).toEqual({
+      type: 'charge.refunded',
+      livemode: false,
+      account: 'acct_1',
+      customerId: 'cus_1',
+    });
   });
 });

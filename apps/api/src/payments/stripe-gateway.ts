@@ -4,6 +4,7 @@ import Stripe from 'stripe';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
 import type { BillingPeriod } from '../generated/prisma/client.js';
+import { paymentStates, type PaymentState } from './reader-payment-state.js';
 import { subscriptionState, type SubscriptionState } from './reader-subscription-state.js';
 import { stripeState, type StripeState } from './stripe-state.js';
 
@@ -14,6 +15,8 @@ export interface StripeWebhookEvent {
   account?: string;
   /** The reader's subscription it is about, if it is about one. */
   subscriptionId?: string;
+  /** The Stripe customer it is about, when the event names no subscription (e.g. a refund). */
+  customerId?: string;
   /** Our `ReaderCheckout` id. Subscriptions sold by others have none. */
   checkoutId?: string;
 }
@@ -36,13 +39,24 @@ export interface CheckoutPage {
 
 const CHECKOUT_ID = 'publinn_checkout_id';
 
-/** Which subscription a message is about. Its other contents may be old, so they are not used. */
-function subject(event: Stripe.Event): Pick<StripeWebhookEvent, 'subscriptionId' | 'checkoutId'> {
+const idOf = (value: string | { id: string } | null | undefined) =>
+  typeof value === 'string' ? value : value?.id;
+
+async function collect<T>(list: AsyncIterable<T>): Promise<T[]> {
+  const items: T[] = [];
+  for await (const item of list) items.push(item);
+  return items;
+}
+
+/** Which subscription or customer a message is about. Its other contents may be old, so they are not used. */
+function subject(
+  event: Stripe.Event,
+): Pick<StripeWebhookEvent, 'subscriptionId' | 'customerId' | 'checkoutId'> {
   switch (event.type) {
     case 'checkout.session.completed': {
       const { subscription, metadata } = event.data.object;
       return {
-        subscriptionId: typeof subscription === 'string' ? subscription : subscription?.id,
+        subscriptionId: idOf(subscription),
         checkoutId: metadata?.[CHECKOUT_ID],
       };
     }
@@ -53,6 +67,15 @@ function subject(event: Stripe.Event): Pick<StripeWebhookEvent, 'subscriptionId'
     case 'customer.subscription.resumed': {
       const { id, metadata } = event.data.object;
       return { subscriptionId: id, checkoutId: metadata?.[CHECKOUT_ID] };
+    }
+    case 'invoice.paid':
+    case 'invoice.payment_failed':
+    case 'invoice.voided':
+    case 'invoice.marked_uncollectible': {
+      return { subscriptionId: idOf(event.data.object.parent?.subscription_details?.subscription) };
+    }
+    case 'charge.refunded': {
+      return { customerId: idOf(event.data.object.customer) };
     }
     default:
       return {};
@@ -220,6 +243,51 @@ export class StripeGateway {
       try {
         const found = await stripe.subscriptions.retrieve(subscriptionId, {}, { stripeAccount });
         return { checkoutId: found.metadata[CHECKOUT_ID], state: subscriptionState(found) };
+      } catch (err) {
+        if (err instanceof Stripe.errors.StripeError && err.code === 'resource_missing') return null;
+        throw err;
+      }
+    });
+  }
+
+  /** Every invoice of this subscription and its refunds, or null if this account doesn't have it. */
+  async readPayments(
+    stripeAccount: string,
+    subscriptionId: string,
+  ): Promise<PaymentState[] | null> {
+    return this.call(async (stripe) => {
+      try {
+        const invoices = await collect(
+          stripe.invoices.list(
+            { subscription: subscriptionId, limit: 100, expand: ['data.payments'] },
+            { stripeAccount },
+          ),
+        );
+        for (const invoice of invoices) {
+          if (invoice.payments?.has_more) {
+            invoice.payments.data = await collect(
+              stripe.invoicePayments.list({ invoice: invoice.id, limit: 100 }, { stripeAccount }),
+            );
+          }
+          if (invoice.lines.has_more) {
+            invoice.lines.data = await collect(
+              stripe.invoices.listLineItems(invoice.id, { limit: 100 }, { stripeAccount }),
+            );
+          }
+        }
+        const customers = new Set(
+          invoices
+            .filter((i) => i.status === 'paid' && i.amount_paid > 0)
+            .map((i) => idOf(i.customer))
+            .filter((id): id is string => Boolean(id)),
+        );
+        const charges: Stripe.Charge[] = [];
+        for (const customer of customers) {
+          charges.push(
+            ...(await collect(stripe.charges.list({ customer, limit: 100 }, { stripeAccount }))),
+          );
+        }
+        return paymentStates(invoices, charges);
       } catch (err) {
         if (err instanceof Stripe.errors.StripeError && err.code === 'resource_missing') return null;
         throw err;
