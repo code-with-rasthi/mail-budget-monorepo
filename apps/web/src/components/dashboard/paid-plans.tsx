@@ -10,13 +10,14 @@ import {
 } from "@/dashboard/paid-plans";
 import { Icon } from "./icon";
 import { Button, Modal, Panel } from "./ui";
-import { PaidIcon, PaidPlanEditor, PaidPlanGlyph, PaidSwitch, ReaderCard } from "./paid-plan-editor";
+import { PaidIcon, PaidPlanEditor, PaidPlanGlyph, ReaderCard } from "./paid-plan-editor";
+import { SettingsSwitch } from "./settings-toggle";
 import css from "./paid-plans.module.css";
 
 const sampleReaders = 12480;
 const priceOptions = [5, 8, 12, 20];
 const exampleLink = "https://publication.example/plus";
-const stepDescriptions = ["A name, a price and what readers get.", "The money goes straight to you, through Stripe.", "Readers can upgrade right away."];
+const stepDescriptions = ["A name, a price and what readers get.", "See how Stripe setup works.", "See what readers would see after publishing."];
 
 function Detail({ icon, title, text, children }: { icon: string; title: string; text: string; children?: ReactNode }) {
   return <div className={css.detail}>
@@ -36,12 +37,12 @@ function Start({ onStart, onView }: { onStart: () => void; onView?: () => void }
       <p>Let readers pay to read more. You choose the price.</p>
       <div className={css.details}>
         <Detail icon="tag" title="Make a plan" text={stepDescriptions[0]} />
-        <Detail icon="bank" title="Connect your bank" text={stepDescriptions[1]} />
-        <Detail icon="star" title="Go live" text={stepDescriptions[2]} />
+        <Detail icon="bank" title="Preview bank setup" text={stepDescriptions[1]} />
+        <Detail icon="star" title="Preview your plan" text={stepDescriptions[2]} />
       </div>
       <div className={css.startAction}>
         <Button variant="primary" className={css.action} onClick={onStart}>Make my plan</Button>
-        {onView ? <button type="button" className={css.textAction} onClick={onView}>View plan preview</button> : <span>Takes about 5 minutes</span>}
+        {onView ? <button type="button" className={css.textAction} onClick={onView}>View plan preview</button> : <span>Setup preview</span>}
       </div>
     </div>
     <aside className={css.calculator} aria-labelledby="earnings-heading">
@@ -79,7 +80,7 @@ function Bank({ draft, onBack, onExit, onWait, onNext }: {
   draft: PlanDraft; onBack: () => void; onExit: () => void; onWait: () => void; onNext: () => void;
 }) {
   const waiting = draft.bank === "waiting";
-  const connected = draft.bank === "connected";
+  const previewComplete = draft.bank === "connected";
   useEffect(() => {
     if (!waiting) return;
     const timer = window.setTimeout(onNext, 2500);
@@ -89,19 +90,17 @@ function Bank({ draft, onBack, onExit, onWait, onNext }: {
     <Panel className={`${css.panel} ${css.bank}`}>
       <div className={css.bankHeader}>
         <span className={css.stripe}>stripe</span>
-        <span className={css.status} data-status={connected ? "success" : waiting ? "info" : "warning"}>
-          {connected ? "Connected" : waiting ? "Preview in progress" : "Not connected"}
-        </span>
+        <span className={css.status} data-status="info">Stripe preview</span>
       </div>
       {waiting ? <div className={css.waiting} role="status">
         <PaidIcon name="refresh" />
-        <h2>Connecting your bank</h2>
-        <p>Previewing the Stripe connection.</p>
+        <h2>Simulating bank setup</h2>
+        <p>This preview runs in your browser.</p>
       </div> : <>
         <h2>Where should your money go?</h2>
-        <p>Stripe keeps payments safe and pays you. Your plan is already saved.</p>
+        <p>See how bank setup would work with Stripe. Your draft is saved in this browser.</p>
         <div className={css.checklist}>
-          <strong>Have this ready</strong>
+          <strong>What Stripe would ask for</strong>
           <ul>
             <li><PaidPlanGlyph name="bank" size={18} />Your bank account number</li>
             <li><PaidPlanGlyph name="user" />An ID card, passport or driving license</li>
@@ -112,13 +111,13 @@ function Bank({ draft, onBack, onExit, onWait, onNext }: {
       <div className={css.footer}>
         <Button className={css.action} onClick={onBack}>Back</Button>
         <Button className={css.action} onClick={onExit}>Do this later</Button>
-        {!waiting && <Button className={css.action} variant="primary" onClick={connected ? onNext : onWait}>
-          {connected ? "Next, go live" : "Continue with Stripe"}
+        {!waiting && <Button className={css.action} variant="primary" onClick={previewComplete ? onNext : onWait}>
+          {previewComplete ? "Review plan preview" : "Preview Stripe connection"}
         </Button>}
       </div>
     </Panel>
     <Panel className={`${css.panel} ${css.moneyMoves}`}>
-      <h2>How the money moves</h2>
+      <h2>Example payment flow</h2>
       <div className={css.details}>
         <Detail icon="user" title={`A reader pays ${money(planPrice(draft, "monthly"))}`} text="Their card details stay with Stripe." />
         <Detail icon="card" title="Stripe takes a small fee" text="It is taken from each payment." />
@@ -133,13 +132,13 @@ function Review({ draft, update, onBack, onEdit, onLive }: {
 }) {
   return <div className={css.split}>
     <Panel className={css.panel}>
-      <h2>Where can readers upgrade?</h2>
-      <p className={css.subtitle}>We picked the places that work best. Turn off what you do not want.</p>
+      <h2>Where would readers upgrade?</h2>
+      <p className={css.subtitle}>Choose which upgrade options to include in your preview.</p>
       <div className={css.options}>
         {placements.map(([key, icon, title, text]) => <div className={css.option} key={key}>
           <Detail icon={icon} title={title} text={text}>
-            <PaidSwitch label={title} checked={draft.placements[key]}
-              onChange={() => update({ placements: { ...draft.placements, [key]: !draft.placements[key] } })} />
+            <SettingsSwitch aria-label={title} checked={draft.placements[key]}
+              onChange={(event) => update({ placements: { ...draft.placements, [key]: event.target.checked } })} />
           </Detail>
         </div>)}
         <div className={css.option}>
@@ -150,7 +149,7 @@ function Review({ draft, update, onBack, onEdit, onLive }: {
       </div>
       <div className={css.footer}>
         <Button className={css.action} onClick={onBack}>Back</Button>
-        <Button className={css.action} variant="primary" onClick={onLive}>Go live</Button>
+        <Button className={css.action} variant="primary" onClick={onLive}>Finish preview</Button>
       </div>
     </Panel>
     <Panel className={css.panel}>
@@ -160,31 +159,29 @@ function Review({ draft, update, onBack, onEdit, onLive }: {
         <div><dt>Each month</dt><dd>{money(planPrice(draft, "monthly"))}</dd></div>
         <div><dt>Each year</dt><dd>{money(planPrice(draft, "yearly"))}</dd></div>
         <div><dt>Free first</dt><dd>{draft.trial ? `${draft.days} days` : "None"}</dd></div>
-        <div><dt>Your bank</dt><dd>Ending in 0000 <span className={css.status} data-status="success">Preview</span></dd></div>
+        <div><dt>Bank setup</dt><dd><span className={css.status} data-status="info">Simulated</span></dd></div>
       </dl>
-      <p className={css.hint}><Icon name="info" size={16} />You can pause the plan or change the price at any time.</p>
+      <p className={css.hint}><Icon name="info" size={16} />Finishing this preview saves it in this browser.</p>
     </Panel>
   </div>;
 }
 
 function Saved({ draft, onEdit, onResume }: { draft: PlanDraft; onEdit: () => void; onResume: () => void }) {
-  const labels = ["Make your plan", "Connect your bank", "Go live"];
-  const notes = ["A name, a price and what readers get.", "Takes about 3 minutes with Stripe.", "Readers can upgrade right away."];
   return <Panel className={css.saved}>
-    <h2>Your plan is saved</h2>
-    <p>Come back any time to finish setting up your plan.</p>
+    <h2>Your plan draft is saved</h2>
+    <p>Come back any time to finish your preview.</p>
     <ol className={css.savedSteps}>
-      {labels.map((label, index) => <li key={label} data-current={index === draft.step}>
+      {steps.map((label, index) => <li key={label} data-current={index === draft.step}>
         <StepDot index={index} current={draft.step} />
         <div className={css.optionText}>
           <strong>{index === 0 && draft.name.trim() ? `${draft.name.trim()}, ${money(planPrice(draft, "monthly"))} a month` : label}</strong>
-          <small>{index === 0 && draft.step > 0 ? "Your plan is ready." : notes[index]}</small>
+          <small>{index === 0 && draft.step > 0 ? "Your draft is ready." : stepDescriptions[index]}</small>
         </div>
         {index === 0 && draft.step > 0 && <button className={css.textAction} type="button" onClick={onEdit}>Edit</button>}
       </li>)}
     </ol>
     <Button variant="primary" className={css.action} onClick={onResume}>
-      {["Continue my plan", "Connect my bank", "Continue to go live"][draft.step]}
+      {["Continue my plan", "Preview bank setup", "Review plan preview"][draft.step]}
     </Button>
   </Panel>;
 }
@@ -195,25 +192,25 @@ function Live({ draft, onDone }: { draft: PlanDraft; onDone: () => void }) {
   return <Panel className={css.live}>
     <div className={css.liveIntro}>
       <div className={css.liveMark}><PaidPlanGlyph name="check" size={27} /></div>
-      <h2>{draft.name.trim()} is live</h2>
-      <p>This is a preview of your live plan. Use the example link below.</p>
+      <h2>{draft.name.trim()} preview is ready</h2>
+      <p>Your preview is saved in this browser. The link below is an example.</p>
       <div className={css.share}>
         <Icon name="domain" size={17} />
         <input aria-label="Example plan link" readOnly value={exampleLink.replace("https://", "")} onFocus={(event) => event.target.select()} />
         <Button className={css.action} variant="primary" onClick={async () => {
           try {
             await navigator.clipboard.writeText(exampleLink);
-            setCopyNotice("Link copied");
+            setCopyNotice("Example link copied");
           } catch {
             setCopyNotice("Could not copy the link. You can select and copy it.");
           }
-        }}>Copy link</Button>
+        }}>Copy example link</Button>
       </div>
       <span className={css.copyNotice} role="status">{copyNotice}</span>
-      <button className={css.textAction} type="button" onClick={() => setShowPreview(true)}>See the page</button>
+      <button className={css.textAction} type="button" onClick={() => setShowPreview(true)}>Preview reader page</button>
     </div>
     <section className={css.next}>
-      <h3>Good things to do next</h3>
+      <h3>What you could do after publishing</h3>
       <div className={css.nextGrid}>
         <article><PaidIcon name="lock" /><h4>Lock part of a post</h4><p>Give readers a reason to upgrade.</p>
           <Link className={css.textAction} href="/dashboard/posts">Pick a post</Link></article>

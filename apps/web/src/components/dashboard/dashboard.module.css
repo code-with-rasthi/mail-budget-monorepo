@@ -2688,7 +2688,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
-.notificationRow .settingsSwitch {
+input.settingsSwitch {
   appearance: none;
   flex: none;
   display: grid;
@@ -2710,7 +2710,7 @@
   background: var(--dashboard-card);
   box-shadow: 0 1px 3px #0003;
 }
-.notificationRow .settingsSwitch:checked {
+input.settingsSwitch:checked {
   background: var(--dashboard-switch-on);
 }
 .settingsSwitch:checked::before {
@@ -2724,7 +2724,7 @@
   cursor: default;
 }
 @media (forced-colors: active) {
-  .notificationRow .settingsSwitch {
+  input.settingsSwitch {
     appearance: auto;
     width: 18px;
     height: 18px;

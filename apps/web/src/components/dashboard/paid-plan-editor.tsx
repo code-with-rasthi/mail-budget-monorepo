@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { defaultBenefits, money, planErrors, planPrice, planPriceChange, trialDays, type PlanDraft } from "@/dashboard/paid-plans";
 import { Icon } from "./icon";
+import { SettingsSwitch } from "./settings-toggle";
 import { Button, Field, Panel } from "./ui";
 import css from "./paid-plans.module.css";
 
@@ -32,10 +33,6 @@ export function PaidPlanGlyph({ name, size }: { name: string; size?: number }) {
 
 export function PaidIcon({ name }: { name: string }) {
   return <span className={css.icon}><PaidPlanGlyph name={name} /></span>;
-}
-
-export function PaidSwitch({ label, checked, onChange }: { label: string; checked: boolean; onChange: () => void }) {
-  return <button type="button" role="switch" aria-label={label} aria-checked={checked} onClick={onChange} className={css.switch} />;
 }
 
 export function PaidSelect({ children, ...props }: React.ComponentProps<"select">) {
@@ -173,7 +170,8 @@ export function PaidPlanEditor({ draft, update, onNext }: EditorProps & { onNext
               onChange={(event) => update({ days: Number(event.target.value) as PlanDraft["days"] })}>
               {trialDays.map((days) => <option key={days} value={days}>{days} days</option>)}
             </PaidSelect>}
-            <PaidSwitch label="Let readers try it for free first" checked={draft.trial} onChange={() => update({ trial: !draft.trial })} />
+            <SettingsSwitch aria-label="Let readers try it for free first" checked={draft.trial}
+              onChange={(event) => update({ trial: event.target.checked })} />
           </div>
           <div className={css.footer}><Button className={css.action} variant="primary" type="submit">Next, your bank</Button></div>
         </form>

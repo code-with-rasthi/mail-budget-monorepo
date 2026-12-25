@@ -6,7 +6,7 @@ export const defaultBenefits = [
 
 export const planCurrency = "USD";
 export const trialDays = [7, 14] as const;
-export const steps = ["Your plan", "Your bank", "Go live"] as const;
+export const steps = ["Your plan", "Bank preview", "Review preview"] as const;
 export const placements = [
   ["signup", "user", "Right after signing up", "New readers see the plan once, and can skip it."],
   ["website", "globe", "On your website", "Adds a Plans page and an Upgrade button to the menu."],

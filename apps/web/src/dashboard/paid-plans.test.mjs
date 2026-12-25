@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { estimateEarnings, money, newPlanDraft, paidPlanDraftKey, planErrors, planPrice, planPriceChange, readPlanDraft, trialDays } from "./paid-plans.ts";
+import { estimateEarnings, money, newPlanDraft, paidPlanDraftKey, planErrors, planPrice, planPriceChange, readPlanDraft, steps, trialDays } from "./paid-plans.ts";
 
 test("a new draft previews zero for both prices and starts with the three default benefits", () => {
   const draft = newPlanDraft();
@@ -35,6 +35,14 @@ test("a saved draft restores the current step, removed benefits, unfinished cust
 test("the calculator updates earnings for both conversion and monthly price", () => {
   assert.deepEqual(estimateEarnings(12480, 2, 8), { payingReaders: 250, monthlyEarnings: 2000 });
   assert.deepEqual(estimateEarnings(12480, 10, 20), { payingReaders: 1248, monthlyEarnings: 24960 });
+});
+
+test("restored bank and review steps are labelled as previews", () => {
+  const saved = { ...newPlanDraft(), phase: "saved", bank: "connected" };
+  const bankDraft = readPlanDraft(JSON.stringify({ ...saved, step: 1 }));
+  const reviewDraft = readPlanDraft(JSON.stringify({ ...saved, step: 2 }));
+  assert.equal(steps[bankDraft.step], "Bank preview");
+  assert.equal(steps[reviewDraft.step], "Review preview");
 });
 
 test("the default yearly price follows the monthly price and rounds to whole cents", () => {
