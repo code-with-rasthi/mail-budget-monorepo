@@ -9,7 +9,7 @@ import type {
   SegmentMember,
   SegmentPatch,
   SegmentRules,
-  SegmentPreview,
+  SegmentReaderPreview,
 } from "./segments-api";
 
 const prefix = "mail-budget:segment-demo:";
@@ -223,7 +223,7 @@ export function demoPreview(
   publicationId: string,
   rules: SegmentRules,
   page?: { after?: string; limit: number },
-): SegmentPreview {
+): SegmentReaderPreview {
   const readers = demoReaders(publicationId);
   const matches = matching(readers, rules).sort((a, b) => a.id.localeCompare(b.id));
   const start = page?.after ? matches.findIndex(({ id }) => id === page.after) + 1 : 0;
@@ -234,6 +234,9 @@ export function demoPreview(
     measured: readers.filter((reader) => reader.openSample > 0).length,
     sample,
     next: start + sample.length < matches.length ? (sample.at(-1)?.id ?? null) : null,
+    openRate: rate(matches, "opens"),
+    clickRate: rate(matches, "clicks"),
+    allReaders: { openRate: rate(readers, "opens"), clickRate: rate(readers, "clicks") },
   };
 }
 
