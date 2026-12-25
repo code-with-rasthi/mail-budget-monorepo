@@ -130,8 +130,51 @@ describe('StripeGateway.readPayments', () => {
 
     const result = await gateway.readPayments('acct_1', 'sub_1');
     expect(listCharges).not.toHaveBeenCalled();
-    expect(result).toHaveLength(1);
+    expect(result).toHaveLength(2);
     expect(result![0].status).toBe('OPEN');
+    expect(result![1]).toMatchObject({ stripeInvoiceId: 'in_trial', status: 'PAID', amountCents: 0 });
+  });
+
+  it('pages invoice lines and invoice payments with stripeAccount when has_more is true', async () => {
+    const gateway = makeGateway();
+    const { client } = gateway as unknown as { client: Stripe };
+    const start = 1_700_000_000;
+    const end = start + 365 * 86_400;
+    vi.spyOn(client.invoices, 'list').mockReturnValue(
+      asyncItems([
+        baseInvoice({
+          lines: { has_more: true, data: [] },
+          payments: { has_more: true, data: [] },
+        }),
+      ]) as never,
+    );
+    const listLines = vi.spyOn(client.invoices, 'listLineItems').mockReturnValue(
+      asyncItems([
+        {
+          period: { start, end },
+          parent: { type: 'subscription_item_details', subscription_item_details: { proration: false } },
+        },
+      ]) as never,
+    );
+    const listInvoicePayments = vi.spyOn(client.invoicePayments, 'list').mockReturnValue(
+      asyncItems([{ payment: { type: 'payment_intent', payment_intent: 'pi_paged' } }]) as never,
+    );
+    vi.spyOn(client.charges, 'list').mockReturnValue(
+      asyncItems([{ id: 'ch_paged', payment_intent: 'pi_paged', amount_refunded: 250 }]) as never,
+    );
+
+    const result = await gateway.readPayments('acct_1', 'sub_1');
+    expect(listLines).toHaveBeenCalledWith('in_1', { limit: 100 }, { stripeAccount: 'acct_1' });
+    expect(listInvoicePayments).toHaveBeenCalledWith(
+      { invoice: 'in_1', limit: 100 },
+      { stripeAccount: 'acct_1' },
+    );
+    expect(result![0]).toMatchObject({
+      billingPeriod: 'YEARLY',
+      periodStart: new Date(start * 1000),
+      periodEnd: new Date(end * 1000),
+      refundedCents: 250,
+    });
   });
 
   it('returns null when Stripe says the subscription does not exist', async () => {
@@ -148,6 +191,40 @@ describe('StripeGateway.readPayments', () => {
 
     expect(await gateway.readPayments('acct_1', 'sub_missing')).toBeNull();
   });
+
+  it.each(['lines', 'payments', 'charges'] as const)(
+    'propagates resource_missing from nested %s calls instead of returning null',
+    async (failingCall) => {
+      const gateway = makeGateway();
+      const { client } = gateway as unknown as { client: Stripe };
+      const missing = new Stripe.errors.StripeInvalidRequestError({
+        message: 'Missing nested resource',
+        code: 'resource_missing',
+        type: 'invalid_request_error',
+      });
+      const failAsync = {
+        [Symbol.asyncIterator]: () => ({ next: () => Promise.reject(missing) }),
+      };
+
+      vi.spyOn(client.invoices, 'list').mockReturnValue(
+        asyncItems([
+          baseInvoice({
+            lines: { has_more: failingCall === 'lines', data: baseInvoice().lines.data },
+            payments: { has_more: failingCall === 'payments', data: baseInvoice().payments.data },
+          }),
+        ]) as never,
+      );
+      if (failingCall === 'lines') {
+        vi.spyOn(client.invoices, 'listLineItems').mockReturnValue(failAsync as never);
+      } else if (failingCall === 'payments') {
+        vi.spyOn(client.invoicePayments, 'list').mockReturnValue(failAsync as never);
+      } else {
+        vi.spyOn(client.charges, 'list').mockReturnValue(failAsync as never);
+      }
+
+      await expect(gateway.readPayments('acct_1', 'sub_1')).rejects.toThrow();
+    },
+  );
 });
 
 describe('StripeGateway.readEvent', () => {
@@ -173,6 +250,7 @@ describe('StripeGateway.readEvent', () => {
   it.each([
     'invoice.paid',
     'invoice.payment_failed',
+    'invoice.updated',
     'invoice.voided',
     'invoice.marked_uncollectible',
   ])('reads the subscription id from %s', (type) => {

@@ -1,9 +1,5 @@
 import type Stripe from 'stripe';
-import type {
-  BillingPeriod,
-  ReaderPayment,
-  ReaderPaymentStatus,
-} from '../generated/prisma/client.js';
+import type { BillingPeriod, ReaderPayment, ReaderPaymentStatus } from '../generated/prisma/client.js';
 
 const STATUSES: Partial<Record<string, ReaderPaymentStatus>> = {
   open: 'OPEN',
@@ -11,21 +7,20 @@ const STATUSES: Partial<Record<string, ReaderPaymentStatus>> = {
   uncollectible: 'UNCOLLECTIBLE',
   void: 'VOID',
 };
+const YEARLY_MIN_SECONDS = 32 * 86_400;
 
 export type PaymentState = Pick<
   ReaderPayment,
   | 'stripeInvoiceId' | 'status' | 'amountCents' | 'refundedCents' | 'currency'
   | 'periodStart' | 'periodEnd' | 'attemptCount' | 'nextAttemptAt' | 'invoicedAt' | 'paidAt'
 > & {
-  /** From the invoice line's price when Stripe sends it; otherwise copied from the subscription. */
+  /** Derived from the chosen non-proration subscription line (>32 days = YEARLY); otherwise null. */
   billingPeriod: BillingPeriod | null;
 };
 
 export type InvoiceLineFacts = {
   period: { start: number; end: number };
   parent?: { type: string; subscription_item_details?: { proration?: boolean } | null } | null;
-  subscription?: string | { id: string } | null;
-  pricing?: { price_details?: { price: string | { recurring: { interval: string } | null } } } | null;
 };
 
 export type InvoicePaymentFacts = {
@@ -55,21 +50,18 @@ export type ChargeFacts = Pick<Stripe.Charge, 'id' | 'amount_refunded'> & {
 const date = (seconds: number | null | undefined) => (seconds ? new Date(seconds * 1000) : null);
 const idOf = (value: string | { id: string } | null | undefined) =>
   typeof value === 'string' ? value : value?.id;
+const isProration = (line: InvoiceLineFacts | undefined) =>
+  line?.parent?.subscription_item_details?.proration ?? false;
 
 /** The subscription line that ends last: invoice.period_start/end is the previous period. */
 function subscriptionLine(lines: InvoiceLineFacts[]) {
   let chosen: InvoiceLineFacts | undefined;
   for (const line of lines) {
-    const isSub = line.parent
-      ? line.parent.type === 'subscription_item_details'
-      : line.subscription != null;
-    if (!isSub) continue;
-    const proration = line.parent?.subscription_item_details?.proration ?? false;
-    const chosenProration = chosen?.parent?.subscription_item_details?.proration ?? false;
+    if (line.parent?.type !== 'subscription_item_details') continue;
     if (
       !chosen ||
       line.period.end > chosen.period.end ||
-      (line.period.end === chosen.period.end && !proration && chosenProration)
+      (line.period.end === chosen.period.end && !isProration(line) && isProration(chosen))
     ) {
       chosen = line;
     }
@@ -77,17 +69,8 @@ function subscriptionLine(lines: InvoiceLineFacts[]) {
   return chosen;
 }
 
-function lineBillingPeriod(line: InvoiceLineFacts | undefined): BillingPeriod | null {
-  const price = line?.pricing?.price_details?.price;
-  const interval = typeof price === 'object' && price !== null ? price.recurring?.interval : undefined;
-  return interval === 'year' ? 'YEARLY' : interval === 'month' ? 'MONTHLY' : null;
-}
-
 /** Maps a subscription's Stripe invoices and customer charges into rows we save. */
-export function paymentStates(
-  invoices: InvoiceFacts[],
-  charges: ChargeFacts[] = [],
-): PaymentState[] {
+export function paymentStates(invoices: InvoiceFacts[], charges: ChargeFacts[] = []): PaymentState[] {
   const refundedByIntent = new Map<string, number>();
   const refundedByCharge = new Map<string, number>();
   for (const charge of charges) {
@@ -102,8 +85,6 @@ export function paymentStates(
     const status = invoice.status ? STATUSES[invoice.status] : undefined;
     if (!status) continue;
     const amountCents = status === 'PAID' ? invoice.amount_paid : invoice.amount_due;
-    // Free-trial and other $0 invoices have nothing to pay. Voided rows stay so a saved open row can update.
-    if (amountCents <= 0 && status !== 'VOID') continue;
 
     let refundedCents = 0;
     const seenIntents = new Set<string>();
@@ -121,10 +102,13 @@ export function paymentStates(
     }
 
     const line = subscriptionLine(invoice.lines.data);
+    const billingPeriod: BillingPeriod | null =
+      line && !isProration(line)
+        ? line.period.end - line.period.start > YEARLY_MIN_SECONDS ? 'YEARLY' : 'MONTHLY'
+        : null;
     results.push({
       stripeInvoiceId: invoice.id, status, amountCents, refundedCents,
-      currency: invoice.currency.toUpperCase(),
-      billingPeriod: lineBillingPeriod(line),
+      currency: invoice.currency.toUpperCase(), billingPeriod,
       periodStart: date(line?.period.start), periodEnd: date(line?.period.end),
       attemptCount: invoice.attempt_count, nextAttemptAt: date(invoice.next_payment_attempt),
       invoicedAt: new Date(invoice.created * 1000), paidAt: date(invoice.status_transitions.paid_at),

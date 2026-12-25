@@ -1,5 +1,5 @@
 import { INestApplication } from '@nestjs/common';
-import type { ConfigService } from '@nestjs/config';
+import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import Stripe from 'stripe';
@@ -14,6 +14,7 @@ import {
   type ChargeFacts,
   type InvoiceFacts,
 } from '../src/payments/reader-payment-state.js';
+import { ReaderPaymentsService } from '../src/payments/reader-payments.service.js';
 import {
   ENDED_SYNC_DAYS,
   ReaderPaymentsSyncService,
@@ -21,6 +22,7 @@ import {
   SYNC_RETRY_MS,
 } from '../src/payments/reader-payments-sync.service.js';
 import type { SubscriptionState } from '../src/payments/reader-subscription-state.js';
+import { ReaderSubscriptionsService } from '../src/payments/reader-subscriptions.service.js';
 import { StripeGateway, type CheckoutPage } from '../src/payments/stripe-gateway.js';
 import type { StripeState } from '../src/payments/stripe-state.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
@@ -46,6 +48,9 @@ class FakeStripe extends StripeGateway {
   down = false;
   paymentsDown = false;
   failingSubscriptions = new Set<string>();
+  readSubscriptionCalls: string[] = [];
+  readPaymentsCalls: string[] = [];
+  syncDelayMs = 0;
   /** Runs while Stripe is "answering", to test answers that arrive late. */
   whileReading: (() => Promise<void>) | null = null;
   whileReadingPayments: (() => Promise<void>) | null = null;
@@ -81,6 +86,8 @@ class FakeStripe extends StripeGateway {
     if (page.status === 'open') page.status = 'expired';
   }
   override async readSubscription(account: string, id: string) {
+    this.readSubscriptionCalls.push(id);
+    if (this.syncDelayMs) await new Promise((resolve) => setTimeout(resolve, this.syncDelayMs));
     this.check();
     if (this.failingSubscriptions.has(id)) throw apiError(502, 'stripe_unavailable', 'Down');
     const found = this.subscriptions.get(id);
@@ -91,6 +98,8 @@ class FakeStripe extends StripeGateway {
     return answer;
   }
   override async readPayments(account: string, id: string) {
+    this.readPaymentsCalls.push(id);
+    if (this.syncDelayMs) await new Promise((resolve) => setTimeout(resolve, this.syncDelayMs));
     if (this.down || this.paymentsDown || this.failingSubscriptions.has(id))
       throw apiError(502, 'stripe_unavailable', 'Down');
     const found = this.subscriptions.get(id);
@@ -116,6 +125,7 @@ class FakeStripe extends StripeGateway {
     const now = Math.floor(Date.now() / 1000);
     const { paymentIntent = `pi_${overrides.id}`, ...rest } = overrides;
     const paid = (rest.status ?? 'paid') === 'paid';
+    const periodDays = sub.state.billingPeriod === 'YEARLY' ? 365 : 30;
     const inv: InvoiceFacts = {
       status: 'paid',
       amount_paid: paid ? sub.state.priceCents : 0,
@@ -128,7 +138,7 @@ class FakeStripe extends StripeGateway {
       lines: {
         data: [
           {
-            period: { start: now, end: now + 30 * 86_400 },
+            period: { start: now, end: now + periodDays * 86_400 },
             parent: {
               type: 'subscription_item_details',
               subscription_item_details: { proration: false },
@@ -294,6 +304,9 @@ describe('Reader checkout (e2e)', () => {
     stripe.down = false;
     stripe.paymentsDown = false;
     stripe.failingSubscriptions.clear();
+    stripe.readSubscriptionCalls = [];
+    stripe.readPaymentsCalls = [];
+    stripe.syncDelayMs = 0;
     stripe.whileReading = null;
     stripe.whileReadingPayments = null;
   });
@@ -676,7 +689,7 @@ describe('Reader checkout (e2e)', () => {
         amount_paid: 0,
         amount_due: 800,
         attempt_count: 1,
-        next_payment_attempt: retryAt,
+        next_payment_attempt: null,
         status_transitions: { paid_at: null },
       });
       await deliver(paid, 'invoice.payment_failed').expect(200);
@@ -684,8 +697,24 @@ describe('Reader checkout (e2e)', () => {
         status: 'OPEN',
         amountCents: 800,
         attemptCount: 1,
-        nextAttemptAt: new Date(retryAt * 1000),
+        nextAttemptAt: null,
         paidAt: null,
+      });
+
+      // Stripe assigns next_payment_attempt in a follow-up invoice.updated event.
+      stripe.addInvoice(paid.id, {
+        id: invId,
+        status: 'open',
+        amount_paid: 0,
+        amount_due: 800,
+        attempt_count: 1,
+        next_payment_attempt: retryAt,
+        status_transitions: { paid_at: null },
+      });
+      await deliver(paid, 'invoice.updated').expect(200);
+      expect(await prisma.readerPayment.findUniqueOrThrow({ where: { stripeInvoiceId: invId } })).toMatchObject({
+        status: 'OPEN',
+        nextAttemptAt: new Date(retryAt * 1000),
       });
 
       const paidAt = Math.floor(Date.now() / 1000) + 60;
@@ -822,6 +851,107 @@ describe('Reader checkout (e2e)', () => {
       });
     });
 
+    it('rejects a stale OPEN answer after a newer VOID answer saved while no row existed', async () => {
+      const at = await site();
+      const { paid } = await paidPage(at);
+      await deliver(paid, 'checkout.session.completed').expect(200);
+
+      const invId = `in_void_race_${paid.checkoutId}`;
+      stripe.addInvoice(paid.id, {
+        id: invId,
+        status: 'open',
+        amount_paid: 0,
+        amount_due: 800,
+      });
+
+      stripe.whileReadingPayments = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        stripe.addInvoice(paid.id, {
+          id: invId,
+          status: 'void',
+          amount_paid: 0,
+          amount_due: 0,
+        });
+        await deliver(paid, 'invoice.voided').expect(200);
+      };
+      await deliver(paid, 'invoice.payment_failed').expect(200);
+
+      expect(await prisma.readerPayment.findUnique({ where: { stripeInvoiceId: invId } })).toBeNull();
+    });
+
+    it('updates a saved invoice when credited to $0 or finalized at $0, without inserting unseen $0 invoices', async () => {
+      const at = await site();
+      const { paid } = await paidPage(at);
+      await deliver(paid, 'checkout.session.completed').expect(200);
+
+      const creditedId = `in_credited_${paid.checkoutId}`;
+      const uncollectibleId = `in_zero_unc_${paid.checkoutId}`;
+      stripe.addInvoice(paid.id, { id: creditedId, status: 'open', amount_paid: 0, amount_due: 800 });
+      stripe.addInvoice(paid.id, { id: uncollectibleId, status: 'open', amount_paid: 0, amount_due: 800 });
+      await deliver(paid, 'invoice.payment_failed').expect(200);
+
+      // Credit note turns the saved OPEN invoice into PAID with 0 collected, and another into UNCOLLECTIBLE with 0 due.
+      stripe.addInvoice(paid.id, { id: creditedId, status: 'paid', amount_paid: 0, amount_due: 0 });
+      stripe.addInvoice(paid.id, { id: uncollectibleId, status: 'uncollectible', amount_paid: 0, amount_due: 0 });
+      // A never-seen $0 finalized invoice must still never be inserted.
+      const unseenZeroId = `in_unseen_zero_${paid.checkoutId}`;
+      stripe.addInvoice(paid.id, { id: unseenZeroId, status: 'paid', amount_paid: 0, amount_due: 0 });
+
+      await deliver(paid, 'invoice.paid').expect(200);
+      expect(await prisma.readerPayment.findUniqueOrThrow({ where: { stripeInvoiceId: creditedId } })).toMatchObject({
+        status: 'PAID',
+        amountCents: 0,
+      });
+      expect(await prisma.readerPayment.findUniqueOrThrow({ where: { stripeInvoiceId: uncollectibleId } })).toMatchObject({
+        status: 'UNCOLLECTIBLE',
+        amountCents: 0,
+      });
+      expect(await prisma.readerPayment.findUnique({ where: { stripeInvoiceId: unseenZeroId } })).toBeNull();
+    });
+
+    it('keeps old payments’ billingPeriod after a plan switch while labeling new payments with the new period', async () => {
+      const at = await site();
+      const { paid } = await paidPage(at, { period: 'MONTHLY' });
+      const now = Math.floor(Date.now() / 1000);
+      const firstId = `in_first_${paid.checkoutId}`;
+      const prorationId = `in_proration_${paid.checkoutId}`;
+      stripe.addInvoice(paid.id, {
+        id: prorationId,
+        status: 'paid',
+        amount_paid: 400,
+        amount_due: 400,
+        created: now + 10,
+        lines: {
+          data: [
+            {
+              period: { start: now, end: now + 15 * 86_400 },
+              parent: { type: 'subscription_item_details', subscription_item_details: { proration: true } },
+            },
+          ],
+        },
+      });
+      await deliver(paid, 'checkout.session.completed').expect(200);
+
+      // Reader switches from MONTHLY to YEARLY; refund the first monthly invoice so both old rows update.
+      change(paid, { billingPeriod: 'YEARLY', priceCents: 8000 });
+      stripe.setRefund(paid.customerId, `pi_${firstId}`, 200);
+      const yearlyId = `in_yearly_${paid.checkoutId}`;
+      stripe.addInvoice(paid.id, { id: yearlyId, created: now + 20 });
+      await deliver(paid, 'customer.subscription.updated').expect(200);
+
+      expect(await prisma.readerPayment.findUniqueOrThrow({ where: { stripeInvoiceId: firstId } })).toMatchObject({
+        billingPeriod: 'MONTHLY',
+        refundedCents: 200,
+      });
+      expect(await prisma.readerPayment.findUniqueOrThrow({ where: { stripeInvoiceId: prorationId } })).toMatchObject({
+        billingPeriod: 'MONTHLY',
+      });
+      expect(await prisma.readerPayment.findUniqueOrThrow({ where: { stripeInvoiceId: yearlyId } })).toMatchObject({
+        billingPeriod: 'YEARLY',
+        amountCents: 8000,
+      });
+    });
+
     it('still marks the reader Paid when reading payments fails, and retries cleanly', async () => {
       const at = await site();
       const { email, paid } = await paidPage(at);
@@ -894,6 +1024,90 @@ describe('Reader checkout (e2e)', () => {
 
       // Nothing left due in `at`, and long-ended stays stopped.
       expect(await syncJob.run({ publicationId: at.id })).toEqual({ synced: 0, failed: 0 });
+    });
+
+    it('daily sync job stops without calling Stripe for closed or replaced accounts, and stops retrying long-ended failures', async () => {
+      const [closedSite, replacedSite, failedOldSite] = [await site(), await site(), await site()];
+      const syncJob = app.get(ReaderPaymentsSyncService);
+
+      const { paid: closedSub } = await paidPage(closedSite);
+      const { paid: replacedSub } = await paidPage(replacedSite);
+      const { paid: failedOldSub } = await paidPage(failedOldSite);
+
+      for (const item of [closedSub, replacedSub, failedOldSub]) {
+        await deliver(item, 'checkout.session.completed').expect(200);
+      }
+
+      const now = Date.now();
+      const dueAt = new Date(now - 60_000);
+      await prisma.stripeAccount.update({
+        where: { stripeAccountId: closedSite.stripeAccountId },
+        data: { status: 'CLOSED' },
+      });
+      await prisma.stripeAccount.update({
+        where: { stripeAccountId: replacedSite.stripeAccountId },
+        data: { stripeAccountId: `${replacedSite.stripeAccountId}_new` },
+      });
+      await prisma.readerSubscription.update({
+        where: { stripeSubscriptionId: failedOldSub.id },
+        data: { status: 'CANCELED', endedAt: new Date(now - (ENDED_SYNC_DAYS + 1) * SYNC_INTERVAL_MS) },
+      });
+      stripe.failingSubscriptions.add(failedOldSub.id);
+
+      await prisma.readerSubscription.updateMany({
+        where: { stripeSubscriptionId: { in: [closedSub.id, replacedSub.id, failedOldSub.id] } },
+        data: { nextCheckAt: dueAt },
+      });
+      stripe.readSubscriptionCalls = [];
+      stripe.readPaymentsCalls = [];
+
+      expect(await syncJob.run({ publicationId: closedSite.id })).toEqual({ synced: 0, failed: 0 });
+      expect(await syncJob.run({ publicationId: replacedSite.id })).toEqual({ synced: 0, failed: 0 });
+      expect(await syncJob.run({ publicationId: failedOldSite.id })).toEqual({ synced: 0, failed: 1 });
+
+      expect(stripe.readSubscriptionCalls).toEqual([failedOldSub.id]);
+      expect(stripe.readPaymentsCalls).toEqual([]);
+
+      const rows = await prisma.readerSubscription.findMany({
+        where: { stripeSubscriptionId: { in: [closedSub.id, replacedSub.id, failedOldSub.id] } },
+      });
+      expect(rows.map((r) => r.nextCheckAt)).toEqual([null, null, null]);
+    });
+
+    it('two concurrent sync workers never process the same subscription twice', async () => {
+      const at = await site();
+      const workerA = app.get(ReaderPaymentsSyncService);
+      const workerB = new ReaderPaymentsSyncService(
+        prisma,
+        stripe,
+        app.get(ReaderSubscriptionsService),
+        app.get(ReaderPaymentsService),
+        app.get(ConfigService),
+      );
+
+      const subs = [await paidPage(at), await paidPage(at), await paidPage(at)];
+      for (const { paid } of subs) {
+        await deliver(paid, 'checkout.session.completed').expect(200);
+      }
+
+      await prisma.readerSubscription.updateMany({
+        where: { publicationId: at.id },
+        data: { nextCheckAt: new Date(Date.now() - 60_000) },
+      });
+      stripe.readSubscriptionCalls = [];
+      stripe.readPaymentsCalls = [];
+      stripe.syncDelayMs = 25;
+
+      const [resA, resB] = await Promise.all([
+        workerA.run({ publicationId: at.id }),
+        workerB.run({ publicationId: at.id }),
+      ]);
+
+      expect(resA.synced + resB.synced).toBe(3);
+      expect(resA.failed + resB.failed).toBe(0);
+      const expected = subs.map(({ paid }) => paid.id).sort();
+      expect([...stripe.readSubscriptionCalls].sort()).toEqual(expected);
+      expect([...stripe.readPaymentsCalls].sort()).toEqual(expected);
     });
   });
 });

@@ -10,9 +10,7 @@ import { ReaderSubscriptionsService } from './reader-subscriptions.service.js';
 import { StripeGateway } from './stripe-gateway.js';
 
 const MINUTE = 60_000;
-/** Subscriptions per pass. The rest wait for the next one, oldest first. */
 const BATCH = 20;
-/** How long a worker holds its claim before another replica may retry a crashed pass. */
 const CLAIM_MS = 10 * MINUTE;
 export const SYNC_INTERVAL_MS = 24 * 60 * MINUTE;
 export const SYNC_RETRY_MS = 60 * MINUTE;
@@ -29,16 +27,17 @@ function errorCode(error: unknown): string {
   return error instanceof Error ? error.name : 'unknown';
 }
 
-/** When to check this subscription again after a successful sync, or null once it is long ended. */
+/** When to check this subscription again, or null once it is long ended. */
 export function nextCheckAtFor(
   subscription: { status: ReaderSubscriptionStatus; endedAt: Date | null },
   now: Date,
+  intervalMs = SYNC_INTERVAL_MS,
 ): Date | null {
   if (ENDED_STATUSES.includes(subscription.status)) {
     const { endedAt } = subscription;
     if (!endedAt || now.getTime() - endedAt.getTime() >= ENDED_SYNC_DAYS * SYNC_INTERVAL_MS) return null;
   }
-  return new Date(now.getTime() + SYNC_INTERVAL_MS);
+  return new Date(now.getTime() + intervalMs);
 }
 
 /**
@@ -77,17 +76,31 @@ export class ReaderPaymentsSyncService {
     if (this.running || !this.stripe.available) return result;
     this.running = true;
     try {
-      const now = new Date();
-      const leaseUntil = new Date(now.getTime() + CLAIM_MS);
-      for (const row of await this.claim(now, leaseUntil, scope?.publicationId)) {
+      const seen = new Set<string>();
+      for (let i = 0; i < BATCH; i++) {
+        const now = new Date();
+        const leaseUntil = new Date(now.getTime() + CLAIM_MS);
+        const row = await this.claimOne(now, leaseUntil, seen, scope?.publicationId);
+        if (!row) break;
+        seen.add(row.id);
         try {
+          const account = await this.prisma.stripeAccount.findUnique({
+            where: { stripeAccountId: row.stripeAccountId },
+            select: { status: true },
+          });
+          if (!account || account.status === 'CLOSED') {
+            await this.setNextCheckAt(row.id, leaseUntil, null);
+            continue;
+          }
           await this.subscriptions.sync(row.stripeAccountId, row.stripeSubscriptionId);
           await this.payments.sync(row.stripeAccountId, row.stripeSubscriptionId);
-          await this.scheduleNext(row.id, leaseUntil);
+          await this.scheduleNext(row.id, leaseUntil, SYNC_INTERVAL_MS);
           result.synced++;
         } catch (error) {
           this.logger.warn(`Reader subscription ${row.id} sync failed: ${errorCode(error)}`);
-          await this.postpone(row.id, leaseUntil);
+          await this.scheduleNext(row.id, leaseUntil, SYNC_RETRY_MS).catch((failure) => {
+            this.logger.error(`Reader subscription ${row.id}: couldn't save the retry time: ${errorCode(failure)}`);
+          });
           result.failed++;
         }
       }
@@ -97,39 +110,35 @@ export class ReaderPaymentsSyncService {
     }
   }
 
-  /** Claims a batch in one statement so no transaction stays open during Stripe calls. */
-  private claim(now: Date, leaseUntil: Date, publicationId?: string) {
+  /** Claims one due row so no transaction stays open during Stripe calls. */
+  private async claimOne(now: Date, leaseUntil: Date, seen: ReadonlySet<string>, publicationId?: string) {
     const scope = publicationId ? Prisma.sql`AND publication_id = ${publicationId}::uuid` : Prisma.empty;
-    return this.prisma.$queryRaw<Claimed[]>`
+    const skip = seen.size
+      ? Prisma.sql`AND id NOT IN (${Prisma.join([...seen].map((id) => Prisma.sql`${id}::uuid`))})`
+      : Prisma.empty;
+    const [row] = await this.prisma.$queryRaw<Claimed[]>`
       UPDATE reader_subscriptions SET next_check_at = ${leaseUntil}
-      WHERE id IN (
+      WHERE id = (
         SELECT id FROM reader_subscriptions
-        WHERE next_check_at IS NOT NULL AND next_check_at <= ${now} ${scope}
-        ORDER BY next_check_at ASC, id ASC LIMIT ${BATCH} FOR UPDATE SKIP LOCKED
+        WHERE next_check_at IS NOT NULL AND next_check_at <= ${now} ${scope} ${skip}
+        ORDER BY next_check_at ASC, id ASC LIMIT 1 FOR UPDATE SKIP LOCKED
       )
       RETURNING id, stripe_account_id AS "stripeAccountId", stripe_subscription_id AS "stripeSubscriptionId"`;
+    return row;
   }
 
-  private async scheduleNext(id: string, leaseUntil: Date) {
+  private async scheduleNext(id: string, leaseUntil: Date, intervalMs: number) {
     const sub = await this.prisma.readerSubscription.findUnique({
       where: { id },
       select: { status: true, endedAt: true },
     });
-    if (!sub) return;
-    await this.prisma.readerSubscription.updateMany({
-      where: { id, nextCheckAt: leaseUntil },
-      data: { nextCheckAt: nextCheckAtFor(sub, new Date()) },
-    });
+    if (sub) await this.setNextCheckAt(id, leaseUntil, nextCheckAtFor(sub, new Date(), intervalMs));
   }
 
-  private async postpone(id: string, leaseUntil: Date) {
-    try {
-      await this.prisma.readerSubscription.updateMany({
-        where: { id, nextCheckAt: leaseUntil },
-        data: { nextCheckAt: new Date(Date.now() + SYNC_RETRY_MS) },
-      });
-    } catch (failure) {
-      this.logger.error(`Reader subscription ${id}: couldn't save the retry time: ${errorCode(failure)}`);
-    }
+  private setNextCheckAt(id: string, leaseUntil: Date, nextCheckAt: Date | null) {
+    return this.prisma.readerSubscription.updateMany({
+      where: { id, nextCheckAt: leaseUntil },
+      data: { nextCheckAt },
+    });
   }
 }

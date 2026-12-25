@@ -52,33 +52,30 @@ export class ReaderPaymentsService {
     payments: PaymentState[],
     askedAt: Date,
   ) {
-    const toInsert: Prisma.ReaderPaymentCreateManyInput[] = [];
-    const toUpdate: { stripeInvoiceId: string; data: Prisma.ReaderPaymentUpdateManyMutationInput }[] = [];
-
-    for (const { stripeInvoiceId, billingPeriod, ...rest } of payments) {
-      const copy = { ...rest, billingPeriod: billingPeriod ?? subscription.billingPeriod, checkedAt: askedAt };
-      // Never insert a $0 or never-seen voided invoice; a saved invoice that is later voided still updates.
-      if (rest.amountCents > 0 && rest.status !== 'VOID') {
-        toInsert.push({ ...copy, publicationId: subscription.publicationId, subscriptionId: subscription.id, stripeInvoiceId });
-      }
-      if (rest.amountCents > 0 || rest.status === 'VOID') toUpdate.push({ stripeInvoiceId, data: copy });
-    }
-    if (!toInsert.length && !toUpdate.length) return;
-    // Fixed lock order prevents deadlocks when two deliveries arrive together.
-    toUpdate.sort((a, b) => a.stripeInvoiceId.localeCompare(b.stripeInvoiceId));
-
     await this.prisma.$transaction(async (tx) => {
-      if (toInsert.length) {
-        // Skipped when the same message, delivered twice, was saved while we waited.
-        await tx.readerPayment.createMany({ data: toInsert, skipDuplicates: true });
-      }
-      // An answer to an earlier question never replaces a later one.
-      for (const { stripeInvoiceId, data } of toUpdate) {
-        await tx.readerPayment.updateMany({
-          where: { stripeInvoiceId, subscriptionId: subscription.id, checkedAt: { lte: askedAt } },
+      // Serializes writes for this subscription and rejects answers older than one already saved.
+      const { count } = await tx.readerSubscription.updateMany({
+        where: { id: subscription.id, OR: [{ paymentsCheckedAt: null }, { paymentsCheckedAt: { lt: askedAt } }] },
+        data: { paymentsCheckedAt: askedAt },
+      });
+      if (count === 0) return;
+
+      const toInsert: Prisma.ReaderPaymentCreateManyInput[] = [];
+      for (const { stripeInvoiceId, billingPeriod, ...rest } of payments) {
+        const data = { ...rest, checkedAt: askedAt };
+        const { count: updated } = await tx.readerPayment.updateMany({
+          where: { stripeInvoiceId, subscriptionId: subscription.id },
           data,
         });
+        // Never insert a $0 or never-seen voided invoice; saved ones were updated above.
+        if (updated === 0 && rest.amountCents > 0 && rest.status !== 'VOID') {
+          toInsert.push({
+            ...data, publicationId: subscription.publicationId, subscriptionId: subscription.id,
+            stripeInvoiceId, billingPeriod: billingPeriod ?? subscription.billingPeriod,
+          });
+        }
       }
+      if (toInsert.length) await tx.readerPayment.createMany({ data: toInsert, skipDuplicates: true });
     });
   }
 }

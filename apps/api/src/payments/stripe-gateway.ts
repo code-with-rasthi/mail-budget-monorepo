@@ -49,14 +49,12 @@ async function collect<T>(list: AsyncIterable<T>): Promise<T[]> {
 }
 
 /** Which subscription or customer a message is about. Its other contents may be old, so they are not used. */
-function subject(
-  event: Stripe.Event,
-): Pick<StripeWebhookEvent, 'subscriptionId' | 'customerId' | 'checkoutId'> {
+function subject(event: Stripe.Event): Pick<StripeWebhookEvent, 'subscriptionId' | 'customerId' | 'checkoutId'> {
   switch (event.type) {
     case 'checkout.session.completed': {
       const { subscription, metadata } = event.data.object;
       return {
-        subscriptionId: idOf(subscription),
+        subscriptionId: typeof subscription === 'string' ? subscription : subscription?.id,
         checkoutId: metadata?.[CHECKOUT_ID],
       };
     }
@@ -70,6 +68,7 @@ function subject(
     }
     case 'invoice.paid':
     case 'invoice.payment_failed':
+    case 'invoice.updated':
     case 'invoice.voided':
     case 'invoice.marked_uncollectible': {
       return { subscriptionId: idOf(event.data.object.parent?.subscription_details?.subscription) };
@@ -256,42 +255,43 @@ export class StripeGateway {
     subscriptionId: string,
   ): Promise<PaymentState[] | null> {
     return this.call(async (stripe) => {
+      let invoices: Stripe.Invoice[];
       try {
-        const invoices = await collect(
+        invoices = await collect(
           stripe.invoices.list(
             { subscription: subscriptionId, limit: 100, expand: ['data.payments'] },
             { stripeAccount },
           ),
         );
-        for (const invoice of invoices) {
-          if (invoice.payments?.has_more) {
-            invoice.payments.data = await collect(
-              stripe.invoicePayments.list({ invoice: invoice.id, limit: 100 }, { stripeAccount }),
-            );
-          }
-          if (invoice.lines.has_more) {
-            invoice.lines.data = await collect(
-              stripe.invoices.listLineItems(invoice.id, { limit: 100 }, { stripeAccount }),
-            );
-          }
-        }
-        const customers = new Set(
-          invoices
-            .filter((i) => i.status === 'paid' && i.amount_paid > 0)
-            .map((i) => idOf(i.customer))
-            .filter((id): id is string => Boolean(id)),
-        );
-        const charges: Stripe.Charge[] = [];
-        for (const customer of customers) {
-          charges.push(
-            ...(await collect(stripe.charges.list({ customer, limit: 100 }, { stripeAccount }))),
-          );
-        }
-        return paymentStates(invoices, charges);
       } catch (err) {
         if (err instanceof Stripe.errors.StripeError && err.code === 'resource_missing') return null;
         throw err;
       }
+      for (const invoice of invoices) {
+        if (invoice.payments?.has_more) {
+          invoice.payments.data = await collect(
+            stripe.invoicePayments.list({ invoice: invoice.id, limit: 100 }, { stripeAccount }),
+          );
+        }
+        if (invoice.lines.has_more) {
+          invoice.lines.data = await collect(
+            stripe.invoices.listLineItems(invoice.id, { limit: 100 }, { stripeAccount }),
+          );
+        }
+      }
+      const customers = new Set(
+        invoices
+          .filter((i) => i.status === 'paid' && i.amount_paid > 0)
+          .map((i) => idOf(i.customer))
+          .filter((id): id is string => Boolean(id)),
+      );
+      const charges: Stripe.Charge[] = [];
+      for (const customer of customers) {
+        charges.push(
+          ...(await collect(stripe.charges.list({ customer, limit: 100 }, { stripeAccount }))),
+        );
+      }
+      return paymentStates(invoices, charges);
     });
   }
 

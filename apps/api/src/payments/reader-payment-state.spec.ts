@@ -4,11 +4,17 @@ import {
   type InvoiceFacts,
   type InvoiceLineFacts,
 } from './reader-payment-state.js';
-import { ENDED_SYNC_DAYS, nextCheckAtFor, SYNC_INTERVAL_MS } from './reader-payments-sync.service.js';
+import {
+  ENDED_SYNC_DAYS,
+  nextCheckAtFor,
+  SYNC_INTERVAL_MS,
+  SYNC_RETRY_MS,
+} from './reader-payments-sync.service.js';
 
+const DAY = 86_400;
 const T0 = 1_700_000_000;
 const T1 = 1_702_592_000;
-const T2 = 1_705_270_400;
+const T2 = 1_705_270_400; // T1 + 31 days
 
 const subLine = (
   start = T1,
@@ -17,7 +23,6 @@ const subLine = (
 ): InvoiceLineFacts => ({
   period: { start, end },
   parent: { type: 'subscription_item_details', subscription_item_details: { proration: false } },
-  pricing: { price_details: { price: 'price_1' } },
   ...extra,
 });
 
@@ -52,7 +57,7 @@ describe('paymentStates', () => {
         amountCents: 800,
         refundedCents: 0,
         currency: 'USD',
-        billingPeriod: null,
+        billingPeriod: 'MONTHLY',
         periodStart: new Date(T1 * 1000),
         periodEnd: new Date(T2 * 1000),
         attemptCount: 1,
@@ -63,32 +68,34 @@ describe('paymentStates', () => {
     ]);
   });
 
-  it('reads billingPeriod from an expanded line price when Stripe includes it', () => {
-    const [yearly] = paymentStates([
+  it('derives billingPeriod from the chosen non-proration subscription line (>32 days = YEARLY)', () => {
+    const mapped = paymentStates([
+      invoice({ id: 'in_32d', lines: { data: [subLine(T1, T1 + 32 * DAY)] } }),
+      invoice({ id: 'in_33d', lines: { data: [subLine(T1, T1 + 33 * DAY)] } }),
+      invoice({ id: 'in_year', lines: { data: [subLine(T1, T1 + 365 * DAY)] } }),
       invoice({
+        id: 'in_proration',
         lines: {
           data: [
-            subLine(T1, T2, {
-              pricing: { price_details: { price: { recurring: { interval: 'year' } } } },
+            subLine(T1, T1 + 365 * DAY, {
+              parent: { type: 'subscription_item_details', subscription_item_details: { proration: true } },
             }),
           ],
         },
       }),
+      invoice({
+        id: 'in_no_sub_line',
+        lines: { data: [{ period: { start: T1, end: T1 + 365 * DAY }, parent: { type: 'invoice_item_details' } }] },
+      }),
     ]);
-    expect(yearly.billingPeriod).toBe('YEARLY');
 
-    const [monthly] = paymentStates([
-      invoice({
-        lines: {
-          data: [
-            subLine(T1, T2, {
-              pricing: { price_details: { price: { recurring: { interval: 'month' } } } },
-            }),
-          ],
-        },
-      }),
+    expect(mapped.map(({ stripeInvoiceId, billingPeriod }) => [stripeInvoiceId, billingPeriod])).toEqual([
+      ['in_32d', 'MONTHLY'],
+      ['in_33d', 'YEARLY'],
+      ['in_year', 'YEARLY'],
+      ['in_proration', null],
+      ['in_no_sub_line', null],
     ]);
-    expect(monthly.billingPeriod).toBe('MONTHLY');
   });
 
   it('uses amount_due for open, uncollectible and void invoices, and keeps retry timing', () => {
@@ -99,7 +106,7 @@ describe('paymentStates', () => {
         amount_paid: 0,
         amount_due: 800,
         attempt_count: 2,
-        next_payment_attempt: T1 + 86_400,
+        next_payment_attempt: T1 + DAY,
         status_transitions: { paid_at: null },
       }),
       invoice({
@@ -124,7 +131,7 @@ describe('paymentStates', () => {
         status: 'OPEN',
         amountCents: 800,
         attemptCount: 2,
-        nextAttemptAt: new Date((T1 + 86_400) * 1000),
+        nextAttemptAt: new Date((T1 + DAY) * 1000),
         paidAt: null,
       },
       {
@@ -144,14 +151,16 @@ describe('paymentStates', () => {
     ]);
   });
 
-  it('skips drafts and $0 trial invoices', () => {
-    expect(
-      paymentStates([
-        invoice({ id: 'in_draft', status: 'draft' }),
-        invoice({ id: 'in_trial', status: 'paid', amount_paid: 0, amount_due: 0 }),
-        invoice({ id: 'in_zero_open', status: 'open', amount_paid: 0, amount_due: 0 }),
-      ]),
-    ).toEqual([]);
+  it('skips drafts and keeps finalized $0 invoices so saved rows can update', () => {
+    const mapped = paymentStates([
+      invoice({ id: 'in_draft', status: 'draft' }),
+      invoice({ id: 'in_credited', status: 'paid', amount_paid: 0, amount_due: 0 }),
+      invoice({ id: 'in_zero_open', status: 'open', amount_paid: 0, amount_due: 0 }),
+    ]);
+    expect(mapped.map(({ stripeInvoiceId, status, amountCents }) => [stripeInvoiceId, status, amountCents])).toEqual([
+      ['in_credited', 'PAID', 0],
+      ['in_zero_open', 'OPEN', 0],
+    ]);
   });
 
   it('picks the subscription line that ends last and ignores non-subscription lines', () => {
@@ -212,9 +221,12 @@ describe('paymentStates', () => {
 describe('nextCheckAtFor', () => {
   const now = new Date('2026-06-01T12:00:00Z');
 
-  it('schedules active and recently ended subscriptions a day later', () => {
+  it('schedules active and recently ended subscriptions using the given interval', () => {
     expect(nextCheckAtFor({ status: 'ACTIVE', endedAt: null }, now)).toEqual(
       new Date(now.getTime() + SYNC_INTERVAL_MS),
+    );
+    expect(nextCheckAtFor({ status: 'ACTIVE', endedAt: null }, now, SYNC_RETRY_MS)).toEqual(
+      new Date(now.getTime() + SYNC_RETRY_MS),
     );
     const endedRecently = new Date(now.getTime() - (ENDED_SYNC_DAYS - 1) * SYNC_INTERVAL_MS);
     expect(nextCheckAtFor({ status: 'CANCELED', endedAt: endedRecently }, now)).toEqual(
@@ -222,9 +234,10 @@ describe('nextCheckAtFor', () => {
     );
   });
 
-  it('stops checking subscriptions ended 30 or more days ago', () => {
+  it('stops checking subscriptions ended 30 or more days ago, including on retries', () => {
     const endedLongAgo = new Date(now.getTime() - ENDED_SYNC_DAYS * SYNC_INTERVAL_MS);
     expect(nextCheckAtFor({ status: 'CANCELED', endedAt: endedLongAgo }, now)).toBeNull();
+    expect(nextCheckAtFor({ status: 'CANCELED', endedAt: endedLongAgo }, now, SYNC_RETRY_MS)).toBeNull();
     expect(nextCheckAtFor({ status: 'INCOMPLETE_EXPIRED', endedAt: null }, now)).toBeNull();
   });
 });
