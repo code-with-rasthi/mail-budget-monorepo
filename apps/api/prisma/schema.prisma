@@ -155,6 +155,7 @@ model User {
   invitationsSent     Invitation[]        @relation("InvitationInvitedBy")
   invitationsAccepted Invitation[]        @relation("InvitationAcceptedBy")
   assetsUploaded      Asset[]
+  stripeAccount       StripeAccount?
 
   @@map("users")
 }
@@ -253,6 +254,7 @@ model Publication {
   formReceivers   FormReceiver[]
   formReceiverConfirmations FormReceiverConfirmation[]
   formNotifications FormNotification[]
+  paidPlans       PaidPlan[]
 
   @@map("publications")
 }
@@ -1364,4 +1366,55 @@ model ImportedItem {
 
   @@unique([publicationId, kind, sourceId])
   @@map("imported_items")
+}
+
+// ───────────── Subscriber payments ─────────────
+
+enum StripeAccountStatus {
+  NEEDS_INFORMATION // Stripe is waiting for the owner
+  IN_REVIEW // the owner sent everything; Stripe is checking it
+  READY // can take card payments
+  CLOSED // closed or disconnected; connecting again makes a new account
+}
+
+/// Where an owner's subscriber payments go: one Stripe connected account per person,
+/// shared by every publication they own. Stripe is the source; this is the last known state.
+model StripeAccount {
+  userId          String              @id @map("user_id") @db.Uuid
+  stripeAccountId String              @unique @map("stripe_account_id") // acct_…
+  country         String // chosen when connecting; Stripe can't change it later
+  status          StripeAccountStatus @default(NEEDS_INFORMATION)
+  informationDue  Boolean             @default(true) @map("information_due") // can be true while READY
+  checkedAt       DateTime            @map("checked_at") @db.Timestamptz(3) // when Stripe was asked; older answers never replace newer ones
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // Restrict: money may still be on its way through this account.
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@map("stripe_accounts")
+}
+
+enum PaidPlanStatus {
+  DRAFT
+  LIVE
+}
+
+model PaidPlan {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  publicationId String         @map("publication_id") @db.Uuid
+  name          String         @default("") // a draft may be unfinished
+  monthlyCents  Int?           @map("monthly_cents")
+  yearlyCents   Int?           @map("yearly_cents")
+  currency      String         @default("USD")
+  benefits      String[]
+  trialDays     Int            @default(0) @map("trial_days") // 0, 7 or 14
+  status        PaidPlanStatus @default(DRAFT)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@index([publicationId, createdAt])
+  @@map("paid_plans")
 }

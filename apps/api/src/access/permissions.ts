@@ -39,9 +39,11 @@ const MATRIX = {
   'subscribers.export': ADMINS,
   'subscribers.exportRecords': ADMINS,
   'subscribers.remove': ADMINS, // bulk-unsubscribe or permanently delete subscribers
+  'plans.manage': ADMINS, // paid plans, and seeing whether Stripe is connected
 
   'publication.delete': OWNER,
   'publication.transfer': OWNER,
+  'payments.connect': OWNER, // their own Stripe account receives the money
 } as const satisfies Record<string, readonly MemberRole[]>;
 
 export type Permission = keyof typeof MATRIX;

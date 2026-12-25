@@ -47,6 +47,8 @@ export interface ApiPublication {
   onboardingCompletedAt: string | null;
   role: string;
   permissions: string[];
+  /** Absent from an API that doesn't know payments yet. */
+  paymentsAvailable?: boolean;
 }
 
 /** "Café Weekly!" → "cafe-weekly", trimmed to the API's 40-character limit. */
