@@ -254,6 +254,7 @@ model Publication {
   formReceivers   FormReceiver[]
   formReceiverConfirmations FormReceiverConfirmation[]
   formNotifications FormNotification[]
+  paidPlans       PaidPlan[]
 
   @@map("publications")
 }
@@ -1392,4 +1393,28 @@ model StripeAccount {
   user User @relation(fields: [userId], references: [id], onDelete: Restrict)
 
   @@map("stripe_accounts")
+}
+
+enum PaidPlanStatus {
+  DRAFT
+  LIVE
+}
+
+model PaidPlan {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  publicationId String         @map("publication_id") @db.Uuid
+  name          String         @default("") // a draft may be unfinished
+  monthlyCents  Int?           @map("monthly_cents")
+  yearlyCents   Int?           @map("yearly_cents")
+  currency      String         @default("USD")
+  benefits      String[]
+  trialDays     Int            @default(0) @map("trial_days") // 0, 7 or 14
+  status        PaidPlanStatus @default(DRAFT)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@index([publicationId, createdAt])
+  @@map("paid_plans")
 }

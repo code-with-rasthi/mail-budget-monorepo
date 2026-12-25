@@ -56,6 +56,12 @@ export class StripeAccountsService {
     };
   }
 
+  /** Asks Stripe now, and fails if it can't be reached. */
+  async isReady(publicationId: string) {
+    const account = await this.find(await ownerOf(this.prisma, publicationId));
+    return !!account && (await this.refresh(account)).status === 'READY';
+  }
+
   /** Starts onboarding on Stripe's page, or continues it with the same account. */
   async connect({ publicationId, userId }: Membership, input: ConnectInput) {
     if ((await ownerOf(this.prisma, publicationId)) !== userId)
@@ -67,6 +73,7 @@ export class StripeAccountsService {
         this.config.get('WEB_ORIGIN', { infer: true }),
       );
       url.searchParams.set('stripe', stripe);
+      if (input.planId) url.searchParams.set('plan', input.planId);
       return url.toString();
     };
     return {
