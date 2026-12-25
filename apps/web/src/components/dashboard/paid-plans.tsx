@@ -12,6 +12,7 @@ import {
 import { connectStripe, deletePlan, getPayments, listPlans, savePlan, setPlanLive } from "@/dashboard/paid-plans-api";
 import { ApiError } from "@/lib/api";
 import { Icon } from "./icon";
+import { PlanLocked, usePublinnPlan } from "./publinn-plan";
 import { Button, Empty, Modal, Panel } from "./ui";
 import { PaidPlanEditor, PaidPlanGlyph, ReaderCard } from "./paid-plan-editor";
 import { ReaderPagePreview } from "./paid-plan-management-dialogs";
@@ -26,7 +27,7 @@ const sampleReaders = 12480;
 const priceOptions = [5, 8, 12, 20];
 const stepDescriptions = ["A name, a price and what readers get.", "Stripe sends the money to your bank.", "See what readers will see, then turn it on."];
 
-function Start({ onStart }: { onStart: () => void }) {
+function Start({ onStart, locked }: { onStart: () => void; locked: boolean }) {
   const [conversion, setConversion] = useState(2);
   const [price, setPrice] = useState(8);
   const { payingReaders, monthlyEarnings } = estimateEarnings(sampleReaders, conversion, price);
@@ -40,7 +41,7 @@ function Start({ onStart }: { onStart: () => void }) {
         <Detail icon="star" title="Check and go live" text={stepDescriptions[2]} />
       </div>
       <div className={css.startAction}>
-        <Button variant="primary" className={css.action} onClick={onStart}>Make my plan</Button>
+        <Button variant="primary" className={css.action} disabled={locked} onClick={onStart}>Make my plan</Button>
       </div>
     </div>
     <aside className={css.calculator} aria-labelledby="earnings-heading">
@@ -74,11 +75,11 @@ function StepDot({ index, current }: { index: number; current: Step }) {
   </span>;
 }
 
-function Review({ draft, live, payments, busy, onBack, onEdit, onSave, onLive }: {
-  draft: PlanDraft; live: boolean; payments: Payments; busy: boolean;
+function Review({ draft, live, payments, busy, locked, onBack, onEdit, onSave, onLive }: {
+  draft: PlanDraft; live: boolean; payments: Payments; busy: boolean; locked: boolean;
   onBack: () => void; onEdit: () => void; onSave: () => void; onLive: () => void;
 }) {
-  const ready = payments.available && payments.status === "READY";
+  const ready = payments.available && payments.status === "READY" && !locked;
   return <div className={css.split}>
     <Panel className={css.panel}>
       <h2>Last look</h2>
@@ -91,7 +92,8 @@ function Review({ draft, live, payments, busy, onBack, onEdit, onSave, onLive }:
       </dl>
       <p className={css.hint}><Icon name="info" size={16} />{ready
         ? "You can turn a live plan back into a draft at any time."
-        : "You can go live when Stripe is ready to take payments."}</p>
+        : locked ? "You can go live when your Publinn plan includes paid plans."
+          : "You can go live when Stripe is ready to take payments."}</p>
       <div className={css.footer}>
         <Button className={css.action} disabled={busy} onClick={onBack}>Back</Button>
         {!live && ready && <Button className={css.action} disabled={busy} onClick={onSave}>Save draft</Button>}
@@ -150,6 +152,7 @@ function PaidPlans({ publication }: { publication: Publication }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const isOwner = can(publication, "payments.connect");
+  const refused = usePublinnPlan().data?.refused.paidPlansForReaders;
 
   useEffect(() => {
     let current = true;
@@ -258,9 +261,10 @@ function PaidPlans({ publication }: { publication: Publication }) {
   const complete = !!errors && !errors.name && !errors.monthly && !errors.yearly;
 
   return <div className={css.root} data-paid-plans-viewport={live || !editing ? "" : undefined}>
+    <PlanLocked message={refused} banner />
     {error && <p className={css.storageError} role="alert">{error}</p>}
     {live ? <Live plan={live} plans={plans} payments={payments} isOwner={isOwner} onDone={() => setLive(null)} />
-      : !editing ? plans.length ? <PaidPlansManagement plans={plans} payments={payments} isOwner={isOwner} busy={busy} tab={managementTab} onTab={setManagementTab}
+      : !editing ? plans.length ? <PaidPlansManagement canAdd={!refused} plans={plans} payments={payments} isOwner={isOwner} busy={busy} tab={managementTab} onTab={setManagementTab}
         error={error} onClearError={() => setError("")}
         storageKey={`publinn:paid-plans:v1:${JSON.stringify([me.id, publication.id])}`}
         stripeCard={<StripeCard payments={payments} isOwner={isOwner} busy={busy} onConnect={(country) => openStripe(country)} onCheck={checkStripe} />}
@@ -273,7 +277,7 @@ function PaidPlans({ publication }: { publication: Publication }) {
         onDelete={(id) => run(async () => {
           await deletePlan(publication.id, id);
           setData((now) => now && { ...now, plans: now.plans.filter((plan) => plan.id !== id) });
-        })} /> : <Start onStart={addPlan} />
+        })} /> : <Start onStart={addPlan} locked={!!refused} />
       : <>
         <div className={css.stepBar}>
           <ol aria-label="Setup progress">
@@ -290,7 +294,7 @@ function PaidPlans({ publication }: { publication: Publication }) {
         {editing.step === 1 && <StripeStep price={money(planPrice(editing.draft, "monthly"))} payments={payments} isOwner={isOwner}
           busy={busy} onConnect={(country) => openStripe(country, editing.plan?.id)} onCheck={checkStripe}
           onBack={() => open({ ...editing, step: 0 })} onNext={() => open({ ...editing, step: complete ? 2 : 0 })} />}
-        {editing.step === 2 && <Review draft={editing.draft} live={editing.plan?.status === "LIVE"} payments={payments} busy={busy}
+        {editing.step === 2 && <Review locked={!!refused} draft={editing.draft} live={editing.plan?.status === "LIVE"} payments={payments} busy={busy}
           onBack={() => open({ ...editing, step: 1 })} onEdit={() => open({ ...editing, step: 0 })} onSave={saveAndExit}
           onLive={() => run(async () => {
             const saved = await save(editing);

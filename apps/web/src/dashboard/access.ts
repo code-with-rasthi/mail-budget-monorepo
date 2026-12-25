@@ -100,10 +100,10 @@ export const navigationFor = (publication: Access) =>
     .map(({ group, links: all }) => ({ group, links: all.filter((link) => canOpen(publication, link.href)) }))
     .filter((group) => group.links.length);
 
-const SETTINGS_TABS = [
+const SETTINGS_TABS: { value: string; label: string; needs?: string; publinnPlans?: boolean }[] = [
   { value: "general", label: "General" },
   { value: "team", label: "Team", needs: "members.manage" },
-  { value: "billing", label: "Plan & billing", needs: "members.manage" },
+  { value: "billing", label: "Plan & billing", needs: "publinnPlan.read", publinnPlans: true },
   { value: "payments", label: "Payments", needs: "members.manage" },
   { value: "notifications", label: "Notifications" },
   { value: "welcome-email", label: "Welcome email" },
@@ -113,8 +113,10 @@ const SETTINGS_TABS = [
 export const isSettingsTab = (tab: string) => SETTINGS_TABS.some(({ value }) => value === tab);
 
 /** The sections of Settings a role sees. The page itself needs `publication.update`. */
-export const settingsTabsFor = (publication: { permissions?: string[] }) =>
-  SETTINGS_TABS.filter(({ needs }) => !needs || can(publication, needs)).map(({ value, label }) => ({ value, label }));
+export const settingsTabsFor = (publication: { permissions?: string[]; publinnPlansEnabled?: boolean }) =>
+  SETTINGS_TABS.filter(({ needs, publinnPlans }) =>
+    (!needs || can(publication, needs)) && (!publinnPlans || publication.publinnPlansEnabled))
+   .map(({ value, label }) => ({ value, label }));
 
 interface PostState {
   status: string;

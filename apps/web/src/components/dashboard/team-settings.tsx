@@ -41,7 +41,7 @@ async function listMembers(path: string) {
 const displayName = (member: TeamMember) => member.name || member.email;
 
 /** The words of the confirmation dialog. */
-function describe(confirmation: Confirmation, publicationName: string) {
+function describe(confirmation: Confirmation, publicationName: string, plansOn?: boolean) {
   if (confirmation.kind === "invitation")
     return {
       title: "Revoke invitation?",
@@ -52,7 +52,7 @@ function describe(confirmation: Confirmation, publicationName: string) {
   return confirmation.kind === "transfer"
     ? {
         title: "Transfer ownership?",
-        text: `${name} becomes the Owner of ${publicationName}, and you become an Admin. You can’t undo this yourself: only ${name} can transfer it back.`,
+        text: `${name} becomes the Owner of ${publicationName}, and you become an Admin. You can’t undo this yourself: only ${name} can transfer it back.${plansOn ? ` The publication then follows ${name}’s Publinn plan, and its subscribers count there. Nothing is removed, but emails pause if they don’t fit.` : ""}`,
         action: "Transfer ownership",
       }
     : { title: "Remove team member?", text: name + " will lose access to this publication.", action: "Remove member" };
@@ -202,7 +202,7 @@ export function TeamSettings() {
     }
   }
 
-  const dialog = confirmation && describe(confirmation, publication.name);
+  const dialog = confirmation && describe(confirmation, publication.name, publication.publinnPlansEnabled);
   const successors = team?.members.filter(({ role, status }) => role !== "OWNER" && status === "ACTIVE") ?? [];
 
   return (

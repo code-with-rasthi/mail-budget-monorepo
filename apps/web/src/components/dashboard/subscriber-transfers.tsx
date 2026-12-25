@@ -14,6 +14,7 @@ import { transferIssueLabel } from "@/dashboard/transfer-issues";
 import { api, ApiError, type Me } from "@/lib/api";
 import { slugify } from "@/lib/publication";
 import { otherAccountMessage, signInAgainHref } from "@/lib/sign-in-again";
+import { PlanLocked, usePublinnPlan } from "./publinn-plan";
 import { Button, Field, Modal } from "./ui";
 import s from "./dashboard.module.css";
 import segmentStyles from "./segments.module.css";
@@ -83,6 +84,13 @@ function Issues({ items, toSegment }: { items: TransferIssue[]; toSegment: boole
   </details>;
 }
 
+/** How many people didn't fit in the owner's plan. */
+function PlanLimit({ transfer: { issues, planLimit }, after }: { transfer: Pick<TransferPreview, "issues" | "planLimit">; after: string }) {
+  const count = issues.filter(({ code }) => code === "limit").length;
+  if (!count) return null;
+  return <PlanLocked message={`${count.toLocaleString()} ${count === 1 ? "person" : "people"} ${after}, because there is no room for them. ${planLimit ?? ""}`} />;
+}
+
 export function SubscriberImportDialog({ publication, close, refresh, segment, initialMethod = "csv" }: {
   publication: Publication;
   close: () => void;
@@ -104,6 +112,7 @@ export function SubscriberImportDialog({ publication, close, refresh, segment, i
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Problem>();
   const checkAccount = useSameAccount();
+  const { refresh: refreshPlan } = usePublinnPlan();
   const input: TransferInput = { csv, format: method === "paste" ? "generic" : format, mode, mapping, segmentId: segment?.id };
 
   async function inspect() {
@@ -159,6 +168,7 @@ export function SubscriberImportDialog({ publication, close, refresh, segment, i
       setFile(undefined);
       setInspection(undefined);
       refresh();
+      refreshPlan();
     } catch (reason) {
       setError(problem(reason, "Couldn’t finish the subscriber import."));
     } finally {
@@ -242,6 +252,7 @@ export function SubscriberImportDialog({ publication, close, refresh, segment, i
             <div><dt>{mode === "suppression" ? "Ready to block" : "Ready to add"}</dt><dd>{preview.ready.toLocaleString()}</dd></div>
             <div><dt>Skipped</dt><dd>{preview.issues.length.toLocaleString()}</dd></div>
           </dl>
+          <PlanLimit transfer={preview} after="won’t be added" />
           <Issues key={preview.id} toSegment={!!segment} items={preview.issues} />
           {preview.ready > 0 && <label className={styles.confirm}>
             <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} disabled={busy} />
@@ -262,6 +273,7 @@ export function SubscriberImportDialog({ publication, close, refresh, segment, i
       {result && (
         <>
           <p role="status"><strong>{result.applied.toLocaleString()}</strong> {mode === "suppression" ? "blocked" : "added"} · {result.skipped.toLocaleString()} skipped.</p>
+          <PlanLimit transfer={{ issues: [...(preview?.issues ?? []), ...result.issues], planLimit: result.planLimit ?? preview?.planLimit }} after="weren’t added" />
           <Issues key="result" toSegment={!!segment} items={[...(preview?.issues ?? []), ...result.issues].sort((a, b) => a.row - b.row)} />
           <div className={s.formActions}><Button variant="primary" onClick={close}>Done</Button></div>
         </>
