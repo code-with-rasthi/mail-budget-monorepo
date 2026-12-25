@@ -32,7 +32,8 @@ Mail Budget implements four roles for each publication: **Owner, Admin, Editor, 
 | Rename or pause forms, resume submissions, or delete individual responses | Yes | Yes | — | — |
 | Run the project’s workspace content import and view its history | Yes | Yes | — | — |
 | Manage the dashboard’s demo domain controls | Yes | Yes | — | — |
-| Connect Stripe, continue its setup, and see whether it is connected | Yes | — | — | — |
+| Create, edit, delete, or set live paid plans, and see whether Stripe is connected | Yes | Yes | — | — |
+| Connect Stripe or continue its setup | Yes | — | — | — |
 
 ### What each role is for
 
@@ -58,7 +59,7 @@ Mail Budget implements four roles for each publication: **Owner, Admin, Editor, 
 ## Current delivery and product limits
 
 - Publishing posts or a website can make content live on the web. Newsletter sending, live campaign scheduling, and automated welcome-email delivery are disconnected. Publication email settings can be saved. The Resend integration described above handles team invitations and verification emails.
-- The domain dashboard simulates adding and verifying custom domains. Live custom-domain provisioning and sender verification are outside those controls. The API lets the Owner connect Stripe in test mode, but readers can’t pay yet. Without `STRIPE_SECRET_KEY` the API reports payments as unavailable. Subscription-price previews are temporary.
+- The domain dashboard simulates adding and verifying custom domains. Live custom-domain provisioning and sender verification are outside those controls. Paid plans are saved and the Owner can connect Stripe in test mode, but readers can’t buy a plan yet. Without `STRIPE_SECRET_KEY` the API reports payments as unavailable and the dashboard hides Paid Plans. When ownership is transferred, live plans go back to draft, because payments go to the new Owner’s Stripe account. The price preview under **Settings → Payments** is temporary.
 - Subscriber growth uses aggregate subscriber data. Audience segmentation has been removed from the dashboard and API.
 
 ## Verification and code references

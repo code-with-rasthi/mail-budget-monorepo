@@ -39,6 +39,7 @@ const MATRIX = {
   'subscribers.export': ADMINS,
   'subscribers.exportRecords': ADMINS,
   'subscribers.remove': ADMINS, // bulk-unsubscribe or permanently delete subscribers
+  'plans.manage': ADMINS, // paid plans, and seeing whether Stripe is connected
 
   'publication.delete': OWNER,
   'publication.transfer': OWNER,

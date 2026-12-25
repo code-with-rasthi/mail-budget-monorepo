@@ -68,7 +68,7 @@ async function start(stripe?: StripeGateway) {
   return app;
 }
 
-describe('Connecting Stripe (e2e)', () => {
+describe('Paid plans and Stripe (e2e)', () => {
   const stripe = new FakeStripe();
   let app: INestApplication<App>;
   let prisma: PrismaService;
@@ -104,6 +104,7 @@ describe('Connecting Stripe (e2e)', () => {
     stripe.accounts.set(stripeAccountId, state);
     return { owner, base, stripeAccountId };
   }
+  const complete = { name: 'Plus', monthlyCents: 500, yearlyCents: 5000 };
 
   function deliver(event: object, { secret = WEBHOOK_SECRET, tamper = '' } = {}) {
     const payload = JSON.stringify({ id: 'evt_1', object: 'event', livemode: false, ...event });
@@ -133,6 +134,55 @@ describe('Connecting Stripe (e2e)', () => {
     await app.close();
   });
 
+  describe('plans', () => {
+    let owner: Person;
+    let base: string;
+    beforeAll(async () => {
+      owner = await person(app, 'planner');
+      base = await site(owner);
+    });
+
+    it('keeps several plans, and a new one never replaces another', async () => {
+      const first = await owner
+        .send('post', `${base}/paid-plans`, {
+          ...complete, benefits: ['No ads'], trialDays: 14,
+        })
+        .expect(201);
+      const second = await owner.send('post', `${base}/paid-plans`, {}).expect(201);
+      expect(second.body).toMatchObject({
+        name: '', monthlyCents: null, yearlyCents: null, currency: 'USD', benefits: [],
+        trialDays: 0, status: 'DRAFT',
+      });
+      await owner.send('patch', `${base}/paid-plans/${second.body.id}`, { name: ' Pro ' }).expect(200);
+      const list = await owner.send('get', `${base}/paid-plans`).expect(200);
+      expect(list.body.items).toHaveLength(2);
+      expect(list.body.items[0]).toEqual(first.body);
+      expect(list.body.items[1]).toMatchObject({ id: second.body.id, name: 'Pro' });
+      await owner.send('delete', `${base}/paid-plans/${second.body.id}`).expect(204);
+      await owner.send('delete', `${base}/paid-plans/${second.body.id}`).expect(404);
+    });
+
+    it.each([
+      { monthlyCents: 4.5 }, { monthlyCents: -1 }, { yearlyCents: 100_000_000 }, { currency: 'EUR' },
+      { trialDays: 30 }, { benefits: ['a', 'a'] }, { name: 'x'.repeat(81) }, { status: 'LIVE' },
+    ])('refuses %j', async (body) => {
+      const res = await owner.send('post', `${base}/paid-plans`, body).expect(400);
+      expect(res.body.code).toBe('validation_failed');
+    });
+
+    it('keeps other publications out', async () => {
+      const { body: plan } = await owner.send('post', `${base}/paid-plans`, complete).expect(201);
+      const other = await site(owner);
+      for (const [method, path] of [
+        ['patch', ''], ['post', '/live'], ['post', '/draft'], ['delete', ''],
+      ] as const)
+        await owner.send(method, `${other}/paid-plans/${plan.id}${path}`, { name: 'x' }).expect(404);
+      const stranger = await person(app, 'stranger');
+      await stranger.send('get', `${base}/paid-plans`).expect(404);
+      await stranger.send('get', `${base}/payments`).expect(404);
+    });
+  });
+
   describe('connecting Stripe', () => {
     it('makes one account per owner, even for a double click and a second publication', async () => {
       const owner = await person(app, 'clicker');
@@ -143,9 +193,10 @@ describe('Connecting Stripe (e2e)', () => {
       const missing = await owner.send('post', `${one}/payments/connect`, {}).expect(400);
       expect(missing.body.code).toBe('country_required');
 
+      const planId = '01900000-0000-7000-8000-000000000001';
       const clicks = await Promise.all([
-        owner.send('post', `${one}/payments/connect`, { country: 'AU' }),
-        owner.send('post', `${one}/payments/connect`, { country: 'AU' }),
+        owner.send('post', `${one}/payments/connect`, { country: 'AU', planId }),
+        owner.send('post', `${one}/payments/connect`, { country: 'AU', planId }),
       ]);
       expect(clicks.map((r) => r.status)).toEqual([200, 200]);
       // Later clicks continue the same account; the country is no longer asked.
@@ -157,7 +208,9 @@ describe('Connecting Stripe (e2e)', () => {
       });
       const links = stripe.links.slice(-3);
       expect(new Set(links.map((l) => l.id))).toEqual(new Set([stripeAccountId]));
-      expect(links[0].returnUrl).toMatch(/\/dashboard\/paid-plans\?stripe=return$/);
+      expect(links[0].returnUrl).toMatch(
+        new RegExp(`/dashboard/paid-plans\\?stripe=return&plan=${planId}$`),
+      );
       expect(links[0].refreshUrl).toContain('stripe=refresh');
       const other = await owner.send('get', `${two}/payments`).expect(200);
       expect(other.body).toMatchObject({ status: 'NEEDS_INFORMATION', country: 'AU' });
@@ -181,6 +234,68 @@ describe('Connecting Stripe (e2e)', () => {
       expect(status.body).toMatchObject({ status: 'NOT_CONNECTED', country: null });
       await owner.send('post', `${base}/payments/connect`, { country: 'US' }).expect(200);
       expect(stripe.links.at(-1)!.id).not.toBe(stripeAccountId);
+    });
+  });
+
+  describe('going live', () => {
+    it('needs a complete plan and a ready Stripe account', async () => {
+      const { owner, base, stripeAccountId } = await connected('seller', NEEDS);
+      const draft = await owner.send('post', `${base}/paid-plans`, { name: 'Plus', monthlyCents: 99 }).expect(201);
+      const path = `${base}/paid-plans/${draft.body.id}`;
+
+      const incomplete = await owner.send('post', `${path}/live`).expect(400);
+      expect(incomplete.body.code).toBe('plan_incomplete');
+      expect(incomplete.body.fieldErrors.map((e: { path: string }) => e.path)).toEqual([
+        'monthlyCents', 'yearlyCents',
+      ]);
+      await owner.send('patch', path, complete).expect(200);
+      const early = await owner.send('post', `${path}/live`).expect(409);
+      expect(early.body.code).toBe('stripe_not_ready');
+
+      stripe.accounts.set(stripeAccountId, READY);
+      stripe.down = true;
+      await owner.send('post', `${path}/live`).expect(502);
+      stripe.down = false;
+      const live = await owner.send('post', `${path}/live`).expect(200);
+      expect(live.body.status).toBe('LIVE');
+
+      // A live plan stays complete and can't be deleted.
+      await owner.send('patch', path, { name: 'Better' }).expect(200);
+      await owner.send('patch', path, { name: '', monthlyCents: null }).expect(400);
+      await owner.send('delete', path).expect(409);
+      const list = await owner.send('get', `${base}/paid-plans`).expect(200);
+      expect(list.body.items[0]).toMatchObject({ name: 'Better', monthlyCents: 500, status: 'LIVE' });
+
+      await owner.send('post', `${path}/draft`).expect(200);
+      await owner.send('delete', path).expect(204);
+    });
+
+    it('refuses without a Stripe account', async () => {
+      const owner = await person(app, 'unconnected');
+      const base = await site(owner);
+      const { body } = await owner.send('post', `${base}/paid-plans`, complete).expect(201);
+      const res = await owner.send('post', `${base}/paid-plans/${body.id}/live`).expect(409);
+      expect(res.body.code).toBe('stripe_not_ready');
+    });
+
+    it('goes back to draft when the publication gets a new owner', async () => {
+      const { owner, base } = await connected('leaver', READY);
+      const { body } = await owner.send('post', `${base}/paid-plans`, complete).expect(201);
+      await owner.send('post', `${base}/paid-plans/${body.id}/live`).expect(200);
+      const next = await person(app, 'successor');
+      await prisma.publicationMember.create({
+        data: { publicationId: base.slice(1), userId: next.id, role: 'ADMIN' },
+      });
+      await next.send('post', `${base}/payments/connect`, { country: 'US' }).expect(403);
+      await owner.send('post', `${base}/transfer-ownership`, { userId: next.id }).expect((r) => {
+        expect(r.status).toBeLessThan(300);
+      });
+      const list = await next.send('get', `${base}/paid-plans`).expect(200);
+      expect(list.body.items[0].status).toBe('DRAFT');
+      // The money follows the owner: the old owner's account no longer counts.
+      expect((await next.send('get', `${base}/payments`)).body.status).toBe('NOT_CONNECTED');
+      await next.send('post', `${base}/paid-plans/${body.id}/live`).expect(409);
+      await owner.send('post', `${base}/payments/connect`, { country: 'US' }).expect(403);
     });
   });
 
@@ -253,6 +368,7 @@ describe('Connecting Stripe (e2e)', () => {
       expect(status.body).toMatchObject({ available: false, status: 'NOT_CONNECTED' });
       const connect = await owner.send('post', `${base}/payments/connect`, { country: 'US' }).expect(503);
       expect(connect.body.code).toBe('payments_unavailable');
+      await owner.send('post', `${base}/paid-plans`, complete).expect(201);
       await request(plain.getHttpServer()).post('/v1/stripe/webhook').send({}).expect(503);
     } finally {
       await plain.close();
