@@ -6,6 +6,7 @@ import {
   sampleClicks,
   since,
 } from './segment-activity.js';
+import { matchingRatesQuery } from './segment-analytics-query.js';
 import type {
   Condition,
   PreviewQuery,
@@ -217,7 +218,7 @@ export function matchingSubscribersQuery(
 export function previewQuery(
   publicationId: string,
   rules: SegmentRules,
-  { after, limit }: PreviewQuery,
+  { after, limit, detail }: PreviewQuery,
   asOf: Date,
 ) {
   const { matches, measured, from, profile } = evaluation(
@@ -249,6 +250,15 @@ export function previewQuery(
     asOf,
     sql`AND d.subscriber_id=p.id`,
   );
+  const rates =
+    detail === 'full'
+      ? sql`, (SELECT to_jsonb(rates) FROM (${matchingRatesQuery(
+          publicationId,
+          sql`SELECT id FROM matching`,
+          ['openRate', 'clickRate'],
+          asOf,
+        )}) rates) AS rates`
+      : Prisma.empty;
   return sql`
     WITH ${scoring},
     page AS (
@@ -264,6 +274,7 @@ export function previewQuery(
     )
     SELECT totals.*,(SELECT count(*) > ${limit} FROM page) AS more,
       COALESCE((SELECT jsonb_agg(sample ORDER BY id) FROM sample),'[]'::jsonb) AS sample
+      ${rates}
     FROM totals
   `;
 }

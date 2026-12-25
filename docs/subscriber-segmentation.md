@@ -30,7 +30,7 @@ The following table uses paths relative to `/v1/publications/:publicationId`. Th
 | --- | --- |
 | `GET /segments`, `POST /segments` | List and create publication-scoped Dynamic, Static or Manual segments. |
 | `GET /segments/options` | Supply segment rule options scoped to the publication. |
-| `POST /segments/preview?after=…&limit=…` | Accept the rule definition and return total, matches, measured count, reader sample, and next cursor. |
+| `POST /segments/preview?after=…&limit=…&detail=…` | Accept the rule definition and return total, matches, measured count, reader sample, and next cursor. `detail=readers` returns the sample with the columns of `GET /segments/:id/members`. `detail=full` also returns `openRate`, `clickRate` and `allReaders`, measured as for a saved segment. |
 | `GET /segments/:id`, `PATCH /segments/:id`, `DELETE /segments/:id` | Overview, version-checked edit, and segment deletion. |
 | `GET /segments/:id/members?q=…&after=…` | Searchable, paginated membership. |
 | `POST /segments/:id/recalculate`, `/duplicate`, `/bulk` | Segment refresh, copy, tagging, unsubscribe and subscriber removal. |

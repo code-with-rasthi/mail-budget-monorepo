@@ -570,6 +570,74 @@ describe('Segment management', () => {
       ).toEqual([quiet, newcomer, bounced]);
     });
 
+    it('adds the member columns and rates to a preview only when asked', async () => {
+      const query = all({ field: 'tier', operator: 'is', value: 'PAID' });
+      const full = (await preview(query, { detail: 'full' })).body;
+      expect(full).toEqual({
+        total: 4,
+        measured: 4,
+        matches: 1,
+        next: null,
+        sample: [
+          {
+            id: engaged,
+            name: "Sam O'Neil",
+            email: 'one@example.test',
+            status: 'ACTIVE',
+            tier: 'PAID',
+            source: 'IMPORT',
+            subscribedAt: '2021-01-01T23:59:00.000Z',
+            tags: ['VIP'],
+            opens: 5,
+            openSample: 6,
+            clicks: 1,
+            lastActive: expect.any(String),
+          },
+        ],
+        openRate: expect.closeTo((5 / 6) * 100, 5),
+        clickRate: expect.closeTo((1 / 6) * 100, 5),
+        // Counted as events arrive, and these fixtures were stored directly.
+        allReaders: { openRate: null, clickRate: null },
+      });
+      const page = (await preview(query, { detail: 'readers' })).body;
+      expect(page.sample).toEqual(full.sample);
+      expect(page).not.toHaveProperty('openRate');
+      expect(page).not.toHaveProperty('allReaders');
+      expect(
+        (
+          await preview(
+            all({ field: 'name', operator: 'is', value: 'Nobody' }),
+            { detail: 'full' },
+          )
+        ).body,
+      ).toMatchObject({
+        matches: 0,
+        sample: [],
+        openRate: null,
+        clickRate: null,
+      });
+      await api('post', url + '?detail=everything')
+        .send(query)
+        .expect(400);
+      // A saved segment of the same readers reports the same numbers.
+      const { body: saved } = await api('post', base(pub))
+        .send({ name: 'Paid readers', rules: query })
+        .expect(201);
+      try {
+        const segment = base(pub) + '/' + saved.id;
+        expect((await api('get', segment).expect(200)).body).toMatchObject({
+          openRate: full.openRate,
+          clickRate: full.clickRate,
+          allReaders: full.allReaders,
+        });
+        expect(
+          (await api('get', segment + '/members').expect(200)).body.items,
+        ).toEqual(full.sample);
+      } finally {
+        await db.segment.delete({ where: { id: saved.id } });
+      }
+    });
+
     it('preserves unknowns under negation and distinguishes zero opens from missing data', async () => {
       expect(
         await ids(all({ field: 'opens', operator: 'eq', value: 0 })),
