@@ -5,6 +5,7 @@ import {
   canDeletePost,
   canEditPost,
   canOpen,
+  isUnavailable,
   navigation,
   navigationFor,
   ROLE_LABELS,
@@ -15,7 +16,7 @@ import { permissionsFor } from "../../../api/src/access/permissions.ts";
 
 const ROLES = { Owner: "OWNER", Admin: "ADMIN", Member: "EDITOR", Contributor: "WRITER" };
 // The API's own matrix, so the menu can't drift from what the API allows.
-const as = (role) => ({ permissions: permissionsFor(ROLES[role]) });
+const as = (role) => ({ permissions: permissionsFor(ROLES[role]), paymentsAvailable: true });
 const menu = (role) => navigationFor(as(role)).flatMap(({ links }) => links.map(({ label }) => label));
 
 test("people see the four role names, never the stored ones", () => {
@@ -41,6 +42,20 @@ test("each role's menu holds only the pages it can use", () => {
   assert.deepEqual(menu("Contributor"), ["Dashboard", "Posts", "Media", "Email Templates", "Publications"]);
   // No heading is left without links.
   assert.ok(navigationFor(as("Contributor")).every(({ links }) => links.length));
+});
+
+test("Paid Plans is hidden and closed until payments are available", () => {
+  const owner = { ...as("Owner"), paymentsAvailable: false };
+  const page = "/dashboard/paid-plans";
+  assert.ok(!navigationFor(owner).some(({ links }) => links.some(({ href }) => href === page)));
+  assert.equal(canOpen(owner, page), false);
+  assert.equal(isUnavailable(owner, page), true);
+  // An API from before this feature doesn't send the field.
+  assert.equal(canOpen({ permissions: owner.permissions }, page), false);
+  assert.equal(canOpen(as("Owner"), page), true);
+  assert.equal(canOpen(as("Member"), page), false);
+  assert.equal(isUnavailable(as("Member"), page), false);
+  assert.equal(canOpen(owner, "/dashboard/domains"), true);
 });
 
 test("a hidden page can't be opened by its address either", () => {

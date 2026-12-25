@@ -4,11 +4,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useDashboard } from "@/dashboard/store";
-import { can, canOpen, navigationFor, pageTitle } from "@/dashboard/access";
+import { can, canOpen, isUnavailable, navigationFor, pageTitle } from "@/dashboard/access";
 import type { Publication } from "@/dashboard/model";
 import { postEditorHref, usePosts } from "@/dashboard/posts-api";
 import { accountInitials, useAccount } from "@/dashboard/account";
-import { NoAccess } from "./no-access";
+import { NoAccess, NotAvailable } from "./no-access";
 import { PostComposer } from "./posts";
 import { newSegmentPath, segmentPath } from "./segment-shared";
 import { Icon } from "./icon";
@@ -398,7 +398,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
         </header>
         <main id="dashboard-content" className={s.content} tabIndex={-1}>
           <div key={publication.id}>
-            {allowed ? children : <NoAccess publication={publication} />}
+            {allowed ? children : isUnavailable(publication, pathname) ? <NotAvailable /> : <NoAccess publication={publication} />}
           </div>
         </main>
       </div>
