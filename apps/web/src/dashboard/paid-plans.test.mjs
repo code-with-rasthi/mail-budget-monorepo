@@ -4,12 +4,13 @@ import { register } from "node:module";
 import {
   isCheckoutAvailable, offerDescription, offerLink, offerStatus, planPriceChanges, planPriceChangeSummary,
   planEditPatch, planPricePatch, plansForReaderSale, priceChangeNotice, readerPreviewState, readPlanOffers,
+  shouldShowPaidPlansManagement,
 } from "./paid-plans-management.ts";
 import {
   billingPeriodLabel, formatCurrency, formatFailedCards, formatMonthBar, formatPaymentDate,
   formatReaderChange, formatReaderCount, formatReaderShare, formatSignedCurrency,
   formatStoppedPercent, formatUtcDay, hasNoPaymentsEver, mergePaymentItems,
-  paymentReaderDisplay, paymentStatusMeta, payoutNotice,
+  paymentReaderDisplay, paymentStatusMeta, payoutNotice, showEmptyPayoutNotice,
 } from "./paid-plans-overview.ts";
 import { draftFromPlan, estimateEarnings, money, newPlanDraft, planErrors, planFromDraft, planPrice, planPriceChange, trialDays } from "./paid-plans.ts";
 
@@ -390,14 +391,40 @@ test("payment statuses, periods, reader display, empty detection and deduplicati
   assert.deepEqual(merged.map((item) => item.id), ["pay-1", "pay-2"]);
 });
 
+test("management stays open when plans are gone but payment history exists", () => {
+  assert.equal(shouldShowPaidPlansManagement(0, false), false);
+  assert.equal(shouldShowPaidPlansManagement(0, true), true);
+  assert.equal(shouldShowPaidPlansManagement(1, false), true);
+  assert.equal(shouldShowPaidPlansManagement(2, true), true);
+});
+
+test("empty-state payout panel stays hidden on first load, stays visible while retrying, and respects owner access", () => {
+  const withPayout = { state: "ready", data: { payout: { amount: 5000, currency: "USD", arrivesAt: "2026-12-28T00:00:00.000Z" }, balance: [] } };
+  const withBalance = { state: "ready", data: { payout: null, balance: [{ currency: "USD", amount: 1200 }] } };
+  const empty = { state: "ready", data: { payout: null, balance: [] } };
+
+  assert.equal(showEmptyPayoutNotice(true, { state: "loading" }, false), false);
+  assert.equal(showEmptyPayoutNotice(true, { state: "loading" }, true), true);
+  assert.equal(showEmptyPayoutNotice(true, { state: "error" }, false), true);
+  assert.equal(showEmptyPayoutNotice(true, withPayout, false), true);
+  assert.equal(showEmptyPayoutNotice(true, withBalance, false), true);
+  assert.equal(showEmptyPayoutNotice(true, empty, false), false);
+
+  assert.equal(showEmptyPayoutNotice(false, { state: "loading" }, true), false);
+  assert.equal(showEmptyPayoutNotice(false, { state: "error" }, false), false);
+  assert.equal(showEmptyPayoutNotice(false, withPayout, false), false);
+});
+
 test("overview, history and payout API helpers target the expected publication routes", async () => {
   apiCalls.length = 0;
   await getPaymentOverview("pub-1");
+  await listPaymentHistory("pub-1", { limit: 1 });
   await listPaymentHistory("pub-1", { limit: 5 });
   await listPaymentHistory("pub-1", { status: "TRYING_AGAIN", after: "pay-5", limit: 25 });
   await getPaymentPayout("pub-1");
   assert.deepEqual(apiCalls, [
     { path: "/publications/pub-1/payments/overview", method: "GET", body: undefined },
+    { path: "/publications/pub-1/payments/history?limit=1", method: "GET", body: undefined },
     { path: "/publications/pub-1/payments/history?limit=5", method: "GET", body: undefined },
     { path: "/publications/pub-1/payments/history?status=TRYING_AGAIN&after=pay-5&limit=25", method: "GET", body: undefined },
     { path: "/publications/pub-1/payments/payout", method: "GET", body: undefined },

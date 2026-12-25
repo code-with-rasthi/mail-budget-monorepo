@@ -130,6 +130,16 @@ export const hasOverviewPayments = (overview: PaidPlansOverviewData) =>
 export const hasNoPaymentsEver = (overview: PaidPlansOverviewData, history: PaymentHistoryPage) =>
   history.items.length === 0 && !hasOverviewPayments(overview);
 
+export function showEmptyPayoutNotice(
+  isOwner: boolean,
+  payout: { state: "loading" } | { state: "error" } | { state: "ready"; data: PaymentPayoutData },
+  retrying: boolean,
+) {
+  if (!isOwner) return false;
+  if (payout.state === "loading") return retrying;
+  return payout.state === "error" || payoutNotice(payout.data).kind !== "none";
+}
+
 export function mergePaymentItems(existing: readonly PaymentHistoryItem[], incoming: readonly PaymentHistoryItem[]) {
   const seen = new Set(existing.map((item) => item.id));
   return [...existing, ...incoming.filter((item) => !seen.has(item.id) && (seen.add(item.id), true))];

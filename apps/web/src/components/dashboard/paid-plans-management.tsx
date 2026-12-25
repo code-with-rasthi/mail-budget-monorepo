@@ -94,8 +94,10 @@ function Plans({ plans, availablePlanIds, paymentsAvailable, checkoutReady, busy
         </Panel>;
       })}
       <div className={css.addPlan}>
-        <PaidIcon name="plus" /><h2>Add another plan</h2>
-        <p>One plan is enough for most newsletters. Readers decide faster when there is less to compare.</p>
+        <PaidIcon name="plus" /><h2>{plans.length ? "Add another plan" : "Add a paid plan"}</h2>
+        <p>{plans.length
+          ? "One plan is enough for most newsletters. Readers decide faster when there is less to compare."
+          : "Make a plan so new readers can subscribe. You choose the price."}</p>
         <Button disabled={busy} onClick={onAdd}>Add a plan</Button>
       </div>
   </div>;
