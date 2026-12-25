@@ -22,6 +22,7 @@ import {
 import { byline } from '../posts/post-rules.js';
 import { isMissingTable } from '../prisma/missing-table.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { PublinnPlansService } from '../publinn-plans/publinn-plans.service.js';
 import {
   campaignAudienceCountQuery,
   insertSendRecipientsQuery,
@@ -152,6 +153,7 @@ export class NewslettersService {
     private readonly subscriberMailer: SubscriberMailer,
     private readonly pacer: SendPacer,
     private readonly assets: AssetsService,
+    private readonly publinnPlans: PublinnPlansService,
     env: ConfigService<Env, true>,
   ) {
     this.siteDomain = env.get('SITE_DOMAIN', { infer: true });
@@ -180,6 +182,7 @@ export class NewslettersService {
     },
   ): Promise<string> {
     const { publicationId, audience, includeSegments, excludeSegments } = input;
+    await this.publinnPlans.requireEmails(publicationId, tx);
     const hasSegments = targetsSegments(input);
     let recipientCount: number;
     if (hasSegments) {
@@ -409,9 +412,12 @@ export class NewslettersService {
   async retry(publicationId: string, sendId: string) {
     const send = await this.prisma.emailSend.findFirst({
       where: { id: sendId, publicationId },
-      select: { includeSegments: true, excludeSegments: true },
+      select: { includeSegments: true, excludeSegments: true, html: true },
     });
     if (!send) throw apiError(404, 'not_found', 'Email not found');
+    // One that already reached some readers may always be finished.
+    if (send.html === null)
+      await this.publinnPlans.requireEmails(publicationId);
     const lockedUntil = targetsSegments(send)
       ? new Date(Date.now() + SEGMENT_LEASE_OFFSET_MS - LEASE_MS)
       : null;
@@ -1006,6 +1012,12 @@ export class NewslettersService {
       });
     if (!version || version.post.deletedAt) {
       await this.fail(send.id, 'The post was deleted before it was emailed.');
+      return null;
+    }
+    // Only here, before the first email: a send that has started always reaches everyone.
+    const paused = await this.publinnPlans.emailsPaused(send.publicationId);
+    if (paused) {
+      await this.fail(send.id, paused);
       return null;
     }
     let rendered;

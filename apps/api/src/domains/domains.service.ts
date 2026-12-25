@@ -5,6 +5,7 @@ import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
 import { Prisma, type DomainStatus } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { PublinnPlansService } from '../publinn-plans/publinn-plans.service.js';
 import { checkForwarding, type Forwarding } from './forwarding.js';
 import { checkHostname, HOSTNAME_MESSAGES, mainDomainOf } from './hostname.js';
 import {
@@ -76,6 +77,7 @@ export class DomainsService {
 
   constructor(
     private readonly prisma: PrismaService,
+    private readonly publinnPlans: PublinnPlansService,
     config: ConfigService<Env, true>,
   ) {
     this.platformDomain = config.get('SITE_DOMAIN', { infer: true });
@@ -115,6 +117,7 @@ export class DomainsService {
 
   async add(publicationId: string, input: string) {
     const hosting = this.requireHosting();
+    await this.publinnPlans.requireFeature(publicationId, 'ownWebsiteDomain');
     const checked = checkHostname(input, this.platformDomain);
     if ('problem' in checked) {
       const message = HOSTNAME_MESSAGES[checked.problem];
