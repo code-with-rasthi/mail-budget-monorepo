@@ -27,6 +27,7 @@ const TABLE: Record<Permission, [boolean, boolean, boolean, boolean]> = {
   'subscribers.manage': [true, true, true, false],
   'subscribers.import': [true, true, true, false],
   'analytics.read': [true, true, true, false],
+  'publinnPlan.read': [true, true, true, false],
 
   'members.manage': [true, true, false, false],
   'imports.run': [true, true, false, false],
@@ -40,6 +41,7 @@ const TABLE: Record<Permission, [boolean, boolean, boolean, boolean]> = {
   'publication.delete': [true, false, false, false],
   'publication.transfer': [true, false, false, false],
   'payments.connect': [true, false, false, false],
+  'publinnPlan.manage': [true, false, false, false],
 };
 
 describe('permission matrix', () => {
