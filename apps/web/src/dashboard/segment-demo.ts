@@ -1,4 +1,5 @@
 import { readySegments } from "../components/dashboard/segment-presets.ts";
+import { isActivityRule } from "../components/dashboard/segment-rule-language.ts";
 import { createSampleSubscribers } from "./data.ts";
 import type { CampaignAudience } from "./posts-api";
 import type {
@@ -132,7 +133,9 @@ function evaluate(reader: DemoReader, rule: Condition, now: number): boolean | n
     const present = value !== null && value !== "" && (!Array.isArray(value) || value.length > 0);
     return rule.operator === "present" ? present : !present;
   }
-  if (value === null) return null;
+  // As in the API: an empty profile detail doesn't match, and unknown activity stays unknown.
+  if (value === null)
+    return isActivityRule(rule) ? null : ["isNot", "doesNotContain", "lacks"].includes(rule.operator);
   if (Array.isArray(value) && typeof expected === "string") {
     const has = value.some((item) => item.toLowerCase() === expected.toLowerCase());
     return rule.operator === "lacks" ? !has : has;

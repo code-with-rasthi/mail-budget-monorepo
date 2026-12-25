@@ -52,6 +52,10 @@ for (const a of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
 export const countryCode = (value: string) =>
   countries.get(value.toLowerCase()) ?? value.toUpperCase();
 
+/**
+ * An empty profile detail answers a rule with no, so the negative operators use
+ * IS DISTINCT FROM and IS NOT TRUE. Unknown engagement stays null and is left out.
+ */
 function predicate(
   rule: Condition,
   asOf: Date,
@@ -82,7 +86,7 @@ function predicate(
           : sql`s.country_code IS NULL`;
       if (rule.operator === 'oneOf')
         return sql`s.country_code IN (${Prisma.join(rule.value.map(countryCode))})`;
-      const op = operator === 'is' ? sql`=` : sql`<>`;
+      const op = operator === 'is' ? sql`=` : sql`IS DISTINCT FROM`;
       return sql`s.country_code ${op} ${countryCode(rule.value)}`;
     }
     case 'tag': {
@@ -149,10 +153,12 @@ function predicate(
       const expected = rule.value;
       if (operator === 'contains' || operator === 'doesNotContain') {
         const contains = sql`strpos(lower(${column}),lower(${expected})) > 0`;
-        return operator === 'contains' ? contains : sql`NOT (${contains})`;
+        return operator === 'contains'
+          ? contains
+          : sql`(${contains}) IS NOT TRUE`;
       }
       const eq = sql`lower(${column}) = lower(${expected})`;
-      return operator === 'is' ? eq : sql`NOT (${eq})`;
+      return operator === 'is' ? eq : sql`(${eq}) IS NOT TRUE`;
     }
   }
 }
@@ -181,8 +187,14 @@ function evaluation(publicationId: string, rules: SegmentRules, asOf: Date) {
     observations.set(c, sql`stats.${column}`);
     return sql`${metric(c, asOf)} AS ${column}`;
   });
-  const condition = (rule: Condition) =>
-    predicate(rule, asOf, observations.get(rule));
+  const condition = (rule: Condition) => {
+    const matches = predicate(rule, asOf, observations.get(rule));
+    // NOT of an empty profile detail would be null and drop the reader. Only
+    // needed here: elsewhere null already excludes, and bare columns use indexes.
+    return rules.match === 'none' && !observations.has(rule)
+      ? sql`(${matches}) IS TRUE`
+      : matches;
+  };
   const matches = combine(rules.match, [
     ...rules.conditions.map(condition),
     ...rules.groups.map((g) => combine(g.match, g.conditions.map(condition))),
