@@ -4,7 +4,7 @@ How manual segments are filled from CSV files or pasted addresses, and how any s
 
 ## Behavior
 
-Segment transfers reuse the existing `/v1/publications/:publicationId/subscriber-transfers` routes by adding optional `segmentId` (preview, commit, export) and `segmentColumns` (export) request fields. Response shapes, issue codes, stored `operation` values, origin checks, 30-minute preview expiry, 30-minute sign-in freshness and behavior without `segmentId` stay unchanged.
+Segment transfers reuse the existing `/v1/publications/:publicationId/subscriber-transfers` routes by adding optional `segmentId` (preview, commit, export) and `segmentColumns` (export) request fields. Apart from the optional `reason` on preview issues, response shapes, issue codes, stored `operation` values, origin checks, 30-minute preview expiry, 30-minute sign-in freshness and behavior without `segmentId` stay unchanged.
 
 | Action | Route | Who | Targets |
 | --- | --- | --- | --- |
@@ -21,7 +21,7 @@ The frontend converts pasted email addresses into a one-column CSV with an `emai
 | Not a subscriber yet (free / no tier) | Ready |
 | Existing `ACTIVE`, not in this segment | Ready |
 | Existing `ACTIVE`, already in this segment | `existing` |
-| Existing with any other status | `blocked` |
+| Existing with any other status | `blocked`, with `reason: "unsubscribed"` on the issue when the reader is `UNSUBSCRIBED` |
 | Row marked `paid` or `premium`, existing `ACTIVE` subscriber | Same as any existing `ACTIVE` subscriber |
 | Row marked `paid` or `premium`, not a subscriber yet | `excluded` (transfers never grant paid access) |
 
@@ -52,7 +52,7 @@ An unsafe address is omitted and counted in `omitted` only when the exported fil
 | 400 | `validation_failed` | `segmentId` with `mode: "suppression"`, `segmentColumns` without `segmentId`, `segmentColumns` with `format: "beehiiv"`, or invalid UUID/column list |
 | 400 | `invalid_segment_type` | Import target is `DYNAMIC` or `STATIC` (checked on preview and under lock on commit) |
 | 403 | `forbidden` | Role cannot import or export, or lost access before commit/export |
-| 403 | `transfer_sign_in_required` | Sign-in session is older than 30 minutes |
+| 403 | `transfer_sign_in_required` | Sign-in session is older than 30 minutes. The dialog links to `/login?again=1&next=…`, which shows the login form to someone already signed in and starts a new session |
 | 404 | `publication_not_found` | Publication is missing or deleted, or caller is not an active member; also returned if the publication is deleted while preview, commit or export waits for its turn, or if membership is removed while a preview waits |
 | 404 | `segment_not_found` | Segment is missing or in another publication (and for imports, protected presets with `systemKey`) |
 | 404 | `transfer_not_found` | Preview doesn't exist, belongs to someone else or another publication, or expired and was cleaned up by a later preview |
