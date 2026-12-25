@@ -95,17 +95,19 @@ function Plans({ plans, availablePlanIds, paymentsAvailable, checkoutReady, busy
         </Panel>;
       })}
       <div className={css.addPlan}>
-        <PaidIcon name="plus" /><h2>Add another plan</h2>
-        <p>One plan is enough for most newsletters. Readers decide faster when there is less to compare.</p>
+        <PaidIcon name="plus" /><h2>{plans.length ? "Add another plan" : "Add a paid plan"}</h2>
+        <p>{plans.length
+          ? "One plan is enough for most newsletters. Readers decide faster when there is less to compare."
+          : "Make a plan so new readers can subscribe. You choose the price."}</p>
         <Button disabled={busy || !canAdd} onClick={onAdd}>Add a plan</Button>
       </div>
   </div>;
 }
 
 export function PaidPlansManagement({
-  plans, payments, isOwner, storageKey, tab, onTab, busy, error, onClearError, stripeCard, canAdd, onAdd, onEdit, onPrice, onDraft, onDelete,
+  publicationId, plans, payments, isOwner, storageKey, tab, onTab, busy, error, onClearError, stripeCard, canAdd, onAdd, onEdit, onPrice, onDraft, onDelete,
 }: {
-  plans: PaidPlan[]; payments: Payments; isOwner: boolean; storageKey: string; tab: ManagementTab; onTab: (tab: ManagementTab) => void; busy: boolean;
+  publicationId: string; plans: PaidPlan[]; payments: Payments; isOwner: boolean; storageKey: string; tab: ManagementTab; onTab: (tab: ManagementTab) => void; busy: boolean;
   error: string; onClearError: () => void;
   stripeCard: ReactNode; canAdd: boolean; onAdd: () => void; onEdit: (id: string) => void;
   onPrice: (id: string, patch: PlanPricePatch) => Promise<boolean>;
@@ -178,7 +180,7 @@ export function PaidPlansManagement({
         {tab === "offers" && storedOffers.length > 0 && <Button variant="primary" onClick={newOffer}><Icon name="plus" size={16} />New offer preview</Button>}
       </div>
     </div>
-    {tab === "overview" && <><PaidPlansOverview preview={preview} onManagePlans={() => onTab("plans")} />{stripeCard}</>}
+    {tab === "overview" && <><PaidPlansOverview key={publicationId} publicationId={publicationId} isOwner={isOwner} preview={preview} onManagePlans={() => onTab("plans")} />{stripeCard}</>}
     {tab === "plans" && <Plans plans={managedPlans} availablePlanIds={availablePlanIds} paymentsAvailable={payments.available} checkoutReady={checkoutReady} busy={busy} onAction={planAction} canAdd={canAdd} onAdd={onAdd} />}
     {tab === "offers" && <OffersList offers={storedOffers} livePlanIds={availablePlanIds} checkoutReady={checkoutReady} onNew={newOffer}
       onShare={(offer) => {
