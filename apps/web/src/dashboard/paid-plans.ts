@@ -6,56 +6,82 @@ export const defaultBenefits = [
 
 export const planCurrency = "USD";
 export const trialDays = [7, 14] as const;
-export const steps = ["Your plan", "Bank preview", "Review preview"] as const;
-export const placements = [
-  ["signup", "user", "Right after signing up", "New readers see the plan once, and can skip it."],
-  ["website", "globe", "On your website", "Adds a Plans page and an Upgrade button to the menu."],
-  ["email", "mail", "In your emails", "A small Upgrade link at the bottom of each email."],
-] as const;
+export const steps = ["Your plan", "Your bank", "Last look"] as const;
 
 export type Step = 0 | 1 | 2;
 
+/** A plan as the API stores it. Prices are whole cents; a draft may not have any yet. */
+export interface PaidPlan {
+  id: string;
+  name: string;
+  monthlyCents: number | null;
+  yearlyCents: number | null;
+  currency: string;
+  benefits: string[];
+  trialDays: number;
+  status: "DRAFT" | "LIVE";
+}
+export type PlanInput = Omit<PaidPlan, "id" | "status">;
+
+export type StripeStatus = "NOT_CONNECTED" | "NEEDS_INFORMATION" | "IN_REVIEW" | "READY";
+export interface Payments {
+  available: boolean;
+  status: StripeStatus;
+  /** Stripe has a question for the owner, even if payments already work. */
+  informationDue: boolean;
+  country: string | null;
+  countries: string[];
+}
+
+export const stripeLabels: Record<StripeStatus, string> = {
+  NOT_CONNECTED: "Not connected",
+  NEEDS_INFORMATION: "Stripe needs more information",
+  IN_REVIEW: "Stripe is checking your details",
+  READY: "Ready to take payments",
+};
+
+/** What the form holds while someone types. */
 export function newPlanDraft() {
   return {
     name: "",
     monthly: "",
     yearly: "",
-    currency: planCurrency,
+    currency: planCurrency as string,
     benefits: [...defaultBenefits],
     custom: null as string | null,
     trial: false,
     days: 7 as (typeof trialDays)[number],
-    placements: { signup: true, website: true, email: false },
-    bank: "unconnected" as "unconnected" | "waiting" | "connected",
-    step: 0 as Step,
-    phase: "start" as "start" | "setup" | "saved" | "live" | "complete",
   };
 }
 
 export type PlanDraft = ReturnType<typeof newPlanDraft>;
 
-export function paidPlanDraftKey(accountId: string, publicationId: string) {
-  return "publinn:paid-plans:v1:" + JSON.stringify([accountId, publicationId]);
+export function draftFromPlan(plan: PaidPlan): PlanDraft {
+  const price = (cents: number | null) => (cents === null ? "" : String(cents / 100));
+  // An untouched yearly price keeps following the monthly one.
+  const automatic = plan.monthlyCents !== null && plan.yearlyCents === plan.monthlyCents * 12;
+  return {
+    name: plan.name,
+    monthly: price(plan.monthlyCents),
+    yearly: automatic ? "" : price(plan.yearlyCents),
+    currency: plan.currency,
+    benefits: plan.benefits,
+    custom: null,
+    trial: plan.trialDays > 0,
+    days: trialDays.find((days) => days === plan.trialDays) ?? trialDays[0],
+  };
 }
 
-export function readPlanDraft(saved: string | null): PlanDraft {
-  if (saved) {
-    try {
-      const draft = JSON.parse(saved) as PlanDraft | null;
-      if (draft && ["start", "setup", "saved", "live", "complete"].includes(draft.phase)
-        && steps[draft.step] && Array.isArray(draft.benefits)
-        && typeof draft.name === "string" && draft.placements) {
-        return {
-          ...draft,
-          currency: planCurrency,
-          days: trialDays.includes(draft.days) ? draft.days : trialDays[0],
-        };
-      }
-    } catch {
-      // An invalid draft should not block setup.
-    }
-  }
-  return newPlanDraft();
+export function planFromDraft(draft: PlanDraft): PlanInput {
+  const cents = (period: "monthly" | "yearly") => Math.round(planPrice(draft, period) * 100) || null;
+  return {
+    name: draft.name.trim(),
+    monthlyCents: cents("monthly"),
+    yearlyCents: cents("yearly"),
+    currency: draft.currency,
+    benefits: draft.benefits,
+    trialDays: draft.trial ? draft.days : 0,
+  };
 }
 
 export function amount(value: string) {
