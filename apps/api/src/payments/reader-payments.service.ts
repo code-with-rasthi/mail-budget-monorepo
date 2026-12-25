@@ -15,7 +15,10 @@ export class ReaderPaymentsService {
   ) {}
 
   async overview(publicationId: string) {
-    const rows = await this.prisma.$queryRaw<OverviewRow[]>(overviewQuery(publicationId, new Date()));
+    const { timezone } = await this.prisma.publication.findUniqueOrThrow({
+      where: { id: publicationId }, select: { timezone: true },
+    });
+    const rows = await this.prisma.$queryRaw<OverviewRow[]>(overviewQuery(publicationId, new Date(), timezone));
     const current = rows.at(-1)!;
     const { paidReaders, atStart, during, totalReaders, cents, startCents, failed, nextAttemptAt } = current;
     const stopped = during - paidReaders;

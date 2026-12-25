@@ -5,7 +5,9 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
 import type { Prisma } from '../src/generated/prisma/client.js';
-import type { HistoryItem } from '../src/payments/payment-reports.js';
+import {
+  historyQuery, overviewQuery, type HistoryItem, type OverviewRow,
+} from '../src/payments/payment-reports.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { setupApp } from '../src/setup.js';
 
@@ -154,9 +156,29 @@ describe('Paid Plans reports (e2e)', () => {
     expect(result.stoppedThisMonth).toEqual({ readers: 0, percent: 0 });
   });
 
-  it('uses a fixed UTC offset when the publication supplies one', async () => {
-    await prisma.publication.update({ where: { id: publicationId }, data: { timezone: '+05:30' } });
-    await payment(await subscription(), { periodStart: new Date('2026-03-31T18:30:00Z') });
+  it('keeps report boundaries and returned dates independent of the database session zone', async () => {
+    const sub = await subscription({ status: 'PAST_DUE' });
+    await payment(sub, { periodStart: april, periodEnd: may });
+    await payment(await subscription(), { periodStart: now, periodEnd: may, invoicedAt: march, paidAt: now });
+    const nextAttemptAt = new Date(now.getTime() + 1);
+    await payment(sub, { status: 'OPEN', nextAttemptAt, invoicedAt: now });
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SET LOCAL TIME ZONE 'Asia/Kathmandu'`;
+      const months = await tx.$queryRaw<OverviewRow[]>(overviewQuery(publicationId, now, 'America/New_York'));
+      expect(months.at(-2)).toMatchObject({ month: '2026-03', paidReaders: 0 });
+      expect(months.at(-1)).toMatchObject({ month: '2026-04', atStart: 1, paidReaders: 2, nextAttemptAt });
+      const items = await tx.$queryRaw<HistoryItem[]>(historyQuery(publicationId, { limit: 5 }));
+      expect(items.map((item) => item.date)).toEqual([now, april, now]);
+    });
+  });
+
+  it.each([
+    ['+05:30', '2026-03-31T18:30:00Z'],
+    ['AET', '2026-03-31T13:00:00Z'],
+    ['CST', '2026-04-01T05:00:00Z'],
+  ])('uses the publication’s %s month boundary', async (timezone, start) => {
+    await prisma.publication.update({ where: { id: publicationId }, data: { timezone } });
+    await payment(await subscription(), { periodStart: new Date(start) });
     const result = await overview();
     expect(result.months.at(-2).paidReaders).toBe(0);
     expect(result.paidReaders).toEqual({ now: 1, changeThisMonth: 0 });

@@ -70,7 +70,7 @@ These reads are under `/v1/publications/:publicationId/payments`. Owners and Adm
 
 **GET /history** lists invoices newest first by invoice date, showing the payment date when available. It skips void, zero and unattempted open invoices. Filter by `status` (`PAID`, `PARTLY_REFUNDED`, `REFUNDED`, `TRYING_AGAIN` or `FAILED`). `TRYING_AGAIN` includes each attempted open invoice with a scheduled retry or a past-due subscription, so the list can have more rows than `failedCards.readers`. Pass `next` as `after` for another page. `limit` is 1–100, default 5.
 
-**GET /payout** asks Stripe for the current Owner’s earliest pending or in-transit payout and available plus pending balance per currency, in the smallest currency unit. Only the Owner can see this. Both cover the **whole Stripe account**, including other publications. After a transfer, old subscriptions still pay the old owner and still count in this publication’s reports.
+**GET /payout** asks Stripe for the current Owner’s earliest pending or in-transit payout and available plus pending balance per currency, in the smallest currency unit. Payouts due before midnight UTC 14 days ago are hidden even if they’re still on their way. Only the Owner can see this. Both cover the **whole Stripe account**, including other publications. After a transfer, old subscriptions still pay the old owner and still count in this publication’s reports.
 
 ## What each status means
 

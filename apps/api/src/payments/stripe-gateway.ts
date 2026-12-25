@@ -150,8 +150,10 @@ export class StripeGateway {
         totals.set(currency, (totals.get(currency) ?? 0) + amount);
 
       // Stripe orders by creation date and doesn't document an in_transit filter.
+      const cutoff = new Date().setUTCHours(0, 0, 0, 0) / 1000 - 14 * 86_400;
+      const payouts = stripe.payouts.list({ limit: 100, arrival_date: { gte: cutoff } }, { stripeAccount });
       let first: Stripe.Payout | undefined;
-      for await (const payout of stripe.payouts.list({ limit: 100 }, { stripeAccount })) {
+      for await (const payout of payouts) {
         if (payout.status !== 'pending' && payout.status !== 'in_transit') continue;
         if (!first || payout.arrival_date < first.arrival_date) first = payout;
       }
