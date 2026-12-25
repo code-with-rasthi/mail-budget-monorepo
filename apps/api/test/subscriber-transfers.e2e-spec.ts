@@ -192,6 +192,24 @@ describe('Subscriber transfers (e2e)', () => {
       confirmed: true,
     }).expect(403);
     expect(older.body.code).toBe('transfer_sign_in_required');
+    // Signing in again starts a fresh session, even with the old one still valid.
+    const again = await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .set('Cookie', admin.cookie)
+      .set('Origin', origin)
+      .send({
+        email: 'admin@' + suffix + '.test',
+        password: 'test-password-only',
+      })
+      .expect(200);
+    const renewed = (again.headers['set-cookie'] as unknown as string[])
+      .find((cookie) => cookie.startsWith('mb_access='))!
+      .split(';')[0];
+    const retry = await post({ ...admin, cookie: renewed }, commit, {
+      ...input,
+      confirmed: true,
+    }).expect(200);
+    expect(retry.body).toMatchObject({ applied: 1 });
     await prisma.publicationMember.update({
       where: { publicationId_userId: { publicationId, userId: admin.id } },
       data: { role: 'WRITER' },

@@ -30,13 +30,15 @@ The following table uses paths relative to `/v1/publications/:publicationId`. Th
 | --- | --- |
 | `GET /segments`, `POST /segments` | List and create publication-scoped Dynamic, Static or Manual segments. |
 | `GET /segments/options` | Supply segment rule options scoped to the publication. |
-| `POST /segments/preview?after=…&limit=…` | Accept the rule definition and return total, matches, measured count, reader sample, and next cursor. |
+| `POST /segments/preview?after=…&limit=…&detail=…` | Accept the rule definition and return total, matches, measured count, reader sample, and next cursor. `detail=readers` returns the sample with the columns of `GET /segments/:id/members`. `detail=full` also returns `openRate`, `clickRate` and `allReaders`, measured as for a saved segment. |
 | `GET /segments/:id`, `PATCH /segments/:id`, `DELETE /segments/:id` | Overview, version-checked edit, and segment deletion. |
 | `GET /segments/:id/members?q=…&after=…` | Searchable, paginated membership. |
 | `POST /segments/:id/recalculate`, `/duplicate`, `/bulk` | Segment refresh, copy, tagging, unsubscribe and subscriber removal. |
 | `POST /subscriber-transfers/inspect`, `/preview`, `/:previewId/commit`, `/export` | Reuse the existing CSV flow. Segment preview, commit and export carry `segmentId`. Exports can carry `segmentColumns`. |
 | `GET /posts/audience/segments`, `POST /posts/audience/preview` | Options and eligible recipient count using the same selection rules as `POST /posts/:id/send`. |
 | `POST /posts`, `PATCH /posts/:id` | Accept and return `emailAudience`, `emailIncludeSegments`, and `emailExcludeSegments` as applicable. |
+
+An empty profile detail (country, name, region and so on) counts as not matching: “is not” rules and “Match no rules” include readers without it. Unknown email activity is different: those readers are left out either way. Saved Dynamic segments follow this from their next recalculation.
 
 A replacement backend should enforce publication access, import consent and permanent suppression. A Static segment stores a match snapshot. Dynamic segments can recalculate and record membership transitions. Campaign previews and dispatch should share audience eligibility and apply send-time unsubscribe and suppression checks. The separate SES/SNS handoff describes the planned delivery correlation and engagement ingestion.
 

@@ -19,11 +19,13 @@ import {
   type SegmentPreview,
 } from "@/dashboard/segments-api";
 import { SegmentRuleBuilder } from "./segment-rule-builder";
-import { describeSegmentRules, isActivityRule, rulesAreComplete, smallerNumber } from "./segment-rule-language";
+import { describeSegmentRules, isActivityRule, rulesAreComplete, rulesState, smallerNumber } from "./segment-rule-language";
 import {
   isSegmentNameConflict,
   nameAlreadyUsed,
+  nameTakenMessage,
   normalizeSegmentName,
+  segmentNameLimit,
 } from "./segment-editor-model";
 import { PostComposer } from "./posts";
 import { Icon } from "./icon";
@@ -247,7 +249,12 @@ function MatchPanel({
           )}
         </>
       ) : (
-        <p role="status" className={s.muted}>{ready ? "Counting readers…" : "Add a rule to see matching readers."}</p>
+        <p role="status" className={s.muted}>{ready ? "Counting readers…" : {
+          none: "Add a rule to see matching readers.",
+          incomplete: "Finish your rule to see matching readers.",
+          invalid: "Fix the rule marked in red to see matching readers.",
+          ready: "",
+        }[rulesState(rules)]}</p>
       )}
     </Panel>
   );
@@ -276,7 +283,7 @@ export function SegmentEditor({
   const [nameTouched, setNameTouched] = useState(false);
   const [conflict, setConflict] = useState("");
   const [writing, setWriting] = useState(false);
-  const [error, setError] = useState("");
+  const [failure, setFailure] = useState<{ message: string; offline?: boolean; seen?: SegmentPreview }>();
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => getSegmentOptions(publication.id), [publication.id]);
   const options = useLoad(load);
@@ -285,8 +292,15 @@ export function SegmentEditor({
   const normalized = normalizeSegmentName(name);
   const duplicate = !!normalized && (conflict === normalized || nameAlreadyUsed(name, names.data ?? [], segment?.id));
   const showNameError = nameTouched || normalized === normalizeSegmentName(initialName);
-  const nameError = showNameError && duplicate ? "A segment with that name already exists." : undefined;
+  const nameError = showNameError && duplicate
+    ? nameTakenMessage(name, [
+        ...(names.data ?? []).filter(({ id }) => id !== segment?.id).map((item) => item.name),
+        ...(conflict ? [conflict] : []),
+      ])
+    : undefined;
   const preview = usePreview(publication.id, rules, type !== "MANUAL");
+  // A newer count means Publinn answers again, so an old “couldn’t reach” message is out of date.
+  const reachedAgain = failure?.offline && preview.data && preview.data !== failure.seen;
   const ruleSummary = describeSegmentRules(rules);
   const reset = smallerNumber(rules, baseline);
   const canSave = !busy && !!normalized && !nameError && (type === "MANUAL" || (preview.ready && !preview.invalid));
@@ -295,7 +309,7 @@ export function SegmentEditor({
     event.preventDefault();
     setNameTouched(true);
     if (!canSave || duplicate) return;
-    setError("");
+    setFailure(undefined);
     setBusy(true);
     try {
       const fields: SegmentInput = { name: name.trim(), description: description.trim() };
@@ -307,7 +321,11 @@ export function SegmentEditor({
       saved(updated);
     } catch (reason) {
       if (isSegmentNameConflict(reason)) setConflict(normalized);
-      else setError(errorMessage(reason));
+      else setFailure({
+        message: errorMessage(reason),
+        offline: reason instanceof ApiError && reason.code === "network",
+        seen: preview.data,
+      });
     } finally {
       setBusy(false);
     }
@@ -350,7 +368,7 @@ export function SegmentEditor({
           </Button>
         </div>
       </div>
-      <SegmentProblem error={error} />
+      <SegmentProblem error={reachedAgain ? undefined : failure?.message} />
       <div className={type === "MANUAL" ? css.editorMain : css.editorColumns}>
         <div className={css.editorMain}>
           <Panel className={css.namePanel}>
@@ -361,7 +379,7 @@ export function SegmentEditor({
                   onChange={(event) => setName(event.target.value)}
                   onBlur={() => setNameTouched(true)}
                   aria-invalid={!!nameError}
-                  maxLength={120}
+                  maxLength={segmentNameLimit}
                   placeholder="e.g., Frequent clickers"
                   required
                 />
@@ -402,12 +420,18 @@ export function SegmentEditor({
                 </p>
               ) : (
                 <>
-                  <div className={css.rulesHeading}>
-                    <h3>Who should be in this segment?</h3>
-                    <p>Change the words in the boxes. The number on the right updates as you go.</p>
-                  </div>
-                  <SegmentProblem error={options.error} retry={options.refresh} />
-                  <SegmentRuleBuilder rules={rules} options={options.data} onChange={setRules} />
+                  <SegmentRuleBuilder
+                    heading={(
+                      <div className={css.rulesHeading}>
+                        <h3>Who should be in this segment?</h3>
+                        <p>Change the words in the boxes. The number of readers updates as you go.</p>
+                      </div>
+                    )}
+                    notice={<SegmentProblem error={options.error} retry={options.refresh} />}
+                    rules={rules}
+                    options={options.data}
+                    onChange={setRules}
+                  />
                   <div className={css.update}>
                     {ruleSummary && <p className={css.ruleSummary}>{ruleSummary}</p>}
                     <label className={css.updateSwitch}>

@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { refreshSession } from "./session-refresh.ts";
+import { keepsLoginForm, otherAccountMessage, signInAgainHref } from "./sign-in-again.ts";
 
 /** Stands in for the API: each answer waits a moment, so calls can overlap. */
 function serve(t, status) {
@@ -37,4 +39,34 @@ test("only a 401 means signed out", async (t) => {
     assert.equal(await refreshSession("https://api.test"), expected);
     t.mock.restoreAll();
   }
+});
+
+const params = (href) => new URL(href, "https://app.test").searchParams;
+
+test("signing in again keeps the login form open and comes back to the same page", () => {
+  const link = params(signInAgainHref("/dashboard/subscribers?a=1&b=2"));
+  assert.equal(keepsLoginForm(link), true);
+  assert.equal(link.get("next"), "/dashboard/subscribers?a=1&b=2");
+});
+
+test("ordinary visits still send signed-in people on", () => {
+  assert.equal(keepsLoginForm(params("/login")), false);
+  assert.equal(keepsLoginForm(params("/login?next=%2Fdashboard%2Fsubscribers")), false);
+  assert.equal(keepsLoginForm(params("/login?again=0")), false);
+});
+
+test("a failed Google sign-in keeps its message on screen", () => {
+  assert.equal(keepsLoginForm(params("/login?error=access_denied")), true);
+});
+
+test("the subscriber transfer dialogs use the sign-in-again link", () => {
+  const dialog = readFileSync(new URL("../components/dashboard/subscriber-transfers.tsx", import.meta.url), "utf8");
+  assert.match(dialog, /href=\{signInAgainHref\("\/dashboard\/subscribers"\)\}/);
+  assert.doesNotMatch(dialog, /\/login\?next=/);
+});
+
+test("a tab does not carry on as someone else", () => {
+  const ada = { id: "1", email: "ada@example.test" };
+  assert.equal(otherAccountMessage(ada, { ...ada }), undefined);
+  assert.match(otherAccountMessage(ada, { id: "2", email: "ben@example.test" }), /signed in as ben@example\.test.*as ada@example\.test/);
 });

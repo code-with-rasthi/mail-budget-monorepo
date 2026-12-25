@@ -1,9 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useDashboard } from "@/dashboard/store";
 import { Icon } from "./icon";
-import { Button } from "./ui";
+import { Button, Empty, Panel } from "./ui";
 import css from "./segments.module.css";
 import s from "./dashboard.module.css";
 
@@ -32,6 +33,7 @@ export function useLoad<T>(load: () => Promise<T>) {
     attempt: number;
     data?: T;
     error?: string;
+    reason?: unknown;
   }>();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -41,7 +43,7 @@ export function useLoad<T>(load: () => Promise<T>) {
         if (current) setState({ load, attempt, data });
       })
       .catch((error: unknown) => {
-        if (current) setState({ load, attempt, error: errorMessage(error) });
+        if (current) setState({ load, attempt, error: errorMessage(error), reason: error });
       });
     return () => {
       current = false;
@@ -50,6 +52,8 @@ export function useLoad<T>(load: () => Promise<T>) {
   return {
     data: state?.data,
     error: state?.error,
+    /** What was thrown, for screens that treat some errors differently. */
+    reason: state?.reason,
     pending: state?.load !== load || state.attempt !== attempt,
     refresh: () => setAttempt((value) => value + 1),
   };
@@ -88,6 +92,20 @@ export function SegmentProblem({ error, retry }: { error?: string; retry?: () =>
       {retry && <Button onClick={retry}>Try again</Button>}
     </div>
   ) : null;
+}
+
+/** For a segment that was deleted, or an address that never was one. */
+export function SegmentNotFound() {
+  return (
+    <Panel>
+      <Empty
+        title="Segment not found"
+        description="It may have been deleted, or the link may be wrong."
+      >
+        <Link className={`${s.button} ${s.primary}`} href={segmentPath}>Back to Segments</Link>
+      </Empty>
+    </Panel>
+  );
 }
 
 export function SegmentNotice({ path }: { path: string }) {

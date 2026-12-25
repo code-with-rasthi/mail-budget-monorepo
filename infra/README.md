@@ -26,8 +26,15 @@ Cloudflare: `api.publinn.com` → `http://localhost:4000`, everything else → `
 There is no NAT gateway either: the task has a public IP for outbound traffic only. The database
 sits in isolated subnets with no internet route.
 
+**Visitor addresses.** The API counts rate limits per visitor, by the address Cloudflare puts in
+`CF-Connecting-IP`. It trusts that header only on connections from its own task, which is where
+`cloudflared` runs (`apps/api/src/common/visitor-ip.ts`). Keep Cloudflare's **Remove visitor IP
+headers** setting off, or all visitors share one limit again.
+
 When traffic grows, a load balancer and separate api/web services can replace the tunnel without
-touching the data or email stacks.
+touching the data or email stacks. Two things in the API must change with that: which connections
+may set the visitor's address, and the rate limit counts, which each API container keeps in its
+own memory.
 
 ## Email: platform domain and writers' own domains
 

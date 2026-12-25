@@ -5,6 +5,7 @@ import type { Env } from '../config/env.js';
 import { z } from 'zod';
 import { apiError } from '../common/errors.js';
 import type { SubscriberStatus } from '../generated/prisma/client.js';
+import { ReaderCheckoutService } from '../payments/reader-checkout.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SLUG_PATTERN } from '../publications/slug.js';
 import { pathProblem } from '../website/page-paths.js';
@@ -53,6 +54,7 @@ export class SubscribersService {
     private readonly tokens: UnsubscribeTokens,
     private readonly onboardingTokens: OnboardingTokens,
     private readonly config: ConfigService<Env, true>,
+    private readonly checkout: ReaderCheckoutService,
   ) {}
 
   async subscribe(slug: string, email: string) {
@@ -103,7 +105,9 @@ export class SubscribersService {
     }
 
     const subscriber = await this.addFromWebsite(publication.id, email);
-    if (!onboardingPath || !website?.subscriberOnboardingPageId) return null;
+    const checkoutToken = await this.checkout.offer(publication.id, subscriber?.id ?? null);
+    if (!onboardingPath || !website?.subscriberOnboardingPageId)
+      return { onboarding: null, checkoutToken };
 
     const token = await this.onboardingTokens.issue({
       // Duplicate signups receive the same response shape without access to the existing record.
@@ -111,7 +115,7 @@ export class SubscribersService {
       publicationId: publication.id,
       pageId: website.subscriberOnboardingPageId,
     });
-    return { path: onboardingPath, token };
+    return { onboarding: { path: onboardingPath, token }, checkoutToken };
   }
 
   /** The new subscriber, or null when this address was already on the list. */

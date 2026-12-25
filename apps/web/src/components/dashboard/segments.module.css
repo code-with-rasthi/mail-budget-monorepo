@@ -135,9 +135,11 @@
 }
 a.newSegmentButton,
 button.newSegmentButton {
-  min-height: 44px;
+  min-height: 46px;
   padding-inline: 21px;
   color: #fff;
+  font-size: 14px;
+  font-weight: 600;
 }
 .emptyList {
   display: grid;
@@ -888,6 +890,24 @@ button.newSegmentButton {
   font-size: 12px;
   font-weight: 550;
 }
+.startCardWrap {
+  position: relative;
+  display: grid;
+}
+button.startRetry {
+  position: absolute;
+  top: 18px;
+  inset-inline-end: 19px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  border: 0;
+  cursor: pointer;
+}
+button.startRetry:is(:hover, :focus-visible) {
+  color: var(--dashboard-accent-ink);
+}
 .startCard h3 {
   font-size: 16px;
   font-weight: 650;
@@ -1025,8 +1045,19 @@ button.newSegmentButton {
   gap: 12px;
   margin-top: 16px;
 }
-.rulesHeading {
+.rulesTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  /* Room for “Rule options” in the corner. */
   padding-right: 90px;
+}
+.rulesHeading {
+  flex: 1 1 260px;
+}
+.rulesTop > .matchSwitch {
+  flex: none;
 }
 .rulesHeading h3 {
   font-size: 18px;
@@ -1246,10 +1277,15 @@ button.newSegmentButton {
   font-weight: 650;
   color: var(--dashboard-muted);
 }
-.namePanel input[aria-invalid="true"]:not([type="checkbox"]):not([type="color"]) {
+.ruleProblem {
+  flex-basis: 100%;
+  color: var(--dashboard-danger);
+  font-size: 13px;
+}
+:is(.namePanel, .rulesPanel) input[aria-invalid="true"]:not([type="checkbox"]):not([type="color"]) {
   border-color: var(--dashboard-danger);
 }
-.namePanel input[aria-invalid="true"]:focus-visible {
+:is(.namePanel, .rulesPanel) input[aria-invalid="true"]:focus-visible {
   outline-color: var(--dashboard-danger);
 }
 .builder .addRule {
@@ -1545,6 +1581,9 @@ button.newSegmentButton {
   display: grid;
   gap: 8px;
 }
+.countryPopup input[type="search"] {
+  font-size: 14px;
+}
 .countryOptions {
   display: grid;
   gap: 6px;
@@ -1555,6 +1594,17 @@ button.newSegmentButton {
 .countryOptions label {
   display: flex;
   align-items: center;
+  padding: 3px 6px;
+  border-radius: 6px;
+  color: var(--dashboard-ink);
+  font-size: 14px;
+}
+.countryOptions label:has(input:checked) {
+  background: var(--dashboard-accent-soft);
+  color: var(--dashboard-accent-ink);
+}
+.countryOptions label input {
+  margin-top: 0;
 }
 .countryOptions label small {
   margin-inline-start: auto;
@@ -1594,7 +1644,7 @@ button.newSegmentButton {
   }
 }
 @media (max-width: 450px) {
-  .rulesHeading {
+  .rulesTop {
     padding-right: 0;
   }
   .matchLogic {
@@ -1714,11 +1764,59 @@ button.newSegmentButton {
 .rowMenu button.deleteMenuItem:hover {
   background: var(--dashboard-danger-soft);
 }
-.presetMetrics {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
+/* On a phone each row becomes a small card, so nothing hides past the edge. */
 @media (max-width: 560px) {
-  .presetMetrics {
-    grid-template-columns: 1fr;
+  .tableWrap {
+    overflow-x: visible;
+  }
+  .tableWrap table {
+    display: block;
+    min-width: 0;
+  }
+  .tableWrap thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .tableWrap tbody {
+    display: block;
+  }
+  .tableWrap tbody tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px 8px;
+    padding-block: 14px;
+    border-bottom: 1px solid #f0f0f2;
+  }
+  .tableWrap tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .recordsPanel .tableWrap tbody td {
+    display: block;
+    width: auto;
+    height: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .tableWrap td:is(:first-child, :last-child) {
+    grid-column: 1 / -1;
+  }
+  .tableWrap td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 3px;
+    color: var(--dashboard-muted);
+    font-size: 11px;
+  }
+  .tableWrap .rowActions {
+    justify-content: flex-start;
+  }
+  .tableWrap .rowActions > button {
+    min-height: 40px;
   }
 }

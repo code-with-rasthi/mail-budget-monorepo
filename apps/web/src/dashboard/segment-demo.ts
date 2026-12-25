@@ -1,4 +1,5 @@
 import { readySegments } from "../components/dashboard/segment-presets.ts";
+import { isActivityRule } from "../components/dashboard/segment-rule-language.ts";
 import { createSampleSubscribers } from "./data.ts";
 import type { CampaignAudience } from "./posts-api";
 import type {
@@ -8,7 +9,7 @@ import type {
   SegmentMember,
   SegmentPatch,
   SegmentRules,
-  SegmentPreview,
+  SegmentReaderPreview,
 } from "./segments-api";
 
 const prefix = "mail-budget:segment-demo:";
@@ -132,7 +133,9 @@ function evaluate(reader: DemoReader, rule: Condition, now: number): boolean | n
     const present = value !== null && value !== "" && (!Array.isArray(value) || value.length > 0);
     return rule.operator === "present" ? present : !present;
   }
-  if (value === null) return null;
+  // As in the API: an empty profile detail doesn't match, and unknown activity stays unknown.
+  if (value === null)
+    return isActivityRule(rule) ? null : ["isNot", "doesNotContain", "lacks"].includes(rule.operator);
   if (Array.isArray(value) && typeof expected === "string") {
     const has = value.some((item) => item.toLowerCase() === expected.toLowerCase());
     return rule.operator === "lacks" ? !has : has;
@@ -220,7 +223,7 @@ export function demoPreview(
   publicationId: string,
   rules: SegmentRules,
   page?: { after?: string; limit: number },
-): SegmentPreview {
+): SegmentReaderPreview {
   const readers = demoReaders(publicationId);
   const matches = matching(readers, rules).sort((a, b) => a.id.localeCompare(b.id));
   const start = page?.after ? matches.findIndex(({ id }) => id === page.after) + 1 : 0;
@@ -231,6 +234,9 @@ export function demoPreview(
     measured: readers.filter((reader) => reader.openSample > 0).length,
     sample,
     next: start + sample.length < matches.length ? (sample.at(-1)?.id ?? null) : null,
+    openRate: rate(matches, "opens"),
+    clickRate: rate(matches, "clicks"),
+    allReaders: { openRate: rate(readers, "opens"), clickRate: rate(readers, "clicks") },
   };
 }
 

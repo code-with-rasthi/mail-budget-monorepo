@@ -11,27 +11,34 @@ import css from "./segments.module.css";
 
 function PresetCard({ preset }: { preset: (typeof suggestedSegments)[number] }) {
   const { publication } = useDashboard();
-  const { data, error } = usePreview(publication.id, preset.rules, true);
+  const { data, error, retry } = usePreview(publication.id, preset.rules, true);
   return (
-    <Link className={css.startCard} href={newSegmentPath + "?start=" + preset.id}>
-      <div className={css.startCardTop}>
-        <span className={css.startIcon}>
-          <Icon name={preset.icon} size={18} />
-        </span>
-        <span className={css.startCount}>
-          {data
-            ? number(data.matches) + (data.matches === 1 ? " reader" : " readers")
-            : error
-              ? "Count unavailable"
-              : "Counting…"}
-        </span>
-      </div>
-      <div className={css.startCardCopy}>
-        <h3>{preset.name}</h3>
-        <p>{"detail" in preset ? preset.detail : preset.description}</p>
-      </div>
-      <Icon name="arrow" size={16} />
-    </Link>
+    <div className={css.startCardWrap}>
+      <Link className={css.startCard} href={newSegmentPath + "?start=" + preset.id}>
+        <div className={css.startCardTop}>
+          <span className={css.startIcon}>
+            <Icon name={preset.icon} size={18} />
+          </span>
+          {!error && (
+            <span className={css.startCount}>
+              {data ? number(data.matches) + (data.matches === 1 ? " reader" : " readers") : "Counting…"}
+            </span>
+          )}
+        </div>
+        <div className={css.startCardCopy}>
+          <h3>{preset.name}</h3>
+          <p>{"detail" in preset ? preset.detail : preset.description}</p>
+        </div>
+        <Icon name="arrow" size={16} />
+      </Link>
+      {/* Beside the link, not inside it: a button can't be part of a link. */}
+      {error && (
+        <button type="button" className={`${css.startCount} ${css.startRetry}`} onClick={retry}
+          aria-label={`Count unavailable for ${preset.name}. Try again`}>
+          Count unavailable <Icon name="refresh" size={13} />
+        </button>
+      )}
+    </div>
   );
 }
 

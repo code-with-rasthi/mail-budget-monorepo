@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   audienceLabel,
+  audienceRows,
   campaignTiers,
   missingAudienceSegments,
   needsWholeTierConfirmation,
@@ -15,7 +16,7 @@ import {
 import { listAudienceSegments, previewCampaignAudience } from "@/dashboard/posts-api";
 import { useSegmentsApi } from "@/dashboard/segment-source";
 import { Icon } from "./icon";
-import { errorMessage, number, positionSegmentPopover, SegmentProblem, useLoad } from "./segment-shared";
+import { errorMessage, newSegmentPath, number, positionSegmentPopover, SegmentProblem, useLoad } from "./segment-shared";
 import { Button } from "./ui";
 import css from "./segment-email.module.css";
 import s from "./dashboard.module.css";
@@ -64,6 +65,7 @@ export function CampaignAudiencePicker({
   onSave,
   onCancel,
   suppliedOptions,
+  canCreateSegments,
 }: {
   publicationId: string;
   initial: CampaignAudience;
@@ -71,6 +73,7 @@ export function CampaignAudiencePicker({
   onSave: SaveAudience;
   onCancel?: () => void;
   suppliedOptions?: ReturnType<typeof useLoad<AudienceSegment[]>>;
+  canCreateSegments?: boolean;
 }) {
   const [selection, setSelection] = useState(initial);
   const [expanded, setExpanded] = useState(
@@ -94,6 +97,20 @@ export function CampaignAudiencePicker({
   const preview = useCampaignAudiencePreview(publicationId, blocked ? null : selection);
   const dirty = !sameCampaignAudience(selection, saved);
   const widening = needsWholeTierConfirmation(saved, selection);
+
+  const refreshOptions = useRef(options.refresh);
+  const awaitingSegment = useRef(false);
+  useEffect(() => { refreshOptions.current = options.refresh; });
+  useEffect(() => {
+    // Back from making a segment in the other tab: offer it here.
+    const returned = () => {
+      if (!awaitingSegment.current) return;
+      awaitingSegment.current = false;
+      refreshOptions.current();
+    };
+    window.addEventListener("focus", returned);
+    return () => window.removeEventListener("focus", returned);
+  }, []);
 
   function toggle(field: (typeof lists)[number][0], id: string) {
     setConfirmedWholeTier(false);
@@ -151,24 +168,35 @@ export function CampaignAudiencePicker({
           {options.data?.length === 0 && <p>No saved segments.</p>}
           {lists.map(([field, title]) => {
             const selected = selection[field];
-            const items = [...(options.data ?? []), ...missing.filter((id) => selected.includes(id))
-              .map((id): AudienceSegment => ({ id, name: "Unavailable segment" }))];
+            const items = options.data ? audienceRows(options.data, initial[field]) : [];
             return (
               <fieldset className={css.audienceOptions} key={field}>
                 <legend>{title}</legend>
-                {items.map(({ id, name, members }) => (
-                  <label key={id} className={css.audienceOption} data-unavailable={missing.includes(id) || undefined}>
-                    <input type="checkbox" checked={selected.includes(id)}
-                      disabled={selected.length >= 20 && !selected.includes(id)}
-                      onChange={() => toggle(field, id)} />
-                    <span>{name}</span>
-                    {members != null && <small>{number(members)}</small>}
-                  </label>
-                ))}
+                <div className={css.audienceRows}>
+                  {items.map(({ id, name, members, unavailable }) => (
+                    <label key={id} className={css.audienceOption} data-unavailable={unavailable}>
+                      <input type="checkbox" checked={selected.includes(id)}
+                        disabled={selected.length >= 20 && !selected.includes(id)}
+                        onChange={() => toggle(field, id)} />
+                      <span>{name}</span>
+                      {members != null && <small>{number(members)}</small>}
+                    </label>
+                  ))}
+                </div>
               </fieldset>
             );
           })}
         </>
+      )}
+      {canCreateSegments && (
+        // A new tab, so changes to the email here are kept.
+        <a className={css.newSegment} href={newSegmentPath + "?publication=" + encodeURIComponent(publicationId)}
+          target="_blank" rel="noopener" onClick={() => {
+            awaitingSegment.current = true;
+            setExpanded(true);
+          }}>
+          <Icon name="plus" size={14} /> New segment<span className={css.srOnly}> (opens in a new tab)</span>
+        </a>
       )}
       {widening && (
         <label className={css.audienceOption}>
@@ -192,7 +220,7 @@ export function CampaignAudiencePicker({
 }
 
 /** Shared by every audience control of one post, so a pending or failed save shows in all of them. */
-export function useCampaignAudience(publicationId: string | undefined, audience: CampaignAudience | null, onSave: SaveAudience) {
+export function useCampaignAudience(publicationId: string | undefined, audience: CampaignAudience | null, onSave: SaveAudience, canCreateSegments = false) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const pendingSave = useRef(false);
@@ -229,6 +257,7 @@ export function useCampaignAudience(publicationId: string | undefined, audience:
     /** Undefined until the names are known. */
     segments: options.pending && !options.data?.length ? undefined : options.data,
     sample: !useSegmentsApi,
+    canCreateSegments,
     saving,
     saveError,
     missing,
@@ -307,7 +336,7 @@ export function CampaignAudienceControl({ publicationId, state, disabled, compac
           <>
             <SegmentProblem error={saveError} />
             <CampaignAudiencePicker publicationId={publicationId} initial={audience} disabled={disabled || saving}
-              suppliedOptions={options} onSave={save}
+              suppliedOptions={options} onSave={save} canCreateSegments={state.canCreateSegments}
               onCancel={() => { state.dismissError(); panel.current?.hidePopover(); }} />
           </>
         )}

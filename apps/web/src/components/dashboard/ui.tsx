@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, type ReactNode, type ButtonHTMLAttributes } from "react";
+import { useEffect, useRef, type ReactNode, type ComponentPropsWithRef } from "react";
 import { Icon } from "./icon";
 import s from "./dashboard.module.css";
 export function Button({
@@ -7,7 +7,7 @@ export function Button({
   variant = "secondary",
   className = "",
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & {
+}: ComponentPropsWithRef<"button"> & {
   variant?: "primary" | "secondary" | "danger" | "ghost" | "soft";
 }) {
   return (

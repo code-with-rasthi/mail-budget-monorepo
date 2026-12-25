@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { can } from "@/dashboard/access";
+import { useAccount } from "@/dashboard/account";
 import {
   commitSubscriberTransfer, exportSubscriberTransfer, inspectSubscriberCsv,
   listSubscriberTransfers, previewSubscriberTransfer,
@@ -9,8 +10,10 @@ import {
   type TransferIssue, type TransferMapping, type TransferMode, type TransferPreview,
   type TransferReceipt, type TransferResult,
 } from "@/dashboard/subscriber-transfers-api";
-import { ApiError } from "@/lib/api";
+import { transferIssueLabel } from "@/dashboard/transfer-issues";
+import { api, ApiError, type Me } from "@/lib/api";
 import { slugify } from "@/lib/publication";
+import { otherAccountMessage, signInAgainHref } from "@/lib/sign-in-again";
 import { Button, Field, Modal } from "./ui";
 import s from "./dashboard.module.css";
 import segmentStyles from "./segments.module.css";
@@ -25,28 +28,27 @@ const fieldLabels: Record<TransferField, string> = {
   email: "Email address", name: "Name", status: "Status", tier: "Tier",
   subscribedAt: "Original signup date", source: "Original source", suppression: "Suppression",
 };
-const issueLabels = {
-  invalid: "Invalid data",
-  duplicate: "Duplicate row",
-  conflict: "Conflicting rows for the same address",
-  excluded: "Excluded by source status or tier",
-  review: "Unknown status, tier, suppression value, or date",
-  existing: "Already subscribed",
-  blocked: "Already blocked in this publication",
-  changed: "Subscriber record changed after preview",
-};
-
 function problem(reason: unknown, fallback: string): Problem {
   return {
     message: reason instanceof Error ? reason.message : fallback,
-    signIn: reason instanceof ApiError && reason.code === "transfer_sign_in_required",
+    signIn: reason instanceof ApiError && ["transfer_sign_in_required", otherAccount].includes(reason.code),
+  };
+}
+
+const otherAccount = "other_account";
+/** Stops a transfer that would run as whoever signed in from another tab. */
+function useSameAccount() {
+  const { me } = useAccount();
+  return async () => {
+    const message = otherAccountMessage(me, await api<Me>("/auth/me"));
+    if (message) throw new ApiError(403, otherAccount, message);
   };
 }
 
 function TransferError({ error }: { error?: Problem }) {
   if (!error) return null;
   return <p className={s.error} role="alert">{error.message}{error.signIn && (
-    <> <a href="/login?next=%2Fdashboard%2Fsubscribers" target="_blank" rel="noopener noreferrer">Sign in in a new tab</a>, then retry here.</>
+    <> <a href={signInAgainHref("/dashboard/subscribers")} target="_blank" rel="noopener noreferrer">Sign in in a new tab</a>, then retry here.</>
   )}</p>;
 }
 
@@ -67,14 +69,14 @@ function Formats({ value, onChange }: { value: TransferFormat; onChange: (value:
   </Field>;
 }
 
-function Issues({ items }: { items: TransferIssue[] }) {
+function Issues({ items, toSegment }: { items: TransferIssue[]; toSegment: boolean }) {
   const [visible, setVisible] = useState(25);
   if (!items.length) return null;
   return <details className={styles.issues}>
     <summary>Review {items.length.toLocaleString()} skipped rows</summary>
     <ol>
-      {items.slice(0, visible).map(({ row, code }) => (
-        <li key={row}>Data row {row.toLocaleString()} · {issueLabels[code]}</li>
+      {items.slice(0, visible).map((issue) => (
+        <li key={issue.row}>Data row {issue.row.toLocaleString()} · {transferIssueLabel(issue, toSegment)}</li>
       ))}
     </ol>
     {visible < items.length && <Button onClick={() => setVisible((count) => count + 50)}>Show more rows</Button>}
@@ -101,6 +103,7 @@ export function SubscriberImportDialog({ publication, close, refresh, segment, i
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Problem>();
+  const checkAccount = useSameAccount();
   const input: TransferInput = { csv, format: method === "paste" ? "generic" : format, mode, mapping, segmentId: segment?.id };
 
   async function inspect() {
@@ -150,6 +153,7 @@ export function SubscriberImportDialog({ publication, close, refresh, segment, i
     setBusy(true);
     setError(undefined);
     try {
+      await checkAccount();
       setResult(await commitSubscriberTransfer(publication.id, preview.id, input));
       setCsv("");
       setFile(undefined);
@@ -238,7 +242,7 @@ export function SubscriberImportDialog({ publication, close, refresh, segment, i
             <div><dt>{mode === "suppression" ? "Ready to block" : "Ready to add"}</dt><dd>{preview.ready.toLocaleString()}</dd></div>
             <div><dt>Skipped</dt><dd>{preview.issues.length.toLocaleString()}</dd></div>
           </dl>
-          <Issues key={preview.id} items={preview.issues} />
+          <Issues key={preview.id} toSegment={!!segment} items={preview.issues} />
           {preview.ready > 0 && <label className={styles.confirm}>
             <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} disabled={busy} />
             <span>{mode === "suppression"
@@ -258,7 +262,7 @@ export function SubscriberImportDialog({ publication, close, refresh, segment, i
       {result && (
         <>
           <p role="status"><strong>{result.applied.toLocaleString()}</strong> {mode === "suppression" ? "blocked" : "added"} · {result.skipped.toLocaleString()} skipped.</p>
-          <Issues key="result" items={[...(preview?.issues ?? []), ...result.issues].sort((a, b) => a.row - b.row)} />
+          <Issues key="result" toSegment={!!segment} items={[...(preview?.issues ?? []), ...result.issues].sort((a, b) => a.row - b.row)} />
           <div className={s.formActions}><Button variant="primary" onClick={close}>Done</Button></div>
         </>
       )}
@@ -283,12 +287,14 @@ export function SubscriberExportDialog({ publication, close, filters, canExportR
   const [part, setPart] = useState(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Problem>();
+  const checkAccount = useSameAccount();
 
   async function run() {
     if (busy || (useSegmentColumns && !columns.length)) return;
     setBusy(true);
     setError(undefined);
     try {
+      await checkAccount();
       const result = await exportSubscriberTransfer(publication.id, { format, audience, ...filters, cursor: next, ...(useSegmentColumns ? { segmentColumns: columns } : {}) });
       const suffix = result.next || next ? "-part-" + part : "";
       const base = segment ? slugify(segment.name) || "segment" : `${publication.slug}-${format === "beehiiv" ? "beehiiv" : audience}-subscribers`;

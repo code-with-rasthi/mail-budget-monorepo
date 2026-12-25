@@ -128,6 +128,8 @@ const paths: Record<string, ReactNode> = {
   ),
   download: <path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5" />,
   tag: <path d="M3 3h8l10 10-8 8L3 11V3Zm4.5 4.5h.01" />,
+  wallet: <path d="M4 7h16v13H4V7Zm0 0 12-4v4m4 4h-5v5h5" />,
+  lock: <path d="M5 10h14v11H5V10Zm3 0V7a4 4 0 1 1 8 0v3m-4 5v2" />,
   external: (
     <>
       <path d="M14 3h7v7m0-7L10 14M10 3H3v18h18v-7" />

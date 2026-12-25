@@ -177,6 +177,8 @@ export const segmentMembersSchema = listSegmentsSchema.extend({
 export const previewQuerySchema = z.strictObject({
   after: cursor,
   limit: z.coerce.number().int().min(1).max(100).default(5),
+  /** `readers` adds the member columns to the sample; `full` adds the matches' rates too. */
+  detail: z.enum(['readers', 'full']).optional(),
 });
 
 const tagName = trimmed.min(1).max(80);

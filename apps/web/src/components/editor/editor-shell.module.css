@@ -3012,3 +3012,54 @@ body:has(.shell) {
     opacity: 1;
   }
 }
+
+/* Phones: the canvas takes the width, and one panel at a time opens over it. phone-panels.ts sets the attribute. */
+.shell[data-phone-panel] {
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+}
+.shell[data-phone-panel] .header {
+  grid-column: 2;
+}
+.shell[data-phone-panel] .publishToolbar {
+  grid-column: 3;
+}
+.shell[data-phone-panel] .workspace {
+  grid-column: 2 / -1;
+  grid-row: 2;
+}
+.shell[data-phone-panel] :is(.sidebar, .inspector) {
+  position: absolute;
+  grid-area: 2 / 2 / -1 / -1;
+  inset: 44px 0 0;
+  width: auto;
+  z-index: 75;
+  border: 0;
+  box-shadow: none;
+}
+.shell[data-phone-panel]:not([data-phone-panel="settings"]) .inspector {
+  display: none;
+}
+.phonePanelBar {
+  position: absolute;
+  grid-area: 2 / 2 / -1 / -1;
+  inset: 0 0 auto;
+  z-index: 76;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 44px;
+  padding: 0 8px;
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+}
+.phonePanelBar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: #f5f5f7;
+  font-size: 13px;
+}

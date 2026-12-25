@@ -259,7 +259,13 @@ export class SubscriberTransfersService {
               issues.push({ row, code: 'blocked' });
             else eligible.push(row);
           } else if (reader.status !== 'ACTIVE')
-            issues.push({ row, code: 'blocked' });
+            issues.push({
+              row,
+              code: 'blocked',
+              ...(reader.status === 'UNSUBSCRIBED' && {
+                reason: 'unsubscribed',
+              }),
+            });
           else if (
             input.segmentId ? members.has(reader.id) : input.mode === 'audience'
           )
