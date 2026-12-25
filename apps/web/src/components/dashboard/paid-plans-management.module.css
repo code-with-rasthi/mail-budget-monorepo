@@ -77,7 +77,8 @@
 .barEmpty.barLatest { background: #f2b7a2; }
 .barValue { position: absolute; bottom: calc(100% + 5px); left: 50%; transform: translateX(-50%); color: #c74721; font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; }
 .barLabel { color: var(--paid-muted); font-size: 12px; line-height: 1; }
-.barTooltip { position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); z-index: 4; padding: 6px 10px; border: 1px solid var(--paid-line); border-radius: 8px; background: white; box-shadow: 0 4px 16px #1f1f2418; color: var(--paid-muted); font-size: 12px; line-height: 1.35; white-space: nowrap; text-align: left; pointer-events: none; }
+.barTooltip { position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); z-index: 4; padding: 6px 10px; border: 1px solid var(--paid-line); border-radius: 8px; background: white; box-shadow: 0 4px 16px #1f1f2418; color: var(--paid-muted); font-size: 12px; line-height: 1.35; white-space: nowrap; text-align: left; }
+.barTooltip::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 6px; }
 .barTooltip[data-edge="start"] { left: 0; transform: none; }
 .barTooltip[data-edge="end"] { left: auto; right: 0; transform: none; }
 .barTooltip strong { display: block; color: var(--paid-ink); font-weight: 600; }

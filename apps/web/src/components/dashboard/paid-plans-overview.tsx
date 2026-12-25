@@ -6,10 +6,9 @@ import type { ReaderPreviewState } from "@/dashboard/paid-plans-management";
 import {
   billingPeriodLabel, formatCurrency, formatFailedCards, formatMonthBar, formatPaymentDate,
   formatReaderChange, formatReaderCount, formatReaderShare, formatSignedCurrency,
-  formatStoppedPercent, hasNoPaymentsEver, mergePaymentItems, paymentReaderDisplay,
-  paymentStatusMeta, payoutNotice,
-  type PaidPlansOverviewData, type PaymentHistoryItem, type PaymentHistoryPage,
-  type PaymentPayoutData, type PaymentStatus,
+  formatStoppedPercent, hasNoPaymentsEver, hasOverviewPayments, mergePaymentItems,
+  paymentReaderDisplay, paymentStatusMeta, payoutNotice,
+  type PaidPlansOverviewData, type PaymentHistoryItem, type PaymentPayoutData, type PaymentStatus,
 } from "@/dashboard/paid-plans-overview";
 import { ApiError } from "@/lib/api";
 import { Icon } from "./icon";
@@ -33,11 +32,11 @@ function useResource<T>(load: () => Promise<T>, key: string, enabled = true) {
       (data) => { if (current) setLoaded({ key, state: { state: "ready", data } }); },
       (reason) => { if (current) setLoaded({ key, state: { state: "error", message: errorMessage(reason) } }); },
     );
-    return () => { current = false; };
+    return () => { current = false; setLoaded({ key, state: { state: "loading" } }); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, enabled, attempt]);
   const state: LoadState<T> = loaded.key === key ? loaded.state : { state: "loading" };
-  return { state, attempt, retry: () => { setLoaded({ key, state: { state: "loading" } }); setAttempt((n) => n + 1); } };
+  return { state, retry: () => { setLoaded({ key, state: { state: "loading" } }); setAttempt((n) => n + 1); } };
 }
 
 function SkeletonRows({ count, label }: { count: number; label: string }) {
@@ -47,9 +46,8 @@ function SkeletonRows({ count, label }: { count: number; label: string }) {
   </div>;
 }
 
-export function ManagementLoading() {
-  return <div className={css.loading} role="status">
-    <span className={css.srOnly}>Loading Paid Plans</span>
+function OverviewSkeleton() {
+  return <>
     <div className={css.metrics} aria-hidden="true">
       {["readers", "earnings", "stopped"].map((key) =>
         <Panel className={`${css.skeleton} ${css.skeletonMetric}`} key={key}><i /><i /><i /></Panel>)}
@@ -60,6 +58,13 @@ export function ManagementLoading() {
         <i className={css.skeletonHeading} /><i className={css.skeletonNote} /><i className={css.skeletonNote} />
       </Panel>
     </div>
+  </>;
+}
+
+export function ManagementLoading() {
+  return <div className={css.loading} role="status">
+    <span className={css.srOnly}>Loading Paid Plans</span>
+    <OverviewSkeleton />
     <div aria-hidden="true">
       <Panel className={css.skeleton}>
         <i className={css.skeletonHeading} />
@@ -105,7 +110,7 @@ function PaidReadersChart({ months }: { months: PaidPlansOverviewData["months"] 
   const max = months.reduce((highest, entry) => Math.max(highest, entry.paidReaders), 0);
   return <Panel className={`${css.surface} ${css.chartPanel}`}>
     <h2>Paid readers over time</h2>
-    <p className={css.caption}>How many readers paid at the end of each month, for the last 12 months.</p>
+    <p className={css.caption}>Paid readers at the end of each month, and today.</p>
     <div className={css.barChart} role="group" aria-label="Paid readers over the last 12 months">
       {months.map((entry, index) => {
         const isLatest = index === months.length - 1;
@@ -114,8 +119,10 @@ function PaidReadersChart({ months }: { months: PaidPlansOverviewData["months"] 
         const edge = index <= 1 ? "start" : index >= months.length - 2 ? "end" : "center";
         return <button key={entry.month} type="button" className={css.barColumn}
           aria-label={`${label.full}${isLatest ? " (current month)" : ""}: ${formatReaderCount(entry.paidReaders)}`}
-          onMouseEnter={() => setActive(index)} onMouseLeave={() => setActive((cur) => cur === index ? null : cur)}
-          onFocus={() => setActive(index)} onBlur={() => setActive((cur) => cur === index ? null : cur)}
+          onMouseEnter={() => setActive(index)}
+          onMouseLeave={(event) => { if (document.activeElement !== event.currentTarget) setActive((cur) => cur === index ? null : cur); }}
+          onFocus={() => setActive(index)}
+          onBlur={(event) => { if (!event.currentTarget.matches(":hover")) setActive((cur) => cur === index ? null : cur); }}
           onKeyDown={(event) => { if (event.key === "Escape") setActive(null); }}>
           {active === index && <span className={css.barTooltip} data-edge={edge} role="tooltip">
             <strong>{label.compact}</strong><span>{formatReaderCount(entry.paidReaders)}</span>
@@ -205,13 +212,13 @@ function PaymentsHistoryModal({ publicationId, initialStatus, onClose }: {
       (page) => { if (requestRef.current === id) setList({ ...emptyList, items: page.items, next: page.next, loading: false }); },
       (reason) => { if (requestRef.current === id) setList({ ...emptyList, loading: false, error: errorMessage(reason) }); },
     );
-    return () => { requestRef.current += 1; };
+    return () => { requestRef.current += 1; setList(emptyList); };
   }, [publicationId, status, attempt]);
 
   const reload = (nextStatus?: PaymentStatus) => { setStatus(nextStatus); setList(emptyList); setAttempt((n) => n + 1); };
   function loadMore() {
     if (!list.next || list.loadingMore) return;
-    const id = requestRef.current;
+    const id = ++requestRef.current;
     setList((cur) => ({ ...cur, loadingMore: true, moreError: "" }));
     listPaymentHistory(publicationId, { status, after: list.next, limit: modalPageSize }).then(
       (page) => { if (requestRef.current === id) setList((cur) => ({ ...cur, items: mergePaymentItems(cur.items, page.items), next: page.next, loadingMore: false })); },
@@ -243,39 +250,44 @@ export function PaidPlansOverview({ publicationId, isOwner, preview, onManagePla
     useResource(() => getPaymentPayout(publicationId), publicationId, isOwner),
   ];
   const [modal, setModal] = useState<{ status?: PaymentStatus } | null>(null);
-  if ((overview.state.state === "loading" && overview.attempt === 0) || (history.state.state === "loading" && history.attempt === 0)) return <ManagementLoading />;
-  if (overview.state.state === "error" && history.state.state === "error") {
+  const [ov, hist] = [overview.state, history.state];
+  if (ov.state === "loading" && hist.state === "loading") return <ManagementLoading />;
+  if (ov.state === "error" && hist.state === "error") {
     return <Panel className={css.surface}><div className={css.sectionError} role="alert">
-      <h2>We couldn’t load Paid Plans</h2><p>{overview.state.message}</p>
+      <h2>We couldn’t load Paid Plans</h2><p>{ov.message}</p>
       <Button onClick={() => { overview.retry(); history.retry(); }}>Try again</Button></div></Panel>;
   }
-  if (overview.state.state === "ready" && history.state.state === "ready" && hasNoPaymentsEver(overview.state.data, history.state.data)) {
+  if (ov.state === "ready" && hist.state === "ready" && hasNoPaymentsEver(ov.data, hist.data)) {
     const ready = preview.status === "ready";
     const text = ready
       ? "New readers see your live plans right after signing up on your published website. Payments will show up here once your first reader subscribes."
       : preview.status === "empty" ? "Go to Plans to finish setup and turn on a plan. Payments will show up here once readers subscribe." : preview.description;
-    return <><MetricCards data={overview.state.data} />
+    const showEmptyPayout = isOwner && (payout.state.state === "error" || (payout.state.state === "ready" && payoutNotice(payout.state.data).kind !== "none"));
+    return <><MetricCards data={ov.data} />
       <ManagementEmpty title={ready ? "Paid plans are live" : preview.title} text={text}>
         <Button variant={preview.status === "unavailable" ? "secondary" : "primary"} onClick={onManagePlans}>
-          {preview.status === "empty" ? "Go to Plans" : "Manage plans"}</Button></ManagementEmpty></>;
+          {preview.status === "empty" ? "Go to Plans" : "Manage plans"}</Button></ManagementEmpty>
+      {showEmptyPayout && <GoodToKnow failedCards={ov.data.failedCards} isOwner={isOwner} payout={payout.state}
+        onRetryPayout={payout.retry} onSeeFailed={() => setModal({ status: "TRYING_AGAIN" })} />}</>;
   }
+  const waitingForEmptyCheck = ov.state === "ready" && hist.state === "loading" && !hasOverviewPayments(ov.data);
   return <>
-    {overview.state.state === "ready" ? <><MetricCards data={overview.state.data} />
-      <div className={css.activityGrid}><PaidReadersChart months={overview.state.data.months} />
-        <GoodToKnow failedCards={overview.state.data.failedCards} isOwner={isOwner} payout={payout.state}
-          onRetryPayout={payout.retry} onSeeFailed={() => setModal({ status: "TRYING_AGAIN" })} /></div></>
-      : overview.state.state === "loading" ? <Panel className={css.skeleton}><div className={css.skeleton} role="status">
-        <span className={css.srOnly}>Loading Paid Plans numbers</span><i className={css.skeletonHeading} aria-hidden="true" /><i className={css.skeletonChart} aria-hidden="true" /></div></Panel>
+    {ov.state === "ready" ? <><MetricCards data={ov.data} />
+      {!waitingForEmptyCheck && <div className={css.activityGrid}><PaidReadersChart months={ov.data.months} />
+        <GoodToKnow failedCards={ov.data.failedCards} isOwner={isOwner} payout={payout.state}
+          onRetryPayout={payout.retry} onSeeFailed={() => setModal({ status: "TRYING_AGAIN" })} /></div>}</>
+      : ov.state === "loading" ? <div className={css.loading} role="status">
+        <span className={css.srOnly}>Loading Paid Plans numbers</span><OverviewSkeleton /></div>
       : <Panel className={css.surface}><div className={css.sectionError} role="alert">
-        <h2>We couldn’t load your Paid Plans numbers</h2><p>{overview.state.message}</p><Button onClick={overview.retry}>Try again</Button></div></Panel>}
+        <h2>We couldn’t load your Paid Plans numbers</h2><p>{ov.message}</p><Button onClick={overview.retry}>Try again</Button></div></Panel>}
     <Panel className={css.surface}>
       <div className={css.sectionHeader}><h2>Latest payments</h2>
-        {history.state.state === "ready" && history.state.data.next && (
+        {hist.state === "ready" && hist.data.next && (
           <button type="button" className={css.textAction} onClick={() => setModal({ status: undefined })}>See all</button>)}</div>
-      {history.state.state === "loading" ? <SkeletonRows count={3} label="Loading latest payments" />
-        : history.state.state === "error" ? <div className={css.sectionError} role="alert"><p>{history.state.message}</p><Button onClick={history.retry}>Try again</Button></div>
-        : history.state.data.items.length === 0 ? <p className={css.noticeEmpty}>No payments to show yet.</p>
-        : <PaymentsTable items={history.state.data.items} label="Latest payments" />}
+      {hist.state === "loading" ? <SkeletonRows count={3} label="Loading latest payments" />
+        : hist.state === "error" ? <div className={css.sectionError} role="alert"><p>{hist.message}</p><Button onClick={history.retry}>Try again</Button></div>
+        : hist.data.items.length === 0 ? <p className={css.noticeEmpty}>No payments to show yet.</p>
+        : <PaymentsTable items={hist.data.items} label="Latest payments" />}
     </Panel>
     {modal && <PaymentsHistoryModal key={modal.status ?? "all"} publicationId={publicationId} initialStatus={modal.status} onClose={() => setModal(null)} />}
   </>;

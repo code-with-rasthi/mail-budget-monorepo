@@ -1,3 +1,5 @@
+import { initials } from "./model.ts";
+
 export type PaymentStatus = "PAID" | "PARTLY_REFUNDED" | "REFUNDED" | "TRYING_AGAIN" | "FAILED";
 export type PaymentBillingPeriod = "MONTHLY" | "YEARLY";
 export type PaymentBadgeTone = "green" | "blue" | "gray" | "yellow" | "red";
@@ -91,7 +93,7 @@ export function payoutNotice(data: PaymentPayoutData): PayoutNotice {
     return {
       kind: "payout",
       title: `${formatCurrency(data.payout.amount, data.payout.currency)} is on its way`,
-      detail: `${day ? `Stripe sends it to your bank on ${day}. ` : ""}Includes everything in your Stripe account.`,
+      detail: `${day ? `Expected at your bank on ${day}. ` : ""}Includes everything in your Stripe account.`,
     };
   }
   const totals = new Map<string, number>();
@@ -117,15 +119,16 @@ export const billingPeriodLabel = (period: PaymentBillingPeriod) => (period === 
 export function paymentReaderDisplay(reader: PaymentHistoryItem["reader"]) {
   if (!reader) return { primary: "Deleted reader", secondary: null as string | null, initials: null as string | null };
   const name = reader.name?.trim() ?? "";
-  if (name) {
-    const letters = name.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
-    return { primary: name, secondary: reader.email, initials: letters || reader.email.slice(0, 2).toUpperCase() };
-  }
-  return { primary: reader.email, secondary: null, initials: reader.email.trim().slice(0, 2).toUpperCase() || "?" };
+  const fallback = reader.email.trim().slice(0, 2).toUpperCase() || "?";
+  return name
+    ? { primary: name, secondary: reader.email, initials: initials(name) || fallback }
+    : { primary: reader.email, secondary: null, initials: fallback };
 }
 
+export const hasOverviewPayments = (overview: PaidPlansOverviewData) =>
+  overview.paidReaders.now > 0 || overview.months.some((entry) => entry.paidReaders > 0);
 export const hasNoPaymentsEver = (overview: PaidPlansOverviewData, history: PaymentHistoryPage) =>
-  history.items.length === 0 && overview.paidReaders.now === 0 && overview.months.every((entry) => entry.paidReaders === 0);
+  history.items.length === 0 && !hasOverviewPayments(overview);
 
 export function mergePaymentItems(existing: readonly PaymentHistoryItem[], incoming: readonly PaymentHistoryItem[]) {
   const seen = new Set(existing.map((item) => item.id));

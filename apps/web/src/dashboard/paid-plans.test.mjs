@@ -294,9 +294,10 @@ test("month bar labels parse YYYY-MM in UTC without timezone drift", () => {
 });
 
 test("failed cards copy handles singular, plural, scheduled retry date and missing retry date", () => {
-  const now = new Date("2026-12-26T12:00:00Z");
+  const localNoon = (year, month, day) => new Date(year, month - 1, day, 12).toISOString();
+  const now = new Date(2026, 11, 26, 12);
   assert.equal(formatFailedCards({ readers: 0, nextAttemptAt: null }, now), null);
-  assert.deepEqual(formatFailedCards({ readers: 1, nextAttemptAt: "2026-12-27T12:00:00Z" }, now), {
+  assert.deepEqual(formatFailedCards({ readers: 1, nextAttemptAt: localNoon(2026, 12, 27) }, now), {
     title: "1 card did not go through",
     detail: "Stripe will try again on Dec 27.",
   });
@@ -304,8 +305,8 @@ test("failed cards copy handles singular, plural, scheduled retry date and missi
     title: "6 cards did not go through",
     detail: "Stripe is trying again.",
   });
-  assert.equal(formatPaymentDate("2025-11-05T12:00:00Z", now), "Nov 5, 2025");
-  assert.equal(formatPaymentDate("2026-12-24T12:00:00Z", now), "Dec 24");
+  assert.equal(formatPaymentDate(localNoon(2025, 11, 5), now), "Nov 5, 2025");
+  assert.equal(formatPaymentDate(localNoon(2026, 12, 24), now), "Dec 24");
 });
 
 test("payout notice prefers an active payout with UTC arrival date, else positive balances per currency", () => {
@@ -318,7 +319,7 @@ test("payout notice prefers an active payout with UTC arrival date, else positiv
     {
       kind: "payout",
       title: "$5,920 is on its way",
-      detail: "Stripe sends it to your bank on Dec 28. Includes everything in your Stripe account.",
+      detail: "Expected at your bank on Dec 28. Includes everything in your Stripe account.",
     },
   );
   assert.deepEqual(
