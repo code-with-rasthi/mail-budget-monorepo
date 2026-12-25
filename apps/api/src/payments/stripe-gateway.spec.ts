@@ -271,3 +271,47 @@ describe('StripeGateway.readEvent', () => {
     });
   });
 });
+
+describe('StripeGateway.readPayout', () => {
+  function setup() {
+    const gateway = new StripeGateway({
+      get: () => 'sk_test_only_for_tests',
+    } as unknown as ConfigService<never, true>);
+    const { client } = gateway as unknown as { client: Stripe };
+    const balance = vi.spyOn(client.balance, 'retrieve').mockResolvedValue({
+      available: [{ currency: 'usd', amount: 90 }, { currency: 'eur', amount: 20 }],
+      pending: [
+        { currency: 'usd', amount: 15 }, { currency: 'eur', amount: -20 },
+        { currency: 'jpy', amount: -50 },
+      ],
+    } as never);
+    const payouts = vi.spyOn(client.payouts, 'list');
+    return { gateway, balance, payouts };
+  }
+
+  it.each(['pending', 'in_transit'])('finds the earliest arrival (%s) across the account', async (status) => {
+    const { gateway, balance, payouts } = setup();
+    payouts.mockReturnValue(asyncItems([
+      { status: 'paid', arrival_date: 1 },
+      { status: 'failed', arrival_date: 2 },
+      { status: 'canceled', arrival_date: 3 },
+      { status: 'pending', arrival_date: 500, amount: 200, currency: 'usd' },
+      { status, arrival_date: 400, amount: 75, currency: 'jpy' },
+      { status: 'in_transit', arrival_date: 600, amount: 125, currency: 'usd' },
+    ]) as never);
+    expect(await gateway.readPayout('acct_test')).toEqual({
+      payout: { amount: 75, currency: 'JPY', arrivesAt: new Date(400_000) },
+      balance: [{ currency: 'USD', amount: 105 }, { currency: 'JPY', amount: -50 }],
+    });
+    expect(payouts).toHaveBeenCalledWith({ limit: 100 }, { stripeAccount: 'acct_test' });
+    expect(balance).toHaveBeenCalledWith({}, { stripeAccount: 'acct_test' });
+  });
+
+  it('keeps the balance when nothing is on its way', async () => {
+    const { gateway, payouts } = setup();
+    payouts.mockReturnValue(asyncItems([]) as never);
+    expect(await gateway.readPayout('acct_test')).toEqual({
+      payout: null, balance: [{ currency: 'USD', amount: 105 }, { currency: 'JPY', amount: -50 }],
+    });
+  });
+});

@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import type { BillingPeriod, Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { historyQuery, overviewQuery, type HistoryItem, type OverviewRow } from './payment-reports.js';
+import type { PaymentHistoryQuery } from './payments.schemas.js';
 import type { PaymentState } from './reader-payment-state.js';
 import { StripeGateway, type StripeWebhookEvent } from './stripe-gateway.js';
 
@@ -11,6 +13,30 @@ export class ReaderPaymentsService {
     private readonly prisma: PrismaService,
     private readonly stripe: StripeGateway,
   ) {}
+
+  async overview(publicationId: string) {
+    const rows = await this.prisma.$queryRaw<OverviewRow[]>(overviewQuery(publicationId, new Date()));
+    const current = rows.at(-1)!;
+    const { paidReaders, atStart, during, totalReaders, cents, startCents, failed, nextAttemptAt } = current;
+    const stopped = during - paidReaders;
+    return {
+      paidReaders: { now: paidReaders, changeThisMonth: paidReaders - atStart },
+      totalReaders,
+      monthlyEarnings: { cents, changeCents: cents - startCents, currency: 'USD' },
+      stoppedThisMonth: {
+        readers: stopped,
+        percent: during ? Math.round(stopped * 1000 / during) / 10 : null,
+      },
+      months: rows.map(({ month, paidReaders }) => ({ month, paidReaders })),
+      failedCards: { readers: failed, nextAttemptAt },
+    };
+  }
+
+  async history(publicationId: string, query: PaymentHistoryQuery) {
+    const rows = await this.prisma.$queryRaw<HistoryItem[]>(historyQuery(publicationId, query));
+    const items = rows.slice(0, query.limit);
+    return { items, next: rows.length > items.length ? items.at(-1)!.id : null };
+  }
 
   async handleEvent({ account, subscriptionId, customerId }: StripeWebhookEvent) {
     if (!account) return;

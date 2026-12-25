@@ -142,6 +142,32 @@ export class StripeGateway {
     );
   }
 
+  async readPayout(stripeAccount: string) {
+    return this.call(async (stripe) => {
+      const { available, pending } = await stripe.balance.retrieve({}, { stripeAccount });
+      const totals = new Map<string, number>();
+      for (const { currency, amount } of [...available, ...pending])
+        totals.set(currency, (totals.get(currency) ?? 0) + amount);
+
+      // Stripe orders by creation date and doesn't document an in_transit filter.
+      let first: Stripe.Payout | undefined;
+      for await (const payout of stripe.payouts.list({ limit: 100 }, { stripeAccount })) {
+        if (payout.status !== 'pending' && payout.status !== 'in_transit') continue;
+        if (!first || payout.arrival_date < first.arrival_date) first = payout;
+      }
+      return {
+        payout: first ? {
+          amount: first.amount,
+          currency: first.currency.toUpperCase(),
+          arrivesAt: new Date(first.arrival_date * 1000),
+        } : null,
+        balance: [...totals]
+          .filter(([, amount]) => amount !== 0)
+          .map(([currency, amount]) => ({ currency: currency.toUpperCase(), amount })),
+      };
+    });
+  }
+
   /** A single-use link to Stripe's own page. It works for a few minutes. */
   async onboardingLink(
     stripeAccountId: string,

@@ -134,6 +134,9 @@ const ROUTES: [Level, Method, string, object?][] = [
   ['admins', 'delete', `/invitations/${NOWHERE}`],
   // Paid plans and the owner's Stripe account
   ['admins', 'get', '/payments'],
+  ['admins', 'get', '/payments/overview'],
+  ['admins', 'get', '/payments/history'],
+  ['owner', 'get', '/payments/payout'],
   ['owner', 'post', '/payments/connect', { country: 'nowhere' }],
   ['admins', 'get', '/paid-plans'],
   ['admins', 'post', '/paid-plans', { monthlyCents: 'free' }],
