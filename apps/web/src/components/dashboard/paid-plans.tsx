@@ -260,7 +260,7 @@ function PaidPlans({ publication }: { publication: Publication }) {
   return <div className={css.root} data-paid-plans-viewport={live || !editing ? "" : undefined}>
     {error && <p className={css.storageError} role="alert">{error}</p>}
     {live ? <Live plan={live} plans={plans} payments={payments} isOwner={isOwner} onDone={() => setLive(null)} />
-      : !editing ? plans.length ? <PaidPlansManagement plans={plans} payments={payments} isOwner={isOwner} busy={busy} tab={managementTab} onTab={setManagementTab}
+      : !editing ? plans.length ? <PaidPlansManagement publicationId={publication.id} plans={plans} payments={payments} isOwner={isOwner} busy={busy} tab={managementTab} onTab={setManagementTab}
         error={error} onClearError={() => setError("")}
         storageKey={`publinn:paid-plans:v1:${JSON.stringify([me.id, publication.id])}`}
         stripeCard={<StripeCard payments={payments} isOwner={isOwner} busy={busy} onConnect={(country) => openStripe(country)} onCheck={checkStripe} />}
