@@ -22,6 +22,7 @@ import {
   useLoad,
 } from "./segment-shared";
 import { SubscriberExportDialog } from "./subscriber-transfers";
+import { isSegmentNameConflict, nameTakenMessage } from "./segment-editor-model";
 import { Button, Empty, Field, Modal, Panel, Search } from "./ui";
 import css from "./segments.module.css";
 import s from "./dashboard.module.css";
@@ -133,7 +134,7 @@ function SavePresetCopy({
       });
       saved(segment);
     } catch (reason) {
-      setError(errorMessage(reason));
+      setError(isSegmentNameConflict(reason) ? nameTakenMessage(name) : errorMessage(reason));
     } finally {
       setBusy(false);
     }

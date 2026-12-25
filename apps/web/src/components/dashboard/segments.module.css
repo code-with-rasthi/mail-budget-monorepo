@@ -1027,8 +1027,19 @@ button.newSegmentButton {
   gap: 12px;
   margin-top: 16px;
 }
-.rulesHeading {
+.rulesTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  /* Room for “Rule options” in the corner. */
   padding-right: 90px;
+}
+.rulesHeading {
+  flex: 1 1 260px;
+}
+.rulesTop > .matchSwitch {
+  flex: none;
 }
 .rulesHeading h3 {
   font-size: 18px;
@@ -1248,10 +1259,15 @@ button.newSegmentButton {
   font-weight: 650;
   color: var(--dashboard-muted);
 }
-.namePanel input[aria-invalid="true"]:not([type="checkbox"]):not([type="color"]) {
+.ruleProblem {
+  flex-basis: 100%;
+  color: var(--dashboard-danger);
+  font-size: 13px;
+}
+:is(.namePanel, .rulesPanel) input[aria-invalid="true"]:not([type="checkbox"]):not([type="color"]) {
   border-color: var(--dashboard-danger);
 }
-.namePanel input[aria-invalid="true"]:focus-visible {
+:is(.namePanel, .rulesPanel) input[aria-invalid="true"]:focus-visible {
   outline-color: var(--dashboard-danger);
 }
 .builder .addRule {
@@ -1547,6 +1563,9 @@ button.newSegmentButton {
   display: grid;
   gap: 8px;
 }
+.countryPopup input[type="search"] {
+  font-size: 14px;
+}
 .countryOptions {
   display: grid;
   gap: 6px;
@@ -1557,6 +1576,17 @@ button.newSegmentButton {
 .countryOptions label {
   display: flex;
   align-items: center;
+  padding: 3px 6px;
+  border-radius: 6px;
+  color: var(--dashboard-ink);
+  font-size: 14px;
+}
+.countryOptions label:has(input:checked) {
+  background: var(--dashboard-accent-soft);
+  color: var(--dashboard-accent-ink);
+}
+.countryOptions label input {
+  margin-top: 0;
 }
 .countryOptions label small {
   margin-inline-start: auto;
@@ -1596,7 +1626,7 @@ button.newSegmentButton {
   }
 }
 @media (max-width: 450px) {
-  .rulesHeading {
+  .rulesTop {
     padding-right: 0;
   }
   .matchLogic {
