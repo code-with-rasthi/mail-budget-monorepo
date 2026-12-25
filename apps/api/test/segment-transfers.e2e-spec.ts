@@ -344,8 +344,8 @@ describe('Segment transfers (e2e)', () => {
       ready: 3,
       issues: [
         { row: 3, code: 'existing' },
-        { row: 4, code: 'blocked' },
-        { row: 5, code: 'blocked' },
+        { row: 4, code: 'blocked', reason: 'unsubscribed' },
+        { row: 5, code: 'blocked', reason: 'unsubscribed' },
         { row: 6, code: 'blocked' },
         { row: 7, code: 'blocked' },
         { row: 8, code: 'blocked' },

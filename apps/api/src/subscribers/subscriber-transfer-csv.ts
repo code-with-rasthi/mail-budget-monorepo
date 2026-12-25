@@ -99,6 +99,8 @@ export type IssueCode =
 export interface RowIssue {
   row: number;
   code: IssueCode;
+  /** Set on a blocked row whose current subscriber opted out. */
+  reason?: 'unsubscribed';
 }
 
 const aliases = {

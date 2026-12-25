@@ -101,7 +101,11 @@ function reviewImport(publicationId: string, input: TransferInput) {
                   ? "existing"
                   : null;
     seen.add(email);
-    if (code) issues.push({ row: index + 1, code });
+    if (code) issues.push({
+      row: index + 1,
+      code,
+      ...(code === "blocked" && saved?.status === "UNSUBSCRIBED" && { reason: "unsubscribed" as const }),
+    });
     else qualified.push({ saved, email, name });
   }
   return { state, segment, total: rows.length, qualified, issues };

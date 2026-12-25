@@ -8,6 +8,7 @@ import {
   demoBulk, demoPreview, demoSave, demoList, demoOverview, readDemo, registerDemoSegmentSizes, writeDemo,
 } from "./segment-demo.ts";
 import { exportDemoSegment } from "./segment-demo-transfers.ts";
+import { transferIssueLabel } from "./transfer-issues.ts";
 import { notificationForPublication } from "./notifications.ts";
 import {
   readerTagHue, savedSegmentMessage, segmentActivityDate, updatesPatch,
@@ -67,6 +68,12 @@ test("import duplicate checks are scoped to the supplied publication audience", 
     scoped,
   );
   assert.equal(isolated[0].result, "Ready");
+});
+test("skipped import rows say why in the reader's terms", () => {
+  assert.equal(transferIssueLabel({ row: 1, code: "existing" }, true), "Already in this segment");
+  assert.equal(transferIssueLabel({ row: 1, code: "existing" }, false), "Already subscribed");
+  assert.equal(transferIssueLabel({ row: 1, code: "blocked", reason: "unsubscribed" }, true), "Unsubscribed from this publication");
+  assert.equal(transferIssueLabel({ row: 1, code: "blocked" }, true), "Already blocked in this publication");
 });
 test("fixtures have unique IDs and valid publication/template relationships", () => {
   const state = createDashboardState();
