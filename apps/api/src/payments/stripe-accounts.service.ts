@@ -6,10 +6,10 @@ import type { Env } from '../config/env.js';
 import type { Prisma, StripeAccount } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { STRIPE_COUNTRIES, type ConnectInput } from './payments.schemas.js';
-import { StripeGateway } from './stripe-gateway.js';
+import { StripeGateway, type StripeWebhookEvent } from './stripe-gateway.js';
 import type { StripeState } from './stripe-state.js';
 
-/** Events that can change what an account may do. The rest is for later steps. */
+/** Events that can change what an account may do. */
 const ACCOUNT_EVENTS = new Set(['account.updated', 'capability.updated']);
 const DISCONNECTED = 'account.application.deauthorized';
 
@@ -84,14 +84,8 @@ export class StripeAccountsService {
     };
   }
 
-  /**
-   * Webhooks can repeat and arrive in any order, so an event is only a hint to
-   * ask Stripe for the current state. A failure here makes Stripe send it again.
-   */
-  async handleEvent(body: Buffer | undefined, signature: string | undefined) {
-    const event = this.stripe.readEvent(body, signature);
-    // A production endpoint also gets test events; the key is a test key for now.
-    if (event.livemode || !event.account) return;
+  async handleEvent(event: StripeWebhookEvent) {
+    if (!event.account) return;
     const disconnected = event.type === DISCONNECTED;
     if (!disconnected && !ACCOUNT_EVENTS.has(event.type)) return;
     const account = await this.prisma.stripeAccount.findUnique({
