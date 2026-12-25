@@ -114,6 +114,7 @@ export function toPublication(
     category: p.category,
     timezone: p.timezone,
     permissions: p.permissions,
+    paymentsAvailable: p.paymentsAvailable ?? false,
     role: roleLabel(p.role),
     sender: current?.sender ?? p.name,
     replyTo: current?.replyTo ?? me.email,

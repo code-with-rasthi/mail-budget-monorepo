@@ -18,13 +18,13 @@
 .root .textAction { padding: 0; color: #c74721; font-size: 13px; font-weight: 500; text-align: inherit; }
 .textAction:hover:not(:disabled) { text-decoration: underline; }
 .root :focus-visible { outline: 2px solid var(--dashboard-active-border); outline-offset: 2px; }
-.root .panel, .root .start, .root .saved, .root .live {
+.root .panel, .root .start, .root .saved {
   background: white;
   border: 1px solid var(--paid-line);
   border-radius: 18px;
 }
 .root .panel { padding: 24px; box-shadow: var(--paid-shadow); }
-.root .start, .root .saved, .root .live { box-shadow: none; }
+.root .start, .root .saved { box-shadow: none; }
 .root .subtitle { font-size: 12px; margin-top: 3px; }
 .root .storageError { margin-bottom: 12px; padding: 8px 12px; background: var(--dashboard-warning-soft); color: var(--dashboard-warning); border-radius: 8px; }
 
@@ -271,19 +271,33 @@
 .bankHeader { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 32px; }
 .stripe { font-size: 32px; font-weight: 800; letter-spacing: -2px; color: #635bff; }
 .root .bank h2 { font-size: 24px; }
-.bank > p, .waiting > p { margin-top: 6px; font-size: 14px; }
+.bank > p { margin-top: 6px; font-size: 14px; }
 .status { flex: none; padding: 4px 8px; border-radius: 4px; background: #f1f1f1; font-size: 12px; font-weight: 500; }
 .status[data-status="info"] { background: var(--dashboard-info-soft); color: var(--dashboard-info); }
+.status[data-status="success"] { background: var(--paid-success); color: var(--dashboard-success); }
+.status[data-status="warning"] { background: var(--dashboard-warning-soft); color: var(--dashboard-warning); }
+.bank > .action, .stripeCard > .action { margin-top: 18px; }
+.bank > .hint { margin-top: 16px; font-size: 13px; }
+.country { display: grid; justify-items: start; gap: 16px; margin-top: 20px; }
+.country label { width: 100%; font-size: 14px; font-weight: 500; }
+.root .stripeCard > p { margin-top: 6px; font-size: 14px; }
+.root .stripeCard > .hint { margin-top: 16px; font-size: 12px; }
+.root .stripeCard .bankHeader { margin-bottom: 20px; flex-wrap: wrap; }
+.listHeader { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.planActions { display: flex; flex: none; gap: 16px; }
+.root .loading { padding: 40px 24px; text-align: center; }
 .checklist { margin-top: 24px; background: #f6f6f6; border-radius: 12px; padding: 20px; font-size: 14px; }
 .checklist strong { font-weight: 600; }
+.checklist ol { display: grid; gap: 8px; margin: 12px 0; padding-left: 18px; list-style: decimal; color: var(--paid-muted); }
+.checklist ol li { display: list-item; }
+.checklist a { color: #c74721; text-decoration: underline; }
+.root .checklist p { font-size: 13px; }
 .checklist ul { display: grid; gap: 12px; margin-top: 12px; color: var(--paid-muted); }
 .checklist li, .hint { display: flex; align-items: center; gap: 10px; }
 .hint svg { flex: none; color: #7e8aa7; }
 .checklist .glyph { color: #8691ac; }
 .moneyMoves .details { margin-top: 24px; gap: 22px; }
 .moneyMoves .icon { width: 38px; height: 38px; border-radius: 8px; }
-.waiting { display: grid; justify-items: center; text-align: center; padding: 48px 0; }
-.waiting .icon { margin-bottom: 16px; }
 .options { display: grid; gap: 12px; margin-top: 24px; }
 .summary { margin: 14px 0; }
 .summary > div { display: grid; grid-template-columns: 36% minmax(0, 1fr); gap: 8px; padding: 13px 0; border-bottom: 1px solid var(--paid-line); font-size: 14px; }
@@ -301,22 +315,7 @@
 }
 .root .saved h2 { font-size: 32px; letter-spacing: -.7px; overflow-wrap: anywhere; }
 .saved > p { margin: 8px 0 clamp(14px, 3.8dvh, 28px); font-size: 16px; }
-.savedSteps { display: grid; gap: clamp(8px, 1.7dvh, 12px); width: min(100%, 560px); margin-bottom: clamp(14px, 4dvh, 30px); text-align: left; }
-.savedSteps li { display: flex; align-items: center; gap: 14px; padding: clamp(10px, 2.2dvh, 16px) 16px; border: 1px solid var(--paid-line); border-radius: 12px; }
-.savedSteps li[data-current="true"] { background: var(--paid-tint); border-color: var(--accent); }
-.live {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-  gap: clamp(12px, 2.7dvh, 24px);
-  padding: clamp(16px, 4.5dvh, 44px) clamp(14px, 3.5cqw, 42px);
-  text-align: center;
-}
-.liveIntro { width: 100%; }
-.root .live h2 { font-size: clamp(1.5rem, 1rem + 2.2dvh, 2.125rem); letter-spacing: -.7px; overflow-wrap: anywhere; }
-.liveIntro > p { margin: 6px 0 clamp(12px, 2.6dvh, 22px); font-size: clamp(.875rem, .65rem + .65dvh, 1rem); }
+.root .saved > .textAction { margin-top: 14px; }
 .liveMark {
   display: grid;
   place-items: center;
@@ -327,30 +326,7 @@
   background: var(--paid-success);
   color: var(--dashboard-success);
 }
-.root .live .action { min-height: clamp(38px, 5.9dvh, 46px); padding-inline: clamp(14px, 2.6cqw, 23px); font-size: .875rem; }
-.share { display: flex; width: min(100%, 500px); margin: auto; align-items: center; gap: 8px; padding: 3px 3px 3px 13px; border: 1px solid #dedede; border-radius: 10px; }
-.share input { flex: 1; min-width: 0; border: 0; color: var(--paid-ink); font-size: .9375rem; }
-.share svg { flex: none; color: #575757; }
-.copyNotice { display: block; color: var(--dashboard-success); }
-.copyNotice:not(:empty) { margin-top: 6px; }
-.liveIntro > .textAction { min-height: 28px; margin-top: clamp(4px, 1.3dvh, 13px); }
-.next { width: 100%; text-align: left; }
-.next h3, .next h4 { font-size: clamp(.875rem, .65rem + .7dvh, 1rem); font-weight: 600; }
-.nextGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
-.nextGrid article { padding: clamp(12px, 2.6dvh, 20px); border: 1px solid var(--paid-line); border-radius: 12px; }
-.nextGrid .icon { width: clamp(32px, 5.5dvh, 42px); aspect-ratio: 1; height: auto; border-radius: 8px; margin-bottom: clamp(7px, 1.4dvh, 12px); }
-.nextGrid p { margin: 4px 0 clamp(7px, 1.4dvh, 12px); font-size: clamp(.8125rem, .65rem + .6dvh, .9375rem); }
 
-@container (650px < width <= 865px) {
-  .live { padding-block: 24px; gap: 14px; }
-  .nextGrid article { padding: 14px; }
-}
-@media (max-height: 680px) {
-  .live { padding-block: 16px; gap: 12px; }
-  .liveMark { width: clamp(42px, 7dvh, 49px); margin-bottom: 10px; }
-  .liveIntro > p { margin-bottom: 12px; }
-  .nextGrid article { padding-block: 12px; }
-}
 @container (max-width: 865px) {
   .start { gap: 24px; padding-inline: 26px; grid-template-columns: minmax(0, 1fr) minmax(0, 46%); }
   .calculator, .readerCard { padding: 22px; }
@@ -369,7 +345,7 @@
   .calculator { padding-block: 18px; }
 }
 @container (max-width: 650px) {
-  .start, .split, .nextGrid { grid-template-columns: minmax(0, 1fr); }
+  .start, .split { grid-template-columns: minmax(0, 1fr); }
   .start {
     --calculator-section-gap: 12px;
     --calculator-slider-gap: 6px;
@@ -385,26 +361,10 @@
   .root .intro h2, .root .saved h2 { font-size: 27px; }
   .root .panel, .root .bank, .root .moneyMoves { padding: 20px; }
   .calculator { padding: 16px; border-radius: 12px; }
-  .live { padding: 14px; gap: 10px; }
-  .liveMark { width: 44px; margin-bottom: 10px; }
-  .root .live h2 { font-size: 1.5rem; }
-  .liveIntro > p { margin-bottom: 10px; font-size: .875rem; line-height: 1.4; }
-  .liveIntro > .textAction { margin-top: 4px; }
-  .next { line-height: 1.3; }
-  .nextGrid { gap: 5px; }
-  .nextGrid article {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: start;
-    gap: 0 10px;
-    padding: 6px 10px;
-  }
-  .nextGrid .icon { grid-row: span 3; margin-bottom: 0; }
-  .nextGrid h4, .nextGrid p, .nextGrid .textAction { grid-column: 2; }
-  .nextGrid p { margin: 0; }
-  .nextGrid .textAction { justify-self: start; }
 }
 @container (max-width: 470px) {
+  .options .option { flex-wrap: wrap; }
+  .planActions { padding-left: 47px; }
   .stepBar { flex-wrap: wrap; justify-content: flex-end; }
   .stepBar ol { width: 100%; justify-content: space-between; gap: 5px; }
   .stepBar li { gap: 5px; font-size: 12px; }

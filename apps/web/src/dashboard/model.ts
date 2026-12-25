@@ -20,6 +20,8 @@ export interface Publication {
   timezone?: string;
   /** What the signed-in person may do here, from the API. Absent for sample publications. */
   permissions?: string[];
+  /** Whether Stripe is set up on the server. Paid Plans is hidden without it. */
+  paymentsAvailable?: boolean;
   /** The signed-in person's role here. */
   role?: RoleLabel;
   notifications: boolean;
