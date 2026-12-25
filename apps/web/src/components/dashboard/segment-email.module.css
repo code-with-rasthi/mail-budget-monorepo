@@ -202,8 +202,47 @@
 }
 .audienceOptions {
   gap: 2px;
-  max-height: 170px;
-  overflow: auto;
+}
+/* Five and a half rows, so a longer list is visibly cut off. The scrollbar stays in view, and the shadow shows there is more below. */
+.audienceRows {
+  --row: 30px;
+  display: grid;
+  gap: 2px;
+  max-height: calc(5.5 * (var(--row) + 2px));
+  overflow-y: auto;
+  background:
+    linear-gradient(var(--dashboard-card) 30%, transparent) top / 100% 28px no-repeat local,
+    linear-gradient(transparent, var(--dashboard-card) 70%) bottom / 100% 28px no-repeat local,
+    linear-gradient(rgb(28 30 40 / 14%), transparent) top / 100% 9px no-repeat scroll,
+    linear-gradient(transparent, rgb(28 30 40 / 14%)) bottom / 100% 9px no-repeat scroll,
+    var(--dashboard-card);
+}
+.audienceRows > .audienceOption {
+  min-height: var(--row);
+}
+.audienceRows::-webkit-scrollbar {
+  width: 8px;
+}
+.audienceRows::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: #a9acb7;
+  background-clip: content-box;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .audienceRows {
+    scrollbar-width: thin;
+  }
+}
+.newSegment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  min-height: 32px;
+  color: var(--dashboard-accent-ink);
+  font-size: 13px;
+  font-weight: 600;
 }
 .audienceOptions legend {
   margin-bottom: 4px;

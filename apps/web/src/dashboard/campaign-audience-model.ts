@@ -44,6 +44,21 @@ export function missingAudienceSegments(audience: CampaignAudience, segments: Au
     .filter((id) => !available.has(id));
 }
 
+/**
+ * The rows of one list as it opens: selections that are gone first, then the
+ * other selections. `opened` is the selection at that moment, so rows stay put
+ * while someone ticks them.
+ */
+export function audienceRows(segments: AudienceSegment[], opened: string[]) {
+  const available = new Set(segments.map(({ id }) => id));
+  return [
+    ...opened.filter((id) => !available.has(id))
+      .map((id) => ({ id, name: "Unavailable segment", members: undefined, unavailable: true })),
+    ...segments.filter(({ id }) => opened.includes(id)),
+    ...segments.filter(({ id }) => !opened.includes(id)),
+  ] as (AudienceSegment & { unavailable?: boolean })[];
+}
+
 export function audienceLabel(audience: CampaignAudience, segments?: AudienceSegment[]) {
   const names = (ids: string[]) => ids.map((id) =>
     segments?.find((segment) => segment.id === id)?.name ?? (segments ? "Unavailable segment" : "Selected segment"),
