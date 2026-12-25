@@ -17,6 +17,7 @@ import { FormsModule } from './forms/forms.module.js';
 import { ImportsModule } from './imports/imports.module.js';
 import { HealthModule } from './health/health.module.js';
 import { MembersModule } from './members/members.module.js';
+import { PaymentsModule } from './payments/payments.module.js';
 import { PostsModule } from './posts/posts.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { PublicationsModule } from './publications/publications.module.js';
@@ -52,6 +53,7 @@ import { WebsiteModule } from './website/website.module.js';
     EmailModule,
     SubscribersModule,
     SegmentsModule,
+    PaymentsModule,
     ImportsModule,
   ],
   providers: [

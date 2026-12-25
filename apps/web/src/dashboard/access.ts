@@ -31,6 +31,14 @@ interface NavLink {
   icon: string;
   /** The permission the page needs; none means everyone. */
   needs?: string;
+  /** Hidden until the API can take payments. */
+  payments?: boolean;
+}
+
+/** What decides which pages someone sees. */
+interface Access {
+  permissions?: string[];
+  paymentsAvailable?: boolean;
 }
 
 export const navigation: { group: string; links: NavLink[] }[] = [
@@ -40,7 +48,7 @@ export const navigation: { group: string; links: NavLink[] }[] = [
       { label: "Dashboard", href: "/dashboard", icon: "grid" },
       { label: "Posts", href: "/dashboard/posts", icon: "posts", needs: "posts.edit" },
       { label: "Subscribers", href: "/dashboard/subscribers", icon: "users", needs: "subscribers.manage" },
-      { label: "Paid Plans", href: "/dashboard/paid-plans", icon: "wallet", needs: "members.manage" },
+      { label: "Paid Plans", href: "/dashboard/paid-plans", icon: "wallet", needs: "plans.manage", payments: true },
       { label: "Media", href: "/dashboard/media", icon: "image", needs: "assets.upload" },
     ],
   },
@@ -73,14 +81,21 @@ const links = navigation.flatMap((group) => group.links);
 
 export const pageTitle = (pathname: string) => links.find((link) => link.href === pathname)?.label;
 
+const linkFor = (pathname: string) =>
+  links.find(({ href }) => href === pathname || (href !== "/dashboard" && pathname.startsWith(href + "/")));
+
 /** Whether the signed-in person may open a dashboard page. A page below another, such as Segments, follows its rule. */
-export function canOpen(publication: { permissions?: string[] }, pathname: string) {
-  const needs = links.find(({ href }) => href === pathname || (href !== "/dashboard" && pathname.startsWith(href + "/")))?.needs;
-  return !needs || can(publication, needs);
+export function canOpen(publication: Access, pathname: string) {
+  const link = linkFor(pathname);
+  return !isUnavailable(publication, pathname) && (!link?.needs || can(publication, link.needs));
 }
 
+/** Whether a page is switched off for everyone, whatever their role. */
+export const isUnavailable = (publication: Access, pathname: string) =>
+  !!linkFor(pathname)?.payments && !publication.paymentsAvailable;
+
 /** The menu for a role, without groups that would be empty. */
-export const navigationFor = (publication: { permissions?: string[] }) =>
+export const navigationFor = (publication: Access) =>
   navigation
     .map(({ group, links: all }) => ({ group, links: all.filter((link) => canOpen(publication, link.href)) }))
     .filter((group) => group.links.length);

@@ -75,4 +75,21 @@ describe('validateEnv', () => {
       validateEnv({ ...base, CLOUDINARY_URL: 'https://cloud' }),
     ).toThrow(/CLOUDINARY_URL/);
   });
+
+  it('starts without Stripe, and refuses a live Stripe key', () => {
+    const off = validateEnv({
+      ...base,
+      STRIPE_SECRET_KEY: '',
+      STRIPE_WEBHOOK_SECRET: '',
+    });
+    expect(off.STRIPE_SECRET_KEY).toBeUndefined();
+    expect(off.STRIPE_WEBHOOK_SECRET).toBeUndefined();
+    expect(
+      validateEnv({ ...base, STRIPE_SECRET_KEY: 'sk_test_x' })
+        .STRIPE_SECRET_KEY,
+    ).toBe('sk_test_x');
+    expect(() =>
+      validateEnv({ ...base, STRIPE_SECRET_KEY: 'sk_live_x' }),
+    ).toThrow(/must be a Stripe test key/);
+  });
 });
