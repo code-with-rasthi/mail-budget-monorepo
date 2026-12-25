@@ -1,6 +1,7 @@
 import { Controller, Headers, HttpCode, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { Public } from '../auth/auth.decorators.js';
+import { ReaderPaymentsService } from './reader-payments.service.js';
 import { ReaderSubscriptionsService } from './reader-subscriptions.service.js';
 import { StripeAccountsService } from './stripe-accounts.service.js';
 import { StripeGateway } from './stripe-gateway.js';
@@ -17,6 +18,7 @@ export class StripeWebhookController {
     private readonly stripe: StripeGateway,
     private readonly accounts: StripeAccountsService,
     private readonly subscriptions: ReaderSubscriptionsService,
+    private readonly payments: ReaderPaymentsService,
   ) {}
 
   @Post()
@@ -33,6 +35,7 @@ export class StripeWebhookController {
     if (!event.livemode) {
       await this.accounts.handleEvent(event);
       await this.subscriptions.handleEvent(event);
+      await this.payments.handleEvent(event);
     }
     return { received: true };
   }

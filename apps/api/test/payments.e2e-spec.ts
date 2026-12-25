@@ -54,6 +54,12 @@ class FakeStripe extends StripeGateway {
     this.links.push({ id, ...urls });
     return `https://connect.stripe.test/${id}/${this.links.length}`;
   }
+  override async readSubscription() {
+    return null;
+  }
+  override async readPayments() {
+    return null;
+  }
 }
 
 async function start(stripe?: StripeGateway) {

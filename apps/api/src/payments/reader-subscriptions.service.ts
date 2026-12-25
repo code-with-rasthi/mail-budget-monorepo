@@ -5,6 +5,16 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { ENDED_STATUSES, tierFor } from './reader-subscription-state.js';
 import { StripeGateway, type StripeWebhookEvent } from './stripe-gateway.js';
 
+const DAY_MS = 24 * 60 * 60_000;
+const SUBSCRIPTION_EVENTS = new Set([
+  'checkout.session.completed',
+  'customer.subscription.created',
+  'customer.subscription.updated',
+  'customer.subscription.deleted',
+  'customer.subscription.paused',
+  'customer.subscription.resumed',
+]);
+
 /** Waits for other changes to this reader. False when the reader no longer exists. */
 export async function lockSubscriber(tx: Prisma.TransactionClient, id: string) {
   const rows = await tx.$queryRaw<unknown[]>`
@@ -30,8 +40,8 @@ export class ReaderSubscriptionsService {
     return running !== null;
   }
 
-  async handleEvent({ account, subscriptionId, checkoutId }: StripeWebhookEvent) {
-    if (!account || !subscriptionId) return;
+  async handleEvent({ type, account, subscriptionId, checkoutId }: StripeWebhookEvent) {
+    if (!account || !subscriptionId || !SUBSCRIPTION_EVENTS.has(type)) return;
     // The owner may sell other things with the same Stripe account.
     if (!checkoutId && !(await this.find(subscriptionId))) return;
     await this.sync(account, subscriptionId);
@@ -69,6 +79,7 @@ export class ReaderSubscriptionsService {
             planName: checkout.planName,
             stripeAccountId,
             stripeSubscriptionId,
+            nextCheckAt: new Date(askedAt.getTime() + DAY_MS),
           },
           skipDuplicates: true,
         });
