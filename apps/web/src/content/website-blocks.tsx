@@ -8,6 +8,7 @@ import { useWebsiteEnvironment } from "../puck/website/environment";
 import { articlePreviewRecord } from "./fixtures";
 import { contentUrl } from "./render";
 import { WebArticleBody, type ArticleBodyLayout } from "./web-body";
+import { ArticlePaywallPreview } from "./article-paywall-preview";
 import { withArticleAuthors } from "./authors";
 import { AuthorAvatar } from "./author-avatar";
 import { articleShareLinks } from "./article-links";
@@ -197,9 +198,11 @@ export function ArticleWidget({
           }}
         />
       )}
-      {kind === "body" && (
+      {kind === "body" && (env.paywallPreview ? (
+        <ArticlePaywallPreview preview={env.paywallPreview} />
+      ) : (
         <ArticleBody id={props.id} data={article.body} resolveHref={env.resolveHref} layout={layout} />
-      )}
+      ))}
     </BlockFrame>
   );
 }

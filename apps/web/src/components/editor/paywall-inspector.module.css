@@ -1,0 +1,20 @@
+.groups {
+  margin-inline: calc(-1 * var(--inspector-inset));
+  border-top: 1px solid #e8e8ea;
+}
+
+.groups textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 9px;
+  border: 1px solid #e1e5ec;
+  border-radius: 5px;
+  background: #f6f7fa;
+  color: #35415b;
+  font: inherit;
+  resize: vertical;
+}
+
+.groups > section:last-child {
+  border-bottom: 0;
+}

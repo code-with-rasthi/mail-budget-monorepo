@@ -293,6 +293,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       partOnly: { type: "custom", render: () => <></> },
       fullHeight: { type: "custom", render: () => <></> },
       customCss: { type: "custom", render: () => <></> },
+      paywall: { type: "custom", render: () => <></> },
     },
     defaultProps: {
       title: "Your Publication",
@@ -785,7 +786,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           type: "array",
           arrayFields: {
             label: { type: "text" },
-            href: { type: "custom", label: "Link", render: (props) => <MenuDestinationField {...props} /> },
+            href: { type: "custom", label: "Goes to", render: (props) => <MenuDestinationField {...props} /> },
           },
           defaultItemProps: { label: "New link", href: "#home" },
           getItemSummary: (item) => item.label,

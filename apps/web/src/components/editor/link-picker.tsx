@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useId, useState } from "react";
 import { API_URL } from "@/lib/api";
 import { useWebsiteEnvironment } from "@/puck/website/environment";
+import { SIGN_IN_MODAL_HREF } from "@/puck/website/modal-link";
 import { EditorIcon } from "./editor-icon";
 import { PickerPopover, PickerTrigger } from "./picker-popover";
 import {
@@ -31,6 +32,7 @@ type DestinationOptions = {
   onSave: (value: LinkDestination) => void;
   keepPageId?: boolean;
   allowNewTab?: boolean;
+  allowSignInModal?: boolean;
   absolute?: boolean;
 };
 
@@ -42,6 +44,7 @@ export function LinkPickerPanel({
   onSave,
   keepPageId,
   allowNewTab,
+  allowSignInModal,
   absolute: absoluteOption,
 }: DestinationOptions & {
   anchor: HTMLElement;
@@ -50,6 +53,7 @@ export function LinkPickerPanel({
 }) {
   const { email: emailContext } = useContext(LinkSiteContext);
   const absolute = absoluteOption ?? emailContext;
+  const canChooseModal = !!allowSignInModal && !absolute;
   const { pages, origin } = useLinkSite(absolute);
   const [published, setPublished] = useState<{ origin: string; pages: LinkPage[] }>();
   const effectiveOrigin = absolute ? (published?.origin ?? origin) : undefined;
@@ -58,19 +62,22 @@ export function LinkPickerPanel({
   const sitePage = origin ? linkedPage(value, pages, origin) : undefined;
   const canChoosePage = absolute ? !!origin : pages.length > 0;
   const [selectedMode, setSelectedMode] = useState<LinkMode>();
+  const isModalLink = canChooseModal && value.href === SIGN_IN_MODAL_HREF;
   const mode =
     selectedMode ??
-    (value.href.toLowerCase().startsWith("mailto:")
+    (isModalLink
+      ? "modal"
+      : value.href.toLowerCase().startsWith("mailto:")
       ? "email"
       : canChoosePage && (existing || sitePage || value.pageId || !value.href)
         ? "page"
         : "address");
   const [selectedPage, setSelectedPage] = useState<string>();
   const isEmailLink = /^mailto:/i.test(value.href);
-  const [address, setAddress] = useState(isEmailLink ? "" : value.href);
+  const [address, setAddress] = useState(isEmailLink || isModalLink ? "" : value.href);
   const [email, setEmail] = useState(isEmailLink ? value.href.slice(7) : "");
   const [fragment, setFragment] = useState(
-    value.href.includes("#") ? value.href.slice(value.href.indexOf("#")) : "",
+    !isModalLink && value.href.includes("#") ? value.href.slice(value.href.indexOf("#")) : "",
   );
   const [newTab, setNewTab] = useState(!!value.newTab);
   const [error, setError] = useState("");
@@ -118,6 +125,7 @@ export function LinkPickerPanel({
       origin: mode === "page" ? effectiveOrigin : origin,
       keepPageId,
       absolute,
+      allowSignInModal: canChooseModal,
     });
     if (!next) {
       setError(
@@ -135,6 +143,7 @@ export function LinkPickerPanel({
     { id: "page", name: "Page" },
     { id: "address", name: "Web address" },
     { id: "email", name: "Email" },
+    { id: "modal", name: "Sign-in modal" },
   ] as const;
   return (
     <PickerPopover anchor={anchor} id={id} title="Where should this go?" onClose={onClose}>
@@ -146,7 +155,7 @@ export function LinkPickerPanel({
       >
         <div className={styles.tabs} role="group" aria-label="Destination type">
           {tabs
-            .filter((tab) => canChoosePage || tab.id !== "page")
+            .filter(({ id }) => (id !== "page" || canChoosePage) && (id !== "modal" || canChooseModal))
             .map((tab) => (
               <button
                 key={tab.id}
@@ -207,6 +216,8 @@ export function LinkPickerPanel({
               </details>
             )}
           </>
+        ) : mode === "modal" ? (
+          <p className={styles.empty}>Opens on this page in preview and on your published website.</p>
         ) : (
           <label className={styles.field}>
             {mode === "address" ? "Destination URL" : "Email address"}
@@ -226,7 +237,7 @@ export function LinkPickerPanel({
             />
           </label>
         )}
-        {allowNewTab && (
+        {allowNewTab && mode !== "modal" && (
           <label className={styles.switch}>
             <span>Open in a new tab</span>
             <input
@@ -279,9 +290,11 @@ export function LinkPicker({
   const { pages, origin } = useLinkSite(absolute);
   const id = useId();
   const display =
-    linkedPage(destination, pages, origin)?.name ||
-    value.href ||
-    (value.pageId ? "Page unavailable" : "Choose destination");
+    options.allowSignInModal && !absolute && destination.href === SIGN_IN_MODAL_HREF
+      ? "Sign-in modal"
+      : linkedPage(destination, pages, origin)?.name ||
+        value.href ||
+        (value.pageId ? "Page unavailable" : "Choose destination");
   const open = (button: HTMLButtonElement) => setAnchor(anchor ? null : button);
   return (
     <>

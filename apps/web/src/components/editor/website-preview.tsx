@@ -11,6 +11,7 @@ import type { Article } from "@/puck/website/queries";
 import { findArticle, publishedArticles } from "@/content/library";
 import { useContentLibrary } from "@/content/store";
 import type { ArticleDocument } from "@/content/model";
+import type { PaywallPreview } from "@/puck/website/article-paywall";
 import { useWebsiteTemplate } from "./website-template-context";
 import { fallbackArticleLayout } from "@/puck/website/defaults";
 import type { WebsiteRoot } from "@/puck/website/model";
@@ -18,6 +19,7 @@ import type { WebsitePage } from "./workspace-model";
 import styles from "./editor-shell.module.css";
 import { draftPreviewHref } from "@/puck/website/page-links";
 import { flushWorkspace } from "./workspace-store";
+import { WebsiteModalHost } from "./sign-in-modal";
 
 export function WebsitePreview({
   data,
@@ -27,6 +29,7 @@ export function WebsitePreview({
   activePageId,
   article,
   articleTemplate,
+  paywallPreview,
   publicationPosts,
   articleOnly = false,
 }: {
@@ -36,6 +39,7 @@ export function WebsitePreview({
   activePageId?: string;
   article?: ArticleDocument;
   articleTemplate?: Data;
+  paywallPreview?: PaywallPreview;
   publicationPosts?: { publicationId: string; articles: Article[] };
   /** The pages came without their content, so only the article can be shown. */
   articleOnly?: boolean;
@@ -105,6 +109,7 @@ export function WebsitePreview({
     }));
     return true;
   }
+  const paywallWidth = paywallPreview && currentArticle ? WEBSITE_WIDTHS[device] : undefined;
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
       const target = location.hash
@@ -113,10 +118,12 @@ export function WebsitePreview({
           )
         : null;
       if (target) target.scrollIntoView({ block: "start" });
+      else if (paywallWidth)
+        scroll.current?.querySelector("[data-paywall-prompt]")?.scrollIntoView({ block: "center" });
       else scroll.current?.scrollTo({ top: 0 });
     });
     return () => cancelAnimationFrame(frame);
-  }, [location]);
+  }, [location, paywallWidth]);
   useEffect(() => {
     const previous = document.activeElement;
     const element = dialog.current!;
@@ -229,6 +236,7 @@ export function WebsitePreview({
               articles: publicationPosts?.articles ?? publishedArticles(library),
               ownPosts: !!publicationPosts?.articles.length,
               article: currentArticle,
+              paywallPreview: currentArticle ? paywallPreview : undefined,
               authorProfiles: library.authors,
               articleHref: (post) => publicationPosts ? post.href
                 : `/articles/${library.records.find((record) => record.id === post.id)?.published?.slug ?? post.id}`,
@@ -243,7 +251,9 @@ export function WebsitePreview({
               idPrefix: "preview-",
             }}
           >
-            <Render config={websiteConfig} data={previewData} />
+            <WebsiteModalHost viewportWidth={WEBSITE_WIDTHS[device]}>
+              <Render config={websiteConfig} data={previewData} />
+            </WebsiteModalHost>
           </WebsiteEnvironmentContext.Provider>
         </div>
       </div>

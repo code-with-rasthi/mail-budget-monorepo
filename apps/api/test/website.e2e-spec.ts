@@ -185,6 +185,48 @@ describe('Website (e2e)', () => {
     expect(saved.data).toEqual(page.data);
   });
 
+  it('publishes a shared sign-in modal with its button and menu links, keeping later edits private', async () => {
+    const { body: publication } = await as(ada)
+      .post('/v1/publications', { name: `${runId} Modal Site` }).expect(201);
+    const owner = `/v1/publications/${publication.id}/website`;
+    const part = `${owner}/parts/header`;
+    const publicSite = () => request(app.getHttpServer()).get('/v1/public/sites')
+      .query({ host: `${publication.slug}.mailbudget.app` }).expect(200);
+    await as(ada).post(owner).expect(201);
+    const { body: header } = await as(ada).get(part).expect(200);
+    const href = '#publinn-sign-in-modal';
+    const title = heading('welcome', 'Welcome back');
+    const modal = {
+      root: { props: { title: 'Sign-in modal', appearance: {
+        width: 520, padding: 20, gap: 12, radius: 8, borderWidth: 1, opacity: 40,
+        background: '#FFFFFF', borderColor: '#E2E8F0', backdrop: '#17263D',
+      } } },
+      content: [
+        title,
+        { type: 'SubscriberSignInForm', props: {
+          id: 'locked-sign-in-form', name: 'Sign-in form', style, placeholder: 'Your email',
+          label: 'Continue', layout: 'stacked', showIcon: false, compact: false,
+        } },
+      ],
+    };
+    const data = {
+      root: { props: { ...header.data.root.props, signInModal: modal } },
+      content: [
+        { type: 'Button', props: { id: 'button', style: { url: href, label: 'Sign in' } } },
+        { type: 'Menu', props: { id: 'menu', style, items: [{ label: 'My account', href }] } },
+      ],
+    };
+    const { body: saved } = await as(ada).put(part, { version: header.version, data }).expect(200);
+    expect((await as(ada).get(part).expect(200)).body.data).toEqual(data);
+    const { body: { revision } } = await as(ada).get(owner).expect(200);
+    await as(ada).post(`${owner}/publish`, { revision }).expect(200);
+    expect((await publicSite()).body.website.parts.header).toEqual(data);
+    title.props.text = 'Draft only';
+    await as(ada).put(part, { version: saved.version, data }).expect(200);
+    expect((await publicSite()).body.website.parts.header.root.props.signInModal.content[0].props.text)
+      .toBe('Welcome back');
+  });
+
   it('creates a blank unpublished website once and keeps the saved draft on retry', async () => {
     await as(dee).post(`${base}/website`).expect(403);
     const { body: publication } = await as(ada)

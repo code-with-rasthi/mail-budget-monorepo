@@ -14,6 +14,7 @@ import controlStyles from "./site-appearance-controls.module.css";
 import pageStyles from "./page-settings-inspector.module.css";
 import { paletteHex, resolvePaletteColor } from "@/puck/shared/palette";
 import { ColorPicker } from "./color-picker";
+import { PaywallInspector, type PaywallControls } from "./paywall-inspector";
 
 export function PageSettingsInspector({
   pageName,
@@ -29,6 +30,7 @@ export function PageSettingsInspector({
   onApplyCss,
   appearance,
   onAppearanceChange,
+  paywall,
 }: {
   pageName: string;
   saveLabel: string;
@@ -43,6 +45,7 @@ export function PageSettingsInspector({
   onApplyCss?: (css: string) => void;
   appearance?: SiteAppearance;
   onAppearanceChange?: (appearance: SiteAppearance) => void;
+  paywall?: PaywallControls;
 }) {
   const background = value.background ?? "#FFFFFF";
   const resolvedBackground = resolvePaletteColor(background, appearance);
@@ -102,6 +105,9 @@ export function PageSettingsInspector({
             <span>Page address</span>
             <span className={pageStyles.detailValue}><span title={pagePath}>{pagePath}</span><EditorIcon name="chevron" size={13} /></span>
           </button>
+        )}
+        {paywall && (
+          <PaywallInspector {...paywall} value={value.paywall} onChange={(paywall) => onChange({ paywall })} />
         )}
         {(!value.partOnly || sitePartVisibility || !onEditDetails) && (
           <InspectorGroup title="Advanced" initiallyOpen={false}>

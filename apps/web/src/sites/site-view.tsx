@@ -2,6 +2,7 @@
 import { Render, type Data } from "@puckeditor/core";
 import { websiteConfig } from "@/puck/website/config";
 import { WebsiteEnvironmentContext } from "@/puck/website/environment";
+import { WebsiteModalHost } from "@/components/editor/sign-in-modal";
 import type { Article } from "@/puck/website/queries";
 import type { ArticleDocument } from "@/content/model";
 import { POST_PLACEHOLDER } from "@/puck/website/placeholder-articles";
@@ -89,9 +90,11 @@ export function SiteView({
         pages: pages.map((page) => ({ id: page.id, name: page.title, path: page.path })),
       }}
     >
-      <main aria-label={site.publication.name}>
-        <Render config={websiteConfig} data={data} />
-      </main>
+      <WebsiteModalHost>
+        <main aria-label={site.publication.name}>
+          <Render config={websiteConfig} data={data} />
+        </main>
+      </WebsiteModalHost>
     </WebsiteEnvironmentContext.Provider>
   );
 }

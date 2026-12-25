@@ -11,6 +11,30 @@ const paths = (d: unknown) =>
   documentIssues(d, WEBSITE_SPEC).map((i) => i.path.join('.'));
 
 describe('website documents', () => {
+  it('validates the shared sign-in modal as a separate document with one top-level form', () => {
+    const form = {
+      type: 'SubscriberSignInForm',
+      props: { id: 'form', style, label: 'Continue', placeholder: 'Email', layout: 'stacked', compact: false, showIcon: false },
+    };
+    const header = (content: unknown[]) => ({
+      ...doc([]),
+      root: { props: { signInModal: {
+        content,
+        root: { props: { appearance: {
+          width: 420, padding: 32, gap: 20, radius: 16, borderWidth: 1, opacity: 38,
+          background: '#FFFFFF', borderColor: '#E2E8F0', backdrop: '#17263D',
+        } } },
+      } } },
+    });
+    expect(paths(header([form]))).toEqual([]);
+    expect(paths(doc([form]))).toEqual(['content.0.type']);
+    expect(paths(header([]))).toContain('root.props.signInModal.content');
+    expect(paths(header([form, { ...form, props: { ...form.props, id: 'second' } }]))).toContain('root.props.signInModal.content');
+    expect(paths(header([form, { type: 'SitePart', props: { id: 'header', style, part: 'header' } }]))).toContain('root.props.signInModal.content.1.type');
+    expect(paths(header([form, { type: 'Button', props: { id: 'link', style: { url: 'javascript:alert(1)' } } }]))).toContain('root.props.signInModal.content.1.props.style.url');
+    expect(paths(header([{ type: 'Section', props: { id: 'section', style, content: [form] } }]))).toContain('root.props.signInModal.content.0.props.content.0.props.id');
+  });
+
   it('accepts a styled divider inside a website section and bounds its optional label', () => {
     const divider = (label: unknown) => ({
       type: 'Divider', props: { id: 'line', label, style: {

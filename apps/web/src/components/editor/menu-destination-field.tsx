@@ -25,9 +25,11 @@ export function MenuDestinationField({
   const entry = entries?.[index];
   return (
     <LinkPicker
+      label="Goes to"
       value={entry ?? { href: value }}
       disabled={readOnly}
       keepPageId={!!entry}
+      allowSignInModal
       onSave={({ href, pageId }) => {
         if (!item || !entry) return onChange(href);
         const api = getPuck();

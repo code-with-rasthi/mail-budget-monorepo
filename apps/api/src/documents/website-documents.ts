@@ -1,4 +1,4 @@
-import { check, checkInlineCopy, type BlockSpec, type DocumentSpec } from './puck-document.js';
+import { check, checkInlineCopy, documentIssues, type BlockSpec, type DocumentSpec } from './puck-document.js';
 import { isSafeUrl } from './safe-url.js';
 import { checkColumnLayout } from './column-layout.js';
 import { checkImageCrop } from './image-crop.js';
@@ -53,7 +53,7 @@ function safeUrls(props: Props, report: Report) {
 }
 
 const block =
-  (extra?: (p: Props, r: Report) => void): BlockSpec['check'] =>
+  (extra?: (p: Props, r: Report) => void): NonNullable<BlockSpec['check']> =>
   (p, r) => {
     check.object(p, 'style', r);
     safeUrls(p, r);
@@ -225,6 +225,11 @@ export const WEBSITE_SPEC: DocumentSpec = {
   name: 'Page',
   maxDepth: 20,
   maxBlocks: 2000,
+  root: (props, report) => {
+    if (props.signInModal === undefined) return;
+    for (const issue of documentIssues(props.signInModal, SIGN_IN_MODAL_SPEC))
+      report(['signInModal', ...issue.path].join('.'), issue.message);
+  },
   allowZones: true,
   optionalSlots: ['content', 'left', 'right'],
   blocks: {
@@ -363,5 +368,44 @@ export const WEBSITE_SPEC: DocumentSpec = {
     ArticleMeta: { check: block() },
     ArticleCover: { check: block() },
     ArticleBody: { check: block() },
+  },
+};
+
+// The shared header carries the modal alongside the site's colors and fonts.
+// Validate its own document without allowing recursive site parts or modals.
+const SIGN_IN_MODAL_SPEC: DocumentSpec = {
+  ...WEBSITE_SPEC,
+  name: 'Sign-in modal',
+  allowZones: false,
+  root: (props, report) => {
+    if (props.signInModal !== undefined) report('signInModal', 'A modal cannot contain another modal');
+    check.object(props, 'appearance', report);
+    if (!isObject(props.appearance)) return;
+    for (const key of ['width', 'padding', 'gap', 'radius', 'borderWidth', 'opacity'])
+      if (!Number.isFinite(props.appearance[key])) report(`appearance.${key}`, 'Use a number');
+    for (const key of ['background', 'borderColor', 'backdrop'])
+      if (typeof props.appearance[key] !== 'string' || !/^#[\da-f]{6}$/i.test(props.appearance[key]))
+        report(`appearance.${key}`, 'Use a six-digit hex color');
+  },
+  blocks: {
+    ...Object.fromEntries(Object.entries(WEBSITE_SPEC.blocks).filter(([type]) => type !== 'SitePart')),
+    SubscriberSignInForm: {
+      check: (props, report, { depth }) => {
+        if (depth !== 0) report('id', 'Keep the sign-in form at the top level of the modal');
+        block()(props, report, { depth });
+        check.string(props, 'placeholder', report, 254);
+        check.string(props, 'label', report, 120);
+        check.boolean(props, 'compact', report);
+        check.boolean(props, 'showIcon', report);
+        check.oneOf(props, 'layout', report, ['auto', 'inline', 'stacked']);
+        if (props.icon !== undefined && (typeof props.icon !== 'string' ||
+          props.icon.length > 2048 || !isSafeUrl(props.icon, { image: true })))
+          report('icon', 'Use an http(s) or site-relative image URL');
+      },
+    },
+  },
+  whole: (doc, report) => {
+    if (doc.content.filter(({ type }) => type === 'SubscriberSignInForm').length !== 1)
+      report(['content'], 'A sign-in modal needs exactly one sign-in form');
   },
 };

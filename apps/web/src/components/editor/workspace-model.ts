@@ -3,7 +3,7 @@ import type { Data } from "@puckeditor/core";
 import { validBuilderProps } from "../../puck/website/builder-model.ts";
 import { DIVIDER_LABEL_LIMIT } from "../../puck/shared/divider.ts";
 import { MAX_PAGE_CSS_LENGTH } from "../../puck/website/page-custom-css.ts";
-import { preserveSiteAppearance } from "../../puck/website/site-appearance.ts";
+import { preserveSiteSettings } from "../../puck/website/site-appearance.ts";
 
 export type WebsitePage = {
   id: string;
@@ -47,7 +47,7 @@ export function updateDocument(workspace: Workspace, view: string, data: Data): 
   if (view === "newsletter") return { ...workspace, newsletter: data };
   if (view.startsWith("part:")) {
     const part = view === "part:header" ? "header" : "footer";
-    const next = part === "header" ? preserveSiteAppearance(workspace.parts.header, data) : data;
+    const next = part === "header" ? preserveSiteSettings(workspace.parts.header, data) : data;
     return { ...workspace, parts: { ...workspace.parts, [part]: next } };
   }
   return {

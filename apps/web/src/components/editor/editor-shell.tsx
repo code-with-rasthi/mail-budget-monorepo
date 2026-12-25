@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { articlePaywall, type PaywallVariant } from "@/puck/website/article-paywall";
 import {
   useEffect,
   useMemo,
@@ -120,7 +121,9 @@ import {
   type RemoteInfo,
 } from "./workspace-store";
 import { PublicationEditorMediaProvider } from "./editor-media";
-import { WebsiteFormInspector } from "@/puck/website/form-inspector";
+import { EmailFormSettings, WebsiteFormInspector } from "@/puck/website/form-inspector";
+import { ModalInspector, signInModalConfig } from "./sign-in-modal";
+import { SIGN_IN_FORM, SIGN_IN_MODAL, saveSignInModal, signInModalFromHeader, type ModalAppearance, type SignInFormProps } from "./sign-in-modal-model";
 import { fontsInDocument, UsedFontsContext } from "./font-picker";
 import { replaceImageSource } from "@/puck/shared/image-crop";
 import styles from "./editor-shell.module.css";
@@ -155,6 +158,7 @@ const templates: Record<EditorMode, EditorTemplate> = {
 export function EditorShell({ target }: { target: PublicationEditorTarget | null }) {
   const state = useWorkspace(target);
   const [sessions, setSessions] = useState<Record<string, EditorSession>>({});
+  const [editingModal, setEditingModal] = useState(false);
   if (!state || state.blocked === "loading") return <EditorLoading />;
   if (state.blocked === "forbidden")
     return (
@@ -193,13 +197,25 @@ export function EditorShell({ target }: { target: PublicationEditorTarget | null
       </main>
     );
   const workspace = state.workspace;
-  const view = workspace.activeView === "newsletter"
+  const websiteView = workspace.activeView === "newsletter"
     ? pageView(workspace.pages.find((page) => page.path === "/")!.id)
     : workspace.activeView;
   const remote = state.remote;
+  const view = editingModal ? SIGN_IN_MODAL : websiteView;
   const documentKey = `${workspace.instanceId ?? "legacy"}:${workspace.templateRevision ?? 0}:${view}`;
   const transition = (next: string, session: EditorSession) => {
     setSessions((previous) => ({ ...previous, [documentKey]: session }));
+    if (next === SIGN_IN_MODAL) {
+      if (editingModal) return;
+      setEditingModal(true);
+      changeWorkspace((current) => updateDocument(current, websiteView, session.data), true);
+      return;
+    }
+    if (editingModal) {
+      setEditingModal(false);
+      if (next !== websiteView) changeWorkspace((current) => ({ ...current, activeView: next }), true);
+      return;
+    }
     changeWorkspace(
       (current) => ({
         ...updateDocument(current, view, session.data),
@@ -214,7 +230,7 @@ export function EditorShell({ target }: { target: PublicationEditorTarget | null
       remote={remote}
       session={
         sessions[documentKey] ?? {
-          data: documentFor(workspace, view),
+          data: editingModal ? signInModalFromHeader(workspace.parts.header) : documentFor(workspace, view),
           ui: { itemSelector: null, itemExpanded: {} },
         }
       }
@@ -223,6 +239,7 @@ export function EditorShell({ target }: { target: PublicationEditorTarget | null
       workspace={workspace}
       savedCopies={state.copies}
       onWebsiteChoice={(selection, session) => {
+        if (editingModal) return;
         changeWorkspace(
           (current) => updateDocument(current, view, session.data),
           true,
@@ -235,6 +252,7 @@ export function EditorShell({ target }: { target: PublicationEditorTarget | null
       recoveryRaw={state.recoveryRaw}
       onTarget={transition}
       onPageCommit={(action, id, values, session) => {
+        if (editingModal) return;
         setSessions((previous) => ({ ...previous, [documentKey]: session }));
         changeWorkspace((current) => {
           const saved = updateDocument(current, view, session.data);
@@ -279,18 +297,13 @@ function DocumentEditor({
   const pageReferences = JSON.stringify(
     templatePageTargets(design, props.workspace.pages),
   );
-  const config: Config = useMemo(
-    () =>
-      props.mode === "website"
-        ? websiteConfigWithDefaults(
-            rebindTemplatePageLinks(
-              design?.blockDefaults ?? {},
-              JSON.parse(pageReferences),
-            ),
-          )
-        : newsletterConfig,
-    [props.mode, design, pageReferences],
-  );
+  const config: Config = useMemo(() => {
+    if (props.mode !== "website") return newsletterConfig;
+    const website = websiteConfigWithDefaults(
+      rebindTemplatePageLinks(design?.blockDefaults ?? {}, JSON.parse(pageReferences)),
+    );
+    return props.websiteTarget === SIGN_IN_MODAL ? signInModalConfig(website) : website;
+  }, [props.mode, props.websiteTarget, design, pageReferences]);
   return (
     <WebsiteTemplateContext.Provider value={design}>
       <Puck
@@ -300,7 +313,9 @@ function DocumentEditor({
         ui={seed.ui}
         onChange={(data) =>
           changeWorkspace((current) =>
-            updateDocument(current, props.websiteTarget, data),
+            props.websiteTarget === SIGN_IN_MODAL
+              ? saveSignInModal(current, data)
+              : updateDocument(current, props.websiteTarget, data),
           )
         }
         iframe={{ enabled: false }}
@@ -358,13 +373,20 @@ function EditorInterface({
     getItemById,
     history,
   } = api;
-  const [tab, setTab] = useState<EditorTab>("pages");
+  const editingModal = websiteTarget === SIGN_IN_MODAL;
+  const [tab, setTab] = useState<EditorTab>(editingModal ? "modals" : "pages");
   const [panelOpen, setPanelOpen] = useState(true);
   const [device, setDevice] = useState<WebsiteDevice | "phone">("desktop");
   const [zoom, setZoom] = useState(mode === "newsletter" ? "100%" : "Fit");
   const [fitZoom, setFitZoom] = useState(1);
   const [columnTarget, setColumnTarget] = useState<"left" | "right">("left");
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [paywallVariant, setPaywallVariant] = useState<PaywallVariant>("signIn");
+  const [showPaywall, setShowPaywall] = useState(false);
+  const articlePage = websiteTarget === "article-template";
+  const paywallPreview = articlePage && showPaywall
+    ? { variant: paywallVariant, settings: articlePaywall((appState.data.root.props as Partial<WebsiteRoot>).paywall) }
+    : undefined;
   const [seoOpen, setSeoOpen] = useState(false);
   const [sectionLibrary, setSectionLibrary] = useState<{
     target: SectionTarget;
@@ -385,6 +407,13 @@ function EditorInterface({
   const websiteDevice = device === "phone" ? "mobile" : device;
   const canvasZoom =
     zoom === "Fit" ? (email ? 1 : fitZoom) : Number.parseInt(zoom) / 100;
+  useEffect(() => {
+    if (!showPaywall) return;
+    const frame = requestAnimationFrame(() => {
+      canvas.current?.querySelector("[data-paywall-prompt]")?.scrollIntoView({ block: "center", inline: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [showPaywall, paywallVariant, device, canvasZoom]);
   useEffect(() => {
     if (email) return;
     const viewport = canvasViewport.current;
@@ -440,7 +469,7 @@ function EditorInterface({
   );
   // Catalog templates are copied on the server. The browser-only upgrades must
   // not run against owned API pages or compare independent catalog revisions.
-  const needsTemplateUpdate = !remote && (
+  const needsTemplateUpdate = !editingModal && !remote && (
     needsLogoipsumHomeUpdate(workspace, websiteTarget) ||
     needsLogoipsumAboutUpdate(workspace, websiteTarget)
   );
@@ -473,12 +502,13 @@ function EditorInterface({
     ["part:header", "Global header"],
     ["part:footer", "Global footer"],
     ["article-template", "Article template"],
+    ...(editingModal ? [[SIGN_IN_MODAL, "Sign-in modal"]] : []),
   ]);
   const [pageDialog, setPageDialog] = useState<{
     action: PageAction;
     id?: string;
   } | null>(null);
-  const blocks = email ? NEWSLETTER_BLOCKS : websiteBlocks;
+  const blocks = email ? NEWSLETTER_BLOCKS : editingModal ? websiteBlocks.filter(({ type }) => !!api.config.components[type]) : websiteBlocks;
   const design = websiteTemplates.get(workspace.templateId);
   const template = email
     ? templates.newsletter
@@ -498,20 +528,24 @@ function EditorInterface({
       ? "Email"
       : websiteTarget === "article-template"
         ? "/articles/:slug"
-        : (activePage?.path ?? "Shared across all pages"),
+        : editingModal ? "Modal draft" : (activePage?.path ?? "Shared across all pages"),
     layers: editorLayers(appState.data.content, blocks),
   };
   const selectedOption = selectedItem
     ? blocks.find((block) => block.type === selectedItem.type)
     : undefined;
+  const signInForm = editingModal && selectedItem?.type === SIGN_IN_FORM
+    ? selectedItem.props as SignInFormProps
+    : undefined;
   const selected: MockLayer | null = selectedItem
     ? {
         id: selectedItem.props.id,
         name: selectedItem.props.name,
-        kind: selectedOption?.kind ?? "section",
+        kind: signInForm ? "form" : selectedOption?.kind ?? "section",
       }
     : null;
   const selectedStyle = selectedItem?.props.style as BlockStyle | undefined;
+  const modalRootProps = appState.data.root.props as { title?: string; appearance?: Partial<ModalAppearance> } | undefined;
   const selector = selectedItem
     ? getSelectorForId(selectedItem.props.id)
     : undefined;
@@ -710,7 +744,7 @@ function EditorInterface({
     });
   }
   function duplicateBlock() {
-    if (!selector) return;
+    if (!selector || !selectedItem || !api.getPermissions({ item: selectedItem }).duplicate) return;
     pendingSelection.current = {
       selector: { zone: selector.zone, index: selector.index + 1 },
     };
@@ -721,7 +755,7 @@ function EditorInterface({
     });
   }
   function deleteBlock() {
-    if (!selector) return;
+    if (!selector || !selectedItem || !api.getPermissions({ item: selectedItem }).delete) return;
     pendingSelection.current = { selector: null };
     dispatch({ type: "remove", zone: selector.zone, index: selector.index });
   }
@@ -772,6 +806,7 @@ function EditorInterface({
           // Samples fill the design until there is a real post to show, as on the live site.
           ownPosts: !!remoteArticles?.articles.length,
           article: sampleArticle,
+          paywallPreview,
           authorProfiles: remote ? undefined : contentLibrary.authors,
           publicationId: remoteArticles?.publicationId ?? "flywill",
           editing: !email,
@@ -863,6 +898,12 @@ function EditorInterface({
               </div>
             </header>
             <div className={styles.publishToolbar}>
+              {editingModal ? (
+                <button type="button" className={styles.publishButton}
+                  onClick={() => onTarget(workspace.activeView, captureEditorSession(api))}>
+                  Back to website
+                </button>
+              ) : <>
               <button
                 type="button"
                 className={styles.previewButton}
@@ -891,8 +932,9 @@ function EditorInterface({
               >
                 {email ? "Export HTML" : "Publish"}
               </button>
+              </>}
             </div>
-            <NavigationRail tab={tab} panelOpen={panelOpen} onTab={selectTab} />
+            <NavigationRail tab={tab} panelOpen={panelOpen} onTab={selectTab} websiteModals={!email} />
             {panelOpen && (
               <EditorSidebar
                 tab={tab}
@@ -919,6 +961,11 @@ function EditorInterface({
                 currentWebsiteId={workspace.instanceId}
                 currentWebsiteName={workspace.websiteName}
                 blocks={blocks}
+                onSignInModal={!email ? () => {
+                  if (editingModal) dispatch({ type: "setUi", ui: { itemSelector: null }, recordHistory: false });
+                  else onTarget(SIGN_IN_MODAL, captureEditorSession(api));
+                } : undefined}
+                signInModalActive={editingModal}
                 onGlobalLayout={
                   !email ? (target) => onTarget(target, captureEditorSession(api)) : undefined
                 }
@@ -950,7 +997,7 @@ function EditorInterface({
                   ) : undefined
                 }
 
-                onPreset={!email ? insertPreset : undefined}
+                onPreset={!email && !editingModal ? insertPreset : undefined}
                 onSectionLibrary={
                   !email && activePage ? (initial) => openSectionLibrary(defaultSectionTarget, initial) : undefined
                 }
@@ -968,10 +1015,10 @@ function EditorInterface({
                 onLayer={selectLayer}
                 pages={!email ? workspace.pages : undefined}
                 onAddPage={
-                  !email ? () => setPageDialog({ action: "create" }) : undefined
+                  !email && !editingModal ? () => setPageDialog({ action: "create" }) : undefined
                 }
                 onPageAction={
-                  !email
+                  !email && !editingModal
                     ? (action, id) => setPageDialog({ action, id })
                     : undefined
                 }
@@ -1137,7 +1184,7 @@ function EditorInterface({
                   ref={canvas}
                   data-budgetly-canvas
                   data-website-device={!email ? websiteDevice : undefined}
-                  className={`${styles.liveCanvas} ${!email && (websiteTarget === "part:header" || websiteTarget === "part:footer") ? styles.partArtboard : ""} ${email ? styles.newsletterArtboard : ""} ${device === "phone" ? styles.phoneArtboard : ""}`}
+                  className={`${styles.liveCanvas} ${editingModal ? styles.modalArtboard : ""} ${!email && (websiteTarget === "part:header" || websiteTarget === "part:footer") ? styles.partArtboard : ""} ${email ? styles.newsletterArtboard : ""} ${device === "phone" ? styles.phoneArtboard : ""}`}
                   style={
                     {
                       zoom: canvasZoom,
@@ -1184,7 +1231,14 @@ function EditorInterface({
                 </footer>
               )}
             </main>
-            {selected && selectedStyle ? (
+            {editingModal && !selectedItem ? (
+              <ModalInspector appearance={modalRootProps?.appearance ?? {}}
+                saveLabel={saveLabel}
+                onChange={(patch) => {
+                  const props = { ...modalRootProps, appearance: { ...modalRootProps?.appearance, ...patch } };
+                  dispatch({ type: "replaceRoot", root: { ...appState.data.root, props } });
+                }} />
+            ) : selected && selectedStyle ? (
               <StyleInspector
                 key={selected.id}
                 saveLabel={saveLabel}
@@ -1193,8 +1247,8 @@ function EditorInterface({
                   !email ? { device: websiteDevice, setDevice } : undefined
                 }
                 block={selected}
-                blockType={selectedItem!.type}
-                contextLabel={`${selectedItem!.type.replace(/([a-z])([A-Z])/g, "$1 $2")} in ${api.getParentById(selected.id)?.props.name ?? page.name}`}
+                blockType={signInForm ? "SubscribeForm" : selectedItem!.type}
+                contextLabel={signInForm ? "In the sign-in modal" : `${selectedItem!.type.replace(/([a-z])([A-Z])/g, "$1 $2")} in ${api.getParentById(selected.id)?.props.name ?? page.name}`}
                 value={selectedStyle}
                 onChange={(patch) =>
                   replaceProps({ style: { ...selectedStyle, ...patch } })
@@ -1277,12 +1331,15 @@ function EditorInterface({
                           </button>
                         </div>
                       )}
-                      {selectedItem?.type === "Form" || selectedItem?.type === "SubscribeForm"
-                        ? <WebsiteFormInspector /> : selectedItem?.type !== "Divider" && <Puck.Fields />}
+                      {signInForm ? (
+                        <EmailFormSettings props={signInForm} onChange={replaceProps} />
+                      ) : selectedItem?.type === "Form" || selectedItem?.type === "SubscribeForm" ? (
+                        <WebsiteFormInspector />
+                      ) : selectedItem?.type !== "Divider" && <Puck.Fields />}
                     </>
                   ) : undefined
                 }
-                actions={
+                actions={!signInForm && (
                   <div
                     className={styles.blockActions}
                     aria-label="Selected block actions"
@@ -1323,10 +1380,16 @@ function EditorInterface({
                       Delete
                     </button>
                   </div>
-                }
+                )}
               />
             ) : !email ? (
               <PageSettingsInspector
+                paywall={articlePage ? {
+                  variant: paywallVariant,
+                  onVariantChange: setPaywallVariant,
+                  preview: showPaywall,
+                  onPreviewChange: setShowPaywall,
+                } : undefined}
                 pageName={page.name}
                 saveLabel={saveLabel}
                 pagePath={activePage?.path}
@@ -1426,6 +1489,7 @@ function EditorInterface({
           )}
           {previewOpen && !email && (
             <WebsitePreview
+              paywallPreview={paywallPreview}
               data={appState.data}
               parts={siteParts}
               pages={workspace.pages}

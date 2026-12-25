@@ -771,7 +771,8 @@ function InspectorPanel({
       <Disclosure title="Button" initialOpen>
         <TextField label="Text" value={value.label} onChange={(label) => onChange({ label })} />
         <LinkField label="Goes to" absolute={email} keepPageId={!!buttonDestination}
-          allowNewTab={!!buttonDestination} value={buttonDestination?.value ?? { href: value.url ?? "" }}
+          allowNewTab={!!buttonDestination} allowSignInModal={!!buttonDestination}
+          value={buttonDestination?.value ?? { href: value.url ?? "" }}
           onSave={buttonDestination?.onSave ?? (({ href }) => onChange({ url: href }))} />
         {!email && content?.icon !== undefined && onContentChange && (
           <label className={styles.fieldRow}>

@@ -24,6 +24,18 @@ import type { FormCompletion } from "./form-completion";
 import type { SiteFont } from "./site-appearance";
 
 type SharedProps = { name: string; style: BlockStyle; anchor?: string };
+export type EmailFormStyle = {
+  theme?: Partial<SubscribeTheme>;
+  layout?: SubscribeLayout;
+  placeholder: string;
+  label: string;
+  compact: boolean;
+  icon?: string;
+  showIcon?: boolean;
+  hover?: Partial<ButtonHoverStyle>;
+  font?: SiteFont;
+};
+
 export type TeamMember = { name: string; role: string; image: string };
 export type WebsiteProps = {
   TeamCarousel: SharedProps & { items: TeamMember[]; startingMember: number };
@@ -93,18 +105,7 @@ export type WebsiteProps = {
     items: { label: string; href: string; pageId?: string }[];
     layout: "horizontal" | "vertical";
   };
-  SubscribeForm: SharedProps & {
-    theme?: Partial<SubscribeTheme>;
-    layout?: SubscribeLayout;
-    placeholder: string;
-    label: string;
-    compact: boolean;
-    icon?: string;
-    showIcon?: boolean;
-    hover?: Partial<ButtonHoverStyle>;
-    afterSubmit?: FormCompletion;
-    font?: SiteFont;
-  };
+  SubscribeForm: SharedProps & EmailFormStyle & { afterSubmit?: FormCompletion };
   Posts: SharedProps & {
     query: PostQuery;
     layout: "lead-list" | "grid" | "list" | "alternating" | "image-reveal";
@@ -138,6 +139,7 @@ export type WebsiteRoot = {
   partOnly?: boolean;
   fullHeight?: boolean;
   customCss?: string;
+  paywall?: import("./article-paywall").ArticlePaywall;
 };
 export type WebsiteBlockType = keyof WebsiteProps;
 export type VideoItem = {
