@@ -5,6 +5,7 @@ import { apiError } from '../common/errors.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { lockedActor } from '../members/members.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { PublinnPlansService } from '../publinn-plans/publinn-plans.service.js';
 import { planProblems, type PlanInput } from './payments.schemas.js';
 import { ownerOf, StripeAccountsService } from './stripe-accounts.service.js';
 
@@ -45,6 +46,7 @@ export class PaidPlansService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly accounts: StripeAccountsService,
+    private readonly publinnPlans: PublinnPlansService,
   ) {}
 
   async list(publicationId: string) {
@@ -59,6 +61,7 @@ export class PaidPlansService {
 
   create(m: Membership, input: PlanInput) {
     return this.locked(m, async (tx) => {
+      await this.requireSelling(m, tx);
       const count = await tx.paidPlan.count({
         where: { publicationId: m.publicationId },
       });
@@ -86,10 +89,12 @@ export class PaidPlansService {
   }
 
   async setLive(m: Membership, planId: string) {
+    await this.requireSelling(m);
     requireComplete(await this.find(this.prisma, m.publicationId, planId));
     // Ask Stripe before locking: its answer can take seconds.
     if (!(await this.accounts.isReady(m.publicationId))) throw notReady();
     return this.locked(m, async (tx) => {
+      await this.requireSelling(m, tx);
       requireComplete(await this.find(tx, m.publicationId, planId));
       // The publication may have a new owner since, or Stripe may have changed its mind.
       const account = await tx.stripeAccount.findUnique({
@@ -99,6 +104,11 @@ export class PaidPlansService {
       if (account?.status !== 'READY') throw notReady();
       return this.setStatus(tx, m.publicationId, planId, 'LIVE');
     });
+  }
+
+  /** The owner's own Publinn plan. Plans that are already live stay live without it. */
+  private requireSelling(m: Membership, db?: Tx) {
+    return this.publinnPlans.requireFeature(m.publicationId, 'paidPlansForReaders', db);
   }
 
   setDraft(m: Membership, planId: string) {

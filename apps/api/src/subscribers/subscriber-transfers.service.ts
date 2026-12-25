@@ -9,6 +9,10 @@ import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
 import type { MemberRole, Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import {
+  PublinnPlansService,
+  type SubscriberRoom,
+} from '../publinn-plans/publinn-plans.service.js';
 import { recentActivityQuery } from '../segments/segment-analytics-query.js';
 import { addManualMembersQuery } from '../segments/segment-membership-query.js';
 import { SegmentMembershipService } from '../segments/segment-membership.service.js';
@@ -47,6 +51,7 @@ export class SubscriberTransfersService {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService<Env, true>,
     private readonly segments: SegmentMembershipService,
+    private readonly publinnPlans: PublinnPlansService,
   ) {}
 
   private runTransaction<T>(
@@ -209,7 +214,7 @@ export class SubscriberTransfersService {
         });
         this.assertManualSegment(segment);
       }
-      const eligible: number[] = [];
+      let eligible: number[] = [];
       for (const batch of batches(candidates)) {
         const found = await tx.subscriber.findMany({
           where: {
@@ -275,6 +280,18 @@ export class SubscriberTransfersService {
           else eligible.push(input.segmentId ? -row : row);
         }
       }
+      const room =
+        input.mode === 'audience'
+          ? await this.publinnPlans.subscriberRoom(tx, publicationId, {
+              lock: false,
+            })
+          : null;
+      // Positive rows are new readers; those already here take no extra place.
+      const tooMany = new Set(
+        room ? eligible.filter((row) => row > 0).slice(room.left) : [],
+      );
+      eligible = eligible.filter((row) => !tooMany.has(row));
+      for (const row of tooMany) issues.push({ row, code: 'limit' });
       const expiresAt = new Date(Date.now() + PREVIEW_TTL);
       const { id } = await tx.subscriberTransfer.create({
         data: {
@@ -294,6 +311,7 @@ export class SubscriberTransfersService {
         total,
         ready: eligible.length,
         issues: issues.sort((a, b) => a.row - b.row),
+        ...(tooMany.size && { planLimit: room!.message }),
       };
     });
   }
@@ -360,20 +378,25 @@ export class SubscriberTransfersService {
       );
       const issues: RowIssue[] = [];
       let applied = 0;
+      const room =
+        input.mode === 'audience'
+          ? await this.publinnPlans.subscriberRoom(tx, publicationId, {
+              lock: true,
+            })
+          : null;
+      const missed = (row: number, tooMany: Set<number>): RowIssue => ({
+        row,
+        code: tooMany.has(row) ? 'limit' : 'changed',
+      });
       const joinedAt = new Date();
       // No do_not_send check here: deleting subscribers cancels open previews
       // under the publication lock, so a preview cannot outlive a delete.
       for (const batch of batches(candidates)) {
         if (input.segmentId) {
           const toCreate = batch.filter(({ row }) => approved.has(row));
-          if (toCreate.length) {
-            await tx.subscriber.createMany({
-              data: toCreate.map((row) =>
-                this.newSubscriber(publicationId, id, input.format, row),
-              ),
-              skipDuplicates: true,
-            });
-          }
+          const { tooMany } = await this.addReaders(tx, toCreate, room, (row) =>
+            this.newSubscriber(publicationId, id, input.format, row),
+          );
           const joined = new Set(
             (
               await tx.$queryRaw<{ email: string }[]>(
@@ -388,24 +411,17 @@ export class SubscriberTransfersService {
           );
           applied += joined.size;
           for (const row of batch)
-            if (!joined.has(row.email))
-              issues.push({ row: row.row, code: 'changed' });
+            if (!joined.has(row.email)) issues.push(missed(row.row, tooMany));
         } else if (input.mode === 'audience') {
-          const inserted = new Set(
-            (
-              await tx.subscriber.createManyAndReturn({
-                data: batch.map((row) =>
-                  this.newSubscriber(publicationId, id, input.format, row),
-                ),
-                skipDuplicates: true,
-                select: { email: true },
-              })
-            ).map(({ email }) => email),
+          const { inserted, tooMany } = await this.addReaders(
+            tx,
+            batch,
+            room,
+            (row) => this.newSubscriber(publicationId, id, input.format, row),
           );
           applied += inserted.size;
           for (const row of batch)
-            if (!inserted.has(row.email))
-              issues.push({ row: row.row, code: 'changed' });
+            if (!inserted.has(row.email)) issues.push(missed(row.row, tooMany));
         } else {
           const inserted = new Set(
             (
@@ -454,6 +470,10 @@ export class SubscriberTransfersService {
         applied,
         skipped: plan.total - applied,
         issues: issues.map(({ row, code }) => ({ row, code })),
+        ...(room &&
+          issues.some(({ code }) => code === 'limit') && {
+            planLimit: room.message,
+          }),
       };
       await tx.subscriberTransfer.update({
         where: { id },
@@ -467,6 +487,33 @@ export class SubscriberTransfersService {
       });
       return result;
     });
+  }
+
+  /** Adds new readers until the owner's plan is full. `tooMany`: the rows that didn't fit. */
+  private async addReaders(
+    tx: Prisma.TransactionClient,
+    rows: Candidate[],
+    room: SubscriberRoom | null,
+    data: (row: Candidate) => Prisma.SubscriberCreateManyInput,
+  ) {
+    const inserted = new Set<string>();
+    let next = 0;
+    // Addresses that signed up meanwhile take no place, so it may need another round.
+    while (next < rows.length && (!room || room.left > 0)) {
+      const chunk = rows.slice(next, room ? next + room.left : undefined);
+      next += chunk.length;
+      const added = await tx.subscriber.createManyAndReturn({
+        data: chunk.map(data),
+        skipDuplicates: true,
+        select: { email: true },
+      });
+      for (const { email } of added) inserted.add(email);
+      if (room) room.left -= added.length;
+    }
+    return {
+      inserted,
+      tooMany: new Set(rows.slice(next).map(({ row }) => row)),
+    };
   }
 
   private newSubscriber(

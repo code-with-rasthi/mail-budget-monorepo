@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { PublinnPlansModule } from '../publinn-plans/publinn-plans.module.js';
 import { CheckoutTokens } from './checkout-tokens.js';
 import { PaidPlansService } from './paid-plans.service.js';
 import { PaidPlansController, PaymentsController } from './payments.controller.js';
@@ -10,6 +11,7 @@ import { StripeGateway } from './stripe-gateway.js';
 import { StripeWebhookController } from './stripe-webhook.controller.js';
 
 @Module({
+  imports: [PublinnPlansModule],
   controllers: [
     PaymentsController,
     PaidPlansController,
