@@ -16,7 +16,7 @@ import { permissionsFor } from "../../../api/src/access/permissions.ts";
 
 const ROLES = { Owner: "OWNER", Admin: "ADMIN", Member: "EDITOR", Contributor: "WRITER" };
 // The API's own matrix, so the menu can't drift from what the API allows.
-const as = (role) => ({ permissions: permissionsFor(ROLES[role]), paymentsAvailable: true });
+const as = (role) => ({ permissions: permissionsFor(ROLES[role]), paymentsAvailable: true, publinnPlansEnabled: true });
 const menu = (role) => navigationFor(as(role)).flatMap(({ links }) => links.map(({ label }) => label));
 
 test("people see the four role names, never the stored ones", () => {
@@ -87,12 +87,17 @@ test("only the Owner and Admins can open Paid Plans", () => {
   }
 });
 
-test("only the Owner and Admins see the team and billing settings", () => {
+test("each role sees its own settings, and the Publinn plan only while plans are on", () => {
   const tabs = (role) => settingsTabsFor(as(role)).map(({ value }) => value);
-  const forMembers = ["general", "notifications", "welcome-email", "subscriber-onboarding"];
+  const forMembers = ["general", "billing", "notifications", "welcome-email", "subscriber-onboarding"];
   assert.deepEqual(tabs("Member"), forMembers);
   for (const role of ["Owner", "Admin"])
-    assert.deepEqual(tabs(role).filter((tab) => !forMembers.includes(tab)), ["team", "billing", "payments"]);
+    assert.deepEqual(tabs(role).filter((tab) => !forMembers.includes(tab)), ["team", "payments"]);
+  for (const role of Object.keys(ROLES))
+    for (const publinnPlansEnabled of [false, undefined])
+      assert.ok(!settingsTabsFor({ ...as(role), publinnPlansEnabled }).some(({ value }) => value === "billing"), role);
+  // The API lets only the Owner manage it.
+  assert.deepEqual(Object.keys(ROLES).filter((role) => as(role).permissions.includes("publinnPlan.manage")), ["Owner"]);
 });
 
 test("a contributor's posts become view only once published", () => {

@@ -86,14 +86,17 @@ export type CampaignAudienceStatus = {
   error?: string;
   /** Unset until this exact selection has been counted. */
   count?: number;
+  /** Why the owner's Publinn plan stops emails to readers. */
+  paused?: string;
 };
 
-export function audienceBlocker({ sample, saving, saveError, missing, error, count }: CampaignAudienceStatus): { message: string; pending?: boolean } | undefined {
+export function audienceBlocker({ sample, saving, saveError, missing, error, count, paused }: CampaignAudienceStatus): { message: string; pending?: boolean } | undefined {
   if (sample) return { message: "This audience is sample data, so this email can’t be sent." };
   if (saving) return { message: "Saving the audience…", pending: true };
   if (saveError) return { message: "Your audience change wasn’t saved. Open “Who gets it” to try again, or cancel there to keep the current audience." };
   if (missing) return { message: "This audience uses a segment that’s no longer available. Choose who gets it again." };
   if (error) return { message: "The readers in this audience couldn’t be counted." };
   if (count === undefined) return { message: "Counting readers…", pending: true };
+  if (paused) return { message: paused };
   if (count === 0) return { message: "There are no eligible readers in this audience." };
 }

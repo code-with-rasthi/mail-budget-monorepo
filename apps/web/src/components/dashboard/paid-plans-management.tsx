@@ -34,12 +34,13 @@ function Benefits({ benefits }: { benefits: string[] }) {
     <li key={benefit}><Icon name="check" size={16} />{benefit}</li>)}</ul>;
 }
 
-function Plans({ plans, availablePlanIds, paymentsAvailable, checkoutReady, busy, onAdd, onAction }: {
+function Plans({ plans, availablePlanIds, paymentsAvailable, checkoutReady, busy, canAdd, onAdd, onAction }: {
   plans: ManagedPlan[];
   availablePlanIds: ReadonlySet<string>;
   paymentsAvailable: boolean;
   checkoutReady: boolean;
   busy: boolean;
+  canAdd: boolean;
   onAdd: () => void;
   onAction: (action: PlanAction, plan: ManagedPlan) => void;
 }) {
@@ -96,17 +97,17 @@ function Plans({ plans, availablePlanIds, paymentsAvailable, checkoutReady, busy
       <div className={css.addPlan}>
         <PaidIcon name="plus" /><h2>Add another plan</h2>
         <p>One plan is enough for most newsletters. Readers decide faster when there is less to compare.</p>
-        <Button disabled={busy} onClick={onAdd}>Add a plan</Button>
+        <Button disabled={busy || !canAdd} onClick={onAdd}>Add a plan</Button>
       </div>
   </div>;
 }
 
 export function PaidPlansManagement({
-  plans, payments, isOwner, storageKey, tab, onTab, busy, error, onClearError, stripeCard, onAdd, onEdit, onPrice, onDraft, onDelete,
+  plans, payments, isOwner, storageKey, tab, onTab, busy, error, onClearError, stripeCard, canAdd, onAdd, onEdit, onPrice, onDraft, onDelete,
 }: {
   plans: PaidPlan[]; payments: Payments; isOwner: boolean; storageKey: string; tab: ManagementTab; onTab: (tab: ManagementTab) => void; busy: boolean;
   error: string; onClearError: () => void;
-  stripeCard: ReactNode; onAdd: () => void; onEdit: (id: string) => void;
+  stripeCard: ReactNode; canAdd: boolean; onAdd: () => void; onEdit: (id: string) => void;
   onPrice: (id: string, patch: PlanPricePatch) => Promise<boolean>;
   onDraft: (id: string) => Promise<boolean>; onDelete: (id: string) => Promise<boolean>;
 }) {
@@ -178,7 +179,7 @@ export function PaidPlansManagement({
       </div>
     </div>
     {tab === "overview" && <><PaidPlansOverview preview={preview} onManagePlans={() => onTab("plans")} />{stripeCard}</>}
-    {tab === "plans" && <Plans plans={managedPlans} availablePlanIds={availablePlanIds} paymentsAvailable={payments.available} checkoutReady={checkoutReady} busy={busy} onAction={planAction} onAdd={onAdd} />}
+    {tab === "plans" && <Plans plans={managedPlans} availablePlanIds={availablePlanIds} paymentsAvailable={payments.available} checkoutReady={checkoutReady} busy={busy} onAction={planAction} canAdd={canAdd} onAdd={onAdd} />}
     {tab === "offers" && <OffersList offers={storedOffers} livePlanIds={availablePlanIds} checkoutReady={checkoutReady} onNew={newOffer}
       onShare={(offer) => {
         if (offerStatus(offer, availablePlanIds) !== "preview") return;

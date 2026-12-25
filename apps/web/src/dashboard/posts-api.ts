@@ -249,7 +249,7 @@ export async function listAudienceSegments(publicationId: string): Promise<Audie
 }
 export async function previewCampaignAudience(publicationId: string, body: CampaignAudience) {
   if (!useSegmentsApi) return demoCampaignCount(publicationId, body);
-  return api<{ count: number }>(postsUrl(publicationId) + "/audience/preview", { method: "POST", body });
+  return api<{ count: number; paused?: string }>(postsUrl(publicationId) + "/audience/preview", { method: "POST", body });
 }
 export async function listDraftsForSegment(publicationId: string) {
   const items: ApiPost[] = [];

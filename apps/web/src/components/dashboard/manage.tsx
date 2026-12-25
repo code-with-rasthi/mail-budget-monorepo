@@ -9,7 +9,8 @@ import { type Publication } from "@/dashboard/model";
 import { api, type ApiError } from "@/lib/api";
 import { CATEGORIES, siteUrl, type ApiPublication, type MailingAddress } from "@/lib/publication";
 import { imageProblem, uploadImage } from "@/lib/upload";
-import { NoAccess } from "./no-access";
+import { NoAccess, NotAvailable } from "./no-access";
+import { PublinnPlanSettings } from "./publinn-plan";
 import { SubscriberOnboardingPanel } from "./subscriber-onboarding-settings";
 import { SettingsToggle } from "./settings-toggle";
 import { WelcomeEmailSettings } from "./welcome-email-settings";
@@ -487,31 +488,6 @@ function NotificationPreferences() {
   );
 }
 
-function BillingSettings() {
-  return (
-    <div className={s.settingsStack}>
-      <div className={s.settingsPriceGrid}>
-        {["Free", "Grow", "Scale"].map((plan) => (
-          <Panel className={s.settingsPanel} key={plan}>
-            <h2>{plan}</h2>
-            <p>Plans are unavailable while billing is disconnected.</p>
-          </Panel>
-        ))}
-      </div>
-      <div className={s.settingsPaymentsGrid}>
-        <Panel className={s.settingsPanel}>
-          <h2>Payment method</h2>
-          <p>Billing is unavailable for this workspace.</p>
-        </Panel>
-        <Panel className={s.settingsPanel}>
-          <h2>Invoices</h2>
-          <p>Invoices will appear here when workspace billing is available.</p>
-        </Panel>
-      </div>
-    </div>
-  );
-}
-
 function PaymentsSettings() {
   const [currency, setCurrency] = useState("USD");
   const [monthly, setMonthly] = useState("");
@@ -569,9 +545,9 @@ export function SettingsScreen({ initialTab = "general" }: { initialTab?: string
   return (
     <>
       <SettingsToolbar tab={tab} onTab={setTab} />
-      {!allowed && <NoAccess publication={publication} />}
+      {!allowed && (tab === "billing" && !publication.publinnPlansEnabled ? <NotAvailable /> : <NoAccess publication={publication} />)}
       {allowed && tab === "team" && <TeamSettings key={publication.id} />}
-      {allowed && tab === "billing" && <BillingSettings />}
+      {allowed && tab === "billing" && <PublinnPlanSettings />}
       {allowed && tab === "payments" && <PaymentsSettings key={publication.id} />}
       {tab === "notifications" && <NotificationPreferences key={publication.id} />}
       {tab === "subscriber-onboarding" && <SubscriberOnboardingPanel key={publication.id} publication={publication} />}

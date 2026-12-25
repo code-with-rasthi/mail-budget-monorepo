@@ -35,14 +35,14 @@ export function useCampaignAudiencePreview(publicationId: string, audience: Camp
   const key = audience && JSON.stringify(audience);
   const request = useMemo(() => ({ publicationId, key }), [publicationId, key]);
   const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<{ request: typeof request; attempt: number; count?: number; error?: string }>();
+  const [result, setResult] = useState<{ request: typeof request; attempt: number; count?: number; paused?: string; error?: string }>();
   useEffect(() => {
     if (!request.key) return;
     const selected = JSON.parse(request.key) as CampaignAudience;
     let current = true;
     const timer = window.setTimeout(() => {
       previewCampaignAudience(request.publicationId, selected)
-        .then(({ count }) => { if (current) setResult({ request, attempt, count }); })
+        .then((preview: { count: number; paused?: string }) => { if (current) setResult({ request, attempt, ...preview }); })
         .catch((error: unknown) => { if (current) setResult({ request, attempt, error: errorMessage(error) }); });
     }, 250);
     return () => {
@@ -51,7 +51,7 @@ export function useCampaignAudiencePreview(publicationId: string, audience: Camp
     };
   }, [request, attempt]);
   const data = result?.request === request && result.attempt === attempt ? result : undefined;
-  return { count: data?.count, error: data?.error, retry: () => setAttempt((value) => value + 1) };
+  return { count: data?.count, paused: data?.paused, error: data?.error, retry: () => setAttempt((value) => value + 1) };
 }
 
 function eligibleLabel(count: number) {
@@ -263,6 +263,7 @@ export function useCampaignAudience(publicationId: string | undefined, audience:
     missing,
     error: (targeted && !options.pending ? options.error : undefined) ?? preview.error,
     count: preview.count,
+    paused: preview.paused,
     refresh: () => { options.refresh(); preview.retry(); },
     save,
     dismissError: () => setSaveError(""),
