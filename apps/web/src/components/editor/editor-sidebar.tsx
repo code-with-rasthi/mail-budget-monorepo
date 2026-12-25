@@ -7,6 +7,7 @@ import { UploadsPanel } from "./uploads-panel";
 import type { CatalogSection, WebsiteTemplate } from "@/puck/website/templates/template-model";
 import type { WebsiteCopySummary } from "./website-copies";
 import { EditorIcon, type IconName } from "./editor-icon";
+import type { EditorPanels } from "./phone-panels";
 import type { EditorBlockOption, EditorTemplate } from "./editor-model";
 import { postWidgets, publicationWidgets } from "@/puck/newsletter/widgets";
 import type { EmailDetails } from "@/puck/newsletter/model";
@@ -22,16 +23,28 @@ const navigation: { id: EditorTab; label: string; icon: IconName }[] = [
   { id: "texts", label: "Texts", icon: "text" },
   { id: "uploads", label: "Uploads", icon: "upload" },
 ];
+/** Closes whichever panel covers the canvas on a phone. */
+export function PhonePanelBar({ panels }: { panels: EditorPanels }) {
+  if (!panels.phone || !(panels.open.side || panels.open.settings)) return null;
+  return (
+    <div className={styles.phonePanelBar}>
+      <button type="button" onClick={() => panels.setSide(false)}>
+        <span aria-hidden="true">×</span> Close {panels.open.settings ? "settings" : "panel"}
+      </button>
+    </div>
+  );
+}
+
 export function NavigationRail({
   tab,
-  panelOpen,
+  panels,
   onTab,
   emailOnly = false,
   newsletter = false,
   footer,
 }: {
   tab: EditorTab;
-  panelOpen: boolean;
+  panels: EditorPanels;
   onTab: (tab: EditorTab) => void;
   emailOnly?: boolean;
   newsletter?: boolean;
@@ -41,7 +54,7 @@ export function NavigationRail({
     <nav className={styles.rail} aria-label="Editor navigation">
       <div className={styles.railTop}>
         {navigation.filter((item) => (!emailOnly || item.id !== "templates") && (!newsletter || item.id !== "texts")).map((item) => {
-          const selected = panelOpen && (tab === item.id || newsletter && tab === "texts" && item.id === "elements");
+          const selected = panels.open.side && (tab === item.id || newsletter && tab === "texts" && item.id === "elements");
           const label = newsletter && item.id === "pages" ? "Sections" : emailOnly && item.id === "pages" ? "Layers" : item.label;
           return (
           <button
@@ -58,6 +71,17 @@ export function NavigationRail({
           </button>
           );
         })}
+        {panels.phone && (
+          <button
+            type="button"
+            className={`${styles.railButton} ${panels.open.settings ? styles.railActive : ""}`}
+            aria-pressed={panels.open.settings}
+            onClick={() => panels.setSettings(!panels.open.settings)}
+          >
+            <EditorIcon name="settings" />
+            <span>Settings</span>
+          </button>
+        )}
       </div>
       <div className={styles.railBottom}>
         {footer ?? <span className={styles.helpIcon} title="Publinn editor">
