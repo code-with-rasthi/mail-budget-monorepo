@@ -6,6 +6,7 @@ import { AssetsService } from '../assets/assets.service.js';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { PublinnPlansService } from '../publinn-plans/publinn-plans.service.js';
 import {
   mailingAddressView,
   type CreatePublicationInput,
@@ -129,6 +130,7 @@ export class PublicationsService {
     private readonly prisma: PrismaService,
     private readonly assets: AssetsService,
     private readonly config: ConfigService<Env, true>,
+    private readonly publinnPlans: PublinnPlansService,
   ) {}
 
   private view(publication: PublicationRow, role: MemberRole) {
@@ -136,6 +138,7 @@ export class PublicationsService {
       ...view(publication, role, (key) => this.assets.urlFor(key)),
       // The dashboard shows Paid Plans only where payments are set up.
       paymentsAvailable: !!this.config.get('STRIPE_SECRET_KEY', { infer: true }),
+      publinnPlansEnabled: this.publinnPlans.enabled,
     };
   }
 

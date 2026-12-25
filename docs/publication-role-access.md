@@ -34,6 +34,8 @@ Mail Budget implements four roles for each publication: **Owner, Admin, Editor, 
 | Manage the dashboard’s demo domain controls | Yes | Yes | — | — |
 | Create, edit, delete, or set live paid plans, and see whether Stripe is connected | Yes | Yes | — | — |
 | Connect Stripe or continue its setup | Yes | — | — | — |
+| See which [Publinn plan](publinn-plans.md) the publication follows (when plans are switched on) | Yes | Yes | Yes | — |
+| See the account’s subscriber count and all Publinn plans | Yes | — | — | — |
 
 ### What each role is for
 
