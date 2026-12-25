@@ -16,6 +16,7 @@ describe('validateEnv', () => {
       RENDER_URL: 'http://localhost:3000/internal/render-email',
       SUBSCRIBER_TRANSFERS_ENABLED: true,
       READER_PAYMENT_FEE_PERCENT: 0,
+      PUBLINN_PLANS_ENABLED: false,
       ...base,
     });
   });
@@ -36,6 +37,22 @@ describe('validateEnv', () => {
       validateEnv({ ...base, SUBSCRIBER_TRANSFERS_ENABLED: 'false' })
         .SUBSCRIBER_TRANSFERS_ENABLED,
     ).toBe(false);
+  });
+
+  it('keeps Publinn plans off until the setting says true', () => {
+    expect(
+      validateEnv({ ...base, PUBLINN_PLANS_ENABLED: 'true' })
+        .PUBLINN_PLANS_ENABLED,
+    ).toBe(true);
+    expect(() =>
+      validateEnv({ ...base, PUBLINN_PLANS_ENABLED: 'yes' }),
+    ).toThrow();
+    expect(
+      validateEnv({ ...base, PUBLINN_CONTACT_EMAIL: '' }).PUBLINN_CONTACT_EMAIL,
+    ).toBeUndefined();
+    expect(() =>
+      validateEnv({ ...base, PUBLINN_CONTACT_EMAIL: 'not an email' }),
+    ).toThrow();
   });
 
   it('normalizes SITE_DOMAIN and rejects URLs', () => {
