@@ -7,13 +7,11 @@ import { Prisma, type SegmentType } from '../generated/prisma/client.js';
 import { lockPublication } from '../members/members.service.js';
 import type { RateField } from './segment-activity.js';
 import {
-  memberActivityQuery,
   publicationRatesQuery,
   segmentLastEmailedQuery,
   segmentMonthlyChangesQuery,
   segmentRatesQuery,
   utcMonthStart,
-  type MemberActivity,
   type PublicationRates,
 } from './segment-analytics-query.js';
 import { runBulkAction } from './segment-bulk-actions.js';
@@ -22,6 +20,7 @@ import {
   SEGMENT_SELECT,
   SegmentMembershipService,
 } from './segment-membership.service.js';
+import { READER_SELECT, withActivity } from './segment-readers.js';
 import { SegmentRulesService } from './segment-rules.service.js';
 import {
   sameRules,
@@ -246,37 +245,17 @@ export class SegmentsService {
           }),
         },
         select: {
-          subscriber: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
-              status: true,
-              tier: true,
-              source: true,
-              subscribedAt: true,
-              tags: { select: { tag: { select: { name: true } } } },
-            },
-          },
+          subscriber: { select: READER_SELECT },
         },
         orderBy: { subscriberId: 'asc' },
         take: MEMBERS_PER_PAGE + 1,
       });
-      const page = rows.slice(0, MEMBERS_PER_PAGE);
-      const ids = page.map(({ subscriber }) => subscriber.id);
-      const activity = ids.length
-        ? await tx.$queryRaw<({ id: string } & MemberActivity)[]>(
-            memberActivityQuery(publicationId, ids, new Date()),
-          )
-        : [];
-      const byId = new Map(activity.map((row) => [row.id, row]));
+      const page = rows
+        .slice(0, MEMBERS_PER_PAGE)
+        .map(({ subscriber }) => subscriber);
       return {
-        items: page.map(({ subscriber: { tags, ...subscriber } }) => ({
-          ...subscriber,
-          tags: [...new Set(tags.map(({ tag }) => tag.name.trim()))].sort(),
-          ...byId.get(subscriber.id)!,
-        })),
-        next: rows.length > page.length ? ids.at(-1)! : null,
+        items: await withActivity(tx, publicationId, page),
+        next: rows.length > page.length ? page.at(-1)!.id : null,
       };
     });
   }

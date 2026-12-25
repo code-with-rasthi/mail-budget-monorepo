@@ -5,7 +5,12 @@ import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PreviewSlots, previewBusy } from './preview-slots.js';
 import { poolExhausted, timedOut } from './segment-errors.js';
+import {
+  publicationRatesQuery,
+  type PublicationRates,
+} from './segment-analytics-query.js';
 import { previewQuery } from './segment-query.js';
+import { READER_SELECT, withActivity } from './segment-readers.js';
 import type { PreviewQuery, SegmentRules } from './segments.schemas.js';
 
 const optionsSchema = z.array(
@@ -37,6 +42,8 @@ type PreviewRow = {
     email: string;
     clicks: number | null;
   }[];
+  /** Only with `detail: 'full'`. */
+  rates?: { openRate: number | null; clickRate: number | null } | null;
 };
 
 @Injectable()
@@ -135,20 +142,45 @@ export class SegmentRulesService {
   ) {
     await this.slots.acquire(publicationId, signal);
     try {
-      const result = await this.prisma.$transaction(
+      return await this.prisma.$transaction(
         async (tx) => {
           await tx.$executeRaw`SET TRANSACTION READ ONLY`;
           await tx.$executeRaw`SET LOCAL statement_timeout = '5s'`;
           await this.validateReferences(publicationId, rules, tx);
-          const [row] = await tx.$queryRaw<PreviewRow[]>(
-            previewQuery(publicationId, rules, page, new Date()),
+          const [{ rates, more, ...preview }] = await tx.$queryRaw<
+            PreviewRow[]
+          >(previewQuery(publicationId, rules, page, new Date()));
+          const result = {
+            ...preview,
+            next: more ? preview.sample.at(-1)!.id : null,
+          };
+          if (!page.detail) return result;
+          const readers = await tx.subscriber.findMany({
+            where: {
+              publicationId,
+              id: { in: preview.sample.map(({ id }) => id) },
+            },
+            select: READER_SELECT,
+            orderBy: { id: 'asc' },
+          });
+          const sample = await withActivity(tx, publicationId, readers);
+          if (page.detail === 'readers') return { ...result, sample };
+          const [allReaders] = await tx.$queryRaw<PublicationRates[]>(
+            publicationRatesQuery(publicationId),
           );
-          return row;
+          return {
+            ...result,
+            sample,
+            openRate: rates?.openRate ?? null,
+            clickRate: rates?.clickRate ?? null,
+            allReaders: {
+              openRate: allReaders?.openRate ?? null,
+              clickRate: allReaders?.clickRate ?? null,
+            },
+          };
         },
         { timeout: 6500 },
       );
-      const { more, ...preview } = result;
-      return { ...preview, next: more ? preview.sample.at(-1)!.id : null };
     } catch (error) {
       if (poolExhausted(error)) throw previewBusy();
       if (timedOut(error))
