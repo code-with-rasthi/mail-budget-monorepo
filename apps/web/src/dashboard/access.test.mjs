@@ -37,7 +37,7 @@ test("each role's menu holds only the pages it can use", () => {
   const everything = navigation.flatMap(({ links }) => links.map(({ label }) => label));
   assert.deepEqual(menu("Owner"), everything);
   assert.deepEqual(menu("Admin"), everything);
-  assert.deepEqual(menu("Member"), everything.filter((label) => label !== "Domains"));
+  assert.deepEqual(menu("Member"), everything.filter((label) => !["Domains", "Paid Plans"].includes(label)));
   assert.deepEqual(menu("Contributor"), ["Dashboard", "Posts", "Media", "Email Templates", "Publications"]);
   // No heading is left without links.
   assert.ok(navigationFor(as("Contributor")).every(({ links }) => links.length));
@@ -64,6 +64,12 @@ test("every page's permission exists in the API", () => {
   const known = new Set(as("Owner").permissions);
   for (const { needs, label } of navigation.flatMap(({ links }) => links))
     assert.ok(!needs || known.has(needs), label);
+});
+
+test("only the Owner and Admins can open Paid Plans", () => {
+  for (const role of ["Owner", "Admin", "Member", "Contributor"]) {
+    assert.equal(canOpen(as(role), "/dashboard/paid-plans"), ["Owner", "Admin"].includes(role));
+  }
 });
 
 test("only the Owner and Admins see the team and billing settings", () => {
