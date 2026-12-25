@@ -70,6 +70,22 @@ export const envSchema = z.object({
   RENDER_URL: z.url().default('http://localhost:3000/internal/render-email'),
   RENDER_TOKEN: optional,
 
+  // Subscriber payments (Stripe Connect). Without the key, payments are off and the
+  // dashboard hides Paid Plans. Only test keys until readers can check out, cancel
+  // and get refunds: a live key must not reach unfinished code.
+  STRIPE_SECRET_KEY: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z
+      .string()
+      .regex(
+        /^(sk|rk)_test_/,
+        'STRIPE_SECRET_KEY must be a Stripe test key (sk_test_…) for now',
+      )
+      .optional(),
+  ),
+  // Signing secret of the webhook endpoint at <API_URL>/v1/stripe/webhook.
+  STRIPE_WEBHOOK_SECRET: optional,
+
   // Media storage, from the Cloudinary console: cloudinary://<api_key>:<api_secret>@<cloud_name>.
   // Uploads are turned off while it is unset.
   CLOUDINARY_URL: z.preprocess(

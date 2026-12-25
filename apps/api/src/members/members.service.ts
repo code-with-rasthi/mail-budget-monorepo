@@ -167,6 +167,11 @@ export class MembersService {
         data: { role: 'ADMIN' },
         select: MEMBER_SELECT,
       });
+      // Payments would now go to the new owner's Stripe account, so they decide what is live.
+      await tx.paidPlan.updateMany({
+        where: { publicationId, status: 'LIVE' },
+        data: { status: 'DRAFT' },
+      });
       return { owner: view(owner), previousOwner: view(previousOwner) };
     });
   }
