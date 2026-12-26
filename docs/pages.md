@@ -2,6 +2,24 @@
 
 Open `/editor`. A fresh workspace has Cloudline Home, About, Newsletter archive, Services, Contact and Privacy pages. These are editable starter layouts; Contact and Privacy contain text to replace before publishing. The prototype also includes a separate **Services HTML test** QA draft; see the [Services guide](services.md). The test draft does not belong to the default template catalogue or production customer provisioning.
 
+In the website editor, open **Modals** between **Elements** and **Texts**, then select **Sign-in modal**. Switch to **Elements** to drop widgets onto the modal canvas. Select the modal frame to edit its appearance. Select the locked sign-in form for the same styling controls as the signup form. Each website has one shared design. The editor saves it with the website draft and includes it when you publish.
+
+In a Button or menu item's **Goes to** picker, choose **Sign-in modal** and save the link. Click the linked button or menu item in **Website preview** to open the modal. On a published site, visitors see the last published design. The form is read-only while subscriber sign-in is in development.
+
+## Article paywall
+
+Open **Globals → Article Page** and deselect any block. Expand **Paywall** above **Advanced**. Turn on **Preview paywall** or select **Sign-in required** or **Paid subscription required**. The preview uses sample text in the Article body block. Scroll past the prompt to see the rest of the page.
+
+Each version has its own copy. Both share colors, button styling, the lock icon, fade and spacing. The article template saves the design. Preview mode resets when you leave the template. The sample email field, links and buttons are for preview only. Replace the sample pricing note with your offer.
+
+## My account
+
+Open **Pages → Globals → My account** below **Article Page**. Every website starts with a shared header and footer, a heading, and an account panel. Add and arrange elements as on other pages. Select the account panel to edit its labels, colors, typography, borders, spacing, and button styling.
+
+New sites created from Cloudline, Logoipsum, Aera, or Forma include an **Account** widget in the global header. In an existing site, open **Elements → Account** to add one. It uses the website button styling controls and has separate labels for signed-out and signed-in visitors. Use the Person icon with text or on its own.
+
+Use **Preview as → Signed out / Free / Paid** in Website preview. The signed-out widget opens the existing sign-in modal. In Free or Paid preview, it opens My account. You can also select My account directly to preview its inline sign-in form while signed out. The paid preview adds **Cancel paid plan**. Account details are sample data, and subscriber sign-in and account actions require a backend connection.
+
 ## Using pages
 
 - Click `+` beside Pages. Enter a name and URL, and choose Blank page or a starter layout. The URL is generated from the name until you edit it.

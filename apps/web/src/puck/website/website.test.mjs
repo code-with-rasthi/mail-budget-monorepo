@@ -321,6 +321,8 @@ test("signup icon visibility defaults to legacy rendering and never leaves compa
   assert.equal(subscribeButtonPresentation(true, false, "").label, "Subscribe");
   assert.equal(subscribeButtonPresentation(false, undefined, "").label, "");
   assert.equal(subscribeButtonPresentation(false, false, "").ariaLabel, "Subscribe");
+  assert.equal(subscribeButtonPresentation(true, true, "Continue", "Sign in").ariaLabel, "Sign in");
+  assert.equal(subscribeButtonPresentation(true, false, "", "Sign in").label, "Sign in");
 });
 import { backgroundImageVariables, safeBackgroundImage } from "./background.ts";
 import { responsiveLayoutVariables } from "../shared/responsive-layout.ts";
@@ -619,6 +621,7 @@ import { validDocument } from "../../components/editor/workspace-model.ts";
 import { MAX_PAGE_CSS_LENGTH, pageCssError, scopedPageCss } from "./page-custom-css.ts";
 import { formCompletionResult } from "./form-completion.ts";
 import { linkedPage, saveDestination } from "../../components/editor/link-destination.ts";
+import { SIGN_IN_MODAL_HREF } from "./modal-link.ts";
 import {
   normalizeFormChips,
   normalizeFormNavigation,
@@ -650,6 +653,19 @@ test("link chooser preserves site page IDs and sections and turns email page lin
   assert.equal(saveDestination({ ...defaults, mode: "email", email: "team@example.test" }).href, "mailto:team@example.test");
   assert.equal(saveDestination({ ...defaults, mode: "address", address: "#top" }).href, "#top");
   assert.equal(saveDestination({ ...defaults, mode: "address", address: "javascript:alert(1)" }), null);
+});
+
+test("the sign-in modal destination opens in place and is available only to website pickers that support it", () => {
+  const options = {
+    mode: "modal", address: "https://example.test", email: "", fragment: "#old",
+    newTab: true, keepPageId: true, page: { id: "page", name: "Page", path: "/page" },
+  };
+  assert.deepEqual(saveDestination({ ...options, allowSignInModal: true }), {
+    href: SIGN_IN_MODAL_HREF, newTab: false,
+  });
+  assert.equal(saveDestination(options), null);
+  assert.equal(saveDestination({ ...options, allowSignInModal: true, absolute: true }), null);
+  assert.equal(resolvePageLink(SIGN_IN_MODAL_HREF, undefined, []), SIGN_IN_MODAL_HREF);
 });
 
 test("inquiry validation checks required fields, email, URL, select choices and consent independently", () => {

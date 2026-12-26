@@ -418,6 +418,10 @@ export function customHtmlDocument(html: string, css: string) {
   return withHiddenScrollbars(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src https: http: data:; font-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"><style>html{color-scheme:light}body{margin:0;font-family:Arial,sans-serif;color:#102b50}*{box-sizing:border-box}${css.slice(0, 30000)}</style></head><body>${html.slice(0, 100000)}</body></html>`);
 }
 export function validBuilderProps(type: string, props: Record<string, unknown>): boolean {
+  if (type === "Account")
+    return typeof props.signInLabel === "string" && props.signInLabel.length <= 120 &&
+      typeof props.accountLabel === "string" && props.accountLabel.length <= 120 &&
+      typeof props.iconOnly === "boolean";
   if (type === "Button")
     return (
       (props.pageId === undefined ||

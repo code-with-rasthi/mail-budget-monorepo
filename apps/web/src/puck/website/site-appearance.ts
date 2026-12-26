@@ -48,14 +48,17 @@ export function saveSiteAppearance(header: Data, appearance: SiteAppearance): Da
   };
 }
 
-/** Document history can contain an older copy of the header. Its design settings live outside that history. */
-export function preserveSiteAppearance(header: Data, edit: Data): Data {
-  const current = (header.root.props as Record<string, unknown> | undefined)?.siteAppearance;
-  const incoming = (edit.root.props as Record<string, unknown> | undefined)?.siteAppearance;
-  if (current === incoming) return edit;
+/** Header undo history must not overwrite settings edited elsewhere in the site. */
+export function preserveSiteSettings(header: Data, edit: Data): Data {
+  const current = header.root.props as Record<string, unknown> | undefined;
+  const incoming = edit.root.props as Record<string, unknown> | undefined;
+  const keys = ["siteAppearance", "signInModal", "myAccount"];
+  if (keys.every((key) => current?.[key] === incoming?.[key])) return edit;
   const props: Record<string, unknown> = { ...edit.root.props };
-  if (current === undefined) delete props.siteAppearance;
-  else props.siteAppearance = current;
+  for (const key of keys) {
+    if (current?.[key] === undefined) delete props[key];
+    else props[key] = current[key];
+  }
   return { ...edit, root: { ...edit.root, props } };
 }
 

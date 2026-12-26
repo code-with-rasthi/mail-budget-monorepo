@@ -15941,9 +15941,9 @@
                   },
                   "mobile": {
                     "direction": "Horizontal",
-                    "paddingLeft": 24,
-                    "paddingRight": 24,
-                    "gap": 10
+                    "paddingLeft": 12,
+                    "paddingRight": 12,
+                    "gap": 6
                   }
                 }
               },
@@ -16131,6 +16131,49 @@
                       "duration": 180
                     }
                   }
+                },
+                {
+                  "type": "Account",
+                  "props": {
+                    "name": "Account",
+                    "signInLabel": "Sign in",
+                    "accountLabel": "My account",
+                    "iconOnly": false,
+                    "icon": "person",
+                    "style": {
+                      "width": 320,
+                      "height": 48,
+                      "widthMode": "Hug",
+                      "heightMode": "Hug",
+                      "align": "left",
+                      "verticalAlign": "top",
+                      "direction": "Vertical",
+                      "gap": 16,
+                      "padding": 8,
+                      "font": "Geist",
+                      "weight": "Medium",
+                      "color": "#283640",
+                      "fontSize": 12,
+                      "fontUnit": "Px",
+                      "letterSpacing": 0,
+                      "lineHeight": 1.2,
+                      "background": "transparent",
+                      "borderColor": "#E8E8E8",
+                      "borderWidth": 0,
+                      "radius": 6,
+                      "opacity": 100,
+                      "shadow": "None",
+                      "overlay": "#000000",
+                      "overlayOpacity": 0,
+                      "label": "Read more",
+                      "url": "",
+                      "fit": "Cover",
+                      "alt": "",
+                      "columns": 2,
+                      "styleVersion": 2
+                    },
+                    "id": "logoipsum-block-341"
+                  }
                 }
               ]
             }
@@ -16148,7 +16191,7 @@
           {
             "type": "Section",
             "props": {
-              "id": "logoipsum-block-341",
+              "id": "logoipsum-block-342",
               "name": "Footer with subscription CTA",
               "style": {
                 "width": 1200,
@@ -16206,7 +16249,7 @@
                 {
                   "type": "Section",
                   "props": {
-                    "id": "logoipsum-block-342",
+                    "id": "logoipsum-block-343",
                     "name": "Newsletter subscription",
                     "style": {
                       "width": 1200,
@@ -16250,7 +16293,7 @@
                       {
                         "type": "Image",
                         "props": {
-                          "id": "logoipsum-block-343",
+                          "id": "logoipsum-block-344",
                           "name": "Editorial magazine",
                           "style": {
                             "width": 180,
@@ -16307,7 +16350,7 @@
                       {
                         "type": "Image",
                         "props": {
-                          "id": "logoipsum-block-344",
+                          "id": "logoipsum-block-345",
                           "name": "Reader by the window",
                           "style": {
                             "width": 180,
@@ -16363,7 +16406,7 @@
                       {
                         "type": "Image",
                         "props": {
-                          "id": "logoipsum-block-345",
+                          "id": "logoipsum-block-346",
                           "name": "Coffee and magazine",
                           "style": {
                             "width": 180,
@@ -16422,7 +16465,7 @@
                       {
                         "type": "Container",
                         "props": {
-                          "id": "logoipsum-block-346",
+                          "id": "logoipsum-block-347",
                           "name": "Subscription content",
                           "style": {
                             "width": 1200,
@@ -16475,7 +16518,7 @@
                             {
                               "type": "Text",
                               "props": {
-                                "id": "logoipsum-block-347",
+                                "id": "logoipsum-block-348",
                                 "name": "logoipsum footer eyebrow",
                                 "style": {
                                   "width": 87,
@@ -16515,7 +16558,7 @@
                             {
                               "type": "Heading",
                               "props": {
-                                "id": "logoipsum-block-348",
+                                "id": "logoipsum-block-349",
                                 "name": "Get inspiring stories, fresh insights, and ideas worth sharing, delivered directly to your inbox.",
                                 "style": {
                                   "width": 87,
@@ -16565,7 +16608,7 @@
                             {
                               "type": "SubscribeForm",
                               "props": {
-                                "id": "logoipsum-block-349",
+                                "id": "logoipsum-block-350",
                                 "name": "Footer signup",
                                 "style": {
                                   "width": 440,
@@ -16640,7 +16683,7 @@
                 {
                   "type": "Container",
                   "props": {
-                    "id": "logoipsum-block-350",
+                    "id": "logoipsum-block-351",
                     "name": "Footer divider",
                     "style": {
                       "width": 1200,
@@ -16681,7 +16724,7 @@
                 {
                   "type": "Container",
                   "props": {
-                    "id": "logoipsum-block-351",
+                    "id": "logoipsum-block-352",
                     "name": "Publication and links",
                     "style": {
                       "width": 1200,
@@ -16732,7 +16775,7 @@
                       {
                         "type": "Container",
                         "props": {
-                          "id": "logoipsum-block-352",
+                          "id": "logoipsum-block-353",
                           "name": "Publication identity",
                           "style": {
                             "width": 1200,
@@ -16770,7 +16813,7 @@
                             {
                               "type": "Logo",
                               "props": {
-                                "id": "logoipsum-block-353",
+                                "id": "logoipsum-block-354",
                                 "name": "Footer logo",
                                 "style": {
                                   "width": 128,
@@ -16811,7 +16854,7 @@
                             {
                               "type": "Heading",
                               "props": {
-                                "id": "logoipsum-block-354",
+                                "id": "logoipsum-block-355",
                                 "name": "Fresh ideas. Thoughtful stories. A world worth exploring.",
                                 "style": {
                                   "width": 87,
@@ -16864,7 +16907,7 @@
                       {
                         "type": "Container",
                         "props": {
-                          "id": "logoipsum-block-355",
+                          "id": "logoipsum-block-356",
                           "name": "Footer navigation",
                           "style": {
                             "width": 1200,
@@ -16911,7 +16954,7 @@
                             {
                               "type": "Container",
                               "props": {
-                                "id": "logoipsum-block-356",
+                                "id": "logoipsum-block-357",
                                 "name": "Quick links",
                                 "style": {
                                   "width": 1200,
@@ -16949,7 +16992,7 @@
                                   {
                                     "type": "Text",
                                     "props": {
-                                      "id": "logoipsum-block-357",
+                                      "id": "logoipsum-block-358",
                                       "name": "logoipsum footer quick links title",
                                       "style": {
                                         "width": 87,
@@ -16989,7 +17032,7 @@
                                   {
                                     "type": "Menu",
                                     "props": {
-                                      "id": "logoipsum-block-358",
+                                      "id": "logoipsum-block-359",
                                       "name": "Quick links",
                                       "style": {
                                         "width": 87,
@@ -17066,7 +17109,7 @@
                             {
                               "type": "Container",
                               "props": {
-                                "id": "logoipsum-block-359",
+                                "id": "logoipsum-block-360",
                                 "name": "Legal",
                                 "style": {
                                   "width": 1200,
@@ -17104,7 +17147,7 @@
                                   {
                                     "type": "Text",
                                     "props": {
-                                      "id": "logoipsum-block-360",
+                                      "id": "logoipsum-block-361",
                                       "name": "logoipsum footer legal title",
                                       "style": {
                                         "width": 87,
@@ -17144,7 +17187,7 @@
                                   {
                                     "type": "Menu",
                                     "props": {
-                                      "id": "logoipsum-block-361",
+                                      "id": "logoipsum-block-362",
                                       "name": "Legal",
                                       "style": {
                                         "width": 87,
@@ -17206,7 +17249,7 @@
                             {
                               "type": "Container",
                               "props": {
-                                "id": "logoipsum-block-362",
+                                "id": "logoipsum-block-363",
                                 "name": "Contact",
                                 "style": {
                                   "width": 1200,
@@ -17244,7 +17287,7 @@
                                   {
                                     "type": "Text",
                                     "props": {
-                                      "id": "logoipsum-block-363",
+                                      "id": "logoipsum-block-364",
                                       "name": "logoipsum contact title",
                                       "style": {
                                         "width": 87,
@@ -17284,7 +17327,7 @@
                                   {
                                     "type": "RichText",
                                     "props": {
-                                      "id": "logoipsum-block-364",
+                                      "id": "logoipsum-block-365",
                                       "name": "Contact details",
                                       "style": {
                                         "width": 87,
@@ -17334,7 +17377,7 @@
                 {
                   "type": "Container",
                   "props": {
-                    "id": "logoipsum-block-365",
+                    "id": "logoipsum-block-366",
                     "name": "Copyright divider",
                     "style": {
                       "width": 1200,
@@ -17375,7 +17418,7 @@
                 {
                   "type": "Container",
                   "props": {
-                    "id": "logoipsum-block-366",
+                    "id": "logoipsum-block-367",
                     "name": "Copyright and social links",
                     "style": {
                       "width": 1200,
@@ -17423,7 +17466,7 @@
                       {
                         "type": "Text",
                         "props": {
-                          "id": "logoipsum-block-367",
+                          "id": "logoipsum-block-368",
                           "name": "logoipsum copyright",
                           "style": {
                             "width": 87,
@@ -17463,7 +17506,7 @@
                       {
                         "type": "Container",
                         "props": {
-                          "id": "logoipsum-block-368",
+                          "id": "logoipsum-block-369",
                           "name": "Social profiles",
                           "style": {
                             "width": 1200,
@@ -17509,7 +17552,7 @@
                             {
                               "type": "Logo",
                               "props": {
-                                "id": "logoipsum-block-369",
+                                "id": "logoipsum-block-370",
                                 "name": "Instagram",
                                 "style": {
                                   "width": 36,
@@ -17550,7 +17593,7 @@
                             {
                               "type": "Logo",
                               "props": {
-                                "id": "logoipsum-block-370",
+                                "id": "logoipsum-block-371",
                                 "name": "LinkedIn",
                                 "style": {
                                   "width": 36,
@@ -17591,7 +17634,7 @@
                             {
                               "type": "Logo",
                               "props": {
-                                "id": "logoipsum-block-371",
+                                "id": "logoipsum-block-372",
                                 "name": "Facebook",
                                 "style": {
                                   "width": 36,
@@ -17655,7 +17698,7 @@
           {
             "type": "SitePart",
             "props": {
-              "id": "logoipsum-block-372",
+              "id": "logoipsum-block-373",
               "name": "Global header",
               "style": {
                 "width": 1200,
@@ -17695,7 +17738,7 @@
           {
             "type": "Section",
             "props": {
-              "id": "logoipsum-block-373",
+              "id": "logoipsum-block-374",
               "name": "Article hero",
               "style": {
                 "width": 1200,
@@ -17735,7 +17778,7 @@
                 {
                   "type": "Container",
                   "props": {
-                    "id": "logoipsum-block-374",
+                    "id": "logoipsum-block-375",
                     "name": "Article banner",
                     "style": {
                       "width": 1200,
@@ -17794,7 +17837,7 @@
                       {
                         "type": "ArticleCover",
                         "props": {
-                          "id": "logoipsum-block-375",
+                          "id": "logoipsum-block-376",
                           "name": "Article cover",
                           "style": {
                             "width": 1200,
@@ -17836,7 +17879,7 @@
                       {
                         "type": "ArticleTitle",
                         "props": {
-                          "id": "logoipsum-block-376",
+                          "id": "logoipsum-block-377",
                           "name": "Article title",
                           "style": {
                             "width": 87,
@@ -17892,7 +17935,7 @@
                 {
                   "type": "Container",
                   "props": {
-                    "id": "logoipsum-block-377",
+                    "id": "logoipsum-block-378",
                     "name": "Article byline panel",
                     "style": {
                       "width": 490,
@@ -17946,7 +17989,7 @@
                       {
                         "type": "ArticleBreadcrumbs",
                         "props": {
-                          "id": "logoipsum-block-378",
+                          "id": "logoipsum-block-379",
                           "name": "Article category trail",
                           "style": {
                             "width": 1200,
@@ -17988,7 +18031,7 @@
                       {
                         "type": "ArticleAuthors",
                         "props": {
-                          "id": "logoipsum-block-379",
+                          "id": "logoipsum-block-380",
                           "name": "Article authors",
                           "style": {
                             "width": 87,
@@ -18037,7 +18080,7 @@
           {
             "type": "Section",
             "props": {
-              "id": "logoipsum-block-380",
+              "id": "logoipsum-block-381",
               "name": "Article content",
               "style": {
                 "width": 1200,
@@ -18093,7 +18136,7 @@
                 {
                   "type": "Container",
                   "props": {
-                    "id": "logoipsum-block-381",
+                    "id": "logoipsum-block-382",
                     "name": "Reading column",
                     "style": {
                       "width": 1200,
@@ -18132,7 +18175,7 @@
                       {
                         "type": "ArticleShare",
                         "props": {
-                          "id": "logoipsum-block-382",
+                          "id": "logoipsum-block-383",
                           "name": "Share article",
                           "style": {
                             "width": 87,
@@ -18190,7 +18233,7 @@
                       {
                         "type": "ArticleBody",
                         "props": {
-                          "id": "logoipsum-block-383",
+                          "id": "logoipsum-block-384",
                           "name": "Article body",
                           "style": {
                             "width": 1200,
@@ -18235,7 +18278,7 @@
           {
             "type": "Section",
             "props": {
-              "id": "logoipsum-block-384",
+              "id": "logoipsum-block-385",
               "name": "Related posts",
               "style": {
                 "width": 1200,
@@ -18289,7 +18332,7 @@
                 {
                   "type": "Heading",
                   "props": {
-                    "id": "logoipsum-block-385",
+                    "id": "logoipsum-block-386",
                     "name": "Related posts",
                     "style": {
                       "width": 87,
@@ -18335,7 +18378,7 @@
                 {
                   "type": "Posts",
                   "props": {
-                    "id": "logoipsum-block-386",
+                    "id": "logoipsum-block-387",
                     "name": "Related articles",
                     "style": {
                       "width": 1200,
@@ -18388,7 +18431,7 @@
           {
             "type": "SitePart",
             "props": {
-              "id": "logoipsum-block-387",
+              "id": "logoipsum-block-388",
               "name": "Global footer",
               "style": {
                 "width": 1200,
@@ -18429,5 +18472,5 @@
       }
     }
   },
-  "version": 2
+  "version": 3
 }

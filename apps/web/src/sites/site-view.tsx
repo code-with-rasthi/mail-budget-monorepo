@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Render, type Data } from "@puckeditor/core";
 import { websiteConfig } from "@/puck/website/config";
 import { WebsiteEnvironmentContext } from "@/puck/website/environment";
+import { WebsiteModalHost } from "@/components/editor/sign-in-modal";
 import type { Article } from "@/puck/website/queries";
 import type { ArticleDocument } from "@/content/model";
 import { POST_PLACEHOLDER } from "@/puck/website/placeholder-articles";
@@ -86,7 +87,7 @@ export function SiteEnvironment({
         pages: pages.map((page) => ({ id: page.id, name: page.title, path: page.path })),
       }}
     >
-      {children}
+      <WebsiteModalHost>{children}</WebsiteModalHost>
     </WebsiteEnvironmentContext.Provider>
   );
 }

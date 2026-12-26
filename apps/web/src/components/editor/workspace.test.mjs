@@ -1,7 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { articlePaywall } from "../../puck/website/article-paywall.ts";
+import { ACCOUNT_PANEL, MY_ACCOUNT } from "./my-account-model.ts";
 import { publicationEditorHref, publicationEditorTarget } from "../../lib/editor-routes.ts";
 import { openPanels } from "./phone-panels.ts";
+import {
+  defaultSignInModal, normalizeSignInModal, restoreBrowserSignInModal, saveSignInModal,
+  signInModalFromHeader, signInModalWorkspaceKey, SIGN_IN_FORM,
+} from "./sign-in-modal-model.ts";
 import { readFileSync as readLogoipsumAsset } from "node:fs";
 import { logoipsumTemplate } from "../../puck/website/templates/logoipsum/template.ts";
 import { legacyLogoipsumArticle } from "../../puck/website/templates/logoipsum/article.ts";
@@ -10,6 +16,7 @@ import {
 } from "../../puck/website/templates/logoipsum/article-preview.ts";
 import { pageCssError } from "../../puck/website/page-custom-css.ts";
 import {
+  logoipsumTemplateVersion,
   needsLogoipsumHomeUpdate,
   updateLogoipsumAboutDraft,
   updateLogoipsumDraft,
@@ -35,6 +42,51 @@ import {
   saveWebsiteSwitch,
   WEBSITE_COPIES_KEY,
 } from "./website-copies.ts";
+
+test("the sign-in modal starts with a heading and one required form", () => {
+  const draft = defaultSignInModal();
+  assert.deepEqual(draft.content.map((block) => block.type), ["Heading", SIGN_IN_FORM]);
+  assert.deepEqual(normalizeSignInModal(draft), draft);
+
+  draft.content = [];
+  assert.deepEqual(normalizeSignInModal(draft).content.map((block) => block.type), [SIGN_IN_FORM]);
+});
+
+test("sign-in modal drafts preserve authored elements and appearance with a single form", () => {
+  const draft = defaultSignInModal();
+  const [heading, form] = draft.content;
+  heading.props.text = "Welcome back";
+  draft.content = [form, heading, form];
+  draft.root.props.appearance = { ...draft.root.props.appearance, width: 520, radius: 12 };
+
+  const restored = normalizeSignInModal(JSON.parse(JSON.stringify(draft)));
+  assert.deepEqual(restored.content, [form, heading]);
+  assert.deepEqual(restored.root.props.appearance, draft.root.props.appearance);
+  assert.notEqual(signInModalWorkspaceKey(workspace(), "a"), signInModalWorkspaceKey(workspace(), "b"));
+});
+
+test("sign-in form styling survives a draft reload and older drafts get styling defaults", () => {
+  const draft = defaultSignInModal();
+  const [, form] = draft.content;
+  const legacy = normalizeSignInModal({
+    ...draft,
+    content: [{ type: SIGN_IN_FORM, props: { id: form.props.id, name: form.props.name } }],
+  });
+  assert.deepEqual(legacy.content, [form]);
+
+  form.props = {
+    ...form.props,
+    label: "Email me a sign-in link",
+    placeholder: "Your email",
+    font: "Georgia",
+    layout: "inline",
+    theme: { ...form.props.theme, background: "#F7FAFF", buttonRadius: 18 },
+    hover: { enabled: true, duration: 200, background: "#0A4260" },
+    style: { ...form.props.style, padding: 16, responsive: { mobile: { padding: 8 } } },
+  };
+  const restored = normalizeSignInModal(JSON.parse(JSON.stringify(draft)));
+  assert.deepEqual(restored.content[1], form);
+});
 
 test("editor query identifies the publication and requested page separately from local drafts", () => {
   const publicationId = "00000000-0000-4000-8000-000000000001";
@@ -125,6 +177,18 @@ function registryFixture(id = "cloudline") {
     blockDefaults: { Logo: { src: `/${id}/logo.svg` } },
   };
 }
+
+test("all starter website catalogs include one editable Account widget in the shared header", () => {
+  for (const key of ["cloudline", "logoipsum", "aera", "forma"]) {
+    const source = new URL(`../../../../api/prisma/catalog/${key}.json`, import.meta.url);
+    const { website } = JSON.parse(readLogoipsumAsset(source, "utf8"));
+    const blocks = logoipsumNodes(website.parts.header).filter(({ type }) => type === "Account");
+    assert.equal(blocks.length, 1, key);
+    assert.equal(blocks[0].props.signInLabel, "Sign in", key);
+    assert.equal(blocks[0].props.accountLabel, "My account", key);
+    assert.equal(validDocument(website.parts.header), true, key);
+  }
+});
 
 test("Website registry isolates template masters, scopes presets/assets and resolves legacy aliases", () => {
   const source = registryFixture(),
@@ -849,6 +913,106 @@ const workspace = () => ({
     root: { props: { subject: "Test" } },
     content: [{ type: "EmailText", props: { id: "email", style: {}, text: "Hello" } }],
   },
+});
+
+test("My account is available to blank, existing and template websites with a single required panel", () => {
+  const sites = [workspace(), { ...workspace(), templateId: "blank" },
+    createWebsiteCopy(logoipsumTemplate, workspace().newsletter, "account-test")];
+  for (const site of sites) {
+    const page = documentFor(site, MY_ACCOUNT);
+    assert.equal(page.root.props.title, "My account");
+    assert.deepEqual(page.content.map((block) => block.type), ["SitePart", "Heading", ACCOUNT_PANEL, "SitePart"]);
+    assert.equal(validDocument(page, false, true), true);
+    assert.equal(validDocument(page), false);
+    page.content.splice(2, 1);
+    assert.equal(validDocument(page, false, true), false);
+    assert.equal(documentFor(site, MY_ACCOUNT).content[2].type, ACCOUNT_PANEL);
+  }
+});
+
+test("account styling and additional widgets save per site independently of header edits", async () => {
+  const { planSync, applyOp } = await import("./remote-sync.ts");
+  const site = workspace();
+  const page = documentFor(site, MY_ACCOUNT);
+  const panel = page.content[2].props;
+  panel.design.buttonBackground = "#A43157FF";
+  panel.labels.signOut = "Log out";
+  page.content.splice(3, 0, { type: "Text", props: { id: "support", text: "Need help?", style: {} } });
+  const edited = { ...updateDocument(site, MY_ACCOUNT, page), activeView: MY_ACCOUNT };
+  assert.ok(validWorkspace(edited));
+  const ops = planSync(site, edited);
+  assert.deepEqual(ops, [{ kind: "part", part: "header", data: edited.parts.header }]);
+  assert.deepEqual(planSync(applyOp(site, ops[0]), edited), []);
+  const restored = JSON.parse(JSON.stringify(edited));
+  const undoHeader = updateDocument(restored, "part:header", site.parts.header);
+  assert.deepEqual(documentFor(undoHeader, MY_ACCOUNT), page);
+  assert.equal(site.parts.header.root.props.myAccount, undefined);
+});
+
+test("the article template saves both paywall messages and shared styling without saving preview state", async () => {
+  const { planSync } = await import("./remote-sync.ts");
+  const original = { ...workspace(), articleTemplate: data() };
+  const settings = articlePaywall();
+  assert.equal(settings.signIn.action, "Subscribe");
+  assert.equal(settings.paid.action, "Unlock now");
+  settings.signIn.heading = "Read the rest for free";
+  settings.paid.action = "Join Plus";
+  settings.design.blur = 4;
+  const article = {
+    ...original.articleTemplate,
+    root: { props: { ...original.articleTemplate.root.props, paywall: settings } },
+  };
+  const edited = updateDocument(original, "article-template", article);
+  assert.deepEqual(planSync(original, edited), [{ kind: "part", part: "article-layout", data: article }]);
+  const restored = JSON.parse(JSON.stringify(edited));
+  assert.ok(validWorkspace(restored));
+  const { paywall } = documentFor(restored, "article-template").root.props;
+  assert.deepEqual(articlePaywall(paywall), settings);
+  assert.equal(documentFor(restored, "page:home").root.props.paywall, undefined);
+  assert.equal(paywall.preview, undefined);
+  assert.equal(articlePaywall().design.blur, 2);
+});
+
+test("legacy article templates and partial paywall designs use defaults and preserve blank labels", () => {
+  const defaults = articlePaywall();
+  const settings = articlePaywall({ signIn: { dismiss: "" }, design: { fade: false } });
+  assert.equal(settings.signIn.dismiss, "");
+  assert.equal(settings.design.fade, false);
+  assert.equal(settings.design.fadeHeight, defaults.design.fadeHeight);
+  assert.deepEqual(settings.paid, defaults.paid);
+});
+
+test("the website saves modal edits with its shared settings and keeps them through header undo", async () => {
+  const { planSync, applyOp, renamePageId } = await import("./remote-sync.ts");
+  const original = workspace();
+  const modal = defaultSignInModal();
+  modal.content[0].props.text = "Welcome back";
+  modal.content.push({ type: "Button", props: { id: "help", pageId: "local-page", style: { url: "/help" } } });
+  const edited = saveSignInModal(original, modal);
+  const ops = planSync(original, edited);
+  assert.deepEqual(ops, [{ kind: "part", part: "header", data: edited.parts.header }]);
+  assert.deepEqual(planSync(applyOp(original, ops[0]), edited), []);
+  assert.equal(validWorkspace(edited), true);
+  const restored = JSON.parse(JSON.stringify(edited));
+  const undone = updateDocument(restored, "part:header", original.parts.header);
+  assert.deepEqual(signInModalFromHeader(undone.parts.header), modal);
+  const renamed = renamePageId(undone, "local-page", "server-page");
+  assert.equal(signInModalFromHeader(renamed.parts.header).content[2].props.pageId, "server-page");
+  assert.equal(signInModalFromHeader(original.parts.header).content[0].props.text, "Sign in");
+});
+
+test("an existing browser draft is imported only for its own website and never replaces a saved design", () => {
+  const original = workspace();
+  const localDraft = defaultSignInModal();
+  localDraft.content[0].props.text = "From this browser";
+  const storage = new Map([[signInModalWorkspaceKey(original, "a"), JSON.stringify(localDraft)]]);
+  const browser = { getItem: (key) => storage.get(key) ?? null };
+  const imported = restoreBrowserSignInModal(original, browser, "a");
+  assert.deepEqual(signInModalFromHeader(imported.parts.header), localDraft);
+  assert.equal(restoreBrowserSignInModal(original, browser, "b"), original);
+  const saved = saveSignInModal(original, defaultSignInModal());
+  assert.equal(restoreBrowserSignInModal(saved, browser, "a"), saved);
+  assert.equal(restoreBrowserSignInModal(original, { getItem: () => "invalid" }, "a"), original);
 });
 
 test("article templates are independently saved without changing legacy pages or email documents", () => {
@@ -2112,7 +2276,7 @@ test("Logoipsum adds Curiosity and About to existing drafts without replacing th
   const updated = updateLogoipsumDraft(saved, saved.activeView, home.data, () => "curiosity-" + ++index);
   assert.equal(validWorkspace(updated), true);
   assert.equal(updated.activeView, saved.activeView);
-  assert.equal(updated.templateVersion, master.version);
+  assert.equal(updated.templateVersion, logoipsumTemplateVersion);
   assert.equal(updated.parts, saved.parts);
   assert.equal(updated.pages[0].data.root, home.data.root);
   assert.equal(updated.pages[0].data.content[1], otherBlocks[1]);

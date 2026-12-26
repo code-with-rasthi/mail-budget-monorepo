@@ -11,6 +11,7 @@ import type { Article } from "@/puck/website/queries";
 import { findArticle, publishedArticles } from "@/content/library";
 import { useContentLibrary } from "@/content/store";
 import type { ArticleDocument } from "@/content/model";
+import type { PaywallPreview } from "@/puck/website/article-paywall";
 import { useWebsiteTemplate } from "./website-template-context";
 import { fallbackArticleLayout } from "@/puck/website/defaults";
 import type { WebsiteRoot } from "@/puck/website/model";
@@ -18,6 +19,11 @@ import type { WebsitePage } from "./workspace-model";
 import styles from "./editor-shell.module.css";
 import { draftPreviewHref } from "@/puck/website/page-links";
 import { flushWorkspace } from "./workspace-store";
+import { WebsiteModalHost } from "./sign-in-modal";
+import { AccountPreviewSwitch, accountPageConfig } from "./my-account";
+import { MY_ACCOUNT, MY_ACCOUNT_PATH, accountPageFromHeader, type AccountPreviewState } from "./my-account-model";
+
+const accountConfig = accountPageConfig(websiteConfig);
 
 export function WebsitePreview({
   data,
@@ -27,6 +33,8 @@ export function WebsitePreview({
   activePageId,
   article,
   articleTemplate,
+  paywallPreview,
+  accountPreview,
   publicationPosts,
   articleOnly = false,
 }: {
@@ -36,6 +44,8 @@ export function WebsitePreview({
   activePageId?: string;
   article?: ArticleDocument;
   articleTemplate?: Data;
+  paywallPreview?: PaywallPreview;
+  accountPreview?: { state: AccountPreviewState; onChange: (state: AccountPreviewState) => void };
   publicationPosts?: { publicationId: string; articles: Article[] };
   /** The pages came without their content, so only the article can be shown. */
   articleOnly?: boolean;
@@ -59,11 +69,12 @@ export function WebsitePreview({
     ? article?.slug === location.slug ? article : findArticle(library, location.slug, !!article)
     : undefined;
   const currentArticlePath = currentArticle ? `/articles/${currentArticle.slug}` : undefined;
+  const account = !!accountPreview && location.id === MY_ACCOUNT;
   const currentData: Data = currentArticle
     ? (articleTemplate ?? design?.articleTemplate ?? fallbackArticleLayout)
     : !location.id || location.id === activePageId
       ? data
-      : (currentPage?.data ?? data);
+      : account ? accountPageFromHeader(parts.header) : (currentPage?.data ?? data);
   function navigate(href: string) {
     if (!href.startsWith("/") || href.startsWith("//")) return false;
     const url = new URL(href, window.location.origin);
@@ -87,6 +98,11 @@ export function WebsitePreview({
       setNotice("You can only preview the post here.");
       return true;
     }
+    if (accountPreview && url.pathname.replace(/\/$/, "") === MY_ACCOUNT_PATH) {
+      setNotice("");
+      setLocation((previous) => ({ id: MY_ACCOUNT, hash: "", visit: previous.visit + 1, slug: "" }));
+      return true;
+    }
     const target = pages.find(
       (page) =>
         page.path === url.pathname.replace(/\/$/, "") ||
@@ -105,6 +121,7 @@ export function WebsitePreview({
     }));
     return true;
   }
+  const paywallWidth = paywallPreview && currentArticle ? WEBSITE_WIDTHS[device] : undefined;
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
       const target = location.hash
@@ -113,10 +130,12 @@ export function WebsitePreview({
           )
         : null;
       if (target) target.scrollIntoView({ block: "start" });
+      else if (paywallWidth)
+        scroll.current?.querySelector("[data-paywall-prompt]")?.scrollIntoView({ block: "center" });
       else scroll.current?.scrollTo({ top: 0 });
     });
     return () => cancelAnimationFrame(frame);
-  }, [location]);
+  }, [location, paywallWidth]);
   useEffect(() => {
     const previous = document.activeElement;
     const element = dialog.current!;
@@ -174,6 +193,7 @@ export function WebsitePreview({
             }}
           >
             {!activePageId && !articleOnly && <option value="">Shared part</option>}
+            {accountPreview && <option value={MY_ACCOUNT}>My account</option>}
             {!articleOnly && pages.map((page) => (
               <option key={page.id} value={page.id}>
                 {page.name}
@@ -214,6 +234,7 @@ export function WebsitePreview({
           </button>
         </div>
       </header>
+      {accountPreview && <AccountPreviewSwitch value={accountPreview.state} onChange={accountPreview.onChange} />}
       {notice && (
         <div role="status" className={styles.saveNotice}>
           {notice}
@@ -229,6 +250,9 @@ export function WebsitePreview({
               articles: publicationPosts?.articles ?? publishedArticles(library),
               ownPosts: !!publicationPosts?.articles.length,
               article: currentArticle,
+              paywallPreview: currentArticle ? paywallPreview : undefined,
+              accountTier: accountPreview?.state === "signed-out" ? undefined : accountPreview?.state,
+              previewSignedOutAccount: accountPreview?.state === "signed-out",
               authorProfiles: library.authors,
               articleHref: (post) => publicationPosts ? post.href
                 : `/articles/${library.records.find((record) => record.id === post.id)?.published?.slug ?? post.id}`,
@@ -243,7 +267,9 @@ export function WebsitePreview({
               idPrefix: "preview-",
             }}
           >
-            <Render config={websiteConfig} data={previewData} />
+            <WebsiteModalHost viewportWidth={WEBSITE_WIDTHS[device]}>
+              <Render config={account ? accountConfig : websiteConfig} data={previewData} />
+            </WebsiteModalHost>
           </WebsiteEnvironmentContext.Provider>
         </div>
       </div>

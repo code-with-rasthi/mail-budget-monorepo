@@ -11,6 +11,7 @@ import {
   type WebsiteCopySummary,
 } from "./website-copies";
 import { createWorkspaceRepository, LEGACY_KEY, type Workspace } from "./workspace-model";
+import { restoreBrowserSignInModal } from "./sign-in-modal-model";
 import { api, type ApiError } from "@/lib/api";
 import { localDraftsHref, publicationEditorHref, publicationWebsiteHref, type PublicationEditorTarget } from "@/lib/editor-routes";
 import type { WebsiteOverview } from "@/dashboard/website-api";
@@ -88,7 +89,7 @@ function initialize(target = remoteTarget()) {
       });
     if (loaded.workspace) {
       recovery = loaded.state === "recovered";
-      const workspace = upgradeWorkspace(loaded.workspace);
+      const workspace = restoreBrowserSignInModal(upgradeWorkspace(loaded.workspace), window.localStorage);
       dirty = !recovery && workspace !== loaded.workspace;
       return (snapshot = {
         workspace,
@@ -155,8 +156,10 @@ async function openRemote(target: PublicationEditorTarget) {
     running: null,
     again: false,
   };
-  dirty = false;
-  emit({ workspace: loaded.workspace, status: "All changes saved", remote: info });
+  const workspace = restoreBrowserSignInModal(loaded.workspace, window.localStorage, publicationId);
+  dirty = workspace !== loaded.workspace;
+  emit({ workspace, status: dirty ? "Saving…" : "All changes saved", remote: info });
+  if (dirty) void syncRemote();
 }
 
 function conflictMessage(err: ApiError) {
@@ -366,13 +369,14 @@ export function selectWebsiteCopy(
   if (dirty)
     throw new Error(snapshot?.error ?? "Save or download this draft before changing websites.");
   const copies = createWebsiteCopiesRepository(window.localStorage);
-  const next =
+  const selected =
     "copyId" in selection
       ? upgradeWorkspace(copies.get(selection.copyId))
       : {
           ...createTemplateWorkspace(selection.templateId, state.workspace.newsletter),
           websiteName: selection.name.trim(),
         };
+  const next = restoreBrowserSignInModal(selected, window.localStorage);
   const current = state.workspace.instanceId
     ? state.workspace
     : { ...state.workspace, instanceId: crypto.randomUUID() };

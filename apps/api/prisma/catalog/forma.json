@@ -12953,9 +12953,9 @@
                   },
                   "mobile": {
                     "direction": "Horizontal",
-                    "paddingLeft": 24,
-                    "paddingRight": 24,
-                    "gap": 10
+                    "paddingLeft": 12,
+                    "paddingRight": 12,
+                    "gap": 6
                   }
                 }
               },
@@ -12999,7 +12999,12 @@
                       "paddingTop": 0,
                       "paddingBottom": 0,
                       "paddingLeft": 0,
-                      "paddingRight": 0
+                      "paddingRight": 0,
+                      "responsive": {
+                        "mobile": {
+                          "width": 112
+                        }
+                      }
                     },
                     "icon": "none",
                     "pageId": "forma-home"
@@ -13139,6 +13144,49 @@
                       "duration": 180
                     }
                   }
+                },
+                {
+                  "type": "Account",
+                  "props": {
+                    "name": "Account",
+                    "signInLabel": "Sign in",
+                    "accountLabel": "My account",
+                    "iconOnly": false,
+                    "icon": "person",
+                    "style": {
+                      "width": 320,
+                      "height": 48,
+                      "widthMode": "Hug",
+                      "heightMode": "Hug",
+                      "align": "left",
+                      "verticalAlign": "top",
+                      "direction": "Vertical",
+                      "gap": 16,
+                      "padding": 8,
+                      "font": "Geist",
+                      "weight": "Medium",
+                      "color": "#111211",
+                      "fontSize": 12,
+                      "fontUnit": "Px",
+                      "letterSpacing": 0,
+                      "lineHeight": 1.2,
+                      "background": "transparent",
+                      "borderColor": "#E8E8E8",
+                      "borderWidth": 0,
+                      "radius": 6,
+                      "opacity": 100,
+                      "shadow": "None",
+                      "overlay": "#000000",
+                      "overlayOpacity": 0,
+                      "label": "Read more",
+                      "url": "",
+                      "fit": "Cover",
+                      "alt": "",
+                      "columns": 2,
+                      "styleVersion": 2
+                    },
+                    "id": "forma-block-287"
+                  }
                 }
               ]
             }
@@ -13156,7 +13204,7 @@
           {
             "type": "Section",
             "props": {
-              "id": "forma-block-287",
+              "id": "forma-block-288",
               "name": "Forma footer",
               "style": {
                 "width": 1200,
@@ -13214,7 +13262,7 @@
                 {
                   "type": "Container",
                   "props": {
-                    "id": "forma-block-288",
+                    "id": "forma-block-289",
                     "name": "Publication and links",
                     "style": {
                       "width": 1200,
@@ -13255,7 +13303,7 @@
                       {
                         "type": "Container",
                         "props": {
-                          "id": "forma-block-289",
+                          "id": "forma-block-290",
                           "name": "About Forma",
                           "style": {
                             "width": 1200,
@@ -13293,7 +13341,7 @@
                             {
                               "type": "Button",
                               "props": {
-                                "id": "forma-block-290",
+                                "id": "forma-block-291",
                                 "name": "FORMA",
                                 "style": {
                                   "width": 320,
@@ -13338,7 +13386,7 @@
                             {
                               "type": "Text",
                               "props": {
-                                "id": "forma-block-291",
+                                "id": "forma-block-292",
                                 "name": "footer description",
                                 "style": {
                                   "width": 87,
@@ -13382,7 +13430,7 @@
                       {
                         "type": "Menu",
                         "props": {
-                          "id": "forma-block-292",
+                          "id": "forma-block-293",
                           "name": "Footer links",
                           "style": {
                             "width": 87,
@@ -13459,7 +13507,7 @@
                 {
                   "type": "Text",
                   "props": {
-                    "id": "forma-block-293",
+                    "id": "forma-block-294",
                     "name": "copyright",
                     "style": {
                       "width": 87,
@@ -13516,7 +13564,7 @@
           {
             "type": "SitePart",
             "props": {
-              "id": "forma-block-294",
+              "id": "forma-block-295",
               "name": "Global header",
               "style": {
                 "width": 1200,
@@ -13556,7 +13604,7 @@
           {
             "type": "Section",
             "props": {
-              "id": "forma-block-295",
+              "id": "forma-block-296",
               "name": "Article banner",
               "style": {
                 "width": 1200,
@@ -13594,7 +13642,7 @@
                 {
                   "type": "Section",
                   "props": {
-                    "id": "forma-block-296",
+                    "id": "forma-block-297",
                     "name": "Article header content",
                     "style": {
                       "width": 1200,
@@ -13652,7 +13700,7 @@
                       {
                         "type": "ArticleBreadcrumbs",
                         "props": {
-                          "id": "forma-block-297",
+                          "id": "forma-block-298",
                           "name": "Journal breadcrumbs",
                           "style": {
                             "width": 87,
@@ -13695,7 +13743,7 @@
                       {
                         "type": "ArticleTitle",
                         "props": {
-                          "id": "forma-block-298",
+                          "id": "forma-block-299",
                           "name": "Article title",
                           "style": {
                             "width": 87,
@@ -13737,7 +13785,7 @@
                       {
                         "type": "ArticleMeta",
                         "props": {
-                          "id": "forma-block-299",
+                          "id": "forma-block-300",
                           "name": "Article metadata",
                           "style": {
                             "width": 87,
@@ -13785,7 +13833,7 @@
           {
             "type": "Section",
             "props": {
-              "id": "forma-block-300",
+              "id": "forma-block-301",
               "name": "Article body",
               "style": {
                 "width": 1200,
@@ -13844,7 +13892,7 @@
                 {
                   "type": "ArticleExcerpt",
                   "props": {
-                    "id": "forma-block-301",
+                    "id": "forma-block-302",
                     "name": "Article introduction",
                     "style": {
                       "width": 87,
@@ -13884,7 +13932,7 @@
                 {
                   "type": "ArticleBody",
                   "props": {
-                    "id": "forma-block-302",
+                    "id": "forma-block-303",
                     "name": "Article content",
                     "style": {
                       "width": 1200,
@@ -13928,7 +13976,7 @@
           {
             "type": "Section",
             "props": {
-              "id": "forma-block-303",
+              "id": "forma-block-304",
               "name": "Keep reading",
               "style": {
                 "width": 1200,
@@ -13986,7 +14034,7 @@
                 {
                   "type": "Container",
                   "props": {
-                    "id": "forma-block-304",
+                    "id": "forma-block-305",
                     "name": "KEEP READING",
                     "style": {
                       "width": 1200,
@@ -14027,7 +14075,7 @@
                       {
                         "type": "Heading",
                         "props": {
-                          "id": "forma-block-305",
+                          "id": "forma-block-306",
                           "name": "KEEP READING",
                           "style": {
                             "width": 87,
@@ -14071,7 +14119,7 @@
                       {
                         "type": "Button",
                         "props": {
-                          "id": "forma-block-306",
+                          "id": "forma-block-307",
                           "name": "View all",
                           "style": {
                             "width": 320,
@@ -14120,7 +14168,7 @@
                 {
                   "type": "Posts",
                   "props": {
-                    "id": "forma-block-307",
+                    "id": "forma-block-308",
                     "name": "Articles",
                     "style": {
                       "width": 1200,
@@ -14175,7 +14223,7 @@
           {
             "type": "Section",
             "props": {
-              "id": "forma-block-308",
+              "id": "forma-block-309",
               "name": "Subscribe",
               "style": {
                 "width": 1200,
@@ -14214,7 +14262,7 @@
                 {
                   "type": "Section",
                   "props": {
-                    "id": "forma-block-309",
+                    "id": "forma-block-310",
                     "name": "Subscribe content",
                     "style": {
                       "width": 1200,
@@ -14272,7 +14320,7 @@
                       {
                         "type": "Container",
                         "props": {
-                          "id": "forma-block-310",
+                          "id": "forma-block-311",
                           "name": "Subscribe",
                           "style": {
                             "width": 1200,
@@ -14313,7 +14361,7 @@
                             {
                               "type": "Container",
                               "props": {
-                                "id": "forma-block-311",
+                                "id": "forma-block-312",
                                 "name": "Newsletter details",
                                 "style": {
                                   "width": 1200,
@@ -14351,7 +14399,7 @@
                                   {
                                     "type": "Heading",
                                     "props": {
-                                      "id": "forma-block-312",
+                                      "id": "forma-block-313",
                                       "name": "SUBSCRIBE",
                                       "style": {
                                         "width": 87,
@@ -14394,7 +14442,7 @@
                                   {
                                     "type": "Text",
                                     "props": {
-                                      "id": "forma-block-313",
+                                      "id": "forma-block-314",
                                       "name": "article subscribe description",
                                       "style": {
                                         "width": 87,
@@ -14438,7 +14486,7 @@
                             {
                               "type": "SubscribeForm",
                               "props": {
-                                "id": "forma-block-314",
+                                "id": "forma-block-315",
                                 "name": "Newsletter signup",
                                 "style": {
                                   "width": 320,
@@ -14501,7 +14549,7 @@
           {
             "type": "SitePart",
             "props": {
-              "id": "forma-block-315",
+              "id": "forma-block-316",
               "name": "Global footer",
               "style": {
                 "width": 1200,
@@ -14542,5 +14590,5 @@
       }
     }
   },
-  "version": 10
+  "version": 11
 }

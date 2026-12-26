@@ -9571,10 +9571,13 @@
                   }
                 },
                 {
-                  "type": "Button",
+                  "type": "Account",
                   "props": {
-                    "id": "aera-block-209",
-                    "name": "Login",
+                    "name": "Account",
+                    "signInLabel": "Sign in",
+                    "accountLabel": "My account",
+                    "iconOnly": false,
+                    "icon": "person",
                     "style": {
                       "width": 320,
                       "height": 48,
@@ -9584,9 +9587,9 @@
                       "verticalAlign": "top",
                       "direction": "Vertical",
                       "gap": 16,
-                      "padding": 0,
+                      "padding": 8,
                       "font": "Geist",
-                      "weight": "Regular",
+                      "weight": "Medium",
                       "color": "#171717",
                       "fontSize": 13,
                       "fontUnit": "Px",
@@ -9600,18 +9603,14 @@
                       "shadow": "None",
                       "overlay": "#000000",
                       "overlayOpacity": 0,
-                      "label": "Login",
-                      "url": "/login",
+                      "label": "Read more",
+                      "url": "",
                       "fit": "Cover",
                       "alt": "",
                       "columns": 2,
-                      "styleVersion": 2,
-                      "paddingTop": 10,
-                      "paddingBottom": 10,
-                      "paddingLeft": 22,
-                      "paddingRight": 22
+                      "styleVersion": 2
                     },
-                    "icon": "none"
+                    "id": "aera-block-209"
                   }
                 }
               ]
@@ -10803,5 +10802,5 @@
       }
     }
   },
-  "version": 5
+  "version": 6
 }

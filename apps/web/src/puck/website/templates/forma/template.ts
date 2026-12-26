@@ -46,7 +46,7 @@ const brand = (id: string, width?: number) =>
     align: "left",
     paddingTop: 0,
     paddingBottom: 0,
-    ...(width ? { widthMode: "Fixed", width } : {}),
+    ...(width ? { widthMode: "Fixed", width, responsive: { mobile: { width: 112 } } } : {}),
   });
 
 // Use the standard shared header bar with this publication's wordmark and page links.
@@ -54,7 +54,7 @@ const header = structuredClone(logoipsumHeader);
 const headerBar = header.content[0].props;
 // Center the header content without increasing the bar's total vertical padding.
 Object.assign(headerBar.style as BlockStyle, { paddingTop: 12, paddingBottom: 12 });
-const [standardLogo, standardMenu, standardSubscribe] = headerBar.content as ComponentData[];
+const [standardLogo, standardMenu, standardSubscribe, standardAccount] = headerBar.content as ComponentData[];
 headerBar.content = [
   brand("header-brand", standardLogo.props.style.width),
   {
@@ -70,6 +70,13 @@ headerBar.content = [
     props: {
       ...standardSubscribe.props,
       hover: { ...standardSubscribe.props.hover, background: green, borderColor: green },
+    },
+  },
+  {
+    ...standardAccount,
+    props: {
+      ...standardAccount.props,
+      style: { ...standardAccount.props.style, color: ink },
     },
   },
 ];
@@ -782,7 +789,7 @@ const advertisingBenefits = {
 
 export const formaTemplate: WebsiteTemplate = {
   id: "forma",
-  version: 8,
+  version: 9,
   name: "Forma",
   description: "A bold editorial website with an article journal and a portrait-led team carousel.",
   tone: "editorial",

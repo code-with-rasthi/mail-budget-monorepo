@@ -13,6 +13,7 @@ import { postWidgets, publicationWidgets } from "@/puck/newsletter/widgets";
 import type { EmailDetails } from "@/puck/newsletter/model";
 import type { EditorMode, EditorTab, MockLayer, MockPage } from "./mock-data";
 import type { WebsitePage } from "./workspace-model";
+import { MY_ACCOUNT } from "./my-account-model";
 import type { PageAction } from "./page-dialog";
 import styles from "./editor-shell.module.css";
 
@@ -20,6 +21,7 @@ const navigation: { id: EditorTab; label: string; icon: IconName }[] = [
   { id: "pages", label: "Pages", icon: "pages" },
   { id: "templates", label: "Templates", icon: "templates" },
   { id: "elements", label: "Elements", icon: "elements" },
+  { id: "modals", label: "Modals", icon: "section" },
   { id: "texts", label: "Texts", icon: "text" },
   { id: "uploads", label: "Uploads", icon: "upload" },
 ];
@@ -41,6 +43,7 @@ export function NavigationRail({
   onTab,
   emailOnly = false,
   newsletter = false,
+  websiteModals = false,
   footer,
 }: {
   tab: EditorTab;
@@ -48,12 +51,17 @@ export function NavigationRail({
   onTab: (tab: EditorTab) => void;
   emailOnly?: boolean;
   newsletter?: boolean;
+  websiteModals?: boolean;
   footer?: ReactNode;
 }) {
   return (
     <nav className={styles.rail} aria-label="Editor navigation">
       <div className={styles.railTop}>
-        {navigation.filter((item) => (!emailOnly || item.id !== "templates") && (!newsletter || item.id !== "texts")).map((item) => {
+        {navigation.filter((item) =>
+          (websiteModals || item.id !== "modals") &&
+          (!emailOnly || item.id !== "templates") &&
+          (!newsletter || item.id !== "texts")
+        ).map((item) => {
           const selected = panels.open.side && (tab === item.id || newsletter && tab === "texts" && item.id === "elements");
           const label = newsletter && item.id === "pages" ? "Sections" : emailOnly && item.id === "pages" ? "Layers" : item.label;
           return (
@@ -275,6 +283,7 @@ const globalLayouts = [
   { target: "part:header", label: "Header", icon: "section" },
   { target: "part:footer", label: "Footer", icon: "footer" },
   { target: "article-template", label: "Article Page", icon: "posts" },
+  { target: MY_ACCOUNT, label: "My account", icon: "person" },
 ] as const;
 
 type GlobalLayoutTarget = (typeof globalLayouts)[number]["target"];
@@ -892,12 +901,16 @@ export function EditorSidebar({
   savedCopies,
   currentWebsiteId,
   currentWebsiteName,
+  onSignInModal,
+  signInModalActive,
 }: {
   onCreateWebsite?: (id: string, name: string) => void;
   onOpenWebsite?: (id: string) => void;
   savedCopies?: WebsiteCopySummary[];
   currentWebsiteId?: string;
   currentWebsiteName?: string;
+  onSignInModal?: () => void;
+  signInModalActive?: boolean;
   websiteTools?: ReactNode;
   onPreset?: (id: string) => void;
   onSectionLibrary?: (initial?: string) => void;
@@ -960,6 +973,23 @@ export function EditorSidebar({
         />
       ) : tab === "elements" ? (
         <ElementsPanel blocks={blocks} onInsert={onInsert} newsletter={mode === "newsletter"} />
+      ) : tab === "modals" ? (
+        <div className={styles.libraryPanel}>
+          <div className={styles.libraryHeading}>
+            <h2>Modals</h2>
+          </div>
+          <div className={styles.elementGrid}>
+            <button
+              type="button"
+              className={`${styles.elementCard} ${styles.modalCard} ${signInModalActive ? styles.elementSelected : ""}`}
+              onClick={onSignInModal}
+              aria-pressed={signInModalActive}
+            >
+              <span><EditorIcon name="section" size={24} /></span>
+              <strong>Sign-in modal</strong>
+            </button>
+          </div>
+        </div>
       ) : tab === "texts" ? (
         <TextsPanel blocks={blocks} onInsert={onInsert} />
       ) : (

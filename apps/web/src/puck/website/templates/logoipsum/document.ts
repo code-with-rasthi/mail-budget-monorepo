@@ -1,4 +1,5 @@
 import { logoipsumAssets as a } from "./assets.ts";
+import { accountWidgetProps } from "../../model.ts";
 import { logoipsumHighlights } from "./highlights.ts";
 import { logoipsumGoodReads } from "./good-reads.ts";
 import { logoipsumCuriosity } from "./curiosity.ts";
@@ -147,6 +148,13 @@ export const logoipsumHeader: TemplateDocument = {
             },
           },
         ),
+        {
+          type: "Account",
+          props: {
+            ...accountWidgetProps({ color: "#283640", fontSize: 12 }),
+            id: "logoipsum-header-account",
+          },
+        },
       ],
       {
         maxWidth: 1440,
@@ -161,7 +169,7 @@ export const logoipsumHeader: TemplateDocument = {
         background: "#FFFFFF",
         responsive: {
           tablet: { direction: "Horizontal", paddingLeft: 32, paddingRight: 32, gap: 18 },
-          mobile: { direction: "Horizontal", paddingLeft: 24, paddingRight: 24, gap: 10 },
+          mobile: { direction: "Horizontal", paddingLeft: 12, paddingRight: 12, gap: 6 },
         },
       },
     ),
