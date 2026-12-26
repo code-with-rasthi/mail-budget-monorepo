@@ -12,6 +12,7 @@ import { postWidgets, publicationWidgets } from "@/puck/newsletter/widgets";
 import type { EmailDetails } from "@/puck/newsletter/model";
 import type { EditorMode, EditorTab, MockLayer, MockPage } from "./mock-data";
 import type { WebsitePage } from "./workspace-model";
+import { MY_ACCOUNT } from "./my-account-model";
 import type { PageAction } from "./page-dialog";
 import styles from "./editor-shell.module.css";
 
@@ -258,6 +259,7 @@ const globalLayouts = [
   { target: "part:header", label: "Header", icon: "section" },
   { target: "part:footer", label: "Footer", icon: "footer" },
   { target: "article-template", label: "Article Page", icon: "posts" },
+  { target: MY_ACCOUNT, label: "My account", icon: "person" },
 ] as const;
 
 type GlobalLayoutTarget = (typeof globalLayouts)[number]["target"];

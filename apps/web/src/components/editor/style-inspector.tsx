@@ -570,7 +570,7 @@ function InspectorPanel({
   const controls = inspectorControls(blockType, value);
   const has = (control: Parameters<typeof controls.has>[0]) => controls.has(control);
   const divider = blockType === "EmailDivider" || blockType === "Divider";
-  const form = blockType === "Form" || blockType === "SubscribeForm";
+  const form = blockType === "Form" || blockType === "SubscribeForm" || blockType === "AccountPanel";
   const layout = has("direction") || has("columns") || has("emailColumns") || has("footerInset");
   const heading = ["Heading", "EmailHeading", "EmailHeader"].includes(blockType);
   const emailSurface =
@@ -767,7 +767,7 @@ function InspectorPanel({
         )}
       </Disclosure>
     ),
-    button: has("button") && (
+    button: has("button") && blockType !== "Account" && (
       <Disclosure title="Button" initialOpen>
         <TextField label="Text" value={value.label} onChange={(label) => onChange({ label })} />
         <LinkField label="Goes to" absolute={email} keepPageId={!!buttonDestination}

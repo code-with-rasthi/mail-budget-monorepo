@@ -10232,7 +10232,15 @@
                 "blur": 12,
                 "position": "sticky",
                 "top": "16px",
-                "zIndex": 40
+                "zIndex": 40,
+                "responsive": {
+                  "mobile": {
+                    "direction": "Horizontal",
+                    "gap": 4,
+                    "paddingLeft": 6,
+                    "paddingRight": 6
+                  }
+                }
               },
               "content": [
                 {
@@ -10271,7 +10279,12 @@
                       "fit": "Cover",
                       "alt": "Your Publication",
                       "columns": 2,
-                      "styleVersion": 1
+                      "styleVersion": 1,
+                      "responsive": {
+                        "mobile": {
+                          "width": 108
+                        }
+                      }
                     },
                     "id": "cloudline-block-228"
                   }
@@ -10387,9 +10400,58 @@
                       "columns": 2,
                       "styleVersion": 1,
                       "paddingLeft": 22,
-                      "paddingRight": 22
+                      "paddingRight": 22,
+                      "responsive": {
+                        "mobile": {
+                          "paddingLeft": 10,
+                          "paddingRight": 10
+                        }
+                      }
                     },
                     "id": "cloudline-block-230"
+                  }
+                },
+                {
+                  "type": "Account",
+                  "props": {
+                    "name": "Account",
+                    "signInLabel": "Sign in",
+                    "accountLabel": "My account",
+                    "iconOnly": false,
+                    "icon": "person",
+                    "style": {
+                      "width": 320,
+                      "height": 48,
+                      "widthMode": "Hug",
+                      "heightMode": "Hug",
+                      "align": "left",
+                      "verticalAlign": "top",
+                      "direction": "Vertical",
+                      "gap": 16,
+                      "padding": 8,
+                      "font": "Geist",
+                      "weight": "Medium",
+                      "color": "#173B68",
+                      "fontSize": 12,
+                      "fontUnit": "Px",
+                      "letterSpacing": 0,
+                      "lineHeight": 1.2,
+                      "background": "transparent",
+                      "borderColor": "#E8E8E8",
+                      "borderWidth": 0,
+                      "radius": 99,
+                      "opacity": 100,
+                      "shadow": "None",
+                      "overlay": "#000000",
+                      "overlayOpacity": 0,
+                      "label": "Read more",
+                      "url": "",
+                      "fit": "Cover",
+                      "alt": "",
+                      "columns": 2,
+                      "styleVersion": 2
+                    },
+                    "id": "cloudline-block-231"
                   }
                 }
               ],
@@ -10573,7 +10635,7 @@
                                   "minFontSize": 24,
                                   "maxWidth": 600
                                 },
-                                "id": "cloudline-block-234"
+                                "id": "cloudline-block-235"
                               }
                             },
                             {
@@ -10616,7 +10678,7 @@
                                   "minFontSize": 13,
                                   "maxWidth": 560
                                 },
-                                "id": "cloudline-block-235"
+                                "id": "cloudline-block-236"
                               }
                             },
                             {
@@ -10662,11 +10724,11 @@
                                   "styleVersion": 1,
                                   "marginTop": 8
                                 },
-                                "id": "cloudline-block-236"
+                                "id": "cloudline-block-237"
                               }
                             }
                           ],
-                          "id": "cloudline-block-233"
+                          "id": "cloudline-block-234"
                         }
                       },
                       {
@@ -10712,7 +10774,7 @@
                             "animationDuration": 900,
                             "top": "8%"
                           },
-                          "id": "cloudline-block-237"
+                          "id": "cloudline-block-238"
                         }
                       },
                       {
@@ -10758,7 +10820,7 @@
                             "animationDuration": 900,
                             "bottom": "12%"
                           },
-                          "id": "cloudline-block-238"
+                          "id": "cloudline-block-239"
                         }
                       },
                       {
@@ -10804,7 +10866,7 @@
                             "animationDuration": 900,
                             "top": "3%"
                           },
-                          "id": "cloudline-block-239"
+                          "id": "cloudline-block-240"
                         }
                       },
                       {
@@ -10850,7 +10912,7 @@
                             "animationDuration": 900,
                             "bottom": "7%"
                           },
-                          "id": "cloudline-block-240"
+                          "id": "cloudline-block-241"
                         }
                       },
                       {
@@ -10896,11 +10958,11 @@
                             "animationDuration": 900,
                             "bottom": "-2%"
                           },
-                          "id": "cloudline-block-241"
+                          "id": "cloudline-block-242"
                         }
                       }
                     ],
-                    "id": "cloudline-block-232",
+                    "id": "cloudline-block-233",
                     "anchor": "subscribe"
                   }
                 },
@@ -11055,7 +11117,7 @@
                                         "columns": 2,
                                         "styleVersion": 1
                                       },
-                                      "id": "cloudline-block-245"
+                                      "id": "cloudline-block-246"
                                     }
                                   },
                                   {
@@ -11095,7 +11157,7 @@
                                         "columns": 2,
                                         "styleVersion": 1
                                       },
-                                      "id": "cloudline-block-246"
+                                      "id": "cloudline-block-247"
                                     }
                                   },
                                   {
@@ -11135,7 +11197,7 @@
                                         "columns": 2,
                                         "styleVersion": 1
                                       },
-                                      "id": "cloudline-block-247"
+                                      "id": "cloudline-block-248"
                                     }
                                   },
                                   {
@@ -11180,11 +11242,11 @@
                                         "columns": 2,
                                         "styleVersion": 1
                                       },
-                                      "id": "cloudline-block-248"
+                                      "id": "cloudline-block-249"
                                     }
                                   }
                                 ],
-                                "id": "cloudline-block-244"
+                                "id": "cloudline-block-245"
                               }
                             },
                             {
@@ -11261,7 +11323,7 @@
                                         "columns": 2,
                                         "styleVersion": 1
                                       },
-                                      "id": "cloudline-block-250"
+                                      "id": "cloudline-block-251"
                                     }
                                   },
                                   {
@@ -11319,11 +11381,11 @@
                                         "columns": 2,
                                         "styleVersion": 1
                                       },
-                                      "id": "cloudline-block-251"
+                                      "id": "cloudline-block-252"
                                     }
                                   }
                                 ],
-                                "id": "cloudline-block-249"
+                                "id": "cloudline-block-250"
                               }
                             },
                             {
@@ -11400,7 +11462,7 @@
                                         "columns": 2,
                                         "styleVersion": 1
                                       },
-                                      "id": "cloudline-block-253"
+                                      "id": "cloudline-block-254"
                                     }
                                   },
                                   {
@@ -11463,11 +11525,11 @@
                                         "columns": 2,
                                         "styleVersion": 1
                                       },
-                                      "id": "cloudline-block-254"
+                                      "id": "cloudline-block-255"
                                     }
                                   }
                                 ],
-                                "id": "cloudline-block-252"
+                                "id": "cloudline-block-253"
                               }
                             },
                             {
@@ -11544,7 +11606,7 @@
                                         "columns": 2,
                                         "styleVersion": 1
                                       },
-                                      "id": "cloudline-block-256"
+                                      "id": "cloudline-block-257"
                                     }
                                   },
                                   {
@@ -11596,15 +11658,15 @@
                                         "columns": 2,
                                         "styleVersion": 1
                                       },
-                                      "id": "cloudline-block-257"
+                                      "id": "cloudline-block-258"
                                     }
                                   }
                                 ],
-                                "id": "cloudline-block-255"
+                                "id": "cloudline-block-256"
                               }
                             }
                           ],
-                          "id": "cloudline-block-243"
+                          "id": "cloudline-block-244"
                         }
                       },
                       {
@@ -11660,7 +11722,7 @@
                             "columns": 2,
                             "styleVersion": 1
                           },
-                          "id": "cloudline-block-258"
+                          "id": "cloudline-block-259"
                         }
                       },
                       {
@@ -11700,7 +11762,7 @@
                             "styleVersion": 1
                           },
                           "content": [],
-                          "id": "cloudline-block-259"
+                          "id": "cloudline-block-260"
                         }
                       },
                       {
@@ -11740,15 +11802,15 @@
                             "columns": 2,
                             "styleVersion": 1
                           },
-                          "id": "cloudline-block-260"
+                          "id": "cloudline-block-261"
                         }
                       }
                     ],
-                    "id": "cloudline-block-242"
+                    "id": "cloudline-block-243"
                   }
                 }
               ],
-              "id": "cloudline-block-231",
+              "id": "cloudline-block-232",
               "anchor": "footer"
             }
           }
@@ -11767,7 +11829,7 @@
           {
             "type": "SitePart",
             "props": {
-              "id": "cloudline-block-261",
+              "id": "cloudline-block-262",
               "name": "Global header",
               "style": {
                 "width": 1200,
@@ -11809,7 +11871,7 @@
           {
             "type": "Section",
             "props": {
-              "id": "cloudline-block-262",
+              "id": "cloudline-block-263",
               "name": "Article section",
               "style": {
                 "width": 1200,
@@ -11849,7 +11911,7 @@
                 {
                   "type": "Container",
                   "props": {
-                    "id": "cloudline-block-263",
+                    "id": "cloudline-block-264",
                     "name": "Article content",
                     "style": {
                       "width": 1200,
@@ -11888,7 +11950,7 @@
                       {
                         "type": "ArticleBreadcrumbs",
                         "props": {
-                          "id": "cloudline-block-264",
+                          "id": "cloudline-block-265",
                           "name": "Article breadcrumbs",
                           "style": {
                             "width": 87,
@@ -11929,7 +11991,7 @@
                       {
                         "type": "ArticleTitle",
                         "props": {
-                          "id": "cloudline-block-265",
+                          "id": "cloudline-block-266",
                           "name": "Article title",
                           "style": {
                             "width": 87,
@@ -11970,7 +12032,7 @@
                       {
                         "type": "ArticleExcerpt",
                         "props": {
-                          "id": "cloudline-block-266",
+                          "id": "cloudline-block-267",
                           "name": "Article excerpt",
                           "style": {
                             "width": 87,
@@ -12009,7 +12071,7 @@
                       {
                         "type": "ArticleByline",
                         "props": {
-                          "id": "cloudline-block-267",
+                          "id": "cloudline-block-268",
                           "name": "Authors and sharing",
                           "style": {
                             "width": 1200,
@@ -12047,7 +12109,7 @@
                             {
                               "type": "ArticleAuthors",
                               "props": {
-                                "id": "cloudline-block-268",
+                                "id": "cloudline-block-269",
                                 "name": "Article authors",
                                 "style": {
                                   "width": 87,
@@ -12090,7 +12152,7 @@
                             {
                               "type": "ArticleShare",
                               "props": {
-                                "id": "cloudline-block-269",
+                                "id": "cloudline-block-270",
                                 "name": "Article sharing",
                                 "style": {
                                   "width": 320,
@@ -12135,7 +12197,7 @@
                       {
                         "type": "ArticleCover",
                         "props": {
-                          "id": "cloudline-block-270",
+                          "id": "cloudline-block-271",
                           "name": "Article cover",
                           "style": {
                             "width": 480,
@@ -12175,7 +12237,7 @@
                       {
                         "type": "ArticleBody",
                         "props": {
-                          "id": "cloudline-block-271",
+                          "id": "cloudline-block-272",
                           "name": "Article body",
                           "style": {
                             "width": 1200,
@@ -12220,7 +12282,7 @@
           {
             "type": "SitePart",
             "props": {
-              "id": "cloudline-block-272",
+              "id": "cloudline-block-273",
               "name": "Global footer",
               "style": {
                 "width": 1200,
@@ -12261,5 +12323,5 @@
       }
     }
   },
-  "version": 3
+  "version": 4
 }

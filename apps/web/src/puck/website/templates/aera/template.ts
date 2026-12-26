@@ -2,6 +2,7 @@ import type { ComponentData, Data } from "@puckeditor/core";
 import type { BlockStyle } from "../../../../components/editor/mock-data";
 import { defaultArchive } from "../../archive.ts";
 import {
+  accountWidgetProps,
   defaultCarousel,
   defaultQuery,
   websiteStyle,
@@ -227,7 +228,13 @@ const header: AeraDocument = {
       [
         column("brand", "Publication brand", [wordmark("brand-link")]),
         menu("navigation", navigation),
-        button("login", "Login", "/login", { borderWidth: 1, borderColor: "#D4D4D4" }),
+        {
+          type: "Account",
+          props: {
+            ...accountWidgetProps({ color: ink, fontSize: 13, borderWidth: 1, borderColor: "#D4D4D4", radius: 3 }),
+            id: "aera-login",
+          },
+        },
       ],
       {
         direction: "Horizontal",
@@ -1161,7 +1168,7 @@ const article = {
 
 export const aeraTemplate: WebsiteTemplate = {
   id: "aera",
-  version: 1,
+  version: 2,
   name: "Aera",
   tone: "sand",
   description:

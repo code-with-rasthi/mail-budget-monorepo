@@ -19,7 +19,7 @@ import {
 
 export const logoipsumTemplate: WebsiteTemplate = {
   id: "logoipsum",
-  version: logoipsumTemplateVersion,
+  version: logoipsumTemplateVersion + 1,
   workspaceDefaults: { logoipsumAboutRevision },
   name: "Logoipsum",
   tone: "sand",

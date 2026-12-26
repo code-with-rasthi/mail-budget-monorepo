@@ -11,6 +11,53 @@ const paths = (d: unknown) =>
   documentIssues(d, WEBSITE_SPEC).map((i) => i.path.join('.'));
 
 describe('website documents', () => {
+  it('accepts an Account widget in a header row and validates the signed-in and signed-out labels', () => {
+    const withAccount = (props: Record<string, unknown>) => doc([{
+      type: 'Container',
+      props: { id: 'header-row', style, content: [{
+        type: 'Account',
+        props: { id: 'account', style, signInLabel: 'Sign in', accountLabel: 'My account', iconOnly: false, ...props },
+      }] },
+    }]);
+    expect(paths(withAccount({}))).toEqual([]);
+    expect(paths(withAccount({ signInLabel: 42, accountLabel: 'a'.repeat(121), iconOnly: 'yes' }))).toEqual([
+      'content.0.props.content.0.props.signInLabel',
+      'content.0.props.content.0.props.accountLabel',
+      'content.0.props.content.0.props.iconOnly',
+    ]);
+  });
+
+  it('accepts one account panel in the shared account layout and validates its copy and styling', () => {
+    const panel = {
+      type: 'AccountPanel',
+      props: {
+        id: 'account-panel', style,
+        labels: {
+          profile: 'Profile', name: 'Name', email: 'Email address', subscription: 'Subscription',
+          plan: 'Plan', status: 'Status', emails: 'Email updates', unsubscribe: 'Unsubscribe',
+          cancel: 'Cancel paid plan', signOut: 'Sign out',
+        },
+        design: {
+          headingColor: '#17263D', headingSize: 19, labelColor: '#657288', dividerColor: '#E2E8F0',
+          sectionGap: 24, buttonBackground: '#17263DFF', buttonColor: '#FFFFFF',
+          buttonRadius: 8, buttonSize: 14, actionColor: '#A73D2C',
+        },
+      },
+    };
+    const header = (content: unknown[]) => ({
+      ...doc([]),
+      root: { props: { myAccount: doc(content) } },
+    });
+    const extra = { type: 'Text', props: { id: 'support', style, text: 'Need help?' } };
+    expect(paths(header([panel, extra]))).toEqual([]);
+    expect(paths(doc([panel]))).toEqual(['content.0.type']);
+    expect(paths(header([extra]))).toContain('root.props.myAccount.content');
+    expect(paths(header([{ ...panel, props: { ...panel.props, labels: {} } }])))
+      .toContain('root.props.myAccount.content.0.props.labels.profile');
+    const nested = { type: 'Section', props: { id: 'section', style, content: [panel] } };
+    expect(paths(header([nested]))).toContain('root.props.myAccount.content.0.props.content.0.props.id');
+  });
+
   it('validates the shared sign-in modal as a separate document with one top-level form', () => {
     const form = {
       type: 'SubscriberSignInForm',

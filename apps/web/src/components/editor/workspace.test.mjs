@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { articlePaywall } from "../../puck/website/article-paywall.ts";
+import { ACCOUNT_PANEL, MY_ACCOUNT } from "./my-account-model.ts";
 import { publicationEditorHref, publicationEditorTarget } from "../../lib/editor-routes.ts";
 import {
   defaultSignInModal, normalizeSignInModal, restoreBrowserSignInModal, saveSignInModal,
@@ -14,6 +15,7 @@ import {
 } from "../../puck/website/templates/logoipsum/article-preview.ts";
 import { pageCssError } from "../../puck/website/page-custom-css.ts";
 import {
+  logoipsumTemplateVersion,
   needsLogoipsumHomeUpdate,
   updateLogoipsumAboutDraft,
   updateLogoipsumDraft,
@@ -174,6 +176,18 @@ function registryFixture(id = "cloudline") {
     blockDefaults: { Logo: { src: `/${id}/logo.svg` } },
   };
 }
+
+test("all starter website catalogs include one editable Account widget in the shared header", () => {
+  for (const key of ["cloudline", "logoipsum", "aera", "forma"]) {
+    const source = new URL(`../../../../api/prisma/catalog/${key}.json`, import.meta.url);
+    const { website } = JSON.parse(readLogoipsumAsset(source, "utf8"));
+    const blocks = logoipsumNodes(website.parts.header).filter(({ type }) => type === "Account");
+    assert.equal(blocks.length, 1, key);
+    assert.equal(blocks[0].props.signInLabel, "Sign in", key);
+    assert.equal(blocks[0].props.accountLabel, "My account", key);
+    assert.equal(validDocument(website.parts.header), true, key);
+  }
+});
 
 test("Website registry isolates template masters, scopes presets/assets and resolves legacy aliases", () => {
   const source = registryFixture(),
@@ -898,6 +912,40 @@ const workspace = () => ({
     root: { props: { subject: "Test" } },
     content: [{ type: "EmailText", props: { id: "email", style: {}, text: "Hello" } }],
   },
+});
+
+test("My account is available to blank, existing and template websites with a single required panel", () => {
+  const sites = [workspace(), { ...workspace(), templateId: "blank" },
+    createWebsiteCopy(logoipsumTemplate, workspace().newsletter, "account-test")];
+  for (const site of sites) {
+    const page = documentFor(site, MY_ACCOUNT);
+    assert.equal(page.root.props.title, "My account");
+    assert.deepEqual(page.content.map((block) => block.type), ["SitePart", "Heading", ACCOUNT_PANEL, "SitePart"]);
+    assert.equal(validDocument(page, false, true), true);
+    assert.equal(validDocument(page), false);
+    page.content.splice(2, 1);
+    assert.equal(validDocument(page, false, true), false);
+    assert.equal(documentFor(site, MY_ACCOUNT).content[2].type, ACCOUNT_PANEL);
+  }
+});
+
+test("account styling and additional widgets save per site independently of header edits", async () => {
+  const { planSync, applyOp } = await import("./remote-sync.ts");
+  const site = workspace();
+  const page = documentFor(site, MY_ACCOUNT);
+  const panel = page.content[2].props;
+  panel.design.buttonBackground = "#A43157FF";
+  panel.labels.signOut = "Log out";
+  page.content.splice(3, 0, { type: "Text", props: { id: "support", text: "Need help?", style: {} } });
+  const edited = { ...updateDocument(site, MY_ACCOUNT, page), activeView: MY_ACCOUNT };
+  assert.ok(validWorkspace(edited));
+  const ops = planSync(site, edited);
+  assert.deepEqual(ops, [{ kind: "part", part: "header", data: edited.parts.header }]);
+  assert.deepEqual(planSync(applyOp(site, ops[0]), edited), []);
+  const restored = JSON.parse(JSON.stringify(edited));
+  const undoHeader = updateDocument(restored, "part:header", site.parts.header);
+  assert.deepEqual(documentFor(undoHeader, MY_ACCOUNT), page);
+  assert.equal(site.parts.header.root.props.myAccount, undefined);
 });
 
 test("the article template saves both paywall messages and shared styling without saving preview state", async () => {
@@ -2227,7 +2275,7 @@ test("Logoipsum adds Curiosity and About to existing drafts without replacing th
   const updated = updateLogoipsumDraft(saved, saved.activeView, home.data, () => "curiosity-" + ++index);
   assert.equal(validWorkspace(updated), true);
   assert.equal(updated.activeView, saved.activeView);
-  assert.equal(updated.templateVersion, master.version);
+  assert.equal(updated.templateVersion, logoipsumTemplateVersion);
   assert.equal(updated.parts, saved.parts);
   assert.equal(updated.pages[0].data.root, home.data.root);
   assert.equal(updated.pages[0].data.content[1], otherBlocks[1]);

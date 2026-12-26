@@ -52,7 +52,7 @@ export function saveSiteAppearance(header: Data, appearance: SiteAppearance): Da
 export function preserveSiteSettings(header: Data, edit: Data): Data {
   const current = header.root.props as Record<string, unknown> | undefined;
   const incoming = edit.root.props as Record<string, unknown> | undefined;
-  const keys = ["siteAppearance", "signInModal"];
+  const keys = ["siteAppearance", "signInModal", "myAccount"];
   if (keys.every((key) => current?.[key] === incoming?.[key])) return edit;
   const props: Record<string, unknown> = { ...edit.root.props };
   for (const key of keys) {

@@ -20,6 +20,10 @@ import styles from "./editor-shell.module.css";
 import { draftPreviewHref } from "@/puck/website/page-links";
 import { flushWorkspace } from "./workspace-store";
 import { WebsiteModalHost } from "./sign-in-modal";
+import { AccountPreviewSwitch, accountPageConfig } from "./my-account";
+import { MY_ACCOUNT, MY_ACCOUNT_PATH, accountPageFromHeader, type AccountPreviewState } from "./my-account-model";
+
+const accountConfig = accountPageConfig(websiteConfig);
 
 export function WebsitePreview({
   data,
@@ -30,6 +34,7 @@ export function WebsitePreview({
   article,
   articleTemplate,
   paywallPreview,
+  accountPreview,
   publicationPosts,
   articleOnly = false,
 }: {
@@ -40,6 +45,7 @@ export function WebsitePreview({
   article?: ArticleDocument;
   articleTemplate?: Data;
   paywallPreview?: PaywallPreview;
+  accountPreview?: { state: AccountPreviewState; onChange: (state: AccountPreviewState) => void };
   publicationPosts?: { publicationId: string; articles: Article[] };
   /** The pages came without their content, so only the article can be shown. */
   articleOnly?: boolean;
@@ -63,11 +69,12 @@ export function WebsitePreview({
     ? article?.slug === location.slug ? article : findArticle(library, location.slug, !!article)
     : undefined;
   const currentArticlePath = currentArticle ? `/articles/${currentArticle.slug}` : undefined;
+  const account = !!accountPreview && location.id === MY_ACCOUNT;
   const currentData: Data = currentArticle
     ? (articleTemplate ?? design?.articleTemplate ?? fallbackArticleLayout)
     : !location.id || location.id === activePageId
       ? data
-      : (currentPage?.data ?? data);
+      : account ? accountPageFromHeader(parts.header) : (currentPage?.data ?? data);
   function navigate(href: string) {
     if (!href.startsWith("/") || href.startsWith("//")) return false;
     const url = new URL(href, window.location.origin);
@@ -89,6 +96,11 @@ export function WebsitePreview({
     }
     if (articleOnly) {
       setNotice("You can only preview the post here.");
+      return true;
+    }
+    if (accountPreview && url.pathname.replace(/\/$/, "") === MY_ACCOUNT_PATH) {
+      setNotice("");
+      setLocation((previous) => ({ id: MY_ACCOUNT, hash: "", visit: previous.visit + 1, slug: "" }));
       return true;
     }
     const target = pages.find(
@@ -181,6 +193,7 @@ export function WebsitePreview({
             }}
           >
             {!activePageId && !articleOnly && <option value="">Shared part</option>}
+            {accountPreview && <option value={MY_ACCOUNT}>My account</option>}
             {!articleOnly && pages.map((page) => (
               <option key={page.id} value={page.id}>
                 {page.name}
@@ -221,6 +234,7 @@ export function WebsitePreview({
           </button>
         </div>
       </header>
+      {accountPreview && <AccountPreviewSwitch value={accountPreview.state} onChange={accountPreview.onChange} />}
       {notice && (
         <div role="status" className={styles.saveNotice}>
           {notice}
@@ -237,6 +251,8 @@ export function WebsitePreview({
               ownPosts: !!publicationPosts?.articles.length,
               article: currentArticle,
               paywallPreview: currentArticle ? paywallPreview : undefined,
+              accountTier: accountPreview?.state === "signed-out" ? undefined : accountPreview?.state,
+              previewSignedOutAccount: accountPreview?.state === "signed-out",
               authorProfiles: library.authors,
               articleHref: (post) => publicationPosts ? post.href
                 : `/articles/${library.records.find((record) => record.id === post.id)?.published?.slug ?? post.id}`,
@@ -252,7 +268,7 @@ export function WebsitePreview({
             }}
           >
             <WebsiteModalHost viewportWidth={WEBSITE_WIDTHS[device]}>
-              <Render config={websiteConfig} data={previewData} />
+              <Render config={account ? accountConfig : websiteConfig} data={previewData} />
             </WebsiteModalHost>
           </WebsiteEnvironmentContext.Provider>
         </div>

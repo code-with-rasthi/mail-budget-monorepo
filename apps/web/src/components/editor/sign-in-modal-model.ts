@@ -2,7 +2,7 @@ import type { Data } from "@puckeditor/core";
 import { websiteStyle, type WebsiteProps } from "../../puck/website/model.ts";
 import { SITE_FONTS } from "../../puck/website/site-appearance.ts";
 import { normalizeButtonHover } from "../../puck/website/button-style.ts";
-import { validDocument, type Workspace } from "./workspace-model.ts";
+import { saveSiteDocument, validDocument, type Workspace } from "./workspace-model.ts";
 
 export const SIGN_IN_MODAL = "modal:sign-in";
 export const SIGN_IN_FORM = "SubscriberSignInForm";
@@ -116,17 +116,7 @@ export function signInModalFromHeader(header: Data): Data {
 }
 
 export function saveSignInModal(workspace: Workspace, signInModal: Data): Workspace {
-  const { header } = workspace.parts;
-  return {
-    ...workspace,
-    parts: {
-      ...workspace.parts,
-      header: {
-        ...header,
-        root: { ...header.root, props: { ...header.root.props, signInModal } } as Data["root"],
-      },
-    },
-  };
+  return saveSiteDocument(workspace, "signInModal", signInModal);
 }
 
 const signInModalKey = (site: string) => "publinn:sign-in-modal:v1:" + encodeURIComponent(site);

@@ -12,6 +12,14 @@ Open **Globals → Article Page** and deselect any block. Expand **Paywall** abo
 
 Each version has its own copy. Both share colors, button styling, the lock icon, fade and spacing. The article template saves the design. Preview mode resets when you leave the template. The sample email field, links and buttons are for preview only. Replace the sample pricing note with your offer.
 
+## My account
+
+Open **Pages → Globals → My account** below **Article Page**. Every website starts with a shared header and footer, a heading, and an account panel. Add and arrange elements as on other pages. Select the account panel to edit its labels, colors, typography, borders, spacing, and button styling.
+
+New sites created from Cloudline, Logoipsum, Aera, or Forma include an **Account** widget in the global header. In an existing site, open **Elements → Account** to add one. It uses the website button styling controls and has separate labels for signed-out and signed-in visitors. Use the Person icon with text or on its own.
+
+Use **Preview as → Signed out / Free / Paid** in Website preview. The signed-out widget opens the existing sign-in modal. In Free or Paid preview, it opens My account. You can also select My account directly to preview its inline sign-in form while signed out. The paid preview adds **Cancel paid plan**. Account details are sample data, and subscriber sign-in and account actions require a backend connection.
+
 ## Using pages
 
 - Click `+` beside Pages. Enter a name and URL, and choose Blank page or a starter layout. The URL is generated from the name until you edit it.

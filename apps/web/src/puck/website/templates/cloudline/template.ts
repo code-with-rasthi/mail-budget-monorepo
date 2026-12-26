@@ -23,7 +23,7 @@ bindDefaultNavigation(parts.footer.content);
 export const cloudlineTemplate: WebsiteTemplate = {
   id: "cloudline",
   aliases: ["flywill"],
-  version: 1,
+  version: 2,
   name: "Cloudline",
   tone: "blue",
   description: "A bright publication website with clouds, articles and reusable sections.",

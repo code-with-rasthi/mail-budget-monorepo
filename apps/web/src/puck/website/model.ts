@@ -99,6 +99,11 @@ export type WebsiteProps = {
     iconStyle?: Partial<ButtonIconStyle>;
     hover?: Partial<ButtonHoverStyle>;
   };
+  Account: Omit<WebsiteProps["Button"], "pageId" | "newTab"> & {
+    signInLabel: string;
+    accountLabel: string;
+    iconOnly: boolean;
+  };
   Columns: SharedProps & { content: Slot; columnLayout?: ColumnLayout };
   Menu: SharedProps & {
     theme?: Partial<MenuTheme>;
@@ -329,6 +334,12 @@ export const WEBSITE_BLOCKS: {
     description: "A clear next step",
   },
   {
+    type: "Account",
+    kind: "button",
+    name: "Account",
+    description: "Sign-in and My account link for subscribers",
+  },
+  {
     type: "Columns",
     kind: "columns",
     name: "Columns",
@@ -395,4 +406,24 @@ export function websiteStyle(type: WebsiteBlockType, patch: Partial<BlockStyle> 
     ...patch,
   };
 }
+
+export function accountWidgetProps(style: Partial<BlockStyle> = {}): WebsiteProps["Account"] {
+  return {
+    name: "Account",
+    signInLabel: "Sign in",
+    accountLabel: "My account",
+    iconOnly: false,
+    icon: "person",
+    style: websiteStyle("Account", {
+      widthMode: "Hug",
+      padding: 8,
+      fontSize: 14,
+      weight: "Medium",
+      color: "#17263D",
+      radius: 6,
+      ...style,
+    }),
+  };
+}
+
 export { boxStyle } from "./box-style.ts";

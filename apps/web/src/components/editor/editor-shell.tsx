@@ -123,6 +123,8 @@ import {
 import { PublicationEditorMediaProvider } from "./editor-media";
 import { EmailFormSettings, WebsiteFormInspector } from "@/puck/website/form-inspector";
 import { ModalInspector, signInModalConfig } from "./sign-in-modal";
+import { AccountPanelSettings, AccountPreviewSwitch, accountPageConfig } from "./my-account";
+import { ACCOUNT_PANEL, MY_ACCOUNT, type AccountPanelProps, type AccountPreviewState } from "./my-account-model";
 import { SIGN_IN_FORM, SIGN_IN_MODAL, saveSignInModal, signInModalFromHeader, type ModalAppearance, type SignInFormProps } from "./sign-in-modal-model";
 import { fontsInDocument, UsedFontsContext } from "./font-picker";
 import { replaceImageSource } from "@/puck/shared/image-crop";
@@ -302,7 +304,9 @@ function DocumentEditor({
     const website = websiteConfigWithDefaults(
       rebindTemplatePageLinks(design?.blockDefaults ?? {}, JSON.parse(pageReferences)),
     );
-    return props.websiteTarget === SIGN_IN_MODAL ? signInModalConfig(website) : website;
+    if (props.websiteTarget === SIGN_IN_MODAL) return signInModalConfig(website);
+    if (props.websiteTarget === MY_ACCOUNT) return accountPageConfig(website);
+    return website;
   }, [props.mode, props.websiteTarget, design, pageReferences]);
   return (
     <WebsiteTemplateContext.Provider value={design}>
@@ -384,6 +388,8 @@ function EditorInterface({
   const [paywallVariant, setPaywallVariant] = useState<PaywallVariant>("signIn");
   const [showPaywall, setShowPaywall] = useState(false);
   const articlePage = websiteTarget === "article-template";
+  const accountPage = websiteTarget === MY_ACCOUNT;
+  const [accountState, setAccountState] = useState<AccountPreviewState>(accountPage ? "free" : "signed-out");
   const paywallPreview = articlePage && showPaywall
     ? { variant: paywallVariant, settings: articlePaywall((appState.data.root.props as Partial<WebsiteRoot>).paywall) }
     : undefined;
@@ -502,6 +508,7 @@ function EditorInterface({
     ["part:header", "Global header"],
     ["part:footer", "Global footer"],
     ["article-template", "Article template"],
+    [MY_ACCOUNT, "My account"],
     ...(editingModal ? [[SIGN_IN_MODAL, "Sign-in modal"]] : []),
   ]);
   const [pageDialog, setPageDialog] = useState<{
@@ -528,8 +535,10 @@ function EditorInterface({
       ? "Email"
       : websiteTarget === "article-template"
         ? "/articles/:slug"
-        : editingModal ? "Modal draft" : (activePage?.path ?? "Shared across all pages"),
-    layers: editorLayers(appState.data.content, blocks),
+        : accountPage ? "Account preview" : editingModal ? "Modal draft" : (activePage?.path ?? "Shared across all pages"),
+    layers: editorLayers(appState.data.content, accountPage
+      ? [...blocks, { type: ACCOUNT_PANEL, name: "Account panel", description: "", kind: "form" }]
+      : blocks),
   };
   const selectedOption = selectedItem
     ? blocks.find((block) => block.type === selectedItem.type)
@@ -537,11 +546,14 @@ function EditorInterface({
   const signInForm = editingModal && selectedItem?.type === SIGN_IN_FORM
     ? selectedItem.props as SignInFormProps
     : undefined;
+  const accountPanel = accountPage && selectedItem?.type === ACCOUNT_PANEL
+    ? selectedItem.props as AccountPanelProps
+    : undefined;
   const selected: MockLayer | null = selectedItem
     ? {
         id: selectedItem.props.id,
         name: selectedItem.props.name,
-        kind: signInForm ? "form" : selectedOption?.kind ?? "section",
+        kind: signInForm || accountPanel ? "form" : selectedOption?.kind ?? "section",
       }
     : null;
   const selectedStyle = selectedItem?.props.style as BlockStyle | undefined;
@@ -618,9 +630,12 @@ function EditorInterface({
   }
   function insertBlock(type: string) {
     if (!blocks.some((block) => block.type === type)) return;
+    const footerIndex = accountPage
+      ? appState.data.content.findIndex((item) => item.type === "SitePart" && item.props.part === "footer")
+      : -1;
     let destination = selector
       ? { zone: selector.zone, index: selector.index + 1 }
-      : { zone: "root:default-zone", index: appState.data.content.length };
+      : { zone: "root:default-zone", index: footerIndex < 0 ? appState.data.content.length : footerIndex };
     const slots =
       selectedItem?.type === "Carousel" &&
       selectedItem.props.source !== "custom"
@@ -692,7 +707,7 @@ function EditorInterface({
       : { end: true };
 
   function insertSection(id: string, target: SectionTarget) {
-    if (email || !activePage)
+    if (email || (!activePage && !accountPage))
       throw new Error("Open a website page to add a section.");
     const preset = sectionCatalog.find((item) => item.id === id);
     if (!preset) throw new Error("Choose a section template.");
@@ -807,6 +822,8 @@ function EditorInterface({
           ownPosts: !!remoteArticles?.articles.length,
           article: sampleArticle,
           paywallPreview,
+          accountTier: accountState === "signed-out" ? undefined : accountState,
+          previewSignedOutAccount: accountState === "signed-out",
           authorProfiles: remote ? undefined : contentLibrary.authors,
           publicationId: remoteArticles?.publicationId ?? "flywill",
           editing: !email,
@@ -819,7 +836,7 @@ function EditorInterface({
       >
         <SectionInsertionContext.Provider
           value={
-            !email && activePage
+            !email && (activePage || accountPage)
               ? {
                   items: sections,
                   canvas,
@@ -999,11 +1016,11 @@ function EditorInterface({
 
                 onPreset={!email && !editingModal ? insertPreset : undefined}
                 onSectionLibrary={
-                  !email && activePage ? (initial) => openSectionLibrary(defaultSectionTarget, initial) : undefined
+                  !email && (activePage || accountPage) ? (initial) => openSectionLibrary(defaultSectionTarget, initial) : undefined
                 }
                 sectionCatalog={sectionCatalog}
                 onSectionInsert={
-                  !email && activePage
+                  !email && (activePage || accountPage)
                     ? (id, index) => insertSection(id, index === undefined ? defaultSectionTarget : { pageIndex: index })
                     : undefined
                 }
@@ -1174,6 +1191,7 @@ function EditorInterface({
                   )}
                 </div>
               </div>
+              {accountPage && <AccountPreviewSwitch value={accountState} onChange={setAccountState} />}
               <div
                 ref={canvasViewport}
                 className={styles.liveCanvasArea}
@@ -1248,7 +1266,8 @@ function EditorInterface({
                 }
                 block={selected}
                 blockType={signInForm ? "SubscribeForm" : selectedItem!.type}
-                contextLabel={signInForm ? "In the sign-in modal" : `${selectedItem!.type.replace(/([a-z])([A-Z])/g, "$1 $2")} in ${api.getParentById(selected.id)?.props.name ?? page.name}`}
+                contextLabel={signInForm ? "In the sign-in modal" : accountPanel ? "In My account"
+                  : `${selectedItem!.type.replace(/([a-z])([A-Z])/g, "$1 $2")} in ${api.getParentById(selected.id)?.props.name ?? page.name}`}
                 value={selectedStyle}
                 onChange={(patch) =>
                   replaceProps({ style: { ...selectedStyle, ...patch } })
@@ -1331,7 +1350,9 @@ function EditorInterface({
                           </button>
                         </div>
                       )}
-                      {signInForm ? (
+                      {accountPanel ? (
+                        <AccountPanelSettings panel={accountPanel} onChange={replaceProps} />
+                      ) : signInForm ? (
                         <EmailFormSettings props={signInForm} onChange={replaceProps} />
                       ) : selectedItem?.type === "Form" || selectedItem?.type === "SubscribeForm" ? (
                         <WebsiteFormInspector />
@@ -1339,7 +1360,7 @@ function EditorInterface({
                     </>
                   ) : undefined
                 }
-                actions={!signInForm && (
+                actions={!signInForm && !accountPanel && (
                   <div
                     className={styles.blockActions}
                     aria-label="Selected block actions"
@@ -1399,7 +1420,7 @@ function EditorInterface({
                   parts: { ...current.parts, header: saveSiteAppearance(current.parts.header, next) },
                 })) : undefined}
                 sitePartVisibility={
-                  activePage
+                  activePage || accountPage
                     ? {
                         header: pageShowsSitePart(appState.data, "header"),
                         footer: pageShowsSitePart(appState.data, "footer"),
@@ -1407,7 +1428,7 @@ function EditorInterface({
                     : undefined
                 }
                 onSitePartChange={(part, show) => {
-                  if (!activePage) return;
+                  if (!activePage && !accountPage) return;
                   dispatch({
                     type: "setData",
                     data: (previous) => setPageSitePartVisibility(previous, part, show),
@@ -1424,7 +1445,7 @@ function EditorInterface({
                 allowIndexing={activePage ? pageSeo(appState.data).allowIndexing : undefined}
                 value={appState.data.root.props as Partial<WebsiteRoot>}
                 onApplyCss={
-                  activePage
+                  activePage || accountPage
                     ? (customCss) =>
                         dispatch({
                           type: "setData",
@@ -1493,7 +1514,8 @@ function EditorInterface({
               data={appState.data}
               parts={siteParts}
               pages={workspace.pages}
-              activePageId={activePage?.id}
+              activePageId={accountPage ? MY_ACCOUNT : activePage?.id}
+              accountPreview={{ state: accountState, onChange: setAccountState }}
               articleTemplate={
                 websiteTarget === "article-template"
                   ? appState.data
