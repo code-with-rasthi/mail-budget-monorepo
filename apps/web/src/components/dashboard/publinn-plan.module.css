@@ -16,7 +16,48 @@
   background: var(--dashboard-danger-soft);
   color: var(--dashboard-danger);
 }
-.notice svg {
+.notice[data-tone="info"] {
+  background: var(--dashboard-line);
+  color: var(--dashboard-ink);
+}
+.noticeBody {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.billing,
+.change {
+  display: grid;
+  gap: 12px;
+}
+.billing {
+  margin-block: 4px 12px;
+}
+.billing:empty {
+  display: none;
+}
+.billingText,
+.change {
+  color: var(--dashboard-ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.change ul {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+.change li {
+  display: flex;
+  gap: 8px;
+}
+.change li svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--dashboard-warning);
+}
+.notice > svg {
   flex-shrink: 0;
   margin-top: 1px;
 }
@@ -88,7 +129,8 @@
 .card[data-current] {
   border-color: var(--dashboard-active-border);
 }
-.card > a {
+.card > a,
+.card > button {
   margin-top: auto;
 }
 .cardTitle {
