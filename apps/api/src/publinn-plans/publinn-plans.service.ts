@@ -5,6 +5,7 @@ import { apiError } from '../common/errors.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { ownerOf } from '../payments/stripe-accounts.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { accountBilling, planAction, GIVES_PLAN } from './account-billing.js';
 import {
   PLAN_FEATURES,
   type PlanCatalog,
@@ -16,6 +17,8 @@ export interface PublinnPlansSettings {
   /** Off: no limits, and the plan screen is hidden. */
   enabled: boolean;
   contactEmail: string | null;
+  /** Stripe is set up for these plans. Without it, nobody can buy or change one. */
+  paymentsReady?: boolean;
   catalog: PlanCatalog;
 }
 
@@ -53,12 +56,18 @@ export class PublinnPlansService implements OnModuleInit {
   async onModuleInit() {
     if (!this.enabled) return;
     try {
-      const unknown = await this.prisma.publinnAccountPlan.groupBy({
+      const gone = { planId: { notIn: this.catalog.ids() } };
+      const given = await this.prisma.publinnAccountPlan.groupBy({
         by: ['planId'],
-        where: { planId: { notIn: this.catalog.ids() } },
+        where: gone,
         _count: true,
       });
-      for (const { planId, _count } of unknown)
+      const paid = await this.prisma.publinnSubscription.groupBy({
+        by: ['planId'],
+        where: { ...gone, status: { in: GIVES_PLAN } },
+        _count: true,
+      });
+      for (const { planId, _count } of [...given, ...paid])
         this.logger.error(
           `${_count} accounts have the Publinn plan '${planId}', which is not in plans.ts. Put it back: until then they can't add anything new.`,
         );
@@ -137,9 +146,14 @@ export class PublinnPlansService implements OnModuleInit {
       hasPermission(role, 'publinnPlan.manage') && ownerId === userId;
     let state = this.catalog.subscriberState(plan, used);
     if (state === 'near' && !isOwner) state = 'ok';
+    // Always about the person who asks. Someone who gave their publication away may still pay.
+    const account = await this.account(userId);
+    const billing = accountBilling(this.catalog, account);
+    const cards = this.catalog.cards();
     return {
       plan: { id: plan.id, name: plan.name },
       isOwner,
+      ...((isOwner || account.subscription) && { billing }),
       /** Why a feature is refused. Features the plan has are left out. */
       refused: Object.fromEntries(
         PLAN_FEATURES.filter((feature) => !plan.allows(feature)).map(
@@ -153,13 +167,47 @@ export class PublinnPlansService implements OnModuleInit {
         ...(isOwner && { used, publications }),
       },
       ...(isOwner && {
-        ...this.catalog.cards(),
+        everyPlan: cards.everyPlan,
+        plans: cards.plans.map((card) => ({
+          ...card,
+          action: planAction(this.catalog, account, card.id),
+        })),
         contactEmail: this.settings.contactEmail,
       }),
     };
   }
 
-  /** For the lead's command: gives an account a plan. Checks everything before saving. */
+  /** What an account was given and what it pays for. */
+  async account(userId: string, db: Tx = this.prisma) {
+    const [given, subscription] = await Promise.all([
+      this.givenPlan(userId, db),
+      this.paidPlan(userId, db),
+    ]);
+    return {
+      ready: this.enabled && !!this.settings.paymentsReady,
+      given,
+      subscription,
+    };
+  }
+
+  /** What moving to this plan means for an account. A given plan stays what counts. */
+  async compare(userId: string, planId: string) {
+    const from = await this.planOf(userId);
+    const to = (await this.givenPlan(userId, this.prisma))
+      ? from
+      : this.catalog.accountPlan({ planId, subscriberLimit: null });
+    const { used } = await this.usage(userId);
+    return { to, notes: this.catalog.changeNotes(from, to, used) };
+  }
+
+  async ownsPublication(userId: string) {
+    return (await this.usage(userId)).publications > 0;
+  }
+
+  /**
+   * For the lead's command: gives an account a plan. Checks everything before saving.
+   * PublinnBillingService.give wraps it and looks after what the account pays.
+   */
   async assign(
     input: { email: string; planId?: string; subscriberLimit?: number },
     apply: boolean,
@@ -187,25 +235,58 @@ export class PublinnPlansService implements OnModuleInit {
         `The plan '${planId}' has a fixed limit. Leave --subscribers out.`,
       );
     if (apply)
-      await this.prisma.publinnAccountPlan.upsert({
-        where: { userId: user.id },
-        create: { userId: user.id, planId, subscriberLimit },
-        update: { planId, subscriberLimit },
+      await this.prisma.$transaction(async (tx) => {
+        await lockBilling(tx, user.id);
+        const paying = await tx.publinnCheckout.findFirst({
+          where: { userId: user.id, closedAt: null },
+        });
+        if (paying && !this.catalog.isStart(planId))
+          throw new Error(
+            'The owner is on the payment page right now. Try again in a minute.',
+          );
+        await tx.publinnAccountPlan.upsert({
+          where: { userId: user.id },
+          create: { userId: user.id, planId, subscriberLimit },
+          update: { planId, subscriberLimit },
+        });
       });
-    return {
-      before,
-      after: this.catalog.accountPlan({ planId, subscriberLimit }),
-      ...usage,
-    };
+    // Back on the start plan means: nothing given any more, so a paid plan counts again.
+    const stored = this.catalog.isStart(planId)
+      ? await this.paidPlan(user.id)
+      : { planId };
+    const after = this.catalog.accountPlan(
+      stored && { planId: stored.planId, subscriberLimit },
+    );
+    return { before, after, ...usage };
   }
 
+  /** A plan the lead gave comes first, then the one they pay for. */
   private async planOf(userId: string, db: Tx = this.prisma) {
+    const stored =
+      (await this.givenPlan(userId, db)) ?? (await this.paidPlan(userId, db));
     return this.catalog.accountPlan(
-      await db.publinnAccountPlan.findUnique({
-        where: { userId },
-        select: { planId: true, subscriberLimit: true },
-      }),
+      stored && {
+        planId: stored.planId,
+        subscriberLimit:
+          'subscriberLimit' in stored ? stored.subscriberLimit : null,
+      },
     );
+  }
+
+  /** Saved as the start plan is the same as not given: they may buy one. */
+  private async givenPlan(userId: string, db: Tx) {
+    const given = await db.publinnAccountPlan.findUnique({
+      where: { userId },
+      select: { planId: true, subscriberLimit: true },
+    });
+    return given && !this.catalog.isStart(given.planId) ? given : null;
+  }
+
+  private paidPlan(userId: string, db: Tx = this.prisma) {
+    return db.publinnSubscription.findFirst({
+      where: { userId, status: { in: GIVES_PLAN } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
   }
 
   /** Where an old publication has several owners, the first one counts, as in `ownerOf`. */
@@ -231,6 +312,10 @@ export class PublinnPlansService implements OnModuleInit {
     return row;
   }
 }
+
+/** Buying and being given a plan wait for each other, until `tx` ends. */
+export const lockBilling = (tx: Tx, userId: string) =>
+  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`publinn-billing:${userId}`}, 0))`;
 
 /** The one error for everything a plan refuses. Its message names the plan to choose. */
 const upgradeNeeded = (message: string) =>

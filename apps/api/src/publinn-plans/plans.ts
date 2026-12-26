@@ -7,13 +7,16 @@
  *
  * How to change it
  * - Name, description, price or a word: type the new one between the quotes.
- * - Price: a number such as 19 or 19.5, for one month, in `currency`. Use 'contact' for
- *   a plan people have to ask for.
+ * - Price: a number such as 19 or 19.5, for one month, in `currency`. Use 0 for a free plan
+ *   and 'contact' for a plan people have to ask for. Never change prices in Stripe itself.
+ *   A new price is for new purchases: whoever pays already keeps their price until they
+ *   change plan.
  * - Subscribers: a number without commas, such as 2500. Use 'custom' for a plan where
  *   each account gets its own number (set with the command in docs/publinn-plans.md).
  * - Feature: true (the plan has it) or false (it doesn't).
  * - Order: the screen shows the plans in this order. Keep the smallest first, because
- *   "you need the … plan" names the first plan in the list that is big enough.
+ *   "you need the … plan" names the first plan in the list that is big enough, and moving
+ *   to a later plan is an upgrade (at once), to an earlier one a downgrade (next month).
  *
  * Be careful
  * - NEVER rename or remove an `id`. It is saved with each account. Change `name` instead.

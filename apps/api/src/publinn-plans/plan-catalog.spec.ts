@@ -24,6 +24,16 @@ describe('a mistake in the plans file is explained', () => {
       'plans → Tree → monthlyPrice',
     ],
     [
+      'a price of a few cents, which Stripe refuses',
+      (f) => (f.plans[1].monthlyPrice = 0.2),
+      'plans → Tree → monthlyPrice: Use a number',
+    ],
+    [
+      'a currency without cents',
+      (f) => (f.currency = 'JPY'),
+      'currency: Use a currency code with cents',
+    ],
+    [
       'a limit with a comma',
       (f) => (f.plans[0].subscribers = '2,500'),
       'plans → Seed → subscribers: Use a whole number',
@@ -163,5 +173,32 @@ it('shows the plans in the order and with the words of the file', () => {
   expect(plans[0].features).toContainEqual({
     text: 'Own website',
     included: false,
+  });
+});
+
+describe('what can be paid for', () => {
+  it('has a price, a fixed limit and is not where everybody starts', () => {
+    expect(catalog.forSale('tree')).toEqual({
+      id: 'tree',
+      name: 'Tree',
+      priceCents: 750,
+      currency: 'EUR',
+    });
+    for (const id of ['seed', 'forest', 'moss'])
+      expect(catalog.forSale(id)).toBeNull();
+    const file = testPlans();
+    file.plans[1].monthlyPrice = 19.99;
+    expect(new PlanCatalog(file).forSale('tree')!.priceCents).toBe(1999);
+    file.plans[1].subscribers = 'custom';
+    expect(new PlanCatalog(file).forSale('tree')).toBeNull();
+  });
+
+  it('says what a smaller plan means', () => {
+    const [tree, seed] = [plan('tree'), plan('seed')];
+    expect(catalog.changeNotes(tree, seed, 5)).toEqual([
+      expect.stringContaining('You have 5 subscribers, but Seed holds up to 4'),
+      expect.stringContaining('Seed doesn’t include: Own website, Own sender'),
+    ]);
+    expect(catalog.changeNotes(seed, tree, 5)).toEqual([]);
   });
 });
