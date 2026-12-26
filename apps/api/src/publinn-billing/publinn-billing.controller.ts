@@ -1,10 +1,12 @@
 import {
   Body,
   Controller,
+  Get,
   Header,
   Headers,
   HttpCode,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -19,6 +21,10 @@ import { PublinnSubscriptionsService } from './publinn-subscriptions.service.js'
 
 // No amount: the price always comes from the plans file.
 const planSchema = z.strictObject({ planId: z.string().min(1).max(100) });
+const changeSchema = planSchema.extend({
+  quote: z.string().regex(/^\d{10}\.[0-9a-f]{16}\.[0-9a-f]{32}$/),
+});
+
 /**
  * What the signed-in person pays Publinn. Not under a publication, because the plan belongs
  * to the account: nobody can name another account here, and someone who gave their last
@@ -50,6 +56,39 @@ export class PublinnBillingController {
   @HttpCode(200)
   refresh(@CurrentUser() { id }: AuthUser) {
     return this.billing.refresh(id);
+  }
+
+  @Get('change')
+  @Header('Cache-Control', 'private, no-store')
+  preview(
+    @CurrentUser() { id }: AuthUser,
+    @Query({ schema: planSchema }) { planId }: z.infer<typeof planSchema>,
+  ) {
+    return this.billing.preview(id, planId);
+  }
+
+  @Post('change')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  change(
+    @CurrentUser() { id }: AuthUser,
+    @Body({ schema: changeSchema })
+    { planId, quote }: z.infer<typeof changeSchema>,
+  ) {
+    return this.billing.change(id, planId, quote);
+  }
+
+  @Post('keep')
+  @HttpCode(204)
+  keep(@CurrentUser() { id }: AuthUser) {
+    return this.billing.keep(id);
+  }
+
+  @Post('pay')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  pay(@CurrentUser() { id }: AuthUser) {
+    return this.billing.pay(id);
   }
 
   @Post('portal')

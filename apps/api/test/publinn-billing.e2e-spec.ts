@@ -22,6 +22,7 @@ import { testPlans } from './publinn-test-plans.js';
 // Seed: free, 4 subscribers. Tree: 7.50, 6 subscribers. Grove: 20, 9 subscribers. Forest: on request.
 const runId = `bil${Date.now().toString(36)}`;
 const DAY = 86_400_000;
+const FAKE_QUOTE = `1800000000.${'a'.repeat(16)}.${'a'.repeat(32)}`;
 const BILLING = '/v1/account/publinn-billing';
 
 function plansFile(treePrice = 7.5) {
@@ -86,6 +87,7 @@ describe('Paying for a Publinn plan (e2e)', () => {
     return {
       id: res.body.id as string, email, send,
       post: (path: string, body?: object) => send('post', BILLING + path, body),
+      preview: (planId: string) => send('get', `${BILLING}/change?planId=${planId}`),
     };
   }
   type Person = Awaited<ReturnType<typeof person>>;
@@ -127,6 +129,10 @@ describe('Paying for a Publinn plan (e2e)', () => {
     const sub = stripe.pay(url);
     await tell(sub);
     return { owner, pub, sub };
+  }
+  async function change(owner: Person, planId: string) {
+    const { body } = await owner.preview(planId).expect(200);
+    return owner.post('/change', { planId, quote: body.quote });
   }
 
   describe('buying', () => {
@@ -212,7 +218,9 @@ describe('Paying for a Publinn plan (e2e)', () => {
       expect(seen.body.plans).toBeUndefined();
 
       await member.post('/checkout', { planId: 'tree' }).expect(403);
-      await member.post('/portal').expect(409);
+      await member.preview('seed').expect(409);
+      await member.post('/change', { planId: 'seed', quote: FAKE_QUOTE }).expect(409);
+      for (const path of ['/keep', '/pay', '/portal']) await member.post(path).expect(409);
       expect((await member.post('/refresh').expect(200)).body).toEqual({ paid: false });
       expect(stripe.get(sub)).toMatchObject({ status: 'active', cancelAtPeriodEnd: false });
       expect((await view(owner, pub)).billing.subscription).toBeTruthy();
@@ -220,12 +228,171 @@ describe('Paying for a Publinn plan (e2e)', () => {
 
     it('needs a signed-in person', async () => {
       const http = request(app.getHttpServer());
-      for (const path of ['checkout', 'refresh', 'portal'])
+      for (const path of ['checkout', 'refresh', 'change', 'keep', 'pay', 'portal'])
         await http.post(`${BILLING}/${path}`).expect(401);
+      await http.get(`${BILLING}/change?planId=tree`).expect(401);
+    });
+
+    it('a transfer moves neither the plan nor the payment, and the payer can still stop', async () => {
+      const { owner, pub, sub } = await payer();
+      const next = await person();
+      await prisma.publicationMember.create({ data: { publicationId: pub, userId: next.id, role: 'ADMIN' } });
+      await owner.send('post', `/v1/publications/${pub}/transfer-ownership`, { userId: next.id }).expect((r) => {
+        if (r.status >= 300) throw new Error(JSON.stringify(r.body));
+      });
+      const forNext = await view(next, pub);
+      expect(forNext).toMatchObject({ isOwner: true, plan: { id: 'seed' }, billing: { subscription: null } });
+      const forOld = await view(owner, pub);
+      expect(forOld).toMatchObject({ isOwner: false, plan: { id: 'seed' }, billing: { subscription: { planName: 'Tree' } } });
+      expect((await row(sub)).userId).toBe(owner.id);
+      await change(owner, 'seed').then((res) => expect(res.status).toBe(200));
+      expect(stripe.get(sub).cancelAtPeriodEnd).toBe(true);
+    });
+  });
+
+  describe('upgrade', () => {
+    it('shows the amount, charges it once and starts at once', async () => {
+      const { owner, pub, sub } = await payer();
+      const { body } = await owner.preview('grove').expect(200);
+      expect(body).toMatchObject({ action: 'upgrade', planName: 'Grove', payNow: '€12.50', price: '€20', startsAt: null });
+      const both = await Promise.all([1, 2].map(() => owner.post('/change', { planId: 'grove', quote: body.quote })));
+      expect(both.map(({ status }) => status).toSorted((a, b) => a - b)).toEqual([200, 409]);
+      expect(stripe.paid(sub)).toEqual([750, 1250]);
+      expect((await view(owner, pub)).plan.id).toBe('grove');
+    });
+
+    it('keeps the old plan and leaves nothing to pay when the card is declined', async () => {
+      const { owner, pub, sub } = await payer();
+      stripe.card = 'declined';
+      const failed = await change(owner, 'grove');
+      expect(failed.status).toBe(402);
+      expect(failed.body.code).toBe('payment_failed');
+      expect((await view(owner, pub)).plan.id).toBe('tree');
+      expect((await row(sub)).pendingPlanId).toBeNull();
+      expect(stripe.get(sub).invoices.at(-1)!.status).toBe('void');
+      stripe.card = 'pays';
+      expect((await change(owner, 'grove')).status).toBe(200);
+      expect((await view(owner, pub)).plan.id).toBe('grove');
+    });
+
+    it('waits when the bank wants a confirmation', async () => {
+      const { owner, pub, sub } = await payer();
+      stripe.card = 'asks the bank';
+      const { payUrl } = (await change(owner, 'grove')).body;
+      expect(payUrl).toMatch(/in_/);
+      expect(await view(owner, pub)).toMatchObject({
+        plan: { id: 'tree' }, billing: { subscription: { pendingPlanName: 'Grove' } },
+      });
+      expect((await owner.post('/pay').expect(200)).body.url).toBe(payUrl);
+      stripe.finishPayment(sub);
+      await deliver({ id: 'in_1', parent: { subscription_details: { subscription: sub } } }, 'invoice.paid').expect(200);
+      expect((await view(owner, pub)).plan.id).toBe('grove');
+    });
+
+    it('refuses when the price in the file changed since it was shown', async () => {
+      const { owner, sub } = await payer();
+      const { body } = await owner.preview('grove').expect(200);
+      const file = plansFile();
+      file.plans[2].monthlyPrice = 30;
+      const before = settings.catalog;
+      // The services share this object, as after a restart.
+      Object.assign(before, new PlanCatalog(file));
+      const res = await owner.post('/change', { planId: 'grove', quote: body.quote });
+      Object.assign(before, new PlanCatalog(plansFile()));
+      expect(res.body.code).toBe('quote_changed');
+      expect(stripe.paid(sub)).toEqual([750]);
+    });
+
+    it('refuses an old or made-up quote', async () => {
+      const { owner } = await payer();
+      const now = Math.floor(Date.now() / 1000);
+      for (const at of [now, now - 3600, now + 3600]) {
+        const res = await owner.post('/change', { planId: 'grove', quote: `${at}.${'0'.repeat(16)}.${'0'.repeat(32)}` });
+        expect(res.body.code).toBe('quote_changed');
+      }
+    });
+  });
+
+  describe('downgrade and cancel', () => {
+    it('moves to the smaller plan when the month ends', async () => {
+      const { owner, pub, sub } = await payer('grove', 7);
+      const { body } = await owner.preview('tree').expect(200);
+      expect(body).toMatchObject({ action: 'downgrade', payNow: null, price: '€7.50' });
+      expect(new Date(body.startsAt).getTime()).toBe(stripe.get(sub).periodEnd * 1000);
+      expect(body.notes.join()).toMatch(/You have 7 subscribers, but Tree holds up to 6\. Emails .* pause/);
+      await owner.post('/change', { planId: 'tree', quote: body.quote }).expect(200);
+      const seen = await view(owner, pub);
+      expect(seen.plan.id).toBe('grove');
+      expect(seen.billing.subscription.next).toMatchObject({ planName: 'Tree', price: '€7.50' });
+      expect(await actions(owner, pub)).toEqual({ seed: 'cancel', tree: null, grove: null, forest: null });
+      stripe.nextMonth(sub);
+      await tell(sub);
+      expect(await view(owner, pub)).toMatchObject({ plan: { id: 'tree' }, subscribers: { state: 'over' } });
+      expect(stripe.paid(sub)).toEqual([2000, 750]);
+    });
+
+    it('can be undone before that', async () => {
+      const { owner, pub, sub } = await payer('grove');
+      await change(owner, 'tree');
+      await owner.post('/keep').expect(204);
+      expect((await view(owner, pub)).billing.subscription.next).toBeNull();
+      stripe.nextMonth(sub);
+      await tell(sub);
+      expect((await view(owner, pub)).plan.id).toBe('grove');
+    });
+
+    it('cancels when the month ends, and can be undone', async () => {
+      const { owner, pub, sub } = await payer('tree', 5);
+      const { body } = await owner.preview('seed').expect(200);
+      expect(body).toMatchObject({ action: 'cancel', planName: 'Seed', price: null });
+      expect(body.notes).toHaveLength(2);
+      await owner.post('/change', { planId: 'seed', quote: body.quote }).expect(200);
+      expect((await view(owner, pub)).plan.id).toBe('tree');
+      expect((await view(owner, pub)).billing.subscription.cancelsAt).toBeTruthy();
+      await owner.post('/keep').expect(204);
+      expect((await view(owner, pub)).billing.subscription.cancelsAt).toBeNull();
+
+      await change(owner, 'seed');
+      stripe.nextMonth(sub);
+      await deliver({ id: sub, metadata: {} }, 'customer.subscription.deleted').expect(200);
+      const after = await view(owner, pub);
+      expect(after).toMatchObject({ plan: { id: 'seed' }, billing: { subscription: null }, subscribers: { state: 'over' } });
+      expect(stripe.paid(sub)).toEqual([750]);
+      // Invoices stay reachable, and they can come back.
+      await owner.post('/portal').expect(200);
+      await owner.post('/checkout', { planId: 'grove' }).expect(200);
+    });
+
+    it('cancelling also forgets a smaller plan and an unfinished upgrade', async () => {
+      const a = await payer('grove');
+      await change(a.owner, 'tree');
+      await change(a.owner, 'seed');
+      expect(stripe.get(a.sub)).toMatchObject({ later: null, cancelAtPeriodEnd: true });
+      const b = await payer('tree');
+      stripe.card = 'asks the bank';
+      await change(b.owner, 'grove');
+      await change(b.owner, 'seed');
+      expect(stripe.get(b.sub)).toMatchObject({ pending: null, cancelAtPeriodEnd: true });
+      expect(await row(b.sub)).toMatchObject({ pendingPlanId: null, planId: 'tree' });
     });
   });
 
   describe('a failed renewal', () => {
+    it('keeps the plan with a notice, and recovers', async () => {
+      const { owner, pub, sub } = await payer();
+      stripe.card = 'declined';
+      stripe.nextMonth(sub);
+      await deliver({ id: 'in_1', parent: { subscription_details: { subscription: sub } } }, 'invoice.payment_failed').expect(200);
+      const seen = await view(owner, pub);
+      expect(seen.plan.id).toBe('tree');
+      expect(seen.billing.subscription).toMatchObject({ paymentFailed: true, retryAt: expect.any(String) });
+      expect(await actions(owner, pub)).toEqual({ seed: 'cancel', tree: null, grove: null, forest: null });
+      expect((await owner.post('/pay').expect(200)).body.url).toMatch(/in_/);
+      stripe.finishPayment(sub);
+      await tell(sub);
+      expect((await view(owner, pub)).billing.subscription.paymentFailed).toBe(false);
+    });
+
     it.each(['unpaid', 'canceled', 'past_due'] as const)('ends the plan when Stripe gives up and leaves it %s', async (status) => {
       const { owner, pub, sub } = await payer();
       stripe.card = 'declined';
@@ -242,6 +409,18 @@ describe('Paying for a Publinn plan (e2e)', () => {
       expect(stripe.get(sub).status).toBe('canceled');
       expect(stripe.get(sub).invoices.at(-1)!.status).toBe('void');
       await owner.post('/checkout', { planId: 'tree' }).expect(200);
+    });
+
+    it('can be cancelled at once, because that month was not paid', async () => {
+      const { owner, pub, sub } = await payer();
+      stripe.card = 'declined';
+      stripe.nextMonth(sub);
+      await tell(sub);
+      const { body } = await owner.preview('seed').expect(200);
+      expect(body.startsAt).toBeNull();
+      await owner.post('/change', { planId: 'seed', quote: body.quote }).expect(200);
+      expect((await view(owner, pub)).plan.id).toBe('seed');
+      expect(stripe.get(sub).invoices.at(-1)!.status).toBe('void');
     });
 
     it('uses the card chosen in Stripe’s portal for the next payment', async () => {
@@ -402,6 +581,20 @@ describe('Paying for a Publinn plan (e2e)', () => {
       expect(stripe.get(sub).status).toBe('active');
     });
 
+    it('saves the plan also when Stripe fails, and the owner can stop paying', async () => {
+      const { owner, pub, sub } = await payer();
+      const end = stripe.end.bind(stripe);
+      stripe.end = () => Promise.reject(new Error('Stripe is down'));
+      await expect(give(owner, 'grove', true)).rejects.toThrow('down');
+      stripe.end = end;
+      expect(await view(owner, pub)).toMatchObject({ plan: { id: 'grove' }, billing: { given: true, subscription: { planName: 'Tree' } } });
+      expect((await actions(owner, pub)).seed).toBe('cancel');
+      const { body } = await owner.preview('seed').expect(200);
+      expect(body).toMatchObject({ planName: 'Grove', notes: [] });
+      await give(owner, 'grove', true);
+      expect(stripe.get(sub).status).toBe('canceled');
+    });
+
     it('works in the command, which starts without the rest of the app', async () => {
       const command = await Test.createTestingModule({
         imports: [ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }), PrismaModule, PublinnBillingModule],
@@ -429,7 +622,8 @@ describe('Paying for a Publinn plan (e2e)', () => {
       const closed = await launch({ ...settings, ...off }, stripe);
       const send = (who: Person, path: string, body?: object) => who.send('post', BILLING + path, body, closed);
       await send(fresh, '/checkout', { planId: 'tree' }).expect(404);
-      await send(owner, '/portal').expect(404);
+      await send(owner, '/change', { planId: 'seed', quote: FAKE_QUOTE }).expect(404);
+      for (const path of ['/keep', '/pay', '/portal']) await send(owner, path).expect(404);
       const seen = await fresh.send('get', `/v1/publications/${other}/publinn-plan`, undefined, closed);
       if ('enabled' in off) expect(seen.status).toBe(404);
       else {
