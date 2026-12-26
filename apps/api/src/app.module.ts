@@ -20,6 +20,7 @@ import { MembersModule } from './members/members.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
 import { PostsModule } from './posts/posts.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { PublinnBillingApiModule } from './publinn-billing/publinn-billing.module.js';
 import { PublinnPlansModule } from './publinn-plans/publinn-plans.module.js';
 import { PublicationsModule } from './publications/publications.module.js';
 import { PublicSitesModule } from './public-sites/public-sites.module.js';
@@ -56,6 +57,7 @@ import { WebsiteModule } from './website/website.module.js';
     SegmentsModule,
     PaymentsModule,
     PublinnPlansModule,
+    PublinnBillingApiModule,
     ImportsModule,
   ],
   providers: [
