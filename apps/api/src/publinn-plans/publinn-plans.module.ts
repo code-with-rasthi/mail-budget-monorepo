@@ -20,12 +20,15 @@ import {
       // A mistake in the plans file stops the start here, with a message that says where.
       useFactory: (config: ConfigService<Env, true>): PublinnPlansSettings => ({
         enabled: config.get('PUBLINN_PLANS_ENABLED', { infer: true }),
+        paymentsReady:
+          !!config.get('STRIPE_SECRET_KEY', { infer: true }) &&
+          !!config.get('STRIPE_PUBLINN_WEBHOOK_SECRET', { infer: true }),
         contactEmail:
           config.get('PUBLINN_CONTACT_EMAIL', { infer: true }) ?? null,
         catalog: new PlanCatalog(publinnPlans),
       }),
     },
   ],
-  exports: [PublinnPlansService],
+  exports: [PublinnPlansService, PUBLINN_PLANS],
 })
 export class PublinnPlansModule {}

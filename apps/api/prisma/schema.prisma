@@ -157,6 +157,9 @@ model User {
   assetsUploaded      Asset[]
   stripeAccount       StripeAccount?
   publinnPlan         PublinnAccountPlan?
+  publinnCustomer     PublinnCustomer?
+  publinnCheckouts    PublinnCheckout[]
+  publinnSubscriptions PublinnSubscription[]
 
   @@map("users")
 }
@@ -205,6 +208,81 @@ model PublinnAccountPlan {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("publinn_account_plans")
+}
+
+/// An owner as a customer of Publinn, on Publinn's OWN Stripe account. Everything named
+/// Publinn… is about that; Reader… is about readers paying owners.
+model PublinnCustomer {
+  userId           String    @id @map("user_id") @db.Uuid
+  stripeCustomerId String    @unique @map("stripe_customer_id")
+  busyUntil        DateTime? @map("busy_until") @db.Timestamptz(3) // one plan change at a time
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("publinn_customers")
+}
+
+/// One visit to Stripe's payment page for a Publinn plan, with the price at that moment.
+/// It is not a payment.
+model PublinnCheckout {
+  id              String    @id @default(uuid(7)) @db.Uuid // also in the Stripe subscription's metadata
+  userId          String?   @map("user_id") @db.Uuid // null: the account was deleted
+  planId          String    @map("plan_id") // an id from src/publinn-plans/plans.ts
+  priceCents      Int       @map("price_cents")
+  currency        String
+  stripeSessionId String?   @map("stripe_session_id") // null until Stripe answers
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  closedAt        DateTime? @map("closed_at") @db.Timestamptz(3) // paid, expired or replaced; one per account is open
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([closedAt, createdAt])
+  @@map("publinn_checkouts")
+}
+
+enum PublinnSubscriptionStatus {
+  INCOMPLETE
+  INCOMPLETE_EXPIRED
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  UNPAID
+  PAUSED
+  CANCELED
+}
+
+/// What an owner pays Publinn, copied from Stripe. Stripe decides. Rows outlive a deleted
+/// account, so the daily check can stop Stripe from charging it.
+model PublinnSubscription {
+  id                   String                    @id @default(uuid(7)) @db.Uuid
+  userId               String?                   @map("user_id") @db.Uuid // null: the account was deleted
+  stripeCustomerId     String                    @map("stripe_customer_id")
+  stripeSubscriptionId String                    @unique @map("stripe_subscription_id")
+  planId               String                    @map("plan_id") // an id from src/publinn-plans/plans.ts
+  priceCents           Int                       @map("price_cents") // per month; the file may say another price now
+  currency             String
+  status               PublinnSubscriptionStatus
+  currentPeriodEnd     DateTime?                 @map("current_period_end") @db.Timestamptz(3)
+  cancelsAt            DateTime?                 @map("cancels_at") @db.Timestamptz(3)
+  nextPlanId           String?                   @map("next_plan_id") // a smaller plan, chosen for later
+  nextPriceCents       Int?                      @map("next_price_cents")
+  nextPlanAt           DateTime?                 @map("next_plan_at") @db.Timestamptz(3)
+  pendingPlanId        String?                   @map("pending_plan_id") // an upgrade whose payment isn't finished
+  retryAt              DateTime?                 @map("retry_at") @db.Timestamptz(3) // when Stripe tries a failed payment again
+  endedAt              DateTime?                 @map("ended_at") @db.Timestamptz(3)
+  checkedAt            DateTime                  @map("checked_at") @db.Timestamptz(3) // when Stripe was asked; older answers never replace newer ones
+  nextCheckAt          DateTime?                 @map("next_check_at") @db.Timestamptz(3) // null once ended
+  createdAt            DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
+  @@index([stripeCustomerId])
+  @@index([nextCheckAt])
+  @@map("publinn_subscriptions")
 }
 
 // The latest password reset link of a user. A new request replaces the row, using

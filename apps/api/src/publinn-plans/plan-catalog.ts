@@ -10,6 +10,8 @@ export const PLAN_FEATURES = [
 export type PlanFeature = (typeof PLAN_FEATURES)[number];
 
 const text = z.string().trim().min(1, 'Write a text here');
+const PRICE =
+  "Use a number such as 19 or 19.5 (0 for free, else at least 1), or 'contact'";
 const planSchema = z.strictObject({
   id: z
     .string()
@@ -17,8 +19,13 @@ const planSchema = z.strictObject({
   name: text,
   description: text,
   monthlyPrice: z.union(
-    [z.number().min(0).multipleOf(0.01), z.literal('contact')],
-    "Use a number such as 19 or 19.5, or 'contact'",
+    [
+      z.literal(0),
+      // Stripe refuses payments of a few cents.
+      z.number().min(1, PRICE).max(100_000, PRICE).multipleOf(0.01, PRICE),
+      z.literal('contact'),
+    ],
+    PRICE,
   ),
   subscribers: z.union(
     [z.number().int().positive().max(2_147_483_647), z.literal('custom')],
@@ -35,12 +42,16 @@ const catalogSchema = z
   .strictObject({
     currency: z.string().refine((code) => {
       try {
-        new Intl.NumberFormat('en-US', { style: 'currency', currency: code });
-        return /^[A-Z]{3}$/.test(code);
+        const { maximumFractionDigits } = new Intl.NumberFormat('en-US', {
+          style: 'currency',
+          currency: code,
+        }).resolvedOptions();
+        // Stripe counts in cents; money without them would be charged 100 times too much.
+        return /^[A-Z]{3}$/.test(code) && maximumFractionDigits === 2;
       } catch {
         return false;
       }
-    }, 'Use a currency code such as USD'),
+    }, 'Use a currency code with cents, such as USD'),
     startPlan: z.string(),
     warnAtPercent: z.number().min(1).max(100),
     plans: z.array(planSchema).min(1),
@@ -93,6 +104,14 @@ export interface AccountPlan {
   allows: (feature: PlanFeature) => boolean;
 }
 
+/** A plan people can pay for, with the price from the file. */
+export interface PlanForSale {
+  id: string;
+  name: string;
+  priceCents: number;
+  currency: string;
+}
+
 export type SubscriberState = 'ok' | 'near' | 'reached' | 'over';
 
 const count = (value: number) => value.toLocaleString('en-US');
@@ -119,6 +138,62 @@ export class PlanCatalog {
 
   ids() {
     return this.file.plans.map(({ id }) => id);
+  }
+
+  /** The plan of accounts that pay nothing and were given nothing. */
+  isStart(id: string) {
+    return id === this.file.startPlan;
+  }
+
+  startPlan() {
+    return { id: this.file.startPlan, name: this.nameOf(this.file.startPlan) };
+  }
+
+  /** What people can pay for by themselves, or null: free, on request, or a limit per account. */
+  forSale(id: string): PlanForSale | null {
+    const plan = this.file.plans.find((p) => p.id === id);
+    if (
+      !plan ||
+      this.isStart(id) ||
+      typeof plan.monthlyPrice !== 'number' ||
+      plan.monthlyPrice === 0 ||
+      plan.subscribers === 'custom'
+    )
+      return null;
+    return {
+      id,
+      name: plan.name,
+      priceCents: Math.round(plan.monthlyPrice * 100),
+      currency: this.file.currency,
+    };
+  }
+
+  /** Larger means later in the file, whatever the prices are. */
+  isLarger(id: string, than: string) {
+    const ids = this.ids();
+    return ids.indexOf(id) > ids.indexOf(than);
+  }
+
+  nameOf(id: string) {
+    return this.file.plans.find((plan) => plan.id === id)?.name ?? id;
+  }
+
+  /** What an owner should know before moving to another plan. */
+  changeNotes(from: AccountPlan, to: AccountPlan, used: number) {
+    const lost = PLAN_FEATURES.filter((f) => from.allows(f) && !to.allows(f));
+    const limit = to.subscriberLimit;
+    return [
+      ...(limit !== null && used > limit
+        ? [
+            `You have ${count(used)} subscribers, but ${to.name} holds up to ${count(limit)}. Emails to your readers will pause until you remove some or upgrade.`,
+          ]
+        : []),
+      ...(lost.length
+        ? [
+            `${to.name} doesn’t include: ${lost.map((f) => this.file.words.features[f]).join(', ')}. What you already use keeps working, but you can’t add more.`,
+          ]
+        : []),
+    ];
   }
 
   /** Whether each account on this plan gets its own subscriber limit. */
@@ -207,7 +282,7 @@ export class PlanCatalog {
         price:
           plan.monthlyPrice === 'contact'
             ? words.contactPrice
-            : price(plan.monthlyPrice, currency),
+            : money(Math.round(plan.monthlyPrice * 100), currency),
         /** False: the price is not a number, people ask for it. */
         monthly: plan.monthlyPrice !== 'contact',
         subscribers: this.subscribersText(plan),
@@ -227,12 +302,12 @@ export class PlanCatalog {
   }
 }
 
-const price = (value: number, currency: string) =>
+export const money = (cents: number, currency: string) =>
   new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency,
-    ...(Number.isInteger(value) && { minimumFractionDigits: 0 }),
-  }).format(value);
+    ...(cents % 100 === 0 && { minimumFractionDigits: 0 }),
+  }).format(cents / 100);
 
 /** "plans → Lite → monthlyPrice", so nobody has to count the plans. */
 function where(raw: unknown, path: PropertyKey[]) {
