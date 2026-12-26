@@ -1,6 +1,10 @@
 import { Module } from '@nestjs/common';
 import { PublinnPlansModule } from '../publinn-plans/publinn-plans.module.js';
-import { PublinnWebhookController } from './publinn-billing.controller.js';
+import {
+  PublinnBillingController,
+  PublinnWebhookController,
+} from './publinn-billing.controller.js';
+import { PublinnBillingService } from './publinn-billing.service.js';
 import { PublinnStripe } from './publinn-stripe.js';
 import { PublinnSubscriptionsService } from './publinn-subscriptions.service.js';
 
@@ -10,13 +14,17 @@ import { PublinnSubscriptionsService } from './publinn-subscriptions.service.js'
  */
 @Module({
   imports: [PublinnPlansModule],
-  providers: [PublinnStripe, PublinnSubscriptionsService],
-  exports: [PublinnStripe, PublinnSubscriptionsService],
+  providers: [
+    PublinnStripe,
+    PublinnSubscriptionsService,
+    PublinnBillingService,
+  ],
+  exports: [PublinnStripe, PublinnSubscriptionsService, PublinnBillingService],
 })
 export class PublinnBillingModule {}
 
 @Module({
   imports: [PublinnBillingModule],
-  controllers: [PublinnWebhookController],
+  controllers: [PublinnBillingController, PublinnWebhookController],
 })
 export class PublinnBillingApiModule {}

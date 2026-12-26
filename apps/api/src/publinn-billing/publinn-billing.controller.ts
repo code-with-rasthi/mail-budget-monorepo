@@ -1,8 +1,64 @@
-import { Controller, Headers, HttpCode, Post, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Header,
+  Headers,
+  HttpCode,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Request } from 'express';
-import { Public } from '../auth/auth.decorators.js';
+import { z } from 'zod';
+import { CurrentUser, Public } from '../auth/auth.decorators.js';
+import type { AuthUser } from '../auth/token.service.js';
+import { PublinnBillingService } from './publinn-billing.service.js';
 import { PublinnStripe } from './publinn-stripe.js';
 import { PublinnSubscriptionsService } from './publinn-subscriptions.service.js';
+
+// No amount: the price always comes from the plans file.
+const planSchema = z.strictObject({ planId: z.string().min(1).max(100) });
+/**
+ * What the signed-in person pays Publinn. Not under a publication, because the plan belongs
+ * to the account: nobody can name another account here, and someone who gave their last
+ * publication away can still stop paying. Buying needs a publication of their own.
+ */
+@Controller('account/publinn-billing')
+@UseGuards(ThrottlerGuard)
+@Throttle({
+  default: {
+    limit: 40,
+    ttl: 60_000,
+    getTracker: (req) => (req.user as AuthUser).id,
+  },
+})
+export class PublinnBillingController {
+  constructor(private readonly billing: PublinnBillingService) {}
+
+  @Post('checkout')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  checkout(
+    @CurrentUser() { id }: AuthUser,
+    @Body({ schema: planSchema }) { planId }: z.infer<typeof planSchema>,
+  ) {
+    return this.billing.checkout(id, planId);
+  }
+
+  @Post('refresh')
+  @HttpCode(200)
+  refresh(@CurrentUser() { id }: AuthUser) {
+    return this.billing.refresh(id);
+  }
+
+  @Post('portal')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  portal(@CurrentUser() { id }: AuthUser) {
+    return this.billing.portal(id);
+  }
+}
 
 /**
  * Stripe calls this about Publinn's own account. It has its own address and secret, apart
