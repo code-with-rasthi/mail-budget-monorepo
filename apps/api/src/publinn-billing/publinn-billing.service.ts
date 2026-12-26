@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { apiError } from '../common/errors.js';
@@ -7,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import {
   GIVES_PLAN,
   planAction,
+  type PlanAction,
 } from '../publinn-plans/account-billing.js';
 import { money, type PlanForSale } from '../publinn-plans/plan-catalog.js';
 import {
@@ -16,6 +18,7 @@ import {
   type PublinnPlansSettings,
 } from '../publinn-plans/publinn-plans.service.js';
 import { PublinnStripe } from './publinn-stripe.js';
+import type { PublinnSubscriptionState } from './publinn-subscription-state.js';
 import {
   PAGE_OPEN_MS,
   PublinnSubscriptionsService,
@@ -24,6 +27,8 @@ import {
 const SETTINGS = '/dashboard/settings?tab=billing';
 /** After this, a request that never heard back from Stripe is over. */
 const ANSWER_MS = 2 * 60_000;
+/** How long the amount in the confirmation stays valid. */
+const QUOTE_SECONDS = 15 * 60;
 
 const conflict = (code: string, message: string) =>
   apiError(409, code, message);
@@ -39,6 +44,17 @@ const planUnavailable = () =>
   );
 const alreadyPaying = () =>
   conflict('already_paying', 'You already have a paid plan.');
+
+/** What an owner is about to agree to. */
+interface Offer {
+  action: Exclude<PlanAction, 'buy'>;
+  plan: PlanForSale | null; // null: back to the start plan
+  state: PublinnSubscriptionState;
+  prorationDate: number;
+  amountDue: number;
+  /** Null: at once. */
+  startsAt: Date | null;
+}
 
 /**
  * Buying, changing and stopping a Publinn plan. Every method is about the signed-in person's
@@ -196,6 +212,109 @@ export class PublinnBillingService {
     return { paid: !!running && GIVES_PLAN.includes(running.status) };
   }
 
+  /** What changes, when, and what it costs now. `quote` goes back with the confirmation. */
+  async preview(userId: string, planId: string) {
+    return this.alone(userId, async () => {
+      const now = Math.floor(Date.now() / 1000);
+      const offer = await this.offer(userId, planId, now);
+      const { plan, state, action, amountDue, startsAt } = offer;
+      const { to, notes } = await this.plans.compare(userId, planId);
+      return {
+        action,
+        planName: to.name,
+        payNow: action === 'upgrade' ? money(amountDue, plan!.currency) : null,
+        price: plan && money(plan.priceCents, plan.currency),
+        startsAt,
+        renewsAt: state.copy.currentPeriodEnd,
+        notes,
+        // The random part makes each look its own request to Stripe, so trying again after a
+        // declined card never gets the old answer.
+        quote: quoteOf(offer, randomBytes(8).toString('hex')),
+      };
+    });
+  }
+
+  /** Does what the preview said. Refuses when anything in it changed since. */
+  async change(userId: string, planId: string, quote: string) {
+    return this.alone(userId, async () => {
+      const [date, nonce] = quote.split('.');
+      const prorationDate = Number(date);
+      const age = Date.now() / 1000 - prorationDate;
+      const changed = () =>
+        conflict(
+          'quote_changed',
+          'Something changed since you opened this. Please look at it again.',
+        );
+      if (!(age > -5 && age < QUOTE_SECONDS)) throw changed();
+      const offer = await this.offer(userId, planId, prorationDate);
+      if (quoteOf(offer, nonce) !== quote) throw changed();
+      const { action, plan, state } = offer;
+      if (action === 'upgrade')
+        return this.upgrade(state, plan!, prorationDate, quote);
+
+      // An upgrade that still waits for its payment is over.
+      if (state.copy.pendingPlanId)
+        await this.stripe.voidOpenInvoices(state.id);
+      if (action === 'downgrade') await this.stripe.changeLater(state, plan!);
+      // This month was never paid, so there is no paid time left to wait for.
+      else if (state.copy.status === 'PAST_DUE')
+        await this.stripe.end(state.id);
+      else {
+        if (state.scheduleId) await this.stripe.release(state.scheduleId);
+        await this.stripe.cancelLater(state.id);
+      }
+      await this.subscriptions.sync(state.id);
+      return { payUrl: null };
+    });
+  }
+
+  private async upgrade(
+    state: PublinnSubscriptionState,
+    plan: PlanForSale,
+    prorationDate: number,
+    quote: string,
+  ) {
+    await this.stripe.upgrade(
+      state,
+      plan,
+      prorationDate,
+      `${state.id}:${quote}`,
+    );
+    const after = await this.subscriptions.sync(state.id);
+    if (after?.planId === plan.id) return { payUrl: null };
+    const invoice = after?.copy.pendingPlanId ? after.openInvoice : null;
+    if (invoice?.url && (await this.stripe.needsConfirmation(invoice.id)))
+      return { payUrl: invoice.url };
+    // Declined. Nothing stays open, so a later try starts fresh.
+    await this.stripe.voidOpenInvoices(state.id);
+    await this.subscriptions.sync(state.id);
+    throw apiError(
+      402,
+      'payment_failed',
+      'Your card was declined, so nothing changed. Update your card and try again.',
+    );
+  }
+
+  /** Undoes a cancellation or a smaller plan that hasn't started. */
+  async keep(userId: string) {
+    return this.alone(userId, async () => {
+      const state = await this.current(userId);
+      if (state.copy.nextPlanId && state.scheduleId)
+        await this.stripe.release(state.scheduleId);
+      if (state.copy.cancelsAt) await this.stripe.undoCancel(state.id);
+      await this.subscriptions.sync(state.id);
+    });
+  }
+
+  /** Stripe's page for the payment that is open: a failed one, or an upgrade to confirm. */
+  async pay(userId: string) {
+    this.requireReady();
+    const { openInvoice } = await this.current(userId);
+    if (!openInvoice?.url)
+      throw conflict('nothing_to_pay', 'There is nothing to pay right now.');
+    return { url: openInvoice.url };
+  }
+
   /** The card and the invoices, on Stripe's own page. Also for whoever stopped paying. */
   async portal(userId: string) {
     this.requireReady();
@@ -271,6 +390,47 @@ export class PublinnBillingService {
     await this.subscriptions.closeCheckout(open.id);
   }
 
+  private async offer(
+    userId: string,
+    planId: string,
+    prorationDate: number,
+  ): Promise<Offer> {
+    const { catalog } = this.settings;
+    const state = await this.current(userId);
+    const account = await this.plans.account(userId);
+    const action = planAction(catalog, account, planId);
+    if (!action || action === 'buy') throw planUnavailable();
+    const plan = action === 'cancel' ? null : catalog.forSale(planId);
+    let amountDue = 0;
+    if (action === 'upgrade') {
+      // Left over from a smaller plan that has started since. It would undo this change.
+      if (state.scheduleId) await this.stripe.release(state.scheduleId);
+      amountDue = await this.stripe.previewUpgrade(state, plan!, prorationDate);
+    }
+    const atOnce =
+      action === 'upgrade' ||
+      (action === 'cancel' && state.copy.status === 'PAST_DUE');
+    return {
+      action,
+      plan,
+      state,
+      prorationDate,
+      amountDue,
+      startsAt: atOnce ? null : state.copy.currentPeriodEnd,
+    };
+  }
+
+  /** The running subscription, read from Stripe now, so old data decides nothing. */
+  private async current(userId: string) {
+    const none = () =>
+      conflict('not_paying', 'You don’t have a paid plan right now.');
+    const running = await this.subscriptions.findRunning(userId);
+    if (!running) throw none();
+    const state = await this.subscriptions.sync(running.stripeSubscriptionId);
+    if (!state || !GIVES_PLAN.includes(state.copy.status)) throw none();
+    return state;
+  }
+
   private async customer(userId: string) {
     const find = () =>
       this.prisma.publinnCustomer.findUnique({ where: { userId } });
@@ -288,6 +448,33 @@ export class PublinnBillingService {
     return (await find())!.stripeCustomerId;
   }
 
+  /** One change at a time per account, without a database transaction open while Stripe answers. */
+  private async alone<T>(userId: string, work: () => Promise<T>) {
+    this.requireReady();
+    const busyUntil = new Date(Date.now() + 3 * 60_000);
+    const { count } = await this.prisma.publinnCustomer.updateMany({
+      where: {
+        userId,
+        OR: [{ busyUntil: null }, { busyUntil: { lt: new Date() } }],
+      },
+      data: { busyUntil },
+    });
+    if (!count) {
+      const paying = await this.subscriptions.findRunning(userId);
+      throw paying
+        ? busy()
+        : conflict('not_paying', 'You don’t have a paid plan right now.');
+    }
+    try {
+      return await work();
+    } finally {
+      await this.prisma.publinnCustomer.updateMany({
+        where: { userId, busyUntil },
+        data: { busyUntil: null },
+      });
+    }
+  }
+
   private requireReady() {
     if (!this.settings.enabled || !this.settings.paymentsReady)
       throw apiError(
@@ -296,4 +483,23 @@ export class PublinnBillingService {
         'You can’t change your plan here yet. Upgrades open soon.',
       );
   }
+}
+
+/** Changes whenever the owner would pay something else, get something else, or at another time. */
+function quoteOf(offer: Offer, nonce: string) {
+  const { action, plan, state, prorationDate, amountDue, startsAt } = offer;
+  const seen = [
+    action,
+    plan?.id,
+    plan?.priceCents,
+    plan?.currency,
+    state.id,
+    state.copy.priceCents,
+    amountDue,
+    startsAt?.getTime(),
+    prorationDate,
+    nonce,
+  ];
+  const hash = createHash('sha256').update(JSON.stringify(seen)).digest('hex');
+  return `${prorationDate}.${nonce}.${hash.slice(0, 32)}`;
 }
