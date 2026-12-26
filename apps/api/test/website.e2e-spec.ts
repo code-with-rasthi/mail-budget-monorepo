@@ -1126,7 +1126,7 @@ describe('Website (e2e)', () => {
       .expect(header, publishedPath)
       .expect(
         'Access-Control-Expose-Headers',
-        'X-Subscriber-Onboarding-Path, X-Subscriber-Onboarding-Token',
+        'X-Subscriber-Onboarding-Path, X-Subscriber-Onboarding-Token, X-Subscriber-Checkout-Token',
       );
     await subscribe(email).expect(204).expect(header, publishedPath);
     expect(

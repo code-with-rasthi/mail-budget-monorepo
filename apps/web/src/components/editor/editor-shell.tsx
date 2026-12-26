@@ -57,7 +57,8 @@ import type { NewsletterData } from "@/puck/newsletter/model";
 import { EditorIcon } from "./editor-icon";
 import { SiteAppearanceInspectorContext } from "./site-appearance-context";
 import { saveSiteAppearance, siteAppearance } from "@/puck/website/site-appearance";
-import { EditorSidebar, NavigationRail } from "./editor-sidebar";
+import { EditorSidebar, NavigationRail, PhonePanelBar } from "./editor-sidebar";
+import { useEditorPanels } from "./phone-panels";
 import { EditorDragProvider } from "./editor-drag";
 import { planElementDrop } from "./layer-drop";
 import {
@@ -379,7 +380,7 @@ function EditorInterface({
   } = api;
   const editingModal = websiteTarget === SIGN_IN_MODAL;
   const [tab, setTab] = useState<EditorTab>(editingModal ? "modals" : "pages");
-  const [panelOpen, setPanelOpen] = useState(true);
+  const panels = useEditorPanels();
   const [device, setDevice] = useState<WebsiteDevice | "phone">("desktop");
   const [zoom, setZoom] = useState(mode === "newsletter" ? "100%" : "Fit");
   const [fitZoom, setFitZoom] = useState(1);
@@ -592,10 +593,11 @@ function EditorInterface({
 
   function selectTab(next: EditorTab) {
     setTab(next);
-    setPanelOpen(true);
+    panels.setSide(true);
   }
   function showPageSettings() {
     selectTab("pages");
+    panels.setSettings(true);
     dispatch({
       type: "setUi",
       ui: { itemSelector: null },
@@ -857,7 +859,8 @@ function EditorInterface({
           }
         >
           <div
-            className={`${styles.shell} ${!email ? styles.websiteShell : ""} ${!panelOpen ? styles.panelCollapsed : ""}`}
+            className={`${styles.shell} ${!email ? styles.websiteShell : ""} ${!panels.phone && !panels.open.side ? styles.panelCollapsed : ""}`}
+            data-phone-panel={panels.phonePanel}
           >
             <Link
               href={remote ? publicationWebsiteHref(remote.publicationId) : "/"}
@@ -897,14 +900,14 @@ function EditorInterface({
               </div>
               <button
                 type="button"
-                className={`${styles.panelToggle} ${!panelOpen ? styles.panelToggleClosed : ""}`}
+                className={`${styles.panelToggle} ${!panels.open.side ? styles.panelToggleClosed : ""}`}
                 aria-label={
-                  panelOpen ? "Collapse side panel" : "Expand side panel"
+                  panels.open.side ? "Collapse side panel" : "Expand side panel"
                 }
-                aria-expanded={panelOpen}
+                aria-expanded={panels.open.side}
                 aria-controls="editor-side-panel"
-                onClick={() => setPanelOpen(!panelOpen)}
-                title={panelOpen ? "Collapse side panel" : "Expand side panel"}
+                onClick={() => panels.setSide(!panels.open.side)}
+                title={panels.open.side ? "Collapse side panel" : "Expand side panel"}
               >
                 <EditorIcon name="panel" size={18} />
               </button>
@@ -951,8 +954,17 @@ function EditorInterface({
               </button>
               </>}
             </div>
-            <NavigationRail tab={tab} panelOpen={panelOpen} onTab={selectTab} websiteModals={!email} />
-            {panelOpen && (
+            <NavigationRail
+              tab={tab}
+              panels={panels}
+              websiteModals={!email}
+              onTab={(next) => {
+                if (panels.phone && tab === next && panels.open.side) panels.setSide(false);
+                else selectTab(next);
+              }}
+            />
+            <PhonePanelBar panels={panels} />
+            {panels.open.side && (
               <EditorSidebar
                 tab={tab}
                 mode={mode}

@@ -6,7 +6,10 @@ import { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
 import type { MemberRole } from '../src/generated/prisma/client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { PlanCatalog } from '../src/publinn-plans/plan-catalog.js';
+import { PUBLINN_PLANS } from '../src/publinn-plans/publinn-plans.service.js';
 import { setupApp } from '../src/setup.js';
+import { testPlans } from './publinn-test-plans.js';
 
 const runId = `r${Date.now().toString(36)}`;
 const origin = process.env.WEB_ORIGIN ?? 'http://localhost:3000';
@@ -132,6 +135,20 @@ const ROUTES: [Level, Method, string, object?][] = [
   ['admins', 'get', '/invitations'],
   ['admins', 'post', '/invitations', {}],
   ['admins', 'delete', `/invitations/${NOWHERE}`],
+  // Paid plans and the owner's Stripe account
+  ['admins', 'get', '/payments'],
+  ['admins', 'get', '/payments/overview'],
+  ['admins', 'get', '/payments/history'],
+  ['owner', 'get', '/payments/payout'],
+  ['owner', 'post', '/payments/connect', { country: 'nowhere' }],
+  ['admins', 'get', '/paid-plans'],
+  ['admins', 'post', '/paid-plans', { monthlyCents: 'free' }],
+  ['admins', 'patch', `/paid-plans/${NOWHERE}`, { name: 'x' }],
+  ['admins', 'post', `/paid-plans/${NOWHERE}/live`],
+  ['admins', 'post', `/paid-plans/${NOWHERE}/draft`],
+  ['admins', 'delete', `/paid-plans/${NOWHERE}`],
+  // The owner's Publinn plan
+  ['members', 'get', '/publinn-plan'],
   ['owner', 'post', '/transfer-ownership', { userId: NOWHERE }],
 ];
 
@@ -154,6 +171,13 @@ describe('What each role can do (e2e)', () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideGuard(ThrottlerGuard)
       .useValue({ canActivate: () => true })
+      // Plans switched on, with one that allows everything these routes need.
+      .overrideProvider(PUBLINN_PLANS)
+      .useValue({
+        enabled: true,
+        contactEmail: null,
+        catalog: new PlanCatalog({ ...testPlans(), startPlan: 'tree' }),
+      })
       .compile();
     app = setupApp(moduleRef.createNestApplication());
     await app.init();

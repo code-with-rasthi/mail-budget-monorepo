@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, type ReactNode, type ButtonHTMLAttributes } from "react";
+import { useEffect, useEffectEvent, useRef, type ReactNode, type ComponentPropsWithRef } from "react";
 import { Icon } from "./icon";
 import s from "./dashboard.module.css";
 export function Button({
@@ -7,7 +7,7 @@ export function Button({
   variant = "secondary",
   className = "",
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & {
+}: ComponentPropsWithRef<"button"> & {
   variant?: "primary" | "secondary" | "danger" | "ghost" | "soft";
 }) {
   return (
@@ -16,6 +16,35 @@ export function Button({
     </button>
   );
 }
+
+export type ToastMessage = { title: string; detail?: string; tone?: "success" | "info" | "error" };
+
+export function Toast({ message, placement = "bottom-right", dismissAfterMs, onDismiss }: {
+  message: ToastMessage;
+  placement?: "bottom-right" | "top-right";
+  dismissAfterMs?: number;
+  onDismiss: (message: ToastMessage) => void;
+}) {
+  const { title, detail, tone = "success" } = message;
+  const dismiss = useEffectEvent(onDismiss);
+
+  useEffect(() => {
+    if (dismissAfterMs === undefined) return;
+    const timer = window.setTimeout(() => dismiss(message), dismissAfterMs);
+    return () => window.clearTimeout(timer);
+  }, [dismissAfterMs, message]);
+
+  return (
+    <div className={s.toast} data-placement={placement} data-tone={tone} role="status">
+      <span className={s.toastIcon}><Icon name={tone === "success" ? "check" : "info"} size={17} /></span>
+      <p>{title}{detail && <small>{detail}</small>}</p>
+      <Button variant="ghost" aria-label="Dismiss notification" onClick={() => onDismiss(message)}>
+        <Icon name="close" size={16} />
+      </Button>
+    </div>
+  );
+}
+
 export function Badge({ children, status }: { children?: ReactNode; status: string }) {
   return (
     <span className={s.badge} data-status={status}>
@@ -45,11 +74,13 @@ export function Search({
   onChange,
   placeholder = "Search…",
   label,
+  disabled = false,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   label?: string;
+  disabled?: boolean;
 }) {
   return (
     <div className={s.search}>
@@ -57,12 +88,13 @@ export function Search({
       <input
         aria-label={label ?? placeholder}
         type="search"
+        disabled={disabled}
         value={value}
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
       />
       {value && (
-        <button type="button" aria-label="Clear search" onClick={() => onChange("")}>
+        <button type="button" aria-label="Clear search" disabled={disabled} onClick={() => onChange("")}>
           <Icon name="close" size={14} />
         </button>
       )}
@@ -155,12 +187,14 @@ export function Pagination({
 }
 export function Modal({
   title,
+  subtitle,
   children,
   onClose,
   wide = false,
   className = "",
 }: {
   title: string;
+  subtitle?: ReactNode;
   children: ReactNode;
   onClose: () => void;
   wide?: boolean;
@@ -202,7 +236,7 @@ export function Modal({
       }}
     >
       <div className={s.dialogHeader}>
-        <h2>{title}</h2>
+        {subtitle ? <div className={s.dialogHeading}><h2>{title}</h2>{subtitle}</div> : <h2>{title}</h2>}
         <Button variant="ghost" aria-label="Close dialog" onClick={onClose}>
           <Icon name="close" />
         </Button>

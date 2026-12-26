@@ -39,6 +39,7 @@ export type Segment = {
   recalculateAfter: string | null;
   _count: { members: number };
   openRate?: number | null;
+  monthlyChange?: number | null;
   lastEmailedAt?: string | null;
 };
 export type SegmentOverview = {
@@ -48,8 +49,10 @@ export type SegmentOverview = {
   openRate: number | null;
   clickRate: number | null;
   clickToOpenRate: number | null;
+  allReaders?: { openRate?: number | null; clickRate?: number | null } | null;
 };
 export type SegmentMember = PublicationSubscriber & {
+  avatarUrl?: string | null;
   tags: string[];
   clicks: number | null;
   opens: number | null;
@@ -73,13 +76,17 @@ export type SegmentPreview = {
   sample: Pick<SegmentMember, "id" | "name" | "email" | "clicks">[];
   next: string | null;
 };
+/** A preview with the reader columns, and on request the rates, of a saved segment. */
+export type SegmentReaderPreview = Omit<SegmentPreview, "sample"> &
+  Partial<Pick<SegmentOverview, "openRate" | "clickRate" | "allReaders">> & { sample: SegmentMember[] };
 export type SegmentInput = {
   name: string;
   description: string;
   type?: SegmentType;
   rules?: SegmentRules;
-  version?: number;
 };
+
+export type SegmentPatch = Partial<SegmentInput> & { version: number };
 
 const segments = (publicationId: string) => "/publications/" + publicationId + "/segments";
 
@@ -93,7 +100,7 @@ export async function listSegments(publicationId: string) {
   if (!useSegmentsApi) return demoList(publicationId);
   return api<Segment[]>(segments(publicationId));
 }
-export async function getSegment(publicationId: string, id: string) {
+export async function getSegment(publicationId: string, id: string): Promise<SegmentOverview> {
   if (!useSegmentsApi) return demoOverview(publicationId, id);
   return api<SegmentOverview>(segments(publicationId) + "/" + id);
 }
@@ -114,21 +121,34 @@ export async function getSegmentMembers(
     segments(publicationId) + "/" + id + "/members?" + params,
   );
 }
+type PreviewPage = { after?: string; limit: number };
 export async function previewSegment(
   publicationId: string,
   rules: SegmentRules,
-  page?: { after?: string; limit: number },
-) {
+  page?: PreviewPage,
+): Promise<SegmentPreview> {
   if (!useSegmentsApi) return demoPreview(publicationId, rules, page);
+  return api<SegmentPreview>(previewUrl(publicationId, page), { method: "POST", body: rules });
+}
+/** The matches as a saved segment shows them. `full` also measures their rates, so ask for it once. */
+export async function previewSegmentReaders(
+  publicationId: string,
+  rules: SegmentRules,
+  page: PreviewPage & { detail: "readers" | "full" },
+): Promise<SegmentReaderPreview> {
+  if (!useSegmentsApi) return demoPreview(publicationId, rules, page);
+  return api<SegmentReaderPreview>(previewUrl(publicationId, page), { method: "POST", body: rules });
+}
+function previewUrl(publicationId: string, page?: PreviewPage & { detail?: string }) {
   const query = new URLSearchParams();
   if (page) query.set("limit", String(page.limit));
   if (page?.after) query.set("after", page.after);
-  return api<SegmentPreview>(segments(publicationId) + "/preview" + (page ? "?" + query : ""), {
-    method: "POST",
-    body: rules,
-  });
+  if (page?.detail) query.set("detail", page.detail);
+  return segments(publicationId) + "/preview" + (page ? "?" + query : "");
 }
-export async function saveSegment(publicationId: string, body: SegmentInput, id?: string) {
+export function saveSegment(publicationId: string, body: SegmentInput): Promise<Segment>;
+export function saveSegment(publicationId: string, body: SegmentPatch, id: string): Promise<Segment>;
+export async function saveSegment(publicationId: string, body: SegmentInput | SegmentPatch, id?: string) {
   if (!useSegmentsApi) return demoSave(publicationId, body, id);
   return api<Segment>(segments(publicationId) + (id ? "/" + id : ""), {
     method: id ? "PATCH" : "POST",

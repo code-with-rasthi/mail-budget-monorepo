@@ -1,20 +1,23 @@
 "use client";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useDashboard } from "@/dashboard/store";
-import { can, canOpen, navigationFor, pageTitle } from "@/dashboard/access";
+import { can, canOpen, isUnavailable, navigationFor, pageTitle } from "@/dashboard/access";
 import type { Publication } from "@/dashboard/model";
 import { postEditorHref, usePosts } from "@/dashboard/posts-api";
 import { accountInitials, useAccount } from "@/dashboard/account";
-import { NoAccess } from "./no-access";
+import { NoAccess, NotAvailable } from "./no-access";
 import { PostComposer } from "./posts";
+import { PublinnPlanProvider } from "./publinn-plan";
 import { newSegmentPath, segmentPath } from "./segment-shared";
 import { Icon } from "./icon";
-import { Button, Modal, Search } from "./ui";
+import { Button, Modal, Search, Toast } from "./ui";
 import s from "./dashboard.module.css";
 
 const subscribersPath = "/dashboard/subscribers";
+const paidPlansPath = "/dashboard/paid-plans";
 const segmentsLink = { label: "Segments", href: segmentPath };
 
 function PublicationAvatar({ publication }: { publication: Publication }) {
@@ -214,6 +217,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     "/dashboard": s.overviewMain,
     "/dashboard/posts": s.postsMain,
     [subscribersPath]: s.postsMain,
+    [paidPlansPath]: s.paidPlansMain,
     "/dashboard/website": s.websiteMain,
     "/dashboard/messages": s.settingsMain,
     "/dashboard/web-templates": s.webTemplatesMain,
@@ -301,7 +305,9 @@ export function DashboardShell({ children }: { children: ReactNode }) {
                   aria-current={pathname === link.href ? "page" : undefined}
                   onClick={() => mobile.current?.close()}
                 >
-                  <Icon name={link.icon} size={17} />
+                  {link.href === paidPlansPath && pathname === paidPlansPath ? (
+                    <Image src="/plan-icons/active-plan-icon.svg" alt="" width={18} height={18} unoptimized />
+                  ) : <Icon name={link.icon} size={17} />}
                   <span>{link.label}</span>
                 </Link>
               ))}
@@ -393,20 +399,12 @@ export function DashboardShell({ children }: { children: ReactNode }) {
         </header>
         <main id="dashboard-content" className={s.content} tabIndex={-1}>
           <div key={publication.id}>
-            {allowed ? children : <NoAccess publication={publication} />}
+            {allowed ? <PublinnPlanProvider publication={publication}>{children}</PublinnPlanProvider> : isUnavailable(publication, pathname) ? <NotAvailable /> : <NoAccess publication={publication} />}
           </div>
         </main>
       </div>
       {notification && !notification.path && (
-        <div className={s.toast} role="status">
-          <span className={s.toastIcon}>
-            <Icon name="check" size={17} />
-          </span>
-          <p>{notification.message}</p>
-          <Button variant="ghost" aria-label="Dismiss notification" onClick={dismiss}>
-            <Icon name="close" size={16} />
-          </Button>
-        </div>
+        <Toast message={{ title: notification.message }} onDismiss={dismiss} />
       )}
       {newPost && <PostComposer onClose={() => setNewPost(false)} />}{" "}
       {searchOpen && (

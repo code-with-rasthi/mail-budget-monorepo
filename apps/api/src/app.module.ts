@@ -17,8 +17,11 @@ import { FormsModule } from './forms/forms.module.js';
 import { ImportsModule } from './imports/imports.module.js';
 import { HealthModule } from './health/health.module.js';
 import { MembersModule } from './members/members.module.js';
+import { PaymentsModule } from './payments/payments.module.js';
 import { PostsModule } from './posts/posts.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { PublinnBillingApiModule } from './publinn-billing/publinn-billing.module.js';
+import { PublinnPlansModule } from './publinn-plans/publinn-plans.module.js';
 import { PublicationsModule } from './publications/publications.module.js';
 import { PublicSitesModule } from './public-sites/public-sites.module.js';
 import { SegmentsModule } from './segments/segments.module.js';
@@ -52,6 +55,9 @@ import { WebsiteModule } from './website/website.module.js';
     EmailModule,
     SubscribersModule,
     SegmentsModule,
+    PaymentsModule,
+    PublinnPlansModule,
+    PublinnBillingApiModule,
     ImportsModule,
   ],
   providers: [

@@ -4,14 +4,33 @@ import { renderNewsletter } from "../puck/newsletter/render.ts";
 import { hasUnsubscribe } from "../puck/newsletter/widgets.ts";
 import type { EmailFooterPublication } from "../puck/newsletter/footer";
 import { visibleEmailBlocks, type EmailMasthead } from "../puck/newsletter/masthead.ts";
+import { audienceBlocker, type CampaignAudience, type CampaignAudienceStatus, type CampaignTier } from "../dashboard/campaign-audience-model.ts";
 
-export const EMAIL_AUDIENCES = {
-  EVERYONE: "All readers",
-  FREE: "Free readers",
-  PAID: "Paid readers",
+export type EmailAudience = CampaignTier;
+
+export const POST_DESTINATIONS = {
+  both: "Website and email",
+  email: "Email only",
+  web: "Web only",
 } as const;
 
-export type EmailAudience = keyof typeof EMAIL_AUDIENCES;
+export type PostDestination = keyof typeof POST_DESTINATIONS;
+
+/** Posts go to both places unless a channel is switched off. */
+export function postDestination({ publishOnWeb, sendEmail }: Pick<ArticleDocument, "publishOnWeb" | "sendEmail">): PostDestination {
+  return sendEmail === false ? "web" : publishOnWeb === false ? "email" : "both";
+}
+
+export function destinationChannels(destination: PostDestination) {
+  return { publishOnWeb: destination !== "email", sendEmail: destination !== "web" };
+}
+
+export function sendBlocker(draft: { saveError?: string; saving?: boolean }, audience?: CampaignAudienceStatus): ReturnType<typeof audienceBlocker> {
+  if (draft.saveError) return { message: "Your latest changes aren’t saved, so this email can’t go out." };
+  if (draft.saving) return { message: "Saving your latest changes…", pending: true };
+  return audience && audienceBlocker(audience);
+}
+
 export type EmailDispatch = { audience: EmailAudience; warningsAccepted: boolean } & (
   { when: "now" } | { when: "later"; scheduledAt: string; timeZone: string }
 );
@@ -28,7 +47,7 @@ export type EmailDeliveryStatus = {
   message?: string;
   /** What was sent, which the open draft may no longer match. */
   subject?: string;
-  audience?: EmailAudience;
+  audience?: CampaignAudience;
   /** It failed before anyone was emailed, so the post can be sent again from the start. */
   canStartOver?: boolean;
 };
@@ -100,7 +119,7 @@ export function reviewEmail(design: NewsletterDesign, article: ArticleDocument, 
       fix: { label: "Show me", blockId: linkIssues[0]?.blockId },
     } : {
       kind: "links", tone: "pass", title: `${anchors.length} ${anchors.length === 1 ? "link address" : "link addresses"} checked`,
-      detail: "Link addresses are valid. Check destinations in preview.",
+      detail: "Address format checked. Open the preview to check where they go.",
     },
     result.subject.trim() && result.preheader.trim() ? {
       kind: "envelope", tone: "pass", title: "Subject and preview text are set", detail: result.subject,
@@ -113,7 +132,7 @@ export function reviewEmail(design: NewsletterDesign, article: ArticleDocument, 
       kind: "pictures", tone: "warning", title: pictures.length === 1 ? "One picture has no description" : `${pictures.length} pictures have no description`,
       detail: pictures[0].name, fix: { label: "Add it", blockId: pictures[0].id },
     } : {
-      kind: "pictures", tone: "pass", title: "Pictures have descriptions", detail: "Helps readers who cannot see pictures.",
+      kind: "pictures", tone: "pass", title: "Every picture has a description", detail: "Helps readers who cannot see pictures.",
     },
   ];
   const layoutIssue = result.issues.find((issue) => !linkIssues.includes(issue));

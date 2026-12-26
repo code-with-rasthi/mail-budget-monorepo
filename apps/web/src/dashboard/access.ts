@@ -31,6 +31,14 @@ interface NavLink {
   icon: string;
   /** The permission the page needs; none means everyone. */
   needs?: string;
+  /** Hidden until the API can take payments. */
+  payments?: boolean;
+}
+
+/** What decides which pages someone sees. */
+interface Access {
+  permissions?: string[];
+  paymentsAvailable?: boolean;
 }
 
 export const navigation: { group: string; links: NavLink[] }[] = [
@@ -40,6 +48,7 @@ export const navigation: { group: string; links: NavLink[] }[] = [
       { label: "Dashboard", href: "/dashboard", icon: "grid" },
       { label: "Posts", href: "/dashboard/posts", icon: "posts", needs: "posts.edit" },
       { label: "Subscribers", href: "/dashboard/subscribers", icon: "users", needs: "subscribers.manage" },
+      { label: "Paid Plans", href: "/dashboard/paid-plans", icon: "wallet", needs: "plans.manage", payments: true },
       { label: "Media", href: "/dashboard/media", icon: "image", needs: "assets.upload" },
     ],
   },
@@ -72,22 +81,29 @@ const links = navigation.flatMap((group) => group.links);
 
 export const pageTitle = (pathname: string) => links.find((link) => link.href === pathname)?.label;
 
+const linkFor = (pathname: string) =>
+  links.find(({ href }) => href === pathname || (href !== "/dashboard" && pathname.startsWith(href + "/")));
+
 /** Whether the signed-in person may open a dashboard page. A page below another, such as Segments, follows its rule. */
-export function canOpen(publication: { permissions?: string[] }, pathname: string) {
-  const needs = links.find(({ href }) => href === pathname || (href !== "/dashboard" && pathname.startsWith(href + "/")))?.needs;
-  return !needs || can(publication, needs);
+export function canOpen(publication: Access, pathname: string) {
+  const link = linkFor(pathname);
+  return !isUnavailable(publication, pathname) && (!link?.needs || can(publication, link.needs));
 }
 
+/** Whether a page is switched off for everyone, whatever their role. */
+export const isUnavailable = (publication: Access, pathname: string) =>
+  !!linkFor(pathname)?.payments && !publication.paymentsAvailable;
+
 /** The menu for a role, without groups that would be empty. */
-export const navigationFor = (publication: { permissions?: string[] }) =>
+export const navigationFor = (publication: Access) =>
   navigation
     .map(({ group, links: all }) => ({ group, links: all.filter((link) => canOpen(publication, link.href)) }))
     .filter((group) => group.links.length);
 
-const SETTINGS_TABS = [
+const SETTINGS_TABS: { value: string; label: string; needs?: string; publinnPlans?: boolean }[] = [
   { value: "general", label: "General" },
   { value: "team", label: "Team", needs: "members.manage" },
-  { value: "billing", label: "Plan & billing", needs: "members.manage" },
+  { value: "billing", label: "Plan & billing", needs: "publinnPlan.read", publinnPlans: true },
   { value: "payments", label: "Payments", needs: "members.manage" },
   { value: "notifications", label: "Notifications" },
   { value: "welcome-email", label: "Welcome email" },
@@ -97,8 +113,10 @@ const SETTINGS_TABS = [
 export const isSettingsTab = (tab: string) => SETTINGS_TABS.some(({ value }) => value === tab);
 
 /** The sections of Settings a role sees. The page itself needs `publication.update`. */
-export const settingsTabsFor = (publication: { permissions?: string[] }) =>
-  SETTINGS_TABS.filter(({ needs }) => !needs || can(publication, needs)).map(({ value, label }) => ({ value, label }));
+export const settingsTabsFor = (publication: { permissions?: string[]; publinnPlansEnabled?: boolean }) =>
+  SETTINGS_TABS.filter(({ needs, publinnPlans }) =>
+    (!needs || can(publication, needs)) && (!publinnPlans || publication.publinnPlansEnabled))
+   .map(({ value, label }) => ({ value, label }));
 
 interface PostState {
   status: string;

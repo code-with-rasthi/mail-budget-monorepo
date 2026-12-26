@@ -8,7 +8,7 @@
     "start": "next start -p 3000",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/puck/newsletter/render.test.mjs src/puck/website/website.test.mjs src/components/editor/workspace.test.mjs src/components/editor/inline-format.test.mjs src/content/content.test.mjs src/content/sample-content.test.mjs src/dashboard/operations.test.mjs src/dashboard/access.test.mjs src/lib/site-host.test.mjs src/lib/reply-address.test.mjs src/lib/email-status.test.mjs src/lib/password-reset.test.mjs src/lib/session-refresh.test.mjs src/dashboard/messages.test.mjs src/lib/site-forms.test.mjs"
+    "test": "node --experimental-strip-types --test src/puck/newsletter/render.test.mjs src/puck/website/website.test.mjs src/components/editor/workspace.test.mjs src/components/editor/inline-format.test.mjs src/content/content.test.mjs src/content/sample-content.test.mjs src/dashboard/operations.test.mjs src/dashboard/access.test.mjs src/dashboard/paid-plans.test.mjs src/lib/site-host.test.mjs src/lib/reply-address.test.mjs src/lib/email-status.test.mjs src/lib/password-reset.test.mjs src/lib/session-refresh.test.mjs src/dashboard/messages.test.mjs src/lib/site-forms.test.mjs src/lib/reader-checkout.test.mjs"
   },
   "dependencies": {
     "@puckeditor/core": "^0.24.2",

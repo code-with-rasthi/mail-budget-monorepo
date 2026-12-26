@@ -15,7 +15,10 @@ import { snapshotEmailSection, isSavedEmailSection, reusableEmailSection, savedS
 import { defaultEmailMasthead, emailHeaderBanner, postHeaderSection } from "../puck/newsletter/masthead.ts";
 import { clonePageData } from "../components/editor/workspace-model.ts";
 import { withoutPostEnvelope } from "../puck/newsletter/email-envelope.ts";
-import { localDateKey, localTimeKey, MAX_TEST_RECIPIENTS, reviewEmail, scheduleTime, testRecipients } from "./email-delivery.ts";
+import {
+  destinationChannels, localDateKey, localTimeKey, MAX_TEST_RECIPIENTS, postDestination, reviewEmail, scheduleTime,
+  sendBlocker, testRecipients,
+} from "./email-delivery.ts";
 import { postHasFirstName } from "../puck/shared/first-name.ts";
 
 test("send review checks the current draft and returns editable targets", () => {
@@ -61,6 +64,32 @@ test("missing unsubscribe is a blocking layout check", () => {
   const result = reviewEmail(draft, logoipsumSampleIssue, undefined, "https://publication.test");
   assert.equal(result.checks.find(({ kind }) => kind === "layout").tone, "blocking");
   assert.match(result.checks.find(({ kind }) => kind === "layout").detail, /Unsubscribe/);
+});
+
+test("a clean email has three checks and never claims its links work", () => {
+  const { checks } = reviewEmail(structuredClone(logoipsumNewsletterTemplate), logoipsumSampleIssue, undefined, "https://publication.test");
+  assert.deepEqual(checks.map(({ kind }) => kind), ["links", "envelope", "pictures"]);
+  assert.match(checks[0].detail, /format checked/);
+  assert.doesNotMatch(checks[0].title + checks[0].detail, /links work|just now/i);
+});
+
+test("post destinations round-trip through the website and email switches", () => {
+  assert.equal(postDestination({}), "both");
+  for (const destination of ["both", "email", "web"]) {
+    assert.equal(postDestination(destinationChannels(destination)), destination);
+  }
+  assert.deepEqual(destinationChannels("web"), { publishOnWeb: true, sendEmail: false });
+  assert.deepEqual(destinationChannels("email"), { publishOnWeb: false, sendEmail: true });
+});
+
+test("an unsaved or saving draft blocks sending before its audience is considered", () => {
+  const ready = { saving: false, missing: false, count: 764 };
+  assert.equal(sendBlocker({}, ready), undefined);
+  assert.equal(sendBlocker({}), undefined);
+  assert.match(sendBlocker({ saveError: "Could not save", saving: true }, ready).message, /aren’t saved/);
+  assert.deepEqual(sendBlocker({ saving: true }, { ...ready, count: 0 }), { message: "Saving your latest changes…", pending: true });
+  assert.match(sendBlocker({}, { ...ready, count: 0 }).message, /no eligible readers/);
+  assert.match(sendBlocker({}, { ...ready, sample: true }).message, /sample data/);
 });
 
 test("test recipients are normalized and reject invalid or duplicate addresses", () => {

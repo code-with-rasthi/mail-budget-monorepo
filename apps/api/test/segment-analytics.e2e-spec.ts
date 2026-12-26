@@ -334,6 +334,16 @@ describe('Segment members and analytics', () => {
     expect(await get(upper)).toEqual(overview);
     const { items, next } = await get(url + '/members', { q: '' });
     expect(await get(upper + '/members')).toEqual({ items, next });
+    // Unsaved rules for the same readers show the same columns and rates.
+    const unsaved = await api('post', path + '/preview?detail=full')
+      .send(everyone)
+      .expect(200);
+    expect(unsaved.body).toMatchObject({
+      sample: items,
+      openRate: 50,
+      clickRate: 50,
+      allReaders: { openRate: 50, clickRate: 50 },
+    });
     expect(next).toBeNull();
     expect(items[0]).toEqual({
       id: ada,

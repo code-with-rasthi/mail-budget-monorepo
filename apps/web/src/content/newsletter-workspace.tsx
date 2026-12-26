@@ -40,11 +40,8 @@ import {
   type CategoryDirectory,
   type RemotePost,
 } from "./store";
-import { postEditorHref, previewCampaignAudience, targetsSegments, usePosts, websiteArticles, type PostRow } from "@/dashboard/posts-api";
-import { CampaignAudiencePicker } from "@/components/dashboard/campaign-audience";
-import { SegmentSendReview } from "./segment-send-review";
-import { useSegmentsApi } from "@/dashboard/segment-source";
-import { Modal } from "@/components/dashboard/ui";
+import { postEditorHref, usePosts, websiteArticles, type PostRow } from "@/dashboard/posts-api";
+import { CampaignAudienceControl, useCampaignAudience } from "@/components/dashboard/campaign-audience";
 import { publicationPostsHref, welcomeEmailSettingsHref } from "@/lib/editor-routes";
 import { articleEmailTemplate } from "./email-template";
 import {
@@ -89,8 +86,8 @@ import { UploadsPanel } from "../components/editor/uploads-panel";
 import { replaceImageSource } from "../puck/shared/image-crop";
 import { EmailEnvelopeFields, EmailInboxPreview } from "./email-inbox-preview";
 import { EmailDeliveryDialog } from "./email-delivery-dialog";
-import type { DeliveryCheck, EmailAudience, EmailDeliveryStatus } from "./email-delivery";
-import { getAudienceCounts, listEmailSends } from "@/lib/email-sending";
+import { postDestination, type DeliveryCheck, type EmailDeliveryStatus } from "./email-delivery";
+import { listEmailSends } from "@/lib/email-sending";
 import { sendButtonLabel, toDeliveryStatus } from "@/lib/email-status";
 import { EmailSectionTemplatesPanel, type EmailSectionFilter } from "./section-templates-panel";
 import { insertNewsletterSection, newsletterSectionTemplates, type NewsletterSectionTemplate } from "./section-templates";
@@ -105,12 +102,14 @@ import { logoipsumSampleIssue } from "../puck/website/templates/logoipsum/articl
 import { logoipsumNewsletterTemplate } from "./logoipsum-newsletter";
 import {
   NavigationRail,
+  PhonePanelBar,
   LayerRow,
   LayerRows,
   LayerTree,
   ElementsPanel,
   TextsPanel,
 } from "../components/editor/editor-sidebar";
+import { useEditorPanels } from "../components/editor/phone-panels";
 import { EditorIcon, type IconName } from "../components/editor/editor-icon";
 import { ColorField, StyleInspector } from "../components/editor/style-inspector";
 import { InspectorGroup, PaletteColors } from "../components/editor/site-appearance-controls";
@@ -282,8 +281,6 @@ export function ContentEditor() {
   const [message, setMessage] = useState("");
   const [sampleWarning, setSampleWarning] = useState<(PublishWarning & { proceed: () => void }) | null>(null);
   const [delivery, setDelivery] = useState<Delivery | null>(null);
-  /** The email being reviewed for sample segments. */
-  const [reviewDesign, setReviewDesign] = useState<NewsletterDesign>();
   const [openingDelivery, setOpeningDelivery] = useState(false);
   // `?goto=` is how the Posts list opens the block or field its own warning points at.
   const [goTo, setGoTo] = useState<SampleTarget | null>(() =>
@@ -574,7 +571,7 @@ export function ContentEditor() {
             setMessage(
               result === "review"
                 ? "Sent for review. A Member can publish it."
-                : "Post published." +
+                : (article.publishOnWeb === false ? "Changes published." : "Published on your website.") +
                     (article.sendEmail !== false && !remote.email ? " It isn’t emailed yet: use Send for that." : ""),
             ),
           )
@@ -590,10 +587,6 @@ export function ContentEditor() {
   /** Opens the Send window: on the checks, on a test, or on the email the post already has. */
   function openDelivery(entry: DeliveryEntry, value: NewsletterDesign) {
     if (!remote?.postId || openingDelivery) return;
-    if (entry === "review" && usesSampleSegments(remote)) {
-      setReviewDesign(value);
-      return;
-    }
     const starts = entry === "review" && !remote.email;
     if (starts) {
       const warning = sendWarning(
@@ -612,21 +605,13 @@ export function ContentEditor() {
     // What was already emailed stays as it is; before that, the design is saved as it is shown.
     if (state!.writable && (!remote!.email || remote!.email.state === "failed")) act(() => updateDesign(value));
     try {
-      const { campaignAudience } = remote!;
-      const targeted = useSegmentsApi && targetsSegments(campaignAudience);
-      const [me, audienceCounts, { sends }] = await Promise.all([
+      const [me, { sends }] = await Promise.all([
         api<Me>("/auth/me"),
-        targeted
-          ? previewCampaignAudience(publicationId, campaignAudience).then(({ count }) => ({ [campaignAudience.audience]: count }))
-          : getAudienceCounts(publicationId),
         listEmailSends(publicationId, postId!),
       ]);
       setDelivery({
         entry,
         testAddress: me.email,
-        audienceCounts,
-        audience: campaignAudience.audience,
-        targeted,
         ...(sends[0] && { status: toDeliveryStatus(sends[0]) }),
       });
       void refreshRemotePost();
@@ -688,6 +673,7 @@ export function ContentEditor() {
           templates={saved}
           selected={currentSelection}
           saveLabel={state.status}
+          saving={state.saving}
           error={state.error ?? (remote ? undefined : workspaceState?.error)}
           message={message}
           writable={state.writable}
@@ -721,15 +707,6 @@ export function ContentEditor() {
           onWent={() => setGoTo(null)}
         />
       </NewsletterDocument>
-      {reviewDesign && remote && (
-        <SegmentSendReview
-          article={article}
-          design={reviewDesign}
-          remote={remote}
-          close={() => setReviewDesign(undefined)}
-          preview={() => openPreview("email", reviewDesign)}
-        />
-      )}
       {sampleWarning && (
         <SampleContentDialog
           items={sampleWarning.items}
@@ -858,10 +835,6 @@ type DeliveryEntry = "review" | "test";
 type Delivery = {
   entry: DeliveryEntry;
   testAddress: string;
-  audienceCounts: Partial<Record<EmailAudience, number>>;
-  audience: EmailAudience;
-  /** The post is for chosen segments, so its audience is changed under "Who gets it". */
-  targeted: boolean;
   /** The email this post already has. */
   status?: EmailDeliveryStatus;
 };
@@ -871,6 +844,7 @@ type InterfaceProps = {
   design: NewsletterDesign;
   article: ArticleDocument;
   saveLabel: string;
+  saving?: boolean;
   error?: string;
   message: string;
   writable: boolean;
@@ -913,21 +887,6 @@ export function WelcomeEmailEditor({ publicationId, starter }: { publicationId: 
     </main>
   );
   return <WelcomeWorkspace path={path + "/welcome-email/design"} href={href} design={design} {...loaded} />;
-}
-
-const usesSampleSegments = (post: RemotePost) =>
-  !useSegmentsApi && !post.email && targetsSegments(post.campaignAudience);
-
-function PostEmailAudience({ remote }: { remote: RemotePost }) {
-  const [open, setOpen] = useState(false);
-  return <>
-    <button className={shell.previewButton} type="button" aria-haspopup="dialog" aria-label="Who gets it" title="Who gets it" onClick={() => setOpen(true)}>
-      <EditorIcon name="person" size={18} />
-    </button>
-    {open && <Modal title="Email audience" onClose={() => setOpen(false)}>
-      <CampaignAudiencePicker publicationId={remote.publicationId} initial={remote.campaignAudience} onSave={saveRemoteCampaignAudience} />
-    </Modal>}
-  </>;
 }
 
 function WelcomeWorkspace({ path, href, publication, settings, design }: {
@@ -1206,11 +1165,16 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
   const [inboxOpen, setInboxOpen] = useState(false);
   const [mastheadFocus, setMastheadFocus] = useState<{ panel: MastheadPanel }>();
   const [mastheadInspector, setMastheadInspector] = useState<{ id: string; panel: "design" | "block" }>();
-  const [panelOpen, setPanelOpen] = useState(true);
+  const panels = useEditorPanels();
   const [canvasDevice, setCanvasDevice] = useState<ColumnDevice>("desktop");
   const phone = canvasDevice === "mobile";
   const [zoom, setZoom] = useState("100%");
   const [column, setColumn] = useState<ColumnSlot>("left");
+  const managedPost = props.remote?.postId && props.remote.canPublish && !props.template ? props.remote : undefined;
+  // A post that has an email still needs the segment names, to say who that email is for.
+  const audience = useCampaignAudience(managedPost?.publicationId,
+    managedPost && (managedPost.email || postDestination(props.article) !== "web") ? managedPost.campaignAudience : null, saveRemoteCampaignAudience,
+    managedPost?.canManageSegments);
   const pending = useRef<{ id: string; scope: EditorScope } | null>(null);
   const templateList = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1519,7 +1483,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
   }
   function showPanel(next: EditorTab) {
     setTab(next);
-    setPanelOpen(true);
+    panels.setSide(true);
     if (next === "templates") setFullTemplates(false);
   }
   async function saveReusableSection(snapshot: SavedEmailSection) {
@@ -1541,6 +1505,8 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
     const layoutSelector = id && emailApi.getSelectorForId(id);
     const contentSelector = id && bodyApi.getSelectorForId(id);
     const target = layoutSelector || contentSelector;
+    // On a phone, what needs fixing is behind the Settings button.
+    if (target || check.kind !== "layout") panels.setSettings(true);
     if (id && target) {
       const editor = layoutSelector ? emailApi : bodyApi;
       focusEditor(layoutSelector ? "layout" : "content");
@@ -1714,8 +1680,8 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
   /** Nothing left to send: the button only opens the email's status. */
   const emailPlanned = !!post?.email && post.email.state !== "failed";
   const canSendTest = canSend && props.writable;
-  /** Sample segments can be reviewed, but never sent to. */
-  const reviewOnly = canSend && usesSampleSegments(post);
+  /** A sample audience can be reviewed, but never sent to. */
+  const reviewOnly = canSend && !post.email && audience.sample;
   // A post that only goes out by email has nothing to publish here.
   const canPublishHere = !post?.canPublish || article.publishOnWeb !== false || post.onWeb || !canSend;
   function updateHeader(patch: Partial<EmailDetails>) {
@@ -1746,6 +1712,8 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
     if (view !== props.view) props.onView?.(view);
     setMastheadFocus(undefined);
     clearSelection();
+    // On a phone, show the post's own fields, or the canvas for a block.
+    panels.setSettings(!id);
     if (id) {
       const editor = email ? emailApi : bodyApi;
       focusEditor(email ? "layout" : "content");
@@ -1876,7 +1844,8 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
       emptyBody,
     }}>
         <div
-          className={`${shell.shell} ${styles.newsletterShell} ${!web ? shell.emailShell : ""} ${!panelOpen ? shell.panelCollapsed : ""}`}
+          className={`${shell.shell} ${styles.newsletterShell} ${!web ? shell.emailShell : ""} ${!panels.phone && !panels.open.side ? shell.panelCollapsed : ""}`}
+          data-phone-panel={panels.phonePanel}
         >
           <Link
             href={props.welcome?.href ?? (props.remote ? backHref(props.remote) : "/")}
@@ -1931,10 +1900,10 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
             </div>}
             <button
               className={shell.panelToggle}
-              aria-label={panelOpen ? "Collapse side panel" : "Expand side panel"}
-              aria-expanded={panelOpen}
+              aria-label={panels.open.side ? "Collapse side panel" : "Expand side panel"}
+              aria-expanded={panels.open.side}
               aria-controls="editor-side-panel"
-              onClick={() => setPanelOpen(!panelOpen)}
+              onClick={() => panels.setSide(!panels.open.side)}
             >
               <EditorIcon name="panel" size={18} />
             </button>
@@ -1957,9 +1926,10 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
             >
               <EditorIcon name="play" size={18} />
             </button>
-            {canSend && !post.email && (
-              <PostEmailAudience key={post.postId} remote={post} />
-            )}
+            {/* On a phone the audience in the inspector is behind the Settings button. */}
+            {canSend && !emailPlanned && <div className={styles.phoneAudience}>
+              <CampaignAudienceControl publicationId={post.publicationId} state={audience} disabled={!props.writable} iconClass={shell.previewButton} />
+            </div>}
             {canPublishHere && <button
               className={canSend && !emailPlanned ? styles.publishAlongsideDelivery : shell.publishButton}
               disabled={
@@ -1988,7 +1958,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                     : "Publish locally"}
             </button>}
             {canSend && <button type="button" className={emailPlanned ? styles.publishAlongsideDelivery : shell.publishButton} disabled={props.openingDelivery}
-              onClick={() => props.onDelivery?.("review", current)}>
+              onClick={() => { audience.refresh(); props.onDelivery?.("review", current); }}>
               {props.openingDelivery ? "Opening…" : reviewOnly ? "Review" : sendButtonLabel(post?.email)}
             </button>}
           </div>
@@ -1997,13 +1967,14 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
             newsletter={!web}
             footer={!web ? viewSwitch : undefined}
             tab={tab}
-            panelOpen={panelOpen}
+            panels={panels}
             onTab={(next) => {
-              if (tab === next && panelOpen) setPanelOpen(false);
+              if (tab === next && panels.open.side) panels.setSide(false);
               else showPanel(next);
             }}
           />
-          {panelOpen && (
+          <PhonePanelBar panels={panels} />
+          {panels.open.side && (
             <aside
               id="editor-side-panel"
               className={shell.sidebar}
@@ -2428,6 +2399,8 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                           <EditorIcon name="eye" size={13} /> Preview in inbox
                         </button>
                         <div className={styles.inboxFrom}><span>From</span><strong>{sender}</strong></div>
+                        {managedPost && !emailPlanned && <CampaignAudienceControl publicationId={managedPost.publicationId}
+                          state={audience} disabled={!props.writable} />}
                       </div>
                     </InspectorGroup>
                     <PaletteColors scope="email" appearance={appearance} disabled={!props.writable}
@@ -2477,7 +2450,17 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
             onClose={() => setSectionToSave(undefined)} onSave={saveReusableSection} />}
           {post && props.delivery && <EmailDeliveryDialog initial={props.delivery.entry} design={current} article={props.article}
             publication={post.emailPublication} timeZone={post.timeZone} testAddress={props.delivery.testAddress}
-            audienceCounts={props.delivery.audienceCounts} initialAudience={props.delivery.audience} targeted={props.delivery.targeted} initialStatus={props.delivery.status} actions={deliveryActions}
+            writable={props.writable} saveError={props.error} saving={props.saving}
+            post={{
+              publicationId: post.publicationId,
+              audience,
+              live: post.onWeb,
+              emailed: !!post.email,
+              onDestination: (next) => props.onArticle?.(next),
+              onPublish: () => { props.onDeliveryClose?.(); props.onPrimary(current); },
+              onRetrySave: () => void flushRemotePost(),
+            }}
+            initialStatus={props.delivery.status} actions={deliveryActions}
             notes={<>
               {article.publishOnWeb !== false && (!post.live || post.changesNotLive || !post.onWeb) && <p>
                 {post.onWeb ? "Your latest changes go live on your website at the same time." : "The post goes on your website at the same time."}

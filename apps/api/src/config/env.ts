@@ -70,6 +70,38 @@ export const envSchema = z.object({
   RENDER_URL: z.url().default('http://localhost:3000/internal/render-email'),
   RENDER_TOKEN: optional,
 
+  // Subscriber payments (Stripe Connect). Without the key, payments are off and the
+  // dashboard hides Paid Plans. Only test keys until readers can check out, cancel
+  // and get refunds: a live key must not reach unfinished code.
+  STRIPE_SECRET_KEY: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z
+      .string()
+      .regex(
+        /^(sk|rk)_test_/,
+        'STRIPE_SECRET_KEY must be a Stripe test key (sk_test_…) for now',
+      )
+      .optional(),
+  ),
+  // Publinn's share of each reader payment, in percent. 0: Stripe is not asked to take any.
+  READER_PAYMENT_FEE_PERCENT: z.coerce.number().min(0).max(100).multipleOf(0.01).default(0),
+  // Signing secret of the webhook endpoint at <API_URL>/v1/stripe/webhook.
+  STRIPE_WEBHOOK_SECRET: optional,
+  // Signing secret of a second webhook endpoint, <API_URL>/v1/stripe/publinn-webhook, for what
+  // owners pay Publinn. Without it (or the key), nobody can buy a Publinn plan.
+  STRIPE_PUBLINN_WEBHOOK_SECRET: optional,
+
+  // Publinn's own plans (src/publinn-plans/plans.ts). Off: no limits, and the plan screen is hidden.
+  PUBLINN_PLANS_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  // Where owners ask for a plan without a fixed price. Without it, the button is hidden.
+  PUBLINN_CONTACT_EMAIL: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.email().optional(),
+  ),
+
   // Media storage, from the Cloudinary console: cloudinary://<api_key>:<api_secret>@<cloud_name>.
   // Uploads are turned off while it is unset.
   CLOUDINARY_URL: z.preprocess(

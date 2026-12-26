@@ -18,6 +18,44 @@ export type MemberActivity = {
   lastActive: Date | null;
 };
 
+/** One reader's hits and sample per rate, and the rate over all of them. */
+function rateColumns(fields: RateField[]) {
+  const columns = fields.map((field) => {
+    const reader = rateContribution(field);
+    const hits = Prisma.raw(`"${field}_hits"`);
+    const sample = Prisma.raw(`"${field}_sample"`);
+    return {
+      reader: sql`${reader.hits} AS ${hits}, ${reader.sample} AS ${sample}`,
+      total: sql`(100.0 * sum(${hits}) / NULLIF(sum(${sample}), 0))::float8
+        AS ${Prisma.raw(`"${field}"`)}`,
+    };
+  });
+  return {
+    reader: Prisma.join(columns.map((column) => column.reader)),
+    total: Prisma.join(columns.map((column) => column.total)),
+  };
+}
+
+/** The same lifetime rates for readers who are not stored in a segment. `readers` selects their `id`. */
+export function matchingRatesQuery(
+  publicationId: string,
+  readers: Prisma.Sql,
+  fields: RateField[],
+  asOf: Date,
+) {
+  const columns = rateColumns(fields);
+  return sql`
+    SELECT ${columns.total}
+    FROM (
+      SELECT ${columns.reader}
+      FROM (${readers}) r
+      JOIN (${activityQuery(publicationId, asOf, Prisma.empty)}) a
+        ON a.subscriber_id = r.id
+      GROUP BY r.id
+    ) reader
+  `;
+}
+
 /**
  * Lifetime rates of each segment's current members. A segment without any
  * activity has no row.
@@ -33,20 +71,11 @@ export function segmentRatesQuery(
   fields: RateField[],
   asOf: Date,
 ) {
-  const columns = fields.map((field) => {
-    const reader = rateContribution(field);
-    const hits = Prisma.raw(`"${field}_hits"`);
-    const sample = Prisma.raw(`"${field}_sample"`);
-    return {
-      reader: sql`${reader.hits} AS ${hits}, ${reader.sample} AS ${sample}`,
-      segment: sql`(100.0 * sum(${hits}) / NULLIF(sum(${sample}), 0))::float8
-        AS ${Prisma.raw(`"${field}"`)}`,
-    };
-  });
+  const columns = rateColumns(fields);
   return sql`
-    SELECT segment_id AS id, ${Prisma.join(columns.map((c) => c.segment))}
+    SELECT segment_id AS id, ${columns.total}
     FROM (
-      SELECT r.segment_ids, ${Prisma.join(columns.map((c) => c.reader))}
+      SELECT r.segment_ids, ${columns.reader}
       FROM (
         SELECT subscriber_id, array_agg(segment_id) AS segment_ids
         FROM segment_members

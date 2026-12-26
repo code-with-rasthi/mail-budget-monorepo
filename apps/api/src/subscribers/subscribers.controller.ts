@@ -34,6 +34,7 @@ const onboardingSchema = submitFormSchema.safeExtend({
 });
 const onboardingPathHeader = 'X-Subscriber-Onboarding-Path';
 const onboardingTokenHeader = 'X-Subscriber-Onboarding-Token';
+const checkoutTokenHeader = 'X-Subscriber-Checkout-Token';
 
 @Controller('public/sites/:publicationSlug/subscribe')
 export class PublicSubscriptionsController {
@@ -49,7 +50,7 @@ export class PublicSubscriptionsController {
   @Header('Cache-Control', 'no-store')
   @Header(
     'Access-Control-Expose-Headers',
-    `${onboardingPathHeader}, ${onboardingTokenHeader}`,
+    `${onboardingPathHeader}, ${onboardingTokenHeader}, ${checkoutTokenHeader}`,
   )
   @HttpCode(204)
   async subscribe(
@@ -58,11 +59,12 @@ export class PublicSubscriptionsController {
     { email }: z.infer<typeof subscribeSchema>,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const signup = await this.subscribers.subscribe(slug, email);
-    if (signup) {
-      res.setHeader(onboardingPathHeader, signup.path);
-      res.setHeader(onboardingTokenHeader, signup.token);
+    const { onboarding, checkoutToken } = await this.subscribers.subscribe(slug, email);
+    if (onboarding) {
+      res.setHeader(onboardingPathHeader, onboarding.path);
+      res.setHeader(onboardingTokenHeader, onboarding.token);
     }
+    if (checkoutToken) res.setHeader(checkoutTokenHeader, checkoutToken);
   }
 
   @Post('onboarding')

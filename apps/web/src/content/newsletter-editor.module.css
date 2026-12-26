@@ -49,13 +49,13 @@
   gap: 8px;
   padding-top: 0;
 }
-.inboxFields label {
+.inboxFields > label {
   display: grid;
   gap: 4px;
   font-size: var(--inspector-label-size, 12px);
 }
-.inboxFields input,
-.inboxFields textarea {
+.inboxFields > label > input,
+.inboxFields > label > textarea {
   width: 100%;
   min-width: 0;
   padding: 6px 8px;
@@ -65,7 +65,7 @@
   color: var(--inspector-ink, #102b50);
   font: inherit;
 }
-.inboxFields textarea {
+.inboxFields > label > textarea {
   resize: vertical;
 }
 .inboxFields .inboxPreview,
@@ -995,70 +995,13 @@
   white-space: nowrap;
 }
 .publishAlongsideDelivery:hover:enabled { background: #f6f6f8; }
-.sendReview {
-  display: grid;
-  gap: 16px;
-  color: #22232a;
-  font-size: 14px;
-}
-.sendReview p { margin: 0; }
-.sendChecks {
-  display: grid;
-  gap: 12px;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.sendChecks li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 59px;
-  padding: 11px 13px;
-  border-radius: 10px;
-  background: #f6f6f7;
-}
-.sendChecks strong, .sendChecks small { display: block; }
-.sendChecks small { color: #5f6169; }
-.sendCheckIcon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: #fff0de;
-  color: #965322;
-}
-.sendChecks li[data-ok="true"] .sendCheckIcon { background: #e4f9ed; color: #1a7e4e; }
-.sendReviewFields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 10px;
-}
-.sendReviewFields > div { display: grid; gap: 6px; min-width: 0; }
-.sendReviewFields > div > span { font-size: 12px; }
-.sendReviewFields button, .sendReviewFields p {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 8px 10px;
-  border-radius: 6px;
-  min-height: 36px;
-  text-align: left;
-}
-.sendReviewFields p { background: #f6f6f7; }
-.sendReviewActions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 9px;
-}
+.phoneAudience { display: none; }
 /* On a phone the toolbar has room for Publish and Send only with short labels. */
 @media (max-width: 760px) {
   .newsletterShell .postToolbar { gap: 4px; padding: 9px 5px; }
-  .newsletterShell .postToolbar button { flex: none; padding: 0 6px; font-size: 11px !important; }
-  .newsletterShell .postToolbar button:first-child,
-  .newsletterShell .postToolbar button[aria-haspopup="dialog"] { width: 28px; padding: 0; }
+  .newsletterShell .postToolbar > button { flex: none; padding: 0 6px; font-size: 11px !important; }
+  .newsletterShell .postToolbar > button:first-child { width: 28px; }
+  .phoneAudience { display: block; }
+  .newsletterShell .phoneAudience > div > button { width: 28px; padding: 0; }
   .labelExtra { display: none; }
 }

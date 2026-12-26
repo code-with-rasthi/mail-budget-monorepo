@@ -95,10 +95,13 @@ export type IssueCode =
   | 'review'
   | 'existing'
   | 'blocked'
-  | 'changed';
+  | 'changed'
+  | 'limit'; // the owner's Publinn plan has no room for it
 export interface RowIssue {
   row: number;
   code: IssueCode;
+  /** Set on a blocked row whose current subscriber opted out. */
+  reason?: 'unsubscribed';
 }
 
 const aliases = {

@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useSyncExternalStore } from "react";
 import { api, type ApiError } from "@/lib/api";
-import { audienceChanges, campaignAudienceFor, targetsSegments, type CampaignAudience } from "@/dashboard/posts-api";
+import { sameCampaignAudience } from "@/dashboard/campaign-audience-model";
+import { audienceChanges, campaignAudienceFor, type CampaignAudience } from "@/dashboard/posts-api";
 import { useSegmentsApi } from "@/dashboard/segment-source";
 import { saveDemoAudience } from "@/dashboard/segment-demo";
 import type { ApiPublication } from "@/lib/publication";
@@ -60,6 +61,7 @@ export type RemotePost = {
   canEditWebsite: boolean;
   /** How emails went: not for contributors. */
   canReadResults: boolean;
+  canManageSegments: boolean;
   /** Members and above publish; contributors send posts for review. */
   canPublish: boolean;
   campaignAudience: CampaignAudience;
@@ -86,6 +88,8 @@ type Snapshot = {
   error?: string;
   status: string;
   writable: boolean;
+  /** API mode only: the draft has edits the API hasn't stored yet. */
+  saving?: boolean;
   remote?: RemotePost;
   postCategories?: CategoryDirectory;
   /** API mode only: the post isn't ready to edit. */
@@ -110,6 +114,8 @@ let remote: {
   timer?: ReturnType<typeof setTimeout>;
   running: Promise<void> | null;
   again: boolean;
+  /** Someone else saved first. Nothing more is sent until the editor reloads. */
+  conflict?: boolean;
 } | null = null;
 const SAVE_DELAY = 800;
 const postUrl = () => "/publications/" + remote!.publicationId + "/posts/" + remote!.postId;
@@ -196,7 +202,7 @@ export function changeContent(update: (library: ContentLibrary) => ContentLibrar
     const dirty =
       (!!remote.postId && library.records[0]?.draft !== current.library.records[0]?.draft) ||
       library.templates !== current.library.templates;
-    emit({ ...current, library, status: dirty ? "Saving…" : current.status });
+    emit({ ...current, library, status: dirty ? "Saving…" : current.status, saving: dirty || current.saving });
     if (dirty) {
       clearTimeout(remote.timer);
       remote.timer = setTimeout(() => void syncRemote(), SAVE_DELAY);
@@ -226,7 +232,7 @@ const isViewOnly = (post: ApiFullPost | null, canPublish: boolean) =>
 
 const remoteInfo = (
   post: ApiFullPost | null,
-  options: Pick<RemotePost, "canPublish" | "canEditTemplates" | "canCreateCategories" | "canEditSettings" | "canEditWebsite" | "canReadResults" | "publicationName" | "publicationSlug" | "emailPublication" | "timeZone">,
+  options: Pick<RemotePost, "canPublish" | "canEditTemplates" | "canCreateCategories" | "canEditSettings" | "canEditWebsite" | "canReadResults" | "canManageSegments" | "publicationName" | "publicationSlug" | "emailPublication" | "timeZone">,
 ): RemotePost => ({
   publicationId: remote!.publicationId,
   postId: remote!.postId,
@@ -237,6 +243,7 @@ const remoteInfo = (
   canEditSettings: options.canEditSettings,
   canEditWebsite: options.canEditWebsite,
   canReadResults: options.canReadResults,
+  canManageSegments: options.canManageSegments,
   viewOnly: isViewOnly(post, options.canPublish),
   publicationName: options.publicationName,
   publicationSlug: options.publicationSlug,
@@ -314,6 +321,7 @@ async function openRemote() {
         canEditSettings: publication.permissions.includes("publication.update"),
         canEditWebsite: publication.permissions.includes("website.edit"),
         canReadResults: publication.permissions.includes("analytics.read"),
+        canManageSegments: publication.permissions.includes("subscribers.manage"),
       }),
     });
     if (post) void loadRemoteCategories();
@@ -348,9 +356,25 @@ async function sendTemplate(op: ReturnType<typeof templateOps>[number], revision
   ).revision;
 }
 
+function stopForConflict(what: string) {
+  const r = remote!;
+  clearTimeout(r.timer);
+  Object.assign(r, { conflict: true, timer: undefined, again: false });
+  emit({
+    ...snapshot!,
+    status: "Not saved",
+    saving: false,
+    writable: false,
+    error:
+      "Someone else saved this " +
+      what +
+      " while you were editing. Reload the editor to get the latest version; your unsaved changes here will be lost.",
+  });
+}
+
 /** Sends the open post's and the templates' changes to the API; one save at a time. */
 function syncRemote(): Promise<void> {
-  if (!remote) return Promise.resolve();
+  if (!remote || remote.conflict) return Promise.resolve();
   clearTimeout(remote.timer);
   remote.timer = undefined;
   if (remote.running) {
@@ -387,21 +411,20 @@ function syncRemote(): Promise<void> {
         emit({
           ...snapshot!,
           status: r.again || r.timer ? "Saving…" : "All changes saved",
+          saving: r.again || !!r.timer,
           error: undefined,
         });
       } catch (err) {
         const e = err as ApiError;
-        const conflict = e.code === "version_conflict";
-        emit({
-          ...snapshot!,
-          status: "Not saved",
-          writable: !conflict,
-          error: conflict
-            ? "Someone else saved this " +
-              what +
-              " while you were editing. Reload the editor to get the latest version; your unsaved changes here will be lost."
-            : (e.fieldErrors[0]?.message ?? e.message),
-        });
+        if (e.code === "version_conflict") stopForConflict(what);
+        else
+          emit({
+            ...snapshot!,
+            status: "Not saved",
+            saving: !!r.timer,
+            writable: true,
+            error: e.fieldErrors[0]?.message ?? e.message,
+          });
         return;
       }
     } while (r.again);
@@ -416,27 +439,56 @@ export function flushRemotePost() {
   return syncRemote();
 }
 
-export async function saveRemoteCampaignAudience(audience: CampaignAudience) {
+export async function saveRemoteCampaignAudience(
+  audience: CampaignAudience,
+  updateTier = true,
+  previous?: CampaignAudience,
+) {
+  const r = remote;
+  if (!r?.postId || !snapshot?.remote?.canPublish) throw new Error("Open a post to change its email audience.");
   await syncRemote();
-  if (!remote?.postId || !snapshot?.remote?.canPublish) throw new Error("Open a post to change its email audience.");
-  if (snapshot.error) throw new Error(snapshot.error);
+  while (r.running) await r.running;
+  if (!snapshot?.remote?.canPublish || remote !== r) throw new Error("The open post changed. Try again.");
+  if (r.conflict) throw new Error("The audience wasn’t changed because someone else saved this post.");
+  if (snapshot.error) throw new Error("The audience wasn’t changed because your draft isn’t saved. Save it, then try again.");
+  if (previous && !sameCampaignAudience(previous, snapshot.remote.campaignAudience)) {
+    throw new Error("This draft’s audience changed. Reopen the audience picker to review it.");
+  }
   if (!useSegmentsApi) {
-    saveDemoAudience(remote.publicationId, remote.postId, audience);
+    saveDemoAudience(r.publicationId, r.postId, audience);
     emit({ ...snapshot, remote: { ...snapshot.remote, campaignAudience: audience } });
     return;
   }
-  const post = await api<ApiFullPost>(postUrl(), {
+  const request = api<ApiFullPost>(postUrl(), {
     method: "PATCH",
-    body: { version: remote.version, ...audienceChanges(audience) },
+    body: { version: r.version, ...audienceChanges(audience, updateTier) },
   });
-  remote.version = post.version;
-  emit({ ...snapshot, remote: remoteInfo(post, snapshot.remote) });
+  r.running = request.then(() => undefined, () => undefined);
+  try {
+    const post = await request;
+    r.version = post.version;
+    emit({ ...snapshot!, remote: remoteInfo(post, snapshot!.remote!) });
+  } catch (err) {
+    if ((err as ApiError).code !== "version_conflict") throw err;
+    stopForConflict("post");
+    throw new Error("The audience wasn’t changed because someone else saved this post.");
+  } finally {
+    r.running = null;
+    if (r.again) void syncRemote();
+  }
+}
+
+/** Saves everything that is still waiting, or throws when it can't be saved. */
+async function savePending() {
+  await syncRemote();
+  // An audience save may have been running, with draft edits queued behind it.
+  while (remote!.running) await remote!.running;
+  if (snapshot!.error) throw new Error(snapshot!.error);
 }
 
 /** Publishes the saved draft on the website without emailing it, or sends it for review when the person can't publish. */
 export async function publishRemotePost(): Promise<"published" | "review"> {
-  await syncRemote();
-  if (snapshot!.error) throw new Error(snapshot!.error);
+  await savePending();
   const canPublish = snapshot!.remote!.canPublish;
   const post = await api<ApiFullPost>(postUrl() + (canPublish ? "/publish" : "/request-review"), {
     method: "POST",
@@ -469,14 +521,11 @@ export async function refreshRemotePost() {
 
 /** Saves the draft and queues its one email. */
 async function sendRemotePost(request: EmailDispatch): Promise<EmailSend> {
-  await syncRemote();
-  if (snapshot!.error) throw new Error(snapshot!.error);
-  const { campaignAudience } = snapshot!.remote!;
-  if (!useSegmentsApi && targetsSegments(campaignAudience))
-    throw new Error("This post is for sample segments, so it can’t be emailed yet. Clear its segments to send it.");
-  // The API only sends to the audience saved on the post.
-  if (useSegmentsApi && campaignAudience.audience !== request.audience)
-    await saveRemoteCampaignAudience({ ...campaignAudience, audience: request.audience });
+  if (!useSegmentsApi) throw new Error("Sample audiences can’t be emailed.");
+  await savePending();
+  // The API emails the audience saved on the post, so it has to be the one that was reviewed.
+  if (request.audience !== snapshot!.remote!.campaignAudience.audience)
+    throw new Error("This draft’s audience changed. Review who gets it, then send again.");
   const { publicationId, postId, version } = remote!;
   try {
     return await api<EmailSend>(postUrl() + "/send", {
@@ -491,6 +540,10 @@ async function sendRemotePost(request: EmailDispatch): Promise<EmailSend> {
       },
     });
   } catch (error) {
+    if ((error as ApiError).code === "version_conflict") {
+      stopForConflict("post");
+      throw new Error("This email wasn’t sent because someone else saved this post.");
+    }
     // Sent from another tab or by someone else, or the first answer got lost: show that email.
     const sent = (error as ApiError).code === "already_sent" &&
       (await listEmailSends(publicationId, postId!).catch(() => null))?.sends[0];
@@ -502,8 +555,7 @@ async function sendRemotePost(request: EmailDispatch): Promise<EmailSend> {
 /** What the Send window does with the open post. Each change also updates the editor's buttons. */
 export const deliveryActions: EmailDeliveryActions = {
   sendTest: async (recipients) => {
-    await syncRemote();
-    if (snapshot!.error) throw new Error(snapshot!.error);
+    await savePending();
     await sendTestEmails(remote!.publicationId, remote!.postId!, recipients);
   },
   send: (request) => emailChanged(sendRemotePost(request)),

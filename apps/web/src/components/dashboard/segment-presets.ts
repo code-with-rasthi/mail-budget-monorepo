@@ -1,6 +1,8 @@
 import type { Condition, SegmentRules } from "@/dashboard/segments-api";
 
-const all = (...conditions: Condition[]): SegmentRules => ({
+type PresetRules = SegmentRules & { match: "all" };
+
+const all = (...conditions: Condition[]): PresetRules => ({
   match: "all",
   conditions,
   groups: [],
@@ -9,6 +11,7 @@ const all = (...conditions: Condition[]): SegmentRules => ({
 export const readySegments = [
   {
     id: "most-engaged",
+    requiresActivity: true,
     icon: "star",
     name: "Most engaged",
     description: "Opened 4 of your last 5 emails",
@@ -16,6 +19,7 @@ export const readySegments = [
   },
   {
     id: "slipping-away",
+    requiresActivity: true,
     icon: "trendingDown",
     name: "Slipping away",
     description: "Opened before, but not in 30 days",
@@ -33,6 +37,7 @@ export const readySegments = [
   },
   {
     id: "never-opened",
+    requiresActivity: true,
     icon: "moon",
     name: "Never opened",
     description: "Got your emails but opened none",
@@ -48,14 +53,14 @@ export const suggestedSegments = [
   },
   {
     id: "frequent-clickers",
-    icon: "external",
+    icon: "cursorClick",
     name: "Frequent clickers",
     description: "Clicked a link at least 3 times in the last 30 days",
     rules: all({ field: "clicks", operator: "gte", value: 3, windowDays: 30 }),
   },
   {
     ...readySegments[2],
-    icon: "users",
+    icon: "userPlus",
     detail: "Joined in the last 30 days. Say hello and share your best posts.",
   },
   {
@@ -72,7 +77,7 @@ export const suggestedSegments = [
   },
   {
     id: "emails-that-bounced",
-    icon: "mail",
+    icon: "mailWarning",
     name: "Emails that bounced",
     description: "Had an email bounce in the last 30 days",
     detail: "Your email could not reach them in the last 30 days.",
@@ -80,4 +85,33 @@ export const suggestedSegments = [
   },
 ];
 
-export type SegmentPreset = { id: string; name: string; description: string; rules: SegmentRules; icon?: string };
+export type SegmentPreset = {
+  id: string;
+  name: string;
+  description: string;
+  rules: PresetRules;
+  icon?: string;
+  requiresActivity?: boolean;
+};
+
+export function presetReaderRules(rules: PresetRules, query: string): PresetRules {
+  const value = query.trim();
+  if (!value) return rules;
+  return {
+    ...rules,
+    groups: [
+      ...rules.groups,
+      {
+        match: "any",
+        conditions: [
+          { field: "name", operator: "contains", value },
+          { field: "email", operator: "contains", value },
+        ],
+      },
+    ],
+  };
+}
+
+export function presetCopyInput(preset: SegmentPreset, name = "Copy of " + preset.name) {
+  return { name, description: preset.description, type: "DYNAMIC" as const, rules: preset.rules };
+}

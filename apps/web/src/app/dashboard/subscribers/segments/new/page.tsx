@@ -6,8 +6,8 @@ export const metadata = { title: "New Segment" };
 export default async function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ start?: string | string[] }>;
+  searchParams: Promise<{ start?: string | string[]; copy?: string | string[] }>;
 }) {
-  const { start } = await searchParams;
-  return <NewSegmentScreen start={start} />;
+  const { start, copy } = await searchParams;
+  return <NewSegmentScreen start={start} copy={copy} />;
 }

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { articlePaywall } from "../../puck/website/article-paywall.ts";
 import { ACCOUNT_PANEL, MY_ACCOUNT } from "./my-account-model.ts";
 import { publicationEditorHref, publicationEditorTarget } from "../../lib/editor-routes.ts";
+import { openPanels } from "./phone-panels.ts";
 import {
   defaultSignInModal, normalizeSignInModal, restoreBrowserSignInModal, saveSignInModal,
   signInModalFromHeader, signInModalWorkspaceKey, SIGN_IN_FORM,
@@ -2874,4 +2875,15 @@ test("site appearance saves once per site and survives edits from older header s
   assert.deepEqual(readSiteAppearance(repo.load().workspace.parts.header), appearance);
   assert.equal(afterHeaderEdit.pages, saved.pages);
   assert.equal(afterHeaderEdit.newsletter, saved.newsletter);
+});
+
+test("a phone starts on the canvas and opens at most one panel over it", () => {
+  assert.deepEqual(openPanels(true, "none", true), { side: false, settings: false });
+  assert.deepEqual(openPanels(true, "side", true), { side: true, settings: false });
+  assert.deepEqual(openPanels(true, "settings", true), { side: false, settings: true });
+});
+
+test("wider screens keep the settings beside the canvas and their own side panel choice", () => {
+  assert.deepEqual(openPanels(false, "none", true), { side: true, settings: true });
+  assert.deepEqual(openPanels(false, "settings", false), { side: false, settings: true });
 });

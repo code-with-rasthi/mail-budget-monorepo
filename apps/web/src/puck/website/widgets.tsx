@@ -16,6 +16,7 @@ import {
 import type { PuckContext } from "@puckeditor/core";
 import { API_URL } from "@/lib/api";
 import { rememberOnboardingSignup } from "@/lib/subscriber-onboarding";
+import { PLAN_PATH, rememberSignup } from "@/lib/reader-checkout";
 import { formCompletionResult, type FormCompletion } from "./form-completion";
 import { SITE_FONTS, siteFontStack } from "./site-appearance";
 import type { BlockStyle } from "@/components/editor/mock-data";
@@ -391,7 +392,7 @@ export function SubscribeWidget({
   afterSubmit,
   ...style
 }: EmailFormStyle & { afterSubmit?: FormCompletion; legacy?: boolean }) {
-  const { editing, publicationSlug, pages } = useWebsiteEnvironment();
+  const { editing, published, publicationSlug, pages } = useWebsiteEnvironment();
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -424,14 +425,18 @@ export function SubscribeWidget({
         setMessage("Too many attempts. Wait a minute and try again.");
       } else if (response.ok) {
         form.reset();
-        const onboardingPath = response.headers.get("X-Subscriber-Onboarding-Path");
-        if (onboardingPath && /^\/[a-z0-9-]+(?:\/[a-z0-9-]+)*$/.test(onboardingPath)) {
+        let onboardingPath = response.headers.get("X-Subscriber-Onboarding-Path");
+        if (onboardingPath && /^\/[a-z0-9-]+(?:\/[a-z0-9-]+)*$/.test(onboardingPath))
           rememberOnboardingSignup(publicationSlug, response.headers.get("X-Subscriber-Onboarding-Token"));
-          window.location.assign(onboardingPath);
-          return;
-        }
+        else onboardingPath = null;
         const result = formCompletionResult(afterSubmit, pages, { message: "Thanks for signing up." });
-        if (result.path) window.location.assign(result.path);
+        // Only when there is a plan to buy. The website continues at `next` afterwards.
+        const token = published && response.headers.get("X-Subscriber-Checkout-Token");
+        let destination = onboardingPath ?? result.path;
+        const next = destination ?? window.location.pathname;
+        if (token && rememberSignup(publicationSlug, { email: String(email).trim().toLowerCase(), token, next }))
+          destination = PLAN_PATH;
+        if (destination) window.location.assign(destination);
         else setMessage(result.message);
       } else {
         setMessage("We couldn’t save your signup. Please try again.");

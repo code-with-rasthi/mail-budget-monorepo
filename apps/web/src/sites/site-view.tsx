@@ -1,4 +1,5 @@
 "use client";
+import type { ReactNode } from "react";
 import { Render, type Data } from "@puckeditor/core";
 import { websiteConfig } from "@/puck/website/config";
 import { WebsiteEnvironmentContext } from "@/puck/website/environment";
@@ -49,21 +50,17 @@ function toArticleDocument(post: PublicPost, publicationId: string): ArticleDocu
   };
 }
 
-/**
- * One page of a published site, rendered with the same blocks as the editor.
- * Links are plain <a> tags to the site's own paths, so each click loads the
- * next page from the server.
- */
-export function SiteView({
+/** What the website's blocks need to know about the site around them. */
+export function SiteEnvironment({
   site,
-  data,
   pagePath,
   article,
+  children,
 }: {
   site: PublicSite;
-  data: Data;
   pagePath: string;
   article?: PublicPost;
+  children: ReactNode;
 }) {
   const publicationId = site.publication.id;
   const { pages, parts, onboarding } = site.website;
@@ -90,11 +87,30 @@ export function SiteView({
         pages: pages.map((page) => ({ id: page.id, name: page.title, path: page.path })),
       }}
     >
-      <WebsiteModalHost>
-        <main aria-label={site.publication.name}>
-          <Render config={websiteConfig} data={data} />
-        </main>
-      </WebsiteModalHost>
+      <WebsiteModalHost>{children}</WebsiteModalHost>
     </WebsiteEnvironmentContext.Provider>
+  );
+}
+
+/**
+ * One page of a published site, rendered with the same blocks as the editor.
+ * Links are plain <a> tags to the site's own paths, so each click loads the
+ * next page from the server.
+ */
+export function SiteView({
+  data,
+  ...props
+}: {
+  site: PublicSite;
+  data: Data;
+  pagePath: string;
+  article?: PublicPost;
+}) {
+  return (
+    <SiteEnvironment {...props}>
+      <main aria-label={props.site.publication.name}>
+        <Render config={websiteConfig} data={data} />
+      </main>
+    </SiteEnvironment>
   );
 }
