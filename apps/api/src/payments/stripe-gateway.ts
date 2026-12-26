@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Stripe from 'stripe';
 import { apiError } from '../common/errors.js';
@@ -6,6 +6,7 @@ import type { Env } from '../config/env.js';
 import type { BillingPeriod } from '../generated/prisma/client.js';
 import { paymentStates, type PaymentState } from './reader-payment-state.js';
 import { subscriptionState, type SubscriptionState } from './reader-subscription-state.js';
+import { StripeConnection } from './stripe-connection.js';
 import { stripeState, type StripeState } from './stripe-state.js';
 
 export interface StripeWebhookEvent {
@@ -81,26 +82,21 @@ function subject(event: Stripe.Event): Pick<StripeWebhookEvent, 'subscriptionId'
   }
 }
 
-const paymentsUnavailable = () =>
-  apiError(503, 'payments_unavailable', 'Payments are not available yet.');
-
-/** Every call to Stripe goes through here, so tests can replace it. */
+/**
+ * Every call to Stripe about readers paying owners goes through here, so tests can replace
+ * it. What owners pay Publinn is in src/publinn-billing.
+ */
 @Injectable()
-export class StripeGateway {
-  private readonly logger = new Logger(StripeGateway.name);
-  private readonly client: Stripe | null;
-  private readonly webhookSecret: string | undefined;
-
+export class StripeGateway extends StripeConnection {
   constructor(config: ConfigService<Env, true>) {
-    const key = config.get('STRIPE_SECRET_KEY', { infer: true });
-    this.client = key
-      ? new Stripe(key, { timeout: 15_000, maxNetworkRetries: 2 })
-      : null;
-    this.webhookSecret = config.get('STRIPE_WEBHOOK_SECRET', { infer: true });
+    super(
+      config.get('STRIPE_SECRET_KEY', { infer: true }),
+      config.get('STRIPE_WEBHOOK_SECRET', { infer: true }),
+    );
   }
 
   get available() {
-    return this.client !== null;
+    return this.connected;
   }
 
   /**
@@ -328,42 +324,17 @@ export class StripeGateway {
     body: Buffer | undefined,
     signature: string | undefined,
   ): StripeWebhookEvent {
-    if (!this.client || !this.webhookSecret) throw paymentsUnavailable();
-    try {
-      const event = this.client.webhooks.constructEvent(
-        body ?? '',
-        signature ?? '',
-        this.webhookSecret,
-      );
-      const { type, livemode, account } = event;
-      return { type, livemode, account, ...subject(event) };
-    } catch {
-      throw apiError(400, 'invalid_signature', 'Invalid signature');
-    }
+    const event = this.verify(body, signature);
+    const { type, livemode, account } = event;
+    return { type, livemode, account, ...subject(event) };
   }
 
-  private async call<T>(request: (stripe: Stripe) => Promise<T>): Promise<T> {
-    if (!this.client) throw paymentsUnavailable();
-    try {
-      return await request(this.client);
-    } catch (err) {
-      if (!(err instanceof Stripe.errors.StripeError)) throw err;
-      // Not the message: it can quote account details.
-      this.logger.error(
-        `Stripe ${err.type} ${err.code ?? ''} ${err.requestId ?? ''}`,
-      );
-      if (err.statusCode === 400 && /country/i.test(err.message)) {
-        const message =
-          'Stripe can’t set up payments for this country yet. Choose another country.';
-        throw apiError(400, 'country_not_supported', message, [
-          { path: 'country', message },
-        ]);
-      }
-      throw apiError(
-        502,
-        'stripe_unavailable',
-        'We couldn’t reach Stripe. Please try again in a moment.',
-      );
-    }
+  protected override explain(err: Stripe.errors.StripeError) {
+    if (err.statusCode !== 400 || !/country/i.test(err.message)) return;
+    const message =
+      'Stripe can’t set up payments for this country yet. Choose another country.';
+    return apiError(400, 'country_not_supported', message, [
+      { path: 'country', message },
+    ]);
   }
 }
