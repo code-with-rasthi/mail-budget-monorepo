@@ -8,6 +8,7 @@ import type { Publication } from "@/dashboard/model";
 import { getPublinnPlan, type PublinnPlan, type PublinnPlanCard } from "@/dashboard/publinn-plan";
 import { useDashboard } from "@/dashboard/store";
 import { Icon } from "./icon";
+import { BillingNotice, BillingSummary, ChangeDialog, PlanButton, usePublinnBilling, type BillingActions } from "./publinn-billing";
 import { Badge, Button, Empty, Panel } from "./ui";
 import s from "./dashboard.module.css";
 import css from "./publinn-plan.module.css";
@@ -38,6 +39,9 @@ export function PublinnPlanProvider({ publication, children }: { publication: Pu
   const refresh = useCallback(() => setAttempt((value) => value + 1), []);
   const value = useMemo(() => ({ ...state, refresh }), [state, refresh]);
   return <PlanContext value={value}>
+    {pathname !== settingsPath && state.data?.billing?.subscription?.paymentFailed && <BillingNotice tone="danger" banner>
+      <p>Your last payment to Publinn failed. <Link href={settingsPath + "?tab=billing"}>Pay or change your card</Link></p>
+    </BillingNotice>}
     {pathname !== settingsPath && state.data && <LimitNotice plan={state.data} link />}
     {children}
   </PlanContext>;
@@ -64,11 +68,12 @@ export function PlanLocked({ message, banner }: { message?: string; banner?: boo
 export function PublinnPlanSettings() {
   const { publication } = useDashboard();
   const { data, error, refresh } = usePublinnPlan();
+  const actions = usePublinnBilling(refresh);
   if (!data) return error
     ? <Panel><Empty title="We couldn’t load your plan" description={error}><Button onClick={refresh}>Try again</Button></Empty></Panel>
     : <p className={s.muted} role="status">Loading your plan…</p>;
 
-  const { plan, isOwner, subscribers: { used, limit, publications = 0 }, plans, everyPlan, contactEmail } = data;
+  const { plan, isOwner, subscribers: { used, limit, publications = 0 }, plans, everyPlan, contactEmail, billing } = data;
   const refused = Object.values(data.refused);
   return <div className={s.settingsStack}>
     <LimitNotice plan={data} />
@@ -77,18 +82,30 @@ export function PublinnPlanSettings() {
       <p>{isOwner
         ? "This is what you pay Publinn. One plan covers every publication you own."
         : `${publication.name} follows the plan of its Owner. Only the Owner can change it.`}</p>
+      {isOwner && billing && <BillingSummary billing={billing} actions={actions} />}
       {used !== undefined && <Usage used={used} limit={limit} publications={publications} />}
       {!isOwner && refused.length > 0 && <ul className={css.refused}>
         {refused.map((message) => <li key={message}><Icon name="lock" size={15} />{message}</li>)}
       </ul>}
     </Panel>
+    {!isOwner && billing?.subscription && <Panel className={s.settingsPanel}>
+      <h2>Your own Publinn plan: {billing.subscription.planName}</h2>
+      <p>This is what you pay Publinn yourself. It covers publications you own, not {publication.name}.</p>
+      <BillingSummary billing={billing} actions={actions} />
+    </Panel>}
+    {billing && <ChangeDialog actions={actions} given={billing.given}
+      planName={billing.subscription?.planName ?? plan.name} />}
     {plans && <>
       <div className={css.heading}>
         <h2>All plans</h2>
-        <p>Upgrades open soon. You can’t change your plan here yet.</p>
+        <p>{!billing?.ready ? "Upgrades open soon. You can’t change your plan here yet."
+          : billing.given ? "Publinn gave you your plan. Ask us if you need another one."
+            : billing.subscription?.paymentFailed ? "You can change your plan when your payment has gone through."
+              : billing.subscription?.cancelsAt || billing.subscription?.next ? `To choose another plan, first press “Keep ${billing.subscription.planName}”.`
+                : "Upgrades start at once. A smaller plan starts when your paid month ends."}</p>
       </div>
       <div className={css.plans}>
-        {plans.map((card) => <PlanCard key={card.id} card={card} current={card.id === plan.id} contactEmail={contactEmail} />)}
+        {plans.map((card) => <PlanCard key={card.id} card={card} current={card.id === plan.id} contactEmail={contactEmail} actions={actions} />)}
       </div>
       {!!everyPlan?.length && <Panel className={s.settingsPanel}>
         <h2>Every plan has</h2>
@@ -108,7 +125,7 @@ function Usage({ used, limit, publications }: { used: number; limit: number | nu
   </div>;
 }
 
-function PlanCard({ card, current, contactEmail }: { card: PublinnPlanCard; current: boolean; contactEmail?: string | null }) {
+function PlanCard({ card, current, contactEmail, actions }: { card: PublinnPlanCard; current: boolean; contactEmail?: string | null; actions: BillingActions }) {
   return <section className={css.card} data-current={current || undefined} aria-label={card.name}>
     <div className={css.cardTitle}><h3>{card.name}</h3>{current && <Badge status="Active">Your plan</Badge>}</div>
     <p className={css.price}><strong>{card.price}</strong>{card.monthly && " a month"}</p>
@@ -117,6 +134,7 @@ function PlanCard({ card, current, contactEmail }: { card: PublinnPlanCard; curr
       <Feature text={card.subscribers} included />
       {card.features.map((feature) => <Feature key={feature.text} {...feature} />)}
     </ul>
+    <PlanButton card={card} actions={actions} />
     {!card.monthly && !current && contactEmail && <a className={s.button + " " + s.secondary}
       href={"mailto:" + contactEmail + "?subject=" + encodeURIComponent("Publinn " + card.name)}>Email us</a>}
   </section>;
