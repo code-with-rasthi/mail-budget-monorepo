@@ -27,4 +27,8 @@ new AppStack(app, "MoneyvaaApp", {
   email,
   domain,
   cloudflareZoneId: (app.node.tryGetContext("cloudflareZoneId") as string | undefined) ?? "",
+  publinnPlansEnabled: app.node.tryGetContext("publinnPlansEnabled") === true,
+  publinnContactEmail: (app.node.tryGetContext("publinnContactEmail") as string | undefined) ?? "",
+  readerPaymentFeePercent:
+    (app.node.tryGetContext("readerPaymentFeePercent") as number | undefined) ?? 0,
 });

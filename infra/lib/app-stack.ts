@@ -26,6 +26,12 @@ export interface AppStackProps extends StackProps {
    * the API token is CLOUDFLARE_API_TOKEN in moneyvaa/app. Empty turns custom domains off.
    */
   readonly cloudflareZoneId?: string;
+  /** Publinn's own plans (docs/publinn-plans.md): turns on the limits and the plan screen. */
+  readonly publinnPlansEnabled: boolean;
+  /** Where owners ask for a plan without a fixed price. Empty hides the button. */
+  readonly publinnContactEmail?: string;
+  /** Publinn's share of what readers pay owners, in percent. */
+  readonly readerPaymentFeePercent: number;
 }
 
 const REPO_ROOT = join(import.meta.dirname, "../..");
@@ -46,7 +52,15 @@ const CLOUDFLARED_IMAGE = "cloudflare/cloudflared:2026.12.1";
 export class AppStack extends Stack {
   constructor(scope: Construct, id: string, props: AppStackProps) {
     super(scope, id, props);
-    const { data, email, domain, cloudflareZoneId = "" } = props;
+    const {
+      data,
+      email,
+      domain,
+      cloudflareZoneId = "",
+      publinnPlansEnabled,
+      publinnContactEmail = "",
+      readerPaymentFeePercent,
+    } = props;
     const vpc = data.vpc;
     const publicSubnets = { subnetType: ec2.SubnetType.PUBLIC };
 
@@ -140,6 +154,9 @@ export class AppStack extends Stack {
         // Writers' own domains: they CNAME to sites.<domain>, the Cloudflare for SaaS fallback origin.
         CLOUDFLARE_ZONE_ID: cloudflareZoneId,
         CUSTOM_DOMAIN_TARGET: `sites.${domain}`,
+        PUBLINN_PLANS_ENABLED: String(publinnPlansEnabled),
+        PUBLINN_CONTACT_EMAIL: publinnContactEmail,
+        READER_PAYMENT_FEE_PERCENT: String(readerPaymentFeePercent),
       },
       secrets: {
         ...databaseSecrets,
@@ -147,8 +164,17 @@ export class AppStack extends Stack {
         GOOGLE_CLIENT_ID: ecs.Secret.fromSecretsManager(data.appSecret, "GOOGLE_CLIENT_ID"),
         GOOGLE_CLIENT_SECRET: ecs.Secret.fromSecretsManager(data.appSecret, "GOOGLE_CLIENT_SECRET"),
         CLOUDINARY_URL: ecs.Secret.fromSecretsManager(data.appSecret, "CLOUDINARY_URL"),
-        // The key must exist in moneyvaa/app (it may be empty) or the task won't start.
+        // These keys must exist in moneyvaa/app (they may be empty) or the task won't start.
         CLOUDFLARE_API_TOKEN: ecs.Secret.fromSecretsManager(data.appSecret, "CLOUDFLARE_API_TOKEN"),
+        STRIPE_SECRET_KEY: ecs.Secret.fromSecretsManager(data.appSecret, "STRIPE_SECRET_KEY"),
+        STRIPE_WEBHOOK_SECRET: ecs.Secret.fromSecretsManager(
+          data.appSecret,
+          "STRIPE_WEBHOOK_SECRET",
+        ),
+        STRIPE_PUBLINN_WEBHOOK_SECRET: ecs.Secret.fromSecretsManager(
+          data.appSecret,
+          "STRIPE_PUBLINN_WEBHOOK_SECRET",
+        ),
         RENDER_TOKEN: ecs.Secret.fromSecretsManager(renderToken),
       },
       healthCheck: httpCheck(4000, "/health"),
