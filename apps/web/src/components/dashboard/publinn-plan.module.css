@@ -1,0 +1,192 @@
+.notice {
+  display: flex;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--dashboard-warning-soft);
+  color: var(--dashboard-warning);
+  font-size: 13px;
+  line-height: 1.5;
+}
+/* On its own above a page; elsewhere the parent's gap keeps the distance. */
+.banner {
+  margin-bottom: 14px;
+}
+.notice[data-tone="danger"] {
+  background: var(--dashboard-danger-soft);
+  color: var(--dashboard-danger);
+}
+.notice[data-tone="info"] {
+  background: var(--dashboard-line);
+  color: var(--dashboard-ink);
+}
+.noticeBody {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.billing,
+.change {
+  display: grid;
+  gap: 12px;
+}
+.billing {
+  margin-block: 4px 12px;
+}
+.billing:empty {
+  display: none;
+}
+.billingText,
+.change {
+  color: var(--dashboard-ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.change ul {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+.change li {
+  display: flex;
+  gap: 8px;
+}
+.change li svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--dashboard-warning);
+}
+.notice > svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.notice p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.notice a {
+  font-weight: 600;
+  text-decoration: underline;
+}
+.heading h2 {
+  font-size: 17px;
+  color: var(--dashboard-ink);
+}
+.heading p {
+  font-size: 13px;
+  color: var(--dashboard-muted);
+}
+.usage {
+  display: grid;
+  gap: 8px;
+  color: var(--dashboard-ink);
+  font-size: 14px;
+}
+.usage small {
+  font-size: 12px;
+  color: var(--dashboard-muted);
+}
+.usage progress {
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: 99px;
+  overflow: hidden;
+  background: var(--dashboard-line);
+}
+.usage progress::-webkit-progress-bar {
+  background: var(--dashboard-line);
+}
+.usage progress::-webkit-progress-value {
+  background: var(--dashboard-accent);
+}
+.usage progress::-moz-progress-bar {
+  background: var(--dashboard-accent);
+}
+.usage progress[data-full]::-webkit-progress-value {
+  background: var(--dashboard-danger);
+}
+.usage progress[data-full]::-moz-progress-bar {
+  background: var(--dashboard-danger);
+}
+.plans {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 14px;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid var(--dashboard-line);
+  border-radius: 12px;
+  background: var(--dashboard-card);
+  color: var(--dashboard-ink);
+}
+.card[data-current] {
+  border-color: var(--dashboard-active-border);
+}
+.card > a,
+.card > button {
+  margin-top: auto;
+}
+.cardTitle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+.cardTitle h3 {
+  font-size: 16px;
+}
+.price {
+  font-size: 13px;
+  color: var(--dashboard-muted);
+}
+.price strong {
+  font-size: 24px;
+  color: var(--dashboard-ink);
+}
+.description {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dashboard-muted);
+}
+.features,
+.refused {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--dashboard-ink);
+}
+.features li,
+.refused li {
+  display: flex;
+  gap: 8px;
+}
+.features svg,
+.refused svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.features [data-included="true"] svg {
+  color: var(--dashboard-success);
+}
+.features [data-included="false"] {
+  color: var(--dashboard-muted);
+}
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

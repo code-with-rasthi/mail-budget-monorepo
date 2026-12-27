@@ -271,6 +271,9 @@
   border: 1px solid #dfe2e8;
   box-shadow: 0 3px 15px #29334a06;
 }
+.liveCanvas.modalArtboard {
+  min-height: 0;
+}
 .emptyPageSections {
   position: absolute;
   top: 96px;
@@ -1071,6 +1074,10 @@ body:has(.shell) {
 }
 .elementCard:hover {
   border-color: #c1c7d1;
+}
+.elementCard.modalCard {
+  cursor: pointer;
+  touch-action: manipulation;
 }
 .elementCard.elementSelected {
   border-color: #ffb8a1;

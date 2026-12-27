@@ -2,7 +2,10 @@
 
 import { useCallback, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { defaultBenefits, money, planErrors, planPrice, planPriceChange, trialDays, type PlanDraft } from "@/dashboard/paid-plans";
+import { planPriceChangeSummary } from "@/dashboard/paid-plans-management";
+import { planOffer, yearlyLabel, type BillingPeriod, type PlanForSale } from "@/lib/reader-checkout";
 import { Icon } from "./icon";
+import { PaidSelect } from "./paid-plan-select";
 import { SettingsSwitch } from "./settings-toggle";
 import { Button, Field, Panel } from "./ui";
 import css from "./paid-plans.module.css";
@@ -30,38 +33,42 @@ export function PaidPlanGlyph({ name, size }: { name: PlanGlyph; size?: number }
   } as CSSProperties} />;
 }
 
-export function PaidIcon({ name }: { name: PlanGlyph }) {
-  return <span className={css.icon}><PaidPlanGlyph name={name} /></span>;
+export function PaidIcon({ name }: { name: PlanGlyph | "plus" }) {
+  return <span className={css.icon}>{name === "plus" ? <Icon name="plus" size={19} /> : <PaidPlanGlyph name={name} />}</span>;
 }
 
-export function PaidSelect({ children, ...props }: React.ComponentProps<"select">) {
-  return <span className={css.select}><select {...props}>{children}</select></span>;
-}
-
-export function ReaderCard({ draft }: { draft: PlanDraft }) {
-  const [period, setPeriod] = useState<"monthly" | "yearly">("monthly");
-  const cost = money(planPrice(draft, period));
-  const cadence = period === "monthly" ? "a month" : "a year";
+export function ReaderCard(props: { draft: PlanDraft } | { plan: PlanForSale }) {
+  const [period, setPeriod] = useState<BillingPeriod>("MONTHLY");
+  const plan = "plan" in props ? props.plan : {
+    id: "",
+    name: props.draft.name.trim(),
+    monthlyCents: Math.round(planPrice(props.draft, "monthly") * 100),
+    yearlyCents: Math.round(planPrice(props.draft, "yearly") * 100),
+    benefits: props.draft.benefits.length ? props.draft.benefits : ["What readers get shows up here"],
+    trialDays: props.draft.trial ? props.draft.days : 0,
+  };
+  const { price, cadence, action, terms } = planOffer(plan, period);
+  const yearly = plan.monthlyCents && plan.yearlyCents ? yearlyLabel(plan) : "Yearly";
   return (
-    <div className={css.readerCard}>
-      <h3 data-empty={!draft.name.trim()}>{draft.name.trim() || "Your plan name"}</h3>
+    <section className={css.readerCard} aria-label={plan.name || "Plan preview"}>
+      <h3 data-empty={!plan.name}>{plan.name || "Your plan name"}</h3>
       <div className={css.period} role="group" aria-label="Billing period">
-        <button type="button" aria-pressed={period === "monthly"} onClick={() => setPeriod("monthly")}>Monthly</button>
-        <button type="button" aria-pressed={period === "yearly"} onClick={() => setPeriod("yearly")}>Yearly</button>
+        <button type="button" aria-pressed={period === "MONTHLY"} onClick={() => setPeriod("MONTHLY")}>Monthly</button>
+        <button type="button" aria-pressed={period === "YEARLY"} onClick={() => setPeriod("YEARLY")}>{yearly}</button>
       </div>
-      <div className={css.readerPrice} aria-live="polite"><strong>{cost}</strong> <span>{cadence}</span></div>
-      <ul className={css.readerBenefits}>
-        {(draft.benefits.length ? draft.benefits : ["What readers get shows up here"]).map((benefit) => (
-          <li key={benefit}><PaidPlanGlyph name="check" />{benefit}</li>
-        ))}
-      </ul>
-      <span className={css.readerAction}>{draft.trial ? `Start ${draft.days} free days` : "Start now"}</span>
-      <p className={css.readerFoot}>{draft.trial && `Then ${cost} ${cadence}. `}Cancel any time.</p>
-    </div>
+      <div className={css.readerPrice} aria-live="polite"><strong>{price}</strong> <span>{cadence}</span></div>
+      {plan.benefits.length > 0 && <ul className={css.readerBenefits}>
+        {plan.benefits.map((benefit) => <li key={benefit}><PaidPlanGlyph name="check" />{benefit}</li>)}
+      </ul>}
+      <span className={css.readerAction}>{action}</span>
+      <p className={css.readerFoot}>{terms}</p>
+    </section>
   );
 }
 
-export function PaidPlanEditor({ draft, update, onNext, busy }: EditorProps & { onNext: () => void; busy: boolean }) {
+export function PaidPlanEditor({ draft, savedDraft, update, onNext, busy, editingLive = false }: EditorProps & {
+  savedDraft?: PlanDraft; onNext: () => void; busy: boolean; editingLive?: boolean;
+}) {
   const [submitted, setSubmitted] = useState(false);
   const [touched, setTouched] = useState({ monthly: false, yearly: false });
   const [editingPrice, setEditingPrice] = useState<"monthly" | "yearly" | null>(null);
@@ -69,6 +76,9 @@ export function PaidPlanEditor({ draft, update, onNext, busy }: EditorProps & { 
   const focusCustom = useCallback((input: HTMLInputElement | null) => input?.focus(), []);
   const errors = planErrors(draft);
   const available = [...suggestions, ...defaultBenefits].filter((benefit) => !draft.benefits.includes(benefit));
+  const priceSummary = editingLive && savedDraft && !errors.monthly && !errors.yearly
+    ? planPriceChangeSummary(savedDraft, draft)
+    : null;
 
   function closeCustom(save: boolean) {
     const benefit = draft.custom?.trim();
@@ -104,12 +114,12 @@ export function PaidPlanEditor({ draft, update, onNext, busy }: EditorProps & { 
   return (
     <div className={css.split}>
       <Panel className={css.panel}>
-        <h2>Make your plan</h2>
+        <h2>{editingLive ? `Edit ${draft.name.trim()}` : "Make your plan"}</h2>
         <p className={css.subtitle}>You can change all of this later.</p>
         <form className={css.form} onSubmit={(event) => {
           event.preventDefault();
           setSubmitted(true);
-          if (!errors.name && !errors.monthly && !errors.yearly) onNext();
+          if (!busy && !errors.name && !errors.monthly && !errors.yearly) onNext();
         }}>
           <Field label="Plan name" error={submitted ? errors.name : undefined}>
             <input placeholder="For example, Publication Plus" maxLength={80} value={draft.name}
@@ -122,6 +132,7 @@ export function PaidPlanEditor({ draft, update, onNext, busy }: EditorProps & { 
               <input value={draft.currency} readOnly />
             </Field>
           </div>
+          {priceSummary && <p className={css.hint} role="status"><Icon name="info" size={16} />{priceSummary}</p>}
           <fieldset className={css.benefits}>
             <legend>What readers get</legend>
             <ul aria-label="Plan benefits">
@@ -165,14 +176,16 @@ export function PaidPlanEditor({ draft, update, onNext, busy }: EditorProps & { 
               <strong>Let readers try it for free first</strong>
               <small>They add a card, but pay nothing until the free days end.</small>
             </div>
-            {draft.trial && <PaidSelect name="trialDuration" aria-label="Free trial duration" value={draft.days}
+            {draft.trial && <PaidSelect className={css.trialSelect} name="trialDuration" aria-label="Free trial duration" value={draft.days}
               onChange={(event) => update({ days: Number(event.target.value) as PlanDraft["days"] })}>
               {trialDays.map((days) => <option key={days} value={days}>{days} days</option>)}
             </PaidSelect>}
             <SettingsSwitch aria-label="Let readers try it for free first" checked={draft.trial}
               onChange={(event) => update({ trial: event.target.checked })} />
           </div>
-          <div className={css.footer}><Button className={css.action} variant="primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Next, your bank"}</Button></div>
+          <div className={css.footer}><Button className={css.action} variant="primary" type="submit" disabled={busy}>
+            {busy ? "Saving…" : editingLive ? "Save changes" : "Next, your bank"}
+          </Button></div>
         </form>
       </Panel>
       <aside className={css.preview}>

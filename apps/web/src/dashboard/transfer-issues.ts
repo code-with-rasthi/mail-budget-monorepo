@@ -9,6 +9,7 @@ const issueLabels: Record<TransferIssue["code"], string> = {
   existing: "Already subscribed",
   blocked: "Already blocked in this publication",
   changed: "Subscriber record changed after preview",
+  limit: "No room left in the Publinn plan",
 };
 
 export function transferIssueLabel({ code, reason }: TransferIssue, toSegment: boolean) {

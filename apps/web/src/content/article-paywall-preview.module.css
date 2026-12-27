@@ -1,0 +1,155 @@
+.preview {
+  width: 100%;
+  min-width: 0;
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+  text-align: left;
+  line-height: 1.5;
+}
+
+.excerpt {
+  font-size: 18px;
+  line-height: 1.65;
+}
+
+.excerpt p,
+.prompt p {
+  margin: 0;
+}
+
+.ending {
+  position: relative;
+  margin-top: 28px;
+  padding-top: 24px;
+  border-top: 1px solid #8883;
+}
+
+.ending h2 {
+  margin: 0 0 12px;
+  font-size: 1.35em;
+  font-weight: 500;
+}
+
+.ending p + p {
+  margin-top: 1em;
+}
+
+.ending[data-fade] p {
+  filter: blur(var(--blur));
+  opacity: 0.45;
+}
+
+.ending[data-fade]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, transparent, var(--fade-color)) bottom / 100% var(--fade-height) no-repeat;
+  pointer-events: none;
+}
+
+.prompt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  line-height: 1.4;
+  font-weight: 400;
+}
+
+.lock {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 44px;
+  height: 44px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+
+.prompt h2 {
+  margin: 0;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+}
+
+.prompt p {
+  max-width: 480px;
+  white-space: pre-line;
+}
+
+.prompt button {
+  width: min(100%, 240px);
+  min-height: 50px;
+  border: 0;
+  padding: 10px 20px;
+  font: inherit;
+  font-weight: 500;
+  opacity: 1;
+  line-height: 1.3;
+}
+
+.prompt > button,
+.email {
+  margin-top: 10px;
+}
+
+.email {
+  display: flex;
+  align-items: center;
+  width: min(100%, 450px);
+  border-radius: 999px;
+  padding: 4px;
+  background: #edf1f8;
+}
+
+.email input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  padding: 0 16px;
+  font: inherit;
+  font-size: 14px;
+  border: 0;
+  background: transparent;
+  opacity: 1;
+}
+
+.email input::placeholder {
+  color: #727b89;
+}
+
+.email button {
+  width: auto;
+  max-width: 55%;
+  min-height: 44px;
+}
+
+.note,
+.dismiss {
+  font-size: 13px;
+}
+
+.note span,
+.dismiss {
+  color: var(--link-color);
+  text-decoration: underline;
+  font-weight: 500;
+}
+
+.dismiss {
+  color: inherit;
+}
+
+@container (max-width: 380px) {
+  .email {
+    flex-direction: column;
+    border-radius: 16px;
+  }
+
+  .email input,
+  .email button {
+    width: 100%;
+    max-width: 100%;
+    min-height: 44px;
+  }
+}

@@ -156,6 +156,10 @@ model User {
   invitationsAccepted Invitation[]        @relation("InvitationAcceptedBy")
   assetsUploaded      Asset[]
   stripeAccount       StripeAccount?
+  publinnPlan         PublinnAccountPlan?
+  publinnCustomer     PublinnCustomer?
+  publinnCheckouts    PublinnCheckout[]
+  publinnSubscriptions PublinnSubscription[]
 
   @@map("users")
 }
@@ -190,6 +194,95 @@ model Session {
 
   @@index([userId])
   @@map("sessions")
+}
+
+// The Publinn plan of an account: what a publication owner pays Publinn. It covers every
+// publication they own. No row means the start plan. Not a PaidPlan, which readers buy.
+model PublinnAccountPlan {
+  userId          String   @id @map("user_id") @db.Uuid
+  planId          String   @map("plan_id") // an id from src/publinn-plans/plans.ts
+  subscriberLimit Int?     @map("subscriber_limit") // only for plans with a limit per account
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("publinn_account_plans")
+}
+
+/// An owner as a customer of Publinn, on Publinn's OWN Stripe account. Everything named
+/// Publinn… is about that; Reader… is about readers paying owners.
+model PublinnCustomer {
+  userId           String    @id @map("user_id") @db.Uuid
+  stripeCustomerId String    @unique @map("stripe_customer_id")
+  busyUntil        DateTime? @map("busy_until") @db.Timestamptz(3) // one plan change at a time
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("publinn_customers")
+}
+
+/// One visit to Stripe's payment page for a Publinn plan, with the price at that moment.
+/// It is not a payment.
+model PublinnCheckout {
+  id              String    @id @default(uuid(7)) @db.Uuid // also in the Stripe subscription's metadata
+  userId          String?   @map("user_id") @db.Uuid // null: the account was deleted
+  planId          String    @map("plan_id") // an id from src/publinn-plans/plans.ts
+  priceCents      Int       @map("price_cents")
+  currency        String
+  stripeSessionId String?   @map("stripe_session_id") // null until Stripe answers
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  closedAt        DateTime? @map("closed_at") @db.Timestamptz(3) // paid, expired or replaced; one per account is open
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([closedAt, createdAt])
+  @@map("publinn_checkouts")
+}
+
+enum PublinnSubscriptionStatus {
+  INCOMPLETE
+  INCOMPLETE_EXPIRED
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  UNPAID
+  PAUSED
+  CANCELED
+}
+
+/// What an owner pays Publinn, copied from Stripe. Stripe decides. Rows outlive a deleted
+/// account, so the daily check can stop Stripe from charging it.
+model PublinnSubscription {
+  id                   String                    @id @default(uuid(7)) @db.Uuid
+  userId               String?                   @map("user_id") @db.Uuid // null: the account was deleted
+  stripeCustomerId     String                    @map("stripe_customer_id")
+  stripeSubscriptionId String                    @unique @map("stripe_subscription_id")
+  planId               String                    @map("plan_id") // an id from src/publinn-plans/plans.ts
+  priceCents           Int                       @map("price_cents") // per month; the file may say another price now
+  currency             String
+  status               PublinnSubscriptionStatus
+  currentPeriodEnd     DateTime?                 @map("current_period_end") @db.Timestamptz(3)
+  cancelsAt            DateTime?                 @map("cancels_at") @db.Timestamptz(3)
+  nextPlanId           String?                   @map("next_plan_id") // a smaller plan, chosen for later
+  nextPriceCents       Int?                      @map("next_price_cents")
+  nextPlanAt           DateTime?                 @map("next_plan_at") @db.Timestamptz(3)
+  pendingPlanId        String?                   @map("pending_plan_id") // an upgrade whose payment isn't finished
+  retryAt              DateTime?                 @map("retry_at") @db.Timestamptz(3) // when Stripe tries a failed payment again
+  endedAt              DateTime?                 @map("ended_at") @db.Timestamptz(3)
+  checkedAt            DateTime                  @map("checked_at") @db.Timestamptz(3) // when Stripe was asked; older answers never replace newer ones
+  nextCheckAt          DateTime?                 @map("next_check_at") @db.Timestamptz(3) // null once ended
+  createdAt            DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
+  @@index([stripeCustomerId])
+  @@index([nextCheckAt])
+  @@map("publinn_subscriptions")
 }
 
 // The latest password reset link of a user. A new request replaces the row, using
@@ -257,6 +350,7 @@ model Publication {
   paidPlans       PaidPlan[]
   readerCheckouts ReaderCheckout[]
   readerSubscriptions ReaderSubscription[]
+  readerPayments  ReaderPayment[]
 
   @@map("publications")
 }
@@ -1490,15 +1584,58 @@ model ReaderSubscription {
   cancelsAt            DateTime?                @map("cancels_at") @db.Timestamptz(3) // when that happens
   endedAt              DateTime?                @map("ended_at") @db.Timestamptz(3)
   checkedAt            DateTime                 @map("checked_at") @db.Timestamptz(3) // when Stripe was asked; older answers never replace newer ones
+  paymentsCheckedAt    DateTime?                @map("payments_checked_at") @db.Timestamptz(3) // when Stripe was asked for invoices; gates stale answers
+  nextCheckAt          DateTime?                @default(now()) @map("next_check_at") @db.Timestamptz(3) // when the daily job next checks Stripe; null once long ended or disconnected
   createdAt            DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
   subscriber  Subscriber? @relation(fields: [subscriberId], references: [id], onDelete: SetNull)
   plan        PaidPlan?   @relation(fields: [planId], references: [id], onDelete: SetNull)
+  payments    ReaderPayment[]
 
   @@index([publicationId, status])
   @@index([subscriberId])
   @@index([planId])
+  @@index([nextCheckAt])
+  @@index([stripeAccountId, stripeCustomerId])
   @@map("reader_subscriptions")
+}
+
+/// Stripe's finalized invoice statuses. Drafts are not saved.
+enum ReaderPaymentStatus {
+  OPEN
+  PAID
+  UNCOLLECTIBLE
+  VOID
+}
+
+/// One Stripe invoice of a known reader subscription. Mirrors what Stripe says now;
+/// $0 invoices (such as a free trial) are skipped until a real charge exists.
+model ReaderPayment {
+  id              String              @id @default(uuid(7)) @db.Uuid
+  publicationId   String              @map("publication_id") @db.Uuid
+  subscriptionId  String              @map("subscription_id") @db.Uuid
+  stripeInvoiceId String              @unique @map("stripe_invoice_id")
+  status          ReaderPaymentStatus
+  amountCents     Int                 @map("amount_cents") // amount_paid when PAID, otherwise amount_due
+  refundedCents   Int                 @default(0) @map("refunded_cents")
+  currency        String
+  billingPeriod   BillingPeriod       @map("billing_period")
+  periodStart     DateTime?           @map("period_start") @db.Timestamptz(3) // from the subscription line, not the invoice
+  periodEnd       DateTime?           @map("period_end") @db.Timestamptz(3)
+  attemptCount    Int                 @map("attempt_count")
+  nextAttemptAt   DateTime?           @map("next_attempt_at") @db.Timestamptz(3)
+  invoicedAt      DateTime            @map("invoiced_at") @db.Timestamptz(3)
+  paidAt          DateTime?           @map("paid_at") @db.Timestamptz(3)
+  checkedAt       DateTime            @map("checked_at") @db.Timestamptz(3) // when Stripe was asked; older answers never replace newer ones
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  publication  Publication        @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  subscription ReaderSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([publicationId, invoicedAt])
+  @@index([subscriptionId, invoicedAt])
+  @@map("reader_payments")
 }

@@ -1,0 +1,53 @@
+.scene {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  padding: clamp(14px, 5%, 56px);
+  min-height: 520px;
+  background: color-mix(in srgb, var(--modal-backdrop) var(--modal-dimming), #f0f3f8);
+}
+
+.modal {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  box-shadow: 0 18px 46px #0f193529;
+}
+
+.modal :global([data-puck-dropzone="root:default-zone"]) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--modal-gap);
+}
+
+.dialog {
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  overflow: auto;
+}
+
+.dialog::backdrop {
+  background: color-mix(in srgb, var(--modal-backdrop) var(--modal-dimming), transparent);
+}
+
+.dialogContent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--modal-gap);
+}
+
+.close {
+  position: absolute;
+  inset: 6px 6px auto auto;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: #f1f3f6;
+  color: #17263d;
+  cursor: pointer;
+  font: 20px/1 Arial, sans-serif;
+}

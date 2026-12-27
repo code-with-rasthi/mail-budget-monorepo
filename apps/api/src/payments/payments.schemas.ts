@@ -78,3 +78,10 @@ export const checkoutSchema = checkoutStatusSchema.extend({
   period: z.enum(['MONTHLY', 'YEARLY']),
 });
 export type CheckoutInput = z.infer<typeof checkoutSchema>;
+
+export const paymentHistorySchema = z.strictObject({
+  status: z.enum(['PAID', 'PARTLY_REFUNDED', 'REFUNDED', 'TRYING_AGAIN', 'FAILED']).optional(),
+  after: z.uuid().toLowerCase().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(5),
+});
+export type PaymentHistoryQuery = z.infer<typeof paymentHistorySchema>;

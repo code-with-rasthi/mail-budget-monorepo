@@ -46,7 +46,7 @@ export function ButtonContent({
   return (
     <span className={styles.buttonContents} style={buttonIconVariables(iconStyle) as CSSProperties}>
       {style.position === "before" && glyph}
-      <span className={styles.buttonLabel}>{label}</span>
+      {label && <span className={styles.buttonLabel}>{label}</span>}
       {style.position === "after" && glyph}
     </span>
   );

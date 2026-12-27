@@ -12,6 +12,7 @@ import type { PuckDocument } from '../documents/puck-document.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { lockedActor } from '../members/members.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { PublinnPlansService } from '../publinn-plans/publinn-plans.service.js';
 import {
   audienceSegmentsQuery,
   campaignAudienceCountQuery,
@@ -226,6 +227,7 @@ export class PostsService {
     private readonly assets: AssetsService,
     private readonly newsletters: NewslettersService,
     private readonly membership: SegmentMembershipService,
+    private readonly publinnPlans: PublinnPlansService,
   ) {}
 
   audienceSegments(publicationId: string) {
@@ -252,7 +254,8 @@ export class PostsService {
           input.emailExcludeSegments,
         ),
       );
-      return { count: row?.count ?? 0 };
+      const paused = await this.publinnPlans.emailsPaused(publicationId, tx);
+      return { count: row?.count ?? 0, ...(paused && { paused }) };
     });
   }
 

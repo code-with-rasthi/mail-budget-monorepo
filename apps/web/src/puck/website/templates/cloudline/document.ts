@@ -3,6 +3,7 @@ import type { BlockStyle } from "@/components/editor/mock-data";
 import { websiteConfig } from "../../config";
 import { cloudlineBlockDefaults } from "./block-defaults";
 import {
+  accountWidgetProps,
   websiteStyle,
   defaultCarousel,
   defaultQuery,
@@ -146,7 +147,7 @@ export const cloudlineHeader: TemplateData = {
           "Logo",
           "header-logo",
           "Header logo",
-          { widthMode: "Fixed", width: 200, alt: "Your Publication" },
+          { widthMode: "Fixed", width: 200, alt: "Your Publication", responsive: { mobile: { width: 108 } } },
           { src: a.logo, href: "#home" },
         ),
         b("Menu", "header-menu", "Header navigation", {
@@ -164,7 +165,15 @@ export const cloudlineHeader: TemplateData = {
           fontSize: 12,
           label: "Subscribe →",
           url: "#subscribe",
+          responsive: { mobile: { paddingLeft: 10, paddingRight: 10 } },
         }),
+        {
+          type: "Account",
+          props: {
+            ...accountWidgetProps({ fontSize: 12, radius: 99, color: "#173B68" }),
+            id: "header-account",
+          },
+        },
       ],
       {
         direction: "Horizontal",
@@ -179,6 +188,7 @@ export const cloudlineHeader: TemplateData = {
         position: "sticky",
         top: "16px",
         zIndex: 40,
+        responsive: { mobile: { direction: "Horizontal", gap: 4, paddingLeft: 6, paddingRight: 6 } },
       },
     ),
   ],

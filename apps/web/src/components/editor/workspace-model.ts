@@ -3,7 +3,9 @@ import type { Data } from "@puckeditor/core";
 import { validBuilderProps } from "../../puck/website/builder-model.ts";
 import { DIVIDER_LABEL_LIMIT } from "../../puck/shared/divider.ts";
 import { MAX_PAGE_CSS_LENGTH } from "../../puck/website/page-custom-css.ts";
-import { preserveSiteAppearance } from "../../puck/website/site-appearance.ts";
+import { preserveSiteSettings } from "../../puck/website/site-appearance.ts";
+import { ACCOUNT_PANEL, MY_ACCOUNT, accountDesign, accountLabels, accountPageFromHeader } from "./my-account-model.ts";
+import { isPaintHex } from "../../puck/shared/palette.ts";
 
 export type WebsitePage = {
   id: string;
@@ -34,6 +36,7 @@ export const LEGACY_KEY = "budgetly:editor-fixtures:v1";
 export const MAX_WEBSITE_PAGES = 200;
 export const pageView = (id: string) => `page:${id}`;
 export function documentFor(workspace: Workspace, view: string): Data {
+  if (view === MY_ACCOUNT) return accountPageFromHeader(workspace.parts.header);
   if (view === "article-template" && workspace.articleTemplate) return workspace.articleTemplate;
   if (view === "newsletter") return workspace.newsletter;
   if (view === "part:header") return workspace.parts.header;
@@ -43,16 +46,25 @@ export function documentFor(workspace: Workspace, view: string): Data {
   return page.data;
 }
 export function updateDocument(workspace: Workspace, view: string, data: Data): Workspace {
+  if (view === MY_ACCOUNT) return saveSiteDocument(workspace, "myAccount", data);
   if (view === "article-template") return { ...workspace, articleTemplate: data };
   if (view === "newsletter") return { ...workspace, newsletter: data };
   if (view.startsWith("part:")) {
     const part = view === "part:header" ? "header" : "footer";
-    const next = part === "header" ? preserveSiteAppearance(workspace.parts.header, data) : data;
+    const next = part === "header" ? preserveSiteSettings(workspace.parts.header, data) : data;
     return { ...workspace, parts: { ...workspace.parts, [part]: next } };
   }
   return {
     ...workspace,
     pages: workspace.pages.map((page) => (pageView(page.id) === view ? { ...page, data } : page)),
+  };
+}
+export function saveSiteDocument(workspace: Workspace, key: "signInModal" | "myAccount", data: Data): Workspace {
+  const { header } = workspace.parts;
+  const props = { ...header.root.props, [key]: data };
+  return {
+    ...workspace,
+    parts: { ...workspace.parts, header: { ...header, root: { ...header.root, props } } },
   };
 }
 export function slugPath(name: string) {
@@ -239,6 +251,7 @@ const websiteTypes = new Set([
   "Image",
   "Logo",
   "Button",
+  "Account",
   "Columns",
   "Menu",
   "SubscribeForm",
@@ -260,7 +273,7 @@ const emailTypes = new Set([
   "EmailColumns",
   "EmailSocialLinks",
 ]);
-export function validDocument(value: unknown, email = false): value is Data {
+export function validDocument(value: unknown, email = false, account = false): value is Data {
   if (
     !isRecord(value) ||
     !isRecord(value.root) ||
@@ -290,7 +303,7 @@ export function validDocument(value: unknown, email = false): value is Data {
       if (
         !isRecord(block) ||
         typeof block.type !== "string" ||
-        !(email ? emailTypes : websiteTypes).has(block.type) ||
+        !((email ? emailTypes : websiteTypes).has(block.type) || (account && depth === 0 && block.type === ACCOUNT_PANEL)) ||
         !isRecord(block.props)
       )
         return false;
@@ -298,6 +311,13 @@ export function validDocument(value: unknown, email = false): value is Data {
       if (typeof props.id !== "string" || !props.id || ids.has(props.id) || !isRecord(props.style))
         return false;
       ids.add(props.id);
+      if (block.type === ACCOUNT_PANEL) {
+        const { labels, design } = props;
+        if (!isRecord(labels) || !isRecord(design)) return false;
+        if (!Object.keys(accountLabels).every((key) => typeof labels[key] === "string" && labels[key].length <= 120)) return false;
+        if (!Object.entries(accountDesign).every(([key, value]) =>
+          typeof value === "string" ? isPaintHex(design[key]) : Number.isFinite(design[key]))) return false;
+      }
       if (email && depth > 0 && ["EmailArticleBody", "EmailSection"].includes(block.type)) return false;
       if (!email && !validBuilderProps(block.type, props)) return false;
       if (block.type === "Divider" && props.label !== undefined &&
@@ -348,6 +368,8 @@ export function validDocument(value: unknown, email = false): value is Data {
       return true;
     });
   if (!validBlocks(value.content)) return false;
+  if (account && (value.content.filter((block) => block.type === ACCOUNT_PANEL).length !== 1 ||
+    (value.zones !== undefined && (!isRecord(value.zones) || Object.keys(value.zones).length)))) return false;
   if (
     value.zones !== undefined &&
     (!isRecord(value.zones) ||
@@ -399,9 +421,11 @@ export function validWorkspace(value: unknown): value is Workspace {
       return false;
     pages.push(page as WebsitePage);
   }
+  if (!validDocument(value.parts.header)) return false;
+  const account = (value.parts.header.root.props as Record<string, unknown>).myAccount;
   return (
     pages.filter((page) => page.path === "/").length === 1 &&
-    validDocument(value.parts.header) &&
+    (account === undefined || validDocument(account, false, true)) &&
     validDocument(value.parts.footer) &&
     validDocument(value.newsletter, true) &&
     (value.articleTemplate === undefined || validDocument(value.articleTemplate)) &&
@@ -410,6 +434,7 @@ export function validWorkspace(value: unknown): value is Workspace {
       "newsletter",
       "part:header",
       "part:footer",
+      MY_ACCOUNT,
       ...(value.articleTemplate === undefined ? [] : ["article-template"]),
       ...pages.map((page) => pageView(page.id)),
     ].includes(value.activeView)

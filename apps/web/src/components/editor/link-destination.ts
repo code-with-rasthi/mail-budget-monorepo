@@ -1,8 +1,9 @@
 import { contentUrl } from "../../content/render.ts";
+import { SIGN_IN_MODAL_HREF } from "../../puck/website/modal-link.ts";
 
 export type LinkDestination = { href: string; pageId?: string; newTab?: boolean };
 export type LinkPage = { id: string; name: string; path: string };
-export type LinkMode = "page" | "address" | "email";
+export type LinkMode = "page" | "address" | "email" | "modal";
 
 export function pageAddress(path: string, origin?: string) {
   return path.startsWith("/")
@@ -26,6 +27,7 @@ export function saveDestination({
   origin,
   keepPageId,
   absolute,
+  allowSignInModal,
 }: {
   mode: LinkMode;
   page?: LinkPage;
@@ -36,7 +38,11 @@ export function saveDestination({
   origin?: string;
   keepPageId?: boolean;
   absolute?: boolean;
+  allowSignInModal?: boolean;
 }): LinkDestination | null {
+  if (mode === "modal") {
+    return allowSignInModal && !absolute ? { href: SIGN_IN_MODAL_HREF, newTab: false } : null;
+  }
   if (mode === "page") {
     if (!page || (absolute && !origin)) return null;
     const hash = fragment.trim().replace(/^#/, "");

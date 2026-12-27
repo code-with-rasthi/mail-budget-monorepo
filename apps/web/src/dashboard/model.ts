@@ -22,6 +22,8 @@ export interface Publication {
   permissions?: string[];
   /** Whether Stripe is set up on the server. Paid Plans is hidden without it. */
   paymentsAvailable?: boolean;
+  /** Whether Publinn's own plans are switched on. The plan screen is hidden without them. */
+  publinnPlansEnabled?: boolean;
   /** The signed-in person's role here. */
   role?: RoleLabel;
   notifications: boolean;

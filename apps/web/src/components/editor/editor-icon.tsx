@@ -31,6 +31,7 @@ export type IconName =
   | "send"
   | "calendar"
   | "clock"
+  | "lock"
   | "alert"
   | "check"
   | "arrow"
@@ -69,6 +70,7 @@ const paths: Record<IconName, ReactNode> = {
   send: <path d="M22 2 9.7 14.3M22 2l-7.8 20-4.5-7.7L2 9.8 22 2Z" />,
   calendar: <path d="M7 3v4m10-4v4M4 10h16M4 5h16v16H4z" />,
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v6l4 2" /></>,
+  lock: <><rect x="5" y="10" width="14" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></>,
   alert: <><circle cx="12" cy="12" r="9" /><path d="M12 8v5m0 3h.01" /></>,
   sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5" /></>,
   moon: <path d="M20.8 14.3A9 9 0 0 1 9.7 3.2a9 9 0 1 0 11.1 11.1Z" />,

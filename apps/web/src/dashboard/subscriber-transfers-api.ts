@@ -9,12 +9,13 @@ export type TransferField = "email" | "name" | "status" | "tier" | "subscribedAt
 export type TransferMapping = Partial<Record<TransferField, number>>;
 export type TransferIssue = {
   row: number;
-  code: "invalid" | "duplicate" | "conflict" | "excluded" | "review" | "existing" | "blocked" | "changed";
+  code: "invalid" | "duplicate" | "conflict" | "excluded" | "review" | "existing" | "blocked" | "changed" | "limit";
   /** Why a row is blocked, when the reader opted out themselves. */
   reason?: "unsubscribed";
 };
-export type TransferPreview = { id: string; expiresAt: string; total: number; ready: number; issues: TransferIssue[] };
-export type TransferResult = { applied: number; skipped: number; issues: TransferIssue[] };
+export type TransferPreview = { id: string; expiresAt: string; total: number; ready: number; issues: TransferIssue[]; planLimit?: string };
+/** `planLimit`: the owner's subscriber limit, when some rows have the code "limit". */
+export type TransferResult = { applied: number; skipped: number; issues: TransferIssue[]; planLimit?: string };
 export type ExportCursor = { after: string; asOf: string };
 export type TransferInput = { csv: string; format: TransferFormat; mode: TransferMode; segmentId?: string; mapping: TransferMapping };
 export type TransferExport = {

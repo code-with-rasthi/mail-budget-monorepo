@@ -9,6 +9,7 @@ export const BUTTON_ICONS = [
   { id: "plus", label: "Plus", paths: ["M12 5v14M5 12h14"] },
   { id: "check", label: "Check", paths: ["m5 12 4 4L19 6"] },
   { id: "mail", label: "Mail", paths: ["M4 5h16v14H4z", "m4 6 8 7 8-7"] },
+  { id: "person", label: "Person", paths: ["M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-1a8 8 0 0 1 16 0v1"] },
   { id: "download", label: "Download", paths: ["M12 3v12m-5-5 5 5 5-5", "M5 16v5h14v-5"] },
   { id: "pencil", label: "Pencil", paths: ["M4 16 16 4l4 4L8 20H4z", "m13 7 4 4"] },
   {

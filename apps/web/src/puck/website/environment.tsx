@@ -1,6 +1,8 @@
 "use client";
 import { createContext, useContext, useMemo } from "react";
 import type { Data } from "@puckeditor/core";
+import type { PaywallPreview } from "./article-paywall";
+import type { AccountTier } from "../../components/editor/my-account-model";
 import type { Article } from "./queries";
 import type { DemoArticle } from "../../content/demo/articles";
 import type { ArticleDocument, AuthorProfile } from "../../content/model";
@@ -9,6 +11,9 @@ export type SiteParts = { header: Data; footer: Data };
 export type WebsiteEnvironment = {
   articles: Article[];
   article?: ArticleDocument;
+  paywallPreview?: PaywallPreview;
+  accountTier?: AccountTier;
+  previewSignedOutAccount?: boolean;
   authorProfiles?: AuthorProfile[];
   publicationName?: string;
   publicationUrl?: string;
@@ -33,6 +38,7 @@ export type WebsiteEnvironment = {
   onEditPart?: (part: "header" | "footer") => void;
   pages?: { id: string; name: string; path: string; templatePageId?: string }[];
   onNavigate?: (href: string) => boolean;
+  onOpenSignInModal?: () => void;
   newTabHref?: (href: string) => string;
   beforeNewTab?: () => void;
 };

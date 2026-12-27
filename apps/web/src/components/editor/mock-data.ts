@@ -1,5 +1,5 @@
 export type EditorMode = "website" | "newsletter";
-export type EditorTab = "pages" | "templates" | "elements" | "texts" | "uploads";
+export type EditorTab = "pages" | "templates" | "elements" | "modals" | "texts" | "uploads";
 export type BlockKind =
   "section" | "text" | "form" | "image" | "button" | "columns" | "posts" | "footer" | "divider";
 // Divider is an email-specific block; shared presentation types stay independent of Puck.

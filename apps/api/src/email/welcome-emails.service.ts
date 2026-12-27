@@ -3,6 +3,7 @@ import { Interval } from '@nestjs/schedule';
 import { AssetsService } from '../assets/assets.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { PublinnPlansService } from '../publinn-plans/publinn-plans.service.js';
 import { EmailConfig } from './email.config.js';
 import { NewsletterRenderer, RenderError } from './newsletter-renderer.js';
 import { SendPacer } from './send-pacer.js';
@@ -20,6 +21,9 @@ const CLAIM_MS = 2 * MINUTE;
 /** Waits between attempts, so five attempts in all, over about 36 minutes. */
 const RETRY_DELAYS = [15 * SECOND, MINUTE, 5 * MINUTE, 30 * MINUTE];
 const MAX_ATTEMPTS = RETRY_DELAYS.length + 1;
+/** While the owner's plan pauses emails: how often to look again, and when a welcome is too late. */
+const PAUSED_RECHECK = 10 * MINUTE;
+const PAUSED_AT_MOST = 3 * 24 * 60 * MINUTE;
 
 /** Still wanted: checked before rendering, and again in the update right before sending. */
 const WANTED = {
@@ -57,6 +61,7 @@ export class WelcomeEmailsService implements OnModuleDestroy {
     private readonly mailer: SubscriberMailer,
     private readonly pacer: SendPacer,
     private readonly assets: AssetsService,
+    private readonly publinnPlans: PublinnPlansService,
   ) {}
 
   @Interval(2 * SECOND)
@@ -151,6 +156,8 @@ export class WelcomeEmailsService implements OnModuleDestroy {
     });
     if (!row) return this.finish(claim, { status: 'CANCELED' });
     const { subscriber, publication } = row;
+    if (await this.publinnPlans.emailsPaused(publication.id))
+      return this.pause(claim, publication.id);
     const settings = publication.emailSettings!;
 
     let rendered, sender;
@@ -218,6 +225,28 @@ export class WelcomeEmailsService implements OnModuleDestroy {
       messageId,
       sentAt: new Date(),
       error: null,
+    });
+  }
+
+  /** Nobody loses a welcome email over a few hours; after some days it makes no sense any more. */
+  private async pause(claim: Claim, publicationId: string) {
+    await this.finish(claim, { attempts: claim.attempts - 1 });
+    const waiting = { publicationId, status: 'QUEUED' as const };
+    await this.prisma.welcomeEmail.updateMany({
+      where: {
+        ...waiting,
+        createdAt: { lt: new Date(Date.now() - PAUSED_AT_MOST) },
+      },
+      data: {
+        status: 'CANCELED',
+        error:
+          'Emails were paused by the subscriber limit of the Publinn plan.',
+      },
+    });
+    // All at once, so a long queue doesn't count the account's subscribers again and again.
+    await this.prisma.welcomeEmail.updateMany({
+      where: waiting,
+      data: { nextAttemptAt: new Date(Date.now() + PAUSED_RECHECK) },
     });
   }
 

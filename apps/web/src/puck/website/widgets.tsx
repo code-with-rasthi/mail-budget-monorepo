@@ -4,6 +4,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useReducer,
   useRef,
@@ -17,7 +18,7 @@ import { API_URL } from "@/lib/api";
 import { rememberOnboardingSignup } from "@/lib/subscriber-onboarding";
 import { PLAN_PATH, rememberSignup } from "@/lib/reader-checkout";
 import { formCompletionResult, type FormCompletion } from "./form-completion";
-import { SITE_FONTS, siteFontStack, type SiteFont } from "./site-appearance";
+import { SITE_FONTS, siteFontStack } from "./site-appearance";
 import type { BlockStyle } from "@/components/editor/mock-data";
 import {
   usesLegacyWidgetStyles,
@@ -25,16 +26,15 @@ import {
   subscribeThemeVariables,
   resolveSubscribeLayout,
   type MenuTheme,
-  type SubscribeTheme,
-  type SubscribeLayout,
 } from "./widget-style";
 import { responsivePresentation } from "./responsive-presentation";
 import { safeClasses } from "../shared/responsive-style";
 import { hasPhonePadding, paddingStyles } from "../shared/padding";
 import { hasPhoneMargin, marginStyles } from "../shared/margin";
 import { useSiteAppearance, useWebsiteEnvironment } from "./environment";
-import { resolvePageLink } from "./page-links";
-import { boxStyle, websiteStyle, type CarouselSettings, type VideoItem } from "./model";
+import { SIGN_IN_MODAL_HREF } from "./modal-link";
+import { WebsiteLink } from "./website-link";
+import { boxStyle, websiteStyle, type CarouselSettings, type EmailFormStyle, type VideoItem } from "./model";
 import {
   carouselCenteredOrder,
   carouselIndex,
@@ -42,7 +42,6 @@ import {
   carouselStartIndex,
   carouselWindow,
   safeWebsiteLink,
-  isCurrentPageLink,
   youtubeId,
   type Article,
 } from "./queries";
@@ -186,6 +185,7 @@ export function BlockFrame({
         )
           return;
         const href = link.getAttribute("href");
+        if (href === SIGN_IN_MODAL_HREF) return;
         if (!event.defaultPrevented && href && env.onNavigate?.(href)) {
           event.preventDefault();
           return;
@@ -273,7 +273,7 @@ export function MenuWidget({
   items: { label: string; href: string; pageId?: string }[];
   layout: "horizontal" | "vertical";
 }) {
-  const { editing, pages, pagePath = "/", published, resolveHref } = useWebsiteEnvironment();
+  const { editing } = useWebsiteEnvironment();
   const appearance = useSiteAppearance();
   const [open, setOpen] = useState(false);
   return (
@@ -296,27 +296,16 @@ export function MenuWidget({
         </button>
       )}
       <div className={styles.menuLinks} data-open={open || undefined}>
-        {items.map((item, index) => {
-          const href = resolvePageLink(item.href, item.pageId, pages, published);
-          return (
-            <a
-              key={index}
-              href={resolveHref?.(href) ?? href}
-              aria-current={isCurrentPageLink(href, pagePath) ? "page" : undefined}
-              onClick={(event) => {
-                if (editing) event.preventDefault();
-                else setOpen(false);
-              }}
-            >
-              {item.label}
-            </a>
-          );
-        })}
+        {items.map((item, index) => (
+          <WebsiteLink key={index} href={item.href || "#"} pageId={item.pageId} checkCurrent onFollow={() => setOpen(false)}>
+            {item.label}
+          </WebsiteLink>
+        ))}
       </div>
     </nav>
   );
 }
-export function SubscribeWidget({
+export function EmailForm({
   placeholder,
   label,
   compact,
@@ -325,28 +314,87 @@ export function SubscribeWidget({
   hover,
   theme,
   layout,
-  afterSubmit,
   font,
   legacy = false,
-}: {
-  theme?: Partial<SubscribeTheme>;
-  layout?: SubscribeLayout;
+  formLabel,
+  showEmailLabel = false,
+  fallbackLabel,
+  readOnly = false,
+  submitting = false,
+  message,
+  onSubmit,
+}: EmailFormStyle & {
   legacy?: boolean;
-  placeholder: string;
-  label: string;
-  compact: boolean;
-  icon?: string;
-  showIcon?: boolean;
-  hover?: Partial<ButtonHoverStyle>;
-  afterSubmit?: FormCompletion;
-  font?: SiteFont;
+  formLabel?: string;
+  showEmailLabel?: boolean;
+  fallbackLabel?: string;
+  readOnly?: boolean;
+  submitting?: boolean;
+  message?: string;
+  onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
 }) {
-  const { editing, published, publicationSlug, pages } = useWebsiteEnvironment();
   const appearance = useSiteAppearance();
+  const emailId = useId();
+  const button = subscribeButtonPresentation(compact, showIcon, label, fallbackLabel);
+  const interaction = buttonHoverPresentation(hover);
+
+  return (
+    <div
+      className={styles.subscribe}
+      data-compact={button.compact || undefined}
+      data-legacy={legacy || undefined}
+      data-form-layout={resolveSubscribeLayout(layout, legacy, button.compact)}
+      style={{ ...subscribeThemeVariables(theme, button.compact, legacy, appearance),
+        ...(font && SITE_FONTS.includes(font) && { fontFamily: siteFontStack(font) }) } as CSSProperties}
+    >
+      {showEmailLabel && <label className={styles.emailFormLabel} htmlFor={emailId}>Email address</label>}
+      <form method="post" onSubmit={onSubmit ?? ((event) => event.preventDefault())} aria-busy={submitting} aria-label={formLabel}>
+        <input
+          id={showEmailLabel ? emailId : undefined}
+          aria-label="Email address"
+          name="email"
+          type="email"
+          required
+          placeholder={placeholder}
+          readOnly={readOnly || submitting || !onSubmit}
+          maxLength={254}
+          autoComplete="email"
+        />
+        <button
+          type={onSubmit ? "submit" : "button"}
+          aria-label={button.ariaLabel}
+          disabled={submitting}
+          {...interaction.attributes}
+          style={interaction.variables as CSSProperties}
+        >
+          {button.label}
+          {button.showIcon && (
+            <span aria-hidden className={styles.subscribeIcon}>
+              {icon && /^(https?:\/\/|\/(?!\/))/i.test(icon) ? (
+                <img src={icon} alt="" width={20} height={20} />
+              ) : (
+                "→"
+              )}
+            </span>
+          )}
+        </button>
+      </form>
+      {message && (
+        <p className={styles.formMessage} role="status">
+          {message}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function SubscribeWidget({
+  afterSubmit,
+  ...style
+}: EmailFormStyle & { afterSubmit?: FormCompletion; legacy?: boolean }) {
+  const { editing, published, publicationSlug, pages } = useWebsiteEnvironment();
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const button = subscribeButtonPresentation(compact, showIcon, label);
-  const interaction = buttonHoverPresentation(hover);
 
   async function subscribe(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -400,52 +448,7 @@ export function SubscribeWidget({
     }
   }
 
-  return (
-    <div
-      className={styles.subscribe}
-      data-compact={button.compact || undefined}
-      data-legacy={legacy || undefined}
-      data-form-layout={resolveSubscribeLayout(layout, legacy, button.compact)}
-      style={{ ...subscribeThemeVariables(theme, button.compact, legacy, appearance),
-        ...(font && SITE_FONTS.includes(font) && { fontFamily: siteFontStack(font) }) } as CSSProperties}
-    >
-      <form method="post" onSubmit={subscribe} aria-busy={submitting}>
-        <input
-          aria-label="Email address"
-          name="email"
-          type="email"
-          required
-          placeholder={placeholder}
-          readOnly={editing || submitting}
-          maxLength={254}
-          autoComplete="email"
-        />
-        <button
-          type="submit"
-          aria-label={button.ariaLabel}
-          disabled={submitting}
-          {...interaction.attributes}
-          style={interaction.variables as CSSProperties}
-        >
-          {button.label}
-          {button.showIcon && (
-            <span aria-hidden className={styles.subscribeIcon}>
-              {icon && /^(https?:\/\/|\/(?!\/))/i.test(icon) ? (
-                <img src={icon} alt="" width={20} height={20} />
-              ) : (
-                "→"
-              )}
-            </span>
-          )}
-        </button>
-      </form>
-      {message && (
-        <p className={styles.formMessage} role="status">
-          {message}
-        </p>
-      )}
-    </div>
-  );
+  return <EmailForm {...style} readOnly={editing} submitting={submitting} message={message} onSubmit={subscribe} />;
 }
 function Modal({
   title,

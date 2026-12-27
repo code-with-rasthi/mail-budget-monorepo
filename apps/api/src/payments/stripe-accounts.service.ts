@@ -56,6 +56,16 @@ export class StripeAccountsService {
     };
   }
 
+  async payout({ publicationId, userId }: Membership) {
+    // Ownership may have changed since the permission check.
+    if ((await ownerOf(this.prisma, publicationId)) !== userId)
+      throw apiError(403, 'forbidden', 'Only the Owner can see payouts');
+    const account = await this.find(userId);
+    if (!this.stripe.available || !account || account.status === 'CLOSED')
+      return { payout: null, balance: [] };
+    return this.stripe.readPayout(account.stripeAccountId);
+  }
+
   /** Asks Stripe now, and fails if it can't be reached. */
   async isReady(publicationId: string) {
     return (await this.readyAccount(publicationId)) !== null;

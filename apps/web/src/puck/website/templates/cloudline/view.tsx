@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Render } from "@puckeditor/core";
+import { WebsiteModalHost } from "@/components/editor/sign-in-modal";
 import { websiteConfig } from "../../config";
 import { WebsiteEnvironmentContext } from "../../environment";
 import { demoArticles } from "./data";
@@ -89,7 +90,9 @@ export function CloudlineView({
         }}
       >
         <main aria-label="Cloudline default template preview" key={page}>
-          <Render config={websiteConfig} data={documents[page]} />
+          <WebsiteModalHost>
+            <Render config={websiteConfig} data={documents[page]} />
+          </WebsiteModalHost>
         </main>
       </WebsiteEnvironmentContext.Provider>
     </>

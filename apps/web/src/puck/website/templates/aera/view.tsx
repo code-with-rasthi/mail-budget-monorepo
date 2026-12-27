@@ -2,6 +2,7 @@
 
 import { Suspense } from "react";
 import { Render } from "@puckeditor/core";
+import { WebsiteModalHost } from "@/components/editor/sign-in-modal";
 import { templatePreviewHref } from "@/lib/template-preview-path";
 import { DEMO_PUBLICATION_ID, type DemoArticle } from "@/content/demo/articles";
 import { sharedDemoArticles } from "../../article-source";
@@ -37,12 +38,14 @@ export function AeraView({ pageId, article }: { pageId: string; article?: DemoAr
           pagePath: article
             ? demoArticleHref(article)
             : pages.find(({ id }) => id === pageId)?.path,
-          resolveHref: (href) => (href === "/login" ? href : templatePreviewHref(base, href)),
+          resolveHref: (href) => templatePreviewHref(base, href),
           parts: aeraTemplate.parts,
         }}
       >
         <Suspense fallback={<p role="status">Loading Aera…</p>}>
-          <Render config={websiteConfig} data={data} />
+          <WebsiteModalHost>
+            <Render config={websiteConfig} data={data} />
+          </WebsiteModalHost>
         </Suspense>
       </WebsiteEnvironmentContext.Provider>
     </main>

@@ -74,7 +74,7 @@ closes the account when its credits run out. Remaining Free plan credits carry o
    ```bash
    export AWS_PROFILE=moneyvaa
    aws secretsmanager create-secret --name moneyvaa/app \
-     --secret-string "{\"JWT_SECRET\":\"$(openssl rand -hex 32)\",\"GOOGLE_CLIENT_ID\":\"\",\"GOOGLE_CLIENT_SECRET\":\"\",\"CLOUDINARY_URL\":\"\",\"CLOUDFLARE_API_TOKEN\":\"\"}"
+     --secret-string "{\"JWT_SECRET\":\"$(openssl rand -hex 32)\",\"GOOGLE_CLIENT_ID\":\"\",\"GOOGLE_CLIENT_SECRET\":\"\",\"CLOUDINARY_URL\":\"\",\"CLOUDFLARE_API_TOKEN\":\"\",\"STRIPE_SECRET_KEY\":\"\",\"STRIPE_WEBHOOK_SECRET\":\"\",\"STRIPE_PUBLINN_WEBHOOK_SECRET\":\"\"}"
    aws secretsmanager create-secret --name moneyvaa/tunnel --secret-string '{"TUNNEL_TOKEN":""}'
    ```
 
@@ -157,6 +157,36 @@ One-time setup:
    ```bash
    CF_API_TOKEN=… CF_ACCOUNT_ID=… CF_TUNNEL_ID=… sh scripts/tunnel-catch-all.sh
    ```
+
+## Stripe and Publinn plans (test mode)
+
+Live uses a Stripe **test** key for now: no real money moves, and the API refuses live keys. The
+app is public, so anyone who signs up can "buy" a plan with a test card, and real cards are declined.
+One key turns on both payments: [owners paying Publinn](../docs/publinn-plans.md) and
+[readers paying owners](../docs/reader-payments.md).
+
+Do steps 1 and 2 **before** deploying the release that adds these settings. If one of the three
+keys is missing from the secret, the new version can't start and the deploy rolls back.
+
+1. **Two webhooks**, in the Stripe dashboard with **test mode** (or the sandbox the key is from) on:
+
+   | Endpoint | Events from | Events |
+   | --- | --- | --- |
+   | `https://api.publinn.com/v1/stripe/webhook` | Connected accounts | The list in [Reader payments](../docs/reader-payments.md#try-it-on-your-computer) |
+   | `https://api.publinn.com/v1/stripe/publinn-webhook` | Your account | The list in [Publinn plans](../docs/publinn-plans.md#set-up-stripe-once-per-stripe-account) |
+
+2. **Three keys** in the secret `moneyvaa/app` (Retrieve secret value → Edit), never in chat or files.
+   Add all three; an empty value turns that part off:
+   - `STRIPE_SECRET_KEY`: the test key (`sk_test_…`).
+   - `STRIPE_WEBHOOK_SECRET`: the signing secret (`whsec_…`) of the first webhook.
+   - `STRIPE_PUBLINN_WEBHOOK_SECRET`: the signing secret of the second one.
+
+3. **Settings that aren't secret** are in `cdk.json`, and need a deploy: `publinnPlansEnabled` (limits
+   and the plan screen), `publinnContactEmail` (Enterprise's "Contact us"; empty hides the button) and
+   `readerPaymentFeePercent` (Publinn's share of reader payments).
+
+Before real payments, test subscriptions and connected accounts must be cleared from the database,
+because they don't exist in Stripe's live mode.
 
 ## Every later deploy
 

@@ -613,6 +613,7 @@ test("an audience can only be emailed once its saved selection has readers", () 
   const ready = { saving: false, missing: false, count: 1 };
   assert.equal(audienceBlocker(ready), undefined);
   assert.equal(audienceBlocker({ ...ready, saveError: "" }), undefined);
+  assert.equal(audienceBlocker({ ...ready, paused: "Emails are paused." }).message, "Emails are paused.");
   assert.equal(audienceBlocker({ ...ready, saving: true }).pending, true);
   assert.equal(audienceBlocker({ ...ready, count: undefined }).pending, true);
   for (const [state, message] of [

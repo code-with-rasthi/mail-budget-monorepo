@@ -330,6 +330,12 @@
   width: 100%;
   position: relative;
 }
+.emailFormLabel {
+  display: block;
+  padding: 0 5px;
+  color: var(--subscribe-input-color);
+  font-size: var(--subscribe-input-size);
+}
 .subscribe form {
   display: flex;
   width: 100%;
@@ -358,6 +364,10 @@
 }
 .subscribe input::placeholder {
   color: var(--subscribe-placeholder-color, #8a9ba7);
+}
+.emailFormLabel + form input {
+  border: 1px solid #cbd5e1;
+  border-radius: var(--subscribe-radius, 8px);
 }
 .subscribe button {
   border: 0;

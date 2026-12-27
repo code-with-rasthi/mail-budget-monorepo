@@ -8,6 +8,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
@@ -21,21 +22,49 @@ import { PaidPlansService } from './paid-plans.service.js';
 import {
   connectSchema,
   createPlanSchema,
+  paymentHistorySchema,
   updatePlanSchema,
   type ConnectInput,
+  type PaymentHistoryQuery,
   type PlanInput,
 } from './payments.schemas.js';
+import { ReaderPaymentsService } from './reader-payments.service.js';
 import { StripeAccountsService } from './stripe-accounts.service.js';
 
 @Controller('publications/:publicationId/payments')
 @RequirePermission('plans.manage')
 export class PaymentsController {
-  constructor(private readonly accounts: StripeAccountsService) {}
+  constructor(
+    private readonly accounts: StripeAccountsService,
+    private readonly payments: ReaderPaymentsService,
+  ) {}
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
   status(@CurrentMembership() m: Membership) {
     return this.accounts.status(m.publicationId);
+  }
+
+  @Get('overview')
+  @Header('Cache-Control', 'private, no-store')
+  overview(@CurrentMembership() m: Membership) {
+    return this.payments.overview(m.publicationId);
+  }
+
+  @Get('history')
+  @Header('Cache-Control', 'private, no-store')
+  history(
+    @CurrentMembership() m: Membership,
+    @Query({ schema: paymentHistorySchema }) query: PaymentHistoryQuery,
+  ) {
+    return this.payments.history(m.publicationId, query);
+  }
+
+  @Get('payout')
+  @Header('Cache-Control', 'private, no-store')
+  @RequirePermission('payments.connect')
+  payout(@CurrentMembership() m: Membership) {
+    return this.accounts.payout(m);
   }
 
   /** The link opens the owner's private Stripe page, so it is never cached. */

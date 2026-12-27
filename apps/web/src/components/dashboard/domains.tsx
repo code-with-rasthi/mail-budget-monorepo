@@ -16,6 +16,7 @@ import { siteUrl } from "@/lib/publication";
 import { CopyValue, DnsTable } from "./dns-table";
 import { SendingSection } from "./sending-domain";
 import { Icon } from "./icon";
+import { PlanLocked, usePublinnPlan } from "./publinn-plan";
 import { Badge, Button, Field, Modal, Panel } from "./ui";
 import s from "./dashboard.module.css";
 
@@ -30,6 +31,7 @@ const POLL_MS = 20_000;
 /** A writer's own website domain, connected through one CNAME record. */
 export function DomainsScreen() {
   const { publication, notify, record } = useDashboard();
+  const refused = usePublinnPlan().data?.refused.ownWebsiteDomain;
   const canManage = publication.permissions
     ? publication.permissions.includes("domains.manage")
     : true;
@@ -90,7 +92,7 @@ export function DomainsScreen() {
             <h2>Website address</h2>
             <p>Where readers find your publication.</p>
           </div>
-          {canManage && list?.available && !domain && (
+          {canManage && list?.available && !domain && !refused && (
             <Button variant="primary" onClick={() => setAdding(true)}>
               <Icon name="plus" size={15} /> Connect domain
             </Button>
@@ -119,6 +121,7 @@ export function DomainsScreen() {
         )}
       </Panel>
 
+      {canManage && list?.available && !domain && <PlanLocked message={refused} />}
       {loadError && (
         <p className={s.error} role="alert">
           {loadError}{" "}
@@ -140,7 +143,7 @@ export function DomainsScreen() {
         />
       )}
 
-      {list?.available && !verified && (
+      {list?.available && !verified && !(refused && !domain) && (
         <Panel className={s.domainPanel}>
           <div className={s.domainHeading}>
             <h2>How connecting a domain works</h2>
@@ -496,6 +499,7 @@ function RemoveDomain({
   onRemoved: () => void;
 }) {
   const { publication } = useDashboard();
+  const refused = usePublinnPlan().data?.refused.ownWebsiteDomain;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function remove() {
@@ -517,6 +521,7 @@ function RemoveDomain({
         {domain.mainDomain && " and the forwarding from " + domain.mainDomain} at your domain
         provider.
       </p>
+      {refused && <p className={s.domainWarning}>You can’t add it again on this plan. {refused}</p>}
       {error && (
         <p className={s.error} role="alert">
           {error}

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MailModule } from '@nestjs/mail';
 import { AssetsModule } from '../assets/assets.module.js';
+import { PublinnPlansModule } from '../publinn-plans/publinn-plans.module.js';
 import { SubscribersModule } from '../subscribers/subscribers.module.js';
 import { EmailConfig } from './email.config.js';
 import {
@@ -39,6 +40,7 @@ export class EmailConfigModule {}
       }),
     }),
     AssetsModule,
+    PublinnPlansModule,
     SubscribersModule,
   ],
   controllers: [

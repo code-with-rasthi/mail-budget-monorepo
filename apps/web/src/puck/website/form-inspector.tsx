@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { createUsePuck, useGetPuck } from "@puckeditor/core";
 import { ButtonHoverControl, SignupIconToggle } from "@/components/editor/button-controls";
 import { ColorMenuField } from "@/components/editor/color-picker";
@@ -20,7 +20,7 @@ import {
 import { useWebsiteEnvironment } from "./environment";
 import { SITE_FONTS, type SiteFont } from "./site-appearance";
 import { SUBSCRIBER_ONBOARDING_FORM_ID, type FormCompletion } from "./form-completion";
-import type { WebsiteProps } from "./model";
+import type { EmailFormStyle, WebsiteProps } from "./model";
 import styles from "./form-editor.module.css";
 
 const useFormPuck = createUsePuck();
@@ -138,12 +138,14 @@ function CompletionSettings({
   );
 }
 
-function SignUpSettings({
+export function EmailFormSettings({
   props,
   onChange,
+  afterButton,
 }: {
-  props: WebsiteProps["SubscribeForm"];
-  onChange: (patch: Partial<WebsiteProps["SubscribeForm"]>) => void;
+  props: EmailFormStyle;
+  onChange: (patch: Partial<EmailFormStyle>) => void;
+  afterButton?: ReactNode;
 }) {
   const theme = normalizeSubscribeTheme(props.theme);
   const emailSettings = useId();
@@ -215,11 +217,7 @@ function SignUpSettings({
           </div>
         </details>
       </InspectorSection>
-      <CompletionSettings
-        subscription
-        value={props.afterSubmit}
-        onChange={(afterSubmit) => onChange({ afterSubmit })}
-      />
+      {afterButton}
       <InspectorSection title="Box style" summary={theme.radius ? "Rounded" : "Square"}>
         <SelectField
           label="Layout"
@@ -605,7 +603,13 @@ export function WebsiteFormInspector() {
       {selected.type === "Form" ? (
         <GeneralFormSettings id={id} props={selected.props} onChange={replace} />
       ) : (
-        <SignUpSettings props={selected.props} onChange={replace} />
+        <EmailFormSettings props={selected.props} onChange={replace} afterButton={
+          <CompletionSettings
+            subscription
+            value={selected.props.afterSubmit}
+            onChange={(afterSubmit) => replace({ afterSubmit })}
+          />
+        } />
       )}
     </fieldset>
   );

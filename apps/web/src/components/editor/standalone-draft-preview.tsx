@@ -9,6 +9,7 @@ import { createWorkspaceRepository, WORKSPACE_KEY } from "./workspace-model";
 import { useContentLibrary } from "@/content/store";
 import { emptyContentLibrary } from "@/content/fixtures";
 import { publishedArticles } from "@/content/library";
+import { WebsiteModalHost } from "./sign-in-modal";
 
 const subscribe = (callback: () => void) => {
   window.addEventListener("storage", callback);
@@ -81,9 +82,11 @@ export function StandaloneDraftPreview() {
         },
       }}
     >
-      <main ref={main} aria-label={`${page.name} saved draft preview`}>
-        <Render config={websiteConfig} data={page.data} />
-      </main>
+      <WebsiteModalHost>
+        <main ref={main} aria-label={`${page.name} saved draft preview`}>
+          <Render config={websiteConfig} data={page.data} />
+        </main>
+      </WebsiteModalHost>
     </WebsiteEnvironmentContext.Provider>
   );
 }

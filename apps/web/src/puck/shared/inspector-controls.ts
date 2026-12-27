@@ -2,7 +2,7 @@ import type { BlockStyle } from "@/components/editor/mock-data";
 import type { WebsiteBlockType, CarouselSettings } from "../website/model";
 import type { NewsletterBlockType } from "../newsletter/model";
 
-export type InspectorBlockType = WebsiteBlockType | NewsletterBlockType;
+export type InspectorBlockType = WebsiteBlockType | NewsletterBlockType | "AccountPanel";
 export type InspectorControl =
   | "text"
   | "headingLevel"
@@ -79,6 +79,7 @@ export const inspectorProfiles = {
   Testimonials: [...websiteBox],
   TeamCarousel: [...websiteBox],
   Form: [...websiteBox],
+  AccountPanel: [...websiteBox, "typography"],
   CustomHtml: [...websiteBox],
   RichText: [...websiteBox, "typography", "fluidText"],
   Heading: [...websiteBox, ...copy, "headingLevel"],
@@ -87,6 +88,7 @@ export const inspectorProfiles = {
   Image: [...websiteBox, "imageSource", "imageAlt", "imageFit", "overlay"],
   Logo: [...websiteBox, "imageSource", "imageAlt"],
   Button: [...websiteBox, "button", "typography", "fluidText"],
+  Account: [...websiteBox, "button", "typography", "fluidText"],
   Columns: [...websiteBox, "gap", "columns", "sharedWidth", "outerGutter", "overlay"],
   Menu: [...websiteBox, "typography"],
   SubscribeForm: [...websiteBox],

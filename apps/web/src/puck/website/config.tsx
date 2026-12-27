@@ -11,6 +11,8 @@ import {
   ButtonHoverControl,
 } from "@/components/editor/button-controls";
 import { normalizeButtonIcon } from "./button-icons";
+import { SIGN_IN_MODAL_HREF } from "./modal-link";
+import { MY_ACCOUNT_PATH } from "../../components/editor/my-account-model";
 import { ButtonContent } from "./button-icon";
 import type { ButtonHoverStyle } from "./button-style";
 import { InspectorFields } from "@/components/editor/responsive-inspector";
@@ -20,6 +22,7 @@ import { Render, type Config, type Fields } from "@puckeditor/core";
 import { BlockFrame, CarouselWidget, MenuWidget, PostsWidget, SubscribeWidget } from "./widgets";
 import { useSiteAppearance, useWebsiteEnvironment, WebsiteEnvironmentContext } from "./environment";
 import {
+  accountWidgetProps,
   defaultCarousel,
   defaultQuery,
   websiteStyle,
@@ -55,6 +58,7 @@ import { dividerPaint } from "../shared/divider";
 import { HEADING_LEVEL_OPTIONS, isHeadingLevel } from "../shared/heading-levels";
 import { safeHex } from "./builder-model";
 import { ColorPicker } from "@/components/editor/color-picker";
+import { TextField } from "@/components/editor/style-inspector";
 import { testimonialComponents } from "./testimonials";
 import { teamCarousel } from "./team-carousel";
 import { WebsiteLink } from "./website-link";
@@ -98,6 +102,29 @@ const buttonHoverField = (
     <ButtonHoverControl value={value} onChange={onChange} allowIconColour={allowIconColour} />
   ),
 });
+const buttonIconFields = {
+  icon: {
+    type: "custom",
+    label: "Button icon",
+    render: ({ value, onChange }) => <ButtonIconPicker value={value} onChange={onChange} />,
+  },
+  iconStyle: {
+    type: "custom",
+    label: "Icon styling",
+    render: ({ value, onChange }) => (
+      <ButtonIconStyleControl value={value} onChange={onChange} />
+    ),
+  },
+  hover: buttonHoverField(),
+} satisfies Pick<Fields<WebsiteProps["Button"]>, "icon" | "iconStyle" | "hover">;
+
+function resolveButtonFields<T extends object>(fields: T, icon: unknown, iconOnly = false): T {
+  const hasIcon = iconOnly || normalizeButtonIcon(icon) !== "none";
+  return {
+    ...Object.fromEntries(Object.entries(fields).filter(([key]) => key !== "iconStyle" || hasIcon)),
+    hover: buttonHoverField(hasIcon),
+  } as T;
+}
 const queryField: Fields<{ query: PostQuery }>["query"] = {
   type: "custom",
   label: "Article query",
@@ -293,6 +320,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       partOnly: { type: "custom", render: () => <></> },
       fullHeight: { type: "custom", render: () => <></> },
       customCss: { type: "custom", render: () => <></> },
+      paywall: { type: "custom", render: () => <></> },
     },
     defaultProps: {
       title: "Your Publication",
@@ -670,30 +698,10 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       inline: true,
       fields: {
         ...common,
-        icon: {
-          type: "custom",
-          label: "Button icon",
-          render: ({ value, onChange }) => <ButtonIconPicker value={value} onChange={onChange} />,
-        },
-        iconStyle: {
-          type: "custom",
-          label: "Icon styling",
-          render: ({ value, onChange }) => (
-            <ButtonIconStyleControl value={value} onChange={onChange} />
-          ),
-        },
-        hover: buttonHoverField(),
+        ...buttonIconFields,
       },
       renderFields: renderExtra,
-      resolveFields: ({ props }, { fields }) => {
-        const hasIcon = normalizeButtonIcon(props.icon) !== "none";
-        return {
-          ...Object.fromEntries(
-            Object.entries(fields).filter(([key]) => key !== "iconStyle" || hasIcon),
-          ),
-          hover: buttonHoverField(hasIcon),
-        } as typeof fields;
-      },
+      resolveFields: ({ props }, { fields }) => resolveButtonFields(fields, props.icon),
       defaultProps: {
         name: "Button",
         pageId: "",
@@ -728,6 +736,34 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           </WebsiteLink>
         </BlockFrame>
       ),
+    },
+    Account: {
+      label: "Account",
+      inline: true,
+      fields: {
+        ...common,
+        signInLabel: {
+          type: "custom",
+          render: ({ value, onChange }) => (
+            <TextField label="Signed-out text" value={value} onChange={(text) => onChange(text.slice(0, 120))} />
+          ),
+        },
+        accountLabel: {
+          type: "custom",
+          render: ({ value, onChange }) => (
+            <TextField label="Signed-in text" value={value} onChange={(text) => onChange(text.slice(0, 120))} />
+          ),
+        },
+        iconOnly: {
+          type: "radio", label: "Display",
+          options: [{ label: "Show text", value: false }, { label: "Icon only", value: true }],
+        },
+        ...buttonIconFields,
+      },
+      renderFields: renderExtra,
+      resolveFields: ({ props }, { fields }) => resolveButtonFields(fields, props.icon, props.iconOnly),
+      defaultProps: accountWidgetProps(),
+      render: AccountButton,
     },
     Columns: {
       label: "Columns",
@@ -785,7 +821,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           type: "array",
           arrayFields: {
             label: { type: "text" },
-            href: { type: "custom", label: "Link", render: (props) => <MenuDestinationField {...props} /> },
+            href: { type: "custom", label: "Goes to", render: (props) => <MenuDestinationField {...props} /> },
           },
           defaultItemProps: { label: "New link", href: "#home" },
           getItemSummary: (item) => item.label,
@@ -1290,6 +1326,22 @@ export const websiteConfig: typeof baseWebsiteConfig = {
     }];
   })) as unknown as typeof baseWebsiteConfig.components,
 };
+
+function AccountButton({
+  signInLabel, accountLabel, iconOnly, icon, iconStyle, hover, ...props
+}: Parameters<Config<WebsiteProps>["components"]["Account"]["render"]>[0]) {
+  const { accountTier } = useWebsiteEnvironment();
+  const label = accountTier ? accountLabel?.trim() || "My account" : signInLabel?.trim() || "Sign in";
+  const glyph = iconOnly && normalizeButtonIcon(icon) === "none" ? "person" : icon;
+  return (
+    <BlockFrame {...props} buttonHover={hover} className={styles.buttonFrame}>
+      <WebsiteLink className={styles.button} editing={props.puck.isEditing}
+        href={accountTier ? MY_ACCOUNT_PATH : SIGN_IN_MODAL_HREF} ariaLabel={iconOnly ? label : undefined}>
+        <ButtonContent label={iconOnly ? "" : label} icon={glyph} iconStyle={iconStyle} />
+      </WebsiteLink>
+    </BlockFrame>
+  );
+}
 
 function QueriedPosts({
   query,

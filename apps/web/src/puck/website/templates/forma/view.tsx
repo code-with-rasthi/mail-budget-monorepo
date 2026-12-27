@@ -1,6 +1,7 @@
 "use client";
 
 import { Render } from "@puckeditor/core";
+import { WebsiteModalHost } from "@/components/editor/sign-in-modal";
 import { templatePreviewHref } from "@/lib/template-preview-path";
 import { DEMO_PUBLICATION_ID, type DemoArticle } from "@/content/demo/articles";
 import { escapeContent } from "@/content/render";
@@ -72,7 +73,9 @@ export function FormaPreview({ pageId, article }: { pageId: string; article?: De
           parts: formaTemplate.parts,
         }}
       >
-        <Render config={websiteConfig} data={data} />
+        <WebsiteModalHost>
+          <Render config={websiteConfig} data={data} />
+        </WebsiteModalHost>
       </WebsiteEnvironmentContext.Provider>
     </main>
   );

@@ -31,6 +31,7 @@ const MATRIX = {
   'subscribers.manage': MEMBERS,
   'subscribers.import': MEMBERS,
   'analytics.read': MEMBERS,
+  'publinnPlan.read': MEMBERS, // what the owner's Publinn plan allows here
 
   'members.manage': ADMINS, // never the owner
   'imports.run': ADMINS,
@@ -44,6 +45,7 @@ const MATRIX = {
   'publication.delete': OWNER,
   'publication.transfer': OWNER,
   'payments.connect': OWNER, // their own Stripe account receives the money
+  'publinnPlan.manage': OWNER, // their account's Publinn plan, and how much of it is used
 } as const satisfies Record<string, readonly MemberRole[]>;
 
 export type Permission = keyof typeof MATRIX;

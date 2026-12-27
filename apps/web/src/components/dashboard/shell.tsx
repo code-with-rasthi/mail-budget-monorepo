@@ -10,9 +10,10 @@ import { postEditorHref, usePosts } from "@/dashboard/posts-api";
 import { accountInitials, useAccount } from "@/dashboard/account";
 import { NoAccess, NotAvailable } from "./no-access";
 import { PostComposer } from "./posts";
+import { PublinnPlanProvider } from "./publinn-plan";
 import { newSegmentPath, segmentPath } from "./segment-shared";
 import { Icon } from "./icon";
-import { Button, Modal, Search } from "./ui";
+import { Button, Modal, Search, Toast } from "./ui";
 import s from "./dashboard.module.css";
 
 const subscribersPath = "/dashboard/subscribers";
@@ -398,20 +399,12 @@ export function DashboardShell({ children }: { children: ReactNode }) {
         </header>
         <main id="dashboard-content" className={s.content} tabIndex={-1}>
           <div key={publication.id}>
-            {allowed ? children : isUnavailable(publication, pathname) ? <NotAvailable /> : <NoAccess publication={publication} />}
+            {allowed ? <PublinnPlanProvider publication={publication}>{children}</PublinnPlanProvider> : isUnavailable(publication, pathname) ? <NotAvailable /> : <NoAccess publication={publication} />}
           </div>
         </main>
       </div>
       {notification && !notification.path && (
-        <div className={s.toast} role="status">
-          <span className={s.toastIcon}>
-            <Icon name="check" size={17} />
-          </span>
-          <p>{notification.message}</p>
-          <Button variant="ghost" aria-label="Dismiss notification" onClick={dismiss}>
-            <Icon name="close" size={16} />
-          </Button>
-        </div>
+        <Toast message={{ title: notification.message }} onDismiss={dismiss} />
       )}
       {newPost && <PostComposer onClose={() => setNewPost(false)} />}{" "}
       {searchOpen && (

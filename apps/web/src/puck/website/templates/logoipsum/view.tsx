@@ -3,6 +3,7 @@
 import { Suspense, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Render } from "@puckeditor/core";
+import { WebsiteModalHost } from "@/components/editor/sign-in-modal";
 import { templatePreviewHref } from "@/lib/template-preview-path";
 import { websiteConfig } from "../../config";
 import { WebsiteEnvironmentContext } from "../../environment";
@@ -85,7 +86,9 @@ export function LogoipsumView({ page = "home", article }: {
           }}
         >
           <Suspense fallback={<p className={styles.notice} role="status">Loading preview...</p>}>
-            <Render config={websiteConfig} data={current.data} />
+            <WebsiteModalHost>
+              <Render config={websiteConfig} data={current.data} />
+            </WebsiteModalHost>
           </Suspense>
         </WebsiteEnvironmentContext.Provider>
       </main>

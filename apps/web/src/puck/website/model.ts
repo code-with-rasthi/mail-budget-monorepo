@@ -24,6 +24,18 @@ import type { FormCompletion } from "./form-completion";
 import type { SiteFont } from "./site-appearance";
 
 type SharedProps = { name: string; style: BlockStyle; anchor?: string };
+export type EmailFormStyle = {
+  theme?: Partial<SubscribeTheme>;
+  layout?: SubscribeLayout;
+  placeholder: string;
+  label: string;
+  compact: boolean;
+  icon?: string;
+  showIcon?: boolean;
+  hover?: Partial<ButtonHoverStyle>;
+  font?: SiteFont;
+};
+
 export type TeamMember = { name: string; role: string; image: string };
 export type WebsiteProps = {
   TeamCarousel: SharedProps & { items: TeamMember[]; startingMember: number };
@@ -87,24 +99,18 @@ export type WebsiteProps = {
     iconStyle?: Partial<ButtonIconStyle>;
     hover?: Partial<ButtonHoverStyle>;
   };
+  Account: Omit<WebsiteProps["Button"], "pageId" | "newTab"> & {
+    signInLabel: string;
+    accountLabel: string;
+    iconOnly: boolean;
+  };
   Columns: SharedProps & { content: Slot; columnLayout?: ColumnLayout };
   Menu: SharedProps & {
     theme?: Partial<MenuTheme>;
     items: { label: string; href: string; pageId?: string }[];
     layout: "horizontal" | "vertical";
   };
-  SubscribeForm: SharedProps & {
-    theme?: Partial<SubscribeTheme>;
-    layout?: SubscribeLayout;
-    placeholder: string;
-    label: string;
-    compact: boolean;
-    icon?: string;
-    showIcon?: boolean;
-    hover?: Partial<ButtonHoverStyle>;
-    afterSubmit?: FormCompletion;
-    font?: SiteFont;
-  };
+  SubscribeForm: SharedProps & EmailFormStyle & { afterSubmit?: FormCompletion };
   Posts: SharedProps & {
     query: PostQuery;
     layout: "lead-list" | "grid" | "list" | "alternating" | "image-reveal";
@@ -138,6 +144,7 @@ export type WebsiteRoot = {
   partOnly?: boolean;
   fullHeight?: boolean;
   customCss?: string;
+  paywall?: import("./article-paywall").ArticlePaywall;
 };
 export type WebsiteBlockType = keyof WebsiteProps;
 export type VideoItem = {
@@ -327,6 +334,12 @@ export const WEBSITE_BLOCKS: {
     description: "A clear next step",
   },
   {
+    type: "Account",
+    kind: "button",
+    name: "Account",
+    description: "Sign-in and My account link for subscribers",
+  },
+  {
     type: "Columns",
     kind: "columns",
     name: "Columns",
@@ -393,4 +406,24 @@ export function websiteStyle(type: WebsiteBlockType, patch: Partial<BlockStyle> 
     ...patch,
   };
 }
+
+export function accountWidgetProps(style: Partial<BlockStyle> = {}): WebsiteProps["Account"] {
+  return {
+    name: "Account",
+    signInLabel: "Sign in",
+    accountLabel: "My account",
+    iconOnly: false,
+    icon: "person",
+    style: websiteStyle("Account", {
+      widthMode: "Hug",
+      padding: 8,
+      fontSize: 14,
+      weight: "Medium",
+      color: "#17263D",
+      radius: 6,
+      ...style,
+    }),
+  };
+}
+
 export { boxStyle } from "./box-style.ts";

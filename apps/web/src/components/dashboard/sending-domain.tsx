@@ -13,6 +13,7 @@ import {
 } from "@/lib/email-sending";
 import { DnsTable } from "./dns-table";
 import { Icon } from "./icon";
+import { PlanLocked, usePublinnPlan } from "./publinn-plan";
 import { Badge, Button, Field, Modal, Panel } from "./ui";
 import s from "./dashboard.module.css";
 
@@ -29,6 +30,7 @@ const POLL_MS = 20_000;
  */
 export function SendingSection({ canManage }: { canManage: boolean }) {
   const { publication, notify, record } = useDashboard();
+  const refused = usePublinnPlan().data?.refused.ownSendingDomain;
   const [loaded, setLoaded] = useState<{ publicationId: string; data: SendingDomains } | null>(
     null,
   );
@@ -89,7 +91,7 @@ export function SendingSection({ canManage }: { canManage: boolean }) {
               <h2>Email sending</h2>
               <p>The address your newsletters come from.</p>
             </div>
-            {canManage && data.available && !domain && (
+            {canManage && data.available && !domain && !refused && (
               <Button variant="primary" onClick={() => setEditing("add")}>
                 <Icon name="plus" size={15} /> Add sending address
               </Button>
@@ -130,7 +132,8 @@ export function SendingSection({ canManage }: { canManage: boolean }) {
         />
       )}
 
-      {data?.available && !domain && (
+      {canManage && data?.available && !domain && <PlanLocked message={refused} />}
+      {data?.available && !domain && !refused && (
         <Panel className={s.domainPanel}>
           <div className={s.domainHeading}>
             <h2>Send from your own address</h2>
@@ -381,6 +384,7 @@ function RemoveSending({
   onRemoved: () => void;
 }) {
   const { publication } = useDashboard();
+  const refused = usePublinnPlan().data?.refused.ownSendingDomain;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function remove() {
@@ -400,6 +404,7 @@ function RemoveSending({
         Newsletters will come from {platformAddress} again. You can then delete the DNS records for{" "}
         {domain.hostname}.
       </p>
+      {refused && <p className={s.domainWarning}>You can’t add it again on this plan. {refused}</p>}
       {error && (
         <p className={s.error} role="alert">
           {error}

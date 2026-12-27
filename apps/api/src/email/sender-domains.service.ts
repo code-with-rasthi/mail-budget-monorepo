@@ -4,6 +4,7 @@ import { apiError } from '../common/errors.js';
 import { checkHostname, HOSTNAME_MESSAGES } from '../domains/hostname.js';
 import { Prisma, type DomainStatus } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { PublinnPlansService } from '../publinn-plans/publinn-plans.service.js';
 import { EmailConfig } from './email.config.js';
 import type { SenderIdentities, SenderIdentity } from './sender-identities.js';
 
@@ -71,6 +72,7 @@ export class SenderDomainsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: EmailConfig,
+    private readonly publinnPlans: PublinnPlansService,
   ) {
     this.identities = config.identities;
   }
@@ -104,6 +106,7 @@ export class SenderDomainsService {
   /** Starts sending from `address`: registers its domain with SES. */
   async add(publicationId: string, input: string) {
     const identities = this.requireIdentities();
+    await this.publinnPlans.requireFeature(publicationId, 'ownSendingDomain');
     const { local, domain } = this.parseAddress(input);
     const existing = await this.prisma.domain.findFirst({
       where: { publicationId, purpose: 'SENDING' },

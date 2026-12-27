@@ -100,13 +100,14 @@ export function subscribeButtonPresentation(
   compact: boolean,
   showIcon?: boolean,
   label = "Subscribe",
+  fallback = "Subscribe",
 ) {
   const iconVisible = showIcon !== false;
   const effectiveCompact = compact && iconVisible;
   return {
     compact: effectiveCompact,
     showIcon: iconVisible,
-    label: effectiveCompact ? "" : iconVisible || label.trim() ? label : "Subscribe",
-    ariaLabel: effectiveCompact ? "Subscribe" : label.trim() || "Subscribe",
+    label: effectiveCompact ? "" : iconVisible || label.trim() ? label : fallback,
+    ariaLabel: effectiveCompact ? fallback : label.trim() || fallback,
   };
 }
