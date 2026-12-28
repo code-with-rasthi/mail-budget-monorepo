@@ -5,10 +5,13 @@ import {
   resolveScheduleTimezone,
 } from './workflow-schedule.js';
 import { createWorkflowStarter } from './workflow-starters.js';
+import type { WorkflowGraph, WorkflowStep } from './workflow.schemas.js';
+
+const REV_1 = '01900000-0000-7000-8000-000000000001';
+const REV_2 = '01900000-0000-7000-8000-000000000002';
 
 describe('workflow scheduling & derived offsets', () => {
   it('computes hours by exact elapsed time, even across a DST spring-forward boundary', () => {
-    // 2026-03-08 01:30 EST = 06:30Z; 2 hours elapsed = 08:30Z (= 04:30 EDT).
     const from = new Date('2026-03-08T06:30:00.000Z');
     const res = computeWaitDueAt({
       from,
@@ -22,20 +25,43 @@ describe('workflow scheduling & derived offsets', () => {
     expect(res.adjustedForWeekend).toBe(false);
   });
 
+  it('keeps HOUR + localTime >= elapsed target across both occurrences of a DST fall-back repeat', () => {
+    // 2026-11-01 01:30 occurs twice in America/New_York: 05:30Z (EDT) and 06:30Z (EST).
+    // Starting at 04:30Z (00:30 EDT) + 1h -> 05:30Z hits the FIRST 01:30 occurrence.
+    const firstOcc = computeWaitDueAt({
+      from: new Date('2026-11-01T04:30:00.000Z'),
+      wait: { amount: 1, unit: 'HOUR', localTime: '01:30' },
+      publicationTimezone: 'America/New_York',
+    });
+    expect(firstOcc.dueAt.toISOString()).toBe('2026-11-01T05:30:00.000Z');
+
+    // Starting at 05:30Z (first 01:30 EDT) + 1h -> 06:30Z MUST hit the SECOND 01:30 occurrence (EST), never 05:30Z.
+    const secondOcc = computeWaitDueAt({
+      from: new Date('2026-11-01T05:30:00.000Z'),
+      wait: { amount: 1, unit: 'HOUR', localTime: '01:30' },
+      publicationTimezone: 'America/New_York',
+    });
+    expect(secondOcc.dueAt.toISOString()).toBe('2026-11-01T06:30:00.000Z');
+
+    // Starting at 05:31Z + 1h -> 06:31Z is past both 01:30 occurrences -> next day 01:30 EST (06:30Z).
+    const nextDay = computeWaitDueAt({
+      from: new Date('2026-11-01T05:31:00.000Z'),
+      wait: { amount: 1, unit: 'HOUR', localTime: '01:30' },
+      publicationTimezone: 'America/New_York',
+    });
+    expect(nextDay.dueAt.toISOString()).toBe('2026-11-02T06:30:00.000Z');
+  });
+
   it('computes calendar days and weeks preserving local wall clock across DST changes', () => {
-    // 2026-03-07 09:00 EST = 14:00Z. +1 calendar day -> 2026-03-08 09:00 EDT = 13:00Z (23 elapsed hours).
-    const beforeSpring = new Date('2026-03-07T14:00:00.000Z');
     const springRes = computeWaitDueAt({
-      from: beforeSpring,
+      from: new Date('2026-03-07T14:00:00.000Z'),
       wait: { amount: 1, unit: 'DAY' },
       publicationTimezone: 'America/New_York',
     });
     expect(springRes.dueAt.toISOString()).toBe('2026-03-08T13:00:00.000Z');
 
-    // 2026-10-25 09:00 EDT = 13:00Z. +1 week -> 2026-11-01 09:00 EST = 14:00Z.
-    const beforeFall = new Date('2026-10-25T13:00:00.000Z');
     const fallRes = computeWaitDueAt({
-      from: beforeFall,
+      from: new Date('2026-10-25T13:00:00.000Z'),
       wait: { amount: 1, unit: 'WEEK' },
       publicationTimezone: 'America/New_York',
     });
@@ -43,7 +69,6 @@ describe('workflow scheduling & derived offsets', () => {
   });
 
   it('moves nonexistent DST gap local times forward to the first valid instant', () => {
-    // 2026-03-08 02:30 does not exist in America/New_York (clocks jump 02:00 EST -> 03:00 EDT at 07:00Z).
     const res = computeWaitDueAt({
       from: new Date('2026-03-07T15:00:00.000Z'),
       wait: { amount: 1, unit: 'DAY', localTime: '02:30' },
@@ -53,8 +78,7 @@ describe('workflow scheduling & derived offsets', () => {
     expect(res.dueAt.toISOString()).toBe('2026-03-08T07:00:00.000Z');
   });
 
-  it('picks the first valid occurrence for repeated DST fall-back local times', () => {
-    // 2026-11-01 01:30 occurs twice in America/New_York: 05:30Z (EDT) and 06:30Z (EST).
+  it('picks the first valid occurrence for repeated DST fall-back local times on calendar waits', () => {
     const res = computeWaitDueAt({
       from: new Date('2026-10-31T15:00:00.000Z'),
       wait: { amount: 1, unit: 'DAY', localTime: '01:30' },
@@ -65,7 +89,6 @@ describe('workflow scheduling & derived offsets', () => {
   });
 
   it('shifts Saturday and Sunday targets to Monday at the same local clock time when skipWeekends is set', () => {
-    // Friday 2026-06-05 14:00Z (10:00 EDT) + 1 day = Saturday -> Monday 2026-06-08 09:30 EDT (13:30Z).
     const saturday = computeWaitDueAt({
       from: new Date('2026-06-05T14:00:00.000Z'),
       wait: { amount: 1, unit: 'DAY', localTime: '09:30', skipWeekends: true },
@@ -74,7 +97,6 @@ describe('workflow scheduling & derived offsets', () => {
     expect(saturday.adjustedForWeekend).toBe(true);
     expect(saturday.dueAt.toISOString()).toBe('2026-06-08T13:30:00.000Z');
 
-    // Friday + 2 days = Sunday -> Monday 2026-06-08 10:00 EDT (14:00Z).
     const sunday = computeWaitDueAt({
       from: new Date('2026-06-05T14:00:00.000Z'),
       wait: { amount: 2, unit: 'DAY', skipWeekends: true },
@@ -83,18 +105,16 @@ describe('workflow scheduling & derived offsets', () => {
     expect(sunday.adjustedForWeekend).toBe(true);
     expect(sunday.dueAt.toISOString()).toBe('2026-06-08T14:00:00.000Z');
 
-    // Elapsed hours landing on Saturday shift to Monday at the same local wall clock.
     const hourWeekend = computeWaitDueAt({
-      from: new Date('2026-06-05T22:00:00.000Z'), // Fri 18:00 EDT
-      wait: { amount: 12, unit: 'HOUR', skipWeekends: true }, // Sat 06:00 EDT -> Mon 06:00 EDT (10:00Z)
+      from: new Date('2026-06-05T22:00:00.000Z'),
+      wait: { amount: 12, unit: 'HOUR', skipWeekends: true },
       publicationTimezone: 'America/New_York',
     });
     expect(hourWeekend.adjustedForWeekend).toBe(true);
     expect(hourWeekend.dueAt.toISOString()).toBe('2026-06-08T10:00:00.000Z');
 
-    // Elapsed hours landing on a weekday keep the exact elapsed instant even with skipWeekends.
     const hourWeekday = computeWaitDueAt({
-      from: new Date('2026-06-03T14:00:00.000Z'), // Wed 10:00 EDT
+      from: new Date('2026-06-03T14:00:00.000Z'),
       wait: { amount: 3, unit: 'HOUR', skipWeekends: true },
       publicationTimezone: 'America/New_York',
     });
@@ -128,26 +148,37 @@ describe('workflow scheduling & derived offsets', () => {
     ).toEqual({ timeZone: 'UTC', source: 'utc' });
   });
 
-  it('clamps Feb 29 signup anniversaries to Feb 28 in non-leap years and rejects invalid dates', () => {
+  it('computes first signup anniversary only (clamping Feb 29 to Feb 28) and returns null once passed', () => {
     const leapSignup = new Date('2024-02-29T15:00:00.000Z');
-    const nonLeap = computeAnniversaryDate({
+    const first = computeAnniversaryDate({
       subscribedAt: leapSignup,
       after: new Date('2025-01-01T00:00:00.000Z'),
       publicationTimezone: 'UTC',
       localTime: '09:00',
     });
-    expect(nonLeap.localDate).toBe('2025-02-28');
-    expect(nonLeap.clampedFromLeapDay).toBe(true);
-    expect(nonLeap.dueAt.toISOString()).toBe('2025-02-28T09:00:00.000Z');
-
-    const nextLeap = computeAnniversaryDate({
-      subscribedAt: leapSignup,
-      after: new Date('2028-01-01T00:00:00.000Z'),
-      publicationTimezone: 'UTC',
-      localTime: '09:00',
+    expect(first).toMatchObject({
+      localDate: '2025-02-28',
+      clampedFromLeapDay: true,
     });
-    expect(nextLeap.localDate).toBe('2028-02-29');
-    expect(nextLeap.clampedFromLeapDay).toBe(false);
+    expect(first?.dueAt.toISOString()).toBe('2025-02-28T09:00:00.000Z');
+
+    // Once the first anniversary has passed, there is no later-year occurrence.
+    expect(
+      computeAnniversaryDate({
+        subscribedAt: leapSignup,
+        after: new Date('2025-02-28T09:00:01.000Z'),
+        publicationTimezone: 'UTC',
+        localTime: '09:00',
+      }),
+    ).toBeNull();
+    expect(
+      computeAnniversaryDate({
+        subscribedAt: leapSignup,
+        after: new Date('2028-01-01T00:00:00.000Z'),
+        publicationTimezone: 'UTC',
+        localTime: '09:00',
+      }),
+    ).toBeNull();
 
     expect(() =>
       computeWaitDueAt({
@@ -167,12 +198,13 @@ describe('workflow scheduling & derived offsets', () => {
     const starter = createWorkflowStarter('welcome-new-readers', {
       name: 'Morning Paper',
     });
-    const anchor = new Date('2026-06-01T13:00:00.000Z'); // Mon 09:00 EDT
+    const anchor = new Date('2026-06-01T13:00:00.000Z');
 
     const initial = deriveWorkflowSchedule(starter.graph, {
       startAt: anchor,
       publicationTimezone: 'America/New_York',
     });
+    expect(initial.offsetMode).toBe('resolved');
     expect(initial.emailCount).toBe(3);
     expect(
       initial.emails.map((e) => ({
@@ -186,7 +218,6 @@ describe('workflow scheduling & derived offsets', () => {
       { id: 'email_3', ordinal: 3, offsetDays: 5 },
     ]);
 
-    // Remove email_2 while preserving wait_1 (2d) -> wait_2 (3d) -> email_3.
     const removed = structuredClone(starter.graph);
     removed.steps = removed.steps
       .filter((s) => s.id !== 'email_2')
@@ -213,13 +244,10 @@ describe('workflow scheduling & derived offsets', () => {
     );
   });
 
-  it('evaluates sequential waits individually when skipWeekends prevents naive merging', () => {
+  it('returns nominal offsets without anchor and resolved local-date offsets with anchor when skipWeekends shifts dates', () => {
     const starter = createWorkflowStarter('welcome-new-readers', {
       name: 'Morning Paper',
     });
-    // Start Thu 2026-06-04 09:00 EDT:
-    // wait_1 (+2d, skipWeekends) -> Sat Jun 6 -> Mon Jun 8 09:00 EDT
-    // wait_2 (+3d) -> Thu Jun 11 09:00 EDT (NOT Tue Jun 9 as naive +5d would produce).
     const graph = structuredClone(starter.graph);
     graph.steps = graph.steps
       .filter((s) => s.id !== 'email_2')
@@ -227,13 +255,119 @@ describe('workflow scheduling & derived offsets', () => {
         s.id === 'wait_1' ? { ...s, skipWeekends: true, next: 'wait_2' } : s,
       );
 
-    const schedule = deriveWorkflowSchedule(graph, {
+    // Without anchor: explicit nominal mode reports 5 days (2 + 3) and null scheduledAt.
+    const nominal = deriveWorkflowSchedule(graph, {
+      publicationTimezone: 'America/New_York',
+    });
+    expect(nominal.offsetMode).toBe('nominal');
+    expect(nominal.emails[1]).toMatchObject({
+      offsetMode: 'nominal',
+      offsetDays: 5,
+      scheduledAt: null,
+      hasCalendarRules: true,
+    });
+
+    // With Thu 2026-06-04 anchor: wait_1 (+2d skipWeekends -> Mon Jun 8) + wait_2 (+3d -> Thu Jun 11) = 7 resolved days.
+    const resolved = deriveWorkflowSchedule(graph, {
       startAt: new Date('2026-06-04T13:00:00.000Z'),
       publicationTimezone: 'America/New_York',
     });
-    expect(schedule.emails[1].hasCalendarRules).toBe(true);
-    expect(schedule.emails[1].scheduledAt?.toISOString()).toBe(
+    expect(resolved.offsetMode).toBe('resolved');
+    expect(resolved.emails[1]).toMatchObject({
+      offsetMode: 'resolved',
+      offsetDays: 7,
+      offsetHours: 168,
+      hasCalendarRules: true,
+    });
+    expect(resolved.emails[1].scheduledAt?.toISOString()).toBe(
       '2026-06-11T13:00:00.000Z',
     );
+  });
+
+  it('computes topological ordinals and merged conditional metadata on converging paths in linear time', () => {
+    // Converging diamond: c0 (yes -> shared, no -> other -> shared) -> end.
+    // `other` precedes `shared` so ordinal(other)=1, ordinal(shared)=2; `shared` is unconditional.
+    const mergedGraph: WorkflowGraph = {
+      schemaVersion: 1,
+      trigger: { type: 'SIGNUP' },
+      audience: { type: 'EVERYONE' },
+      reEntry: 'ONCE',
+      first: 'c0',
+      steps: [
+        {
+          id: 'c0',
+          type: 'CHECK',
+          rule: { type: 'PAID', planId: null },
+          yes: 'shared',
+          no: 'other',
+        },
+        { id: 'other', type: 'EMAIL', emailRevisionId: REV_1, next: 'shared' },
+        { id: 'shared', type: 'EMAIL', emailRevisionId: REV_2, next: 'end' },
+        { id: 'end', type: 'END' },
+      ],
+    };
+    const merged = deriveWorkflowSchedule(mergedGraph);
+    expect(
+      merged.emails.map((e) => ({
+        id: e.stepId,
+        ordinal: e.ordinal,
+        conditional: e.conditional,
+        branchPath: e.branchPath,
+      })),
+    ).toEqual([
+      {
+        id: 'other',
+        ordinal: 1,
+        conditional: true,
+        branchPath: [{ checkStepId: 'c0', branch: 'no' }],
+      },
+      {
+        id: 'shared',
+        ordinal: 2,
+        conditional: false,
+        branchPath: [],
+      },
+    ]);
+
+    // 99 converging CHECK steps into 1 EMAIL (100 total steps): must run in O(V+E), never 2^99.
+    const convergingSteps: WorkflowStep[] = [
+      ...Array.from({ length: 99 }, (_, i) => ({
+        id: `c${i}`,
+        type: 'CHECK' as const,
+        rule: { type: 'PAID' as const, planId: null },
+        yes: i < 98 ? `c${i + 1}` : 'e1',
+        no: i < 98 ? `c${i + 1}` : 'e1',
+      })),
+      { id: 'e1', type: 'EMAIL', emailRevisionId: REV_1, next: null },
+    ];
+    const start = Date.now();
+    const fast = deriveWorkflowSchedule({
+      schemaVersion: 1,
+      trigger: { type: 'SIGNUP' },
+      audience: { type: 'EVERYONE' },
+      reEntry: 'ONCE',
+      first: 'c0',
+      steps: convergingSteps,
+    });
+    expect(Date.now() - start).toBeLessThan(100);
+    expect(fast.emailCount).toBe(1);
+    expect(fast.emails[0]).toMatchObject({
+      stepId: 'e1',
+      ordinal: 1,
+      conditional: false,
+      ambiguousOffset: false,
+    });
+
+    // Graphs exceeding MAX_WORKFLOW_STEPS are rejected before traversal.
+    expect(() =>
+      deriveWorkflowSchedule({
+        schemaVersion: 1,
+        trigger: { type: 'SIGNUP' },
+        audience: { type: 'EVERYONE' },
+        reEntry: 'ONCE',
+        first: 'c0',
+        steps: [...convergingSteps, { id: 'extra', type: 'END' }],
+      }),
+    ).toThrow(RangeError);
   });
 });

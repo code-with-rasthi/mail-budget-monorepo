@@ -1,63 +1,12 @@
-import type {
-  WaitStep,
-  WorkflowGraph,
-  WorkflowStep,
+import {
+  MAX_WORKFLOW_STEPS,
+  type WaitStep,
+  type WorkflowGraph,
+  type WorkflowStep,
 } from './workflow.schemas.js';
 
-export type TimezoneSource = 'reader' | 'publication' | 'utc';
-
-export interface ResolvedTimezone {
-  timeZone: string;
-  source: TimezoneSource;
-}
-
-export interface WaitScheduleInput {
-  from: Date;
-  wait: Pick<
-    WaitStep,
-    'amount' | 'unit' | 'localTime' | 'useReaderTimezone' | 'skipWeekends'
-  >;
-  publicationTimezone?: string | null;
-  readerTimezone?: string | null;
-}
-
-export interface WaitScheduleResult {
-  dueAt: Date;
-  timeZone: string;
-  timeZoneSource: TimezoneSource;
-  adjustedForDstGap: boolean;
-  adjustedForWeekend: boolean;
-}
-
-export interface AnniversaryResult {
-  dueAt: Date;
-  localDate: string;
-  timeZone: string;
-  timeZoneSource: TimezoneSource;
-  clampedFromLeapDay: boolean;
-}
-
-export interface DerivedEmailSchedule {
-  stepId: string;
-  ordinal: number;
-  offsetDays: number | null;
-  offsetHours: number | null;
-  scheduledAt: Date | null;
-  hasCalendarRules: boolean;
-  ambiguousOffset: boolean;
-  conditional: boolean;
-  branchPath: { checkStepId: string; branch: 'yes' | 'no' }[];
-  waits: string[];
-}
-
-export interface DerivedWorkflowSchedule {
-  timeZone: string;
-  timeZoneSource: TimezoneSource;
-  emailCount: number;
-  emails: DerivedEmailSchedule[];
-}
-
-interface WallClock {
+type TimezoneSource = 'reader' | 'publication' | 'utc';
+type WallClock = {
   year: number;
   month: number;
   day: number;
@@ -65,9 +14,25 @@ interface WallClock {
   minute: number;
   second: number;
   millisecond: number;
-}
+};
+type BranchCondition = { checkStepId: string; branch: 'yes' | 'no' };
+
+type DerivedEmailBase = {
+  stepId: string;
+  ordinal: number;
+  hasCalendarRules: boolean;
+  ambiguousOffset: boolean;
+  conditional: boolean;
+  branchPath: BranchCondition[];
+  waits: string[];
+};
+
+export type DerivedEmailSchedule =
+  | (DerivedEmailBase & { offsetMode: 'nominal'; offsetDays: number | null; offsetHours: number | null; scheduledAt: null })
+  | (DerivedEmailBase & { offsetMode: 'resolved'; offsetDays: number | null; offsetHours: number | null; scheduledAt: Date | null });
 
 const HOUR_MS = 3_600_000;
+const DAY_MS = 86_400_000;
 const PROBE_WINDOW_MS = 6 * HOUR_MS;
 const LOCAL_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const formatters = new Map<string, Intl.DateTimeFormat>();
@@ -90,7 +55,7 @@ function formatterFor(timeZone: string): Intl.DateTimeFormat {
   return fmt;
 }
 
-export function isValidTimeZone(tz: string | null | undefined): tz is string {
+function isValidTimeZone(tz: string | null | undefined): tz is string {
   if (!tz || typeof tz !== 'string') return false;
   try {
     formatterFor(tz);
@@ -105,7 +70,7 @@ export function resolveScheduleTimezone(input: {
   useReaderTimezone?: boolean;
   readerTimezone?: string | null;
   publicationTimezone?: string | null;
-}): ResolvedTimezone {
+}): { timeZone: string; source: TimezoneSource } {
   if (input.useReaderTimezone && isValidTimeZone(input.readerTimezone)) {
     return { timeZone: input.readerTimezone, source: 'reader' };
   }
@@ -121,89 +86,50 @@ function assertValidDate(date: Date, label: string): void {
   }
 }
 
-function parseLocalTime(value: string): { hour: number; minute: number } {
+function parseLocalTime(value: string) {
   const match = LOCAL_TIME_RE.exec(value);
-  if (!match) {
-    throw new RangeError(`Invalid local time "${value}"`);
-  }
+  if (!match) throw new RangeError(`Invalid local time "${value}"`);
   return { hour: Number(match[1]), minute: Number(match[2]) };
 }
 
 function getLocalParts(utcMs: number, timeZone: string): WallClock {
-  const parts = formatterFor(timeZone).formatToParts(new Date(utcMs));
-  let year = 0,
-    month = 0,
-    day = 0,
-    hour = 0,
-    minute = 0,
-    second = 0;
-  for (const part of parts) {
-    if (part.type === 'year') year = Number(part.value);
-    else if (part.type === 'month') month = Number(part.value);
-    else if (part.type === 'day') day = Number(part.value);
-    else if (part.type === 'hour') hour = Number(part.value) % 24;
-    else if (part.type === 'minute') minute = Number(part.value);
-    else if (part.type === 'second') second = Number(part.value);
-  }
-  const millisecond = ((utcMs % 1000) + 1000) % 1000;
-  return { year, month, day, hour, minute, second, millisecond };
+  const parts = Object.fromEntries(
+    formatterFor(timeZone).formatToParts(new Date(utcMs)).map((p) => [p.type, p.value]),
+  );
+  return {
+    year: Number(parts.year),
+    month: Number(parts.month),
+    day: Number(parts.day),
+    hour: Number(parts.hour) % 24,
+    minute: Number(parts.minute),
+    second: Number(parts.second),
+    millisecond: ((utcMs % 1000) + 1000) % 1000,
+  };
 }
 
 function utcOffsetMs(utcMs: number, timeZone: string): number {
   const p = getLocalParts(utcMs, timeZone);
-  const wholeSecUtc = Math.floor(utcMs / 1000) * 1000;
-  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - wholeSecUtc;
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(utcMs / 1000) * 1000;
 }
 
-function wallMatches(a: WallClock, b: WallClock): boolean {
-  return (
-    a.year === b.year &&
-    a.month === b.month &&
-    a.day === b.day &&
-    a.hour === b.hour &&
-    a.minute === b.minute &&
-    a.second === b.second
-  );
-}
+const wallMatches = (a: WallClock, b: WallClock) =>
+  a.year === b.year && a.month === b.month && a.day === b.day && a.hour === b.hour && a.minute === b.minute && a.second === b.second;
 
-/**
- * Resolves a local wall-clock timestamp in `timeZone` to a UTC instant:
- * - Normal time: exact match.
- * - DST repeat (fall back): first valid occurrence.
- * - DST gap (spring forward / nonexistent local time): moves forward to the first valid instant after the gap.
- */
-function zonedWallTimeToUtc(
-  wall: WallClock,
-  timeZone: string,
-): { utcMs: number; adjustedForDstGap: boolean } {
-  const targetAsUtc = Date.UTC(
-    wall.year,
-    wall.month - 1,
-    wall.day,
-    wall.hour,
-    wall.minute,
-    wall.second,
-    wall.millisecond,
-  );
-  if (timeZone === 'UTC') {
-    return { utcMs: targetAsUtc, adjustedForDstGap: false };
-  }
+/** Valid UTC instants for `wall` ascending: normal [t], DST repeat [t1, t2], DST gap [firstValidAfterGap]. */
+function zonedWallTimeCandidates(wall: WallClock, timeZone: string) {
+  const targetAsUtc = Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute, wall.second, wall.millisecond);
+  if (timeZone === 'UTC') return { candidates: [targetAsUtc], adjustedForDstGap: false };
+
   const guess = targetAsUtc - utcOffsetMs(targetAsUtc, timeZone);
-  const offBefore = utcOffsetMs(guess - PROBE_WINDOW_MS, timeZone);
-  const offAfter = utcOffsetMs(guess + PROBE_WINDOW_MS, timeZone);
-  const c1 = targetAsUtc - offBefore;
-  const c2 = targetAsUtc - offAfter;
-  const early = Math.min(c1, c2);
-  const late = Math.max(c1, c2);
+  const c1 = targetAsUtc - utcOffsetMs(guess - PROBE_WINDOW_MS, timeZone);
+  const c2 = targetAsUtc - utcOffsetMs(guess + PROBE_WINDOW_MS, timeZone);
+  const [early, late] = c1 <= c2 ? [c1, c2] : [c2, c1];
 
-  if (wallMatches(getLocalParts(early, timeZone), wall)) {
-    return { utcMs: early, adjustedForDstGap: false };
-  }
-  if (late !== early && wallMatches(getLocalParts(late, timeZone), wall)) {
-    return { utcMs: late, adjustedForDstGap: false };
-  }
+  const matches: number[] = [];
+  if (wallMatches(getLocalParts(early, timeZone), wall)) matches.push(early);
+  if (late !== early && wallMatches(getLocalParts(late, timeZone), wall)) matches.push(late);
+  if (matches.length) return { candidates: matches, adjustedForDstGap: false };
 
-  // Nonexistent local time (DST gap): binary search for the first valid instant after the transition.
   let lo = Math.floor(early / 1000) * 1000;
   let hi = Math.ceil(late / 1000) * 1000;
   const loOffset = utcOffsetMs(lo, timeZone);
@@ -212,75 +138,46 @@ function zonedWallTimeToUtc(
     if (utcOffsetMs(mid, timeZone) === loOffset) lo = mid;
     else hi = mid;
   }
-  return { utcMs: hi, adjustedForDstGap: true };
+  return { candidates: [hi], adjustedForDstGap: true };
 }
 
-function addCalendarDays(
-  year: number,
-  month: number,
-  day: number,
-  days: number,
-): { year: number; month: number; day: number } {
+function addCalendarDays(year: number, month: number, day: number, days: number) {
   const d = new Date(Date.UTC(year, month - 1, day + days));
-  return {
-    year: d.getUTCFullYear(),
-    month: d.getUTCMonth() + 1,
-    day: d.getUTCDate(),
-  };
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
 }
 
-function shiftWeekendToMonday(wall: WallClock): {
-  wall: WallClock;
-  shifted: boolean;
-} {
+function shiftWeekendToMonday(wall: WallClock) {
   const dow = new Date(Date.UTC(wall.year, wall.month - 1, wall.day)).getUTCDay();
   if (dow !== 0 && dow !== 6) return { wall, shifted: false };
-  const shiftedDate = addCalendarDays(
-    wall.year,
-    wall.month,
-    wall.day,
-    dow === 6 ? 2 : 1,
-  );
-  return { wall: { ...wall, ...shiftedDate }, shifted: true };
+  return { wall: { ...wall, ...addCalendarDays(wall.year, wall.month, wall.day, dow === 6 ? 2 : 1) }, shifted: true };
 }
 
-function isLeapYear(year: number): boolean {
-  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+const isLeapYear = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+
+function localCalendarDayDiff(start: Date, end: Date, timeZone: string) {
+  const a = getLocalParts(start.getTime(), timeZone);
+  const b = getLocalParts(end.getTime(), timeZone);
+  return Math.round((Date.UTC(b.year, b.month - 1, b.day) - Date.UTC(a.year, a.month - 1, a.day)) / DAY_MS);
 }
 
 /** First instant of the current calendar month in `publicationTimezone` (fallback UTC). */
-export function startOfLocalMonth(
-  asOf: Date,
-  publicationTimezone?: string | null,
-): Date {
+export function startOfLocalMonth(asOf: Date, publicationTimezone?: string | null): Date {
   assertValidDate(asOf, 'asOf');
   const { timeZone } = resolveScheduleTimezone({ publicationTimezone });
-  const parts = getLocalParts(asOf.getTime(), timeZone);
-  const { utcMs } = zonedWallTimeToUtc(
-    {
-      year: parts.year,
-      month: parts.month,
-      day: 1,
-      hour: 0,
-      minute: 0,
-      second: 0,
-      millisecond: 0,
-    },
-    timeZone,
-  );
-  return new Date(utcMs);
+  const p = getLocalParts(asOf.getTime(), timeZone);
+  return new Date(zonedWallTimeCandidates({ year: p.year, month: p.month, day: 1, hour: 0, minute: 0, second: 0, millisecond: 0 }, timeZone).candidates[0]);
 }
 
-/**
- * Pure wait scheduling function reused by preview, tests and execution (§7 worker item 2).
- * Hours use elapsed time; days and weeks use calendar arithmetic in the resolved zone.
- */
-export function computeWaitDueAt(input: WaitScheduleInput): WaitScheduleResult {
+/** Pure wait scheduling function reused by preview, tests and execution (§7 worker item 2). */
+export function computeWaitDueAt(input: {
+  from: Date;
+  wait: Pick<WaitStep, 'amount' | 'unit' | 'localTime' | 'useReaderTimezone' | 'skipWeekends'>;
+  publicationTimezone?: string | null;
+  readerTimezone?: string | null;
+}) {
   assertValidDate(input.from, 'from');
   const { wait } = input;
-  if (!Number.isInteger(wait.amount) || wait.amount < 1) {
-    throw new RangeError('Wait amount must be a positive integer');
-  }
+  if (!Number.isInteger(wait.amount) || wait.amount < 1) throw new RangeError('Wait amount must be a positive integer');
   const { timeZone, source: timeZoneSource } = resolveScheduleTimezone({
     useReaderTimezone: wait.useReaderTimezone,
     readerTimezone: input.readerTimezone,
@@ -291,95 +188,42 @@ export function computeWaitDueAt(input: WaitScheduleInput): WaitScheduleResult {
   if (wait.unit === 'HOUR') {
     const elapsedMs = input.from.getTime() + wait.amount * HOUR_MS;
     if (!fixedTime && !wait.skipWeekends) {
-      return {
-        dueAt: new Date(elapsedMs),
-        timeZone,
-        timeZoneSource,
-        adjustedForDstGap: false,
-        adjustedForWeekend: false,
-      };
+      return { dueAt: new Date(elapsedMs), timeZone, timeZoneSource, adjustedForDstGap: false, adjustedForWeekend: false };
     }
-    let wall = getLocalParts(elapsedMs, timeZone);
-    if (fixedTime) {
-      const targetPassed =
-        fixedTime.hour < wall.hour ||
-        (fixedTime.hour === wall.hour &&
-          (fixedTime.minute < wall.minute ||
-            (fixedTime.minute === wall.minute &&
-              (wall.second > 0 || wall.millisecond > 0))));
-      const date = targetPassed
-        ? addCalendarDays(wall.year, wall.month, wall.day, 1)
-        : { year: wall.year, month: wall.month, day: wall.day };
-      wall = {
-        ...date,
-        hour: fixedTime.hour,
-        minute: fixedTime.minute,
-        second: 0,
-        millisecond: 0,
-      };
+    const elapsedWall = getLocalParts(elapsedMs, timeZone);
+    if (!fixedTime) {
+      const weekend = shiftWeekendToMonday(elapsedWall);
+      if (!weekend.shifted) {
+        return { dueAt: new Date(elapsedMs), timeZone, timeZoneSource, adjustedForDstGap: false, adjustedForWeekend: false };
+      }
+      const { candidates, adjustedForDstGap } = zonedWallTimeCandidates(weekend.wall, timeZone);
+      return { dueAt: new Date(candidates[0]), timeZone, timeZoneSource, adjustedForDstGap, adjustedForWeekend: true };
     }
-    const weekend = wait.skipWeekends
-      ? shiftWeekendToMonday(wall)
-      : { wall, shifted: false };
-    if (!fixedTime && !weekend.shifted) {
-      return {
-        dueAt: new Date(elapsedMs),
-        timeZone,
-        timeZoneSource,
-        adjustedForDstGap: false,
-        adjustedForWeekend: false,
-      };
+
+    let date = { year: elapsedWall.year, month: elapsedWall.month, day: elapsedWall.day };
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const baseWall: WallClock = { ...date, hour: fixedTime.hour, minute: fixedTime.minute, second: 0, millisecond: 0 };
+      const weekend = wait.skipWeekends ? shiftWeekendToMonday(baseWall) : { wall: baseWall, shifted: false };
+      const { candidates, adjustedForDstGap } = zonedWallTimeCandidates(weekend.wall, timeZone);
+      const valid = candidates.find((ms) => ms >= elapsedMs);
+      if (valid !== undefined) {
+        return { dueAt: new Date(valid), timeZone, timeZoneSource, adjustedForDstGap, adjustedForWeekend: weekend.shifted };
+      }
+      date = addCalendarDays(date.year, date.month, date.day, 1);
     }
-    const resolved = zonedWallTimeToUtc(weekend.wall, timeZone);
-    return {
-      dueAt: new Date(resolved.utcMs),
-      timeZone,
-      timeZoneSource,
-      adjustedForDstGap: resolved.adjustedForDstGap,
-      adjustedForWeekend: weekend.shifted,
-    };
   }
 
   const startWall = getLocalParts(input.from.getTime(), timeZone);
-  const deltaDays = wait.unit === 'WEEK' ? wait.amount * 7 : wait.amount;
-  const targetDate = addCalendarDays(
-    startWall.year,
-    startWall.month,
-    startWall.day,
-    deltaDays,
-  );
+  const targetDate = addCalendarDays(startWall.year, startWall.month, startWall.day, wait.unit === 'WEEK' ? wait.amount * 7 : wait.amount);
   const baseWall: WallClock = fixedTime
-    ? {
-        ...targetDate,
-        hour: fixedTime.hour,
-        minute: fixedTime.minute,
-        second: 0,
-        millisecond: 0,
-      }
-    : {
-        ...targetDate,
-        hour: startWall.hour,
-        minute: startWall.minute,
-        second: startWall.second,
-        millisecond: startWall.millisecond,
-      };
-  const weekend = wait.skipWeekends
-    ? shiftWeekendToMonday(baseWall)
-    : { wall: baseWall, shifted: false };
-  const resolved = zonedWallTimeToUtc(weekend.wall, timeZone);
-  return {
-    dueAt: new Date(resolved.utcMs),
-    timeZone,
-    timeZoneSource,
-    adjustedForDstGap: resolved.adjustedForDstGap,
-    adjustedForWeekend: weekend.shifted,
-  };
+    ? { ...targetDate, hour: fixedTime.hour, minute: fixedTime.minute, second: 0, millisecond: 0 }
+    : { ...targetDate, hour: startWall.hour, minute: startWall.minute, second: startWall.second, millisecond: startWall.millisecond };
+  const weekend = wait.skipWeekends ? shiftWeekendToMonday(baseWall) : { wall: baseWall, shifted: false };
+  const { candidates, adjustedForDstGap } = zonedWallTimeCandidates(weekend.wall, timeZone);
+  return { dueAt: new Date(candidates[0]), timeZone, timeZoneSource, adjustedForDstGap, adjustedForWeekend: weekend.shifted };
 }
 
-/**
- * Computes the next signup anniversary on or after `after` in the resolved local calendar (§6).
- * Clamps Feb 29 signups to Feb 28 in non-leap years.
- */
+/** First signup anniversary only (§6): clamps Feb 29 -> Feb 28 in non-leap years; returns null once passed. */
 export function computeAnniversaryDate(input: {
   subscribedAt: Date;
   after: Date;
@@ -387,7 +231,7 @@ export function computeAnniversaryDate(input: {
   readerTimezone?: string | null;
   useReaderTimezone?: boolean;
   localTime?: string | null;
-}): AnniversaryResult {
+}) {
   assertValidDate(input.subscribedAt, 'subscribedAt');
   assertValidDate(input.after, 'after');
   const { timeZone, source: timeZoneSource } = resolveScheduleTimezone({
@@ -396,186 +240,215 @@ export function computeAnniversaryDate(input: {
     publicationTimezone: input.publicationTimezone,
   });
   const signed = getLocalParts(input.subscribedAt.getTime(), timeZone);
-  const ref = getLocalParts(input.after.getTime(), timeZone);
-  const clock = input.localTime
-    ? { ...parseLocalTime(input.localTime), second: 0, millisecond: 0 }
-    : { hour: 9, minute: 0, second: 0, millisecond: 0 };
-
-  let year = Math.max(signed.year + 1, ref.year);
-  while (true) {
-    const clampedFromLeapDay =
-      signed.month === 2 && signed.day === 29 && !isLeapYear(year);
-    const day = clampedFromLeapDay ? 28 : signed.day;
-    const resolved = zonedWallTimeToUtc(
-      { year, month: signed.month, day, ...clock },
-      timeZone,
-    );
-    if (resolved.utcMs >= input.after.getTime()) {
-      const mm = String(signed.month).padStart(2, '0');
-      const dd = String(day).padStart(2, '0');
-      return {
-        dueAt: new Date(resolved.utcMs),
-        localDate: `${year}-${mm}-${dd}`,
-        timeZone,
-        timeZoneSource,
-        clampedFromLeapDay,
-      };
-    }
-    year += 1;
-  }
-}
-
-function summarizeWaitChain(
-  waits: WaitStep[],
-  startAt: Date | null,
-  publicationTimezone: string | null | undefined,
-  readerTimezone: string | null | undefined,
-): {
-  offsetDays: number | null;
-  offsetHours: number | null;
-  scheduledAt: Date | null;
-  hasCalendarRules: boolean;
-} {
-  let hasCalendarRules = false;
-  let allCalendarDayBased = true;
-  let totalDays = 0;
-  let totalHours = 0;
-
-  for (const w of waits) {
-    if (w.skipWeekends || w.localTime || w.useReaderTimezone) {
-      hasCalendarRules = true;
-    }
-    if (w.unit === 'HOUR') {
-      allCalendarDayBased = false;
-      totalHours += w.amount;
-    } else if (w.unit === 'DAY') {
-      totalDays += w.amount;
-      totalHours += w.amount * 24;
-    } else {
-      totalDays += w.amount * 7;
-      totalHours += w.amount * 7 * 24;
-    }
-  }
-
-  let scheduledAt: Date | null = null;
-  if (startAt) {
-    let cursor = startAt;
-    for (const w of waits) {
-      cursor = computeWaitDueAt({
-        from: cursor,
-        wait: w,
-        publicationTimezone,
-        readerTimezone,
-      }).dueAt;
-    }
-    scheduledAt = cursor;
-  }
-
+  const clock = input.localTime ? { ...parseLocalTime(input.localTime), second: 0, millisecond: 0 } : { hour: 9, minute: 0, second: 0, millisecond: 0 };
+  const year = signed.year + 1;
+  const clampedFromLeapDay = signed.month === 2 && signed.day === 29 && !isLeapYear(year);
+  const day = clampedFromLeapDay ? 28 : signed.day;
+  const { candidates } = zonedWallTimeCandidates({ year, month: signed.month, day, ...clock }, timeZone);
+  if (candidates[0] < input.after.getTime()) return null;
   return {
-    offsetDays: allCalendarDayBased ? totalDays : null,
-    offsetHours: totalHours,
-    scheduledAt,
-    hasCalendarRules,
+    dueAt: new Date(candidates[0]),
+    localDate: `${year}-${String(signed.month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+    timeZone,
+    timeZoneSource,
+    clampedFromLeapDay,
   };
 }
 
-/**
- * Derives email ordinals, wait chains, day/hour offsets and concrete scheduled dates from a graph (§4).
- * Sequential waits (e.g. after removing email 2 between 2-day and 3-day waits) are evaluated in order.
- */
+type PathState = {
+  ambiguous: boolean;
+  waits: WaitStep[];
+  waitSignature: string;
+  hasCalendarRules: boolean;
+  scheduledAt: Date | null;
+  resolvedZone: string;
+  branchPath: BranchCondition[];
+};
+
+const waitSig = (w: WaitStep) => `${w.amount}:${w.unit}:${w.localTime ?? ''}:${w.skipWeekends ? 1 : 0}:${w.useReaderTimezone ? 1 : 0}`;
+
+function mergeIncomingStates(states: PathState[]): PathState {
+  return states.slice(1).reduce((acc, next) => {
+    const sameTiming =
+      !acc.ambiguous &&
+      !next.ambiguous &&
+      acc.waitSignature === next.waitSignature &&
+      (acc.scheduledAt?.getTime() ?? null) === (next.scheduledAt?.getTime() ?? null);
+    const nextKeys = new Set(next.branchPath.map((c) => `${c.checkStepId}:${c.branch}`));
+    return {
+      ambiguous: !sameTiming,
+      waits: sameTiming ? acc.waits : [],
+      waitSignature: sameTiming ? acc.waitSignature : '',
+      hasCalendarRules: acc.hasCalendarRules || next.hasCalendarRules,
+      scheduledAt: sameTiming ? acc.scheduledAt : null,
+      resolvedZone: acc.resolvedZone,
+      branchPath: acc.branchPath.filter((c) => nextKeys.has(`${c.checkStepId}:${c.branch}`)),
+    };
+  }, states[0]);
+}
+
+function outgoingTargets(step: WorkflowStep): { target: string; branch?: BranchCondition }[] {
+  if (step.type === 'END') return [];
+  if (step.type === 'CHECK') {
+    const out: { target: string; branch: BranchCondition }[] = [];
+    if (step.yes) out.push({ target: step.yes, branch: { checkStepId: step.id, branch: 'yes' } });
+    if (step.no) out.push({ target: step.no, branch: { checkStepId: step.id, branch: 'no' } });
+    return out;
+  }
+  return step.next ? [{ target: step.next }] : [];
+}
+
+function canReachExitWithout(first: string, byId: Map<string, WorkflowStep>, blockedId: string): boolean {
+  if (first === blockedId) return false;
+  const visited = new Set([first]);
+  const queue = [first];
+  while (queue.length) {
+    const step = byId.get(queue.shift()!);
+    if (!step || step.type === 'END') return true;
+    for (const target of step.type === 'CHECK' ? [step.yes, step.no] : [step.next]) {
+      if (target === null || !byId.has(target)) return true;
+      if (target === blockedId || visited.has(target)) continue;
+      visited.add(target);
+      queue.push(target);
+    }
+  }
+  return false;
+}
+
+/** Derives email ordinals, offsets and scheduled dates in O(V+E) topological order (§4). */
 export function deriveWorkflowSchedule(
   graph: WorkflowGraph,
-  options: {
-    startAt?: Date;
-    publicationTimezone?: string | null;
-    readerTimezone?: string | null;
-  } = {},
-): DerivedWorkflowSchedule {
+  options: { startAt?: Date; publicationTimezone?: string | null; readerTimezone?: string | null } = {},
+) {
+  if (graph.steps.length > MAX_WORKFLOW_STEPS) throw new RangeError(`Workflow exceeds maximum of ${MAX_WORKFLOW_STEPS} steps`);
   if (options.startAt) assertValidDate(options.startAt, 'startAt');
+  const startAt = options.startAt ?? null;
+  const offsetMode = startAt ? ('resolved' as const) : ('nominal' as const);
   const { timeZone, source: timeZoneSource } = resolveScheduleTimezone({
     publicationTimezone: options.publicationTimezone,
     readerTimezone: options.readerTimezone,
   });
-  const byId = new Map<string, WorkflowStep>(
-    graph.steps.map((step) => [step.id, step]),
-  );
-  const emailsById = new Map<
-    string,
-    {
-      entry: DerivedEmailSchedule;
-      waitSignature: string;
-    }
-  >();
-  const orderedIds: string[] = [];
 
-  const walk = (
-    stepId: string | null,
-    waits: WaitStep[],
-    branches: { checkStepId: string; branch: 'yes' | 'no' }[],
-    stack: Set<string>,
-  ): void => {
-    if (!stepId || stack.has(stepId)) return;
-    const step = byId.get(stepId);
-    if (!step) return;
-    stack.add(stepId);
+  const byId = new Map(graph.steps.map((s) => [s.id, s]));
+  if (!graph.first || !byId.has(graph.first)) {
+    return { offsetMode, timeZone, timeZoneSource, emailCount: 0, emails: [] as DerivedEmailSchedule[] };
+  }
+
+  const reachable = new Set([graph.first]);
+  const bfs = [graph.first];
+  while (bfs.length) {
+    for (const { target } of outgoingTargets(byId.get(bfs.shift()!)!)) {
+      if (byId.has(target) && !reachable.has(target)) {
+        reachable.add(target);
+        bfs.push(target);
+      }
+    }
+  }
+
+  const inDegree = new Map<string, number>();
+  const incoming = new Map<string, { from: string; branch?: BranchCondition }[]>();
+  for (const id of reachable) {
+    inDegree.set(id, 0);
+    incoming.set(id, []);
+  }
+  for (const id of reachable) {
+    const seen = new Set<string>();
+    for (const { target, branch } of outgoingTargets(byId.get(id)!)) {
+      if (!reachable.has(target)) continue;
+      incoming.get(target)!.push({ from: id, branch });
+      if (!seen.has(target)) {
+        seen.add(target);
+        inDegree.set(target, inDegree.get(target)! + 1);
+      }
+    }
+  }
+
+  const stateOut = new Map<string, PathState>();
+  const ready = inDegree.get(graph.first) === 0 ? [graph.first] : [];
+  const emails: DerivedEmailSchedule[] = [];
+
+  while (ready.length) {
+    const id = ready.pop()!;
+    const step = byId.get(id)!;
+    const preds = incoming.get(id)!;
+    const merged: PathState = preds.length
+      ? mergeIncomingStates(
+          preds.map(({ from, branch }) => {
+            const prev = stateOut.get(from)!;
+            return branch ? { ...prev, branchPath: [...prev.branchPath, branch] } : prev;
+          }),
+        )
+      : { ambiguous: false, waits: [], waitSignature: '', hasCalendarRules: false, scheduledAt: startAt, resolvedZone: timeZone, branchPath: [] };
 
     if (step.type === 'EMAIL') {
-      const waitSignature = waits
-        .map(
-          (w) =>
-            `${w.amount}:${w.unit}:${w.localTime ?? ''}:${w.skipWeekends ? 1 : 0}:${w.useReaderTimezone ? 1 : 0}`,
-        )
-        .join('|');
-      const existing = emailsById.get(step.id);
-      if (!existing) {
-        orderedIds.push(step.id);
-        const summary = summarizeWaitChain(
-          waits,
-          options.startAt ?? null,
-          options.publicationTimezone,
-          options.readerTimezone,
-        );
-        emailsById.set(step.id, {
-          waitSignature,
-          entry: {
-            stepId: step.id,
-            ordinal: orderedIds.length,
-            offsetDays: summary.offsetDays,
-            offsetHours: summary.offsetHours,
-            scheduledAt: summary.scheduledAt,
-            hasCalendarRules: summary.hasCalendarRules,
-            ambiguousOffset: false,
-            conditional: branches.length > 0,
-            branchPath: [...branches],
-            waits: waits.map((w) => w.id),
-          },
+      const base: DerivedEmailBase = {
+        stepId: step.id,
+        ordinal: emails.length + 1,
+        hasCalendarRules: merged.hasCalendarRules,
+        ambiguousOffset: merged.ambiguous,
+        conditional: canReachExitWithout(graph.first, byId, step.id),
+        branchPath: merged.branchPath,
+        waits: merged.ambiguous ? [] : merged.waits.map((w) => w.id),
+      };
+      if (startAt) {
+        const at = !merged.ambiguous ? merged.scheduledAt : null;
+        emails.push({
+          ...base,
+          offsetMode: 'resolved',
+          scheduledAt: at,
+          offsetDays: at ? localCalendarDayDiff(startAt, at, merged.resolvedZone) : null,
+          offsetHours: at ? Math.round(((at.getTime() - startAt.getTime()) / HOUR_MS) * 100) / 100 : null,
         });
-      } else if (existing.waitSignature !== waitSignature) {
-        existing.entry.ambiguousOffset = true;
-        existing.entry.offsetDays = null;
-        existing.entry.offsetHours = null;
-        existing.entry.scheduledAt = null;
+      } else {
+        const allDayBased = merged.waits.every((w) => w.unit !== 'HOUR');
+        const days = merged.waits.reduce((sum, w) => sum + (w.unit === 'WEEK' ? w.amount * 7 : w.unit === 'DAY' ? w.amount : 0), 0);
+        const hours = merged.waits.reduce((sum, w) => sum + (w.unit === 'WEEK' ? w.amount * 168 : w.unit === 'DAY' ? w.amount * 24 : w.amount), 0);
+        emails.push({
+          ...base,
+          offsetMode: 'nominal',
+          scheduledAt: null,
+          offsetDays: merged.ambiguous || !allDayBased ? null : days,
+          offsetHours: merged.ambiguous ? null : hours,
+        });
       }
-      walk(step.next, waits, branches, stack);
+      stateOut.set(id, merged);
     } else if (step.type === 'WAIT') {
-      walk(step.next, [...waits, step], branches, stack);
-    } else if (step.type === 'CHECK') {
-      walk(step.yes, waits, [...branches, { checkStepId: step.id, branch: 'yes' }], stack);
-      walk(step.no, waits, [...branches, { checkStepId: step.id, branch: 'no' }], stack);
-    } else if (step.type === 'ADD_TAG') {
-      walk(step.next, waits, branches, stack);
+      const hasCal = merged.hasCalendarRules || Boolean(step.skipWeekends || step.localTime || step.useReaderTimezone);
+      if (merged.ambiguous) {
+        stateOut.set(id, { ...merged, hasCalendarRules: hasCal });
+      } else {
+        const res = merged.scheduledAt
+          ? computeWaitDueAt({
+              from: merged.scheduledAt,
+              wait: step,
+              publicationTimezone: options.publicationTimezone,
+              readerTimezone: options.readerTimezone,
+            })
+          : null;
+        stateOut.set(id, {
+          ...merged,
+          waits: [...merged.waits, step],
+          waitSignature: merged.waitSignature ? `${merged.waitSignature}|${waitSig(step)}` : waitSig(step),
+          hasCalendarRules: hasCal,
+          scheduledAt: res ? res.dueAt : null,
+          resolvedZone: res ? res.timeZone : merged.resolvedZone,
+        });
+      }
+    } else {
+      stateOut.set(id, merged);
     }
 
-    stack.delete(stepId);
-  };
+    const nextReady: string[] = [];
+    const seen = new Set<string>();
+    for (const { target } of outgoingTargets(step)) {
+      if (!reachable.has(target) || seen.has(target)) continue;
+      seen.add(target);
+      const deg = inDegree.get(target)! - 1;
+      inDegree.set(target, deg);
+      if (deg === 0) nextReady.push(target);
+    }
+    for (let i = nextReady.length - 1; i >= 0; i -= 1) ready.push(nextReady[i]);
+  }
 
-  walk(graph.first, [], [], new Set());
-
-  const emails = orderedIds.map((id) => emailsById.get(id)!.entry);
-  return {
-    timeZone,
-    timeZoneSource,
-    emailCount: emails.length,
-    emails,
-  };
+  return { offsetMode, timeZone, timeZoneSource, emailCount: emails.length, emails };
 }
