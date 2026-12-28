@@ -118,6 +118,53 @@ export async function disableLegacyWelcomeEmail(
   return { settings: settings ?? null, canceledWelcomes };
 }
 
+async function hasReplacingSignupAutomation(tx: Prisma.TransactionClient, publicationId: string) {
+  const open = await tx.automationActivationGeneration.findFirst({
+    where: {
+      publicationId,
+      triggerType: 'SIGNUP',
+      welcomePolicy: 'REPLACE',
+      closedAt: null,
+      canceled: false,
+      automation: { deletedAt: null, state: 'ON' },
+    },
+    select: { id: true },
+  });
+  return open !== null;
+}
+
+/**
+ * Prevents a stale PUT or PATCH without a revision from silently turning the legacy
+ * welcome email back on while an open signup automation activated with REPLACE is live.
+ */
+async function assertWelcomeRevision(
+  tx: Prisma.TransactionClient,
+  publicationId: string,
+  current: { welcomeEmailEnabled: boolean; welcomeEmailRevision: number } | null,
+  turningOn: boolean,
+  revision: number | undefined,
+) {
+  const currentRevision = current?.welcomeEmailRevision ?? 0;
+  if (revision !== undefined && revision !== currentRevision) {
+    throw apiError(
+      409,
+      'version_conflict',
+      'The welcome email changed. Reload the page and try again.',
+      undefined,
+      { currentRevision },
+    );
+  }
+  if (turningOn && revision === undefined && (await hasReplacingSignupAutomation(tx, publicationId))) {
+    throw apiError(
+      409,
+      'version_conflict',
+      'A signup automation turned off this welcome email. Reload the page before turning it back on.',
+      undefined,
+      { currentRevision },
+    );
+  }
+}
+
 function welcomeEmailView(settings: WelcomeEmailRow | null): WelcomeEmailInput {
   return {
     enabled: settings?.welcomeEmailEnabled ?? false,
@@ -418,6 +465,17 @@ export class PublicationsService {
     };
     return this.prisma.$transaction(async (tx) => {
       await lockAutomationRegistryExclusive(tx, publicationId);
+      const current = await tx.emailSettings.findUnique({
+        where: { publicationId },
+        select: { welcomeEmailEnabled: true, welcomeEmailRevision: true },
+      });
+      await assertWelcomeRevision(
+        tx,
+        publicationId,
+        current,
+        input.enabled && !(current?.welcomeEmailEnabled ?? false),
+        input.revision,
+      );
       const settings = await tx.emailSettings.upsert({
         where: { publicationId },
         create: { publicationId, fromName: name, ...values },
@@ -460,10 +518,17 @@ export class PublicationsService {
     });
   }
 
-  async setWelcomeEnabled(publicationId: string, enabled: boolean) {
+  async setWelcomeEnabled(publicationId: string, enabled: boolean, revision?: number) {
     return this.prisma.$transaction(async (tx) => {
       await lockAutomationRegistryExclusive(tx, publicationId);
       const current = await this.ensureWelcomeSettings(tx, publicationId);
+      await assertWelcomeRevision(
+        tx,
+        publicationId,
+        current,
+        enabled && !current.welcomeEmailEnabled,
+        revision,
+      );
       if (enabled) {
         const design = current.welcomeEmailDesign as unknown as NewsletterDesign | null;
         requireWelcomeContent(current.welcomeEmailSubject,

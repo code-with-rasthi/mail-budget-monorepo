@@ -1,20 +1,23 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AutomationActivationService, triggerResourceIdOf } from './automation-activation.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import type { PublinnPlansService } from '../publinn-plans/publinn-plans.service.js';
 import type { AutomationDraftsService } from './automation-drafts.service.js';
 import type { AutomationReadinessService } from './automation-readiness.service.js';
 
 describe('AutomationActivationService (unit)', () => {
-  it('enforces posts.publish before opening any transaction or command', () => {
-    const prisma = { $transaction: vi.fn() } as unknown as PrismaService;
+  it('enforces posts.publish before opening any transaction or command', async () => {
+    const tx = vi.fn();
+    const prisma = { $transaction: tx } as unknown as PrismaService;
     const service = new AutomationActivationService(
       prisma,
       {} as AutomationDraftsService,
       {} as AutomationReadinessService,
+      { enabled: false } as PublinnPlansService,
       () => new Date('2026-01-01T00:00:00Z'),
     );
 
-    expect(() =>
+    await expect(
       service.activate(
         { publicationId: '01900000-0000-7000-8000-000000000001', userId: '01900000-0000-7000-8000-000000000002', role: 'WRITER' },
         '01900000-0000-7000-8000-000000000003',
@@ -25,8 +28,8 @@ describe('AutomationActivationService (unit)', () => {
           audience: 'FUTURE',
         },
       ),
-    ).toThrow(expect.objectContaining({ response: expect.objectContaining({ code: 'forbidden' }) }));
-    expect(prisma.$transaction).not.toHaveBeenCalled();
+    ).rejects.toMatchObject({ response: { code: 'forbidden' } });
+    expect(tx).not.toHaveBeenCalled();
   });
 
   it('extracts typed triggerResourceId for every trigger kind', () => {

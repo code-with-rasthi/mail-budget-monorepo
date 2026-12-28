@@ -7,16 +7,22 @@ type Tx = Prisma.TransactionClient;
  *
  * Canonical lock order across the API (extending the repository's publication -> segment -> subscriber order):
  *   1. Automation registry lock (this advisory lock, per publication) — ALWAYS FIRST
- *   2. automations (FOR UPDATE, by id asc if multiple)
- *   3. email_settings
- *   4. segments
- *   5. subscribers (by id asc if multiple)
- *   6. do_not_send
- *   7. welcome_emails
+ *   2. publications (FOR NO KEY UPDATE, matching MembersService.lockPublication)
+ *   3. publication_members (FOR SHARE)
+ *   4. automations (FOR UPDATE, by id asc if multiple)
+ *   5. domains (FOR SHARE, by id asc — before email_settings to match SenderDomainsService)
+ *   6. email_settings (FOR UPDATE)
+ *   7. websites (FOR SHARE)
+ *   8. segments (FOR SHARE / FOR UPDATE, by id asc)
+ *   9. tags, paid_plans, forms, posts, email_sends (FOR SHARE, by id asc)
+ *  10. subscribers (by id asc if multiple)
+ *  11. do_not_send
+ *  12. welcome_emails
  *
- * Hold SHARED before website signup routing and before the legacy welcome worker's final
- * QUEUED -> SENDING claim. Hold EXCLUSIVE for automation activation and for legacy welcome
- * settings changes. Never hold across mail, render or other external I/O.
+ * Hold SHARED before website signup routing, before the legacy welcome worker's final
+ * QUEUED -> SENDING claim, and before any worker retry transitioning back to QUEUED.
+ * Hold EXCLUSIVE for automation activation and for legacy welcome settings changes.
+ * Never hold across mail, render or other external I/O.
  */
 export async function lockAutomationRegistryShared(tx: Tx, publicationId: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${`automation-registry:${publicationId}`}, 0))`;

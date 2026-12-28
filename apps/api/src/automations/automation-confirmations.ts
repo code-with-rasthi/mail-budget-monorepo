@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Membership } from '../access/access.decorators.js';
 import { apiError } from '../common/errors.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -9,6 +10,28 @@ import type { WorkflowGraph } from './workflow.schemas.js';
 type Tx = Prisma.TransactionClient;
 
 export const CONFIRMATION_MINUTES = 15;
+
+/** Active SIGNUP automations (besides `excludeAutomationId`) and a digest of their ids + live versions. */
+export async function activeSignupAutomations(tx: Tx, publicationId: string, excludeAutomationId: string) {
+  const rows = await tx.automation.findMany({
+    where: {
+      publicationId,
+      deletedAt: null,
+      state: 'ON',
+      id: { not: excludeAutomationId },
+      liveVersion: { is: { triggerType: 'SIGNUP' } },
+    },
+    select: { id: true, name: true, liveVersionId: true },
+    orderBy: { id: 'asc' },
+  });
+  const digest = createHash('sha256')
+    .update(rows.map((a) => `${a.id}:${a.liveVersionId ?? ''}`).join(','))
+    .digest('hex');
+  return {
+    items: rows.map(({ id, name }) => ({ id, name })),
+    digest,
+  };
+}
 
 /**
  * Everything about readers and the old welcome email that a confirmation holds on to.
@@ -92,7 +115,9 @@ export async function requireConfirmation(
   if (
     current.welcomeEnabled !== confirmation.welcomeEnabled ||
     current.welcomeRevision !== confirmation.welcomeRevision ||
-    (queued && (current.queued?.digest ?? null) !== confirmation.queuedDigest) ||
+    (queued &&
+      ((current.queued?.digest ?? null) !== confirmation.queuedDigest ||
+        (current.queued?.count ?? null) !== confirmation.queuedCount)) ||
     (recent && (!current.recent || current.recent.digest !== confirmation.eligibleDigest))
   )
     throw stale('Your readers or your welcome email changed since you checked. Check the automation again.', {
@@ -101,6 +126,13 @@ export async function requireConfirmation(
       eligibleRecent: current.recent?.eligible ?? null,
       alreadyWelcomed: current.recent?.alreadyWelcomed ?? null,
     });
+  if (graph.trigger.type === 'SIGNUP' && confirmation.otherSignupDigest !== null) {
+    const otherSignup = await activeSignupAutomations(tx, publicationId, automationId);
+    if (otherSignup.digest !== confirmation.otherSignupDigest)
+      throw stale('Other active signup automations changed since you checked. Check the automation again.', {
+        otherSignupAutomations: otherSignup.items,
+      });
+  }
   return confirmation;
 }
 

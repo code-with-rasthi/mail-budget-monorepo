@@ -181,7 +181,7 @@ export class WelcomeEmailsService implements OnModuleDestroy {
       sender = await this.senders.senderFor(publication.id);
     } catch (err) {
       if (err instanceof RenderError) return this.fail(claim, err.message);
-      return this.retry(claim, err); // the web app is down or restarting
+      return this.retry(claim, publication.id, err); // the web app is down or restarting
     }
 
     await this.pacer.turn();
@@ -223,7 +223,7 @@ export class WelcomeEmailsService implements OnModuleDestroy {
       );
     } catch (err) {
       return certainlyNotSent(err)
-        ? this.retry(claim, err)
+        ? this.retry(claim, publication.id, err)
         : this.fail(claim, mailErrorMessage(err));
     }
     await this.finish(claim, {
@@ -256,13 +256,36 @@ export class WelcomeEmailsService implements OnModuleDestroy {
     });
   }
 
-  private async retry(claim: Claim, err: unknown) {
+  private async retry(claim: Claim, publicationId: string, err: unknown) {
     const message = mailErrorMessage(err);
     if (claim.attempts >= MAX_ATTEMPTS) return this.fail(claim, message);
-    await this.finish(claim, {
-      status: 'QUEUED',
-      nextAttemptAt: new Date(Date.now() + RETRY_DELAYS[claim.attempts - 1]),
-      error: message.slice(0, 500),
+    // Serialize every transition back to QUEUED with activation/welcome settings and
+    // recheck WANTED so a retry after REPLACE cancels instead of staying QUEUED.
+    await this.prisma.$transaction(async (tx) => {
+      await lockAutomationRegistryShared(tx, publicationId);
+      const { count } = await tx.welcomeEmail.updateMany({
+        where: {
+          subscriberId: claim.subscriberId,
+          attempts: claim.attempts,
+          status: { in: ['QUEUED', 'SENDING'] },
+          ...WANTED,
+        },
+        data: {
+          status: 'QUEUED',
+          nextAttemptAt: new Date(Date.now() + RETRY_DELAYS[claim.attempts - 1]),
+          error: message.slice(0, 500),
+        },
+      });
+      if (!count) {
+        await tx.welcomeEmail.updateMany({
+          where: {
+            subscriberId: claim.subscriberId,
+            attempts: claim.attempts,
+            status: { in: ['QUEUED', 'SENDING'] },
+          },
+          data: { status: 'CANCELED' },
+        });
+      }
     });
   }
 
