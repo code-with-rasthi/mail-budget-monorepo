@@ -10,6 +10,10 @@ import {
   SQSClient,
 } from '@aws-sdk/client-sqs';
 import { z } from 'zod';
+import {
+  reconcileSubscriberEnrollments,
+  statusToExitReason,
+} from '../automations/automation-reconciliation.js';
 import type { EmailEventType, Prisma } from '../generated/prisma/client.js';
 import { isMissingTable } from '../prisma/missing-table.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -255,7 +259,9 @@ export class EmailEventsService
       select: { subscriberId: true },
     });
     if (welcome) {
-      await suppress(this.prisma, welcome.subscriberId, status, now);
+      await this.prisma.$transaction((tx) =>
+        suppress(tx, welcome.subscriberId, status, now),
+      );
       return;
     }
     try {
@@ -298,13 +304,13 @@ function suppression(event: SesEvent): 'BOUNCED' | 'COMPLAINED' | null {
   return event.eventType === 'Complaint' ? 'COMPLAINED' : null;
 }
 
-function suppress(
+async function suppress(
   tx: Prisma.TransactionClient,
   subscriberId: string,
   status: 'BOUNCED' | 'COMPLAINED',
   now: Date,
 ) {
-  return tx.$executeRaw`
+  const updated = await tx.$executeRaw`
     UPDATE subscribers
     SET status = ${status}::"SubscriberStatus",
         unsubscribed_at = CASE
@@ -315,4 +321,12 @@ function suppress(
     WHERE id = ${subscriberId}::uuid
       AND status IN ('ACTIVE'::"SubscriberStatus", 'UNSUBSCRIBED'::"SubscriberStatus")
   `;
+  if (updated) {
+    await reconcileSubscriberEnrollments(tx, {
+      subscriberIds: [subscriberId],
+      reason: statusToExitReason(status),
+      now,
+    });
+  }
+  return updated;
 }

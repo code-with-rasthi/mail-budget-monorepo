@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { type MemberRole, type Prisma } from '../generated/prisma/client.js';
 import { hasPermission, permissionsFor } from '../access/permissions.js';
 import { AssetsService } from '../assets/assets.service.js';
+import { reconcilePublicationEnrollments } from '../automations/automation-reconciliation.js';
 import { lockAutomationRegistryExclusive } from '../automations/automation-registry-lock.js';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
@@ -567,9 +568,13 @@ export class PublicationsService {
 
   /** Soft delete: content stays for recovery, the publication disappears for everyone. */
   async remove(publicationId: string) {
-    await this.prisma.publication.update({
-      where: { id: publicationId },
-      data: { deletedAt: new Date() },
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.publication.update({
+        where: { id: publicationId },
+        data: { deletedAt: now },
+      });
+      await reconcilePublicationEnrollments(tx, publicationId, 'publication_deleted', now);
     });
   }
 

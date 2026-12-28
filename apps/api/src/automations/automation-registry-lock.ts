@@ -18,8 +18,9 @@ type Tx = Prisma.TransactionClient;
  *  10. subscribers (by id asc if multiple)
  *  11. do_not_send
  *  12. welcome_emails
- *  13. automation_batch_members -> automation_batches (ORDER BY publication_id, id)
+ *  13. automation_signals / automation_batch_members -> automation_batches (ORDER BY publication_id, id)
  *      shared by the AFTER DELETE completion trigger and completeAutomationBatchIfDrained.
+ *  14. automation_enrollments (ORDER BY id) -> automation_step_executions
  *
  * Hold SHARED before website signup routing, before the legacy welcome worker's final
  * QUEUED -> SENDING claim, and before any worker retry transitioning back to QUEUED.

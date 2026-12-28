@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { reconcileSubscriberEnrollments } from '../automations/automation-reconciliation.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { emailHashSql } from '../subscribers/do-not-send.js';
 import type { SegmentBulkActionInput } from './segments.schemas.js';
@@ -84,12 +85,12 @@ async function bulkUntag(
   `;
 }
 
-function bulkUnsubscribe(
+async function bulkUnsubscribe(
   tx: Prisma.TransactionClient,
   publicationId: string,
   segmentId: string,
 ): Promise<number> {
-  return tx.$executeRaw`
+  const updated = await tx.$queryRaw<{ id: string }[]>`
     WITH targets AS MATERIALIZED (
       SELECT id FROM subscribers
       WHERE publication_id = ${publicationId}::uuid
@@ -108,7 +109,16 @@ function bulkUnsubscribe(
         updated_at = now()
     WHERE publication_id = ${publicationId}::uuid
       AND id = ANY(ARRAY(SELECT id FROM targets))
+    RETURNING id
   `;
+  if (updated.length) {
+    await reconcileSubscriberEnrollments(tx, {
+      publicationId,
+      subscriberIds: updated.map(({ id }) => id),
+      reason: 'unsubscribed',
+    });
+  }
+  return updated.length;
 }
 
 async function bulkDelete(
@@ -194,6 +204,20 @@ async function bulkDelete(
   `;
   await tx.$executeRaw`
     DELETE FROM automation_batch_members
+    WHERE publication_id = ${publication}
+      AND subscriber_id = ANY(ARRAY(SELECT id FROM pg_temp.bulk_delete_targets))
+  `;
+  await tx.$executeRaw`
+    DELETE FROM automation_step_executions
+    WHERE publication_id = ${publication}
+      AND enrollment_id = ANY(ARRAY(
+        SELECT id FROM automation_enrollments
+        WHERE publication_id = ${publication}
+          AND subscriber_id = ANY(ARRAY(SELECT id FROM pg_temp.bulk_delete_targets))
+      ))
+  `;
+  await tx.$executeRaw`
+    DELETE FROM automation_enrollments
     WHERE publication_id = ${publication}
       AND subscriber_id = ANY(ARRAY(SELECT id FROM pg_temp.bulk_delete_targets))
   `;

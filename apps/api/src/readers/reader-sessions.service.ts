@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { TokenService } from '../auth/token.service.js';
+import { reconcileSubscriberEnrollments } from '../automations/automation-reconciliation.js';
 import { apiError } from '../common/errors.js';
 import { ReaderCheckoutService } from '../payments/reader-checkout.service.js';
 import { ReaderPlanService } from '../payments/reader-plan.service.js';
@@ -60,10 +61,21 @@ export class ReaderSessionsService {
 
   /** Stops the emails. The reader stays signed in, and a paid plan goes on. */
   async unsubscribe(slug: string, token: string | undefined) {
-    const { id } = await this.require(slug, token);
-    await this.prisma.subscriber.updateMany({
-      where: { id, status: 'ACTIVE' },
-      data: { status: 'UNSUBSCRIBED', unsubscribedAt: new Date() },
+    const { id, publicationId } = await this.require(slug, token);
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.subscriber.updateMany({
+        where: { id, status: 'ACTIVE' },
+        data: { status: 'UNSUBSCRIBED', unsubscribedAt: now },
+      });
+      if (count) {
+        await reconcileSubscriberEnrollments(tx, {
+          publicationId,
+          subscriberIds: [id],
+          reason: 'unsubscribed',
+          now,
+        });
+      }
     });
   }
 

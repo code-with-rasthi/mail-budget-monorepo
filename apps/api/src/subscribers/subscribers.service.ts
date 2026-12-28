@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
 import { z } from 'zod';
+import { reconcileSubscriberEnrollments } from '../automations/automation-reconciliation.js';
 import { lockAutomationRegistryShared } from '../automations/automation-registry-lock.js';
 import { recordSignupSignals } from '../automations/automation-signals.js';
 import { apiError } from '../common/errors.js';
@@ -233,15 +234,26 @@ export class SubscribersService {
       throw apiError(404, 'invalid_unsubscribe_link', 'This unsubscribe link is invalid');
 
     // Scope the update to the exact subscription. Repeated confirmations are harmless.
-    await this.prisma.subscriber.updateMany({
-      where: {
-        id: claims.subscriberId,
-        publicationId: claims.publicationId,
-        subscribedAt: claims.subscribedAt,
-        status: 'ACTIVE',
-        publication: { deletedAt: null },
-      },
-      data: { status: 'UNSUBSCRIBED', unsubscribedAt: new Date() },
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.subscriber.updateMany({
+        where: {
+          id: claims.subscriberId,
+          publicationId: claims.publicationId,
+          subscribedAt: claims.subscribedAt,
+          status: 'ACTIVE',
+          publication: { deletedAt: null },
+        },
+        data: { status: 'UNSUBSCRIBED', unsubscribedAt: now },
+      });
+      if (count) {
+        await reconcileSubscriberEnrollments(tx, {
+          publicationId: claims.publicationId,
+          subscriberIds: [claims.subscriberId],
+          reason: 'unsubscribed',
+          now,
+        });
+      }
     });
   }
 
