@@ -124,6 +124,7 @@ export function toArticle(post: ApiFullPost): ArticleDocument {
     ...(post.emailLayout ? { emailTemplate: post.emailLayout } : {}),
     publishOnWeb: post.publishOnWeb,
     sendEmail: post.sendEmail,
+    webAccess: post.audience ?? "EVERYONE",
   };
 }
 
@@ -159,6 +160,7 @@ export function postChanges(
     changes.readingMinutes = current.readingMinutes;
   if (saved.publishOnWeb !== current.publishOnWeb) changes.publishOnWeb = current.publishOnWeb;
   if (saved.sendEmail !== current.sendEmail) changes.sendEmail = current.sendEmail;
+  if (saved.webAccess !== current.webAccess) changes.audience = current.webAccess ?? "EVERYONE";
   if (!same(saved.body, current.body)) changes.body = current.body;
   if (!same(saved.emailTemplate ?? null, current.emailTemplate ?? null))
     changes.emailLayout = current.emailTemplate ?? null;

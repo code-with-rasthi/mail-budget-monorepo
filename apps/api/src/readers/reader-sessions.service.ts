@@ -1,0 +1,82 @@
+import { Injectable } from '@nestjs/common';
+import { TokenService } from '../auth/token.service.js';
+import { apiError } from '../common/errors.js';
+import { ReaderCheckoutService } from '../payments/reader-checkout.service.js';
+import { tierFor } from '../payments/reader-subscription-state.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { PublicSitesService } from '../public-sites/public-sites.service.js';
+
+const signedOut = () => apiError(401, 'reader_signed_out', 'Sign in first.');
+
+/** Readers who are signed in to a publication's website. Everything is read again each time. */
+@Injectable()
+export class ReaderSessionsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly tokens: TokenService,
+    private readonly checkout: ReaderCheckoutService,
+    private readonly sites: PublicSitesService,
+  ) {}
+
+  /** The signed-in reader. A session of another publication's website doesn't count. */
+  private async require(slug: string, token: string | undefined) {
+    if (!token) throw signedOut();
+    const session = await this.prisma.readerSession.findFirst({
+      where: {
+        tokenHash: this.tokens.hash(token),
+        expiresAt: { gt: new Date() },
+        subscriber: { publication: { slug, deletedAt: null } },
+      },
+      select: {
+        subscriber: { select: { id: true, publicationId: true, email: true, name: true, tier: true, status: true } },
+      },
+    });
+    if (!session) throw signedOut();
+    return session.subscriber;
+  }
+
+  /** A post as this reader may read it now: whole, or still only its opening. */
+  async post(slug: string, token: string | undefined, postSlug: string) {
+    const { publicationId, tier } = await this.require(slug, token);
+    return this.sites.postFor(publicationId, postSlug, tier);
+  }
+
+  /** What the reader sees about themselves on the website. */
+  async account(slug: string, token: string | undefined) {
+    const { id, name, email, tier, status } = await this.require(slug, token);
+    const subscriptions = await this.prisma.readerSubscription.findMany({
+      where: { subscriberId: id },
+      orderBy: { createdAt: 'desc' },
+      select: { planName: true, status: true, cancelsAt: true },
+    });
+    const running = subscriptions.find((row) => tierFor([row.status]) === 'PAID');
+    return {
+      name,
+      email,
+      tier,
+      subscribed: status === 'ACTIVE',
+      plan: running
+        ? { name: running.planName, paymentFailed: running.status === 'PAST_DUE', cancelsAt: running.cancelsAt }
+        : null,
+    };
+  }
+
+  async signOut(token: string | undefined) {
+    if (token) await this.prisma.readerSession.deleteMany({ where: { tokenHash: this.tokens.hash(token) } });
+  }
+
+  /** Stops the emails. The reader stays signed in, and a paid plan goes on. */
+  async unsubscribe(slug: string, token: string | undefined) {
+    const { id } = await this.require(slug, token);
+    await this.prisma.subscriber.updateMany({
+      where: { id, status: 'ACTIVE' },
+      data: { status: 'UNSUBSCRIBED', unsubscribedAt: new Date() },
+    });
+  }
+
+  /** Lets a reader who signed up earlier use the plan screen. Null when nothing is for sale. */
+  async checkoutToken(slug: string, token: string | undefined) {
+    const { id, publicationId, email, tier } = await this.require(slug, token);
+    return { email, tier, token: await this.checkout.offer(publicationId, id) };
+  }
+}

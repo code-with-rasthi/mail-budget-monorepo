@@ -1,6 +1,6 @@
 # Reader payments
 
-What a paying reader looks like in our database, for whoever builds locked posts, reader sign-in, cancelling and refunds.
+What a paying reader looks like in our database, for whoever builds cancelling and refunds. How posts are locked and how readers sign in is in [reader-access.md](reader-access.md).
 
 ## How a reader becomes Paid
 
@@ -9,13 +9,13 @@ What a paying reader looks like in our database, for whoever builds locked posts
 3. Stripe sends a signed message to `/v1/stripe/webhook`. We read the subscription from Stripe, save it, set `subscribers.tier`, and then read its Stripe invoices into `reader_payments`.
 4. The reader comes back to `/subscribe/done`, which only shows what step 3 saved.
 
-`/subscribe/plan` and `/subscribe/done` belong to us on every published website; a writer's own page at one of these addresses is not shown.
+`/subscribe/*` and `/my-account` belong to us on every published website; a writer's own page at one of these addresses is not shown.
 
-The token lasts one hour and names one new reader. An address that was already on the list gets a token that looks the same and opens nothing. So **someone who signed up earlier can't upgrade yet**: that needs reader sign-in.
+The token lasts one hour and names one new reader. An address that was already on the list gets a token that looks the same and opens nothing. Somebody who signed up earlier **signs in with an email link first**, and then buys with that session.
 
 ## What to read
 
-**Can this reader open paid posts?** Read `subscribers.tier`. `PAID` means yes. Nothing else is needed.
+**Can this reader open paid posts?** Read `subscribers.tier`. `PAID` means yes. Nothing else is needed. It is read on every request, so a reader whose payment ends loses access at once.
 
 **`reader_subscriptions`**: one row per Stripe subscription. A reader can have old, ended rows.
 
@@ -110,7 +110,7 @@ Call Stripe with the row's `stripe_account_id`, then `ReaderSubscriptionsService
 - Deleting a paying subscriber or a publication does **not** stop Stripe from charging. The row stays in `reader_subscriptions`.
 - After an ownership transfer, existing subscriptions keep paying the old owner.
 - If an owner disconnects Publinn in Stripe, charges go on but messages stop, so those readers stay Paid.
-- Readers can't cancel by themselves, though the plan screen says "Cancel any time". Build that before real payments are switched on.
+- Readers can't cancel by themselves, so our text must not say "Cancel any time". Build that before real payments are switched on.
 - A deleted reader who signs up again is new to us, and could get free days or a subscription twice.
 
 ## Try it on your computer

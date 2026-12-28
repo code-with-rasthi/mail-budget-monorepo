@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
+import { postAccessHint } from "./post-access.ts";
 import { postChanges, remotePostTarget, templateOps, toArticle } from "./remote-post.ts";
 import { MAX_POST_CATEGORIES, withPostCategory } from "./post-categories.ts";
 import { createDemoArticleDataset, DEMO_PUBLICATION_ID, isDemoArticle } from "./demo/articles.ts";
@@ -97,6 +98,16 @@ test("test recipients are normalized and reject invalid or duplicate addresses",
   assert.match(testRecipients(["Editor@example.test", "editor@example.test"]).error, /once/);
   assert.match(testRecipients(["editor@example.test,other@example.test"]).error, /valid email/);
   assert.match(testRecipients(["editor@example.test", ""]).error, /valid email/);
+});
+
+test("sending includes the typed address even before Add and validates the combined list", () => {
+  const added = ["me@example.test"];
+  assert.deepEqual(testRecipients(added, " next@example.test ").addresses, [...added, "next@example.test"]);
+  assert.deepEqual(testRecipients(added, "   ").addresses, added);
+  assert.match(testRecipients(added, "ME@example.test").error, /once/);
+  assert.match(testRecipients(added, "invalid").error, /valid/);
+  assert.match(testRecipients(Array.from({ length: 5 }, (_, i) => i + "@example.test"), "extra@example.test").error, /at most/);
+  assert.deepEqual(added, ["me@example.test"]);
 });
 
 test("one test email goes to a few addresses at most", () => {
@@ -1823,6 +1834,11 @@ test("API posts map to editor articles, and saving sends only the fields that ch
   assert.equal(saved.status, "draft");
   assert.deepEqual(postChanges(saved, structuredClone(saved), new Set(["a1"])), {});
 
+  // Who can read it is saved as the API's "audience", and never touches who gets the email.
+  assert.equal(saved.webAccess, "EVERYONE");
+  assert.equal(toArticle({ ...post, audience: "PAID" }).webAccess, "PAID");
+  assert.deepEqual(postChanges(saved, { ...saved, webAccess: "FREE" }, new Set(["a1"])), { audience: "FREE" });
+
   const edited = {
     ...saved,
     title: "Hello again",
@@ -2047,4 +2063,11 @@ test("opening a post in the editor is not an edit: key order and empty zones do 
   assert.deepEqual(postChanges(saved, reordered, new Set()), {});
   const edited = { ...saved, body: { ...saved.body, content: [] } };
   assert.deepEqual(Object.keys(postChanges(saved, edited, new Set())), ["body"]);
+});
+
+test("the access hint matches where the post goes", () => {
+  assert.equal(postAccessHint("EVERYONE", { web: true, email: true }), "Anyone can read all of it.");
+  assert.match(postAccessHint("FREE", { web: false, email: true }), /only applies on your website/);
+  assert.match(postAccessHint("PAID", { web: true, email: true }), /In the email, others get only the opening/);
+  assert.doesNotMatch(postAccessHint("PAID", { web: true, email: false }), /email/);
 });

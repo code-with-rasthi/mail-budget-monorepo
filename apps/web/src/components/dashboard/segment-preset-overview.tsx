@@ -7,7 +7,8 @@ import { previewSegmentReaders, saveSegment, type Segment, type SegmentReaderPre
 import { can } from "@/dashboard/access";
 import { useDashboard } from "@/dashboard/store";
 import { Icon } from "./icon";
-import { SegmentAction } from "./segment-actions";
+import { PostComposerDialog } from "./segment-email-composer";
+import { ExistingDraft, SegmentAction } from "./segment-actions";
 import { ReaderTable, SegmentMetrics } from "./segment-readers";
 import { describeSegmentRules } from "./segment-rule-language";
 import { presetCopyInput, presetReaderRules, type SegmentPreset } from "./segment-presets";
@@ -95,10 +96,10 @@ export function PresetOverview({ preset }: { preset: SegmentPreset }) {
           close={close}
           notify={(detail) => notify("Your file is ready", { publicationId, path, detail })}
         />
-      ) : action && (copy ? (
+      ) : action && (copy && action === "export" ? (
         <SegmentAction segment={copy} action={action} close={close} refresh={() => undefined} />
       ) : (
-        <SavePresetCopy preset={preset} action={action} close={close} saved={setCopy} />
+        <SavePresetCopy preset={preset} copy={copy} action={action} close={close} saved={setCopy} />
       ))}
     </div>
   );
@@ -106,22 +107,24 @@ export function PresetOverview({ preset }: { preset: SegmentPreset }) {
 
 function SavePresetCopy({
   preset,
+  copy,
   action,
   close,
   saved,
 }: {
   preset: SegmentPreset;
+  copy?: Segment;
   action: PresetAction;
   close: () => void;
   saved: (copy: Segment) => void;
 }) {
-  const { publication: { id: publicationId }, notify } = useDashboard();
+  const { publication: { id: publicationId, name: publicationName }, notify } = useDashboard();
   const [name, setName] = useState(presetCopyInput(preset).name);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const label = action === "export" ? "export these readers" : "email this segment";
   async function submit() {
-    if (busy || !name.trim()) return;
+    if (busy) return;
+    if (!name.trim()) { setError("Give your segment a name."); return; }
     setBusy(true);
     setError("");
     try {
@@ -133,6 +136,7 @@ function SavePresetCopy({
         dismissAfterMs: segmentNoticeDuration,
       });
       saved(segment);
+      return segment;
     } catch (reason) {
       setError(isSegmentNameConflict(reason) ? nameTakenMessage(name) : errorMessage(reason));
     } finally {
@@ -140,17 +144,26 @@ function SavePresetCopy({
     }
   }
 
+  const field = <>
+    <Field label="Copy name">
+      <input value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required disabled={busy} />
+    </Field>
+    <SegmentProblem error={error} />
+  </>;
+  if (action === "email") return (
+    <PostComposerDialog publicationId={publicationId} publicationName={publicationName} close={close}
+      segment={copy} preset={copy ? undefined : { name: preset.name, field, save: submit }}
+      draft={copy ? (back) => <ExistingDraft segment={copy} close={close} back={back} /> : undefined} />
+  );
+
   return (
-    <Modal title={`Save a copy to ${label}`} onClose={() => { if (!busy) close(); }}>
+    <Modal title="Save a copy to export these readers" onClose={() => { if (!busy) close(); }}>
       <form className={css.dialog} onSubmit={(event) => {
         event.preventDefault();
         void submit();
       }}>
         <p>Your copy uses the same rules as <strong>{preset.name}</strong>.</p>
-        <Field label="Copy name">
-          <input value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required disabled={busy} />
-        </Field>
-        <SegmentProblem error={error} />
+        {field}
         <div className={s.formActions}>
           <Button disabled={busy} onClick={close}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={busy || !name.trim()}>

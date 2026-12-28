@@ -9,9 +9,9 @@ import { audienceBlocker, type CampaignAudience, type CampaignAudienceStatus, ty
 export type EmailAudience = CampaignTier;
 
 export const POST_DESTINATIONS = {
-  both: "Website and email",
-  email: "Email only",
   web: "Web only",
+  email: "Email only",
+  both: "Web and Email",
 } as const;
 
 export type PostDestination = keyof typeof POST_DESTINATIONS;
@@ -148,8 +148,9 @@ export function reviewEmail(design: NewsletterDesign, article: ArticleDocument, 
 /** The API's limit for one test. */
 export const MAX_TEST_RECIPIENTS = 5;
 
-export function testRecipients(values: string[]) {
-  const addresses = values.map((value) => value.trim());
+export function testRecipients(values: string[], pending = "") {
+  const recipients = pending.trim() ? [...values, pending] : values;
+  const addresses = recipients.map((value) => value.trim());
   if (!addresses.length || addresses.some((value) => !/^[^\s@,<>]+@[^\s@,<>]+\.[^\s@,<>]+$/.test(value) || value.length > 254)) {
     return { error: "Enter a valid email address for each recipient." };
   }

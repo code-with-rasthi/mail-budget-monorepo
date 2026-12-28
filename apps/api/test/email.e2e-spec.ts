@@ -20,11 +20,12 @@ import { setupApp } from '../src/setup.js';
 const renders: RenderInput[] = [];
 // Test files share the send queue, so look renders up by post, not by order.
 const renderOf = (id: string) => renders.findLast((r) => r.post.id === id);
+const isOpening = (input: RenderInput) => JSON.stringify(input.post.body).includes('locked-button');
 const fakeRenderer = {
   render: (input: RenderInput) => {
     renders.push(input);
     return Promise.resolve({
-      html: `<p>Hi {{first_name}}</p><p>${input.post.title}</p><a href="{{unsubscribe_url}}">Unsubscribe</a>`,
+      html: `<p>Hi {{first_name}}</p><p>${input.post.title}</p>${isOpening(input) ? 'opening' : 'whole'}<a href="{{unsubscribe_url}}">Unsubscribe</a>`,
       subject: input.post.emailSubject || input.post.title,
       preheader: '',
     });
@@ -235,6 +236,32 @@ describe('Newsletters by email (e2e)', () => {
       // Buttons without a link still open the post.
       expect(renderOf(id)?.postUrl).toContain('/articles/');
       await as.patch(settings, { showReadOnline: true }).expect(200);
+    });
+
+    it('emails a paid post whole to paying readers, and only its opening to the others', async () => {
+      const text = (id: string, html: string) => ({ type: 'BodyText', props: { id, name: 'Text', style, html } });
+      const story = {
+        root: { props: {} },
+        content: [text('a', '<p>The opening.</p>'), text('b', `<p>${'more words '.repeat(30)}</p>`), text('c', '<p>LOCKED ENDING</p>')],
+      };
+      const id = await sendPost('Paid issue', { body: story });
+      const send = await prisma.emailSend.findFirstOrThrow({ where: { postId: id } });
+      await prisma.postVersion.update({ where: { id: send.postVersionId! }, data: { audience: 'PAID' } });
+      while (await newsletters.work()) {
+        // until the queue is empty
+      }
+      // The Send window's own check rendered it once before.
+      const bodies = renders.filter((r) => r.post.id === id).slice(-2).map((r) => JSON.stringify(r.post.body));
+      expect(bodies[0]).toContain('LOCKED ENDING');
+      expect(bodies[1]).toContain('The opening.');
+      expect(bodies[1]).not.toContain('LOCKED ENDING');
+      // Its button opens the post, where the paywall is.
+      expect(bodies[1]).toContain(renderOf(id)!.postUrl!);
+      const got = (name: string) =>
+        mailbox.filter({ to: `${name}@${runId}.test` }).find((m) => m.html!.includes('Paid issue'))!.html;
+      expect(got('bob')).toContain('whole');
+      expect(got('ada')).toContain('opening');
+      expect(got('ada')).not.toContain('whole');
     });
 
     it('keeps an untracked send untracked after settings change', async () => {

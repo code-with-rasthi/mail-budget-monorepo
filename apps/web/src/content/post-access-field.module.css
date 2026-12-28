@@ -1,0 +1,30 @@
+.field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.field small {
+  font-size: 11px;
+  line-height: 1.5;
+  color: #65718a;
+}
+
+.field small a {
+  text-decoration: underline;
+}
+
+.field label {
+  display: grid;
+  gap: 5px;
+}
+
+.field select {
+  width: 100%;
+  min-height: 33px;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: #f2f2f3;
+  color: #25262b;
+}

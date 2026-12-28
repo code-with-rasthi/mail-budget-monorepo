@@ -107,6 +107,7 @@ All management routes below are authenticated and publication scoped under `/v1/
 | `GET/POST /authors`, `PATCH /authors/:id`                                       | Public profiles and authorized fields; return assignable authors for writer         |
 | `GET/POST /posts`, `GET/PATCH /posts/:id`                                       | Metadata/body draft, author IDs, category IDs, email audience/segments; search/filter/pagination |
 | `GET /posts/audience/segments`, `POST /posts/audience/preview`                  | Saved segments with member counts and live recipient count preview for campaign targeting ([campaign-audiences.md](campaign-audiences.md)) |
+| `GET /posts/access`                                                            | Whether a post can be made paid now ([reader-access.md](reader-access.md)) |
 | `POST /posts/:id/publish`, `/unpublish`                                         | Publish website snapshot or remove public visibility                                |
 | `POST /posts/:id/send`, `/email-sends`                                          | Email a post now or later, its status and results: see "The Send window"            |
 | `/website`, `/website/pages`, `/website/parts/:part`, `/website/article-layout` | Draft documents and explicit publish operation                                      |

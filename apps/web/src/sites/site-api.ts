@@ -1,6 +1,7 @@
 import { cacheLife, cacheTag } from "next/cache";
 import type { Data } from "@puckeditor/core";
 import { API_URL } from "@/lib/api";
+import type { PlanForSale } from "@/lib/reader-checkout";
 import type { PublishedForms } from "@/lib/site-forms";
 
 /**
@@ -23,6 +24,10 @@ export type PublicPost = {
   seoDescription: string | null;
   authors: { id: string; displayName: string; bio: string }[];
   categories: { id: string; name: string; slug: string }[];
+  /** Who may read all of it: everyone, signed-in readers, or paid subscribers. */
+  audience: "EVERYONE" | "FREE" | "PAID";
+  /** `body` is only the opening. Listings have neither. */
+  locked?: boolean;
   body?: unknown;
 };
 
@@ -73,7 +78,10 @@ export async function getSite(host: string): Promise<SiteResult> {
   throw new Error(`Site lookup failed for ${host}: HTTP ${status}`);
 }
 
-/** One published post with its body, or null. */
+/**
+ * One published post as a stranger sees it, or null. This answer is shared by all visitors,
+ * so it must never be asked for on behalf of a reader: see `readerPost`.
+ */
 export async function getPost(host: string, slug: string): Promise<PublicPost | null> {
   "use cache";
   cacheLife({ stale: 30, revalidate: 30, expire: 300 });
@@ -84,4 +92,13 @@ export async function getPost(host: string, slug: string): Promise<PublicPost | 
   if (status === 200) return body as PublicPost;
   if (status === 404) return null;
   throw new Error(`Post lookup failed for ${host}/${slug}: HTTP ${status}`);
+}
+
+/** The plans readers can buy now, for the price on a paywall. */
+export async function getPlansForSale(slug: string): Promise<PlanForSale[]> {
+  "use cache";
+  cacheLife({ stale: 30, revalidate: 30, expire: 300 });
+  const { status, body } = await getJson(`/v1/public/sites/${encodeURIComponent(slug)}/plans`);
+  if (status !== 200) throw new Error(`Plan lookup failed for ${slug}: HTTP ${status}`);
+  return (body as { items: PlanForSale[] }).items;
 }

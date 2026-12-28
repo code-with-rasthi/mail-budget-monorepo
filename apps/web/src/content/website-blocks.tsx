@@ -8,6 +8,7 @@ import { useWebsiteEnvironment } from "../puck/website/environment";
 import { articlePreviewRecord } from "./fixtures";
 import { contentUrl } from "./render";
 import { WebArticleBody, type ArticleBodyLayout } from "./web-body";
+import { LivePaywall } from "@/sites/live-paywall";
 import { ArticlePaywallPreview } from "./article-paywall-preview";
 import { withArticleAuthors } from "./authors";
 import { AuthorAvatar } from "./author-avatar";
@@ -200,6 +201,10 @@ export function ArticleWidget({
       )}
       {kind === "body" && (env.paywallPreview ? (
         <ArticlePaywallPreview preview={env.paywallPreview} />
+      ) : env.paywall ? (
+        <LivePaywall paywall={env.paywall}>
+          <ArticleBody id={props.id} data={article.body} resolveHref={env.resolveHref} layout={layout} />
+        </LivePaywall>
       ) : (
         <ArticleBody id={props.id} data={article.body} resolveHref={env.resolveHref} layout={layout} />
       ))}

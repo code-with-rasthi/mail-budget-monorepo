@@ -7,9 +7,13 @@ import { setPageSitePartVisibility } from "@/puck/website/page-site-parts";
 import type { WebsiteRoot } from "@/puck/website/model";
 import { ApiError } from "@/lib/api";
 import {
-  DONE_PATH, PLAN_PATH, getPlans, isPaid, planOffer, readSignup, startCheckout, yearlyLabel,
+  DONE_PATH, PLAN_PATH, getPlans, isPaid, nextFrom, planOffer, planPath, readSignup, rememberSignup, signedInReader,
+  startCheckout, yearlyLabel,
   type BillingPeriod, type PlanForSale, type ReaderSignup,
 } from "@/lib/reader-checkout";
+import { STEP_PATHS, type SubscribeStep } from "./subscribe-steps";
+import { EmailLinkForm, SignInScreen } from "./sign-in-screen";
+import type { ReaderAccount } from "./reader-account";
 import type { PublicSite } from "./site-api";
 import { siteLook } from "./site-look";
 import { SiteEnvironment } from "./site-view";
@@ -27,12 +31,12 @@ const Tick = () => (
 );
 
 /** A screen of ours inside someone's website: their header, colours and fonts around it. */
-export function SubscribeScreen({ site, step }: { site: PublicSite; step: "plan" | "done" }) {
+export function SubscribeScreen({ site, step, reader }: { site: PublicSite; step: SubscribeStep; reader: ReaderAccount | null }) {
   const { pages, parts } = site.website;
   const look = useMemo(() => siteLook({ header: parts.header, pages }), [parts.header, pages]);
   const home = pages.find(({ path }) => path === "/")?.data.root.props as Partial<WebsiteRoot> | undefined;
   return (
-    <SiteEnvironment site={site} pagePath={step === "plan" ? PLAN_PATH : DONE_PATH}>
+    <SiteEnvironment site={site} pagePath={STEP_PATHS[step]} reader={reader}>
       <main
         className={css.site}
         aria-label={site.publication.name}
@@ -44,9 +48,9 @@ export function SubscribeScreen({ site, step }: { site: PublicSite; step: "plan"
         >
           <Render config={websiteConfig} data={HEADER} />
           <div className={css.screen}>
-            {step === "plan"
-              ? <ChoosePlan slug={site.publication.slug} />
-              : <Done slug={site.publication.slug} name={site.publication.name} />}
+            {step === "plan" && <ChoosePlan slug={site.publication.slug} />}
+            {step === "done" && <Done slug={site.publication.slug} name={site.publication.name} signedIn={reader !== null} />}
+            {step === "sign-in" && <SignInScreen slug={site.publication.slug} name={site.publication.name} />}
           </div>
         </WebsitePageFrame>
       </main>
@@ -54,18 +58,37 @@ export function SubscribeScreen({ site, step }: { site: PublicSite; step: "plan"
   );
 }
 
-type Offer = { signup: ReaderSignup | null; plans: PlanForSale[] };
+type Offer = { signup: ReaderSignup | null; plans: PlanForSale[]; signedIn: boolean };
+
+/**
+ * Who is choosing: the reader who is signed in, or the sign-up this tab has just made. A
+ * paywall sends readers here with `next`; without it, someone has just used a sign-up form.
+ */
+async function whoIsChoosing(slug: string): Promise<{ signup: ReaderSignup | null; signedIn: boolean; paid?: boolean }> {
+  const next = nextFrom(window.location.search);
+  const recent = readSignup(slug);
+  if (recent && !next) return { signup: recent, signedIn: false };
+  const reader = await signedInReader();
+  if (!reader) return { signup: recent && next ? { ...recent, next } : recent, signedIn: false };
+  const signup = { email: reader.email, token: reader.token ?? "", next: next ?? "/" };
+  if (reader.token) rememberSignup(slug, signup, { signedIn: true });
+  return { signup: { ...signup, at: Date.now() }, signedIn: true, paid: reader.tier === "PAID" };
+}
 
 function ChoosePlan({ slug }: { slug: string }) {
   const [offer, setOffer] = useState<Offer | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const [problem, setProblem] = useState<ReactNode>(null);
+  const [confirmEmail, setConfirmEmail] = useState(false);
 
   const load = useCallback(async () => {
-    const signup = readSignup(slug);
     try {
+      const { signup, signedIn, paid } = await whoIsChoosing(slug);
+      if (signup && paid) return window.location.replace(signup.next);
       const plans = signup ? await getPlans(slug) : [];
-      setOffer({ signup, plans });
+      // The Done screen reads where to continue from what this tab remembers.
+      if (signup?.token) rememberSignup(slug, signup, { signedIn });
+      setOffer({ signup, plans, signedIn });
     } catch (error) {
       setProblem((error as Error).message);
     }
@@ -91,9 +114,9 @@ function ChoosePlan({ slug }: { slug: string }) {
       const code = error instanceof ApiError ? error.code : "";
       if (code === "already_subscribed") return window.location.assign(DONE_PATH);
       setOpening(null);
-      setProblem(code === "invalid_checkout_session"
-        ? "We can’t open the payment page from this sign-up. This happens after an hour, or when this address had signed up before. You can still read for free."
-        : (error as Error).message);
+      // This address had signed up before, or an hour has passed: its owner has to show it is theirs.
+      if (code === "invalid_checkout_session") return setConfirmEmail(true);
+      setProblem((error as Error).message);
       if (code === "plan_unavailable") void load();
     }
   }
@@ -108,17 +131,19 @@ function ChoosePlan({ slug }: { slug: string }) {
         </>
       : <p className={css.note} role="status">Loading…</p>;
 
-  const { signup, plans } = offer;
-  if (!signup)
+  const { signup, plans, signedIn } = offer;
+  if (!signup || confirmEmail) {
+    const next = signup?.next ?? nextFrom(window.location.search) ?? "/";
     return <>
-      <h1>Sign up first</h1>
-      <p className={css.note}>Plans show up here right after you sign up on the website.</p>
-      {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- this "/" is the website's home, not the app's */}
-      <a className={css.link} href="/">Go to the website</a>
+      <h1>First, your email</h1>
+      <p className={css.note}>We’ll send you a link. Open it to choose your plan.</p>
+      <EmailLinkForm slug={slug} subscribe email={signup?.email} returnTo={next === "/" ? PLAN_PATH : planPath(next)} />
+      <a className={css.link} href={next}>Not now</a>
     </>;
+  }
 
   return <>
-    <p className={css.pill}><Tick />You are signed up</p>
+    <p className={css.pill}><Tick />{signedIn ? "You are signed in" : "You are signed up"}</p>
     <h1>{plans.length ? "Want to read everything?" : "You’re all set"}</h1>
     {!plans.length && <p className={css.note}>There is no paid plan to choose right now.</p>}
     {plans.length > 0 && <div className={css.plans}>
@@ -160,9 +185,10 @@ const CHECK_EVERY_MS = 2_000;
 const CHECKS = 20;
 
 /** After paying. It only reads what Stripe has confirmed to our server; it never makes anyone paid. */
-function Done({ slug, name }: { slug: string; name: string }) {
+function Done({ slug, name, signedIn }: { slug: string; name: string; signedIn: boolean }) {
   const [state, setState] = useState<"checking" | "paid" | "waiting">("checking");
   const [next, setNext] = useState("/");
+  const [email, setEmail] = useState("");
 
   useEffect(() => {
     let timer: number | undefined;
@@ -172,7 +198,10 @@ function Done({ slug, name }: { slug: string; name: string }) {
       const paid = signup ? await isPaid(slug, signup.token).catch(() => false) : false;
       if (left < 0) return;
       left -= 1;
-      if (signup) setNext(signup.next);
+      if (signup) {
+        setNext(signup.next);
+        setEmail(signup.email);
+      }
       if (paid) setState("paid");
       else if (!signup || left <= 0) setState("waiting");
       else timer = window.setTimeout(() => void check(), CHECK_EVERY_MS);
@@ -194,6 +223,12 @@ function Done({ slug, name }: { slug: string; name: string }) {
         waiting: "If you paid, your subscription starts as soon as Stripe confirms it. You can close this page, and there is no need to pay again.",
       }[state]}</p>
     </div>
-    {state !== "checking" && <a className={css.action} href={next}>Continue to {name}</a>}
+    {state === "paid" && !signedIn
+      ? <>
+          <p className={css.note}>One last step: sign in on this device to open the paid stories.</p>
+          <EmailLinkForm slug={slug} returnTo={next} email={email} />
+          <a className={css.link} href={next}>Continue to {name}</a>
+        </>
+      : state !== "checking" && <a className={css.action} href={next}>Continue to {name}</a>}
   </>;
 }

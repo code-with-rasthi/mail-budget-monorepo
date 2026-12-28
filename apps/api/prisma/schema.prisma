@@ -1044,6 +1044,8 @@ model Subscriber {
   engagementDeliveries EngagementDelivery[]      @ignore
   checkouts            ReaderCheckout[]
   subscriptions        ReaderSubscription[]
+  signInLinks          ReaderSignInLink[]
+  sessions             ReaderSession[]
 
   @@unique([publicationId, email])
   @@unique([publicationId, id])
@@ -1051,6 +1053,38 @@ model Subscriber {
   @@index([publicationId, subscribedAt])
   @@index([publicationId, countryCode])
   @@map("subscribers")
+}
+
+// An emailed link that signs a reader in to their publication's website. Only a hash of the
+// token is stored. Used and expired rows stay for a day, to count how many were sent.
+model ReaderSignInLink {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  subscriberId String    @map("subscriber_id") @db.Uuid
+  tokenHash    String    @unique @map("token_hash")
+  returnPath   String    @map("return_path") // a path on the website, never another site
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt       DateTime? @map("used_at") @db.Timestamptz(3)
+
+  subscriber Subscriber @relation(fields: [subscriberId], references: [id], onDelete: Cascade)
+
+  @@index([subscriberId, createdAt])
+  @@map("reader_sign_in_links")
+}
+
+// A browser where a reader is signed in to one publication's website. What they may read is
+// not saved here: it is looked up on every visit.
+model ReaderSession {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  subscriberId String   @map("subscriber_id") @db.Uuid
+  tokenHash    String   @unique @map("token_hash")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt    DateTime @map("expires_at") @db.Timestamptz(3)
+
+  subscriber Subscriber @relation(fields: [subscriberId], references: [id], onDelete: Cascade)
+
+  @@index([subscriberId])
+  @@map("reader_sessions")
 }
 
 // Opt-outs that survive subscriber deletion. No address, name or subscriber id is kept.
@@ -1288,6 +1322,7 @@ model EmailSend {
   clicksIncomplete Boolean      @default(false) @map("clicks_incomplete")
   replyTo        String?         @map("reply_to")
   html           String?         // rendered once, personalised per recipient
+  lockedHtml     String?         @map("locked_html") // a paid post's opening, for readers who don't pay; null for other posts
   lastError      String?         @map("last_error")
   lockedUntil    DateTime?       @map("locked_until") @db.Timestamptz(3) // Segment leases include SEGMENT_LEASE_OFFSET_MS.
   scheduledAt    DateTime?       @map("scheduled_at") @db.Timestamptz(3) // the worker waits until then: the chosen time, or the end of the undo time

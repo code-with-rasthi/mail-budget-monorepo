@@ -93,6 +93,14 @@ export class PostsController {
     return this.posts.previewAudience(m.publicationId, body);
   }
 
+  /** Whether a post can be made paid now, for whoever chooses who can read it. */
+  @Get('access')
+  @RequirePermission('posts.publish')
+  @Header('Cache-Control', 'private, no-store')
+  accessChoices(@CurrentMembership() m: Membership) {
+    return this.posts.accessChoices(m.publicationId);
+  }
+
   @Get(':postId')
   get(
     @CurrentMembership() m: Membership,

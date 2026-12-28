@@ -54,6 +54,11 @@ export class ReaderCheckoutService {
     return { items: publication ? await this.forSale(publication.id) : [] };
   }
 
+  /** Whether readers can buy a plan now. Without one, nobody could open a paid post. */
+  async hasPlanForSale(publicationId: string) {
+    return (await this.forSale(publicationId)).length > 0;
+  }
+
   /**
    * A token for the plan screen after a sign-up, or null when there is nothing to buy.
    * `subscriberId` is null for an address that was already known: the token then works for
@@ -215,7 +220,7 @@ export class ReaderCheckoutService {
   }
 
   /** Where readers see this website: its own domain once verified, else its free address. */
-  private async siteOrigin({ id, slug }: Site) {
+  async siteOrigin({ id, slug }: Pick<Site, 'id' | 'slug'>) {
     const own = await this.prisma.domain.findFirst({
       where: { publicationId: id, purpose: 'WEBSITE', status: 'VERIFIED' },
       orderBy: { verifiedAt: 'asc' },

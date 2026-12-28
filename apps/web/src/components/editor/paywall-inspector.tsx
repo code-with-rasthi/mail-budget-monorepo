@@ -1,6 +1,6 @@
 "use client";
 
-import { articlePaywall, type ArticlePaywall, type PaywallCopy, type PaywallDesign, type PaywallVariant } from "@/puck/website/article-paywall";
+import { articlePaywall, isPaidSample, type ArticlePaywall, type PaywallCopy, type PaywallDesign, type PaywallVariant } from "@/puck/website/article-paywall";
 import { InspectorSection } from "./inspector-section";
 import { ColorField, Numeric, RangeField, SegmentedField, TextField } from "./style-inspector";
 import switches from "./page-site-part-switches.module.css";
@@ -65,6 +65,11 @@ export function PaywallInspector({
         }}
       />
       <p className={styles.pageSettingsHint}>Edit the text for each version. Both use the same styles.</p>
+      {!free && <p className={styles.pageSettingsHint}>
+        {isPaidSample("heading", copy.heading) || isPaidSample("description", copy.description) || isPaidSample("note", copy.note)
+          ? "The plan name, price and free days here are samples. Your live website shows your real plan instead. " : ""}
+        Text you write yourself is shown exactly as you wrote it, so update it when your price changes.
+      </p>}
       <div className={panel.groups}>
         <InspectorSection title="Content" initiallyOpen>
           <TextField label="Heading" value={copy.heading} onChange={(heading) => editCopy({ heading })} />

@@ -3,12 +3,18 @@ import type { ReactNode } from "react";
 import { Render, type Data } from "@puckeditor/core";
 import { websiteConfig } from "@/puck/website/config";
 import { WebsiteEnvironmentContext } from "@/puck/website/environment";
+import { accountPageConfig } from "@/components/editor/my-account";
+import { MY_ACCOUNT_PATH } from "@/components/editor/my-account-model";
 import { WebsiteModalHost } from "@/components/editor/sign-in-modal";
 import type { Article } from "@/puck/website/queries";
 import type { ArticleDocument } from "@/content/model";
 import { POST_PLACEHOLDER } from "@/puck/website/placeholder-articles";
 import { formsOnPage } from "@/lib/site-forms";
+import type { LivePaywallState } from "./live-paywall";
+import type { ReaderAccount } from "./reader-account";
 import type { PublicPost, PublicSite } from "./site-api";
+
+const accountConfig = accountPageConfig(websiteConfig);
 
 const EMPTY: Data = { root: { props: {} }, content: [] };
 
@@ -55,11 +61,16 @@ export function SiteEnvironment({
   site,
   pagePath,
   article,
+  paywall,
+  reader,
   children,
 }: {
   site: PublicSite;
   pagePath: string;
   article?: PublicPost;
+  paywall?: LivePaywallState;
+  /** Who is signed in here, or null. */
+  reader: ReaderAccount | null;
   children: ReactNode;
 }) {
   const publicationId = site.publication.id;
@@ -73,6 +84,8 @@ export function SiteEnvironment({
         // Template sections made with sample articles list this publication's posts.
         ownPosts: true,
         ...(article ? { article: toArticleDocument(article, publicationId) } : {}),
+        paywall,
+        ...(reader ? { account: reader, accountTier: reader.tier === "PAID" ? "paid" : "free" } : {}),
         articleHref: (post) => post.href,
         publicationId,
         publicationName: site.publication.name,
@@ -105,11 +118,14 @@ export function SiteView({
   data: Data;
   pagePath: string;
   article?: PublicPost;
+  paywall?: LivePaywallState;
+  /** Who is signed in here, or null. */
+  reader: ReaderAccount | null;
 }) {
   return (
     <SiteEnvironment {...props}>
       <main aria-label={props.site.publication.name}>
-        <Render config={websiteConfig} data={data} />
+        <Render config={props.pagePath === MY_ACCOUNT_PATH ? accountConfig : websiteConfig} data={data} />
       </main>
     </SiteEnvironment>
   );

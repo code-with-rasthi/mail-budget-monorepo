@@ -119,7 +119,7 @@ export class SubscribersService {
   }
 
   /** The new subscriber, or null when this address was already on the list. */
-  private addFromWebsite(publicationId: string, email: string) {
+  addFromWebsite(publicationId: string, email: string) {
     return this.prisma.$transaction(
       async (tx) => {
         const tryInsert = async () => {

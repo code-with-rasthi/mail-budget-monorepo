@@ -24,6 +24,7 @@ import { PublinnBillingApiModule } from './publinn-billing/publinn-billing.modul
 import { PublinnPlansModule } from './publinn-plans/publinn-plans.module.js';
 import { PublicationsModule } from './publications/publications.module.js';
 import { PublicSitesModule } from './public-sites/public-sites.module.js';
+import { ReadersModule } from './readers/readers.module.js';
 import { SegmentsModule } from './segments/segments.module.js';
 import { SubscribersModule } from './subscribers/subscribers.module.js';
 import { TemplatesModule } from './templates/templates.module.js';
@@ -49,6 +50,7 @@ import { WebsiteModule } from './website/website.module.js';
     TemplatesModule,
     WebsiteModule,
     PublicSitesModule,
+    ReadersModule,
     FormsModule,
     FormEmailsModule,
     DomainsModule,

@@ -41,6 +41,7 @@ import {
   type RemotePost,
 } from "./store";
 import { postEditorHref, usePosts, websiteArticles, type PostRow } from "@/dashboard/posts-api";
+import { PostComposerDialog } from "@/components/dashboard/segment-email-composer";
 import { CampaignAudienceControl, useCampaignAudience } from "@/components/dashboard/campaign-audience";
 import { publicationPostsHref, welcomeEmailSettingsHref } from "@/lib/editor-routes";
 import { articleEmailTemplate } from "./email-template";
@@ -86,6 +87,7 @@ import { UploadsPanel } from "../components/editor/uploads-panel";
 import { replaceImageSource } from "../puck/shared/image-crop";
 import { EmailEnvelopeFields, EmailInboxPreview } from "./email-inbox-preview";
 import { EmailDeliveryDialog } from "./email-delivery-dialog";
+import { PostAccessField } from "./post-access-field";
 import { postDestination, type DeliveryCheck, type EmailDeliveryStatus } from "./email-delivery";
 import { listEmailSends } from "@/lib/email-sending";
 import { sendButtonLabel, toDeliveryStatus } from "@/lib/email-status";
@@ -602,9 +604,9 @@ export function ContentEditor() {
   async function loadDelivery(entry: DeliveryEntry, value: NewsletterDesign) {
     const { publicationId, postId } = remote!;
     setOpeningDelivery(true);
-    // What was already emailed stays as it is; before that, the design is saved as it is shown.
-    if (state!.writable && (!remote!.email || remote!.email.state === "failed")) act(() => updateDesign(value));
     try {
+      // Don't continue to delivery with a stale draft if the current design fails validation.
+      if (state!.writable && (!remote!.email || remote!.email.state === "failed")) updateDesign(value);
       const [me, { sends }] = await Promise.all([
         api<Me>("/auth/me"),
         listEmailSends(publicationId, postId!),
@@ -722,7 +724,10 @@ export function ContentEditor() {
           onClose={() => setSampleWarning(null)}
         />
       )}
-      {startOpen && (
+      {startOpen && (remote?.postId ? (
+        <PostComposerDialog publicationId={remote.publicationId} publicationName={remote.publicationName}
+          close={() => setStartOpen(false)} />
+      ) : (
         <NewsletterStartDialog
           templates={saved}
           disabled={!state.writable}
@@ -731,7 +736,7 @@ export function ContentEditor() {
           onClose={() => setStartOpen(false)}
           onPreview={previewTemplate}
         />
-      )}
+      ))}
       {nameDialog && (
         <TemplateNameDialog
           initialName={nameDialog.design.name}
@@ -1684,6 +1689,8 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
   const reviewOnly = canSend && !post.email && audience.sample;
   // A post that only goes out by email has nothing to publish here.
   const canPublishHere = !post?.canPublish || article.publishOnWeb !== false || post.onWeb || !canSend;
+  const postAccess = post?.canPublish && <PostAccessField publicationId={post.publicationId} article={article}
+    disabled={!props.writable} onChange={(webAccess) => props.onArticle?.({ webAccess })} />;
   function updateHeader(patch: Partial<EmailDetails>) {
     if (!props.writable) return;
     props.layoutEditor.onScope("layout");
@@ -2393,16 +2400,17 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                   <div className={styles.emailInspector}>
                     <InspectorGroup title="In the inbox">
                       <div className={styles.inboxFields}>
+                        {managedPost && !emailPlanned && <CampaignAudienceControl publicationId={managedPost.publicationId}
+                          state={audience} disabled={!props.writable} />}
                         <EmailEnvelopeFields value={envelope} automatic={automatic} preheaderLimit={preheaderLimit}
                           onChange={updateEnvelope} disabled={!props.writable} />
                         <button type="button" className={styles.inboxPreview} onClick={() => setInboxOpen(true)}>
                           <EditorIcon name="eye" size={13} /> Preview in inbox
                         </button>
                         <div className={styles.inboxFrom}><span>From</span><strong>{sender}</strong></div>
-                        {managedPost && !emailPlanned && <CampaignAudienceControl publicationId={managedPost.publicationId}
-                          state={audience} disabled={!props.writable} />}
                       </div>
                     </InspectorGroup>
+                    {postAccess && <InspectorGroup title="Who can read it">{postAccess}</InspectorGroup>}
                     <PaletteColors scope="email" appearance={appearance} disabled={!props.writable}
                       onChange={(colors) => updateHeader({ emailAppearance: { ...appearance, colors } })} />
                     <InspectorGroup title="Email style">
@@ -2437,7 +2445,10 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                       </InspectorGroup>
                     )}
                   </div>
-                ) : !props.welcome && <NewsletterDetails {...props} design={current} />}
+                ) : !props.welcome && <>
+                  {postAccess && <InspectorGroup title="Who can read it">{postAccess}</InspectorGroup>}
+                  <NewsletterDetails {...props} design={current} />
+                </>}
               </div>
               <footer className={shell.inspectorFoot}>{props.saveLabel}</footer>
             </aside>
@@ -2457,6 +2468,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
               live: post.onWeb,
               emailed: !!post.email,
               onDestination: (next) => props.onArticle?.(next),
+              onAccess: (webAccess) => props.onArticle?.({ webAccess }),
               onPublish: () => { props.onDeliveryClose?.(); props.onPrimary(current); },
               onRetrySave: () => void flushRemotePost(),
             }}
