@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { type MemberRole, type Prisma } from '../generated/prisma/client.js';
 import { hasPermission, permissionsFor } from '../access/permissions.js';
 import { AssetsService } from '../assets/assets.service.js';
+import { lockAutomationRegistryExclusive } from '../automations/automation-registry-lock.js';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -82,6 +83,40 @@ const designHasBody = (design: NewsletterDesign) => design.body.content.length >
   design.email.content.some((block) =>
     block.type === 'EmailText' || block.type === 'EmailImage' || block.type === 'EmailButton' ||
     block.type === 'EmailColumns');
+
+/** Emails waiting when the switch goes off stay unsent, even if it is soon on again. */
+export async function cancelQueuedWelcomes(tx: Prisma.TransactionClient, publicationId: string) {
+  const { count } = await tx.welcomeEmail.updateMany({
+    where: { publicationId, status: 'QUEUED' },
+    data: { status: 'CANCELED' },
+  });
+  return count;
+}
+
+/**
+ * Turns off the legacy welcome email inside an existing transaction. Caller must hold the
+ * exclusive per-publication automation registry lock. Bumps welcomeEmailRevision to
+ * invalidate stale editor tabs, preserves saved content, and cancels only QUEUED rows.
+ */
+export async function disableLegacyWelcomeEmail(
+  tx: Prisma.TransactionClient,
+  publicationId: string,
+  expectedRevision?: number,
+) {
+  const [settings] = await tx.emailSettings.updateManyAndReturn({
+    where: {
+      publicationId,
+      ...(expectedRevision !== undefined ? { welcomeEmailRevision: expectedRevision } : {}),
+    },
+    data: {
+      welcomeEmailEnabled: false,
+      welcomeEmailRevision: { increment: 1 },
+    },
+    select: WELCOME_DESIGN_SELECT,
+  });
+  const canceledWelcomes = settings ? await cancelQueuedWelcomes(tx, publicationId) : 0;
+  return { settings: settings ?? null, canceledWelcomes };
+}
 
 function welcomeEmailView(settings: WelcomeEmailRow | null): WelcomeEmailInput {
   return {
@@ -382,13 +417,14 @@ export class PublicationsService {
       welcomeEmailBody: input.body,
     };
     return this.prisma.$transaction(async (tx) => {
+      await lockAutomationRegistryExclusive(tx, publicationId);
       const settings = await tx.emailSettings.upsert({
         where: { publicationId },
         create: { publicationId, fromName: name, ...values },
         update: { ...values, welcomeEmailRevision: { increment: 1 } },
         select: WELCOME_EMAIL_SELECT,
       });
-      if (!input.enabled) await this.cancelWaitingWelcomes(tx, publicationId);
+      if (!input.enabled) await cancelQueuedWelcomes(tx, publicationId);
       return welcomeEmailView(settings);
     });
   }
@@ -403,6 +439,7 @@ export class PublicationsService {
   async saveWelcomeDesign(publicationId: string, { revision, design }: UpdateWelcomeDesign) {
     const subject = String(design.email.root.props.subject ?? '').trim();
     return this.prisma.$transaction(async (tx) => {
+      await lockAutomationRegistryExclusive(tx, publicationId);
       const current = await this.ensureWelcomeSettings(tx, publicationId);
       if (current.welcomeEmailEnabled) requireWelcomeContent(subject, designHasBody(design));
       const [updated] = await tx.emailSettings.updateManyAndReturn({
@@ -425,28 +462,23 @@ export class PublicationsService {
 
   async setWelcomeEnabled(publicationId: string, enabled: boolean) {
     return this.prisma.$transaction(async (tx) => {
+      await lockAutomationRegistryExclusive(tx, publicationId);
       const current = await this.ensureWelcomeSettings(tx, publicationId);
       if (enabled) {
         const design = current.welcomeEmailDesign as unknown as NewsletterDesign | null;
         requireWelcomeContent(current.welcomeEmailSubject,
           design ? designHasBody(design) : !!current.welcomeEmailBody.trim());
+        const [updated] = await tx.emailSettings.updateManyAndReturn({
+          where: { publicationId, welcomeEmailRevision: current.welcomeEmailRevision },
+          data: { welcomeEmailEnabled: true, welcomeEmailRevision: { increment: 1 } },
+          select: WELCOME_DESIGN_SELECT,
+        });
+        if (!updated) throw apiError(409, 'version_conflict', 'The welcome email changed. Refresh and try again.');
+        return welcomeDesignView(updated);
       }
-      const [updated] = await tx.emailSettings.updateManyAndReturn({
-        where: { publicationId, welcomeEmailRevision: current.welcomeEmailRevision },
-        data: { welcomeEmailEnabled: enabled },
-        select: WELCOME_DESIGN_SELECT,
-      });
-      if (!updated) throw apiError(409, 'version_conflict', 'The welcome email changed. Refresh and try again.');
-      if (!enabled) await this.cancelWaitingWelcomes(tx, publicationId);
-      return welcomeDesignView(updated);
-    });
-  }
-
-  /** Emails waiting when the switch goes off stay unsent, even if it is soon on again. */
-  private cancelWaitingWelcomes(tx: Prisma.TransactionClient, publicationId: string) {
-    return tx.welcomeEmail.updateMany({
-      where: { publicationId, status: 'QUEUED' },
-      data: { status: 'CANCELED' },
+      const { settings } = await disableLegacyWelcomeEmail(tx, publicationId, current.welcomeEmailRevision);
+      if (!settings) throw apiError(409, 'version_conflict', 'The welcome email changed. Refresh and try again.');
+      return welcomeDesignView(settings);
     });
   }
 

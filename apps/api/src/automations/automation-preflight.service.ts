@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import type { Membership } from '../access/access.decorators.js';
 import { apiError } from '../common/errors.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -10,6 +10,7 @@ import { AutomationDraftsService, requireRevision } from './automation-drafts.se
 import { AutomationEmailChecksService } from './automation-email-checks.service.js';
 import type { Provenance } from './automation-email-sources.service.js';
 import { AutomationReadinessService, renderInputs } from './automation-readiness.service.js';
+import { AUTOMATIONS_CLOCK } from './automations.service.js';
 import type { StepLink } from './workflow-links.service.js';
 import { deriveWorkflowSchedule } from './workflow-schedule.js';
 import { validatePublishWorkflow, workflowIssue, type WorkflowIssue } from './workflow-validation.js';
@@ -53,6 +54,7 @@ export class AutomationPreflightService {
     private readonly drafts: AutomationDraftsService,
     private readonly emails: AutomationEmailChecksService,
     private readonly readiness: AutomationReadinessService,
+    @Inject(AUTOMATIONS_CLOCK) private readonly now: () => Date,
   ) {}
 
   async preflight(m: Membership, automationId: string, input: PreflightInput) {
@@ -75,7 +77,7 @@ export class AutomationPreflightService {
         workflowIssue('paid_content_for_free_readers', 'This email was copied from a paid post and can reach readers who don’t pay', stepId),
       );
 
-    await this.prisma.automationConfirmation.deleteMany({ where: { publicationId, automationId, expiresAt: { lte: new Date() } } });
+    await this.prisma.automationConfirmation.deleteMany({ where: { publicationId, automationId, expiresAt: { lte: this.now() } } });
     const { issues, ...result } = await this.confirm(m, automationId, input, graph, content, rendered.digest);
     return { revision: row.revision, intent: input.intent, ready: issues.length === 0, issues, warnings, ...result };
   }
@@ -94,17 +96,18 @@ export class AutomationPreflightService {
       async (tx) => {
         const row = await tx.automation.findFirst({
           where: { id: automationId, publicationId, deletedAt: null },
-          select: { revision: true },
+          select: { revision: true, state: true, liveVersionId: true },
         });
         if (!row) throw apiError(404, 'automation_not_found', 'Automation not found');
         requireRevision(row, expectedRevision, 'Load it again to check it.'); // changed during the checks
+        if (row.state === 'ON') throw apiError(409, 'already_on', 'This automation is already on');
 
         if ((await renderInputs(tx, publicationId)).digest !== renderDigest)
           throw stale('Your publication’s name, logo or address changed during the check. Check the automation again.');
         const live = await this.readiness.check(tx, publicationId, graph, content.links);
         const issues = [...validatePublishWorkflow(graph).issues, ...live.issues, ...content.issues];
 
-        const checkedAt = new Date();
+        const checkedAt = this.now();
         const since = lookbackStart(checkedAt);
         const { welcomeEnabled, welcomeRevision, queued, recent } = await audienceSnapshot(
           tx, publicationId, graph, since, { queued: true, recent: true },
@@ -118,6 +121,7 @@ export class AutomationPreflightService {
           ? await tx.automationConfirmation.create({
               data: {
                 publicationId, automationId, actorId: m.userId, intent, revision: expectedRevision,
+                liveVersionId: row.liveVersionId,
                 welcomeEnabled, welcomeRevision,
                 queuedCount: queued?.count, queuedDigest: queued?.digest, renderDigest,
                 eligibleCount: recent?.eligible, alreadyWelcomedCount: recent?.alreadyWelcomed, eligibleDigest: recent?.digest,
@@ -149,10 +153,15 @@ export class AutomationPreflightService {
                     sending: await tx.welcomeEmail.count({ where: { publicationId, status: 'SENDING' } }),
                   }
                 : null,
-            // Until automations have live versions, the draft is the only graph to look at.
             otherSignupAutomations: signup
               ? await tx.automation.findMany({
-                  where: { publicationId, deletedAt: null, state: 'ON', id: { not: automationId }, draftGraph: { path: ['trigger', 'type'], equals: 'SIGNUP' } },
+                  where: {
+                    publicationId,
+                    deletedAt: null,
+                    state: 'ON',
+                    id: { not: automationId },
+                    liveVersion: { is: { triggerType: 'SIGNUP' } },
+                  },
                   select: { id: true, name: true },
                   orderBy: { id: 'asc' },
                 })

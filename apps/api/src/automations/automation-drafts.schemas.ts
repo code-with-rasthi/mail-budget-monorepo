@@ -62,3 +62,11 @@ export type PreflightIntent = PreflightInput['intent'];
 
 export const copyAutomationSchema = body({ expectedRevision });
 export type CopyAutomationInput = z.infer<typeof copyAutomationSchema>;
+
+export const activateAutomationSchema = body({
+  expectedRevision,
+  confirmationId: id,
+  audience: z.enum(['FUTURE', 'INCLUDE_LAST_30_DAYS']),
+  welcomePolicy: z.enum(['REPLACE', 'BOTH']).nullable().optional(),
+});
+export type ActivateAutomationInput = z.infer<typeof activateAutomationSchema>;

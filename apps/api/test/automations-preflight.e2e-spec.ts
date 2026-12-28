@@ -541,7 +541,13 @@ describe('Automation preflight (e2e)', () => {
     const a = await create();
     await settings({ welcomeEmailEnabled: true });
     const running = await create();
-    await prisma.automation.update({ where: { id: running.id }, data: { state: 'ON' } });
+    const { confirmationId: runningConfirmation } = await check(running.id);
+    await call('EDITOR', 'post', `/${running.id}/activate`, {
+      expectedRevision: 1,
+      confirmationId: runningConfirmation,
+      audience: 'FUTURE',
+      welcomePolicy: 'BOTH',
+    }).expect(200);
     expect(await check(a.id)).toMatchObject({
       ready: true, eligibleRecent: 6, alreadyWelcomed: 3, affectedReaders: { future: 0, last30Days: 6, last30DaysNotWelcomed: 3 },
       conflicts: { welcomeEmail: { choices: ['REPLACE', 'BOTH'], queuedToCancel: 1, sending: 1 }, otherSignupAutomations: [{ id: running.id, name: 'Flow' }] },

@@ -1,6 +1,7 @@
 import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { AssetsService } from '../assets/assets.service.js';
+import { lockAutomationRegistryShared } from '../automations/automation-registry-lock.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PublinnPlansService } from '../publinn-plans/publinn-plans.service.js';
@@ -184,20 +185,25 @@ export class WelcomeEmailsService implements OnModuleDestroy {
     }
 
     await this.pacer.turn();
-    // One statement checks that the email is still wanted and marks it as sent for good.
-    const { count } = await this.prisma.welcomeEmail.updateMany({
-      where: {
-        subscriberId: claim.subscriberId,
-        status: 'QUEUED',
-        attempts: claim.attempts,
-        ...WANTED,
-      },
-      data: {
-        status: 'SENDING',
-        nextAttemptAt: new Date(Date.now() + CLAIM_MS),
-      },
+    // Hold the shared registry lock only across the final QUEUED -> SENDING claim, never
+    // across rendering, pacing or mail provider I/O (§5 cutover invariant).
+    const claimed = await this.prisma.$transaction(async (tx) => {
+      await lockAutomationRegistryShared(tx, publication.id);
+      const { count } = await tx.welcomeEmail.updateMany({
+        where: {
+          subscriberId: claim.subscriberId,
+          status: 'QUEUED',
+          attempts: claim.attempts,
+          ...WANTED,
+        },
+        data: {
+          status: 'SENDING',
+          nextAttemptAt: new Date(Date.now() + CLAIM_MS),
+        },
+      });
+      return count > 0;
     });
-    if (!count) return this.finish(claim, { status: 'CANCELED' });
+    if (!claimed) return this.finish(claim, { status: 'CANCELED' });
 
     let messageId: string;
     try {

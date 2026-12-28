@@ -69,8 +69,7 @@ export class AutomationEmailChecksService {
     renderer: { down: boolean },
   ): Promise<CheckedEmail> {
     const content = validateEmailDesign(design, stepId);
-    const leadsNowhere = (link: EmailLinkCheck) => !['blank', 'unsafe'].includes(link.status) && !isRelative(link.url) && !hasDestination(link.url);
-    const links = content.linkChecks.map((link) => ({ ...link, ...(leadsNowhere(link) ? { status: 'unsafe' as const } : {}), stepId }));
+    const links = classifyStepLinks(content.linkChecks, stepId);
     const issues = [
       ...content.issues,
       ...content.linkChecks.flatMap((link) => {
@@ -156,6 +155,16 @@ function hasWholeAddress(text: string, address: string) {
 }
 
 const isRelative = (url: string) => /^[/#]/.test(url);
+const leadsNowhere = (link: EmailLinkCheck) =>
+  !['blank', 'unsafe'].includes(link.status) && !isRelative(link.url) && !hasDestination(link.url);
+const classifyStepLinks = (linkChecks: EmailLinkCheck[], stepId: string): StepLink[] =>
+  linkChecks.map((link) => ({ ...link, ...(leadsNowhere(link) ? { status: 'unsafe' as const } : {}), stepId }));
+
+/** Extracts links from one saved email design without rendering or network I/O. */
+export function linksFromDesign(design: unknown, stepId: string): StepLink[] {
+  return classifyStepLinks(validateEmailDesign(design, stepId).linkChecks, stepId);
+}
+
 const invalidLink = (stepId: string, path: string) =>
   workflowIssue('invalid_link', 'Enter the full address of this link. A placeholder can’t be the website or the email address.', stepId, path);
 

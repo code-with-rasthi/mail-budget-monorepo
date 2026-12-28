@@ -45,6 +45,8 @@ const TRIGGERS: readonly {
 
 /** Injects the triggers that work (AutomationsModule says which), so tests can use others. */
 export const ENABLED_TRIGGERS = Symbol('ENABLED_TRIGGERS');
+/** Injectable clock for preflight/activation timestamps and expiry checks. */
+export const AUTOMATIONS_CLOCK = Symbol('AUTOMATIONS_CLOCK');
 const TRACKED_LINK_LOOKBACK_DAYS = 90;
 const MAX_TRACKED_LINK_BATCHES = 10;
 const DAY_MS = 86_400_000;

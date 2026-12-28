@@ -8,6 +8,7 @@ import { LimitPerUser } from '../common/limit-per-user.js';
 import type { PageQuery } from '../common/pagination.js';
 import { uuidParam } from '../members/members.schemas.js';
 import {
+  activateAutomationSchema,
   copyAutomationSchema,
   copyEmailSchema,
   createAutomationSchema,
@@ -16,6 +17,7 @@ import {
   renameAutomationSchema,
   saveDraftSchema,
   saveEmailSchema,
+  type ActivateAutomationInput,
   type CopyAutomationInput,
   type CopyEmailInput,
   type CreateAutomationInput,
@@ -24,6 +26,7 @@ import {
   type SaveDraftInput,
   type SaveEmailInput,
 } from './automation-drafts.schemas.js';
+import { AutomationActivationService } from './automation-activation.service.js';
 import { AutomationDraftsService } from './automation-drafts.service.js';
 import { AutomationPreflightService } from './automation-preflight.service.js';
 import { AutomationsService } from './automations.service.js';
@@ -36,6 +39,7 @@ export class AutomationsController {
     private readonly automations: AutomationsService,
     private readonly drafts: AutomationDraftsService,
     private readonly preflights: AutomationPreflightService,
+    private readonly activation: AutomationActivationService,
   ) {}
 
   @Get()
@@ -102,6 +106,17 @@ export class AutomationsController {
     @Body({ schema: preflightSchema }) body: PreflightInput,
   ) {
     return this.preflights.preflight(m, id, body);
+  }
+
+  @Post(':automationId/activate')
+  @HttpCode(200)
+  activate(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body({ schema: activateAutomationSchema }) body: ActivateAutomationInput,
+  ) {
+    return this.activation.activate(m, id, key, body);
   }
 
   @Post(':automationId/copy')

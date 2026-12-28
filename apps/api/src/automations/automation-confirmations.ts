@@ -72,13 +72,15 @@ export async function requireConfirmation(
 
   const automation = await tx.automation.findFirst({
     where: { id: automationId, publicationId, deletedAt: null },
-    select: { revision: true, draftGraph: true },
+    select: { revision: true, liveVersionId: true, draftGraph: true },
   });
   if (!automation) throw apiError(404, 'automation_not_found', 'Automation not found');
   if (automation.revision !== confirmation.revision)
     throw apiError(409, 'version_conflict', 'This automation changed since you checked it. Check it again.', undefined, {
       currentRevision: automation.revision,
     });
+  if (automation.liveVersionId !== confirmation.liveVersionId)
+    throw stale('This automation’s live version changed since you checked it. Check it again.');
 
   const { digest: renderDigest } = await renderInputs(tx, publicationId);
   if (renderDigest !== confirmation.renderDigest)
