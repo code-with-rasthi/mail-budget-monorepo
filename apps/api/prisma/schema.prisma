@@ -1702,6 +1702,7 @@ model Automation {
 
   publication    Publication               @relation(fields: [publicationId], references: [id], onDelete: Cascade)
   emailRevisions AutomationEmailRevision[]
+  confirmations  AutomationConfirmation[]
 
   @@unique([publicationId, id])
   @@index([publicationId, deletedAt, updatedAt, id])
@@ -1727,6 +1728,33 @@ model AutomationEmailRevision {
   @@unique([publicationId, automationId, stepId, id])
   @@unique([automationId, stepId, revision])
   @@map("automation_email_revisions")
+}
+
+/// What a person saw when a check found an automation ready, for a few minutes. Readers are
+/// only kept as a count and a SHA-256 of their ids (see automation-audience.ts).
+model AutomationConfirmation {
+  id                   String   @id @default(uuid(7)) @db.Uuid
+  publicationId        String   @map("publication_id") @db.Uuid
+  automationId         String   @map("automation_id") @db.Uuid
+  actorId              String   @map("actor_id") @db.Uuid // no FK
+  intent               String   @db.VarChar(40)
+  revision             Int // the automation's
+  liveVersionId        String?  @map("live_version_id") @db.Uuid // null until automations have live versions
+  welcomeEnabled       Boolean  @map("welcome_enabled")
+  welcomeRevision      Int      @map("welcome_revision")
+  queuedCount          Int      @map("queued_count") // old welcome emails still waiting
+  queuedDigest         String   @map("queued_digest") @db.Char(64)
+  eligibleCount        Int?     @map("eligible_count") // signups since lookbackStart; null for other triggers
+  alreadyWelcomedCount Int?     @map("already_welcomed_count")
+  eligibleDigest       String?  @map("eligible_digest") @db.Char(64)
+  lookbackStart        DateTime @map("lookback_start") @db.Timestamptz(3)
+  checkedAt            DateTime @map("checked_at") @db.Timestamptz(3) // the cutoff of the counts
+  expiresAt            DateTime @map("expires_at") @db.Timestamptz(3)
+
+  automation Automation @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([publicationId, automationId, expiresAt])
+  @@map("automation_confirmations")
 }
 
 /// The answer to a request with an Idempotency-Key, saved in the same transaction as its change.

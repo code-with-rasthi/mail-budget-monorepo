@@ -55,5 +55,10 @@ export type EmailSource = z.infer<typeof emailSourceSchema>;
 export const copyEmailSchema = body({ expectedRevision, source: emailSourceSchema });
 export type CopyEmailInput = z.infer<typeof copyEmailSchema>;
 
+/** What the check is for. PUBLISH_CHANGES is refused until automations can be on. */
+export const preflightSchema = body({ expectedRevision, intent: z.enum(['ACTIVATE', 'PUBLISH_CHANGES']) });
+export type PreflightInput = z.infer<typeof preflightSchema>;
+export type PreflightIntent = PreflightInput['intent'];
+
 export const copyAutomationSchema = body({ expectedRevision });
 export type CopyAutomationInput = z.infer<typeof copyAutomationSchema>;
