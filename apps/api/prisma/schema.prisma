@@ -129,6 +129,13 @@ enum AutomationState {
   OFF
 }
 
+enum AutomationSignalStatus {
+  PENDING
+  ADMITTED
+  SKIPPED
+  FAILED
+}
+
 enum EmailEventType {
   DELIVERED
   OPENED
@@ -1036,11 +1043,12 @@ model Subscriber {
   region             String?
   city               String?
   metadata           Json?
-  subscribedAt       DateTime         @default(now()) @map("subscribed_at") @db.Timestamptz(3)
-  confirmedAt        DateTime?        @map("confirmed_at") @db.Timestamptz(3) // double opt-in
-  unsubscribedAt     DateTime?        @map("unsubscribed_at") @db.Timestamptz(3)
-  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  subscribedAt           DateTime         @default(now()) @map("subscribed_at") @db.Timestamptz(3)
+  confirmedAt            DateTime?        @map("confirmed_at") @db.Timestamptz(3) // double opt-in
+  unsubscribedAt         DateTime?        @map("unsubscribed_at") @db.Timestamptz(3)
+  automationConsentEpoch Int              @default(0) @map("automation_consent_epoch")
+  createdAt              DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   publication          Publication               @relation(fields: [publicationId], references: [id], onDelete: Cascade)
   emailEvents          EmailEvent[]
@@ -1054,6 +1062,7 @@ model Subscriber {
   subscriptions        ReaderSubscription[]
   signInLinks          ReaderSignInLink[]
   sessions             ReaderSession[]
+  automationSignals    AutomationSignal[]
 
   @@unique([publicationId, email])
   @@unique([publicationId, id])
@@ -1694,20 +1703,114 @@ model Automation {
   state            AutomationState @default(DRAFT)
   revision         Int             @default(1) // optimistic lock: +1 on every change
   draftGraph       Json            @map("draft_graph")
+  liveVersionId    String?         @map("live_version_id") @db.Uuid
   firstActivatedAt DateTime?       @map("first_activated_at") @db.Timestamptz(3) // null = never published
+  lastActivatedAt  DateTime?       @map("last_activated_at") @db.Timestamptz(3)
+  offReason        String?         @map("off_reason") @db.VarChar(64)
+  drainMode        String?         @map("drain_mode") @db.VarChar(20)
   createdById      String?         @map("created_by_id") @db.Uuid // audit only, no FK
   updatedById      String?         @map("updated_by_id") @db.Uuid // audit only, no FK
   createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt        DateTime?       @map("deleted_at") @db.Timestamptz(3)
 
-  publication    Publication               @relation(fields: [publicationId], references: [id], onDelete: Cascade)
-  emailRevisions AutomationEmailRevision[]
-  confirmations  AutomationConfirmation[]
+  publication           Publication                      @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  emailRevisions        AutomationEmailRevision[]
+  versions              AutomationVersion[]              @relation("AutomationVersions")
+  liveVersion           AutomationVersion?               @relation("AutomationLiveVersion", fields: [publicationId, id, liveVersionId], references: [publicationId, automationId, id], onDelete: NoAction, onUpdate: NoAction, map: "automations_live_version_fkey")
+  activationGenerations AutomationActivationGeneration[]
+  signals               AutomationSignal[]
+  confirmations         AutomationConfirmation[]
 
   @@unique([publicationId, id])
+  @@unique([publicationId, id, liveVersionId])
   @@index([publicationId, deletedAt, updatedAt, id])
   @@map("automations")
+}
+
+/// An immutable published snapshot of an automation. A trigger refuses changes to it.
+model AutomationVersion {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  publicationId      String   @map("publication_id") @db.Uuid
+  automationId       String   @map("automation_id") @db.Uuid
+  number             Int // 1, 2, 3 ... monotonic per automation
+  schemaVersion      Int      @map("schema_version")
+  sourceRevision     Int      @map("source_revision") // draft revision this version was published from
+  graph              Json // frozen workflow graph
+  emailRevisionIds   String[] @default([]) @map("email_revision_ids") @db.Uuid
+  triggerType        String   @map("trigger_type") @db.VarChar(40)
+  triggerResourceId  String?  @map("trigger_resource_id") @db.Uuid
+  activationMetadata Json?    @map("activation_metadata")
+  publishedById      String?  @map("published_by_id") @db.Uuid // audit only, no FK
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  automation            Automation                       @relation("AutomationVersions", fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction)
+  liveFor               Automation?                      @relation("AutomationLiveVersion")
+  activationGenerations AutomationActivationGeneration[]
+  signals               AutomationSignal[]
+
+  @@unique([publicationId, automationId, id])
+  @@unique([automationId, number])
+  @@index([publicationId, triggerType, triggerResourceId])
+  @@map("automation_versions")
+}
+
+/// One continuous activation window of an automation. Monotonic per automation; STOP
+/// fences older generations so a fast reactivation cannot release old work.
+model AutomationActivationGeneration {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  publicationId     String    @map("publication_id") @db.Uuid
+  automationId      String    @map("automation_id") @db.Uuid
+  generation        Int // 1, 2, 3 ... monotonic per automation
+  versionId         String    @map("version_id") @db.Uuid
+  triggerType       String    @map("trigger_type") @db.VarChar(40)
+  triggerResourceId String?   @map("trigger_resource_id") @db.Uuid
+  openedAt          DateTime  @default(now()) @map("opened_at") @db.Timestamptz(3)
+  closedAt          DateTime? @map("closed_at") @db.Timestamptz(3) // null = open for new signals
+  draining          Boolean   @default(false) // true when turned off with FINISH
+  canceled          Boolean   @default(false) // true when fenced by STOP or delete
+
+  automation Automation         @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_generations_automation_fkey")
+  version    AutomationVersion  @relation(fields: [publicationId, automationId, versionId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_generations_version_fkey")
+  signals    AutomationSignal[]
+
+  @@unique([publicationId, automationId, id])
+  @@unique([automationId, generation])
+  @@index([publicationId, triggerType, triggerResourceId, closedAt])
+  @@map("automation_activation_generations")
+}
+
+/// A durable domain event captured for an open activation generation. Consumed in milestone 4.
+model AutomationSignal {
+  id            String                 @id @default(uuid(7)) @db.Uuid
+  publicationId String                 @map("publication_id") @db.Uuid
+  automationId  String                 @map("automation_id") @db.Uuid
+  versionId     String                 @map("version_id") @db.Uuid
+  generationId  String                 @map("generation_id") @db.Uuid
+  generation    Int
+  sourceKind    String                 @map("source_kind") @db.VarChar(40)
+  eventKey      String                 @map("event_key") @db.VarChar(200)
+  subscriberId  String                 @map("subscriber_id") @db.Uuid
+  consentEpoch  Int                    @map("consent_epoch")
+  occurredAt    DateTime               @map("occurred_at") @db.Timestamptz(3)
+  context       Json?
+  status        AutomationSignalStatus @default(PENDING)
+  availableAt   DateTime               @default(now()) @map("available_at") @db.Timestamptz(3)
+  leaseToken    String?                @map("lease_token") @db.Uuid
+  leasedUntil   DateTime?              @map("leased_until") @db.Timestamptz(3)
+  attempts      Int                    @default(0)
+  createdAt     DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  automation    Automation                     @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_signals_automation_fkey")
+  version       AutomationVersion              @relation(fields: [publicationId, automationId, versionId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_signals_version_fkey")
+  generationRef AutomationActivationGeneration @relation(fields: [publicationId, automationId, generationId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_signals_generation_fkey")
+  subscriber    Subscriber                     @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_signals_subscriber_fkey")
+
+  @@unique([publicationId, eventKey, automationId])
+  @@index([status, availableAt, id])
+  @@index([publicationId, subscriberId])
+  @@index([publicationId, automationId, generationId])
+  @@map("automation_signals")
 }
 
 /// One saved version of one email step. Every save adds a row; a trigger refuses changes to it.
