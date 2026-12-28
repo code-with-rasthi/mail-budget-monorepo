@@ -41,6 +41,7 @@ import {
   type RemotePost,
 } from "./store";
 import { postEditorHref, usePosts, websiteArticles, type PostRow } from "@/dashboard/posts-api";
+import { PostComposerDialog } from "@/components/dashboard/segment-email-composer";
 import { CampaignAudienceControl, useCampaignAudience } from "@/components/dashboard/campaign-audience";
 import { publicationPostsHref, welcomeEmailSettingsHref } from "@/lib/editor-routes";
 import { articleEmailTemplate } from "./email-template";
@@ -602,9 +603,9 @@ export function ContentEditor() {
   async function loadDelivery(entry: DeliveryEntry, value: NewsletterDesign) {
     const { publicationId, postId } = remote!;
     setOpeningDelivery(true);
-    // What was already emailed stays as it is; before that, the design is saved as it is shown.
-    if (state!.writable && (!remote!.email || remote!.email.state === "failed")) act(() => updateDesign(value));
     try {
+      // Don't continue to delivery with a stale draft if the current design fails validation.
+      if (state!.writable && (!remote!.email || remote!.email.state === "failed")) updateDesign(value);
       const [me, { sends }] = await Promise.all([
         api<Me>("/auth/me"),
         listEmailSends(publicationId, postId!),
@@ -722,7 +723,10 @@ export function ContentEditor() {
           onClose={() => setSampleWarning(null)}
         />
       )}
-      {startOpen && (
+      {startOpen && (remote?.postId ? (
+        <PostComposerDialog publicationId={remote.publicationId} publicationName={remote.publicationName}
+          close={() => setStartOpen(false)} />
+      ) : (
         <NewsletterStartDialog
           templates={saved}
           disabled={!state.writable}
@@ -731,7 +735,7 @@ export function ContentEditor() {
           onClose={() => setStartOpen(false)}
           onPreview={previewTemplate}
         />
-      )}
+      ))}
       {nameDialog && (
         <TemplateNameDialog
           initialName={nameDialog.design.name}
@@ -2393,14 +2397,14 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                   <div className={styles.emailInspector}>
                     <InspectorGroup title="In the inbox">
                       <div className={styles.inboxFields}>
+                        {managedPost && !emailPlanned && <CampaignAudienceControl publicationId={managedPost.publicationId}
+                          state={audience} disabled={!props.writable} />}
                         <EmailEnvelopeFields value={envelope} automatic={automatic} preheaderLimit={preheaderLimit}
                           onChange={updateEnvelope} disabled={!props.writable} />
                         <button type="button" className={styles.inboxPreview} onClick={() => setInboxOpen(true)}>
                           <EditorIcon name="eye" size={13} /> Preview in inbox
                         </button>
                         <div className={styles.inboxFrom}><span>From</span><strong>{sender}</strong></div>
-                        {managedPost && !emailPlanned && <CampaignAudienceControl publicationId={managedPost.publicationId}
-                          state={audience} disabled={!props.writable} />}
                       </div>
                     </InspectorGroup>
                     <PaletteColors scope="email" appearance={appearance} disabled={!props.writable}

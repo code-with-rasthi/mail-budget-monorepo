@@ -99,6 +99,16 @@ test("test recipients are normalized and reject invalid or duplicate addresses",
   assert.match(testRecipients(["editor@example.test", ""]).error, /valid email/);
 });
 
+test("sending includes the typed address even before Add and validates the combined list", () => {
+  const added = ["me@example.test"];
+  assert.deepEqual(testRecipients(added, " next@example.test ").addresses, [...added, "next@example.test"]);
+  assert.deepEqual(testRecipients(added, "   ").addresses, added);
+  assert.match(testRecipients(added, "ME@example.test").error, /once/);
+  assert.match(testRecipients(added, "invalid").error, /valid/);
+  assert.match(testRecipients(Array.from({ length: 5 }, (_, i) => i + "@example.test"), "extra@example.test").error, /at most/);
+  assert.deepEqual(added, ["me@example.test"]);
+});
+
 test("one test email goes to a few addresses at most", () => {
   const addresses = Array.from({ length: MAX_TEST_RECIPIENTS + 1 }, (_, i) => `person${i}@example.com`);
   assert.equal(testRecipients(addresses.slice(1)).addresses.length, MAX_TEST_RECIPIENTS);
