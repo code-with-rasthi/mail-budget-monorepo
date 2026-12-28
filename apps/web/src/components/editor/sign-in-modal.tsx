@@ -4,7 +4,8 @@ import { Render, useGetPuck, type Config, type Data } from "@puckeditor/core";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { websiteConfig } from "@/puck/website/config";
 import { WebsiteEnvironmentContext, useWebsiteEnvironment } from "@/puck/website/environment";
-import { BlockFrame, EmailForm } from "@/puck/website/widgets";
+import { BlockFrame } from "@/puck/website/widgets";
+import { SignInForm } from "@/sites/sign-in-form";
 import { InspectorHeader, InspectorSection } from "./inspector-section";
 import { ColorField, Numeric } from "./style-inspector";
 import { SIGN_IN_FORM, modalAppearance, signInModalFromHeader, type ModalAppearance, type SignInFormProps } from "./sign-in-modal-model";
@@ -66,7 +67,7 @@ export function signInModalConfig(website: Config, editing = true): Config {
           const { name, style, ...appearance } = props as SignInFormProps;
           return (
             <BlockFrame id={id} name={name} style={style} puck={puck}>
-              <EmailForm {...appearance} formLabel={name} showEmailLabel fallbackLabel="Sign in" />
+              <SignInForm {...appearance} formLabel={name} />
             </BlockFrame>
           );
         },
