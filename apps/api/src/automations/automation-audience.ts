@@ -9,9 +9,26 @@ const ESTIMATE_DAYS = 90;
 
 export const lookbackStart = (now: Date) => new Date(now.getTime() - 30 * DAY_MS);
 
-/** A list of rows as one hash, so it can be compared later without keeping anyone's data. */
-const digest = (item: Prisma.Sql, key: Prisma.Sql) =>
-  Prisma.sql`encode(sha256(convert_to(coalesce(string_agg(${item}, ',' ORDER BY ${key}), ''), 'UTF8')), 'hex')`;
+/** Rows per hash, so no value in PostgreSQL grows with the audience. */
+const DIGEST_BATCH = 1000;
+
+/**
+ * The number of rows and one hash of them all, so they can be compared later without keeping
+ * anyone's data. `rows` selects an `id` and a `flag`. In the order of the ids, every
+ * thousand rows get a hash, and those hashes get one.
+ */
+const digestOf = (rows: Prisma.Sql) => Prisma.sql`
+  SELECT coalesce(sum(size), 0)::int AS count,
+         coalesce(sum(flagged), 0)::int AS flagged,
+         encode(sha256(convert_to(coalesce(string_agg(hash, ',' ORDER BY batch), ''), 'UTF8')), 'hex') AS digest
+  FROM (
+    SELECT batch, count(*) AS size, count(*) FILTER (WHERE flag) AS flagged,
+           encode(sha256(convert_to(string_agg(id::text || CASE WHEN flag THEN '+' ELSE '-' END, ',' ORDER BY id), 'UTF8')), 'hex') AS hash
+    FROM (SELECT id, flag, (row_number() OVER (ORDER BY id) - 1) / ${DIGEST_BATCH}::int AS batch FROM (${rows}) listed) numbered
+    GROUP BY batch
+  ) batches`;
+
+type Digest = { count: number; flagged: number; digest: string };
 
 const inSegment = (segmentId: string | null) =>
   segmentId
@@ -28,15 +45,12 @@ const inSegment = (segmentId: string | null) =>
  * because it isn't always known whether it went out.
  */
 export async function recentSignups(tx: Tx, publicationId: string, segmentId: string | null, since: Date) {
-  const [row] = await tx.$queryRaw<{ eligible: number; alreadyWelcomed: number; digest: string }[]>`
-    SELECT count(*)::int AS eligible,
-           (count(*) FILTER (WHERE welcomed))::int AS "alreadyWelcomed",
-           ${digest(Prisma.sql`id::text || CASE WHEN welcomed THEN '+' ELSE '-' END`, Prisma.sql`id`)} AS digest
-    FROM (
+  const [{ count, flagged, digest }] = await tx.$queryRaw<Digest[]>(
+    digestOf(Prisma.sql`
       SELECT s.id, EXISTS (
         SELECT 1 FROM welcome_emails w
         WHERE w.subscriber_id = s.id AND w.status IN ('SENT', 'SENDING', 'FAILED')
-      ) AS welcomed
+      ) AS flag
       FROM subscribers s
       WHERE s.publication_id = ${publicationId}::uuid
         AND s.source = 'WEBSITE' AND s.status = 'ACTIVE' AND s.created_at >= ${since}
@@ -45,18 +59,19 @@ export async function recentSignups(tx: Tx, publicationId: string, segmentId: st
           WHERE d.publication_id = s.publication_id
             AND d.email_hash = ${emailHashSql(Prisma.sql`s.publication_id`, Prisma.sql`s.email`)}
         )
-        ${inSegment(segmentId)}
-    ) eligible`;
-  return row;
+        ${inSegment(segmentId)}`),
+  );
+  return { eligible: count, alreadyWelcomed: flagged, digest };
 }
 
 /** The old welcome emails that switching it off would cancel. */
 export async function queuedWelcomes(tx: Tx, publicationId: string) {
-  const [row] = await tx.$queryRaw<{ count: number; digest: string }[]>`
-    SELECT count(*)::int AS count, ${digest(Prisma.sql`subscriber_id::text`, Prisma.sql`subscriber_id`)} AS digest
-    FROM welcome_emails
-    WHERE publication_id = ${publicationId}::uuid AND status = 'QUEUED'`;
-  return row;
+  const [{ count, digest }] = await tx.$queryRaw<Digest[]>(
+    digestOf(Prisma.sql`
+      SELECT subscriber_id AS id, false AS flag FROM welcome_emails
+      WHERE publication_id = ${publicationId}::uuid AND status = 'QUEUED'`),
+  );
+  return { count, digest };
 }
 
 /**

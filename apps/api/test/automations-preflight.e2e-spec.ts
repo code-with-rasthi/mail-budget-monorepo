@@ -3,6 +3,7 @@ import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
 import { Test } from '@nestjs/testing';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
@@ -31,26 +32,24 @@ const { renderWelcomeEmail } = await editorModule<{
   ) => { html: string; subject: string; preheader: string };
 }>('content/welcome-email.ts');
 /** The real renderer, answering as the web app's route does. */
-const renderer = {
-  renderWelcome: vi.fn((input: WelcomeRenderInput) => {
-    try {
-      return Promise.resolve(renderWelcomeEmail(input.welcome, input.publication, input.baseUrl));
-    } catch (err) {
-      return Promise.reject(new RenderError((err as Error).message));
-    }
-  }),
+const renderReal = (input: WelcomeRenderInput) => {
+  try {
+    return Promise.resolve(renderWelcomeEmail(input.welcome, input.publication, input.baseUrl));
+  } catch (err) {
+    return Promise.reject(new RenderError((err as Error).message));
+  }
 };
+const renderer = { renderWelcome: vi.fn(renderReal) };
 
 type User = 'OWNER' | 'EDITOR' | 'WRITER' | 'OTHER';
 type Issue = { code: string; stepId: string | null; path: string };
 
 async function start(triggers?: Set<string>) {
   const builder = Test.createTestingModule({ imports: [AppModule] })
-    .overrideGuard(ThrottlerGuard)
-    .useValue({ canActivate: () => true })
     .overrideProvider(NewsletterRenderer)
     .useValue(renderer);
-  if (triggers) builder.overrideProvider(ENABLED_TRIGGERS).useValue(triggers);
+  if (triggers)
+    builder.overrideGuard(ThrottlerGuard).useValue({ canActivate: () => true }).overrideProvider(ENABLED_TRIGGERS).useValue(triggers);
   const app: INestApplication<App> = setupApp((await builder.compile()).createNestApplication());
   await app.listen(0);
   return app;
@@ -58,7 +57,7 @@ async function start(triggers?: Set<string>) {
 
 describe('Automation preflight (e2e)', () => {
   let app: INestApplication<App>; // signup and quiet triggers work here
-  let asShipped: INestApplication<App>; // the same database, with the triggers production has
+  let asShipped: INestApplication<App>; // the same database, with the triggers and limits production has
   let prisma: PrismaService;
   const cookies = {} as Record<User, string>;
   const userIds = {} as Record<User, string>;
@@ -137,7 +136,7 @@ describe('Automation preflight (e2e)', () => {
   });
 
   beforeEach(async () => {
-    renderer.renderWelcome.mockClear();
+    renderer.renderWelcome.mockReset().mockImplementation(renderReal);
     await prisma.subscriber.deleteMany({ where: { publicationId: pub } });
     await prisma.automation.deleteMany({ where: { publicationId: pub } });
     await settings({ mailingAddress: '1 Main St', trackOpens: true, trackClicks: true, welcomeEmailEnabled: false, welcomeEmailRevision: 0 });
@@ -164,7 +163,7 @@ describe('Automation preflight (e2e)', () => {
     expect(await everythingElse()).toEqual(before);
 
     const saved = await prisma.automationConfirmation.findUniqueOrThrow({ where: { id: body.confirmationId } });
-    expect(saved).toMatchObject({ publicationId: pub, automationId: a.id, actorId: userIds.EDITOR, revision: 1, liveVersionId: null, eligibleCount: 1, queuedCount: 1 });
+    expect(saved).toMatchObject({ publicationId: pub, automationId: a.id, actorId: userIds.EDITOR, revision: 1, liveVersionId: null, eligibleCount: 1, queuedCount: null });
     expect(JSON.stringify(saved)).not.toContain(reader.id);
     expect(JSON.stringify(saved)).not.toContain('@');
   });
@@ -218,8 +217,8 @@ describe('Automation preflight (e2e)', () => {
     await post('email-only', false);
     const a = await create();
     const urls = {
-      [site]: 'valid', [`${site}/about/`]: 'valid', [`${site}/articles/live-post?x=1#top`]: 'valid', [`${site}/subscribe/plan`]: 'valid',
-      [`${site}/gone`]: 'missing', [`${site}/articles/email-only`]: 'missing', [`${site}/subscribe/other`]: 'unknown', [`${site}/file.pdf`]: 'unknown',
+      [site]: 'valid', [`${site}/about/`]: 'valid', [`${site}/articles/live-post?x=1#top`]: 'valid', [`${site}/subscribe/plan`]: 'valid', [`${site}/subscribe/sign-in`]: 'valid', [`${site}/my-account`]: 'valid', [`${site}/subscribe/extra`]: 'valid',
+      [`${site}/gone`]: 'missing', [`${site}/articles/email-only`]: 'missing', [`${site}/subscribe/plna`]: 'missing', [`${site}/subscribe/unsubscribe`]: 'missing', [`${site}/subscribe/card/saved`]: 'missing', [`${site}/file.pdf`]: 'unknown',
       'https://elsewhere.test/page': null, 'mailto:me@example.test': null,
     } as const;
     const revision = await edit(a.id, 'email_1', 1, (design) => {
@@ -227,12 +226,12 @@ describe('Automation preflight (e2e)', () => {
     });
     const fetched = vi.spyOn(globalThis, 'fetch');
     const unpublished = await check(a.id, revision);
-    expect(unpublished.linkChecks.filter((l: { internal: string }) => l.internal)).toHaveLength(8);
+    expect(unpublished.linkChecks.filter((l: { internal: string }) => l.internal)).toHaveLength(13);
     expect(unpublished.linkChecks.every((l: { internal: string | null }) => l.internal === null || l.internal === 'missing')).toBe(true);
 
     const website = await prisma.website.create({ data: { publicationId: pub } });
     const live = await prisma.websiteVersion.create({
-      data: { websiteId: website.id, number: 1, sourceRevision: 1, snapshot: { pages: [{ id: 'h', type: 'HOME', path: '/' }, { id: 'a', type: 'PAGE', path: '/about' }] } },
+      data: { websiteId: website.id, number: 1, sourceRevision: 1, snapshot: { pages: [{ id: 'h', type: 'HOME', path: '/' }, { id: 'a', type: 'PAGE', path: '/about' }, { id: 'b', type: 'PAGE', path: '/subscribe/extra' }, { id: 'c', type: 'PAGE', path: '/subscribe/unsubscribe' }] } },
     });
     await prisma.website.update({ where: { id: website.id }, data: { publishedVersionId: live.id } });
     const body = await check(a.id, revision);
@@ -243,10 +242,9 @@ describe('Automation preflight (e2e)', () => {
         stepId: 'email_1', blockId: `l${i}`, url, syntax: 'valid', internal, reachability: url.startsWith('http') ? 'unverified' : null,
       })),
     );
-    expect(body.issues).toMatchObject([
-      { code: 'internal_link_not_found', stepId: 'email_1', path: 'blocks.l4' },
-      { code: 'internal_link_not_found', stepId: 'email_1', path: 'blocks.l5' },
-    ]);
+    expect(body.issues.map((i: Issue) => [i.code, i.stepId, i.path])).toEqual(
+      ['l7', 'l8', 'l9', 'l10', 'l11'].map((block) => ['internal_link_not_found', 'email_1', `blocks.${block}`]),
+    );
   });
 
   it('refuses blank, relative and unsafe links', async () => {
@@ -290,7 +288,7 @@ describe('Automation preflight (e2e)', () => {
     const quiet = await create('win-back-quiet-readers');
     vi.spyOn(app.get(SenderDomainsService), 'senderFor').mockResolvedValueOnce({ name: ' ', address: '', replyTo: null, own: false });
     vi.spyOn(app.get(PublinnPlansService), 'emailsPaused').mockResolvedValueOnce('Emails are paused.');
-    vi.spyOn(app.get(EmailConfig), 'mode', 'get').mockReturnValueOnce('off');
+    vi.spyOn(app.get(EmailConfig), 'mode', 'get').mockReturnValue('off');
     await settings({ mailingAddress: null, trackOpens: false });
     const body = await check(quiet.id);
     expect(codes(body).toSorted()).toEqual(['email_unavailable', 'emails_paused', 'mailing_address_required', 'open_tracking_off', 'sender_required']);
@@ -298,8 +296,140 @@ describe('Automation preflight (e2e)', () => {
     expect(body.issues).toContainEqual(expect.objectContaining({ code: 'emails_paused', message: 'Emails are paused.' }));
     expect(body).toMatchObject({ estimatedMonthly: null, estimatedMonthlyUnavailableReason: 'not_a_signup_automation', eligibleRecent: null, alreadyWelcomed: null });
 
+    vi.restoreAllMocks();
     await settings({ mailingAddress: '1 Main St', trackOpens: true });
     expect(await check(quiet.id)).toMatchObject({ ready: true });
+  });
+
+  it('wants the mailing address and the unsubscribe link in every email as readers see it', async () => {
+    const a = await create();
+    const layout = (blocks: object[]) => (design: NewsletterDesign) => {
+      design.email.root.props.layoutVersion = 2;
+      design.email.content = [design.email.content.find((b) => b.type === 'EmailArticleBody')!, ...(blocks as NewsletterDesign['email']['content'])];
+    };
+    const widget = (type: string) => ({ type, props: { id: type, style: {} } });
+    await settings({ mailingAddress: '1 Main St\nMelbourne <VIC> & Co' });
+
+    // The address in the hidden preview text or in a header that is switched off doesn't count.
+    let revision = await edit(a.id, 'email_2', 1, (design) => {
+      layout([{ type: 'EmailSection', props: { id: 'head', style: {}, content: [widget('EmailAddress')] } }, widget('EmailUnsubscribe')])(design);
+      Object.assign(design.email.root.props, { headerSectionId: 'head', showHeader: false });
+      design.email.root.props.preheader = '1 Main St Melbourne <VIC> & Co';
+    });
+    expect(await check(a.id, revision)).toMatchObject({ ready: false, issues: [{ code: 'address_not_in_email', stepId: 'email_2' }] });
+    revision = await edit(a.id, 'email_2', revision, layout([
+      { type: 'EmailSection', props: { id: 'section', style: {}, content: [widget('EmailUnsubscribe'), { type: 'EmailColumns', props: { id: 'cols', style: {}, left: [widget('EmailAddress')], right: [] } }] } },
+    ]));
+    expect(await check(a.id, revision)).toMatchObject({ ready: true, issues: [] });
+
+    renderer.renderWelcome.mockImplementation((input: WelcomeRenderInput) => {
+      const email = renderWelcomeEmail(input.welcome, input.publication, input.baseUrl);
+      return Promise.resolve({ ...email, html: email.html.replaceAll('href="{{unsubscribe_url}}"', '') });
+    });
+    expect((await check(a.id, revision)).issues).toMatchObject(['email_1', 'email_2', 'email_3'].map((stepId) => ({ code: 'unsubscribe_link_missing', stepId })));
+  });
+
+  it('refuses a check for clicks on a link that the email doesn’t have', async () => {
+    const a = await create('win-back-quiet-readers');
+    const save = async (linkUrl: string | null) => {
+      const steps = a.graph.steps.map((s) => (s.id === 'check_1' ? { ...s, rule: { type: 'CLICKED', emailStepId: 'email_1', linkUrl } } : s));
+      await prisma.automation.update({ where: { id: a.id }, data: { draftGraph: { ...a.graph, steps } } });
+    };
+    await save(null);
+    const none = await check(a.id);
+    expect(none).toMatchObject({ ready: false, issues: [{ code: 'check_email_without_links', stepId: 'check_1' }] });
+    const revision = await edit(a.id, 'email_1', 1, (design) => {
+      design.body.content.push(link('one', 'https://elsewhere.test/a?x=1&amp;y=2'), button('own', 'https://elsewhere.test/{{first_name}}'));
+    });
+    a.graph = (await call('EDITOR', 'get', `/${a.id}`).expect(200)).body.graph;
+    await save(null);
+    expect(await check(a.id, revision)).toMatchObject({ ready: true });
+    await save('https://elsewhere.test/a?x=1&y=2');
+    expect(await check(a.id, revision)).toMatchObject({ ready: true });
+    await save('https://elsewhere.test/a');
+    expect((await check(a.id, revision)).issues).toMatchObject([{ code: 'check_link_not_in_email', stepId: 'check_1' }]);
+  });
+
+  it('needs somewhere to get opens and clicks from when emails go through SES', async () => {
+    const quiet = await create('win-back-quiet-readers');
+    const config = app.get(EmailConfig);
+    vi.spyOn(config, 'mode', 'get').mockReturnValue('ses');
+    expect((await check(quiet.id)).issues).toMatchObject([{ code: 'tracking_unavailable', stepId: 'check_1' }]);
+    vi.spyOn(config, 'eventsQueueUrl', 'get').mockReturnValue('https://sqs.test/queue');
+    expect(await check(quiet.id)).toMatchObject({ ready: true });
+  });
+
+  it('looks again at everything that may change while the emails are rendered', async () => {
+    const quiet = await create('win-back-quiet-readers');
+    const during = (change: () => Promise<unknown>) =>
+      renderer.renderWelcome.mockImplementationOnce(async (input: WelcomeRenderInput) => {
+        await change();
+        return renderWelcomeEmail(input.welcome, input.publication, input.baseUrl);
+      });
+    during(() => settings({ trackOpens: false }));
+    expect(await check(quiet.id)).toMatchObject({ ready: false, confirmationId: null, issues: [{ code: 'open_tracking_off' }] });
+    await settings({ trackOpens: true });
+    for (const change of [() => settings({ mailingAddress: null }), () => prisma.publication.update({ where: { id: pub }, data: { name: `${runId} new name` } })]) {
+      during(change);
+      const { body } = await call('EDITOR', 'post', `/${quiet.id}/preflight`, { expectedRevision: 1, intent: 'ACTIVATE' }).expect(409);
+      expect(body.code).toBe('preflight_stale');
+      await settings({ mailingAddress: '1 Main St' });
+    }
+    expect(await prisma.automationConfirmation.count({ where: { automationId: quiet.id } })).toBe(0);
+  });
+
+  it('limits checks per person, renders for everyone together and designs in memory', async () => {
+    const automations = await Promise.all(Array.from({ length: 4 }, () => create()));
+    const long = await create();
+    const design = (await call('EDITOR', 'get', `/${long.id}/emails/email_1`).expect(200)).body.design as Prisma.InputJsonValue;
+    const steps = Array.from({ length: 12 }, (_, i) => ({ id: `e${i}`, type: 'EMAIL', emailRevisionId: randomUUID(), next: i < 11 ? `e${i + 1}` : null }));
+    await prisma.automationEmailRevision.createMany({
+      data: steps.map((s) => ({ id: s.emailRevisionId, publicationId: pub, automationId: long.id, stepId: s.id, revision: 1, design, subject: s.id, preheader: 'p' })),
+    });
+    await prisma.automation.update({ where: { id: long.id }, data: { draftGraph: { ...long.graph, first: 'e0', steps } } });
+
+    let [active, most] = [0, 0];
+    renderer.renderWelcome.mockImplementation(async (input: WelcomeRenderInput) => {
+      most = Math.max(most, (active += 1));
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      active -= 1;
+      return renderWelcomeEmail(input.welcome, input.publication, input.baseUrl);
+    });
+    // The driver that Prisma uses, to count the designs that one query loads.
+    const { Client } = createRequire(createRequire(import.meta.url).resolve('@prisma/adapter-pg'))('pg') as { Client: { prototype: { query: () => unknown } } };
+    const query = vi.spyOn(Client.prototype, 'query');
+    const results = await Promise.all([long, ...automations].map((a) => check(a.id)));
+    const loaded = (await Promise.all(query.mock.results.map((q) => q.value as Promise<{ fields?: { name: string }[]; rows?: unknown[] } | undefined>)))
+      .filter((q) => q?.fields?.some((f) => f.name === 'design'))
+      .map((q) => q!.rows!.length);
+    expect(results.every((r) => r.ready)).toBe(true);
+    expect(Math.max(...loaded)).toBeLessThanOrEqual(5);
+    expect(most).toBe(5);
+
+    const post = () => call('OWNER', 'post', `/${long.id}/preflight`, { expectedRevision: 2, intent: 'ACTIVATE' }, { on: asShipped });
+    for (let i = 0; i < 10; i += 1) await post().expect(409);
+    await post().expect(429);
+  });
+
+  it('doesn’t render an email that has to be corrected anyway, and still reports every step', async () => {
+    const a = await create();
+    await call('EDITOR', 'put', `/${a.id}/emails/email_1`, { expectedRevision: 1, subject: '' }).expect(200);
+    const revision = await edit(a.id, 'email_3', 2, (design) => {
+      design.email.content.push({ type: 'EmailImage', props: { id: 'pic', src: '', style: {} } });
+    });
+    const { issues } = await check(a.id, revision);
+    expect(issues.map((i: Issue) => [i.code, i.stepId])).toEqual([['subject_required', 'email_1'], ['cannot_render', 'email_3']]);
+    expect(renderer.renderWelcome).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses a subject or preview text that is empty once it is sent', async () => {
+    const a = await create();
+    await call('EDITOR', 'put', `/${a.id}/emails/email_1`, { expectedRevision: 1, subject: '{{company}} {{unsubscribe_url}}', preheader: '{{ Company }}' }).expect(200);
+    expect((await check(a.id, 2)).issues).toMatchObject([
+      { code: 'subject_required', stepId: 'email_1' }, { code: 'preheader_required', stepId: 'email_1' },
+    ]);
+    await call('EDITOR', 'put', `/${a.id}/emails/email_1`, { expectedRevision: 2, subject: '{{ First_Name }}', preheader: '{{first_name|friend}}' }).expect(200);
+    expect(await check(a.id, 3)).toMatchObject({ ready: true });
   });
 
   it('counts recent signups, who was welcomed, and what replacing the welcome email cancels', async () => {
@@ -416,6 +546,42 @@ describe('Automation preflight (e2e)', () => {
       await prisma.automationConfirmation.updateMany({ where: { automationId: a.id }, data: { expiresAt: new Date(0) } });
       const next = await check(a.id, 2);
       expect((await prisma.automationConfirmation.findMany({ where: { automationId: a.id } })).map((c) => c.id)).toEqual([next.confirmationId]);
+    });
+
+    it('doesn’t go through the readers when the choice doesn’t concern them', async () => {
+      const a = await create();
+      await settings({ welcomeEmailEnabled: true });
+      const { confirmationId } = await check(a.id);
+      const { Client } = createRequire(createRequire(import.meta.url).resolve('@prisma/adapter-pg'))('pg') as { Client: { prototype: { query: (q: unknown) => unknown } } };
+      const query = vi.spyOn(Client.prototype, 'query');
+      const digests = async (choice: Partial<Choice>) => {
+        query.mockClear();
+        await use(a.id, confirmationId, choice);
+        return query.mock.calls.map(([q]) => JSON.stringify(q)).filter((q) => q.includes('sha256')).length;
+      };
+      expect(await digests({ audience: 'FUTURE', welcomePolicy: 'BOTH' })).toBe(0);
+      expect(await digests({ audience: 'FUTURE', welcomePolicy: 'REPLACE' })).toBe(1);
+      expect(await digests({ audience: 'INCLUDE_LAST_30_DAYS', welcomePolicy: 'BOTH' })).toBe(1);
+    });
+
+    it('notices one changed reader among thousands, and what the emails were rendered with', async () => {
+      const a = await create();
+      await prisma.subscriber.createMany({
+        data: Array.from({ length: 2500 }, (_, i) => ({ publicationId: pub, email: `many${i}@${runId}.test`, source: 'WEBSITE' as const })),
+      });
+      const { confirmationId, eligibleRecent } = await check(a.id);
+      expect(eligibleRecent).toBe(2500);
+      const recent = { audience: 'INCLUDE_LAST_30_DAYS' } as const;
+      await use(a.id, confirmationId, recent);
+      for (const email of ['many0', 'many2499']) {
+        const where = { publicationId_email: { publicationId: pub, email: `${email}@${runId}.test` } };
+        await prisma.subscriber.update({ where, data: { status: 'UNSUBSCRIBED' } });
+        await expect(use(a.id, confirmationId, recent)).rejects.toEqual(refusal('preflight_stale'));
+        await prisma.subscriber.update({ where, data: { status: 'ACTIVE' } });
+      }
+      await use(a.id, confirmationId, recent);
+      await settings({ mailingAddress: '2 Other St' });
+      await expect(use(a.id, confirmationId)).rejects.toEqual(refusal('preflight_stale'));
     });
 
     it('ends when the readers, the queue or the welcome email it counted change', async () => {

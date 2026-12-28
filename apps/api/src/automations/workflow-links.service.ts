@@ -1,12 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { PublicSitesService } from '../public-sites/public-sites.service.js';
 import type { EmailLinkCheck } from './workflow-validation.js';
 
-/** Pages that every published website has. */
-const BUILT_IN_PATHS = new Set(['/my-account', '/subscribe/plan']);
+/** Pages that every published website has (apps/web/src/app/sites/[host]). */
+export const SITE_PAGES: ReadonlySet<string> = new Set(['/my-account', '/subscribe/plan', '/subscribe/sign-in', '/subscribe/done']);
+/** Addresses there that only take a form, so opening one is an error. They win over a page. */
+export const SITE_ACTIONS: ReadonlySet<string> = new Set(
+  ['cancel', 'card', 'card/saved', 'checkout', 'session', 'unsubscribe'].map((name) => `/subscribe/${name}`),
+);
+
+export type StepLink = EmailLinkCheck & { stepId: string };
 
 export interface LinkCheck {
   stepId: string;
@@ -23,13 +29,12 @@ export interface LinkCheck {
 @Injectable()
 export class WorkflowLinksService {
   constructor(
-    private readonly prisma: PrismaService,
     private readonly sites: PublicSitesService,
     private readonly config: ConfigService<Env, true>,
   ) {}
 
-  async check(publicationId: string, links: (EmailLinkCheck & { stepId: string })[]): Promise<LinkCheck[]> {
-    const { slug, domains, website } = await this.prisma.publication.findUniqueOrThrow({
+  async check(tx: Prisma.TransactionClient, publicationId: string, links: StepLink[]): Promise<LinkCheck[]> {
+    const { slug, domains, website } = await tx.publication.findUniqueOrThrow({
       where: { id: publicationId },
       select: {
         slug: true,
@@ -51,7 +56,7 @@ export class WorkflowLinksService {
     };
     const slugs = links.flatMap((link) => articleSlug(pathOf(link)) ?? []);
     const posts = slugs.length
-      ? await this.prisma.post.findMany({
+      ? await tx.post.findMany({
           where: this.sites.livePosts(publicationId, { in: slugs }),
           select: { publishedVersion: { select: { slug: true } } },
         })
@@ -61,10 +66,10 @@ export class WorkflowLinksService {
     const internal = (path: string | null): LinkCheck['internal'] => {
       if (path === null) return null;
       if (!snapshot) return 'missing';
+      if (/^\/_next\/|\.[^/]+$/.test(path)) return 'unknown'; // a file, not a page of the website
+      if (SITE_ACTIONS.has(path)) return 'missing';
       const post = articleSlug(path);
-      if (pages.has(path) || BUILT_IN_PATHS.has(path) || (post && live.has(post))) return 'valid';
-      // Not pages of the website document, so the database can't tell.
-      return /^\/subscribe\/|\.[^/]+$/.test(path) ? 'unknown' : 'missing';
+      return pages.has(path) || SITE_PAGES.has(path) || (post && live.has(post)) ? 'valid' : 'missing';
     };
     return links.map((link) => ({
       stepId: link.stepId,

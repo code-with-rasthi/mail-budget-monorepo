@@ -1743,8 +1743,9 @@ model AutomationConfirmation {
   liveVersionId        String?  @map("live_version_id") @db.Uuid // null until automations have live versions
   welcomeEnabled       Boolean  @map("welcome_enabled")
   welcomeRevision      Int      @map("welcome_revision")
-  queuedCount          Int      @map("queued_count") // old welcome emails still waiting
-  queuedDigest         String   @map("queued_digest") @db.Char(64)
+  queuedCount          Int?     @map("queued_count") // old welcome emails still waiting; null when there is nothing to replace
+  queuedDigest         String?  @map("queued_digest") @db.Char(64)
+  renderDigest         String?  @map("render_digest") @db.Char(64) // publication name, logo and address in the emails
   eligibleCount        Int?     @map("eligible_count") // signups since lookbackStart; null for other triggers
   alreadyWelcomedCount Int?     @map("already_welcomed_count")
   eligibleDigest       String?  @map("eligible_digest") @db.Char(64)

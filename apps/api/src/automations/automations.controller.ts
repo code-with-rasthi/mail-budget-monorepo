@@ -4,6 +4,7 @@ import {
   RequirePermission,
   type Membership,
 } from '../access/access.decorators.js';
+import { LimitPerUser } from '../common/limit-per-user.js';
 import type { PageQuery } from '../common/pagination.js';
 import { uuidParam } from '../members/members.schemas.js';
 import {
@@ -94,6 +95,7 @@ export class AutomationsController {
 
   @Post(':automationId/preflight')
   @HttpCode(200)
+  @LimitPerUser(10)
   preflight(
     @CurrentMembership() m: Membership,
     @Param('automationId', { schema: uuidParam }) id: string,

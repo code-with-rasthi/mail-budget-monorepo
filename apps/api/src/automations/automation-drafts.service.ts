@@ -272,14 +272,14 @@ export class AutomationDraftsService {
     );
   }
 
-  /** The draft with the content of every email in it, in the order of the steps. */
+  /** The draft and which emails are in it, without their designs, in the order of the steps. */
   async forPreflight(publicationId: string, automationId: string, expectedRevision: number) {
     const row = await this.find(this.prisma, publicationId, automationId);
     requireRevision(row, expectedRevision, 'Load it again to check it.');
     const graph = graphOf(row);
     const saved = await this.prisma.automationEmailRevision.findMany({
       where: { id: { in: revisionIds(graph) }, publicationId, automationId: row.id },
-      select: { stepId: true, subject: true, design: true, source: true },
+      select: { id: true, stepId: true, source: true },
     });
     const byStep = new Map(saved.map((email) => [email.stepId, email]));
     return { row, graph, emails: emailSteps(graph).flatMap((step) => byStep.get(step.id) ?? []) };

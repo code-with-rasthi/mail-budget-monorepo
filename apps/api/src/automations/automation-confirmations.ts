@@ -3,27 +3,39 @@ import { apiError } from '../common/errors.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { queuedWelcomes, recentSignups } from './automation-audience.js';
 import type { PreflightIntent } from './automation-drafts.schemas.js';
+import { renderInputs } from './automation-readiness.service.js';
 import type { WorkflowGraph } from './workflow.schemas.js';
 
 type Tx = Prisma.TransactionClient;
 
 export const CONFIRMATION_MINUTES = 15;
 
-/** Everything about readers and the old welcome email that a confirmation holds on to. */
-export async function audienceSnapshot(tx: Tx, publicationId: string, graph: WorkflowGraph, since: Date) {
+/**
+ * Everything about readers and the old welcome email that a confirmation holds on to.
+ * Going through the readers takes time, so only the lists named in `needed` are read.
+ */
+export async function audienceSnapshot(
+  tx: Tx,
+  publicationId: string,
+  graph: WorkflowGraph,
+  since: Date,
+  needed: { queued: boolean; recent: boolean },
+) {
   const settings = await tx.emailSettings.findUnique({
     where: { publicationId },
     select: { welcomeEmailEnabled: true, welcomeEmailRevision: true },
   });
   const signup = graph.trigger.type === 'SIGNUP';
   const segmentId = graph.audience.type === 'SEGMENT' ? graph.audience.segmentId : null;
+  const welcomeEnabled = settings?.welcomeEmailEnabled ?? false;
   return {
-    welcomeEnabled: settings?.welcomeEmailEnabled ?? false,
+    welcomeEnabled,
     welcomeRevision: settings?.welcomeEmailRevision ?? 0,
-    queued: await queuedWelcomes(tx, publicationId),
+    /** Null when there is no welcome email to replace. */
+    queued: needed.queued && signup && welcomeEnabled ? await queuedWelcomes(tx, publicationId) : null,
     /** Only a signup automation can take in the signups of the last 30 days. */
     recent:
-      signup && (graph.audience.type === 'EVERYONE' || segmentId)
+      needed.recent && signup && (graph.audience.type === 'EVERYONE' || segmentId)
         ? await recentSignups(tx, publicationId, segmentId, since)
         : null,
   };
@@ -36,8 +48,8 @@ export async function audienceSnapshot(tx: Tx, publicationId: string, graph: Wor
  *
  * The recent signups only matter when they are included, and the queued welcome emails
  * only when they would be canceled. `liveVersionId` is still always null; compare it here
- * once automations have live versions. Sender, plan, tracking and references are not part of
- * a confirmation: check them again.
+ * once automations have live versions. What can change without the draft changing is not
+ * part of a confirmation: call AutomationReadinessService.check again as well.
  */
 export async function requireConfirmation(
   tx: Tx,
@@ -68,24 +80,27 @@ export async function requireConfirmation(
       currentRevision: automation.revision,
     });
 
-  const current = await audienceSnapshot(
-    tx, publicationId, automation.draftGraph as unknown as WorkflowGraph, confirmation.lookbackStart,
-  );
+  const { digest: renderDigest } = await renderInputs(tx, publicationId);
+  if (renderDigest !== confirmation.renderDigest)
+    throw stale('Your publication’s name, logo or address changed since you checked. Check the automation again.');
+  const recent = choice.audience === 'INCLUDE_LAST_30_DAYS';
+  const queued = choice.welcomePolicy === 'REPLACE';
+  const graph = automation.draftGraph as unknown as WorkflowGraph;
+  const current = await audienceSnapshot(tx, publicationId, graph, confirmation.lookbackStart, { queued, recent });
   if (
     current.welcomeEnabled !== confirmation.welcomeEnabled ||
     current.welcomeRevision !== confirmation.welcomeRevision ||
-    (choice.welcomePolicy === 'REPLACE' && current.queued.digest !== confirmation.queuedDigest) ||
-    (choice.audience === 'INCLUDE_LAST_30_DAYS' &&
-      (!current.recent || current.recent.digest !== confirmation.eligibleDigest))
+    (queued && (current.queued?.digest ?? null) !== confirmation.queuedDigest) ||
+    (recent && (!current.recent || current.recent.digest !== confirmation.eligibleDigest))
   )
     throw stale('Your readers or your welcome email changed since you checked. Check the automation again.', {
       welcomeEnabled: current.welcomeEnabled,
-      queuedWelcomes: current.queued.count,
+      queuedWelcomes: current.queued?.count ?? null,
       eligibleRecent: current.recent?.eligible ?? null,
       alreadyWelcomed: current.recent?.alreadyWelcomed ?? null,
     });
   return confirmation;
 }
 
-const stale = (message: string, details?: Record<string, unknown>) =>
+export const stale = (message: string, details?: Record<string, unknown>) =>
   apiError(409, 'preflight_stale', message, undefined, details);
