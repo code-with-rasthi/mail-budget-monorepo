@@ -123,6 +123,12 @@ enum WelcomeEmailStatus {
   CANCELED // unsubscribed, switched off or publication deleted before it was sent
 }
 
+enum AutomationState {
+  DRAFT // never turned on
+  ON
+  OFF
+}
+
 enum EmailEventType {
   DELIVERED
   OPENED
@@ -351,6 +357,8 @@ model Publication {
   readerCheckouts ReaderCheckout[]
   readerSubscriptions ReaderSubscription[]
   readerPayments  ReaderPayment[]
+  automations     Automation[]
+  automationCommands AutomationCommand[]
 
   @@map("publications")
 }
@@ -1673,4 +1681,67 @@ model ReaderPayment {
   @@index([publicationId, invoicedAt])
   @@index([subscriptionId, invoicedAt])
   @@map("reader_payments")
+}
+
+// ─── Automations ─────────────────────────────────────────────────────────────
+
+/// An email workflow. `draftGraph` is the editable graph; it points at email revisions by id.
+model Automation {
+  id               String          @id @default(uuid(7)) @db.Uuid
+  publicationId    String          @map("publication_id") @db.Uuid
+  name             String          @db.VarChar(120)
+  state            AutomationState @default(DRAFT)
+  revision         Int             @default(1) // optimistic lock: +1 on every change
+  draftGraph       Json            @map("draft_graph")
+  firstActivatedAt DateTime?       @map("first_activated_at") @db.Timestamptz(3) // null = never published
+  createdById      String?         @map("created_by_id") @db.Uuid // audit only, no FK
+  updatedById      String?         @map("updated_by_id") @db.Uuid // audit only, no FK
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt        DateTime?       @map("deleted_at") @db.Timestamptz(3)
+
+  publication    Publication               @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  emailRevisions AutomationEmailRevision[]
+
+  @@unique([publicationId, id])
+  @@index([publicationId, deletedAt, updatedAt, id])
+  @@map("automations")
+}
+
+/// One saved version of one email step. Rows are never updated: every save adds one.
+model AutomationEmailRevision {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  publicationId String   @map("publication_id") @db.Uuid
+  automationId  String   @map("automation_id") @db.Uuid
+  stepId        String   @map("step_id") @db.VarChar(64) // stable step id in the graph
+  revision      Int // counts up per step
+  design        Json // detached { name, body, email }
+  subject       String // copies of the fields in design.email.root.props
+  preheader     String
+  source        Json? // where a copy came from: { type, id }; null when written here
+  createdById   String?  @map("created_by_id") @db.Uuid // audit only, no FK
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  automation Automation @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([publicationId, automationId, stepId, id])
+  @@unique([automationId, stepId, revision])
+  @@map("automation_email_revisions")
+}
+
+/// The answer to a request with an Idempotency-Key, saved in the same transaction as its change.
+model AutomationCommand {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  publicationId String   @map("publication_id") @db.Uuid
+  actorId       String   @map("actor_id") @db.Uuid // no FK
+  operation     String   @db.VarChar(40)
+  key           String   @db.VarChar(200)
+  fingerprint   String   @db.Char(64) // SHA-256 of the request; the same key with another request is refused
+  result        Json? // set before the transaction commits; never holds reader data
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@unique([publicationId, actorId, operation, key])
+  @@map("automation_commands")
 }
