@@ -45,7 +45,6 @@ describe('automation starter fixtures & real NewsletterRenderer contract', () =>
 
         const validation = validateEmailDesign(doc.design, step.id);
         if (key === 'send-free-gift') {
-          // Gift starter must require publisher configuration, never ship a fake link.
           expect(validation.valid).toBe(false);
           expect(validation.issues).toEqual([
             expect.objectContaining({
@@ -70,6 +69,80 @@ describe('automation starter fixtures & real NewsletterRenderer contract', () =>
       }
     },
   );
+
+  it('configures exact triggers, waits, branches and CTA destinations across all six starters', () => {
+    const welcome = createWorkflowStarter('welcome-new-readers', starterPub);
+    expect(welcome.graph.trigger).toEqual({ type: 'SIGNUP' });
+    expect(
+      welcome.graph.steps
+        .filter((s) => s.type === 'WAIT')
+        .map((s) => ({ id: s.id, amount: s.amount, unit: s.unit })),
+    ).toEqual([
+      { id: 'wait_1', amount: 2, unit: 'DAY' },
+      { id: 'wait_2', amount: 3, unit: 'DAY' },
+    ]);
+    expect(validateEmailDesign(welcome.emails.email_2.design).linkChecks).toEqual([
+      { url: 'https://northstar.mailbudget.app/', blockId: 'bs-cta', status: 'unverified' },
+    ]);
+
+    const paid = createWorkflowStarter('thank-new-paid-readers', starterPub);
+    expect(paid.graph.trigger).toEqual({ type: 'STARTS_PAYING', planId: null });
+    expect(paid.graph.steps.map((s) => s.type)).toEqual(['EMAIL', 'END']);
+
+    const quiet = createWorkflowStarter('win-back-quiet-readers', starterPub);
+    expect(quiet.graph.trigger).toEqual({ type: 'QUIET', days: 30 });
+    expect(quiet.graph.steps).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'wait_1', type: 'WAIT', amount: 7, unit: 'DAY' }),
+        expect.objectContaining({
+          id: 'check_1',
+          type: 'CHECK',
+          rule: { type: 'OPENED', emailStepId: 'email_1', waitStepId: 'wait_1' },
+          yes: null,
+          no: 'email_2',
+        }),
+      ]),
+    );
+
+    // Upgrade starter checks PAID before each email and points CTAs to /subscribe/plan.
+    const upgrade = createWorkflowStarter('turn-free-into-paid', starterPub);
+    expect(upgrade.graph.trigger).toEqual({ type: 'FREE_OPEN_THRESHOLD', count: 5 });
+    expect(upgrade.graph.first).toBe('check_free_1');
+    expect(upgrade.graph.steps).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'check_free_1', type: 'CHECK', rule: { type: 'PAID', planId: null }, yes: null, no: 'email_1' }),
+        expect.objectContaining({ id: 'wait_1', type: 'WAIT', amount: 4, unit: 'DAY' }),
+        expect.objectContaining({ id: 'check_free_2', type: 'CHECK', rule: { type: 'PAID', planId: null }, yes: null, no: 'email_2' }),
+      ]),
+    );
+    expect(validateEmailDesign(upgrade.emails.email_1.design).linkChecks).toEqual([
+      { url: 'https://northstar.mailbudget.app/subscribe/plan', blockId: 'up1-cta', status: 'unverified' },
+    ]);
+    expect(validateEmailDesign(upgrade.emails.email_2.design).linkChecks).toEqual([
+      { url: 'https://northstar.mailbudget.app/subscribe/plan', blockId: 'up2-cta', status: 'unverified' },
+    ]);
+
+    // Without a site URL, upgrade CTAs stay blank and require configuration rather than pointing at a fake URL.
+    const upgradeNoSite = createWorkflowStarter('turn-free-into-paid', { name: publication.name });
+    expect(validateEmailDesign(upgradeNoSite.emails.email_1.design).issues).toEqual([
+      expect.objectContaining({ code: 'blank_button_link' }),
+    ]);
+
+    const gift = createWorkflowStarter('send-free-gift', starterPub);
+    expect(gift.graph.trigger).toEqual({
+      type: 'FORM_SUBMITTED',
+      formId: null,
+      emailFieldId: null,
+      consentFieldId: null,
+    });
+    expect(gift.requiresConfiguration).toBe(true);
+
+    const anniv = createWorkflowStarter('celebrate-one-year', starterPub);
+    expect(anniv.graph.trigger).toEqual({
+      type: 'SPECIAL_DATE',
+      occasion: 'SIGNUP_ANNIVERSARY',
+    });
+  });
 
   it.each(EMAIL_STARTER_KEYS)(
     'standalone email starter "%s" validates and renders through the real renderer',

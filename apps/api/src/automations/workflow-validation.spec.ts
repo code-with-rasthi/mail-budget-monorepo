@@ -11,6 +11,7 @@ import {
 import {
   validateDraftWorkflow,
   validateEmailDesign,
+  validateEmailDesignDraft,
   validatePublishWorkflow,
   validateTriggerAvailability,
 } from './workflow-validation.js';
@@ -33,6 +34,15 @@ function baseGraph(overrides: Partial<WorkflowGraph> = {}): WorkflowGraph {
     ],
     ...overrides,
   };
+}
+
+function starterDesign() {
+  return structuredClone(
+    createWorkflowStarter('welcome-new-readers', {
+      name: 'Morning Paper',
+      siteUrl: 'https://morning.mailbudget.app',
+    }).emails.email_1.design,
+  );
 }
 
 describe('workflow draft & publish validation', () => {
@@ -63,6 +73,30 @@ describe('workflow draft & publish validation', () => {
         );
       }
     }
+  });
+
+  it('normalizes uppercase UUIDs and accepts uppercase HTTPS tracked links including /help/unsubscribe-options', () => {
+    const upper = '01900000-0000-7000-8000-0000000000AB';
+    const draft = validateDraftWorkflow(
+      baseGraph({
+        trigger: {
+          type: 'LINK_CLICKED',
+          url: 'HTTPS://news.publinn.test/help/unsubscribe-options',
+          sendId: upper,
+          postId: upper,
+        },
+        audience: { type: 'SEGMENT', segmentId: upper },
+      }),
+    );
+    expect(draft.valid).toBe(true);
+    expect(draft.graph?.audience).toEqual({
+      type: 'SEGMENT',
+      segmentId: upper.toLowerCase(),
+    });
+    expect(draft.graph?.trigger).toMatchObject({
+      sendId: upper.toLowerCase(),
+      postId: upper.toLowerCase(),
+    });
   });
 
   it('allows incomplete blank drafts in draft validation but rejects them at publish', () => {
@@ -103,58 +137,67 @@ describe('workflow draft & publish validation', () => {
       stepId: 'wh1',
     });
 
-    const withExtraField = { ...baseGraph(), extraField: true };
-    expect(validateDraftWorkflow(withExtraField).valid).toBe(false);
+    expect(validateDraftWorkflow({ ...baseGraph(), extraField: true }).valid).toBe(
+      false,
+    );
   });
 
-  it('rejects unsafe URLs and bad times/dates even in drafts', () => {
-    const jsLink = {
-      ...baseGraph(),
-      trigger: { type: 'LINK_CLICKED', url: 'javascript:alert(1)' },
-    };
-    expect(validateDraftWorkflow(jsLink).valid).toBe(false);
+  it('rejects unsafe URLs, over-2000-char tracked links and bad times/dates even in drafts', () => {
+    expect(
+      validateDraftWorkflow({
+        ...baseGraph(),
+        trigger: { type: 'LINK_CLICKED', url: 'javascript:alert(1)' },
+      }).valid,
+    ).toBe(false);
 
-    const unsubLink = {
-      ...baseGraph(),
-      trigger: {
-        type: 'LINK_CLICKED',
-        url: 'https://news.publinn.test/unsubscribe?token=abc',
-      },
-    };
-    expect(validateDraftWorkflow(unsubLink).valid).toBe(false);
-
-    const badLocalTime = {
-      ...baseGraph(),
-      first: 'w1',
-      steps: [
-        {
-          id: 'w1',
-          type: 'WAIT',
-          amount: 1,
-          unit: 'DAY',
-          localTime: '25:99',
-          next: 'e1',
+    expect(
+      validateDraftWorkflow({
+        ...baseGraph(),
+        trigger: {
+          type: 'LINK_CLICKED',
+          url: 'https://news.publinn.test/unsubscribe?token=abc',
         },
-        { id: 'e1', type: 'EMAIL', emailRevisionId: REV_1, next: null },
-      ],
-    };
-    expect(validateDraftWorkflow(badLocalTime).valid).toBe(false);
+      }).valid,
+    ).toBe(false);
 
-    const unsupportedDateOccasion = {
-      ...baseGraph(),
-      trigger: { type: 'SPECIAL_DATE', occasion: 'BIRTHDAY' },
-    };
-    expect(validateDraftWorkflow(unsupportedDateOccasion).valid).toBe(false);
+    expect(
+      validateDraftWorkflow({
+        ...baseGraph(),
+        trigger: {
+          type: 'LINK_CLICKED',
+          url: `https://news.publinn.test/${'a'.repeat(2000)}`,
+        },
+      }).valid,
+    ).toBe(false);
 
-    const badWaitMax = {
-      ...baseGraph(),
-      first: 'w1',
-      steps: [
-        { id: 'w1', type: 'WAIT', amount: 100, unit: 'WEEK', next: 'e1' },
-        { id: 'e1', type: 'EMAIL', emailRevisionId: REV_1, next: null },
-      ],
-    };
-    expect(validateDraftWorkflow(badWaitMax).valid).toBe(false);
+    expect(
+      validateDraftWorkflow({
+        ...baseGraph(),
+        first: 'w1',
+        steps: [
+          { id: 'w1', type: 'WAIT', amount: 1, unit: 'DAY', localTime: '25:99', next: 'e1' },
+          { id: 'e1', type: 'EMAIL', emailRevisionId: REV_1, next: null },
+        ],
+      }).valid,
+    ).toBe(false);
+
+    expect(
+      validateDraftWorkflow({
+        ...baseGraph(),
+        trigger: { type: 'SPECIAL_DATE', occasion: 'BIRTHDAY' },
+      }).valid,
+    ).toBe(false);
+
+    expect(
+      validateDraftWorkflow({
+        ...baseGraph(),
+        first: 'w1',
+        steps: [
+          { id: 'w1', type: 'WAIT', amount: 100, unit: 'WEEK', next: 'e1' },
+          { id: 'e1', type: 'EMAIL', emailRevisionId: REV_1, next: null },
+        ],
+      }).valid,
+    ).toBe(false);
   });
 
   it('rejects duplicate step IDs and size limits in draft and publish', () => {
@@ -191,9 +234,7 @@ describe('workflow draft & publish validation', () => {
   it('rejects undefined successors, unreachable steps, and graphs with no actions', () => {
     const badNext = validatePublishWorkflow(
       baseGraph({
-        steps: [
-          { id: 'e1', type: 'EMAIL', emailRevisionId: REV_1, next: 'missing' },
-        ],
+        steps: [{ id: 'e1', type: 'EMAIL', emailRevisionId: REV_1, next: 'missing' }],
       }),
     );
     expect(badNext.valid).toBe(false);
@@ -234,7 +275,7 @@ describe('workflow draft & publish validation', () => {
     );
   });
 
-  it('rejects cycles (direct self-loop and multi-step cycle)', () => {
+  it('rejects cycles and enforces max 10 nested checks per path', () => {
     const selfLoop = validatePublishWorkflow(
       baseGraph({
         steps: [{ id: 'e1', type: 'EMAIL', emailRevisionId: REV_1, next: 'e1' }],
@@ -250,13 +291,7 @@ describe('workflow draft & publish validation', () => {
         steps: [
           { id: 'e1', type: 'EMAIL', emailRevisionId: REV_1, next: 'w1' },
           { id: 'w1', type: 'WAIT', amount: 2, unit: 'DAY', next: 'c1' },
-          {
-            id: 'c1',
-            type: 'CHECK',
-            rule: { type: 'PAID', planId: null },
-            yes: 'e1',
-            no: 'end',
-          },
+          { id: 'c1', type: 'CHECK', rule: { type: 'PAID', planId: null }, yes: 'e1', no: 'end' },
           { id: 'end', type: 'END' },
         ],
       }),
@@ -265,9 +300,7 @@ describe('workflow draft & publish validation', () => {
     expect(multiCycle.issues).toContainEqual(
       expect.objectContaining({ code: 'cycle_detected', stepId: 'c1' }),
     );
-  });
 
-  it('enforces max 10 nested checks per path', () => {
     const checks = Array.from({ length: MAX_NESTED_CHECKS + 1 }, (_, i) => ({
       id: `c${i}`,
       type: 'CHECK' as const,
@@ -275,7 +308,7 @@ describe('workflow draft & publish validation', () => {
       yes: i < MAX_NESTED_CHECKS ? `c${i + 1}` : 'e1',
       no: null,
     }));
-    const res = validatePublishWorkflow(
+    const nested = validatePublishWorkflow(
       baseGraph({
         first: 'c0',
         steps: [
@@ -284,8 +317,8 @@ describe('workflow draft & publish validation', () => {
         ],
       }),
     );
-    expect(res.valid).toBe(false);
-    expect(res.issues).toContainEqual(
+    expect(nested.valid).toBe(false);
+    expect(nested.issues).toContainEqual(
       expect.objectContaining({
         code: 'too_many_nested_checks',
         stepId: `c${MAX_NESTED_CHECKS}`,
@@ -293,108 +326,63 @@ describe('workflow draft & publish validation', () => {
     );
   });
 
-  it('requires engagement checks to reference an email on every incoming path and validates wait binding', () => {
-    // Email e1 only on the YES branch of c0, skipped on NO branch -> c1 cannot check OPENED e1.
+  it('validates engagement check dominance, wait bindings and preserves __proto__ step IDs safely', () => {
     const partialPath = validatePublishWorkflow(
       baseGraph({
         first: 'c0',
         steps: [
-          {
-            id: 'c0',
-            type: 'CHECK',
-            rule: { type: 'PAID', planId: null },
-            yes: 'e1',
-            no: 'c1',
-          },
+          { id: 'c0', type: 'CHECK', rule: { type: 'PAID', planId: null }, yes: 'e1', no: 'c1' },
           { id: 'e1', type: 'EMAIL', emailRevisionId: REV_1, next: 'c1' },
-          {
-            id: 'c1',
-            type: 'CHECK',
-            rule: { type: 'OPENED', emailStepId: 'e1' },
-            yes: null,
-            no: 'e2',
-          },
+          { id: 'c1', type: 'CHECK', rule: { type: 'OPENED', emailStepId: 'e1' }, yes: null, no: 'e2' },
           { id: 'e2', type: 'EMAIL', emailRevisionId: REV_2, next: null },
         ],
       }),
     );
     expect(partialPath.valid).toBe(false);
     expect(partialPath.issues).toContainEqual(
-      expect.objectContaining({
-        code: 'check_email_not_on_all_paths',
-        stepId: 'c1',
-      }),
+      expect.objectContaining({ code: 'check_email_not_on_all_paths', stepId: 'c1' }),
     );
 
-    // Wait before email cannot be bound as wait window for that email.
     const waitBeforeEmail = validatePublishWorkflow(
       baseGraph({
         first: 'w0',
         steps: [
           { id: 'w0', type: 'WAIT', amount: 1, unit: 'DAY', next: 'e1' },
           { id: 'e1', type: 'EMAIL', emailRevisionId: REV_1, next: 'c1' },
-          {
-            id: 'c1',
-            type: 'CHECK',
-            rule: { type: 'OPENED', emailStepId: 'e1', waitStepId: 'w0' },
-            yes: null,
-            no: 'e2',
-          },
+          { id: 'c1', type: 'CHECK', rule: { type: 'OPENED', emailStepId: 'e1', waitStepId: 'w0' }, yes: null, no: 'e2' },
           { id: 'e2', type: 'EMAIL', emailRevisionId: REV_2, next: null },
         ],
       }),
     );
     expect(waitBeforeEmail.valid).toBe(false);
     expect(waitBeforeEmail.issues).toContainEqual(
-      expect.objectContaining({
-        code: 'check_wait_not_after_email',
-        stepId: 'c1',
-      }),
+      expect.objectContaining({ code: 'check_wait_not_after_email', stepId: 'c1' }),
     );
 
-    // Derives the single immediately preceding wait automatically when waitStepId is omitted.
-    const derived = validatePublishWorkflow(
+    // Step ID "__proto__" must keep its wait binding without touching Object.prototype.
+    const protoCheck = validatePublishWorkflow(
       baseGraph({
         first: 'e1',
         steps: [
           { id: 'e1', type: 'EMAIL', emailRevisionId: REV_1, next: 'w1' },
-          { id: 'w1', type: 'WAIT', amount: 3, unit: 'DAY', next: 'c1' },
-          {
-            id: 'c1',
-            type: 'CHECK',
-            rule: { type: 'CLICKED', emailStepId: 'e1', linkUrl: null },
-            yes: null,
-            no: 'e2',
-          },
+          { id: 'w1', type: 'WAIT', amount: 3, unit: 'DAY', next: '__proto__' },
+          { id: '__proto__', type: 'CHECK', rule: { type: 'CLICKED', emailStepId: 'e1', linkUrl: null }, yes: null, no: 'e2' },
           { id: 'e2', type: 'EMAIL', emailRevisionId: REV_2, next: null },
         ],
       }),
     );
-    expect(derived.valid).toBe(true);
-    expect(derived.waitBindings).toEqual({ c1: 'w1' });
+    expect(protoCheck.valid).toBe(true);
+    expect(protoCheck.waitBindings.get('__proto__')).toBe('w1');
 
-    // Ambiguous multiple incoming waits without explicit waitStepId fails.
     const ambiguous = validatePublishWorkflow(
       baseGraph({
         first: 'e1',
         steps: [
           { id: 'e1', type: 'EMAIL', emailRevisionId: REV_1, next: 'c0' },
-          {
-            id: 'c0',
-            type: 'CHECK',
-            rule: { type: 'PAID', planId: null },
-            yes: 'w1',
-            no: 'w2',
-          },
+          { id: 'c0', type: 'CHECK', rule: { type: 'PAID', planId: null }, yes: 'w1', no: 'w2' },
           { id: 'w1', type: 'WAIT', amount: 1, unit: 'DAY', next: 'c1' },
           { id: 'w2', type: 'WAIT', amount: 2, unit: 'DAY', next: 'c1' },
-          {
-            id: 'c1',
-            type: 'CHECK',
-            rule: { type: 'OPENED', emailStepId: 'e1' },
-            yes: null,
-            no: 'e2',
-          },
+          { id: 'c1', type: 'CHECK', rule: { type: 'OPENED', emailStepId: 'e1' }, yes: null, no: 'e2' },
           { id: 'e2', type: 'EMAIL', emailRevisionId: REV_2, next: null },
         ],
       }),
@@ -406,59 +394,171 @@ describe('workflow draft & publish validation', () => {
   });
 
   it('refuses unbuilt triggers and unapproved form confirmation at preflight', () => {
-    const formIssues = validateTriggerAvailability(
-      {
-        type: 'FORM_SUBMITTED',
-        formId: REV_1,
-        emailFieldId: 'email',
-        consentFieldId: 'agree',
-      },
-      { formConfirmationEnabled: false, enabledTriggers: new Set() },
-    );
-    expect(formIssues).toEqual([
-      expect.objectContaining({ code: 'form_identity_unavailable' }),
-    ]);
+    expect(
+      validateTriggerAvailability(
+        { type: 'FORM_SUBMITTED', formId: REV_1, emailFieldId: 'email', consentFieldId: 'agree' },
+        { formConfirmationEnabled: false, enabledTriggers: new Set() },
+      ),
+    ).toEqual([expect.objectContaining({ code: 'form_identity_unavailable' })]);
 
-    const signupIssues = validateTriggerAvailability(
-      { type: 'SIGNUP' },
-      { formConfirmationEnabled: false, enabledTriggers: new Set() },
-    );
-    expect(signupIssues).toEqual([
-      expect.objectContaining({ code: 'trigger_unavailable' }),
-    ]);
+    expect(
+      validateTriggerAvailability(
+        { type: 'SIGNUP' },
+        { formConfirmationEnabled: false, enabledTriggers: new Set() },
+      ),
+    ).toEqual([expect.objectContaining({ code: 'trigger_unavailable' })]);
   });
 
-  it('requires subject, preview text, content, and configured buttons while leaving external links unverified', () => {
-    const starter = createWorkflowStarter('welcome-new-readers', {
-      name: 'Morning Paper',
-      siteUrl: 'https://morning.mailbudget.app',
-    });
-    const email2 = structuredClone(starter.emails.email_2.design);
-    const ok = validateEmailDesign(email2, 'email_2');
-    expect(ok.valid).toBe(true);
-    expect(ok.linkChecks).toContainEqual(
-      expect.objectContaining({
-        url: 'https://morning.mailbudget.app/',
-        status: 'unverified',
-      }),
+  it('inspects rich-text anchors, inline content, social profiles and video URLs in draft and publish', () => {
+    // Rich-text javascript: anchor (raw and entity-encoded) fails even in draft.
+    const unsafeBody = starterDesign();
+    unsafeBody.body.content = [
+      {
+        type: 'BodyText',
+        props: {
+          id: 't1',
+          html: '<p>Read <a href="javascript:alert(1)">here</a> and <a href="&#106;avascript:alert(2)">there</a></p>',
+          style: {},
+        },
+      },
+    ];
+    expect(validateEmailDesignDraft(unsafeBody, 'e1').issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: 'unsafe_link', stepId: 'e1', path: 'body.blocks.t1.html' }),
+      ]),
     );
 
-    email2.email.root.props.subject = '   ';
-    email2.email.root.props.preheader = '';
-    const missing = validateEmailDesign(email2, 'email_2');
-    expect(missing.valid).toBe(false);
-    expect(missing.issues).toEqual(
+    // Rich-text https anchor, EmailText inlineContent anchor, social profile and YouTube video appear in linkChecks as unverified.
+    const rich = starterDesign();
+    rich.body.content = [
+      {
+        type: 'BodyText',
+        props: { id: 't2', html: '<p>See <a href="https://docs.publinn.test/start">guide</a></p>', style: {} },
+      },
+      {
+        type: 'BodyVideo',
+        props: { id: 'v1', url: 'https://youtu.be/dQw4w9WgXcQ', thumbnail: '', title: 'Intro', style: {} },
+      },
+    ];
+    rich.email.content.splice(
+      1,
+      0,
+      {
+        type: 'EmailText',
+        props: {
+          id: 'et1',
+          text: '',
+          inlineContent: { html: '<p><a href="https://blog.publinn.test/note">Note</a></p>' },
+          style: {},
+        },
+      },
+      {
+        type: 'EmailSocialLinks',
+        props: {
+          id: 'soc1',
+          display: 'Icons only',
+          iconTone: 'Dark',
+          iconSize: 16,
+          profiles: { x: 'https://x.com/publinn' },
+          style: {},
+        },
+      },
+    );
+    const ok = validateEmailDesign(rich, 'e1');
+    expect(ok.valid, JSON.stringify(ok.issues)).toBe(true);
+    expect(ok.linkChecks).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({
-          code: 'subject_required',
-          stepId: 'email_2',
-          path: 'email.root.props.subject',
-        }),
-        expect.objectContaining({
-          code: 'preheader_required',
-          stepId: 'email_2',
-          path: 'email.root.props.preheader',
-        }),
+        { url: 'https://docs.publinn.test/start', blockId: 't2', status: 'unverified' },
+        { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', blockId: 'v1', status: 'unverified' },
+        { url: 'https://blog.publinn.test/note', blockId: 'et1', status: 'unverified' },
+        { url: 'https://x.com/publinn', blockId: 'soc1', status: 'unverified' },
+      ]),
+    );
+
+    // Unsafe social profile & unsafe video URL fail even in drafts; non-YouTube video fails publish.
+    const badSocial = starterDesign();
+    badSocial.email.content.splice(1, 0, {
+      type: 'EmailSocialLinks',
+      props: {
+        id: 'soc-bad',
+        display: 'Text only',
+        iconTone: 'Dark',
+        iconSize: 16,
+        profiles: { x: 'javascript:alert(1)' },
+        style: {},
+      },
+    });
+    expect(validateEmailDesignDraft(badSocial).valid).toBe(false);
+
+    const badVideo = starterDesign();
+    badVideo.body.content.push({
+      type: 'BodyVideo',
+      props: { id: 'v-bad', url: 'javascript:alert(1)', thumbnail: '', title: 'Bad', style: {} },
+    });
+    expect(validateEmailDesignDraft(badVideo).valid).toBe(false);
+
+    const nonYoutube = starterDesign();
+    nonYoutube.body.content = [
+      { type: 'BodyVideo', props: { id: 'v-vimeo', url: 'https://vimeo.com/123', thumbnail: '', title: 'V', style: {} } },
+    ];
+    expect(validateEmailDesignDraft(nonYoutube).valid).toBe(true);
+    expect(validateEmailDesign(nonYoutube).issues).toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: 'invalid_video_url' })]),
+    );
+  });
+
+  it('rejects &nbsp;-only or hidden-only bodies, follows inlineContent precedence, and ignores hidden blank buttons', () => {
+    // &nbsp;-only BodyText fails empty_body.
+    const nbspOnly = starterDesign();
+    nbspOnly.body.content = [
+      { type: 'BodyText', props: { id: 'nb', html: '<p>&nbsp; &#160; &#8203;</p>', style: {} } },
+    ];
+    expect(validateEmailDesign(nbspOnly).issues).toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: 'empty_body' })]),
+    );
+
+    // EmailText inlineContent takes precedence over plain text: empty inlineContent + non-empty text is empty.
+    const inlineEmpty = starterDesign();
+    inlineEmpty.body.content = [];
+    inlineEmpty.email.content.splice(1, 0, {
+      type: 'EmailText',
+      props: { id: 'et-empty', text: 'Ignored fallback', inlineContent: { html: '<p>&nbsp;</p>' }, style: {} },
+    });
+    expect(validateEmailDesign(inlineEmpty).issues).toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: 'empty_body' })]),
+    );
+
+    // Hidden header section text does NOT count as content, and a hidden blank button does NOT block.
+    const hiddenHeader = starterDesign();
+    hiddenHeader.email.root.props.showHeader = false;
+    hiddenHeader.email.root.props.headerSectionId = 'hdr-hidden';
+    hiddenHeader.email.content.unshift({
+      type: 'EmailSection',
+      props: {
+        id: 'hdr-hidden',
+        style: {},
+        content: [
+          { type: 'EmailText', props: { id: 'hdr-text', text: 'Hidden copy', style: {} } },
+          { type: 'EmailButton', props: { id: 'hdr-btn', style: { url: '' } } },
+        ],
+      },
+    });
+    // With visible body content present, hidden blank button must NOT trigger blank_button_link.
+    expect(validateEmailDesign(hiddenHeader).valid).toBe(true);
+    // With body cleared, hidden header text must NOT satisfy empty_body.
+    hiddenHeader.body.content = [];
+    const emptyWithHidden = validateEmailDesign(hiddenHeader);
+    expect(emptyWithHidden.issues.map((i) => i.code)).toContain('empty_body');
+    expect(emptyWithHidden.issues.map((i) => i.code)).not.toContain('blank_button_link');
+
+    // Missing subject and preheader report step-specific issues.
+    const missingMeta = starterDesign();
+    missingMeta.email.root.props.subject = '   ';
+    missingMeta.email.root.props.preheader = '';
+    expect(validateEmailDesign(missingMeta, 'email_3').issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: 'subject_required', stepId: 'email_3' }),
+        expect.objectContaining({ code: 'preheader_required', stepId: 'email_3' }),
       ]),
     );
   });

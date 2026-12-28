@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { pageQuerySchema } from '../common/pagination.js';
 import { isSafeUrl } from '../documents/safe-url.js';
+import {
+  MAX_TRACKED_LINK_LENGTH,
+  eligibleLink,
+} from '../email/email-events.service.js';
 
 export const WORKFLOW_SCHEMA_VERSION = 1 as const;
 export const MAX_WORKFLOW_STEPS = 100;
@@ -18,7 +22,9 @@ export const WORKFLOW_DEFAULTS = {
   freeOpenThreshold: 5,
 } as const;
 
-export const stepIdSchema = z
+const uuid = () => z.uuid().toLowerCase();
+
+const stepIdSchema = z
   .string()
   .trim()
   .min(1, 'Step id is required')
@@ -28,31 +34,16 @@ export const stepIdSchema = z
     'Step id may contain only letters, numbers, hyphens and underscores',
   );
 
-export const localTimeSchema = z
+const localTimeSchema = z
   .string()
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use 24-hour HH:MM time (00:00 to 23:59)');
 
-/** Matches eligibleLink in email-events.service.ts: safe http(s) URL, never an unsubscribe link. */
-export function isEligibleTrackedHttpUrl(value: string): boolean {
-  const source = value.trim();
-  if (!source || source.length > 2048 || !isSafeUrl(source)) return false;
-  if (!/^https?:\/\/[^/\s]+/i.test(source)) return false;
-  try {
-    const parsed = new URL(source);
-    if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname)
-      return false;
-    return !/^\/(v1\/public\/)?unsubscribe(\/|$)/i.test(parsed.pathname);
-  } catch {
-    return false;
-  }
-}
-
-export const safeTrackedUrlSchema = z
+const safeTrackedUrlSchema = z
   .string()
   .trim()
-  .max(2048, 'URL is too long')
+  .max(MAX_TRACKED_LINK_LENGTH, `URL must be at most ${MAX_TRACKED_LINK_LENGTH} characters`)
   .refine(
-    isEligibleTrackedHttpUrl,
+    (v) => isSafeUrl(v) && eligibleLink(v) === v,
     'Use a valid http(s) URL that is not an unsubscribe link',
   );
 
@@ -62,68 +53,39 @@ export const triggerSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('SIGNUP') }),
   z.strictObject({
     type: z.literal('FORM_SUBMITTED'),
-    formId: z.uuid().nullable(),
+    formId: uuid().nullable(),
     emailFieldId: formFieldIdSchema.nullable().optional(),
     consentFieldId: formFieldIdSchema.nullable().optional(),
   }),
-  z.strictObject({
-    type: z.literal('SEGMENT_JOINED'),
-    segmentId: z.uuid().nullable(),
-  }),
+  z.strictObject({ type: z.literal('SEGMENT_JOINED'), segmentId: uuid().nullable() }),
   z.strictObject({
     type: z.literal('LINK_CLICKED'),
     url: safeTrackedUrlSchema.nullable(),
-    sendId: z.uuid().nullable().optional(),
-    postId: z.uuid().nullable().optional(),
+    sendId: uuid().nullable().optional(),
+    postId: uuid().nullable().optional(),
   }),
-  z.strictObject({
-    type: z.literal('QUIET'),
-    days: z.number().int().min(1).max(365),
-  }),
-  z.strictObject({
-    type: z.literal('SPECIAL_DATE'),
-    occasion: z.literal('SIGNUP_ANNIVERSARY'),
-  }),
-  z.strictObject({
-    type: z.literal('STARTS_PAYING'),
-    planId: z.uuid().nullable(),
-  }),
-  z.strictObject({
-    type: z.literal('STOPS_PAYING'),
-    planId: z.uuid().nullable(),
-  }),
+  z.strictObject({ type: z.literal('QUIET'), days: z.number().int().min(1).max(365) }),
+  z.strictObject({ type: z.literal('SPECIAL_DATE'), occasion: z.literal('SIGNUP_ANNIVERSARY') }),
+  z.strictObject({ type: z.literal('STARTS_PAYING'), planId: uuid().nullable() }),
+  z.strictObject({ type: z.literal('STOPS_PAYING'), planId: uuid().nullable() }),
   z.strictObject({ type: z.literal('PAYMENT_PROBLEM') }),
-  z.strictObject({
-    type: z.literal('FREE_OPEN_THRESHOLD'),
-    count: z.number().int().min(1).max(100),
-  }),
+  z.strictObject({ type: z.literal('FREE_OPEN_THRESHOLD'), count: z.number().int().min(1).max(100) }),
 ]);
 
 export type WorkflowTrigger = z.infer<typeof triggerSchema>;
 export type TriggerType = WorkflowTrigger['type'];
 
-export const audienceSchema = z.discriminatedUnion('type', [
+const audienceSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('EVERYONE') }),
-  z.strictObject({
-    type: z.literal('SEGMENT'),
-    segmentId: z.uuid().nullable(),
-  }),
+  z.strictObject({ type: z.literal('SEGMENT'), segmentId: uuid().nullable() }),
 ]);
-export type WorkflowAudience = z.infer<typeof audienceSchema>;
 
-export const reEntrySchema = z.enum(['ONCE', 'EVERY_TIME']);
-export type WorkflowReEntry = z.infer<typeof reEntrySchema>;
+const reEntrySchema = z.enum(['ONCE', 'EVERY_TIME']);
+const waitUnitSchema = z.enum(['HOUR', 'DAY', 'WEEK']);
 
-export const waitUnitSchema = z.enum(['HOUR', 'DAY', 'WEEK']);
-export type WaitUnit = z.infer<typeof waitUnitSchema>;
+const WAIT_UNIT_MAX = { HOUR: 8760, DAY: 365, WEEK: 52 } as const;
 
-export const WAIT_UNIT_MAX: Record<WaitUnit, number> = {
-  HOUR: 8760,
-  DAY: 365,
-  WEEK: 52,
-};
-
-export const checkRuleSchema = z.discriminatedUnion('type', [
+const checkRuleSchema = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.literal('OPENED'),
     emailStepId: stepIdSchema.nullable(),
@@ -135,23 +97,9 @@ export const checkRuleSchema = z.discriminatedUnion('type', [
     linkUrl: safeTrackedUrlSchema.nullable().optional(),
     waitStepId: stepIdSchema.nullable().optional(),
   }),
-  z.strictObject({
-    type: z.literal('PAID'),
-    planId: z.uuid().nullable().optional(),
-  }),
-  z.strictObject({
-    type: z.literal('IN_SEGMENT'),
-    segmentId: z.uuid().nullable(),
-  }),
+  z.strictObject({ type: z.literal('PAID'), planId: uuid().nullable().optional() }),
+  z.strictObject({ type: z.literal('IN_SEGMENT'), segmentId: uuid().nullable() }),
 ]);
-export type CheckRule = z.infer<typeof checkRuleSchema>;
-
-const emailStepSchema = z.strictObject({
-  id: stepIdSchema,
-  type: z.literal('EMAIL'),
-  emailRevisionId: z.uuid().nullable(),
-  next: stepIdSchema.nullable(),
-});
 
 const waitStepSchema = z.strictObject({
   id: stepIdSchema,
@@ -164,33 +112,29 @@ const waitStepSchema = z.strictObject({
   next: stepIdSchema.nullable(),
 });
 
-const checkStepSchema = z.strictObject({
-  id: stepIdSchema,
-  type: z.literal('CHECK'),
-  rule: checkRuleSchema,
-  yes: stepIdSchema.nullable(),
-  no: stepIdSchema.nullable(),
-});
-
-const addTagStepSchema = z.strictObject({
-  id: stepIdSchema,
-  type: z.literal('ADD_TAG'),
-  tagId: z.uuid().nullable(),
-  next: stepIdSchema.nullable(),
-});
-
-const endStepSchema = z.strictObject({
-  id: stepIdSchema,
-  type: z.literal('END'),
-});
-
-export const stepSchema = z
+const stepSchema = z
   .discriminatedUnion('type', [
-    emailStepSchema,
+    z.strictObject({
+      id: stepIdSchema,
+      type: z.literal('EMAIL'),
+      emailRevisionId: uuid().nullable(),
+      next: stepIdSchema.nullable(),
+    }),
     waitStepSchema,
-    checkStepSchema,
-    addTagStepSchema,
-    endStepSchema,
+    z.strictObject({
+      id: stepIdSchema,
+      type: z.literal('CHECK'),
+      rule: checkRuleSchema,
+      yes: stepIdSchema.nullable(),
+      no: stepIdSchema.nullable(),
+    }),
+    z.strictObject({
+      id: stepIdSchema,
+      type: z.literal('ADD_TAG'),
+      tagId: uuid().nullable(),
+      next: stepIdSchema.nullable(),
+    }),
+    z.strictObject({ id: stepIdSchema, type: z.literal('END') }),
   ])
   .superRefine((step, ctx) => {
     if (step.type === 'WAIT' && step.amount > WAIT_UNIT_MAX[step.unit]) {
@@ -202,11 +146,7 @@ export const stepSchema = z
     }
   });
 
-export type EmailStep = z.infer<typeof emailStepSchema>;
 export type WaitStep = z.infer<typeof waitStepSchema>;
-export type CheckStep = z.infer<typeof checkStepSchema>;
-export type AddTagStep = z.infer<typeof addTagStepSchema>;
-export type EndStep = z.infer<typeof endStepSchema>;
 export type WorkflowStep = z.infer<typeof stepSchema>;
 
 export const workflowGraphSchema = z.strictObject({
@@ -220,21 +160,21 @@ export const workflowGraphSchema = z.strictObject({
 
 export type WorkflowGraph = z.infer<typeof workflowGraphSchema>;
 
-export const OPTION_KINDS = [
-  'forms',
-  'plans',
-  'tags',
-  'segments',
-  'sent_emails',
-  'starters',
-  'tracked_links',
-] as const;
-export type OptionKind = (typeof OPTION_KINDS)[number];
+export const optionsQuerySchema = pageQuerySchema
+  .extend({
+    kind: z.enum([
+      'forms',
+      'plans',
+      'tags',
+      'segments',
+      'sent_emails',
+      'starters',
+      'tracked_links',
+    ]),
+    search: z.string().trim().max(120).optional(),
+    sendId: uuid().optional(),
+    postId: uuid().optional(),
+  })
+  .strict();
 
-export const optionsQuerySchema = pageQuerySchema.extend({
-  kind: z.enum(OPTION_KINDS),
-  search: z.string().trim().max(120).optional(),
-  sendId: z.uuid().optional(),
-  postId: z.uuid().optional(),
-});
 export type OptionsQuery = z.infer<typeof optionsQuerySchema>;
