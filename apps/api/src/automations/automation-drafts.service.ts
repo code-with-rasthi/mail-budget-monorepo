@@ -90,6 +90,13 @@ function requireEmailStep(row: Row, stepId: string) {
   return step;
 }
 
+export function requireRevision(row: { revision: number }, expected: number, lost = 'Your changes were not saved.') {
+  if (row.revision !== expected)
+    throw apiError(409, 'version_conflict', `This automation changed since you opened it. ${lost}`, undefined, {
+      currentRevision: row.revision,
+    });
+}
+
 const emailSummary = (row: RevisionRow) => ({
   emailRevisionId: row.id,
   emailRevision: row.revision,
@@ -265,6 +272,19 @@ export class AutomationDraftsService {
     );
   }
 
+  /** The draft with the content of every email in it, in the order of the steps. */
+  async forPreflight(publicationId: string, automationId: string, expectedRevision: number) {
+    const row = await this.find(this.prisma, publicationId, automationId);
+    requireRevision(row, expectedRevision, 'Load it again to check it.');
+    const graph = graphOf(row);
+    const saved = await this.prisma.automationEmailRevision.findMany({
+      where: { id: { in: revisionIds(graph) }, publicationId, automationId: row.id },
+      select: { stepId: true, subject: true, design: true, source: true },
+    });
+    const byStep = new Map(saved.map((email) => [email.stepId, email]));
+    return { row, graph, emails: emailSteps(graph).flatMap((step) => byStep.get(step.id) ?? []) };
+  }
+
   /** `notices` tell the writer what differs from the original. */
   copyEmail(m: Membership, automationId: string, stepId: string, key: string | undefined, input: CopyEmailInput) {
     const request = { automationId: automationId.toLowerCase(), stepId, ...input };
@@ -372,14 +392,7 @@ export class AutomationDraftsService {
   private async lock(tx: Tx, publicationId: string, id: string, expectedRevision: number) {
     await tx.$queryRaw`SELECT id FROM automations WHERE publication_id = ${publicationId}::uuid AND id = ${id}::uuid FOR UPDATE`;
     const row = await this.find(tx, publicationId, id);
-    if (row.revision !== expectedRevision)
-      throw apiError(
-        409,
-        'version_conflict',
-        'This automation changed since you opened it. Your changes were not saved.',
-        undefined,
-        { currentRevision: row.revision },
-      );
+    requireRevision(row, expectedRevision);
     return row;
   }
 

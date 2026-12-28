@@ -19,7 +19,7 @@ export interface WorkflowIssue {
   message: string;
 }
 
-type EmailLinkCheck = { url: string; blockId: string; status: 'unverified' | 'blank' | 'unsafe' | 'internal' };
+export type EmailLinkCheck = { url: string; blockId: string; status: 'unverified' | 'blank' | 'unsafe' | 'internal' };
 
 function successorsOf(step: WorkflowStep): { field: string; target: string }[] {
   if (step.type === 'END') return [];

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { z } from 'zod';
 import type { Membership } from '../access/access.decorators.js';
@@ -43,8 +43,8 @@ const TRIGGERS: readonly {
   { type: 'FREE_OPEN_THRESHOLD', label: 'Opens five emails while free', description: 'Starter trigger: starts when a free reader opens a set number of distinct emails.', scratchAvailable: false },
 ];
 
-/** Triggers enabled in this milestone. Later slices enable each source once wired and tested. */
-const ENABLED_TRIGGERS: ReadonlySet<TriggerType> = new Set();
+/** Injects the triggers that work (AutomationsModule says which), so tests can use others. */
+export const ENABLED_TRIGGERS = Symbol('ENABLED_TRIGGERS');
 const TRACKED_LINK_LOOKBACK_DAYS = 90;
 const MAX_TRACKED_LINK_BATCHES = 10;
 const DAY_MS = 86_400_000;
@@ -85,6 +85,7 @@ export class AutomationsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService<Env, true>,
+    @Inject(ENABLED_TRIGGERS) private readonly enabledTriggers: ReadonlySet<TriggerType>,
   ) {}
 
   async catalog(m: Membership) {
@@ -98,7 +99,7 @@ export class AutomationsService {
     const availability = (type: TriggerType) =>
       type === 'FORM_SUBMITTED' && !formConfirmationEnabled
         ? { available: false, unavailableReason: 'form_identity_unavailable' as const }
-        : !ENABLED_TRIGGERS.has(type)
+        : !this.enabledTriggers.has(type)
           ? { available: false, unavailableReason: 'trigger_not_yet_available' as const }
           : { available: true, unavailableReason: null };
 

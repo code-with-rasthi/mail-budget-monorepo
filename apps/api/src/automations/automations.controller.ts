@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, Headers, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, Headers, HttpCode, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import {
   CurrentMembership,
   RequirePermission,
@@ -11,17 +11,20 @@ import {
   copyEmailSchema,
   createAutomationSchema,
   listAutomationsSchema,
+  preflightSchema,
   renameAutomationSchema,
   saveDraftSchema,
   saveEmailSchema,
   type CopyAutomationInput,
   type CopyEmailInput,
   type CreateAutomationInput,
+  type PreflightInput,
   type RenameAutomationInput,
   type SaveDraftInput,
   type SaveEmailInput,
 } from './automation-drafts.schemas.js';
 import { AutomationDraftsService } from './automation-drafts.service.js';
+import { AutomationPreflightService } from './automation-preflight.service.js';
 import { AutomationsService } from './automations.service.js';
 import { optionsQuerySchema, stepIdSchema, type OptionsQuery } from './workflow.schemas.js';
 
@@ -31,6 +34,7 @@ export class AutomationsController {
   constructor(
     private readonly automations: AutomationsService,
     private readonly drafts: AutomationDraftsService,
+    private readonly preflights: AutomationPreflightService,
   ) {}
 
   @Get()
@@ -86,6 +90,16 @@ export class AutomationsController {
     @Body({ schema: saveDraftSchema }) body: SaveDraftInput,
   ) {
     return this.drafts.saveDraft(m, id, body);
+  }
+
+  @Post(':automationId/preflight')
+  @HttpCode(200)
+  preflight(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Body({ schema: preflightSchema }) body: PreflightInput,
+  ) {
+    return this.preflights.preflight(m, id, body);
   }
 
   @Post(':automationId/copy')
