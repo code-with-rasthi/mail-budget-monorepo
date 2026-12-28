@@ -48,10 +48,8 @@ const ENABLED_TRIGGERS: ReadonlySet<TriggerType> = new Set();
 const TRACKED_LINK_LOOKBACK_DAYS = 90;
 const MAX_TRACKED_LINK_BATCHES = 10;
 const DAY_MS = 86_400_000;
-/** Sends that reached at least one reader: what "My emails" offers. */
-export const SENT_EMAIL = {
-  OR: [{ status: 'SENT' }, { sentCount: { gt: 0 } }],
-} satisfies Prisma.EmailSendWhereInput;
+/** Sends that went to at least one reader: what "My emails" offers. */
+export const SENT_EMAIL = { sentCount: { gt: 0 } } satisfies Prisma.EmailSendWhereInput;
 const uuidCheck = z.uuid();
 const sha256Hex = /^[0-9a-f]{64}$/;
 

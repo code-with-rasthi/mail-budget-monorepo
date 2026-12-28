@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { BODY_SPEC, EMAIL_LAYOUT_SPEC } from '../documents/post-documents.js';
 import type { DocumentSpec, PuckBlock, PuckDocument } from '../documents/puck-document.js';
+import { escapeHtml } from '../email/subscriber-mailer.js';
 import type { NewsletterDesign } from '../templates/template-design.js';
+import { decodeEntities } from './workflow-validation.js';
 
 /** What the post's own blocks (title, authors, cover...) showed in the email. */
 export interface SentPost {
@@ -16,9 +18,33 @@ export interface SentPost {
 
 type Style = Record<string, unknown>;
 
+/**
+ * The editor's first-name field, only filled in when a post is rendered. As text,
+ * `{{first_name|fallback}}` is filled in by SubscriberMailer for any email. Mirrors
+ * renderRichText in apps/web/src/content/render.ts: only a block's own first field counts.
+ */
+function firstNameAsText(html: string, blockId: string): string {
+  const owner = encodeURIComponent(blockId).replace(/'/g, '%27');
+  let found = false;
+  return html.replace(/<budgetly-first-name\b([^>]*)>([\s\S]*?)<\/budgetly-first-name\s*>/gi, (_, attributes: string, original: string) => {
+    const fallback = /(?:^|\s)data-fallback="([^"]*)"/i.exec(attributes)?.[1];
+    if (found || fallback === undefined || /(?:^|\s)data-owner="([^"]+)"/i.exec(attributes)?.[1] !== owner) return original;
+    found = true;
+    const word = decodeEntities(fallback).trim().slice(0, 80).toWellFormed() || 'there';
+    return `{{first_name|${escapeHtml(word).replace(/[{}|]/g, '')}}}`;
+  });
+}
+
+function withFirstNameText(block: PuckBlock): PuckBlock {
+  const { id, html, inlineContent } = block.props as PuckBlock['props'] & { html?: unknown; inlineContent?: { html?: unknown } };
+  if (typeof html === 'string') return { ...block, props: { ...block.props, html: firstNameAsText(html, id) } };
+  if (typeof inlineContent?.html !== 'string') return block;
+  return { ...block, props: { ...block.props, inlineContent: { ...inlineContent, html: firstNameAsText(inlineContent.html, id) } } };
+}
+
 function mapBlocks(blocks: PuckBlock[], spec: DocumentSpec, change: (block: PuckBlock) => PuckBlock | null): PuckBlock[] {
   return blocks.flatMap((original) => {
-    const block = change(original);
+    const block = change(withFirstNameText(original));
     if (!block) return [];
     const { slots = [], optionalSlots = [] } = spec.blocks[block.type] ?? {};
     const props = { ...block.props };
@@ -128,6 +154,9 @@ function withHeaderBlocks(email: PuckDocument, post: SentPost): PuckBlock[] {
   });
 }
 
+/** The design's own limit; a post's may be longer. */
+const PREVIEW_TEXT_MAX = 300;
+
 /**
  * A sent email as a design of its own, for the renderer that has no post to read from.
  * `email` is the layout that was sent and `postUrl` is where buttons without a link led.
@@ -139,15 +168,16 @@ export function sentEmailDesign(input: {
   email: PuckDocument;
   post: SentPost;
   postUrl: string | null;
-}): NewsletterDesign {
+}): { design: NewsletterDesign; previewTextCut: boolean } {
   const { post, email, postUrl } = input;
   const {
     articleHeader: _h, articleHeaderStyles: _s, articleHeaderImage: _i, readOnlinePosition: _r,
     subjectOverride: _o, preheaderOverride: _p, ...root
   } = email.root.props;
   const singleLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+  const preheader = singleLine(input.preheader);
   const content = root.layoutVersion === 2 ? email.content : withHeaderBlocks(email, post);
-  return {
+  const design = {
     name: singleLine(post.title).slice(0, 80).toWellFormed() || 'Sent email',
     body: {
       root: input.body.root,
@@ -162,7 +192,7 @@ export function sentEmailDesign(input: {
           ...root,
           layoutVersion: 2,
           subject: singleLine(input.subject),
-          preheader: singleLine(input.preheader).slice(0, 300).toWellFormed(), // the design's own limit
+          preheader: preheader.slice(0, PREVIEW_TEXT_MAX).toWellFormed(),
         },
       },
       content: mapBlocks(content, EMAIL_LAYOUT_SPEC, (block) =>
@@ -172,4 +202,5 @@ export function sentEmailDesign(input: {
       ),
     },
   };
+  return { design, previewTextCut: preheader.length > PREVIEW_TEXT_MAX };
 }

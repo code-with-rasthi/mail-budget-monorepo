@@ -3,6 +3,7 @@ import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
 import { Test } from '@nestjs/testing';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
@@ -62,6 +63,49 @@ describe('Automation drafts, emails and copies (e2e)', () => {
     tests: await prisma.testEmail.count({ where: { publicationId: pubA } }),
   });
 
+  const doc = (text: string) => ({
+    root: { props: {} },
+    content: [{ type: 'BodyText', props: { id: 't', style: {}, html: `<p>${text}</p>` } }],
+  });
+  const layout = (text: string) => ({
+    root: { props: { layoutVersion: 2 } },
+    content: [
+      { type: 'EmailText', props: { id: 'n', style: {}, text } },
+      { type: 'EmailPostTitle', props: { id: 'title', style: {} } },
+      { type: 'EmailArticleBody', props: { id: 'b', style: {}, showTitle: false, showMeta: false } },
+      { type: 'EmailUnsubscribe', props: { id: 'u', style: {} } },
+    ],
+  });
+  let sentPosts = 0;
+  /** A sent email, whose post was changed afterwards. */
+  const seed = async (
+    emailLayout: object | null,
+    templateVersionId: string | null,
+    data: Partial<Prisma.EmailSendUncheckedCreateInput> = {},
+    publicationId = pubA,
+    { body = doc('Sent words'), audience = 'EVERYONE' }: { body?: object; audience?: 'EVERYONE' | 'PAID' } = {},
+  ) => {
+    const slug = `sent-${++sentPosts}`;
+    const post = await prisma.post.create({
+      data: { publicationId, title: 'Sent title', slug, body: doc('Sent words'), publishedAt: new Date() },
+    });
+    const version = await prisma.postVersion.create({
+      data: {
+        postId: post.id, sourceVersion: 1, title: 'Sent title', slug, excerpt: '', body, audience, bodySchemaVersion: 1,
+        emailSubject: 'Sent title', emailPreheader: '', emailLayout: emailLayout ?? Prisma.DbNull, featured: false, authors: [], categories: [],
+      },
+    });
+    const send = await prisma.emailSend.create({
+      data: {
+        publicationId, postId: post.id, postVersionId: version.id, subject: 'Sent subject', previewText: 'Sent preview', audience: 'EVERYONE',
+        status: 'SENT', sentCount: 1, html: '<p>RAW SES HTML</p>', plan: { create: { templateVersionId } }, ...data,
+      },
+    });
+    // What the post says now must not leak into the copy.
+    await prisma.post.update({ where: { id: post.id }, data: { title: 'Newer title', body: doc('Newer words') } });
+    return send.id;
+  };
+
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideGuard(ThrottlerGuard)
@@ -117,7 +161,8 @@ describe('Automation drafts, emails and copies (e2e)', () => {
     expect(new Set([...ids(welcome), ...ids(again)]).size).toBe(6);
 
     const { body: email } = await call('EDITOR', 'get', `/${welcome.id}/emails/email_2`).expect(200);
-    expect(email).toMatchObject({ stepId: 'email_2', revision: 1, emailRevision: 1, source: { type: 'STARTER' } });
+    expect(email).toMatchObject({ stepId: 'email_2', revision: 1, emailRevision: 1 });
+    expect(email.source).toEqual({ type: 'WORKFLOW_STARTER', id: 'welcome-new-readers', version: 1, stepId: 'email_2' });
     // The website isn't published, so the starter must not link to it.
     expect(JSON.stringify(email.design)).not.toContain('BodyButton');
     await call('EDITOR', 'post', `/${welcome.id}/copy`, { expectedRevision: 1 }, randomUUID()).expect(201);
@@ -200,7 +245,7 @@ describe('Automation drafts, emails and copies (e2e)', () => {
     const design = starterDesign();
     design.email.root.props.subject = 'From the design';
     const saved = await call('EDITOR', 'put', `/${a.id}/emails/email_1`, { expectedRevision: 2, design }).expect(200);
-    expect(saved.body).toMatchObject({ revision: 3, emailRevision: 3, subject: 'From the design', source: null });
+    expect(saved.body).toMatchObject({ revision: 3, emailRevision: 3, subject: 'From the design', source: patched.body.source });
     const { body: loaded } = await call('EDITOR', 'get', `/${a.id}/emails/email_1`).expect(200);
     expect(loaded).toEqual(saved.body);
     const rendered = render(loaded);
@@ -298,13 +343,15 @@ describe('Automation drafts, emails and copies (e2e)', () => {
       });
     const template = await seedTemplate(pubA);
     const copy = (revision: number, source: object) =>
-      call('EDITOR', 'post', `/${a.id}/emails/email_1/copy`, { expectedRevision: revision, source });
+      call('EDITOR', 'post', `/${a.id}/emails/email_1/copy`, { expectedRevision: revision, source }, randomUUID());
 
     const fromTemplate = (await copy(1, { type: 'TEMPLATE', id: template.id }).expect(201)).body;
     expect(fromTemplate).toMatchObject({ revision: 2, design, source: { type: 'TEMPLATE', id: template.id } });
     expect(render(fromTemplate).html).toContain('Welcome to Alpha');
     await prisma.template.update({ where: { id: template.id }, data: { content: {}, isArchived: true } });
-    expect((await call('EDITOR', 'get', `/${a.id}/emails/email_1`).expect(200)).body).toEqual(fromTemplate);
+    const { notices, ...savedEmail } = fromTemplate;
+    expect(notices).toEqual([]);
+    expect((await call('EDITOR', 'get', `/${a.id}/emails/email_1`).expect(200)).body).toEqual(savedEmail);
 
     const fromStarter = (await copy(2, { type: 'STARTER', id: 'one-easy-question' }).expect(201)).body;
     expect(render(fromStarter).subject).toBe('One quick question for you, {{first_name}}');
@@ -329,19 +376,6 @@ describe('Automation drafts, emails and copies (e2e)', () => {
 
   it('copies a sent email from its snapshot, or says that it can’t', async () => {
     const a = await create('welcome-new-readers');
-    const doc = (text: string) => ({
-      root: { props: {} },
-      content: [{ type: 'BodyText', props: { id: 't', style: {}, html: `<p>${text}</p>` } }],
-    });
-    const layout = (text: string) => ({
-      root: { props: { layoutVersion: 2 } },
-      content: [
-        { type: 'EmailText', props: { id: 'n', style: {}, text } },
-        { type: 'EmailPostTitle', props: { id: 'title', style: {} } },
-        { type: 'EmailArticleBody', props: { id: 'b', style: {}, showTitle: false, showMeta: false } },
-        { type: 'EmailUnsubscribe', props: { id: 'u', style: {} } },
-      ],
-    });
     const template = await prisma.template.create({
       data: { publicationId: pubA, kind: 'EMAIL', name: 'T', schemaVersion: 1, content: { body: doc(''), email: layout('Now') } },
     });
@@ -349,31 +383,9 @@ describe('Automation drafts, emails and copies (e2e)', () => {
       data: { templateId: template.id, version: 1, name: 'T', schemaVersion: 1, content: { body: doc(''), email: layout('Kept template') } },
     });
     await prisma.emailSettings.update({ where: { publicationId: pubA }, data: { defaultTemplateId: template.id } });
-    let n = 0;
-    const seed = async (emailLayout: object | null, templateVersionId: string | null, data: Partial<Prisma.EmailSendUncheckedCreateInput> = {}, publicationId = pubA) => {
-      const slug = `sent-${++n}`;
-      const post = await prisma.post.create({
-        data: { publicationId, title: 'Sent title', slug, body: doc('Sent words'), publishedAt: new Date() },
-      });
-      const version = await prisma.postVersion.create({
-        data: {
-          postId: post.id, sourceVersion: 1, title: 'Sent title', slug, excerpt: '', body: doc('Sent words'), bodySchemaVersion: 1,
-          emailSubject: 'Sent title', emailPreheader: '', emailLayout: emailLayout ?? Prisma.DbNull, featured: false, authors: [], categories: [],
-        },
-      });
-      const send = await prisma.emailSend.create({
-        data: {
-          publicationId, postId: post.id, postVersionId: version.id, subject: 'Sent subject', previewText: 'Sent preview', audience: 'EVERYONE',
-          status: 'SENT', sentCount: 1, html: '<p>RAW SES HTML</p>', plan: { create: { templateVersionId } }, ...data,
-        },
-      });
-      // What the post says now must not leak into the copy.
-      await prisma.post.update({ where: { id: post.id }, data: { title: 'Newer title', body: doc('Newer words') } });
-      return send.id;
-    };
     let revision = 1;
     const copy = (id: string) =>
-      call('EDITOR', 'post', `/${a.id}/emails/email_1/copy`, { expectedRevision: revision, source: { type: 'SENT_EMAIL', id } });
+      call('EDITOR', 'post', `/${a.id}/emails/email_1/copy`, { expectedRevision: revision, source: { type: 'SENT_EMAIL', id } }, randomUUID());
 
     for (const [id, text] of [
       [await seed(layout('Own layout'), templateVersion.id), 'Own layout'],
@@ -381,7 +393,7 @@ describe('Automation drafts, emails and copies (e2e)', () => {
     ]) {
       const { body } = await copy(id).expect(201);
       revision = body.revision;
-      expect(body).toMatchObject({ subject: 'Sent subject', preheader: 'Sent preview', source: { type: 'SENT_EMAIL', id } });
+      expect(body).toMatchObject({ subject: 'Sent subject', preheader: 'Sent preview', source: { type: 'SENT_EMAIL', id, variant: 'FULL', paidPost: false } });
       expect(JSON.stringify(body)).not.toMatch(/RAW SES HTML|Newer/);
       const { html } = render(body);
       for (const part of [text, 'Sent title', 'Sent words', '{{unsubscribe_url}}']) expect(html).toContain(part);
@@ -398,8 +410,174 @@ describe('Automation drafts, emails and copies (e2e)', () => {
       expect(JSON.stringify(body)).not.toContain('RAW SES HTML');
     }
     await copy(await seed(layout('x'), null, { status: 'QUEUED', sentCount: 0 })).expect(404);
+    await copy(await seed(layout('x'), null, { sentCount: 0 })).expect(404); // reached nobody
     await copy(await seed(layout('x'), null, {}, pubB)).expect(404);
     expect((await call('EDITOR', 'get', `/${a.id}`).expect(200)).body.revision).toBe(revision);
+  });
+
+  it('copies the variant of a paid post that readers got, and asks when they got different ones', async () => {
+    const a = await create('welcome-new-readers');
+    const paragraph = (id: string, text: string) => ({ type: 'BodyText', props: { id, style: {}, html: `<p>${text}</p>` } });
+    const body = { root: { props: {} }, content: [paragraph('p1', 'Free start.'), paragraph('p2', 'Paid words. '.repeat(20)), paragraph('p3', 'Paid ending.')] };
+    const paid = (data: Partial<Prisma.EmailSendUncheckedCreateInput>) =>
+      seed(layout('Top'), null, { lockedHtml: '<p>LOCKED</p>', ...data }, pubA, { body, audience: 'PAID' });
+    let revision = 1;
+    const copy = async (id: string, variant?: string) => {
+      const res = await call('EDITOR', 'post', `/${a.id}/emails/email_1/copy`, { expectedRevision: revision, source: { type: 'SENT_EMAIL', id, variant } }, randomUUID());
+      if (res.status === 201) revision = res.body.revision;
+      return res;
+    };
+    const mixed = await paid({ audience: 'EVERYONE' });
+    const toFree = await paid({ audience: 'FREE' });
+    const toPaid = await paid({ audience: 'PAID' });
+    // Sent before free readers got only the opening.
+    const older = await paid({ audience: 'EVERYONE', lockedHtml: null });
+
+    const asked = await copy(mixed);
+    expect(asked.status).toBe(422);
+    expect(asked.body).toMatchObject({ code: 'variant_required', fieldErrors: [{ path: 'source.variant' }], details: { variants: ['FULL', 'OPENING'] } });
+    for (const [id, variant, sent] of [
+      [mixed, 'FULL', 'FULL'],
+      [mixed, 'OPENING', 'OPENING'],
+      [toFree, undefined, 'OPENING'],
+      [toPaid, undefined, 'FULL'],
+      [older, undefined, 'FULL'],
+    ] as const) {
+      const res = await copy(id, variant);
+      expect(res.status).toBe(201);
+      expect(res.body.source).toEqual({ type: 'SENT_EMAIL', id, variant: sent, paidPost: true });
+      const { html } = render(res.body);
+      expect(html).toContain('Free start.');
+      expect(html.includes('Paid ending.')).toBe(sent === 'FULL');
+      expect(html.includes('The rest of this story is for paid subscribers.')).toBe(sent === 'OPENING');
+      if (sent === 'OPENING') expect(JSON.stringify(res.body)).not.toContain('Paid ending.');
+    }
+    expect((await copy(toFree, 'FULL')).body.code).toBe('variant_unavailable');
+    expect((await copy(toPaid, 'OPENING')).body.code).toBe('variant_unavailable');
+
+    // Edits and copies of the paid content stay marked.
+    const mark = { variant: 'FULL', paidPost: true };
+    const { body: current } = await call('EDITOR', 'get', `/${a.id}/emails/email_1`).expect(200);
+    const { body: edited } = await call('EDITOR', 'put', `/${a.id}/emails/email_1`, { expectedRevision: revision, design: current.design }).expect(200);
+    expect(edited.source).toMatchObject(mark);
+    const { body: whole } = await call('EDITOR', 'post', `/${a.id}/copy`, { expectedRevision: edited.revision }, randomUUID()).expect(201);
+    expect(whole.emails.find((e: { stepId: string }) => e.stepId === 'email_1').source).toEqual({ type: 'AUTOMATION_EMAIL', id: edited.emailRevisionId, ...mark });
+    const { body: again } = await call(
+      'EDITOR', 'post', `/${a.id}/emails/email_2/copy`,
+      { expectedRevision: edited.revision, source: { type: 'AUTOMATION_EMAIL', id: edited.emailRevisionId } }, randomUUID(),
+    ).expect(201);
+    expect(again.source).toEqual({ type: 'AUTOMATION_EMAIL', id: edited.emailRevisionId, ...mark });
+  });
+
+  it('says so when long preview text was cut', async () => {
+    const a = await create('welcome-new-readers');
+    const copy = async (revision: number, previewText: string) =>
+      (await call(
+        'EDITOR', 'post', `/${a.id}/emails/email_1/copy`,
+        { expectedRevision: revision, source: { type: 'SENT_EMAIL', id: await seed(layout('x'), null, { previewText }) } }, randomUUID(),
+      ).expect(201)).body;
+    expect((await copy(1, 'a'.repeat(300))).notices).toEqual([]);
+    const cut = await copy(2, 'a'.repeat(301));
+    expect(cut.preheader).toBe('a'.repeat(300));
+    expect(cut.notices).toEqual([{ code: 'preview_text_shortened', message: expect.stringContaining('300 characters') }]);
+  });
+
+  it('copies an email once per key, even after its source was archived', async () => {
+    const a = await create('welcome-new-readers');
+    const { body, email, name } = starterDesign();
+    const template = await prisma.template.create({
+      data: { publicationId: pubA, kind: 'EMAIL', name, schemaVersion: 1, content: { body, email } as unknown as Prisma.InputJsonValue },
+    });
+    const key = randomUUID();
+    const input = { expectedRevision: 1, source: { type: 'TEMPLATE', id: template.id } };
+    const copy = (path: string, data: object, k?: string) => call('EDITOR', 'post', `/${path}/copy`, data, k);
+    expect((await copy(`${a.id}/emails/email_1`, input).expect(400)).body.code).toBe('idempotency_key_required');
+
+    const together = await Promise.all(Array.from({ length: 8 }, () => copy(`${a.id}/emails/email_1`, input, key)));
+    for (const res of together) {
+      expect(res.status).toBe(201);
+      expect(res.body).toEqual(together[0].body);
+    }
+    expect(await prisma.automationEmailRevision.count({ where: { automationId: a.id } })).toBe(4);
+
+    await prisma.template.update({ where: { id: template.id }, data: { isArchived: true } });
+    expect((await copy(`${a.id.toUpperCase()}/emails/email_1`, input, key).expect(201)).body).toEqual(together[0].body);
+    await copy(`${a.id}/emails/email_1`, { ...input, expectedRevision: 2 }, randomUUID()).expect(404);
+
+    const other = await create('welcome-new-readers');
+    for (const [path, data] of [
+      [`${a.id}/emails/email_2`, input],
+      [`${other.id}/emails/email_1`, input],
+      [`${a.id}/emails/email_1`, { ...input, expectedRevision: 2 }],
+      [`${a.id}/emails/email_1`, { ...input, source: { type: 'TEMPLATE', id: NOWHERE } }],
+    ] as const)
+      expect((await copy(path, data, key).expect(409)).body.code).toBe('idempotency_mismatch');
+
+    const sent = { ...input, expectedRevision: 2, source: { type: 'SENT_EMAIL', id: await seed(layout('x'), null, { lockedHtml: 'x' }, pubA, { audience: 'PAID' }), variant: 'FULL' } };
+    const sentKey = randomUUID();
+    await copy(`${a.id}/emails/email_1`, sent, sentKey).expect(201);
+    expect((await copy(`${a.id}/emails/email_1`, { ...sent, source: { ...sent.source, variant: 'OPENING' } }, sentKey).expect(409)).body.code).toBe('idempotency_mismatch');
+  });
+
+  it('refuses very deep content with 400', async () => {
+    const a = await create('welcome-new-readers');
+    const deep = '['.repeat(3000) + ']'.repeat(3000);
+    for (const [path, json] of [
+      ['draft', `{"expectedRevision":1,"graph":${deep}}`],
+      ['emails/email_1', `{"expectedRevision":1,"design":${deep}}`],
+    ])
+      await request(app.getHttpServer())
+        .put(`/v1/publications/${pubA}/automations/${a.id}/${path}`)
+        .set('Cookie', cookies.EDITOR)
+        .set('Origin', process.env.WEB_ORIGIN ?? 'http://localhost:3000')
+        .type('json')
+        .send(json)
+        .expect(400);
+  });
+
+  it('copies 100 emails with a fixed number of queries', async () => {
+    const a = await create();
+    const design = starterDesign() as unknown as Prisma.InputJsonValue;
+    const steps = Array.from({ length: 100 }, (_, i) => ({
+      id: `e${i}`, type: 'EMAIL', emailRevisionId: randomUUID(), next: i < 99 ? `e${i + 1}` : null,
+    }));
+    await prisma.automationEmailRevision.createMany({
+      data: steps.map((s) => ({ id: s.emailRevisionId, publicationId: pubA, automationId: a.id, stepId: s.id, revision: 1, design, subject: s.id, preheader: '' })),
+    });
+    await prisma.automation.update({ where: { id: a.id }, data: { draftGraph: { ...a.graph, first: 'e0', steps } } });
+
+    // The driver that Prisma uses, to count what reaches the database.
+    const { Client } = createRequire(createRequire(import.meta.url).resolve('@prisma/adapter-pg'))('pg') as { Client: { prototype: { query: () => unknown } } };
+    const query = vi.spyOn(Client.prototype, 'query');
+    const res = await call('EDITOR', 'post', `/${a.id}/copy`, { expectedRevision: 1 }, randomUUID());
+    const queries = query.mock.calls.length;
+    query.mockRestore();
+    expect(res.status).toBe(201);
+    expect(queries).toBeGreaterThan(5); // the spy sees them
+    expect(queries).toBeLessThan(60);
+    const copied = await prisma.automationEmailRevision.findMany({ where: { automationId: res.body.id } });
+    expect(copied).toHaveLength(100);
+    for (const step of res.body.graph.steps) {
+      const row = copied.find((c) => c.id === step.emailRevisionId);
+      expect(row).toMatchObject({ stepId: step.id, revision: 1, source: { type: 'AUTOMATION_EMAIL' } });
+    }
+  });
+
+  it('has a database that refuses to change a saved email', async () => {
+    const a = await create('welcome-new-readers');
+    const other = await create();
+    const where = { id: a.graph.steps[0].emailRevisionId as string };
+    const before = await prisma.automationEmailRevision.findUniqueOrThrow({ where });
+    for (const data of [
+      { design: {} }, { subject: 'x' }, { preheader: 'x' }, { source: {} }, { stepId: 'x' }, { revision: 9 },
+      { automationId: other.id }, { id: randomUUID() }, { createdAt: new Date(0) }, { createdById: userIds.OWNER },
+    ] satisfies Prisma.AutomationEmailRevisionUncheckedUpdateInput[])
+      await expect(prisma.automationEmailRevision.update({ where, data }), JSON.stringify(data)).rejects.toThrow(/can.t be changed/);
+    expect(await prisma.automationEmailRevision.findUniqueOrThrow({ where })).toEqual(before);
+
+    await prisma.automationEmailRevision.update({ where, data: { createdById: null } });
+    await prisma.automation.delete({ where: { id: a.id } });
+    expect(await prisma.automationEmailRevision.count({ where: { automationId: a.id } })).toBe(0);
   });
 
   it('copies an automation with its own emails and no history', async () => {

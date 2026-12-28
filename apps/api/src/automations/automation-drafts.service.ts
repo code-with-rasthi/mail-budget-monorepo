@@ -15,7 +15,7 @@ import type {
   SaveDraftInput,
   SaveEmailInput,
 } from './automation-drafts.schemas.js';
-import { AutomationEmailSourcesService } from './automation-email-sources.service.js';
+import { AutomationEmailSourcesService, copiedFrom, type Provenance } from './automation-email-sources.service.js';
 import { beforeCursor } from './automations.service.js';
 import { WorkflowReferencesService } from './workflow-references.service.js';
 import { deriveWorkflowSchedule } from './workflow-schedule.js';
@@ -29,8 +29,8 @@ import {
 import { WORKFLOW_DEFAULTS, WORKFLOW_SCHEMA_VERSION, type WorkflowGraph } from './workflow.schemas.js';
 
 type Tx = Prisma.TransactionClient;
-type Source = { type: string; id: string };
-type EmailContent = { design: NewsletterDesign; source: Source | null };
+type EmailContent = { design: NewsletterDesign; source: Provenance | null };
+type StepEmail = EmailContent & { stepId: string };
 
 const SELECT = {
   id: true,
@@ -64,6 +64,8 @@ const BLANK_GRAPH: WorkflowGraph = {
 const graphOf = (row: { draftGraph: Prisma.JsonValue }) => row.draftGraph as unknown as WorkflowGraph;
 const json = (value: unknown) => value as Prisma.InputJsonValue;
 const emailSteps = (graph: WorkflowGraph) => graph.steps.filter((step) => step.type === 'EMAIL');
+
+const revisionIds = (graph: WorkflowGraph) => emailSteps(graph).flatMap((step) => step.emailRevisionId ?? []);
 
 const withRevisions = (graph: WorkflowGraph, ids: ReadonlyMap<string, string | null>): WorkflowGraph => ({
   ...graph,
@@ -105,6 +107,22 @@ const emailView = (stepId: string, revision: number, row: (RevisionRow & { desig
     ? { ...emailSummary(row), design: row.design }
     : { emailRevisionId: null, emailRevision: null, subject: '', preheader: '', source: null, savedAt: null, design: null }),
 });
+
+function revisionData(m: Membership, automationId: string, revision: number, { stepId, design, source }: StepEmail) {
+  const { subject, preheader } = design.email.root.props;
+  const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+  return {
+    publicationId: m.publicationId,
+    automationId,
+    stepId,
+    revision,
+    design: json(design),
+    subject: text(subject),
+    preheader: text(preheader),
+    source: source ?? Prisma.DbNull,
+    createdById: m.userId,
+  };
+}
 
 /**
  * Automation drafts and their emails. Every edit names the revision it was based on and
@@ -162,16 +180,18 @@ export class AutomationDraftsService {
     return this.view(this.prisma, publicationId, await this.find(this.prisma, publicationId, automationId));
   }
 
-  async create(m: Membership, key: string | undefined, input: CreateAutomationInput) {
-    const starter = input.starterKey
-      ? createWorkflowStarter(input.starterKey, await this.sources.starterPublication(m.publicationId))
-      : null;
-    return runCommand(this.prisma, m, { operation: 'CREATE', key, request: input }, (tx) =>
-      this.createWith(tx, m, { name: input.name, state: 'DRAFT', graph: starter?.graph ?? BLANK_GRAPH }, (stepId) => {
-        const email = starter?.emails[stepId];
-        return Promise.resolve(email ? { design: email.design, source: { type: 'STARTER', id: starter.key } } : null);
-      }),
-    );
+  create(m: Membership, key: string | undefined, input: CreateAutomationInput) {
+    return runCommand(this.prisma, m, { operation: 'CREATE', key, request: input }, async (tx) => {
+      const starter = input.starterKey
+        ? createWorkflowStarter(input.starterKey, await this.sources.starterPublication(tx, m.publicationId))
+        : null;
+      const emails = Object.values(starter?.emails ?? {}).map(({ stepId, design, starterVersion }): StepEmail => ({
+        stepId,
+        design,
+        source: { type: 'WORKFLOW_STARTER', id: starter!.key, version: starterVersion, stepId },
+      }));
+      return this.createWith(tx, m, { name: input.name, state: 'DRAFT', graph: starter?.graph ?? BLANK_GRAPH }, emails);
+    });
   }
 
   /** The draft with its own copy of every email. It starts with no history and is never on. */
@@ -181,21 +201,21 @@ export class AutomationDraftsService {
     return runCommand(this.prisma, m, { operation: 'COPY', key, request }, async (tx) => {
       const from = await this.lock(tx, publicationId, automationId, expectedRevision);
       const graph = graphOf(from);
-      const revisionIds = new Map(emailSteps(graph).map((step) => [step.id, step.emailRevisionId]));
       const copies = await tx.automation.findMany({
         where: { publicationId, deletedAt: null, name: { startsWith: 'Copy of ', mode: 'insensitive' } },
         select: { name: true },
       });
       const state = from.firstActivatedAt ? 'OFF' : 'DRAFT';
-      return this.createWith(tx, m, { name: copyName(from.name, copies), state, graph }, async (stepId) => {
-        const id = revisionIds.get(stepId);
-        if (!id) return null;
-        const { design } = await tx.automationEmailRevision.findFirstOrThrow({
-          where: { id, publicationId, automationId: from.id, stepId },
-          select: { design: true },
-        });
-        return { design: design as unknown as NewsletterDesign, source: { type: 'AUTOMATION_EMAIL', id } };
+      const saved = await tx.automationEmailRevision.findMany({
+        where: { id: { in: revisionIds(graph) }, publicationId, automationId: from.id },
+        select: { id: true, stepId: true, design: true, source: true },
       });
+      const emails = saved.map(({ id, stepId, design, source }): StepEmail => ({
+        stepId,
+        design: design as unknown as NewsletterDesign,
+        source: copiedFrom(id, source),
+      }));
+      return this.createWith(tx, m, { name: copyName(from.name, copies), state, graph }, emails);
     });
   }
 
@@ -224,92 +244,86 @@ export class AutomationDraftsService {
   }
 
   saveEmail(m: Membership, automationId: string, stepId: string, input: SaveEmailInput) {
-    return this.replaceEmail(m, automationId, stepId, input.expectedRevision, async (tx, row, emailRevisionId) => {
-      if (input.design !== undefined) return { design: input.design, source: null };
-      if (!emailRevisionId)
-        throw apiError(422, 'email_required', 'Save the email content before its subject and preview text');
-      const saved = await this.savedEmail(tx, m.publicationId, row.id, emailRevisionId);
-      const design = saved.design as unknown as NewsletterDesign;
-      const props = {
-        ...design.email.root.props,
-        ...(input.subject !== undefined && { subject: input.subject }),
-        ...(input.preheader !== undefined && { preheader: input.preheader }),
-      };
-      return {
-        design: { ...design, email: { ...design.email, root: { ...design.email.root, props } } },
-        source: saved.source as Source | null,
-      };
+    return this.prisma.$transaction((tx) =>
+      this.replaceEmail(tx, m, automationId, stepId, input.expectedRevision, async (row, emailRevisionId) => {
+        const saved = emailRevisionId ? await this.savedEmail(tx, m.publicationId, row.id, emailRevisionId) : null;
+        // Edited content may still be the paid content it was copied from.
+        const source = (saved?.source ?? null) as Provenance | null;
+        if (input.design !== undefined) return { design: input.design, source };
+        if (!saved) throw apiError(422, 'email_required', 'Save the email content before its subject and preview text');
+        const design = saved.design as unknown as NewsletterDesign;
+        const props = {
+          ...design.email.root.props,
+          ...(input.subject !== undefined && { subject: input.subject }),
+          ...(input.preheader !== undefined && { preheader: input.preheader }),
+        };
+        return {
+          design: { ...design, email: { ...design.email, root: { ...design.email.root, props } } },
+          source,
+        };
+      }),
+    );
+  }
+
+  /** `notices` tell the writer what differs from the original. */
+  copyEmail(m: Membership, automationId: string, stepId: string, key: string | undefined, input: CopyEmailInput) {
+    const request = { automationId: automationId.toLowerCase(), stepId, ...input };
+    return runCommand(this.prisma, m, { operation: 'COPY_EMAIL', key, request }, async (tx) => {
+      const { notices, ...content } = await this.sources.load(tx, m.publicationId, input.source);
+      const email = await this.replaceEmail(tx, m, automationId, stepId, input.expectedRevision, () => Promise.resolve(content));
+      return { ...email, notices };
     });
   }
 
-  async copyEmail(m: Membership, automationId: string, stepId: string, { expectedRevision, source }: CopyEmailInput) {
-    const design = await this.sources.load(m.publicationId, source);
-    return this.replaceEmail(m, automationId, stepId, expectedRevision, () => Promise.resolve({ design, source }));
-  }
-
   /** Adds an email revision and points the step at it, as one change of the automation. */
-  private replaceEmail(
+  private async replaceEmail(
+    tx: Tx,
     m: Membership,
     automationId: string,
     stepId: string,
     expectedRevision: number,
-    content: (tx: Tx, row: Row, emailRevisionId: string | null) => Promise<{ design: unknown; source: Source | null }>,
+    content: (row: Row, emailRevisionId: string | null) => Promise<{ design: unknown; source: Provenance | null }>,
   ) {
-    return this.prisma.$transaction(async (tx) => {
-      const row = await this.lock(tx, m.publicationId, automationId, expectedRevision);
-      const { emailRevisionId } = requireEmailStep(row, stepId);
-      const { design: input, source } = await content(tx, row, emailRevisionId);
-      const { valid, design, issues } = validateEmailDesignDraft(input, stepId);
-      if (!valid || !design) throw invalid('invalid_email', issues, 'design');
-      const email = await this.addRevision(tx, m, row.id, stepId, { design, source });
-      const graph = withRevisions(graphOf(row), new Map([[stepId, email.id]]));
-      const updated = await this.update(tx, m, row.id, { draftGraph: json(graph) });
-      return emailView(stepId, updated.revision, email);
+    const row = await this.lock(tx, m.publicationId, automationId, expectedRevision);
+    const { emailRevisionId } = requireEmailStep(row, stepId);
+    const { design: input, source } = await content(row, emailRevisionId);
+    const { valid, design, issues } = validateEmailDesignDraft(input, stepId);
+    if (!valid || !design) throw invalid('invalid_email', issues, 'design');
+    const last = await tx.automationEmailRevision.aggregate({
+      where: { automationId: row.id, stepId },
+      _max: { revision: true },
     });
+    // The lock keeps these numbers from clashing.
+    const email = await tx.automationEmailRevision.create({
+      data: revisionData(m, row.id, (last._max.revision ?? 0) + 1, { stepId, design, source }),
+      select: { ...REVISION_SELECT, design: true },
+    });
+    const graph = withRevisions(graphOf(row), new Map([[stepId, email.id]]));
+    const updated = await this.update(tx, m, row.id, { draftGraph: json(graph) });
+    return emailView(stepId, updated.revision, email);
   }
 
   private async createWith(
     tx: Tx,
     m: Membership,
     { name, state, graph }: { name: string; state: AutomationState; graph: WorkflowGraph },
-    emailFor: (stepId: string) => Promise<EmailContent | null>,
+    emails: StepEmail[],
   ) {
     const { id } = await tx.automation.create({
       data: { publicationId: m.publicationId, name, state, draftGraph: json(graph), createdById: m.userId, updatedById: m.userId },
       select: { id: true },
     });
-    const ids = new Map<string, string | null>();
-    for (const step of emailSteps(graph)) {
-      const email = await emailFor(step.id);
-      ids.set(step.id, email && (await this.addRevision(tx, m, id, step.id, email)).id);
-    }
+    const saved = await tx.automationEmailRevision.createManyAndReturn({
+      data: emails.map((email) => revisionData(m, id, 1, email)),
+      select: { id: true, stepId: true },
+    });
+    const ids = new Map(saved.map((email) => [email.stepId, email.id]));
     const row = await tx.automation.update({
       where: { id },
       data: { draftGraph: json(withRevisions(graph, ids)) },
       select: SELECT,
     });
     return this.view(tx, m.publicationId, row);
-  }
-
-  /** Call it with the automation locked or just created, so the numbers can't clash. */
-  private async addRevision(tx: Tx, m: Membership, automationId: string, stepId: string, { design, source }: EmailContent) {
-    const last = await tx.automationEmailRevision.aggregate({ where: { automationId, stepId }, _max: { revision: true } });
-    const { subject, preheader } = design.email.root.props;
-    const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
-    return tx.automationEmailRevision.create({
-      data: {
-        publicationId: m.publicationId,
-        automationId,
-        stepId,
-        revision: (last._max.revision ?? 0) + 1,
-        design: json(design),
-        subject: text(subject),
-        preheader: text(preheader),
-        source: source ?? Prisma.DbNull,
-        createdById: m.userId,
-      },
-      select: { ...REVISION_SELECT, design: true },
-    });
   }
 
   private savedEmail(db: Tx, publicationId: string, automationId: string, id: string) {
@@ -375,9 +389,8 @@ export class AutomationDraftsService {
       where: { id: publicationId },
       select: { timezone: true },
     });
-    const ids = emailSteps(graph).flatMap((step) => step.emailRevisionId ?? []);
     const emails = await db.automationEmailRevision.findMany({
-      where: { publicationId, automationId: row.id, id: { in: ids } },
+      where: { publicationId, automationId: row.id, id: { in: revisionIds(graph) } },
       select: REVISION_SELECT,
     });
     return {

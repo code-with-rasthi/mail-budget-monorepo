@@ -2,14 +2,17 @@ import { z } from 'zod';
 import { pageQuerySchema } from '../common/pagination.js';
 import { EMAIL_STARTER_KEYS, WORKFLOW_STARTER_KEYS } from './workflow-starters.js';
 
+/** Twice what the deepest allowed email needs. */
+const MAX_NESTING = 64;
+
 /** PostgreSQL can't store NUL characters or half of a surrogate pair. */
-function isStorable(value: unknown): boolean {
+function isStorable(value: unknown, depth = 0): boolean {
   if (typeof value === 'string') return !value.includes('\0') && value.isWellFormed();
   if (value === null || typeof value !== 'object') return true;
-  return Object.entries(value).every(([key, item]) => isStorable(key) && isStorable(item));
+  return depth < MAX_NESTING && Object.entries(value).every(([key, item]) => isStorable(key) && isStorable(item, depth + 1));
 }
 const body = <T extends z.ZodRawShape>(shape: T) =>
-  z.strictObject(shape).refine(isStorable, 'Remove unsupported characters from the text');
+  z.strictObject(shape).refine((value) => isStorable(value), 'Remove unsupported characters or deeply nested content');
 
 const expectedRevision = z.number().int().positive();
 const name = z.string().trim().min(1, 'Enter a name').max(120);
@@ -40,7 +43,9 @@ export const saveEmailSchema = body({
 export type SaveEmailInput = z.infer<typeof saveEmailSchema>;
 
 const emailSourceSchema = z.discriminatedUnion('type', [
-  z.strictObject({ type: z.literal('SENT_EMAIL'), id }), // from /options?kind=sent_emails
+  // The id is from /options?kind=sent_emails. `variant` chooses between the whole post and
+  // the opening that free readers got, when a paid post went to both.
+  z.strictObject({ type: z.literal('SENT_EMAIL'), id, variant: z.enum(['FULL', 'OPENING']).optional() }),
   z.strictObject({ type: z.literal('TEMPLATE'), id }),
   z.strictObject({ type: z.literal('STARTER'), id: z.enum(EMAIL_STARTER_KEYS) }),
   z.strictObject({ type: z.literal('AUTOMATION_EMAIL'), id }), // an emailRevisionId

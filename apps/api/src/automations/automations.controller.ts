@@ -123,8 +123,9 @@ export class AutomationsController {
     @CurrentMembership() m: Membership,
     @Param('automationId', { schema: uuidParam }) id: string,
     @Param('stepId', { schema: stepIdSchema }) stepId: string,
+    @Headers('idempotency-key') key: string | undefined,
     @Body({ schema: copyEmailSchema }) body: CopyEmailInput,
   ) {
-    return this.drafts.copyEmail(m, id, stepId, body);
+    return this.drafts.copyEmail(m, id, stepId, key, body);
   }
 }

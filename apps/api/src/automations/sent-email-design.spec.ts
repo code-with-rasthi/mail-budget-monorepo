@@ -1,6 +1,7 @@
 import { editorModule } from '../documents/editor-source.js';
 import type { PuckDocument } from '../documents/puck-document.js';
 import type { WelcomeRenderInput } from '../email/newsletter-renderer.js';
+import { personalize } from '../email/subscriber-mailer.js';
 import { sentEmailDesign, type SentPost } from './sent-email-design.js';
 import { validateEmailDesign } from './workflow-validation.js';
 
@@ -85,7 +86,7 @@ describe('sentEmailDesign with the real renderer', () => {
         readingMinutes: 4, categories: [{ name: 'Travel' }, { name: 'Food' }], body },
       email, baseUrl, '2026-03-02T10:00:00Z', { publication, unsubscribeUrl: '{{unsubscribe_url}}', postUrl: 'https://ns.test/articles/tea' },
     ).html;
-    const design = sentEmailDesign({ subject: 'Hi {{first_name}}', preheader: 'One\ntwo', body, email, post, postUrl: 'https://ns.test/articles/tea' });
+    const { design } = sentEmailDesign({ subject: 'Hi {{first_name}}', preheader: 'One\ntwo', body, email, post, postUrl: 'https://ns.test/articles/tea' });
     expect(validateEmailDesign(design).issues).toEqual([]);
     const copy = renderWelcomeEmail({ subject: 'Hi {{first_name}}', body: '', design }, publication, baseUrl);
 
@@ -103,7 +104,40 @@ describe('sentEmailDesign with the real renderer', () => {
   });
 
   it('drops buttons that had nowhere to lead', () => {
-    const design = sentEmailDesign({ subject: 's', preheader: '', body, email: layouts['an older layout without a header'].email, post, postUrl: null });
+    const { design } = sentEmailDesign({ subject: 's', preheader: '', body, email: layouts['an older layout without a header'].email, post, postUrl: null });
     expect(JSON.stringify(design.body)).not.toContain('Read the story');
+  });
+
+  it('keeps the first-name field, for readers with and without a name', () => {
+    const field = (owner: string, fallback: string, words = 'Sam') =>
+      `<budgetly-first-name data-owner="${owner}" data-fallback="${fallback}">${words}</budgetly-first-name>`;
+    const personal: PuckDocument = {
+      root: { props: {} },
+      content: [
+        { type: 'BodyText', props: { id: "t'1", style: {}, html: `<p>Hello ${field('t%271', 'dear &lt;Tea&gt; &amp; {Co}')}! Bye ${field('t%271', 'x', 'Again')}, ${field('elsewhere', 'x', 'Words')}.</p>` } },
+      ],
+    };
+    const email = layout({ layoutVersion: 2 }, [
+      { type: 'EmailHeading', props: { id: 'head', style: {}, text: 'Hey', inlineContent: { html: `Hey ${field('head', '')}` } } },
+      articleBody(),
+      footer,
+    ]);
+    // The arguments of the web app's render-email route.
+    const sent = prepareArticleEmail(
+      { title: 'T', excerpt: '', image: '', author: '', readingMinutes: 1, body: personal },
+      email, baseUrl, '2026-03-02T10:00:00Z', { publication, unsubscribeUrl: '{{unsubscribe_url}}', firstName: '{{first_name}}', postUrl: null },
+    ).html;
+    const { design } = sentEmailDesign({ subject: 'Hi', preheader: '', body: personal, email, post, postUrl: null });
+    const copy = renderWelcomeEmail({ subject: 'Hi', body: '', design }, publication, baseUrl).html;
+
+    for (const [name, hello, hey] of [
+      ['Ada <3', 'Hello Ada &lt;3! Bye Again, Words.', 'Hey Ada &lt;3'],
+      [null, 'Hello dear &lt;Tea&gt; &amp; Co! Bye Again, Words.', 'Hey there'],
+    ] as const) {
+      for (const html of [sent, copy]) {
+        expect(personalize(html, name, true)).toContain(hello);
+        expect(personalize(html, name, true)).toContain(hey);
+      }
+    }
   });
 });
