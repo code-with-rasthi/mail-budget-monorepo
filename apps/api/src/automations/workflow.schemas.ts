@@ -38,12 +38,21 @@ const localTimeSchema = z
   .string()
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use 24-hour HH:MM time (00:00 to 23:59)');
 
+export function isSelectableTrackedLink(value: string): boolean {
+  const link = value.trim();
+  return (
+    link.length <= MAX_TRACKED_LINK_LENGTH &&
+    isSafeUrl(link) &&
+    eligibleLink(link) === link
+  );
+}
+
 const safeTrackedUrlSchema = z
   .string()
   .trim()
   .max(MAX_TRACKED_LINK_LENGTH, `URL must be at most ${MAX_TRACKED_LINK_LENGTH} characters`)
   .refine(
-    (v) => isSafeUrl(v) && eligibleLink(v) === v,
+    isSelectableTrackedLink,
     'Use a valid http(s) URL that is not an unsubscribe link',
   );
 
@@ -162,6 +171,8 @@ export type WorkflowGraph = z.infer<typeof workflowGraphSchema>;
 
 export const optionsQuerySchema = pageQuerySchema
   .extend({
+    // Names up to 120 UTF-8 characters plus UUID can exceed pageQuerySchema's 500-char cursor cap.
+    cursor: z.string().max(2000).optional(),
     kind: z.enum([
       'forms',
       'plans',

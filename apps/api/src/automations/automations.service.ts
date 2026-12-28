@@ -4,9 +4,8 @@ import { z } from 'zod';
 import type { Membership } from '../access/access.decorators.js';
 import { hasPermission } from '../access/permissions.js';
 import { apiError } from '../common/errors.js';
-import { decodeCursor, literalContains, toPage } from '../common/pagination.js';
+import { decodeCursor, encodeCursor, literalContains, toPage } from '../common/pagination.js';
 import type { Env } from '../config/env.js';
-import { eligibleLink } from '../email/email-events.service.js';
 import type { FormDefinition } from '../forms/form-rules.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { ownerOf } from '../payments/stripe-accounts.service.js';
@@ -21,6 +20,7 @@ import {
 import {
   WORKFLOW_DEFAULTS,
   WORKFLOW_SCHEMA_VERSION,
+  isSelectableTrackedLink,
   type OptionsQuery,
   type TriggerType,
 } from './workflow.schemas.js';
@@ -46,6 +46,7 @@ const TRIGGERS: readonly {
 /** Triggers enabled in this milestone. Later slices enable each source once wired and tested. */
 const ENABLED_TRIGGERS: ReadonlySet<TriggerType> = new Set();
 const TRACKED_LINK_LOOKBACK_DAYS = 90;
+const MAX_TRACKED_LINK_BATCHES = 10;
 const DAY_MS = 86_400_000;
 const uuidCheck = z.uuid();
 const sha256Hex = /^[0-9a-f]{64}$/;
@@ -162,8 +163,15 @@ export class AutomationsService {
 
   private async isPaymentsReady(publicationId: string): Promise<boolean> {
     if (!this.config.get('STRIPE_SECRET_KEY', { infer: true })) return false;
-    const ownerId = await ownerOf(this.prisma, publicationId).catch(() => null);
-    if (!ownerId) return false;
+    let ownerId: string;
+    try {
+      ownerId = await ownerOf(this.prisma, publicationId);
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2025') {
+        return false;
+      }
+      throw err;
+    }
     const account = await this.prisma.stripeAccount.findUnique({
       where: { userId: ownerId },
       select: { status: true },
@@ -274,8 +282,15 @@ export class AutomationsService {
     );
   }
 
-  /** Distinct eligible tracked click URLs, bounded to 90-day sends unless scoped by sendId/postId, with SHA-256 cursor. */
-  private async trackedLinkOptions(publicationId: string, query: OptionsQuery) {
+  /**
+   * Distinct workflow-selectable tracked click URLs, bounded to 90-day sends (by effective send time)
+   * unless scoped by sendId/postId, filtered by one JS predicate across bounded SHA-256-ordered batches.
+   */
+  async trackedLinkOptions(
+    publicationId: string,
+    query: OptionsQuery,
+    limits = { maxBatches: MAX_TRACKED_LINK_BATCHES, batchSize: Math.min(200, Math.max(query.limit * 2, 50)) },
+  ) {
     const after = query.cursor ? decodeCursor(query.cursor, ['h'] as const) : null;
     if (after && !sha256Hex.test(after.h)) throw invalidCursor();
 
@@ -284,44 +299,78 @@ export class AutomationsService {
       ? Prisma.sql`AND s.id = ${query.sendId}::uuid`
       : query.postId
         ? Prisma.sql`AND s.post_id = ${query.postId}::uuid`
-        : Prisma.sql`AND s.created_at >= ${since}`;
+        : Prisma.sql`AND COALESCE(s.completed_at, s.started_at, s.created_at) >= ${since}`;
     const postFilter = query.sendId && query.postId ? Prisma.sql`AND s.post_id = ${query.postId}::uuid` : Prisma.empty;
     const searchFilter = query.search
       ? Prisma.sql`AND e.url ILIKE ${`%${literalContains(query.search).contains}%`} ESCAPE '\\'`
       : Prisma.empty;
-    const havingCursor = after
-      ? Prisma.sql`HAVING encode(sha256(convert_to(e.url, 'UTF8')), 'hex') > ${after.h}`
-      : Prisma.empty;
 
-    const rows = await this.prisma.$queryRaw<
-      { url: string; urlHash: string; clickCount: number; lastClickedAt: Date | null }[]
-    >(Prisma.sql`
-      SELECT
-        e.url,
-        encode(sha256(convert_to(e.url, 'UTF8')), 'hex') AS "urlHash",
-        COUNT(*)::int AS "clickCount",
-        MAX(e.occurred_at) AS "lastClickedAt"
-      FROM email_sends s
-      JOIN email_events e ON e.send_id = s.id AND e.type = 'CLICKED'
-      WHERE s.publication_id = ${publicationId}::uuid
-        ${sendFilter}
-        ${postFilter}
-        AND e.url IS NOT NULL
-        AND e.url ~* '^https?://[^/\\s]+'
-        AND e.url !~* '^https?://[^/?#]+/(v1/public/)?unsubscribe([/?#]|$)'
-        ${searchFilter}
-      GROUP BY e.url
-      ${havingCursor}
-      ORDER BY "urlHash" ASC
-      LIMIT ${query.limit + 1}
-    `);
+    const items: { url: string; clickCount: number; lastClickedAt: string | null }[] = [];
+    let cursorHash: string | null = after?.h ?? null;
+    let lastSeenHash: string | null = null;
+    let lastReturnedHash: string | null = null;
+    let hasMore = false;
+    let exhausted = false;
 
-    const eligible = rows.filter((r) => eligibleLink(r.url) !== null);
-    return toPage(
-      eligible,
-      query.limit,
-      (r) => ({ h: r.urlHash }),
-      (r) => ({ url: r.url, clickCount: r.clickCount, lastClickedAt: r.lastClickedAt?.toISOString() ?? null }),
-    );
+    for (let batchNum = 0; batchNum < limits.maxBatches; batchNum += 1) {
+      const havingCursor = cursorHash
+        ? Prisma.sql`HAVING encode(sha256(convert_to(e.url, 'UTF8')), 'hex') > ${cursorHash}`
+        : Prisma.empty;
+      const batch = await this.prisma.$queryRaw<
+        { url: string; urlHash: string; clickCount: number; lastClickedAt: Date | null }[]
+      >(Prisma.sql`
+        SELECT
+          e.url,
+          encode(sha256(convert_to(e.url, 'UTF8')), 'hex') AS "urlHash",
+          COUNT(*)::int AS "clickCount",
+          MAX(e.occurred_at) AS "lastClickedAt"
+        FROM email_sends s
+        JOIN email_events e ON e.send_id = s.id AND e.type = 'CLICKED'
+        WHERE s.publication_id = ${publicationId}::uuid
+          ${sendFilter}
+          ${postFilter}
+          AND e.url IS NOT NULL
+          ${searchFilter}
+        GROUP BY e.url
+        ${havingCursor}
+        ORDER BY "urlHash" ASC
+        LIMIT ${limits.batchSize}
+      `);
+
+      if (batch.length === 0) {
+        exhausted = true;
+        break;
+      }
+
+      for (const row of batch) {
+        lastSeenHash = row.urlHash;
+        if (!isSelectableTrackedLink(row.url)) continue;
+        if (items.length < query.limit) {
+          items.push({
+            url: row.url,
+            clickCount: row.clickCount,
+            lastClickedAt: row.lastClickedAt?.toISOString() ?? null,
+          });
+          lastReturnedHash = row.urlHash;
+        } else {
+          hasMore = true;
+          break;
+        }
+      }
+
+      if (hasMore) break;
+      if (batch.length < limits.batchSize) {
+        exhausted = true;
+        break;
+      }
+      cursorHash = lastSeenHash;
+    }
+
+    const nextCursor = hasMore
+      ? encodeCursor({ h: lastReturnedHash! })
+      : !exhausted && lastSeenHash
+        ? encodeCursor({ h: lastSeenHash })
+        : null;
+    return { items, nextCursor };
   }
 }

@@ -5,6 +5,7 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
 import { WorkflowReferencesService } from '../src/automations/workflow-references.service.js';
+import { validateDraftWorkflow } from '../src/automations/workflow-validation.js';
 import type { WorkflowGraph } from '../src/automations/workflow.schemas.js';
 import type { MemberRole } from '../src/generated/prisma/client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
@@ -33,12 +34,16 @@ describe('Automations milestone 1: catalog, options & tenant references (e2e)', 
   let planB = '';
   let sendA = '';
   let oldSendA = '';
+  let recentCompletedSendA = '';
   let sendB = '';
   let postA = '';
   let postA2 = '';
   let postB = '';
   const longUrl = `https://alpha.mailbudget.app/long/${'x'.repeat(650)}`;
   const helpUnsubUrl = 'HTTPS://alpha.mailbudget.app/help/unsubscribe-options';
+  const dotdotGuideUrl = 'https://alpha.mailbudget.app/unsubscribe/../guide';
+  const recentScheduledUrl = 'https://alpha.mailbudget.app/scheduled-recent';
+  const chineseSegName = '测'.repeat(120);
 
   const get = (role: keyof typeof users, path: string, pubId = pubA) =>
     request(app.getHttpServer())
@@ -154,6 +159,7 @@ describe('Automations milestone 1: catalog, options & tenant references (e2e)', 
     });
 
     segmentA = (await prisma.segment.create({ data: { publicationId: pubA, name: 'VIP Readers', type: 'MANUAL' } })).id;
+    await prisma.segment.create({ data: { publicationId: pubA, name: chineseSegName, type: 'MANUAL' } });
     segmentB = (await prisma.segment.create({ data: { publicationId: pubB, name: 'Beta Segment', type: 'MANUAL' } })).id;
 
     const subA = await prisma.subscriber.create({
@@ -212,6 +218,21 @@ describe('Automations milestone 1: catalog, options & tenant references (e2e)', 
         },
       })
     ).id;
+    // Created >90d ago, but actually sent 5d ago: effective send time is inside the 90-day window.
+    recentCompletedSendA = (
+      await prisma.emailSend.create({
+        data: {
+          publicationId: pubA,
+          postId: null,
+          subject: 'Scheduled edition',
+          audience: 'EVERYONE',
+          status: 'SENT',
+          sentCount: 4,
+          createdAt: new Date(Date.now() - 120 * 86_400_000),
+          completedAt: new Date(Date.now() - 5 * 86_400_000),
+        },
+      })
+    ).id;
     sendB = (
       await prisma.emailSend.create({
         data: { publicationId: pubB, postId: postB, subject: 'Beta edition', audience: 'EVERYONE', status: 'SENT', sentCount: 5, completedAt: new Date() },
@@ -223,8 +244,12 @@ describe('Automations milestone 1: catalog, options & tenant references (e2e)', 
         { sendId: sendA, subscriberId: subA.id, type: 'CLICKED', url: 'https://alpha.mailbudget.app/guide' },
         { sendId: sendA, subscriberId: subA.id, type: 'CLICKED', url: helpUnsubUrl },
         { sendId: sendA, subscriberId: subA.id, type: 'CLICKED', url: longUrl },
+        { sendId: sendA, subscriberId: subA.id, type: 'CLICKED', url: dotdotGuideUrl },
+        { sendId: sendA, subscriberId: subA.id, type: 'CLICKED', url: 'https://alpha.mailbudget.app/x/../unsubscribe' },
+        { sendId: sendA, subscriberId: subA.id, type: 'CLICKED', url: 'https://alpha.mailbudget.app/has space' },
         { sendId: sendA, subscriberId: subA.id, type: 'CLICKED', url: 'https://alpha.mailbudget.app/unsubscribe?token=123' },
         { sendId: sendA, subscriberId: subA.id, type: 'CLICKED', url: 'https://alpha.mailbudget.app/v1/public/unsubscribe/one-click' },
+        { sendId: recentCompletedSendA, subscriberId: subA.id, type: 'CLICKED', url: recentScheduledUrl },
         { sendId: oldSendA, subscriberId: subA.id, type: 'CLICKED', url: 'https://alpha.mailbudget.app/old-article' },
       ],
     });
@@ -289,19 +314,39 @@ describe('Automations milestone 1: catalog, options & tenant references (e2e)', 
     ]);
     expect(JSON.stringify(forms.body)).not.toContain('secret@reader.test');
 
-    const segments = await get('EDITOR', '/options?kind=segments').expect(200);
+    const segments = await get('EDITOR', '/options?kind=segments&search=VIP').expect(200);
     expect(segments.body.items).toEqual([
       { id: segmentA, name: 'VIP Readers', type: 'MANUAL', memberCount: 1 },
     ]);
+
+    // 120-char Chinese segment name generates a >500-char cursor that optionsQuerySchema must accept.
+    const segPage1 = await get('EDITOR', '/options?kind=segments&limit=1').expect(200);
+    expect(segPage1.body.items).toHaveLength(1);
+    expect(segPage1.body.nextCursor).toEqual(expect.any(String));
+    const segPage2 = await get(
+      'EDITOR',
+      `/options?kind=segments&limit=1&cursor=${encodeURIComponent(segPage1.body.nextCursor)}`,
+    ).expect(200);
+    expect(segPage2.body.items).toHaveLength(1);
+    const segNames = [segPage1.body.items[0].name, segPage2.body.items[0].name];
+    expect(segNames).toContain(chineseSegName);
+    // Also verify passing the >500-char Chinese cursor directly succeeds with 200 (empty final page).
+    const chineseCursor = segPage1.body.items[0].name === chineseSegName
+      ? segPage1.body.nextCursor
+      : Buffer.from(JSON.stringify({ name: chineseSegName, id: segPage2.body.items[0].id })).toString('base64url');
+    expect(chineseCursor.length).toBeGreaterThan(500);
+    await get('EDITOR', `/options?kind=segments&limit=1&cursor=${encodeURIComponent(chineseCursor)}`).expect(200);
 
     const tags = await get('EDITOR', '/options?kind=tags').expect(200);
     expect(tags.body.items).toEqual([{ id: tagA, name: 'gift-sent' }]);
 
     const sends = await get('EDITOR', '/options?kind=sent_emails').expect(200);
-    expect(sends.body.items.map((s: { id: string }) => s.id)).toEqual([sendA, oldSendA]);
+    expect(new Set(sends.body.items.map((s: { id: string }) => s.id))).toEqual(
+      new Set([sendA, oldSendA, recentCompletedSendA]),
+    );
 
-    // Tracked links: default 90-day window excludes >90d send; excludes /unsubscribe routes before LIMIT;
-    // keeps HTTPS:// and /help/unsubscribe-options; paginates long (>600 char) URLs with bounded cursor (<500 chars).
+    // Tracked links: 90-day effective send time includes recentCompletedSendA, excludes oldSendA;
+    // single JS predicate keeps /unsubscribe/../guide, drops /x/../unsubscribe and space URLs without breaking paging.
     const collected: string[] = [];
     let cursor: string | null = null;
     do {
@@ -309,13 +354,32 @@ describe('Automations milestone 1: catalog, options & tenant references (e2e)', 
         ? `/options?kind=tracked_links&limit=1&cursor=${encodeURIComponent(cursor)}`
         : '/options?kind=tracked_links&limit=1';
       const page = await get('EDITOR', qs).expect(200);
-      for (const item of page.body.items as { url: string }[]) collected.push(item.url);
+      for (const item of page.body.items as { url: string }[]) {
+        collected.push(item.url);
+        expect(
+          validateDraftWorkflow({
+            schemaVersion: 1,
+            trigger: { type: 'LINK_CLICKED', url: item.url },
+            audience: { type: 'EVERYONE' },
+            reEntry: 'ONCE',
+            first: null,
+            steps: [],
+          }).valid,
+          `returned tracked link must pass workflow schema: ${item.url}`,
+        ).toBe(true);
+      }
       cursor = page.body.nextCursor as string | null;
       if (cursor) expect(cursor.length).toBeLessThan(500);
     } while (cursor);
 
     expect(new Set(collected)).toEqual(
-      new Set(['https://alpha.mailbudget.app/guide', helpUnsubUrl, longUrl]),
+      new Set([
+        'https://alpha.mailbudget.app/guide',
+        helpUnsubUrl,
+        longUrl,
+        dotdotGuideUrl,
+        recentScheduledUrl,
+      ]),
     );
 
     // Explicit sendId returns links even from a >90-day send.
