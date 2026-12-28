@@ -86,7 +86,17 @@ export class AutomationPreflightService {
         workflowIssue('paid_content_for_free_readers', 'This email was copied from a paid post and can reach readers who don’t pay', stepId),
       );
 
-    await this.prisma.automationConfirmation.deleteMany({ where: { publicationId, automationId, expiresAt: { lte: this.now() } } });
+    // Skip locked confirmations so cleanup never deletes one an activation is validating.
+    await this.prisma.$executeRaw`
+      DELETE FROM automation_confirmations
+      WHERE id IN (
+        SELECT id FROM automation_confirmations
+        WHERE publication_id = ${publicationId}::uuid
+          AND automation_id = ${automationId}::uuid
+          AND expires_at <= ${this.now()}
+        FOR UPDATE SKIP LOCKED
+      )
+    `;
     const { issues, ...result } = await this.confirm(m, automationId, input, graph, content, rendered.digest);
     return { revision: row.revision, intent: input.intent, ready: issues.length === 0, issues, warnings, ...result };
   }

@@ -87,10 +87,20 @@ export async function requireConfirmation(
   now = new Date(),
 ) {
   const { publicationId } = m;
-  const confirmation = await tx.automationConfirmation.findFirst({
-    where: { id: choice.confirmationId, publicationId, automationId, actorId: m.userId, intent: choice.intent },
-  });
-  if (!confirmation) throw apiError(404, 'confirmation_not_found', 'Check the automation again before you turn it on');
+  // Lock the confirmation with NOWAIT so concurrent expired-confirmation cleanup skips it
+  // (SKIP LOCKED) and cannot delete it while activation is using it.
+  const [locked] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM automation_confirmations
+    WHERE id = ${choice.confirmationId}::uuid
+      AND publication_id = ${publicationId}::uuid
+      AND automation_id = ${automationId}::uuid
+      AND actor_id = ${m.userId}::uuid
+      AND intent = ${choice.intent}
+    FOR UPDATE NOWAIT
+  `;
+  if (!locked) throw apiError(404, 'confirmation_not_found', 'Check the automation again before you turn it on');
+  const confirmation = await tx.automationConfirmation.findUnique({ where: { id: locked.id } });
+  if (!confirmation) throw stale('This check is no longer available. Check the automation again.');
   if (confirmation.expiresAt <= now) throw stale('This check has expired. Check the automation again.');
 
   const automation = await tx.automation.findFirst({

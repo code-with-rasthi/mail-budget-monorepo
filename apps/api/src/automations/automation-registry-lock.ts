@@ -22,7 +22,9 @@ type Tx = Prisma.TransactionClient;
  * Hold SHARED before website signup routing, before the legacy welcome worker's final
  * QUEUED -> SENDING claim, and before any worker retry transitioning back to QUEUED.
  * Hold EXCLUSIVE for automation activation and for legacy welcome settings changes.
- * Never hold across mail, render or other external I/O.
+ * After taking the blocking registry lock, activation takes every subsequent row lock
+ * with NOWAIT and retries outside the transaction on 55P03/40P01/P2034 so slow external
+ * locks never block signups or worker retries. Never hold across mail, render or other I/O.
  */
 export async function lockAutomationRegistryShared(tx: Tx, publicationId: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${`automation-registry:${publicationId}`}, 0))`;

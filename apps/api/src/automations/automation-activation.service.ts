@@ -4,11 +4,9 @@ import { hasPermission } from '../access/permissions.js';
 import { requireMembership } from '../access/publication-access.guard.js';
 import { apiError } from '../common/errors.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import { lockPublication } from '../members/members.service.js';
-import { ownerOf } from '../payments/stripe-accounts.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { disableLegacyWelcomeEmail } from '../publications/publications.service.js';
-import { PublinnPlansService } from '../publinn-plans/publinn-plans.service.js';
+import { contended } from '../segments/segment-errors.js';
 import { runCommand } from './automation-commands.js';
 import { requireConfirmation, stale } from './automation-confirmations.js';
 import type { ActivateAutomationInput } from './automation-drafts.schemas.js';
@@ -25,6 +23,10 @@ type Tx = Prisma.TransactionClient;
 
 /** Designs read into memory per batch outside the exclusive lock. */
 const DESIGN_BATCH = 5;
+/** Brief waits outside the transaction after NOWAIT (55P03) or deadlock/serialization (40P01/P2034). */
+const LOCK_RETRY_DELAYS = [25, 50, 100];
+
+const ACTIVATE_PERMISSIONS = ['publication.update', 'posts.publish'] as const;
 
 export function triggerResourceIdOf(trigger: WorkflowTrigger): string | null {
   switch (trigger.type) {
@@ -93,10 +95,10 @@ function articleSlugsFromLinks(links: StepLink[]): string[] {
 
 /**
  * Turns a preflighted automation on atomically under the per-publication registry lock.
- * Preloads immutable email designs in bounded batches outside the lock, then locks the
- * publication, caller membership, automation and every mutable readiness dependency in
- * canonical order, verifies confirmation and readiness, resolves any legacy welcome
- * conflict, publishes an immutable version and opens a monotonic generation.
+ * Preloads immutable email designs in bounded batches outside the lock. Inside the
+ * transaction, takes the blocking registry lock first and every subsequent row lock with
+ * NOWAIT so contention rolls back immediately (releasing signups and retries) and retries
+ * outside the transaction before returning 409 `busy`.
  */
 @Injectable()
 export class AutomationActivationService {
@@ -104,7 +106,6 @@ export class AutomationActivationService {
     private readonly prisma: PrismaService,
     private readonly drafts: AutomationDraftsService,
     private readonly readiness: AutomationReadinessService,
-    private readonly plans: PublinnPlansService,
     @Inject(AUTOMATIONS_CLOCK) private readonly now: () => Date,
   ) {}
 
@@ -128,205 +129,231 @@ export class AutomationActivationService {
         ? await this.preloadLinks(publicationId, automationId)
         : new Map<string, { stepId: string; links: StepLink[] }>();
 
-    return runCommand(this.prisma, m, { operation: 'ACTIVATE', key, request }, async (tx) => {
-      if (input.audience !== 'FUTURE')
-        throw apiError(422, 'audience_unavailable', 'Including signups from the last 30 days is not available yet');
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.activateOnce(m, automationId, key, input, request, preloadedLinks);
+      } catch (err) {
+        if (!contended(err)) throw err;
+        if (attempt >= LOCK_RETRY_DELAYS.length)
+          throw apiError(409, 'busy', 'Something else is changing right now. Try again.');
+        await new Promise((r) => setTimeout(r, LOCK_RETRY_DELAYS[attempt]));
+      }
+    }
+  }
 
-      // Canonical lock order (see automation-registry-lock.ts):
-      // 1. Per-publication registry (exclusive)
-      // 2. publications (FOR NO KEY UPDATE)
-      // 3. publication_members (FOR SHARE) + recheck active membership & both permissions
-      // 4. automations (FOR UPDATE)
-      await lockAutomationRegistryExclusive(tx, publicationId);
-      await lockPublication(tx, publicationId);
-      await tx.$queryRaw`
-        SELECT user_id FROM publication_members
-        WHERE publication_id = ${publicationId}::uuid AND user_id = ${m.userId}::uuid
-        FOR SHARE
-      `;
-      const liveMember = await requireMembership(tx, publicationId, m.userId, 'publication.update');
-      if (!hasPermission(liveMember.role, 'posts.publish'))
-        throw apiError(403, 'forbidden', 'Your role in this publication does not allow turning automations on');
+  private activateOnce(
+    m: Membership,
+    automationId: string,
+    key: string | undefined,
+    input: ActivateAutomationInput,
+    request: Record<string, unknown>,
+    preloadedLinks: ReadonlyMap<string, { stepId: string; links: StepLink[] }>,
+  ) {
+    const { publicationId } = m;
+    return runCommand(
+      this.prisma,
+      m,
+      { operation: 'ACTIVATE', key, request, permissions: ACTIVATE_PERMISSIONS },
+      async (tx) => {
+        if (input.audience !== 'FUTURE')
+          throw apiError(422, 'audience_unavailable', 'Including signups from the last 30 days is not available yet');
 
-      await tx.$queryRaw`
-        SELECT id FROM automations
-        WHERE publication_id = ${publicationId}::uuid AND id = ${automationId}::uuid
-        FOR UPDATE
-      `;
+        // 1. Per-publication registry lock (blocking), then every row lock with NOWAIT so
+        // activation never holds the registry lock while blocked on a slow import or edit.
+        await lockAutomationRegistryExclusive(tx, publicationId);
+        await tx.$queryRaw`
+          SELECT id FROM publications
+          WHERE id = ${publicationId}::uuid
+          FOR NO KEY UPDATE NOWAIT
+        `;
+        await tx.$queryRaw`
+          SELECT user_id FROM publication_members
+          WHERE publication_id = ${publicationId}::uuid AND user_id = ${m.userId}::uuid
+          FOR SHARE NOWAIT
+        `;
+        const liveMember = await requireMembership(tx, publicationId, m.userId, 'publication.update');
+        if (!hasPermission(liveMember.role, 'posts.publish'))
+          throw apiError(403, 'forbidden', 'Your role in this publication does not allow turning automations on');
 
-      const row = await tx.automation.findFirst({
-        where: { id: automationId, publicationId, deletedAt: null },
-        select: { id: true, state: true, revision: true, draftGraph: true, firstActivatedAt: true },
-      });
-      if (!row) throw apiError(404, 'automation_not_found', 'Automation not found');
-      requireRevision(row, input.expectedRevision, 'Load it again before turning it on.');
-      if (row.state === 'ON') throw apiError(409, 'already_on', 'This automation is already on');
+        await tx.$queryRaw`
+          SELECT id FROM automations
+          WHERE publication_id = ${publicationId}::uuid AND id = ${automationId}::uuid
+          FOR UPDATE NOWAIT
+        `;
 
-      const graph = row.draftGraph as unknown as WorkflowGraph;
-      const emailSteps = graph.steps.filter((step) => step.type === 'EMAIL');
-      const emailRevIds = emailSteps.flatMap((step) => step.emailRevisionId ?? []);
-
-      // Verify immutable email revision identity without loading design JSONB under lock.
-      const revisions = emailRevIds.length
-        ? await tx.automationEmailRevision.findMany({
-            where: { publicationId, automationId: row.id, id: { in: emailRevIds } },
-            select: { id: true, stepId: true },
-          })
-        : [];
-      const revStepById = new Map(revisions.map((r) => [r.id, r.stepId]));
-      const missingRevIssues = emailSteps.flatMap((step) =>
-        step.emailRevisionId && revStepById.get(step.emailRevisionId) !== step.id
-          ? [workflowIssue('invalid_email_revision', 'Use an email that was saved for this step of this automation', step.id)]
-          : [],
-      );
-
-      // Every email revision of the confirmed draft was preloaded outside the lock; if any
-      // valid revision was somehow missed (e.g. concurrent save completed just before our
-      // preload read), fetch only that revision's links as a safe fallback.
-      const missingFromPreload = emailSteps.flatMap((step) =>
-        step.emailRevisionId && revStepById.get(step.emailRevisionId) === step.id && !preloadedLinks.has(step.emailRevisionId)
-          ? [step.emailRevisionId]
-          : [],
-      );
-      if (missingFromPreload.length) {
-        const fallback = await tx.automationEmailRevision.findMany({
-          where: { publicationId, automationId: row.id, id: { in: missingFromPreload } },
-          select: { id: true, stepId: true, design: true },
+        const row = await tx.automation.findFirst({
+          where: { id: automationId, publicationId, deletedAt: null },
+          select: { id: true, state: true, revision: true, draftGraph: true, firstActivatedAt: true },
         });
-        for (const rev of fallback) preloadedLinks.set(rev.id, { stepId: rev.stepId, links: linksFromDesign(rev.design, rev.stepId) });
-      }
-      const links = emailSteps.flatMap((step) => {
-        if (!step.emailRevisionId || revStepById.get(step.emailRevisionId) !== step.id) return [];
-        return preloadedLinks.get(step.emailRevisionId)?.links ?? [];
-      });
+        if (!row) throw apiError(404, 'automation_not_found', 'Automation not found');
+        requireRevision(row, input.expectedRevision, 'Load it again before turning it on.');
+        if (row.state === 'ON') throw apiError(409, 'already_on', 'This automation is already on');
 
-      // Lock all mutable rows read by confirmation and readiness before checking them,
-      // and hold these locks until commit so no dependency can change mid-activation.
-      const requestedPolicy = input.welcomePolicy ?? null;
-      await this.lockMutableDependencies(tx, publicationId, graph, links, requestedPolicy === 'REPLACE');
+        const graph = row.draftGraph as unknown as WorkflowGraph;
+        const emailSteps = graph.steps.filter((step) => step.type === 'EMAIL');
+        const emailRevIds = emailSteps.flatMap((step) => step.emailRevisionId ?? []);
 
-      const now = this.now();
-      const confirmation = await requireConfirmation(
-        tx,
-        liveMember,
-        row.id,
-        {
-          confirmationId: input.confirmationId,
-          intent: 'ACTIVATE',
-          audience: input.audience,
-          welcomePolicy: requestedPolicy,
-        },
-        now,
-      );
-
-      const hasWelcomeConflict = graph.trigger.type === 'SIGNUP' && confirmation.welcomeEnabled;
-      if (hasWelcomeConflict && !requestedPolicy)
-        throw apiError(
-          422,
-          'welcome_policy_required',
-          'Choose whether to replace your welcome email or keep both on',
-          [{ path: 'welcomePolicy', message: 'Choose REPLACE or BOTH' }],
-        );
-      if (!hasWelcomeConflict && requestedPolicy)
-        throw apiError(
-          422,
-          'welcome_conflict_absent',
-          'There is no active welcome email to replace or keep',
-          [{ path: 'welcomePolicy', message: 'Omit welcomePolicy when there is no welcome email conflict' }],
+        // Verify immutable email revision identity without loading design JSONB under lock.
+        const revisions = emailRevIds.length
+          ? await tx.automationEmailRevision.findMany({
+              where: { publicationId, automationId: row.id, id: { in: emailRevIds } },
+              select: { id: true, stepId: true },
+            })
+          : [];
+        const revStepById = new Map(revisions.map((r) => [r.id, r.stepId]));
+        const missingRevIssues = emailSteps.flatMap((step) =>
+          step.emailRevisionId && revStepById.get(step.emailRevisionId) !== step.id
+            ? [workflowIssue('invalid_email_revision', 'Use an email that was saved for this step of this automation', step.id)]
+            : [],
         );
 
-      const publishIssues = validatePublishWorkflow(graph).issues;
-      const liveIssues = (await this.readiness.check(tx, publicationId, graph, links)).issues;
-      const issues = [...publishIssues, ...missingRevIssues, ...liveIssues];
-      if (issues.length)
-        throw apiError(
-          422,
-          'automation_not_ready',
-          issues[0].message,
-          issues.map(({ path, message }) => ({ path, message })),
-          { issues },
-        );
+        // Never load design JSONB under the exclusive lock: if preloaded revisions do not
+        // match the locked automation, refuse with 409 version_conflict.
+        const links: StepLink[] = [];
+        for (const step of emailSteps) {
+          if (!step.emailRevisionId || revStepById.get(step.emailRevisionId) !== step.id) continue;
+          const preloaded = preloadedLinks.get(step.emailRevisionId);
+          if (!preloaded || preloaded.stepId !== step.id) {
+            throw apiError(
+              409,
+              'version_conflict',
+              'This automation changed before it could be turned on. Load it again.',
+              undefined,
+              { currentRevision: row.revision },
+            );
+          }
+          links.push(...preloaded.links);
+        }
 
-      let canceledWelcomes = 0;
-      if (requestedPolicy === 'REPLACE') {
-        const replaced = await disableLegacyWelcomeEmail(tx, publicationId, confirmation.welcomeRevision);
-        if (!replaced.settings || replaced.canceledWelcomes !== (confirmation.queuedCount ?? 0))
-          throw stale('Your welcome email or queued welcome emails changed since you checked. Check the automation again.');
-        canceledWelcomes = replaced.canceledWelcomes;
-      }
+        // Lock all mutable rows read by confirmation and readiness with NOWAIT before checking,
+        // and hold these locks until commit so no dependency can change mid-activation.
+        const requestedPolicy = input.welcomePolicy ?? null;
+        await this.lockMutableDependencies(tx, publicationId, graph, links, requestedPolicy === 'REPLACE');
 
-      const [lastVersion, lastGen] = await Promise.all([
-        tx.automationVersion.aggregate({ where: { automationId: row.id }, _max: { number: true } }),
-        tx.automationActivationGeneration.aggregate({ where: { automationId: row.id }, _max: { generation: true } }),
-      ]);
-      const triggerResourceId = triggerResourceIdOf(graph.trigger);
-
-      const version = await tx.automationVersion.create({
-        data: {
-          publicationId,
-          automationId: row.id,
-          number: (lastVersion._max.number ?? 0) + 1,
-          schemaVersion: graph.schemaVersion,
-          sourceRevision: row.revision,
-          graph: row.draftGraph as Prisma.InputJsonValue,
-          emailRevisionIds: emailRevIds,
-          triggerType: graph.trigger.type,
-          triggerResourceId,
-          activationMetadata: {
+        const now = this.now();
+        const confirmation = await requireConfirmation(
+          tx,
+          liveMember,
+          row.id,
+          {
+            confirmationId: input.confirmationId,
+            intent: 'ACTIVATE',
             audience: input.audience,
             welcomePolicy: requestedPolicy,
-            canceledWelcomes,
           },
-          publishedById: m.userId,
-        },
-        select: { id: true, number: true },
-      });
+          now,
+        );
 
-      const generation = await tx.automationActivationGeneration.create({
-        data: {
-          publicationId,
-          automationId: row.id,
-          generation: (lastGen._max.generation ?? 0) + 1,
-          versionId: version.id,
-          triggerType: graph.trigger.type,
-          triggerResourceId,
-          openedAt: now,
+        const hasWelcomeConflict = graph.trigger.type === 'SIGNUP' && confirmation.welcomeEnabled;
+        if (hasWelcomeConflict && !requestedPolicy)
+          throw apiError(
+            422,
+            'welcome_policy_required',
+            'Choose whether to replace your welcome email or keep both on',
+            [{ path: 'welcomePolicy', message: 'Choose REPLACE or BOTH' }],
+          );
+        if (!hasWelcomeConflict && requestedPolicy)
+          throw apiError(
+            422,
+            'welcome_conflict_absent',
+            'There is no active welcome email to replace or keep',
+            [{ path: 'welcomePolicy', message: 'Omit welcomePolicy when there is no welcome email conflict' }],
+          );
+
+        const publishIssues = validatePublishWorkflow(graph).issues;
+        const liveIssues = (await this.readiness.check(tx, publicationId, graph, links)).issues;
+        const issues = [...publishIssues, ...missingRevIssues, ...liveIssues];
+        if (issues.length)
+          throw apiError(
+            422,
+            'automation_not_ready',
+            issues[0].message,
+            issues.map(({ path, message }) => ({ path, message })),
+            { issues },
+          );
+
+        let canceledWelcomes = 0;
+        if (requestedPolicy === 'REPLACE') {
+          const replaced = await disableLegacyWelcomeEmail(tx, publicationId, confirmation.welcomeRevision);
+          if (!replaced.settings || replaced.canceledWelcomes !== (confirmation.queuedCount ?? 0))
+            throw stale('Your welcome email or queued welcome emails changed since you checked. Check the automation again.');
+          canceledWelcomes = replaced.canceledWelcomes;
+        }
+
+        const [lastVersion, lastGen] = await Promise.all([
+          tx.automationVersion.aggregate({ where: { automationId: row.id }, _max: { number: true } }),
+          tx.automationActivationGeneration.aggregate({ where: { automationId: row.id }, _max: { generation: true } }),
+        ]);
+        const triggerResourceId = triggerResourceIdOf(graph.trigger);
+
+        const version = await tx.automationVersion.create({
+          data: {
+            publicationId,
+            automationId: row.id,
+            number: (lastVersion._max.number ?? 0) + 1,
+            schemaVersion: graph.schemaVersion,
+            sourceRevision: row.revision,
+            graph: row.draftGraph as Prisma.InputJsonValue,
+            emailRevisionIds: emailRevIds,
+            triggerType: graph.trigger.type,
+            triggerResourceId,
+            activationMetadata: {
+              audience: input.audience,
+              welcomePolicy: requestedPolicy,
+              canceledWelcomes,
+            },
+            publishedById: m.userId,
+          },
+          select: { id: true, number: true },
+        });
+
+        const generation = await tx.automationActivationGeneration.create({
+          data: {
+            publicationId,
+            automationId: row.id,
+            generation: (lastGen._max.generation ?? 0) + 1,
+            versionId: version.id,
+            triggerType: graph.trigger.type,
+            triggerResourceId,
+            openedAt: now,
+            welcomePolicy: requestedPolicy,
+          },
+          select: { id: true, generation: true, openedAt: true },
+        });
+
+        const updated = await tx.automation.update({
+          where: { id: row.id },
+          data: {
+            state: 'ON',
+            liveVersionId: version.id,
+            firstActivatedAt: row.firstActivatedAt ?? now,
+            lastActivatedAt: now,
+            offReason: null,
+            drainMode: null,
+            revision: { increment: 1 },
+            updatedById: m.userId,
+          },
+          select: AUTOMATION_SELECT,
+        });
+
+        const { count: deletedConf } = await tx.automationConfirmation.deleteMany({ where: { id: confirmation.id } });
+        if (!deletedConf) throw stale('This check is no longer available. Check the automation again.');
+
+        const view = await this.drafts.view(tx, publicationId, updated);
+        return {
+          ...view,
+          generation: {
+            id: generation.id,
+            number: generation.generation,
+            openedAt: generation.openedAt.toISOString(),
+          },
+          audience: input.audience,
           welcomePolicy: requestedPolicy,
-        },
-        select: { id: true, generation: true, openedAt: true },
-      });
-
-      const updated = await tx.automation.update({
-        where: { id: row.id },
-        data: {
-          state: 'ON',
-          liveVersionId: version.id,
-          firstActivatedAt: row.firstActivatedAt ?? now,
-          lastActivatedAt: now,
-          offReason: null,
-          drainMode: null,
-          revision: { increment: 1 },
-          updatedById: m.userId,
-        },
-        select: AUTOMATION_SELECT,
-      });
-
-      await tx.automationConfirmation.delete({ where: { id: confirmation.id } });
-
-      const view = await this.drafts.view(tx, publicationId, updated);
-      return {
-        ...view,
-        generation: {
-          id: generation.id,
-          number: generation.generation,
-          openedAt: generation.openedAt.toISOString(),
-        },
-        audience: input.audience,
-        welcomePolicy: requestedPolicy,
-        canceledWelcomes,
-        batchId: null as string | null,
-      };
-    });
+          canceledWelcomes,
+          batchId: null as string | null,
+        };
+      },
+    );
   }
 
   private async hasCommittedCommand(m: Membership, key: string | undefined): Promise<boolean> {
@@ -365,8 +392,10 @@ export class AutomationActivationService {
   }
 
   /**
-   * Locks every mutable dependency read by confirmation and readiness in canonical order
-   * (5. domains -> 6. email_settings -> 7. websites -> 8. segments -> 9. tags/plans/forms/posts/sends).
+   * Locks publication-scoped mutable dependencies read by confirmation and readiness with
+   * NOWAIT in canonical order. Account billing/plan limits are intentionally not locked
+   * (they can change after activation and the milestone 4 sender rechecks emailsPaused
+   * before every send).
    */
   private async lockMutableDependencies(
     tx: Tx,
@@ -380,19 +409,19 @@ export class AutomationActivationService {
       SELECT id FROM domains
       WHERE publication_id = ${publicationId}::uuid
       ORDER BY id
-      FOR SHARE
+      FOR SHARE NOWAIT
     `;
     // 6. email_settings (mailingAddress, tracking, sender, welcome settings)
     await tx.$queryRaw`
       SELECT publication_id FROM email_settings
       WHERE publication_id = ${publicationId}::uuid
-      FOR UPDATE
+      FOR UPDATE NOWAIT
     `;
     // 7. websites (publishedVersion snapshot for internal links)
     await tx.$queryRaw`
       SELECT id FROM websites
       WHERE publication_id = ${publicationId}::uuid
-      FOR SHARE
+      FOR SHARE NOWAIT
     `;
 
     const refs = collectGraphReferences(graph);
@@ -402,7 +431,7 @@ export class AutomationActivationService {
         SELECT id FROM segments
         WHERE publication_id = ${publicationId}::uuid AND id = ANY(${refs.segments}::uuid[])
         ORDER BY id
-        FOR SHARE
+        FOR SHARE NOWAIT
       `;
     }
     // 9. tags, paid_plans, forms, posts (including internal article links), email_sends
@@ -411,7 +440,7 @@ export class AutomationActivationService {
         SELECT id FROM tags
         WHERE publication_id = ${publicationId}::uuid AND id = ANY(${refs.tags}::uuid[])
         ORDER BY id
-        FOR SHARE
+        FOR SHARE NOWAIT
       `;
     }
     if (refs.plans.length) {
@@ -419,7 +448,7 @@ export class AutomationActivationService {
         SELECT id FROM paid_plans
         WHERE publication_id = ${publicationId}::uuid AND id = ANY(${refs.plans}::uuid[])
         ORDER BY id
-        FOR SHARE
+        FOR SHARE NOWAIT
       `;
     }
     if (refs.forms.length) {
@@ -427,7 +456,7 @@ export class AutomationActivationService {
         SELECT id FROM forms
         WHERE publication_id = ${publicationId}::uuid AND id = ANY(${refs.forms}::uuid[])
         ORDER BY id
-        FOR SHARE
+        FOR SHARE NOWAIT
       `;
     }
     const slugs = articleSlugsFromLinks(links);
@@ -441,7 +470,7 @@ export class AutomationActivationService {
             OR (p.published_version_id IS NOT NULL AND pv.slug = ANY(${slugs}::text[]))
           )
         ORDER BY p.id
-        FOR SHARE OF p
+        FOR SHARE OF p NOWAIT
       `;
     }
     if (refs.sends.length) {
@@ -449,22 +478,7 @@ export class AutomationActivationService {
         SELECT id FROM email_sends
         WHERE publication_id = ${publicationId}::uuid AND id = ANY(${refs.sends}::uuid[])
         ORDER BY id
-        FOR SHARE
-      `;
-    }
-    if (this.plans.enabled) {
-      const ownerId = await ownerOf(tx, publicationId);
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${`publinn-plan:${ownerId}`}, 0))`;
-      await tx.$queryRaw`
-        SELECT user_id FROM publinn_account_plans
-        WHERE user_id = ${ownerId}::uuid
-        FOR SHARE
-      `;
-      await tx.$queryRaw`
-        SELECT id FROM publinn_subscriptions
-        WHERE user_id = ${ownerId}::uuid
-        ORDER BY id
-        FOR SHARE
+        FOR SHARE NOWAIT
       `;
     }
     if (lockQueuedWelcomes) {
@@ -473,7 +487,7 @@ export class AutomationActivationService {
         WHERE publication_id = ${publicationId}::uuid
           AND status = 'QUEUED'::"WelcomeEmailStatus"
         ORDER BY subscriber_id
-        FOR UPDATE
+        FOR UPDATE NOWAIT
       `;
     }
   }

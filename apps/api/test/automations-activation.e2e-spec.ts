@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
+import { AutomationActivationService } from '../src/automations/automation-activation.service.js';
 import { AutomationDraftsService } from '../src/automations/automation-drafts.service.js';
 import { AutomationReadinessService } from '../src/automations/automation-readiness.service.js';
 import { recordSignupSignals } from '../src/automations/automation-signals.js';
@@ -21,6 +22,7 @@ import { SubscriberMailer } from '../src/email/subscriber-mailer.js';
 import { WelcomeEmailsService } from '../src/email/welcome-emails.service.js';
 import { Prisma, type MemberRole } from '../src/generated/prisma/client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { PublinnPlansService } from '../src/publinn-plans/publinn-plans.service.js';
 import { setupApp } from '../src/setup.js';
 import { emailHashSql } from '../src/subscribers/do-not-send.js';
 
@@ -159,35 +161,18 @@ describe('Automation activation, signals, cutover & consent epochs (e2e)', () =>
     return [];
   };
 
-  /** Queries pg_locks + pg_stat_activity until a backend is blocked waiting on a row/transaction lock on `relation`. */
-  const waitForRelationLockWaiter = async (relation: string, timeoutMs = 2500) => {
+  /** Queries pg_stat_activity + pg_locks for the specific backend running a query tagged with `marker` waiting on a lock. */
+  const waitForMarkedBackendLockWait = async (marker: string, timeoutMs = 2500) => {
+    const pattern = `%${marker}%`;
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-      const rows = await prisma.$queryRaw<{ pid: number; waitEvent: string | null }[]>`
-        SELECT DISTINCT a.pid, a.wait_event AS "waitEvent"
-        FROM pg_locks waiting
-        JOIN pg_stat_activity a ON a.pid = waiting.pid
-        WHERE NOT waiting.granted
-          AND (
-            waiting.relation = to_regclass(${relation})
-            OR (
-              waiting.locktype = 'transactionid'
-              AND EXISTS (
-                SELECT 1 FROM pg_locks held
-                WHERE held.granted
-                  AND held.pid <> waiting.pid
-                  AND held.relation = to_regclass(${relation})
-                  AND held.transactionid IS NULL
-                  AND EXISTS (
-                    SELECT 1 FROM pg_locks xid
-                    WHERE xid.granted
-                      AND xid.pid = held.pid
-                      AND xid.locktype = 'transactionid'
-                      AND xid.transactionid = waiting.transactionid
-                  )
-              )
-            )
-          )
+      const rows = await prisma.$queryRaw<{ pid: number; locktype: string; mode: string; waitEvent: string | null }[]>`
+        SELECT a.pid, l.locktype, l.mode, a.wait_event AS "waitEvent"
+        FROM pg_stat_activity a
+        JOIN pg_locks l ON l.pid = a.pid
+        WHERE a.pid <> pg_backend_pid()
+          AND a.query LIKE ${pattern}
+          AND NOT l.granted
       `;
       if (rows.length > 0) return rows;
       await new Promise((r) => setTimeout(r, 15));
@@ -1038,6 +1023,192 @@ describe('Automation activation, signals, cutover & consent epochs (e2e)', () =>
     await drainWelcomes();
     expect(mailbox.filter({ to: emailD })).toHaveLength(0);
     expect((await prisma.welcomeEmail.findUniqueOrThrow({ where: { subscriberId: subD.id } })).status).toBe('CANCELED');
+
+    // 3c. Part A #1: Worker in SENDING, REPLACE commits, owner re-enables legacy welcome, THEN transport reports non-acceptance -> old welcome MUST be canceled, never requeued or sent!
+    await prisma.automation.deleteMany({ where: { publicationId: pub } });
+    await prisma.welcomeEmail.deleteMany({ where: { publicationId: pub } });
+    await enableLegacyWelcome(true);
+    const emailE = at('worker-re-enabled-before-fail');
+    await subscribe(emailE).expect(204);
+    const subE = await prisma.subscriber.findUniqueOrThrow({ where: { publicationId_email: { publicationId: pub, email: emailE } } });
+    await prisma.welcomeEmail.update({ where: { subscriberId: subE.id }, data: { nextAttemptAt: new Date(Date.now() - 10_000) } });
+
+    const inMailE = deferred();
+    const failMailE = deferred();
+    const sendSpyE = vi.spyOn(mailer, 'send').mockImplementationOnce(async () => {
+      inMailE.resolve();
+      await failMailE.promise;
+      throw connErr;
+    });
+    const workerE = welcomes.work();
+    await inMailE.promise;
+
+    const eFlow = await create('Replace then re-enable');
+    const preE = await preflight(eFlow.id, 1);
+    await activate(eFlow.id, { expectedRevision: 1, confirmationId: preE.confirmationId, welcomePolicy: 'REPLACE' }).expect(200);
+    // Owner explicitly turns legacy welcome back on BEFORE transport reports ECONNREFUSED!
+    await enableLegacyWelcome(true);
+    failMailE.resolve();
+    await workerE;
+    sendSpyE.mockRestore();
+
+    expect((await prisma.welcomeEmail.findUniqueOrThrow({ where: { subscriberId: subE.id } })).status).toBe('CANCELED');
+    await prisma.welcomeEmail.updateMany({ where: { subscriberId: subE.id }, data: { nextAttemptAt: new Date(Date.now() - 10_000) } });
+    await drainWelcomes();
+    expect(mailbox.filter({ to: emailE })).toHaveLength(0);
+
+    // Brand-new signup AFTER re-enable still retries normally on ECONNREFUSED.
+    const emailF = at('after-reenable-retries');
+    await subscribe(emailF).expect(204);
+    const subF = await prisma.subscriber.findUniqueOrThrow({ where: { publicationId_email: { publicationId: pub, email: emailF } } });
+    await prisma.welcomeEmail.update({ where: { subscriberId: subF.id }, data: { nextAttemptAt: new Date(Date.now() - 10_000) } });
+    const sendSpyF = vi.spyOn(mailer, 'send').mockRejectedValueOnce(connErr);
+    await welcomes.work();
+    sendSpyF.mockRestore();
+    expect((await prisma.welcomeEmail.findUniqueOrThrow({ where: { subscriberId: subF.id } })).status).toBe('QUEUED');
+  });
+
+  it('never deadlocks with pause() or reversed welcome_emails locks, keeps signups and retries fast when a dependency is locked, and retries transient DB errors in worker retry()', async () => {
+    // 1. Part A #2: Reversed row lock order on welcome_emails (row B then row A) vs REPLACE activation -> ZERO 40P01 / 500!
+    await enableLegacyWelcome(true);
+    const [r1, r2] = [at('rev-1'), at('rev-2')];
+    await subscribe(r1).expect(204);
+    await subscribe(r2).expect(204);
+    const rows = await prisma.welcomeEmail.findMany({
+      where: { publicationId: pub, status: 'QUEUED' },
+      orderBy: { subscriberId: 'asc' },
+    });
+    expect(rows).toHaveLength(2);
+    const [rowA, rowB] = rows;
+
+    const a = await create('Reversed order check');
+    const pre = await preflight(a.id, 1);
+
+    const lockedB = deferred();
+    const releaseB = deferred();
+    const reversedLocker = prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT subscriber_id FROM welcome_emails WHERE subscriber_id = ${rowB.subscriberId}::uuid FOR UPDATE`;
+      lockedB.resolve();
+      await releaseB.promise;
+      await tx.$queryRaw`SELECT subscriber_id FROM welcome_emails WHERE subscriber_id = ${rowA.subscriberId}::uuid FOR UPDATE`;
+    });
+    await lockedB.promise;
+
+    const busyKey = randomUUID();
+    const actBusy = await activate(
+      a.id,
+      { expectedRevision: 1, confirmationId: pre.confirmationId, welcomePolicy: 'REPLACE' },
+      { key: busyKey },
+    ).expect(409);
+    expect(actBusy.body).toEqual({
+      code: 'busy',
+      message: 'Something else is changing right now. Try again.',
+    });
+    releaseB.resolve();
+    await reversedLocker;
+
+    // Also test real WelcomeEmailsService.pause() concurrently with REPLACE activation -> never 500/40P01.
+    const plans = app.get(PublinnPlansService);
+    const pauseSpy = vi.spyOn(plans, 'emailsPaused').mockResolvedValueOnce('Paused by subscriber limit');
+    await prisma.welcomeEmail.updateMany({ where: { publicationId: pub }, data: { nextAttemptAt: new Date(Date.now() - 10_000) } });
+    const [pauseResult, actAfterPause] = await Promise.all([
+      welcomes.work(),
+      activate(a.id, { expectedRevision: 1, confirmationId: pre.confirmationId, welcomePolicy: 'REPLACE' }, { key: busyKey }).then((r) => r),
+    ]);
+    pauseSpy.mockRestore();
+    expect(pauseResult).toBe(true);
+    expect([200, 409]).toContain(actAfterPause.status);
+
+    // 2. Part A #3a: A publication lock held 1.2s by another transaction makes activation fail fast with 409 busy (freeing key),
+    // while website signup AND worker retry stay fast (< 500ms) instead of blocking behind the publication lock!
+    await prisma.automation.deleteMany({ where: { publicationId: pub } });
+    await prisma.welcomeEmail.deleteMany({ where: { publicationId: pub } });
+    await enableLegacyWelcome(true);
+    const retryEmail = at('fast-retry');
+    await subscribe(retryEmail).expect(204);
+    const retrySub = await prisma.subscriber.findUniqueOrThrow({ where: { publicationId_email: { publicationId: pub, email: retryEmail } } });
+    await prisma.welcomeEmail.update({ where: { subscriberId: retrySub.id }, data: { nextAttemptAt: new Date(Date.now() - 10_000) } });
+
+    const mailer = app.get(SubscriberMailer);
+    const connErr = new MailConnectionError('refused', { permanent: false, cause: { code: 'ECONNREFUSED' } });
+    const inMail = deferred();
+    const failMail = deferred();
+    const sendSpy = vi.spyOn(mailer, 'send').mockImplementationOnce(async () => {
+      inMail.resolve();
+      await failMail.promise;
+      throw connErr;
+    });
+    const workerPromise = welcomes.work();
+    await inMail.promise;
+
+    const b = await create('Publication lock test');
+    const preB = await preflight(b.id, 1);
+
+    const pubLockHeld = deferred();
+    const releasePubLock = deferred();
+    const longPubLock = prisma.$transaction(async (tx) => {
+      // Matches MembersService.lockPublication / imports: FOR NO KEY UPDATE blocks
+      // activation's FOR NO KEY UPDATE NOWAIT while still allowing FK FOR KEY SHARE inserts.
+      await tx.$queryRaw`SELECT id FROM publications WHERE id = ${pub}::uuid FOR NO KEY UPDATE`;
+      pubLockHeld.resolve();
+      await releasePubLock.promise;
+    });
+    await pubLockHeld.promise;
+
+    const start = performance.now();
+    const retryKey = randomUUID();
+    const actWhileLocked = activate(
+      b.id,
+      { expectedRevision: 1, confirmationId: preB.confirmationId, welcomePolicy: 'REPLACE' },
+      { key: retryKey },
+    ).then((r) => ({ status: r.status, body: r.body, ms: performance.now() - start }));
+
+    const signupStart = performance.now();
+    const fastSignup = subscribe(at('fast-signup')).then((r) => ({ status: r.status, ms: performance.now() - signupStart }));
+
+    const retryStart = performance.now();
+    failMail.resolve();
+    const fastRetry = workerPromise.then(() => ({ ms: performance.now() - retryStart }));
+
+    const [actRes, signupRes, retryRes] = await Promise.all([actWhileLocked, fastSignup, fastRetry]);
+    releasePubLock.resolve();
+    await longPubLock;
+    sendSpy.mockRestore();
+
+    expect(actRes.status).toBe(409);
+    expect(actRes.body).toEqual({ code: 'busy', message: 'Something else is changing right now. Try again.' });
+    expect(signupRes.status).toBe(204);
+    expect(signupRes.ms).toBeLessThan(800);
+    expect(retryRes.ms).toBeLessThan(800);
+    expect((await prisma.welcomeEmail.findUniqueOrThrow({ where: { subscriberId: retrySub.id } })).status).toBe('QUEUED');
+
+    // Because activation rolled back on 409 busy, the Idempotency-Key stayed free and works once re-preflighted.
+    const freshPreB = await preflight(b.id, 1);
+    await activate(
+      b.id,
+      { expectedRevision: 1, confirmationId: freshPreB.confirmationId, welcomePolicy: 'REPLACE' },
+      { key: retryKey },
+    ).expect(200);
+
+    // 3. Part A #3b: Transient P2028 on worker retry DB write is retried and does NOT strand the row in SENDING!
+    await prisma.automation.deleteMany({ where: { publicationId: pub } });
+    await prisma.welcomeEmail.deleteMany({ where: { publicationId: pub } });
+    await enableLegacyWelcome(true);
+    const p2028Email = at('retry-db-p2028');
+    await subscribe(p2028Email).expect(204);
+    const p2028Sub = await prisma.subscriber.findUniqueOrThrow({ where: { publicationId_email: { publicationId: pub, email: p2028Email } } });
+    await prisma.welcomeEmail.update({ where: { subscriberId: p2028Sub.id }, data: { nextAttemptAt: new Date(Date.now() - 10_000) } });
+
+    const sendSpy2 = vi.spyOn(mailer, 'send').mockImplementationOnce(async () => {
+      // Right when retry() tries its first DB tx, fail it with P2028!
+      vi.spyOn(prisma, '$transaction').mockRejectedValueOnce(
+        Object.assign(new Error('Transaction API error: Transaction already closed'), { code: 'P2028' }),
+      );
+      throw connErr;
+    });
+    await welcomes.work();
+    sendSpy2.mockRestore();
+    expect((await prisma.welcomeEmail.findUniqueOrThrow({ where: { subscriberId: p2028Sub.id } })).status).toBe('QUEUED');
   });
 
   it('blocks stale PUT and PATCH welcome-email re-enables without current revision after REPLACE, serializes both on registry lock, and preserves legacy behavior otherwise', async () => {
@@ -1119,7 +1290,6 @@ describe('Automation activation, signals, cutover & consent epochs (e2e)', () =>
     const domain = await prisma.domain.create({
       data: { publicationId: pub, hostname: `${runId}-send.example`, purpose: 'SENDING', status: 'VERIFIED' },
     });
-    const website = await prisma.website.findUniqueOrThrow({ where: { publicationId: pub }, select: { revision: true } });
     const post = (
       await pubCall('OWNER', 'post', '/posts', {
         title: 'Linked guide',
@@ -1154,51 +1324,136 @@ describe('Automation activation, signals, cutover & consent epochs (e2e)', () =>
     const pre = await preflight(a.id, rev3);
     expect(pre.ready).toBe(true);
 
-    // Hold activation AFTER readiness has passed, right before commit, and fire overlapping mutations on EVERY locked dependency!
+    // Hold activation AFTER readiness has passed, right before commit, and fire ONE direct
+    // single-table conflicting mutation per dependency, identifying its OWN waiting backend in pg_stat_activity + pg_locks!
     const hold = holdNextActivationBeforeCommit();
     const actPromise = activate(a.id, { expectedRevision: rev3, confirmationId: pre.confirmationId }).then((r) => r);
     await hold.entered;
 
-    let segDone = false;
-    let addrDone = false;
-    let tagDone = false;
-    let planDone = false;
-    let pubDone = false;
-    let postDone = false;
-    let domainDone = false;
-    let siteDone = false;
+    const done: Record<string, boolean> = {};
+    const directMut = (label: string, sql: Prisma.Sql) =>
+      prisma.$executeRaw(sql).then((count) => {
+        done[label] = true;
+        return count;
+      });
 
-    const segMut = pubCall('OWNER', 'delete', `/segments/${seg.id}`).then((r) => { segDone = true; return r; });
-    const addrMut = pubCall('OWNER', 'put', '/mailing-address', { address: null }).then((r) => { addrDone = true; return r; });
-    const tagMut = prisma.tag.delete({ where: { id: tag.id } }).then((r) => { tagDone = true; return r; });
-    const planMut = prisma.paidPlan.delete({ where: { id: plan.id } }).then((r) => { planDone = true; return r; });
-    const pubMut = pubCall('OWNER', 'patch', '', { name: `${runId} Renamed` }).then((r) => { pubDone = true; return r; });
-    const postMut = pubCall('OWNER', 'post', `/posts/${post.id}/unpublish`).then((r) => { postDone = true; return r; });
-    const domainMut = prisma.domain.delete({ where: { id: domain.id } }).then((r) => { domainDone = true; return r; });
-    const siteMut = pubCall('OWNER', 'post', '/website/publish', { revision: website.revision }).then((r) => { siteDone = true; return r; });
+    const mutations = {
+      segments: directMut('segments', Prisma.sql`/* dep:segments */ DELETE FROM segments WHERE id = ${seg.id}::uuid`),
+      email_settings: directMut('email_settings', Prisma.sql`/* dep:email_settings */ UPDATE email_settings SET mailing_address = NULL WHERE publication_id = ${pub}::uuid`),
+      tags: directMut('tags', Prisma.sql`/* dep:tags */ DELETE FROM tags WHERE id = ${tag.id}::uuid`),
+      paid_plans: directMut('paid_plans', Prisma.sql`/* dep:paid_plans */ DELETE FROM paid_plans WHERE id = ${plan.id}::uuid`),
+      publications: directMut('publications', Prisma.sql`/* dep:publications */ UPDATE publications SET name = ${`${runId} Renamed`} WHERE id = ${pub}::uuid`),
+      posts: directMut('posts', Prisma.sql`/* dep:posts */ UPDATE posts SET updated_at = now() WHERE id = ${post.id}::uuid`),
+      domains: directMut('domains', Prisma.sql`/* dep:domains */ DELETE FROM domains WHERE id = ${domain.id}::uuid`),
+      websites: directMut('websites', Prisma.sql`/* dep:websites */ UPDATE websites SET updated_at = now() WHERE publication_id = ${pub}::uuid`),
+    };
 
-    // Confirm real lock waiters exist in Postgres before releasing activation.
-    expect((await waitForRelationLockWaiter('segments')).length).toBeGreaterThan(0);
-    expect((await waitForRelationLockWaiter('email_settings')).length).toBeGreaterThan(0);
-    expect((await waitForRelationLockWaiter('tags')).length).toBeGreaterThan(0);
-    expect((await waitForRelationLockWaiter('paid_plans')).length).toBeGreaterThan(0);
-    expect((await waitForRelationLockWaiter('publications')).length).toBeGreaterThan(0);
-    expect((await waitForRelationLockWaiter('posts')).length).toBeGreaterThan(0);
-    expect((await waitForRelationLockWaiter('domains')).length).toBeGreaterThan(0);
-    expect((await waitForRelationLockWaiter('websites')).length).toBeGreaterThan(0);
-
-    // None of them could slip past activation's held locks!
-    expect([segDone, addrDone, tagDone, planDone, pubDone, postDone, domainDone, siteDone]).toEqual([
-      false, false, false, false, false, false, false, false,
-    ]);
+    for (const key of Object.keys(mutations)) {
+      const waiters = await waitForMarkedBackendLockWait(`dep:${key}`);
+      expect(waiters.length, `expected ${key} mutation to wait on its own lock`).toBeGreaterThan(0);
+      expect(done[key]).toBeUndefined();
+    }
 
     hold.release();
-    const [actRes] = await Promise.all([actPromise, segMut, addrMut, tagMut, planMut, pubMut, postMut, domainMut, siteMut]);
+    const [actRes, ...mutCounts] = await Promise.all([actPromise, ...Object.values(mutations)]);
     hold.spy.mockRestore();
     expect(actRes.status).toBe(200);
-    expect([segDone, addrDone, tagDone, planDone, pubDone, postDone, domainDone, siteDone]).toEqual([
-      true, true, true, true, true, true, true, true,
-    ]);
+    for (const count of mutCounts) expect(count).toBe(1);
+    for (const key of Object.keys(mutations)) expect(done[key]).toBe(true);
+  });
+
+  it('skips locked confirmations during preflight cleanup (never 500) and reauthorizes membership inside runCommand for every command replay and mismatch', async () => {
+    // 1. Part A #5: Preflight expired-confirmation cleanup skips locked confirmations (FOR UPDATE SKIP LOCKED), never causing P2025/500.
+    const a = await create('Confirmation lock');
+    const pre = await preflight(a.id, 1);
+
+    // Hold activation right after requireConfirmation locked confirmation FOR UPDATE NOWAIT (at readiness.check).
+    const hold = holdNextActivationAtReadiness();
+    const actPromise = activate(a.id, { expectedRevision: 1, confirmationId: pre.confirmationId }).then((r) => r);
+    await hold.entered;
+
+    // Advance clock past expiry and fire a concurrent preflight (which runs DELETE ... FOR UPDATE SKIP LOCKED).
+    fakeNow = new Date(fakeNow.getTime() + 20 * MINUTE_MS);
+    const cleanupPreflight = call('EDITOR', 'post', `/${a.id}/preflight`, { expectedRevision: 1, intent: 'ACTIVATE' }).then((r) => r);
+    // Give preflight time to run its SKIP LOCKED cleanup while activation holds the confirmation lock.
+    await new Promise((r) => setTimeout(r, 80));
+    expect(await prisma.automationConfirmation.count({ where: { id: pre.confirmationId } })).toBe(1);
+
+    // Release activation: confirmation was skipped by cleanup, so activation finishes 200 cleanly (never P2025/500)!
+    hold.release();
+    const [actRes, preCleanupRes] = await Promise.all([actPromise, cleanupPreflight]);
+    hold.spy.mockRestore();
+    expect(actRes.status).toBe(200);
+    expect([200, 409]).toContain(preCleanupRes.status);
+
+    // 2. Part A #6: runCommand reauthorizes active membership & permissions inside its transaction before returning stored result OR 409 mismatch, for ALL 4 operations!
+    const drafts = app.get(AutomationDraftsService);
+    const activator = app.get(AutomationActivationService);
+    const editorMember = { publicationId: pub, userId: userIds.EDITOR, role: 'EDITOR' as const };
+
+    const kCreate = randomUUID();
+    const created = await drafts.create(editorMember, kCreate, { name: 'Cmd create', starterKey: 'welcome-new-readers' });
+    const kCopy = randomUUID();
+    await drafts.copy(editorMember, created.id, kCopy, { expectedRevision: 1 });
+    const kCopyEmail = randomUUID();
+    await drafts.copyEmail(editorMember, created.id, 'email_1', kCopyEmail, {
+      expectedRevision: 1,
+      source: { type: 'STARTER', id: 'warm-welcome' },
+    });
+    const preCreated = await preflight(created.id, 2, 'EDITOR');
+    const kActivate = randomUUID();
+    await activator.activate(editorMember, created.id, kActivate, {
+      expectedRevision: 2,
+      confirmationId: preCreated.confirmationId,
+      audience: 'FUTURE',
+    });
+
+    // Now demote EDITOR -> WRITER. Even with a stale Membership object (simulating lost permission mid-flight),
+    // replaying SAME payload or DIFFERENT payload on EVERY command returns 403 forbidden (never stored result or 409 mismatch)!
+    await pubCall('OWNER', 'patch', `/members/${userIds.EDITOR}`, { role: 'WRITER' }).expect(200);
+
+    const forbidden = expect.objectContaining({ response: expect.objectContaining({ code: 'forbidden' }) });
+    // Same-payload replays:
+    await expect(drafts.create(editorMember, kCreate, { name: 'Cmd create', starterKey: 'welcome-new-readers' })).rejects.toEqual(forbidden);
+    await expect(drafts.copy(editorMember, created.id, kCopy, { expectedRevision: 1 })).rejects.toEqual(forbidden);
+    await expect(
+      drafts.copyEmail(editorMember, created.id, 'email_1', kCopyEmail, {
+        expectedRevision: 1,
+        source: { type: 'STARTER', id: 'warm-welcome' },
+      }),
+    ).rejects.toEqual(forbidden);
+    await expect(
+      activator.activate(editorMember, created.id, kActivate, {
+        expectedRevision: 2,
+        confirmationId: preCreated.confirmationId,
+        audience: 'FUTURE',
+      }),
+    ).rejects.toEqual(forbidden);
+    // Mismatched-payload replays (must still be 403, not 409 idempotency_mismatch):
+    await expect(drafts.create(editorMember, kCreate, { name: 'Different' })).rejects.toEqual(forbidden);
+    await expect(drafts.copy(editorMember, created.id, kCopy, { expectedRevision: 99 })).rejects.toEqual(forbidden);
+    await expect(
+      drafts.copyEmail(editorMember, created.id, 'email_1', kCopyEmail, {
+        expectedRevision: 99,
+        source: { type: 'STARTER', id: 'warm-welcome' },
+      }),
+    ).rejects.toEqual(forbidden);
+    await expect(
+      activator.activate(editorMember, created.id, kActivate, {
+        expectedRevision: 99,
+        confirmationId: preCreated.confirmationId,
+        audience: 'FUTURE',
+      }),
+    ).rejects.toEqual(forbidden);
+
+    // 3. Part A #7: If preloaded email revisions do not match the locked automation, return 409 version_conflict with 0 design reads under lock (no fallback).
+    await pubCall('OWNER', 'patch', `/members/${userIds.EDITOR}`, { role: 'EDITOR' }).expect(200);
+    const f = await create('Preload mismatch');
+    const preF = await preflight(f.id, 1);
+    const emailRevFindSpy = vi.spyOn(prisma.automationEmailRevision, 'findMany').mockResolvedValueOnce([]);
+    const mismatchRes = await activate(f.id, { expectedRevision: 1, confirmationId: preF.confirmationId }).expect(409);
+    emailRevFindSpy.mockRestore();
+    expect(mismatchRes.body).toMatchObject({ code: 'version_conflict', details: { currentRevision: 1 } });
   });
 
   it('rechecks active membership and permissions inside the activation transaction when a member is demoted or removed while waiting', async () => {

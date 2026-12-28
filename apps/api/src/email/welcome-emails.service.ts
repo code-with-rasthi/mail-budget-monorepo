@@ -186,8 +186,10 @@ export class WelcomeEmailsService implements OnModuleDestroy {
 
     await this.pacer.turn();
     // Hold the shared registry lock only across the final QUEUED -> SENDING claim, never
-    // across rendering, pacing or mail provider I/O (§5 cutover invariant).
-    const claimed = await this.prisma.$transaction(async (tx) => {
+    // across rendering, pacing or mail provider I/O (§5 cutover invariant). Record the
+    // publication's REPLACE generations present at claim time so retry() can cancel if a
+    // new REPLACE opens while this row is in SENDING (even if legacy welcome is later re-enabled).
+    const claimResult = await this.prisma.$transaction(async (tx) => {
       await lockAutomationRegistryShared(tx, publication.id);
       const { count } = await tx.welcomeEmail.updateMany({
         where: {
@@ -201,9 +203,14 @@ export class WelcomeEmailsService implements OnModuleDestroy {
           nextAttemptAt: new Date(Date.now() + CLAIM_MS),
         },
       });
-      return count > 0;
+      if (!count) return null;
+      const existingReplaces = await tx.automationActivationGeneration.findMany({
+        where: { publicationId: publication.id, welcomePolicy: 'REPLACE' },
+        select: { id: true },
+      });
+      return { replacedBefore: existingReplaces.map((g) => g.id) };
     });
-    if (!claimed) return this.finish(claim, { status: 'CANCELED' });
+    if (!claimResult) return this.finish(claim, { status: 'CANCELED' });
 
     let messageId: string;
     try {
@@ -223,7 +230,7 @@ export class WelcomeEmailsService implements OnModuleDestroy {
       );
     } catch (err) {
       return certainlyNotSent(err)
-        ? this.retry(claim, publication.id, err)
+        ? this.retry(claim, publication.id, err, claimResult.replacedBefore)
         : this.fail(claim, mailErrorMessage(err));
     }
     await this.finish(claim, {
@@ -237,56 +244,95 @@ export class WelcomeEmailsService implements OnModuleDestroy {
   /** Nobody loses a welcome email over a few hours; after some days it makes no sense any more. */
   private async pause(claim: Claim, publicationId: string) {
     await this.finish(claim, { attempts: claim.attempts - 1 });
-    const waiting = { publicationId, status: 'QUEUED' as const };
-    await this.prisma.welcomeEmail.updateMany({
-      where: {
-        ...waiting,
-        createdAt: { lt: new Date(Date.now() - PAUSED_AT_MOST) },
-      },
-      data: {
-        status: 'CANCELED',
-        error:
-          'Emails were paused by the subscriber limit of the Publinn plan.',
-      },
-    });
-    // All at once, so a long queue doesn't count the account's subscribers again and again.
-    await this.prisma.welcomeEmail.updateMany({
-      where: waiting,
-      data: { nextAttemptAt: new Date(Date.now() + PAUSED_RECHECK) },
-    });
+    const expiredBefore = new Date(Date.now() - PAUSED_AT_MOST);
+    const recheckAt = new Date(Date.now() + PAUSED_RECHECK);
+    // Lock QUEUED rows in subscriber_id order to match activation and avoid deadlocks.
+    await this.prisma.$executeRaw`
+      WITH targets AS (
+        SELECT subscriber_id FROM welcome_emails
+        WHERE publication_id = ${publicationId}::uuid
+          AND status = 'QUEUED'::"WelcomeEmailStatus"
+          AND created_at < ${expiredBefore}
+        ORDER BY subscriber_id
+        FOR UPDATE
+      )
+      UPDATE welcome_emails
+      SET status = 'CANCELED'::"WelcomeEmailStatus",
+          error = 'Emails were paused by the subscriber limit of the Publinn plan.'
+      WHERE subscriber_id IN (SELECT subscriber_id FROM targets)
+    `;
+    await this.prisma.$executeRaw`
+      WITH targets AS (
+        SELECT subscriber_id FROM welcome_emails
+        WHERE publication_id = ${publicationId}::uuid
+          AND status = 'QUEUED'::"WelcomeEmailStatus"
+        ORDER BY subscriber_id
+        FOR UPDATE
+      )
+      UPDATE welcome_emails
+      SET next_attempt_at = ${recheckAt}
+      WHERE subscriber_id IN (SELECT subscriber_id FROM targets)
+    `;
   }
 
-  private async retry(claim: Claim, publicationId: string, err: unknown) {
+  private async retry(claim: Claim, publicationId: string, err: unknown, replacedBefore?: string[]) {
     const message = mailErrorMessage(err);
     if (claim.attempts >= MAX_ATTEMPTS) return this.fail(claim, message);
-    // Serialize every transition back to QUEUED with activation/welcome settings and
-    // recheck WANTED so a retry after REPLACE cancels instead of staying QUEUED.
-    await this.prisma.$transaction(async (tx) => {
-      await lockAutomationRegistryShared(tx, publicationId);
-      const { count } = await tx.welcomeEmail.updateMany({
-        where: {
-          subscriberId: claim.subscriberId,
-          attempts: claim.attempts,
-          status: { in: ['QUEUED', 'SENDING'] },
-          ...WANTED,
-        },
-        data: {
-          status: 'QUEUED',
-          nextAttemptAt: new Date(Date.now() + RETRY_DELAYS[claim.attempts - 1]),
-          error: message.slice(0, 500),
-        },
-      });
-      if (!count) {
-        await tx.welcomeEmail.updateMany({
-          where: {
-            subscriberId: claim.subscriberId,
-            attempts: claim.attempts,
-            status: { in: ['QUEUED', 'SENDING'] },
+    const nextAttemptAt = new Date(Date.now() + RETRY_DELAYS[claim.attempts - 1]);
+    // Serialize every transition back to QUEUED with activation/welcome settings. Retry
+    // transient DB failures so a confirmed non-acceptance is never stranded in SENDING.
+    const dbRetryDelays = [50, 100, 200, 400];
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await this.prisma.$transaction(
+          async (tx) => {
+            await lockAutomationRegistryShared(tx, publicationId);
+            const replacedSinceClaim =
+              replacedBefore !== undefined
+                ? (await tx.automationActivationGeneration.findFirst({
+                    where: {
+                      publicationId,
+                      welcomePolicy: 'REPLACE',
+                      ...(replacedBefore.length ? { id: { notIn: replacedBefore } } : {}),
+                    },
+                    select: { id: true },
+                  })) !== null
+                : false;
+
+            const { count } = replacedSinceClaim
+              ? { count: 0 }
+              : await tx.welcomeEmail.updateMany({
+                  where: {
+                    subscriberId: claim.subscriberId,
+                    attempts: claim.attempts,
+                    status: { in: ['QUEUED', 'SENDING'] },
+                    ...WANTED,
+                  },
+                  data: {
+                    status: 'QUEUED',
+                    nextAttemptAt,
+                    error: message.slice(0, 500),
+                  },
+                });
+            if (!count) {
+              await tx.welcomeEmail.updateMany({
+                where: {
+                  subscriberId: claim.subscriberId,
+                  attempts: claim.attempts,
+                  status: { in: ['QUEUED', 'SENDING'] },
+                },
+                data: { status: 'CANCELED' },
+              });
+            }
           },
-          data: { status: 'CANCELED' },
-        });
+          { maxWait: 10_000, timeout: 15_000 },
+        );
+        return;
+      } catch (dbErr) {
+        if (attempt >= dbRetryDelays.length) throw dbErr;
+        await new Promise((r) => setTimeout(r, dbRetryDelays[attempt]));
       }
-    });
+    }
   }
 
   private async fail(claim: Claim, message: string) {
