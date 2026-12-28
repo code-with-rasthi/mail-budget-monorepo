@@ -7,9 +7,11 @@ import { setPageSitePartVisibility } from "@/puck/website/page-site-parts";
 import type { WebsiteRoot } from "@/puck/website/model";
 import { ApiError } from "@/lib/api";
 import {
-  DONE_PATH, PLAN_PATH, getPlans, isPaid, planOffer, readSignup, startCheckout, yearlyLabel,
+  DONE_PATH, getPlans, isPaid, planOffer, readSignup, startCheckout, yearlyLabel,
   type BillingPeriod, type PlanForSale, type ReaderSignup,
 } from "@/lib/reader-checkout";
+import { STEP_PATHS, type SubscribeStep } from "./subscribe-steps";
+import { SignInScreen } from "./sign-in-screen";
 import type { PublicSite } from "./site-api";
 import { siteLook } from "./site-look";
 import { SiteEnvironment } from "./site-view";
@@ -27,12 +29,12 @@ const Tick = () => (
 );
 
 /** A screen of ours inside someone's website: their header, colours and fonts around it. */
-export function SubscribeScreen({ site, step }: { site: PublicSite; step: "plan" | "done" }) {
+export function SubscribeScreen({ site, step }: { site: PublicSite; step: SubscribeStep }) {
   const { pages, parts } = site.website;
   const look = useMemo(() => siteLook({ header: parts.header, pages }), [parts.header, pages]);
   const home = pages.find(({ path }) => path === "/")?.data.root.props as Partial<WebsiteRoot> | undefined;
   return (
-    <SiteEnvironment site={site} pagePath={step === "plan" ? PLAN_PATH : DONE_PATH}>
+    <SiteEnvironment site={site} pagePath={STEP_PATHS[step]}>
       <main
         className={css.site}
         aria-label={site.publication.name}
@@ -44,9 +46,9 @@ export function SubscribeScreen({ site, step }: { site: PublicSite; step: "plan"
         >
           <Render config={websiteConfig} data={HEADER} />
           <div className={css.screen}>
-            {step === "plan"
-              ? <ChoosePlan slug={site.publication.slug} />
-              : <Done slug={site.publication.slug} name={site.publication.name} />}
+            {step === "plan" && <ChoosePlan slug={site.publication.slug} />}
+            {step === "done" && <Done slug={site.publication.slug} name={site.publication.name} />}
+            {step === "sign-in" && <SignInScreen slug={site.publication.slug} name={site.publication.name} />}
           </div>
         </WebsitePageFrame>
       </main>
