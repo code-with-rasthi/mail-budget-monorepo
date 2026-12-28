@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { API_URL } from "@/lib/api";
+import type { ReaderAccount } from "./reader-account";
 import type { PublicPost } from "./site-api";
 
 const API = (process.env.API_INTERNAL_URL ?? API_URL).replace(/\/$/, "");
@@ -42,23 +43,12 @@ export function readerApi(
   });
 }
 
-/** What a signed-in reader sees about themselves. */
-export type ReaderAccount = {
-  name: string | null;
-  email: string;
-  tier: "FREE" | "PAID";
-  subscribed: boolean;
-  plan: { name: string; paymentFailed: boolean; cancelsAt: string | null } | null;
-};
-
-/** The reader who is signed in to this website, or null. */
+/** The reader who is signed in to this website, or null. Also null if we can't ask right now. */
 export async function currentReader(slug: string): Promise<ReaderAccount | null> {
   const token = await readerToken();
   if (!token) return null;
-  const response = await readerApi(slug, "session", { token });
-  if (response.ok) return (await response.json()) as ReaderAccount;
-  if (response.status >= 500) throw new Error(`Reader lookup failed: HTTP ${response.status}`);
-  return null;
+  const response = await readerApi(slug, "session", { token }).catch(() => null);
+  return response?.ok ? ((await response.json()) as ReaderAccount) : null;
 }
 
 /**

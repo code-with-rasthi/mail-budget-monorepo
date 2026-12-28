@@ -1,10 +1,13 @@
 "use client";
 
 import type { Config, PuckContext } from "@puckeditor/core";
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import { useSiteAppearance, useWebsiteEnvironment } from "@/puck/website/environment";
 import { resolveSiteBlockStyle, resolveSitePaint } from "@/puck/website/site-appearance";
-import { BlockFrame, EmailForm } from "@/puck/website/widgets";
+import { BlockFrame } from "@/puck/website/widgets";
+import { signOutReader, stopEmails } from "@/lib/reader-sign-in";
+import { accountDetails } from "@/sites/reader-account";
+import { SignInForm } from "@/sites/sign-in-form";
 import { InspectorSection } from "./inspector-section";
 import { ColorMenuField } from "./color-picker";
 import { Numeric, TextField } from "./style-inspector";
@@ -33,20 +36,36 @@ function AccountPanel({ id, name, style, labels, design, puck }: AccountPanelPro
   id: string;
   puck: PuckContext;
 }) {
-  const { accountTier, parts, previewSignedOutAccount } = useWebsiteEnvironment();
+  const { account, accountTier, parts, previewSignedOutAccount, published, publicationSlug } = useWebsiteEnvironment();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
   const appearance = useSiteAppearance();
   const frameStyle = appearance ? resolveSiteBlockStyle(style, appearance, ACCOUNT_PANEL) : style;
-  if (previewSignedOutAccount && parts) {
+  if ((previewSignedOutAccount || (published && !account)) && parts) {
     const form = signInModalFromHeader(parts.header).content.find(({ type }) => type === SIGN_IN_FORM);
     return (
       <BlockFrame id={id} name={name} puck={puck} style={frameStyle}>
         <h2>Sign in to your account</h2>
-        {form && <EmailForm {...form.props as SignInFormProps} formLabel="Sign in" showEmailLabel fallbackLabel="Sign in" />}
+        {form && <SignInForm {...form.props as SignInFormProps} formLabel="Sign in" />}
       </BlockFrame>
     );
   }
   const colors = appearance ? resolveSitePaint(design, appearance) : design;
   const paid = accountTier === "paid";
+  const details = account ? accountDetails(account) : { plan: paid ? "Paid" : "Free", status: "Active" };
+  const subscribed = account?.subscribed ?? true;
+  /** The account page shows only what the server says, so it is loaded again after a change. */
+  async function change(action: () => Promise<void>, destination: string) {
+    setBusy(true);
+    setProblem("");
+    try {
+      await action();
+      window.location.assign(destination);
+    } catch (error) {
+      setProblem((error as Error).message);
+      setBusy(false);
+    }
+  }
   const variables = {
     "--account-heading": colors.headingColor,
     "--account-heading-size": design.headingSize + "px",
@@ -65,37 +84,41 @@ function AccountPanel({ id, name, style, labels, design, puck }: AccountPanelPro
         <section>
           <div className={styles.sectionTitle}>
             <h2>{labels.profile}</h2>
-            <span className={styles.sample}>Sample data</span>
+            {!account && <span className={styles.sample}>Sample data</span>}
           </div>
           <dl className={styles.details}>
-            <div><dt>{labels.name}</dt><dd>Sample reader</dd></div>
-            <div><dt>{labels.email}</dt><dd>reader@example.com</dd></div>
+            {(!account || account.name) && <div><dt>{labels.name}</dt><dd>{account?.name ?? "Sample reader"}</dd></div>}
+            <div><dt>{labels.email}</dt><dd>{account?.email ?? "reader@example.com"}</dd></div>
           </dl>
         </section>
         <section>
           <h2>{labels.subscription}</h2>
           <dl className={styles.details}>
-            <div><dt>{labels.plan}</dt><dd>{paid ? "Paid" : "Free"}</dd></div>
-            <div><dt>{labels.status}</dt><dd>Active</dd></div>
+            <div><dt>{labels.plan}</dt><dd>{details.plan}</dd></div>
+            <div><dt>{labels.status}</dt><dd>{details.status}</dd></div>
           </dl>
-          {paid && <button type="button" disabled className={styles.action}>{labels.cancel}</button>}
+          {/* Readers can't cancel here yet, so a real one gets no button that does nothing. */}
+          {paid && !account && <button type="button" disabled className={styles.action}>{labels.cancel}</button>}
         </section>
         <section className={styles.row}>
           <div>
             <h2>{labels.emails}</h2>
-            <span>Subscribed</span>
+            <span>{subscribed ? "Subscribed" : "Not subscribed"}</span>
           </div>
-          <button type="button" disabled className={styles.action}>{labels.unsubscribe}</button>
+          {subscribed && <button type="button" disabled={!account || busy} className={styles.action}
+            onClick={() => void change(stopEmails, window.location.pathname)}>{labels.unsubscribe}</button>}
         </section>
         <div className={styles.signOut}>
-          <button type="button" disabled>{labels.signOut}</button>
+          <button type="button" disabled={!account || busy}
+            onClick={() => void change(() => signOutReader(publicationSlug!), "/")}>{labels.signOut}</button>
+          {problem && <p role="alert">{problem}</p>}
         </div>
       </div>
     </BlockFrame>
   );
 }
 
-/** The account panel belongs only to this page. Its subscriber details are preview data. */
+/** The account panel belongs only to this page. In the editor its subscriber details are samples. */
 export function accountPageConfig(website: Config): Config {
   return {
     ...website,

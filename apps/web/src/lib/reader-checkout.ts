@@ -65,6 +65,14 @@ export function rememberSignup(slug: string, signup: Omit<ReaderSignup, "at">, {
   }
 }
 
+export function forgetSignup(slug: string) {
+  try {
+    window.sessionStorage.removeItem(storageKey(slug));
+  } catch {
+    // This browser keeps nothing, so there is nothing to forget.
+  }
+}
+
 /** The signed-in reader of this website, ready for the plan screen. Null when nobody is signed in. */
 export async function signedInReader(): Promise<{ email: string; tier: "FREE" | "PAID"; token: string | null } | null> {
   let response: Response;

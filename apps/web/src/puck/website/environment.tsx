@@ -3,6 +3,7 @@ import { createContext, useContext, useMemo } from "react";
 import type { Data } from "@puckeditor/core";
 import type { PaywallPreview } from "./article-paywall";
 import type { LivePaywallState } from "../../sites/live-paywall";
+import type { ReaderAccount } from "../../sites/reader-account";
 import type { AccountTier } from "../../components/editor/my-account-model";
 import type { Article } from "./queries";
 import type { DemoArticle } from "../../content/demo/articles";
@@ -16,6 +17,8 @@ export type WebsiteEnvironment = {
   /** Set on a published post this visitor may not read: `article` then holds only its opening. */
   paywall?: LivePaywallState;
   accountTier?: AccountTier;
+  /** The real reader on a published website. The editor shows sample details instead. */
+  account?: ReaderAccount;
   previewSignedOutAccount?: boolean;
   authorProfiles?: AuthorProfile[];
   publicationName?: string;

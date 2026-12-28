@@ -3,7 +3,8 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { cloudlineArticle } from "@/puck/website/templates/cloudline/article";
 import type { WebsiteRoot } from "@/puck/website/model";
 import { livePaywall } from "@/sites/live-paywall-copy";
-import { readerPost } from "@/sites/reader-session";
+import { MY_ACCOUNT_PATH, accountPageFromHeader } from "@/components/editor/my-account-model";
+import { currentReader, readerPost } from "@/sites/reader-session";
 import { getPlansForSale, getPost, getSite, type PublicSite } from "@/sites/site-api";
 import { SiteView } from "@/sites/site-view";
 import { pageMetadataText, pageSeo } from "@/puck/website/page-seo";
@@ -16,9 +17,12 @@ type Props = { params: Promise<{ host: string; path?: string[] }> };
 
 /** What a path on a site shows: one of its pages, or a post under /articles/<slug>. */
 type Target =
-  { kind: "page"; page: PublicSite["website"]["pages"][number] } | { kind: "post"; slug: string };
+  | { kind: "account" }
+  | { kind: "page"; page: PublicSite["website"]["pages"][number] } | { kind: "post"; slug: string };
 
 function target(site: PublicSite, path: string): Target | null {
+  // Ours on every website, like /subscribe/plan: a writer's own page at this address isn't shown.
+  if (path === MY_ACCOUNT_PATH) return { kind: "account" };
   const page = site.website.pages.find((p) => p.path === path && p.type !== "POST");
   if (page) return { kind: "page", page };
   const post = /^\/articles\/([^/]+)$/.exec(path);
@@ -40,6 +44,7 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
   const name = site.publication.name;
   const to = target(site, pagePath);
   const canonical = `https://${site.redirectTo ?? host}${pagePath === "/" ? "" : pagePath}`;
+  if (to?.kind === "account") return { title: `My account · ${name}`, robots: { index: false } };
   if (to?.kind === "post") {
     const post = await getPost(host, to.slug);
     if (!post) return { title: name };
@@ -88,11 +93,16 @@ export default async function SitePage(props: Props) {
 
   const to = target(site, pagePath);
   if (!to) notFound();
-  if (to.kind === "page") return <SiteView site={site} data={to.page.data} pagePath={pagePath} />;
+  const { slug } = site.publication;
+  const reader = await currentReader(slug);
+  if (to.kind === "account") {
+    const data = accountPageFromHeader(site.website.parts.header ?? { root: { props: {} }, content: [] });
+    return <SiteView site={site} data={data} pagePath={pagePath} reader={reader} />;
+  }
+  if (to.kind === "page") return <SiteView site={site} data={to.page.data} pagePath={pagePath} reader={reader} />;
 
   const opening = await getPost(host, to.slug);
   if (!opening) notFound();
-  const { slug } = site.publication;
   const forReader = opening.locked ? await readerPost(slug, to.slug) : null;
   const post = forReader ?? opening;
   const layout = site.website.parts.articleLayout ?? cloudlineArticle;
@@ -108,7 +118,7 @@ export default async function SitePage(props: Props) {
       forSale: plans?.length !== 0,
     } as const;
   }
-  return <SiteView site={site} data={layout} pagePath={pagePath} article={post} paywall={paywall} />;
+  return <SiteView site={site} data={layout} pagePath={pagePath} article={post} paywall={paywall} reader={reader} />;
 }
 
 function ComingSoon({ name }: { name?: string }) {

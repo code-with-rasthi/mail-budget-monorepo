@@ -1,4 +1,5 @@
 import { API_URL, ApiError } from "./api";
+import { forgetSignup } from "./reader-checkout";
 
 /** Our own page on a published website, where an emailed link leads. */
 export const SIGN_IN_PATH = "/subscribe/sign-in";
@@ -48,6 +49,17 @@ export async function confirmSignIn(token: string): Promise<string> {
     body: JSON.stringify({ token }),
   });
   return ((await response.json()) as { returnTo: string }).returnTo;
+}
+
+/** Signs this browser out, and forgets the sign-up a plan could be bought with. */
+export async function signOutReader(slug: string) {
+  await send(SESSION_PATH, { method: "DELETE" });
+  forgetSignup(slug);
+}
+
+/** Stops the publication's emails to the signed-in reader. */
+export async function stopEmails() {
+  await send("/subscribe/unsubscribe", { method: "POST" });
 }
 
 /** The page the visitor is on, to come back to. */
