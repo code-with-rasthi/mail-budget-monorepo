@@ -1059,6 +1059,7 @@ model Subscriber {
   @@unique([publicationId, id])
   @@index([publicationId, status, tier])
   @@index([publicationId, subscribedAt])
+  @@index([publicationId, source, createdAt])
   @@index([publicationId, countryCode])
   @@map("subscribers")
 }
