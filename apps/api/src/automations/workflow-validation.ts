@@ -291,16 +291,28 @@ const LAYOUT_BREAK =
   /^<\/?(?:address|article|aside|blockquote|br|dd|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|tbody|td|tfoot|th|thead|tr|ul)\b/i;
 
 /** The same for saved rich text and for a rendered email. Placeholders are filled in as in the sent HTML. */
-export const visibleRichText = (html: string) =>
-  readable(
-    html
-      .split(/(<[^>]*>)/)
-      .map((part, i) => {
-        if (i % 2) return LAYOUT_BREAK.test(part) ? ' ' : '';
-        return decodeEntities(personalize(wordsOnly(escapeHtml(decodeEntities(part))), null, true));
-      })
-      .join(''),
-  );
+export function visibleRichText(html: string) {
+  const parts: string[] = [];
+  const text = (chunk: string) => {
+    if (chunk) parts.push(decodeEntities(personalize(wordsOnly(escapeHtml(decodeEntities(chunk))), null, true)));
+  };
+  for (let pos = 0; pos < html.length; ) {
+    const open = html.indexOf('<', pos);
+    if (open === -1) {
+      text(html.slice(pos));
+      break;
+    }
+    const close = html.indexOf('>', open + 1);
+    if (close === -1) {
+      text(html.slice(pos));
+      break;
+    }
+    text(html.slice(pos, open));
+    if (LAYOUT_BREAK.test(html.slice(open, close + 1))) parts.push(' ');
+    pos = close + 1;
+  }
+  return readable(parts.join(''));
+}
 
 /** Mirrors youtubeId in apps/web/src/puck/website/queries.ts. */
 function youtubeId(value: string): string | null {
