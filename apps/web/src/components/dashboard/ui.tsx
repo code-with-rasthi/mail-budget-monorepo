@@ -188,6 +188,7 @@ export function Pagination({
 export function Modal({
   title,
   subtitle,
+  onBack,
   children,
   onClose,
   wide = false,
@@ -195,6 +196,7 @@ export function Modal({
 }: {
   title: string;
   subtitle?: ReactNode;
+  onBack?: () => void;
   children: ReactNode;
   onClose: () => void;
   wide?: boolean;
@@ -236,6 +238,9 @@ export function Modal({
       }}
     >
       <div className={s.dialogHeader}>
+        {onBack && <Button variant="ghost" aria-label="Back" onClick={onBack}>
+          <span style={{ transform: "rotate(180deg)" }}><Icon name="arrow" /></span>
+        </Button>}
         {subtitle ? <div className={s.dialogHeading}><h2>{title}</h2>{subtitle}</div> : <h2>{title}</h2>}
         <Button variant="ghost" aria-label="Close dialog" onClick={onClose}>
           <Icon name="close" />

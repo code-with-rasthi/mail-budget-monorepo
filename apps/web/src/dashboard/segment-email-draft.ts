@@ -7,7 +7,7 @@ export function segmentEmailDraft({
   subject: string;
   preheader: string;
   templateId: string;
-  segmentId: string;
+  segmentId?: string;
   email: NewsletterData;
 }) {
   const title = subject.trim();
@@ -28,10 +28,10 @@ export function segmentEmailDraft({
   return {
     title,
     excerpt,
-    publishOnWeb: false,
+    publishOnWeb: !segmentId,
     sendEmail: true,
     emailTemplateId: templateId,
     emailLayout,
-    ...audienceChanges(segmentAudience(segmentId)),
+    ...(segmentId && audienceChanges(segmentAudience(segmentId))),
   };
 }

@@ -413,82 +413,10 @@ button.newSegmentButton {
   display: grid;
   gap: 18px;
 }
-.emailCount,
 .emailNote {
   margin: 0;
   color: #56565d;
   font-size: 13px;
-}
-.emailCount {
-  line-height: 20px;
-}
-.emailChoices {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.emailChoices label {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  border: 1px solid var(--dashboard-line);
-  border-radius: 9px;
-  padding: 12px 14px;
-  min-height: 66px;
-  cursor: pointer;
-}
-.emailChoices label:has(input:checked) {
-  background: #fff5ef;
-  border-color: var(--dashboard-accent);
-}
-.emailChoices label:has(input:focus-visible) {
-  outline: 2px solid var(--dashboard-active-border);
-  outline-offset: 2px;
-}
-.emailChoices input {
-  accent-color: var(--accent);
-  flex: none;
-  width: 18px;
-  height: 18px;
-  margin: 0;
-}
-@media (forced-colors: none) {
-  .emailChoices input {
-    appearance: none;
-    display: grid;
-    place-items: center;
-    border: 1px solid #a8aebb;
-    border-radius: 50%;
-    background: var(--dashboard-card);
-  }
-  .emailChoices input:checked {
-    border-color: var(--dashboard-accent);
-  }
-  .emailChoices input:checked::after {
-    content: "";
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: var(--dashboard-accent);
-  }
-}
-.emailChoices strong,
-.emailChoices small {
-  display: block;
-}
-.emailChoices strong {
-  color: #29292d;
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 600;
-}
-.emailChoices small {
-  color: #626268;
-  font-size: 12px;
-  line-height: 18px;
 }
 .emailNote {
   display: flex;

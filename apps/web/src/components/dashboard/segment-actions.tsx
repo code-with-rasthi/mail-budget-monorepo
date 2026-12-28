@@ -9,7 +9,6 @@ import { useSegmentsApi } from "@/dashboard/segment-source";
 import {
   changeSegmentMembers,
   deleteSegment,
-  getSegment,
   getSegmentOptions,
   runSegmentAction,
   type Segment,
@@ -23,7 +22,7 @@ import {
 import { campaignTiers, retargetDraftAudience } from "@/dashboard/campaign-audience-model";
 import { bulkActionResult } from "./segment-detail-model";
 import { useCampaignAudiencePreview } from "./campaign-audience";
-import { SegmentEmailComposer } from "./segment-email-composer";
+import { PostComposerDialog } from "./segment-email-composer";
 import { Icon } from "./icon";
 import { SubscriberExportDialog } from "./subscriber-transfers";
 import {
@@ -343,26 +342,21 @@ function RemoveTagField({
 
 function EmailSegment({ segment, close }: { segment: Segment; close: () => void }) {
   const { publication } = useDashboard();
-  const [mode, setMode] = useState<"new" | "draft">("new");
-  const [writing, setWriting] = useState(false);
+  return <PostComposerDialog key={segment.id} publicationId={publication.id} publicationName={publication.name}
+    segment={segment} close={close} draft={(back) => <ExistingDraft segment={segment} close={close} back={back} />} />;
+}
+
+export function ExistingDraft({ segment, close, back }: { segment: Segment; close: () => void; back: () => void }) {
+  const { publication } = useDashboard();
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const load = useCallback(
-    () => getSegment(publication.id, segment.id),
-    [publication.id, segment.id],
-  );
-  const overview = useLoad(load);
   const loadDrafts = useCallback(() => listDraftsForSegment(publication.id), [publication.id]);
   const drafts = useLoad(loadDrafts);
   const items = drafts.data;
   const post = items?.find(({ id }) => id === draft);
   const target = post ? retargetDraftAudience(campaignAudienceFor(publication.id, post), segment.id) : null;
-  const draftPreview = useCampaignAudiencePreview(publication.id, mode === "draft" ? target : null);
-  if (writing) return <SegmentEmailComposer
-    publicationId={publication.id} publicationName={publication.name} segment={segment}
-    close={close} back={() => setWriting(false)}
-  />;
+  const draftPreview = useCampaignAudiencePreview(publication.id, target);
 
   async function openDraft() {
     if (!post || !target || draftPreview.count === undefined || busy) return;
@@ -389,88 +383,42 @@ function EmailSegment({ segment, close }: { segment: Segment; close: () => void 
       }}
     >
       <div className={css.emailDialog}>
-        {overview.data && (
-          <p className={css.emailCount}>
-            {number(overview.data.active)} {useSegmentsApi ? "" : "sample "}
-            {overview.data.active === 1 ? "reader" : "readers"}
-            {" active in this segment."}
+        <Field label="Draft">
+          <select
+            value={draft}
+            disabled={busy || !items?.length}
+            onChange={(event) => setDraft(event.target.value)}
+          >
+            <option value="">{items ? "Choose a draft" : "Loading drafts…"}</option>
+            {items?.map(({ id, title }) => (
+              <option key={id} value={id}>
+                {title}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {items?.length === 0 && <p>No saved drafts.</p>}
+        {post && !target && <SegmentProblem error={`${segment.name} is excluded from this draft's audience.`} />}
+        {target && (
+          <p className={css.emailNote}>
+            Use {segment.name} as the draft’s only included segment. Use the draft’s plan filter ({campaignTiers[target.audience]}) and exclusions.
+            {draftPreview.count !== undefined &&
+              ` ${number(draftPreview.count)} eligible ${useSegmentsApi ? "" : "sample "}${draftPreview.count === 1 ? "reader" : "readers"}.`}
           </p>
         )}
-        {!overview.data && !overview.error && <p className={css.emailCount} role="status">Counting readers…</p>}
-        <SegmentProblem error={overview.error} retry={overview.refresh} />
-        <fieldset className={css.emailChoices} disabled={busy}>
-          <legend className={css.srOnly}>Choose what to email</legend>
-          <label>
-            <input
-              type="radio"
-              name="segment-email-mode"
-              checked={mode === "new"}
-              onChange={() => { setMode("new"); setError(""); }}
-            />
-            <span>
-              <strong>Write a new post</strong>
-              <small>Start fresh with this segment already picked.</small>
-            </span>
-          </label>
-          <label>
-            <input
-              type="radio"
-              name="segment-email-mode"
-              checked={mode === "draft"}
-              onChange={() => { setMode("draft"); setError(""); }}
-            />
-            <span>
-              <strong>Use a draft</strong>
-              <small>{items?.length === 1 ? "Choose your saved draft." : items?.length
-                ? `Choose one of your ${number(items.length)} saved drafts.`
-                : "Choose from your saved drafts."}</small>
-            </span>
-          </label>
-        </fieldset>
-        {mode === "draft" ? (
-          <>
-            <Field label="Draft">
-              <select
-                value={draft}
-                disabled={busy || !items?.length}
-                onChange={(event) => setDraft(event.target.value)}
-              >
-                <option value="">{items ? "Choose a draft" : "Loading drafts…"}</option>
-                {items?.map(({ id, title }) => (
-                  <option key={id} value={id}>
-                    {title}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            {items?.length === 0 && <p>No saved drafts.</p>}
-            {post && !target && <SegmentProblem error={`${segment.name} is excluded from this draft's audience.`} />}
-            {target && (
-              <p className={css.emailNote}>
-                Use {segment.name} as the draft’s only included segment. Use the draft’s plan filter ({campaignTiers[target.audience]}) and exclusions.
-                {draftPreview.count !== undefined &&
-                  ` ${number(draftPreview.count)} eligible ${useSegmentsApi ? "" : "sample "}${draftPreview.count === 1 ? "reader" : "readers"}.`}
-              </p>
-            )}
-            {target && draftPreview.count === undefined && !draftPreview.error && <p role="status">Counting draft recipients…</p>}
-            <SegmentProblem error={draftPreview.error} retry={draftPreview.retry} />
-            <SegmentProblem error={drafts.error} retry={drafts.refresh} />
-            <SegmentProblem error={error} />
-          </>
-        ) : null}
+        {target && draftPreview.count === undefined && !draftPreview.error && <p role="status">Counting draft recipients…</p>}
+        <SegmentProblem error={draftPreview.error} retry={draftPreview.retry} />
+        <SegmentProblem error={drafts.error} retry={drafts.refresh} />
+        <SegmentProblem error={error} />
         <p className={css.emailNote}>
           <Icon name="info" size={15} />
           Readers who unsubscribed never get this email, even if they match.
         </p>
         <div className={`${s.formActions} ${css.emailDialogActions}`}>
-          <Button disabled={busy} onClick={close}>Cancel</Button>
-          {mode === "new" ? (
-            <Button variant="primary" onClick={() => setWriting(true)}>Start writing</Button>
-          ) : (
-            <Button variant="primary" disabled={busy || !target || draftPreview.count === undefined} onClick={() => void openDraft()}>
-              {busy ? "Opening…" : "Open draft"}
-            </Button>
-          )}
+          <Button disabled={busy} onClick={back}>Back</Button>
+          <Button variant="primary" disabled={busy || !target || draftPreview.count === undefined} onClick={() => void openDraft()}>
+            {busy ? "Opening…" : "Open draft"}
+          </Button>
         </div>
       </div>
     </Modal>

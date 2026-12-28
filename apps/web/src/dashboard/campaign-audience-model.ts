@@ -14,6 +14,15 @@ export const campaignTiers = {
   PAID: "Paid readers",
 } satisfies Record<CampaignTier, string>;
 
+export const MAX_CAMPAIGN_SEGMENTS = 20;
+
+/** A whole tier replaces inclusions. Exclusions still apply, including on Select all. */
+export function chooseCampaignAudience(current: CampaignAudience, choice: CampaignTier | string[]): CampaignAudience {
+  return typeof choice === "string"
+    ? { ...current, audience: choice, emailIncludeSegments: [] }
+    : { ...current, emailIncludeSegments: choice };
+}
+
 export function segmentAudience(id: string): CampaignAudience {
   return { audience: "EVERYONE", emailIncludeSegments: [id], emailExcludeSegments: [] };
 }

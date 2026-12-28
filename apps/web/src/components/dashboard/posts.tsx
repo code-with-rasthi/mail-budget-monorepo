@@ -1,6 +1,7 @@
 "use client";
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { can, canDeletePost, canEditPost } from "@/dashboard/access";
 import { useAccount } from "@/dashboard/account";
 import { useDashboard } from "@/dashboard/store";
@@ -9,9 +10,7 @@ import type { ApiError } from "@/lib/api";
 import {
   audienceChanges,
   audienceOf,
-  createPost,
   deletePost,
-  newPostTemplates,
   postEditorHref,
   postPublishWarning,
   postSendHref,
@@ -30,7 +29,7 @@ import { emailRate, useEmailSends } from "@/dashboard/email-sends";
 import { Icon } from "./icon";
 import { CampaignAudiencePicker } from "./campaign-audience";
 import { PostEmailStatus } from "./post-email-status";
-import { Badge, Button, ChannelIcons, Empty, Field, Modal, Pagination, Panel, Search, Tabs } from "./ui";
+import { Badge, Button, ChannelIcons, Empty, Modal, Pagination, Panel, Search, Tabs } from "./ui";
 import s from "./dashboard.module.css";
 
 const PAGE_SIZE = 6;
@@ -95,146 +94,15 @@ function ChannelChoice({
   );
 }
 
-type TemplateLoad =
-  | { state: "loading" }
-  | ({ state: "ready" } & Awaited<ReturnType<typeof newPostTemplates>>)
-  | { state: "error"; message: string };
+// The sidebar is on every dashboard page. Load the template renderer only when needed.
+const PostComposerDialog = dynamic(
+  () => import("./segment-email-composer").then((module) => module.PostComposerDialog),
+  { loading: () => <span role="status">Opening composer…</span> },
+);
 
-/** "New Post": creates a draft in the API, then opens it in the editor. */
 export function PostComposer({ onClose }: { onClose: () => void }) {
   const { publication } = useDashboard();
-  return <NewPostForm key={publication.id} publicationId={publication.id} onClose={onClose} />;
-}
-
-function NewPostForm({ publicationId, onClose }: { publicationId: string; onClose: () => void }) {
-  const [channels, setChannels] = useState({ publishOnWeb: true, sendEmail: true });
-  const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [templates, setTemplates] = useState<TemplateLoad>({ state: "loading" });
-  const [attempt, setAttempt] = useState(0);
-  const [chosenTemplate, setChosenTemplate] = useState<string | null>(null);
-  const ready = templates.state === "ready" ? templates : null;
-  const defaultTemplate = ready?.selected;
-  const templateId = chosenTemplate ?? defaultTemplate?.id ?? ready?.blank?.id ?? "";
-
-  useEffect(() => {
-    let active = true;
-    newPostTemplates(publicationId)
-      .then((result) => active && setTemplates({ state: "ready", ...result }))
-      .catch((err: ApiError) => active && setTemplates({ state: "error", message: err.message }));
-    return () => {
-      active = false;
-    };
-  }, [publicationId, attempt]);
-
-  async function save(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (saving || !ready || !templateId) return;
-    const form = new FormData(e.currentTarget);
-    const title = String(form.get("title") ?? "").trim();
-    const excerpt = String(form.get("excerpt") ?? "").trim();
-    if (!title) return setError("Give your post a title.");
-    setSaving(true);
-    setError("");
-    try {
-      const post = await createPost(publicationId, {
-        title,
-        excerpt,
-        ...channels,
-        emailTemplateId: templateId,
-      });
-      window.location.assign(postEditorHref(publicationId, post.id));
-    } catch (err) {
-      setError((err as ApiError).message);
-      setSaving(false);
-    }
-  }
-  return (
-    <Modal title="Create a new post" onClose={onClose}>
-      <form onSubmit={save}>
-        <Field label="Post title">
-          <input name="title" required maxLength={200} placeholder="A story worth sharing" />
-        </Field>
-        <Field label="Excerpt">
-          <textarea
-            name="excerpt"
-            maxLength={1000}
-            placeholder="Give readers a reason to open your story…"
-          />
-        </Field>
-        <Field
-          label="Email template"
-          hint={ready?.publicationDefault
-            ? ready.publicationDefault.name + " is the publication default."
-            : ready?.companion ? ready.companion.name + " matches your website design." : undefined}
-        >
-          <select
-            value={templateId}
-            onChange={(e) => setChosenTemplate(e.target.value)}
-            disabled={saving || !templateId}
-          >
-            {templates.state === "loading" && <option value="">Loading templates…</option>}
-            {templates.state === "error" && <option value="">Templates couldn’t be loaded</option>}
-            {ready && !templateId && <option value="">No email templates available</option>}
-            {ready && (
-              <>
-                {ready.blank && <option value={ready.blank.id}>Start from scratch</option>}
-                {!!ready.catalog.length && (
-                  <optgroup label="Default templates">
-                    {ready.catalog.map((template) => (
-                      <option key={template.id} value={template.id}>{template.name}</option>
-                    ))}
-                  </optgroup>
-                )}
-                {!!ready.mine.length && (
-                  <optgroup label="My Templates">
-                    {ready.mine.map((template) => (
-                      <option key={template.id} value={template.id}>{template.name}</option>
-                    ))}
-                  </optgroup>
-                )}
-              </>
-            )}
-          </select>
-        </Field>
-        {templates.state === "error" && (
-          <div className={s.formActions}>
-            <p className={s.fieldError} role="alert">Email templates couldn’t be loaded. {templates.message}</p>
-            <Button
-              onClick={() => {
-                setTemplates({ state: "loading" });
-                setChosenTemplate(null);
-                setAttempt((value) => value + 1);
-              }}
-              disabled={saving}
-            >
-              Retry
-            </Button>
-          </div>
-        )}
-        <ChannelChoice
-          web={channels.publishOnWeb}
-          email={channels.sendEmail}
-          onChange={setChannels}
-        />
-        <p className={s.info}>
-          The post starts as a draft and opens in the editor. There, Publish puts it on your website
-          and Send emails it to your subscribers.
-        </p>
-        {error && (
-          <p className={s.error} role="alert">
-            {error}
-          </p>
-        )}
-        <div className={s.formActions}>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" disabled={saving || !templateId}>
-            {saving ? "Creating…" : "Create and write"}
-          </Button>
-        </div>
-      </form>
-    </Modal>
-  );
+  return <PostComposerDialog key={publication.id} publicationId={publication.id} publicationName={publication.name} close={onClose} />;
 }
 
 export function PostsScreen() {

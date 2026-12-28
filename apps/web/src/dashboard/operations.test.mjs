@@ -23,7 +23,7 @@ import {
   freeSegmentName, isSegmentNameConflict, nameAlreadyUsed, nameTakenMessage, segmentDescription,
 } from "../components/dashboard/segment-editor-model.ts";
 import {
-  audienceBlocker, audienceChanges, audienceLabel, audienceRows, missingAudienceSegments, needsWholeTierConfirmation, readerCount, retargetDraftAudience, sameCampaignAudience,
+  audienceBlocker, audienceChanges, audienceLabel, audienceRows, chooseCampaignAudience, missingAudienceSegments, needsWholeTierConfirmation, readerCount, retargetDraftAudience, sameCampaignAudience,
 } from "./campaign-audience-model.ts";
 import { segmentEmailDraft } from "./segment-email-draft.ts";
 import { postEmailFields } from "../puck/newsletter/email-envelope.ts";
@@ -534,6 +534,20 @@ test("the last update shows its time", () => {
   assert.match(segmentUpdatedAt(new Date(2026, 10, 29, 6).toISOString(), now), /^yesterday at 0?6:00/);
   assert.match(segmentUpdatedAt(new Date(2026, 10, 2, 6).toISOString(), now), /^on .+ at 0?6:00/);
 });
+test("New Post uses the same subject and template without targeting a segment", () => {
+  const draft = segmentEmailDraft({
+    subject: " A new post ", preheader: " ", templateId: "chosen",
+    email: { root: { props: { preheader: "Sample" } }, content: [] },
+  });
+  assert.equal(draft.title, "A new post");
+  assert.equal(draft.emailTemplateId, "chosen");
+  assert.equal(draft.publishOnWeb, true);
+  assert.equal(draft.sendEmail, true);
+  assert.equal("emailIncludeSegments" in draft, false);
+  assert.equal("emailAudience" in draft, false);
+  assert.equal(postEmailFields({ ...draft, emailTemplate: draft.emailLayout }).emailPreheader, "");
+});
+
 test("segment composer creates an email-only draft with the explicit envelope and selected template", () => {
   const email = { root: { props: { subject: "Template subject", preheader: "Template preview", subjectOverride: "Old subject" } }, content: [] };
   const draft = segmentEmailDraft({
@@ -577,6 +591,17 @@ test("draft reassignment preserves the tier and exclusions, and fails closed for
   assert.deepEqual(update, { emailIncludeSegments: ["fresh"], emailExcludeSegments: saved.emailExcludeSegments });
   assert.equal("emailAudience" in update, false);
   assert.equal(audienceChanges(reassigned).emailAudience, "PAID");
+});
+
+test("the audience menu keeps exclusions, tier filters and whole-tier confirmation", () => {
+  const saved = { audience: "PAID", emailIncludeSegments: ["one"], emailExcludeSegments: ["skip"] };
+  const all = chooseCampaignAudience(saved, ["one", "two"]);
+  assert.deepEqual(all, { ...saved, emailIncludeSegments: ["one", "two"] });
+  const whole = chooseCampaignAudience(all, "EVERYONE");
+  assert.deepEqual(whole, { audience: "EVERYONE", emailIncludeSegments: [], emailExcludeSegments: ["skip"] });
+  assert.equal(needsWholeTierConfirmation(all, whole), true);
+  assert.equal(needsWholeTierConfirmation(all, chooseCampaignAudience(all, [])), true);
+  assert.deepEqual(saved.emailIncludeSegments, ["one"]);
 });
 
 test("audience labels show all filters and flag missing segments without widening", () => {

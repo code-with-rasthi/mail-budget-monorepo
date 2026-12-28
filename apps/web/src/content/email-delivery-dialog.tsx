@@ -7,7 +7,9 @@ import {
   destinationChannels, localDateKey, localTimeKey, MAX_TEST_RECIPIENTS, POST_DESTINATIONS, postDestination, reviewEmail, scheduleTime, sendBlocker, testRecipients,
   type DeliveryCheck, type EmailDeliveryActions, type EmailDeliveryStatus, type EmailDispatch, type PostDestination,
 } from "./email-delivery";
-import { CampaignAudienceControl, type CampaignAudienceState } from "../components/dashboard/campaign-audience";
+import { Icon } from "../components/dashboard/icon";
+import choices from "../components/dashboard/segment-email.module.css";
+import { CampaignAudienceControl, DeliveryMenu, type CampaignAudienceState } from "../components/dashboard/campaign-audience";
 import { audienceLabel, readerCount } from "../dashboard/campaign-audience-model";
 import { useSegmentsApi } from "../dashboard/segment-source";
 import { deviceTimeZone, suggestedTimeZone } from "../lib/email-status";
@@ -59,8 +61,14 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
   const review = useMemo(() => reviewEmail(design, article, publication, url), [design, article, publication, url]);
   const [screen, setScreen] = useState<Screen>(initial === "review" && initialStatus ? "status" : initial);
   const [acceptedWarnings, setAcceptedWarnings] = useState(false);
-  const [addresses, setAddresses] = useState([testAddress]);
-  const [testFrom, setTestFrom] = useState<"review" | "editor">(initial === "test" ? "editor" : "review");
+  const [addresses, setAddresses] = useState(testAddress ? [testAddress] : []);
+  const [pendingAddress, setPendingAddress] = useState("");
+  const [tested, setTested] = useState<string[]>([]);
+  const addressInput = useRef<HTMLInputElement>(null);
+  const testCount = addresses.length + (pendingAddress.trim() ? 1 : 0);
+  const onlyMe = testCount === 1 && addresses[0]?.toLowerCase() === testAddress.toLowerCase();
+  const testLabel = onlyMe ? "Send test to me" : testCount > 1 ? `Send test to ${testCount} people` : "Send test";
+  const testFromReview = initial === "review";
   const localZone = deviceTimeZone();
   const [zone, setZone] = useState(() => suggestedTimeZone(timeZone));
   const [date, setDate] = useState(() => localDateKey(new Date(Date.now() + 86_400_000), zone));
@@ -142,15 +150,26 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
     }
   }
 
+  function addAddress() {
+    const validation = testRecipients(addresses, pendingAddress);
+    if (!validation.addresses) { setError(validation.error); return; }
+    setError("");
+    setAddresses(validation.addresses);
+    setPendingAddress("");
+    addressInput.current?.focus();
+  }
+
   function sendTest() {
     if (draftBlocker && !draftBlocker.pending) { setError(draftBlocker.message); return; }
-    const validation = testRecipients(addresses);
+    const validation = testRecipients(addresses, pendingAddress);
     if (!validation.addresses) { setError(validation.error); return; }
     const recipients = validation.addresses;
     void run(async () => {
       await actions.sendTest(recipients);
       setAddresses(recipients);
-      go("test-result");
+      setPendingAddress("");
+      setTested(recipients);
+      go(testFromReview ? "review" : "test-result");
     });
   }
 
@@ -215,7 +234,7 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
 
   function close() {
     if (locked) return;
-    if ((screen === "test" || screen === "test-result") && testFrom === "review") go("review");
+    if (screen === "test" && testFromReview) go("review");
     else if (screen === "schedule") go(status?.state === "scheduled" ? "status" : "review");
     else onClose();
   }
@@ -239,7 +258,7 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
   const headline = screen === "review" ? webOnly ? saveError ? "Not ready to publish" : "Ready to publish"
       : needsReview ? `${problems.length} ${problems.length === 1 ? "thing" : "things"} to fix first`
       : blocker && !blocker.pending ? "Not ready to send" : "Ready to send"
-    : screen === "test" ? "Send a test"
+    : screen === "test" ? "Send a test email"
     : screen === "test-result" ? "Test email sent"
     : screen === "schedule" ? "When should it go out?"
     : screen === "results" ? "Delivery results"
@@ -262,10 +281,13 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
         close();
       }}>
       <div className={styles.panel}>
-        <header className={styles.header} data-centered={centered || undefined}>
+        <header className={styles.header} data-centered={centered || undefined} data-test={screen === "test" || undefined}>
+          {screen === "test" && <button type="button" className={styles.back} aria-label="Back" onClick={close} disabled={locked}>
+            <EditorIcon name="arrow" size={16} />
+          </button>}
           {centered && <span className={styles.resultIcon} data-warning={icon === "alert" || undefined}><EditorIcon name={icon} size={26} /></span>}
           <h2 id={titleId} ref={heading} tabIndex={-1}>{headline}</h2>
-          <button type="button" className={styles.close} aria-label="Close email delivery" onClick={close} disabled={locked}>×</button>
+          <button type="button" className={styles.close} aria-label="Close email delivery" onClick={screen === "test" ? onClose : close} disabled={locked}>×</button>
         </header>
         {error && <p className={styles.error} role="alert">{error}</p>}
 
@@ -280,6 +302,11 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
               {writable && <button type="button" onClick={post.onRetrySave}>Try saving again</button>}
             </div>}
             {!webOnly && <ul className={styles.checks} aria-label="Pre-send checks">
+              {tested.length > 0 && <li className={styles.testSuccess} role="status">
+                <span className={styles.checkIcon}><EditorIcon name="check" size={16} /></span>
+                <div><strong>Test sent to {tested.length} {tested.length === 1 ? "person" : "people"}</strong>
+                  <p>{tested.includes(testAddress) ? "Look in your inbox. It takes about a minute." : "Only the test recipients get this copy."}</p></div>
+              </li>}
               {orderedChecks.map((item) => <li key={item.kind} data-warning={item.tone !== "pass" || undefined}>
                 <span className={styles.checkIcon}><EditorIcon name={item.tone === "pass" ? "check" : "alert"} size={16} /></span>
                 <div><strong>{item.title}</strong><p>{item.detail}</p></div>
@@ -290,11 +317,18 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
               {!webOnly && <div className={styles.audience}>
                 <CampaignAudienceControl compact publicationId={post.publicationId} state={post.audience} disabled={!writable || busy} />
               </div>}
-              <label>Post to<select value={destination} disabled={!writable || locked}
-                onChange={(event) => post.onDestination(destinationChannels(event.target.value as PostDestination))}>
-                {Object.entries(POST_DESTINATIONS).map(([key, label]) =>
-                  <option key={key} value={key} disabled={key === "web" && post.emailed}>{label}</option>)}
-              </select></label>
+              <DeliveryMenu label="Post to" value={POST_DESTINATIONS[destination]} matchWidth disabled={!writable || locked}>
+                {(closeMenu) => (Object.keys(POST_DESTINATIONS) as PostDestination[]).map((key) => (
+                  <button type="button" className={choices.menuRow} key={key} aria-pressed={key === destination}
+                    disabled={key === "web" && post.emailed} onClick={() => {
+                      closeMenu();
+                      if (key !== destination) post.onDestination(destinationChannels(key));
+                    }}>
+                    {POST_DESTINATIONS[key]}
+                    {key === destination && <small><EditorIcon name="check" size={15} /></small>}
+                  </button>
+                ))}
+              </DeliveryMenu>
             </div>
             {!webOnly && !saveError && blocker && <div className={styles.saveProblem} role="status">
               <p className={blocker.pending ? undefined : styles.error}>{blocker.message}</p>
@@ -311,31 +345,56 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
             </Actions> : <Actions>
               <button type="button" className={styles.schedule} aria-label="Schedule this email" title="Schedule" disabled={!canSend}
                 onClick={() => { setWhen("later"); go("schedule"); }}><EditorIcon name="clock" size={18} /></button>
-              <button type="button" disabled={locked || !!saveError} onClick={() => { setTestFrom("review"); go("test"); }}>Send a test first</button>
+              <button type="button" disabled={locked || !!saveError} onClick={() => go("test")}>{tested.length ? "Send another test" : "Send a test first"}</button>
               <button type="button" disabled={!canSend} className={shell.pagePrimary} onClick={() => dispatch()}>{busy ? "Submitting…" : sendLabel}</button>
             </Actions>}
           </>
         )}
 
-        {screen === "test" && <form onSubmit={(event) => { event.preventDefault(); sendTest(); }}>
-          <p>Send a copy of this email to the addresses below.</p>
-          {addresses.map((address, index) => <div className={styles.recipient} key={index}>
-            <label>{index === 0 ? "Send to" : `Recipient ${index + 1}`}<input type="email" value={address} required maxLength={254}
-              placeholder="editor@example.com" disabled={busy} onChange={(event) => setAddresses((previous) => previous.map((value, i) => i === index ? event.target.value : value))} /></label>
-            {index > 0 && <button type="button" aria-label={`Remove recipient ${index + 1}`} disabled={busy}
-              onClick={() => setAddresses((previous) => previous.filter((_, i) => i !== index))}>×</button>}
-          </div>)}
-          {addresses.length < MAX_TEST_RECIPIENTS && <button type="button" className={styles.textButton} disabled={busy} onClick={() => setAddresses((previous) => [...previous, ""])}>
-            <EditorIcon name="plus" size={14} /> Add another person
-          </button>}
-          <Actions><button type="button" disabled={busy} onClick={close}>Cancel</button>
-            <button type="submit" className={shell.pagePrimary} disabled={busy}><EditorIcon name="send" size={15} />{busy ? "Submitting…" : "Send test"}</button></Actions>
+        {screen === "test" && <form className={styles.testForm} onSubmit={(event) => { event.preventDefault(); sendTest(); }}>
+          <p className={styles.centered}>See it in a real inbox before anyone else does.</p>
+          {saveError && <p role="alert" className={styles.error}>{saveError}</p>}
+          <div>
+            <label htmlFor={titleId + "-address"}>Send the test to</label>
+            <div className={styles.recipients}>
+              {addresses.map((address) => {
+                const me = address.toLowerCase() === testAddress.toLowerCase();
+                return <span key={address} className={styles.recipient}>
+                  <span>{address}</span>{me && <strong>You</strong>}
+                  {(!me || addresses.length > 1) && <button type="button" aria-label={`Remove ${address}`} disabled={busy}
+                    onClick={() => { setAddresses(addresses.filter((item) => item !== address)); setError(""); }}>×</button>}
+                </span>;
+              })}
+              <input hidden={addresses.length >= MAX_TEST_RECIPIENTS} id={titleId + "-address"} ref={addressInput}
+                inputMode="email" autoCapitalize="none" autoComplete="off" spellCheck={false} value={pendingAddress}
+                placeholder={addresses.length ? "Add another email" : "Add an email"} disabled={busy}
+                onChange={(event) => { setPendingAddress(event.target.value); setError(""); }}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                  event.preventDefault();
+                  if (pendingAddress.trim()) addAddress();
+                }} />
+              {pendingAddress.trim() && <button type="button" disabled={busy} onClick={addAddress}>Add</button>}
+            </div>
+            <p className={styles.testHint}>{pendingAddress.trim() ? "Press Enter to add this email."
+              : addresses.length === MAX_TEST_RECIPIENTS ? "You’ve reached the limit of 5 people."
+              : onlyMe ? "Up to 5 people, including you."
+              : `You can add ${MAX_TEST_RECIPIENTS - addresses.length} more ${addresses.length === MAX_TEST_RECIPIENTS - 1 ? "person" : "people"}.`}</p>
+          </div>
+          <p className={styles.testNotice}><Icon name="info" size={16} />
+            Only these people get the test. {readers ? `Your ${readers} ${count === 1 ? "does" : "do"} not.` : "It won’t go to your audience."}
+          </p>
+          <Actions>
+            <button type="submit" className={shell.pagePrimary} disabled={busy || !testCount || !!saveError}>
+              {busy ? "Sending…" : testLabel}
+            </button>
+          </Actions>
         </form>}
 
         {screen === "test-result" && <>
           <p className={styles.centered}>The test is on its way to {addresses.join(", ")}.</p>
           <Actions paired><button type="button" onClick={() => go("test")}>Edit recipients</button>
-            <button type="button" className={shell.pagePrimary} onClick={close}>{testFrom === "review" ? "Back to checks" : "Keep editing"}</button></Actions>
+            <button type="button" className={shell.pagePrimary} onClick={close}>Keep editing</button></Actions>
         </>}
 
         {screen === "schedule" && <form onSubmit={(event) => { event.preventDefault(); schedule(); }}>
@@ -362,6 +421,8 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
           <p className={styles.centered}>{statusText ? `Planned for ${statusText}${status.timeZone ? ` (${status.timeZone})` : ""}.`
             : status.state === "cancelled" ? "Nobody was emailed. You can change the post and send it again."
             : status.state === "failed" ? status.canStartOver ? `Nobody was emailed. ${status.message ?? ""}` : status.message || "Check the delivery results for more information."
+            : status.state === "sending" && status.recipientCount !== undefined
+              ? `${readerCount(status.recipientCount)} will have it in a few minutes. Check delivery progress in results.`
             : `${status.state === "sent" ? "It went to" : "It’s going to"} ${status.recipientCount === undefined ? "your selected readers" : readerCount(status.recipientCount)}.`}</p>
           {status.state === "scheduled" && <>
             <p className={styles.hint}><EditorIcon name="clock" size={15} />Edits you make now won’t be in this email. To include them, cancel it and send again.</p>
