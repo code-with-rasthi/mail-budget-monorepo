@@ -55,8 +55,6 @@ describe('editor documents pass API validation', () => {
     }
   });
 
-  // This imports the complete website template catalog from the web app.
-  // Allow its source transforms to finish on Windows before validating the documents.
   it('every page, part and the article layout of the default website', async () => {
     type Workspace = {
       pages: { path: string; data: unknown }[];
@@ -79,5 +77,5 @@ describe('editor documents pass API validation', () => {
         issues: [],
       });
     }
-  }, 15_000);
+  });
 });
