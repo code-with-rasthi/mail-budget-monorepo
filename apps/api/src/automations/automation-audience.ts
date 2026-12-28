@@ -23,8 +23,8 @@ const digestOf = (rows: Prisma.Sql) => Prisma.sql`
          encode(sha256(convert_to(coalesce(string_agg(hash, ',' ORDER BY batch), ''), 'UTF8')), 'hex') AS digest
   FROM (
     SELECT batch, count(*) AS size, count(*) FILTER (WHERE flag) AS flagged,
-           encode(sha256(convert_to(string_agg(id::text || CASE WHEN flag THEN '+' ELSE '-' END, ',' ORDER BY id), 'UTF8')), 'hex') AS hash
-    FROM (SELECT id, flag, (row_number() OVER (ORDER BY id) - 1) / ${DIGEST_BATCH}::int AS batch FROM (${rows}) listed) numbered
+           encode(sha256(convert_to(string_agg(id::text || ':' || epoch::text || CASE WHEN flag THEN '+' ELSE '-' END, ',' ORDER BY id), 'UTF8')), 'hex') AS hash
+    FROM (SELECT id, epoch, flag, (row_number() OVER (ORDER BY id) - 1) / ${DIGEST_BATCH}::int AS batch FROM (${rows}) listed) numbered
     GROUP BY batch
   ) batches`;
 
@@ -47,7 +47,7 @@ const inSegment = (segmentId: string | null) =>
 export async function recentSignups(tx: Tx, publicationId: string, segmentId: string | null, since: Date) {
   const [{ count, flagged, digest }] = await tx.$queryRaw<Digest[]>(
     digestOf(Prisma.sql`
-      SELECT s.id, EXISTS (
+      SELECT s.id, s.automation_consent_epoch AS epoch, EXISTS (
         SELECT 1 FROM welcome_emails w
         WHERE w.subscriber_id = s.id AND w.status IN ('SENT', 'SENDING', 'FAILED')
       ) AS flag
@@ -64,11 +64,111 @@ export async function recentSignups(tx: Tx, publicationId: string, segmentId: st
   return { eligible: count, alreadyWelcomed: flagged, digest };
 }
 
+/**
+ * Set-based insert of the confirmed 30-day website signup set into `automation_batch_members`,
+ * returning the exact digest and counts from the SAME PostgreSQL statement snapshot so
+ * callers can prove zero drift between confirmation and the frozen member set even under
+ * READ COMMITTED. Call inside the activation transaction while holding the exclusive
+ * registry lock and BEFORE `disableLegacyWelcomeEmail` cancels QUEUED rows so
+ * `replacedQueuedCount` is exact.
+ */
+export async function insertRecentBackfillMembers(
+  tx: Tx,
+  input: {
+    batchId: string;
+    publicationId: string;
+    segmentId: string | null;
+    since: Date;
+    excludeAlreadyWelcomed: boolean;
+  },
+) {
+  const [counts] = await tx.$queryRaw<{
+    eligibleCount: number;
+    alreadyWelcomedCount: number;
+    digest: string;
+    insertedCount: number;
+    replacedQueuedCount: number;
+  }[]>(Prisma.sql`
+    WITH eligible AS (
+      SELECT
+        s.id AS subscriber_id,
+        s.automation_consent_epoch AS consent_epoch,
+        EXISTS (
+          SELECT 1 FROM welcome_emails w
+          WHERE w.subscriber_id = s.id AND w.status IN ('SENT', 'SENDING', 'FAILED')
+        ) AS already_welcomed,
+        EXISTS (
+          SELECT 1 FROM welcome_emails w
+          WHERE w.subscriber_id = s.id AND w.status = 'QUEUED'::"WelcomeEmailStatus"
+        ) AS had_queued_welcome
+      FROM subscribers s
+      WHERE s.publication_id = ${input.publicationId}::uuid
+        AND s.source = 'WEBSITE'::"SubscriberSource"
+        AND s.status = 'ACTIVE'::"SubscriberStatus"
+        AND s.created_at >= ${input.since}
+        AND NOT EXISTS (
+          SELECT 1 FROM do_not_send d
+          WHERE d.publication_id = s.publication_id
+            AND d.email_hash = ${emailHashSql(Prisma.sql`s.publication_id`, Prisma.sql`s.email`)}
+        )
+        ${inSegment(input.segmentId)}
+    ),
+    digest_summary AS (
+      SELECT
+        coalesce(sum(size), 0)::int AS eligible_count,
+        coalesce(sum(flagged), 0)::int AS already_welcomed_count,
+        encode(sha256(convert_to(coalesce(string_agg(hash, ',' ORDER BY batch), ''), 'UTF8')), 'hex') AS digest
+      FROM (
+        SELECT
+          batch,
+          count(*) AS size,
+          count(*) FILTER (WHERE already_welcomed) AS flagged,
+          encode(
+            sha256(
+              convert_to(
+                string_agg(
+                  subscriber_id::text || ':' || consent_epoch::text || CASE WHEN already_welcomed THEN '+' ELSE '-' END,
+                  ',' ORDER BY subscriber_id
+                ),
+                'UTF8'
+              )
+            ),
+            'hex'
+          ) AS hash
+        FROM (
+          SELECT
+            subscriber_id,
+            consent_epoch,
+            already_welcomed,
+            (row_number() OVER (ORDER BY subscriber_id) - 1) / ${DIGEST_BATCH}::int AS batch
+          FROM eligible
+        ) numbered
+        GROUP BY batch
+      ) batches
+    ),
+    inserted AS (
+      INSERT INTO automation_batch_members (batch_id, publication_id, subscriber_id, consent_epoch, status)
+      SELECT ${input.batchId}::uuid, ${input.publicationId}::uuid, subscriber_id, consent_epoch, 'PENDING'::"AutomationBatchMemberStatus"
+      FROM eligible
+      WHERE NOT (${input.excludeAlreadyWelcomed} AND already_welcomed)
+      RETURNING subscriber_id
+    )
+    SELECT
+      ds.eligible_count AS "eligibleCount",
+      ds.already_welcomed_count AS "alreadyWelcomedCount",
+      ds.digest AS "digest",
+      (SELECT count(*)::int FROM inserted) AS "insertedCount",
+      (SELECT count(*)::int FROM eligible WHERE had_queued_welcome AND NOT (${input.excludeAlreadyWelcomed} AND already_welcomed)) AS "replacedQueuedCount"
+    FROM digest_summary ds
+  `);
+  return counts;
+}
+
 /** The old welcome emails that switching it off would cancel. */
 export async function queuedWelcomes(tx: Tx, publicationId: string) {
   const [{ count, digest }] = await tx.$queryRaw<Digest[]>(
     digestOf(Prisma.sql`
-      SELECT subscriber_id AS id, false AS flag FROM welcome_emails
+      SELECT subscriber_id AS id, 0 AS epoch, false AS flag FROM welcome_emails
       WHERE publication_id = ${publicationId}::uuid AND status = 'QUEUED'`),
   );
   return { count, digest };

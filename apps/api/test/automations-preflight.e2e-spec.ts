@@ -678,10 +678,13 @@ describe('Automation preflight (e2e)', () => {
         await prisma.subscriber.update({ where, data: { status: 'UNSUBSCRIBED' } });
         await expect(use(a.id, confirmationId, recent)).rejects.toEqual(refusal('preflight_stale'));
         await prisma.subscriber.update({ where, data: { status: 'ACTIVE' } });
+        // Unsubscribe incremented the consent epoch, so the earlier confirmation stays stale.
+        await expect(use(a.id, confirmationId, recent)).rejects.toEqual(refusal('preflight_stale'));
       }
-      await use(a.id, confirmationId, recent);
+      const { confirmationId: freshId } = await check(a.id);
+      await use(a.id, freshId, recent);
       await settings({ mailingAddress: '2 Other St' });
-      await expect(use(a.id, confirmationId)).rejects.toEqual(refusal('preflight_stale'));
+      await expect(use(a.id, freshId)).rejects.toEqual(refusal('preflight_stale'));
     });
 
     it('ends when the readers, the queue or the welcome email it counted change', async () => {
@@ -705,8 +708,10 @@ describe('Automation preflight (e2e)', () => {
       await prisma.subscriber.update({ where: { id: reader.id }, data: { status: 'UNSUBSCRIBED' } });
       await expect(use(a.id, id, recent)).rejects.toEqual(stale);
       await prisma.subscriber.update({ where: { id: reader.id }, data: { status: 'ACTIVE' } });
-      await use(a.id, id, recent);
+      // Consent epoch changed on unsubscribe, so resubscribing still invalidates the old confirmation.
+      await expect(use(a.id, id, recent)).rejects.toEqual(stale);
 
+      id = await fresh();
       await prisma.welcomeEmail.update({ where: { subscriberId: reader.id }, data: { status: 'SENT' } });
       await expect(use(a.id, id, replace)).rejects.toEqual(stale);
       await expect(use(a.id, id, recent)).rejects.toEqual(stale);

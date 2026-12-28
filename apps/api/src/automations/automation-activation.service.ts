@@ -1,12 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Membership } from '../access/access.decorators.js';
-import { hasPermission } from '../access/permissions.js';
+import { hasPermission, type Permission } from '../access/permissions.js';
 import { requireMembership } from '../access/publication-access.guard.js';
 import { apiError } from '../common/errors.js';
-import type { Prisma } from '../generated/prisma/client.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { disableLegacyWelcomeEmail } from '../publications/publications.service.js';
 import { contended } from '../segments/segment-errors.js';
+import { insertRecentBackfillMembers } from './automation-audience.js';
 import { runCommand } from './automation-commands.js';
 import { requireConfirmation, stale } from './automation-confirmations.js';
 import type { ActivateAutomationInput } from './automation-drafts.schemas.js';
@@ -124,10 +125,9 @@ export class AutomationActivationService {
 
     // Load immutable email designs and extract links in bounded batches OUTSIDE the
     // exclusive lock, skipping preload if this Idempotency-Key already committed.
-    const preloadedLinks =
-      input.audience === 'FUTURE' && !(await this.hasCommittedCommand(m, key))
-        ? await this.preloadLinks(publicationId, automationId)
-        : new Map<string, { stepId: string; links: StepLink[] }>();
+    const preloadedLinks = !(await this.hasCommittedCommand(m, key))
+      ? await this.preloadLinks(publicationId, automationId)
+      : new Map<string, { stepId: string; links: StepLink[] }>();
 
     for (let attempt = 0; ; attempt += 1) {
       try {
@@ -155,9 +155,6 @@ export class AutomationActivationService {
       m,
       { operation: 'ACTIVATE', key, request, permissions: ACTIVATE_PERMISSIONS },
       async (tx) => {
-        if (input.audience !== 'FUTURE')
-          throw apiError(422, 'audience_unavailable', 'Including signups from the last 30 days is not available yet');
-
         // 1. Per-publication registry lock (blocking), then every row lock with NOWAIT so
         // activation never holds the registry lock while blocked on a slow import or edit.
         await lockAutomationRegistryExclusive(tx, publicationId);
@@ -190,6 +187,14 @@ export class AutomationActivationService {
         if (row.state === 'ON') throw apiError(409, 'already_on', 'This automation is already on');
 
         const graph = row.draftGraph as unknown as WorkflowGraph;
+        if (input.audience === 'INCLUDE_LAST_30_DAYS' && graph.trigger.type !== 'SIGNUP')
+          throw apiError(
+            422,
+            'audience_not_allowed',
+            'Including signups from the last 30 days is only available for signup automations',
+            [{ path: 'audience', message: 'Use FUTURE for this trigger' }],
+          );
+
         const emailSteps = graph.steps.filter((step) => step.type === 'EMAIL');
         const emailRevIds = emailSteps.flatMap((step) => step.emailRevisionId ?? []);
 
@@ -272,14 +277,6 @@ export class AutomationActivationService {
             { issues },
           );
 
-        let canceledWelcomes = 0;
-        if (requestedPolicy === 'REPLACE') {
-          const replaced = await disableLegacyWelcomeEmail(tx, publicationId, confirmation.welcomeRevision);
-          if (!replaced.settings || replaced.canceledWelcomes !== (confirmation.queuedCount ?? 0))
-            throw stale('Your welcome email or queued welcome emails changed since you checked. Check the automation again.');
-          canceledWelcomes = replaced.canceledWelcomes;
-        }
-
         const [lastVersion, lastGen] = await Promise.all([
           tx.automationVersion.aggregate({ where: { automationId: row.id }, _max: { number: true } }),
           tx.automationActivationGeneration.aggregate({ where: { automationId: row.id }, _max: { generation: true } }),
@@ -300,7 +297,7 @@ export class AutomationActivationService {
             activationMetadata: {
               audience: input.audience,
               welcomePolicy: requestedPolicy,
-              canceledWelcomes,
+              canceledWelcomes: requestedPolicy === 'REPLACE' ? (confirmation.queuedCount ?? 0) : 0,
             },
             publishedById: m.userId,
           },
@@ -320,6 +317,70 @@ export class AutomationActivationService {
           },
           select: { id: true, generation: true, openedAt: true },
         });
+
+        let batchId: string | null = null;
+        let replacedQueuedIncluded = 0;
+        if (input.audience === 'INCLUDE_LAST_30_DAYS') {
+          const excludeAlreadyWelcomed = requestedPolicy === 'REPLACE';
+          const eligibleCount = confirmation.eligibleCount ?? 0;
+          const alreadyWelcomedCount = confirmation.alreadyWelcomedCount ?? 0;
+          const expectedMembers = excludeAlreadyWelcomed ? eligibleCount - alreadyWelcomedCount : eligibleCount;
+          const segmentId = graph.audience.type === 'SEGMENT' ? graph.audience.segmentId : null;
+          const preSkipped =
+            excludeAlreadyWelcomed && alreadyWelcomedCount > 0 ? { already_welcomed: alreadyWelcomedCount } : Prisma.DbNull;
+
+          const batch = await tx.automationBatch.create({
+            data: {
+              publicationId,
+              automationId: row.id,
+              versionId: version.id,
+              generationId: generation.id,
+              generation: generation.generation,
+              actorId: liveMember.userId,
+              kind: 'BACKFILL_30D',
+              requiredPermissions: [...ACTIVATE_PERMISSIONS],
+              lookbackStart: confirmation.lookbackStart,
+              cutoffAt: now,
+              preSkipped,
+            },
+            select: { id: true },
+          });
+
+          // Set-based freeze BEFORE disableLegacyWelcomeEmail cancels QUEUED welcomes, so
+          // replacedQueuedCount records the exact number of canceled-queued readers included,
+          // and the same statement snapshot verifies the exact confirmed digest.
+          const frozen = await insertRecentBackfillMembers(tx, {
+            batchId: batch.id,
+            publicationId,
+            segmentId,
+            since: confirmation.lookbackStart,
+            excludeAlreadyWelcomed,
+          });
+          if (frozen.digest !== confirmation.eligibleDigest || frozen.insertedCount !== expectedMembers)
+            throw stale('Your eligible readers changed since you checked. Check the automation again.', {
+              eligibleRecent: frozen.eligibleCount,
+              alreadyWelcomed: frozen.alreadyWelcomedCount,
+            });
+
+          replacedQueuedIncluded = requestedPolicy === 'REPLACE' ? frozen.replacedQueuedCount : 0;
+          await tx.automationBatch.update({
+            where: { id: batch.id },
+            data: {
+              totalCount: frozen.insertedCount,
+              replacedQueuedCount: replacedQueuedIncluded,
+              ...(frozen.insertedCount === 0 ? { status: 'COMPLETED', completedAt: now } : {}),
+            },
+          });
+          batchId = batch.id;
+        }
+
+        let canceledWelcomes = 0;
+        if (requestedPolicy === 'REPLACE') {
+          const replaced = await disableLegacyWelcomeEmail(tx, publicationId, confirmation.welcomeRevision);
+          if (!replaced.settings || replaced.canceledWelcomes !== (confirmation.queuedCount ?? 0))
+            throw stale('Your welcome email or queued welcome emails changed since you checked. Check the automation again.');
+          canceledWelcomes = replaced.canceledWelcomes;
+        }
 
         const updated = await tx.automation.update({
           where: { id: row.id },
@@ -350,10 +411,89 @@ export class AutomationActivationService {
           audience: input.audience,
           welcomePolicy: requestedPolicy,
           canceledWelcomes,
-          batchId: null as string | null,
+          ...(batchId ? { replacedQueuedIncluded } : {}),
+          batchId,
         };
       },
     );
+  }
+
+  /** Requester-scoped batch progress; enforces the original operation's permissions. */
+  async getOperation(m: Membership, automationId: string, operationId: string) {
+    if (!hasPermission(m.role, 'publication.update') && !hasPermission(m.role, 'subscribers.manage'))
+      throw apiError(403, 'forbidden', 'Your role in this publication does not allow this');
+
+    const batch = await this.prisma.automationBatch.findFirst({
+      where: {
+        id: operationId,
+        publicationId: m.publicationId,
+        automationId,
+        actorId: m.userId,
+        automation: { deletedAt: null },
+      },
+    });
+    if (!batch) throw apiError(404, 'operation_not_found', 'Operation not found');
+
+    for (const perm of batch.requiredPermissions as Permission[]) {
+      if (!hasPermission(m.role, perm))
+        throw apiError(403, 'forbidden', 'Your role in this publication does not allow this');
+    }
+
+    const groups = await this.prisma.automationBatchMember.groupBy({
+      by: ['status', 'skipReason'],
+      where: { batchId: batch.id },
+      _count: true,
+    });
+    let pending = 0;
+    let enrolled = 0;
+    let failed = 0;
+    let memberSkipped = 0;
+    const skippedByReason: Record<string, number> = {};
+    const preSkipped = (batch.preSkipped as Record<string, number> | null) ?? {};
+    let preSkippedTotal = 0;
+    for (const [reason, count] of Object.entries(preSkipped)) {
+      if (count > 0) {
+        skippedByReason[reason] = (skippedByReason[reason] ?? 0) + count;
+        preSkippedTotal += count;
+      }
+    }
+    for (const group of groups) {
+      const n = group._count;
+      if (group.status === 'PENDING') pending += n;
+      else if (group.status === 'ENROLLED') enrolled += n;
+      else if (group.status === 'FAILED') failed += n;
+      else if (group.status === 'SKIPPED') {
+        memberSkipped += n;
+        const reason = group.skipReason ?? 'skipped';
+        skippedByReason[reason] = (skippedByReason[reason] ?? 0) + n;
+      }
+    }
+    const removedAfterFreeze = Math.max(0, batch.totalCount - (pending + enrolled + failed + memberSkipped));
+    if (removedAfterFreeze > 0)
+      skippedByReason.subscriber_deleted = (skippedByReason.subscriber_deleted ?? 0) + removedAfterFreeze;
+
+    return {
+      id: batch.id,
+      automationId: batch.automationId,
+      versionId: batch.versionId,
+      generationId: batch.generationId,
+      generation: batch.generation,
+      kind: batch.kind,
+      status: batch.status,
+      total: batch.totalCount,
+      pending,
+      processed: enrolled + memberSkipped + failed + removedAfterFreeze,
+      enrolled,
+      failed,
+      skipped: memberSkipped + removedAfterFreeze + preSkippedTotal,
+      skippedByReason,
+      replacedQueuedIncluded: batch.replacedQueuedCount,
+      failureSummary: batch.failureSummary,
+      lookbackStart: batch.lookbackStart?.toISOString() ?? null,
+      cutoffAt: batch.cutoffAt?.toISOString() ?? null,
+      createdAt: batch.createdAt.toISOString(),
+      completedAt: batch.completedAt?.toISOString() ?? null,
+    };
   }
 
   private async hasCommittedCommand(m: Membership, key: string | undefined): Promise<boolean> {

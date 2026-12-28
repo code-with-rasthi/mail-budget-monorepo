@@ -128,7 +128,11 @@ export async function requireConfirmation(
     (queued &&
       ((current.queued?.digest ?? null) !== confirmation.queuedDigest ||
         (current.queued?.count ?? null) !== confirmation.queuedCount)) ||
-    (recent && (!current.recent || current.recent.digest !== confirmation.eligibleDigest))
+    (recent &&
+      (!current.recent ||
+        current.recent.digest !== confirmation.eligibleDigest ||
+        current.recent.eligible !== confirmation.eligibleCount ||
+        current.recent.alreadyWelcomed !== confirmation.alreadyWelcomedCount))
   )
     throw stale('Your readers or your welcome email changed since you checked. Check the automation again.', {
       welcomeEnabled: current.welcomeEnabled,

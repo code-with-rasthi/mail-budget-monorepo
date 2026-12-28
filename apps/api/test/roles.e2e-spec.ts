@@ -165,6 +165,7 @@ const ROUTES: [Level, Method, string, object?][] = [
   ['members', 'post', `/automations/${NOWHERE}/copy`, {}],
   ['members', 'post', `/automations/${NOWHERE}/preflight`, { expectedRevision: 1, intent: 'ACTIVATE' }],
   ['members', 'post', `/automations/${NOWHERE}/activate`, {}],
+  ['members', 'get', `/automations/${NOWHERE}/operations/${NOWHERE}`],
   ['members', 'get', `/automations/${NOWHERE}/emails/email_1`],
   ['members', 'put', `/automations/${NOWHERE}/emails/email_1`, {}],
   ['members', 'post', `/automations/${NOWHERE}/emails/email_1/copy`, {}],

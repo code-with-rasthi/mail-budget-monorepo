@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Header, Headers, HttpCode, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, Headers, HttpCode, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import {
   CurrentMembership,
   RequirePermission,
@@ -109,14 +110,27 @@ export class AutomationsController {
   }
 
   @Post(':automationId/activate')
-  @HttpCode(200)
-  activate(
+  async activate(
     @CurrentMembership() m: Membership,
     @Param('automationId', { schema: uuidParam }) id: string,
     @Headers('idempotency-key') key: string | undefined,
     @Body({ schema: activateAutomationSchema }) body: ActivateAutomationInput,
+    @Res({ passthrough: true }) res: Response,
   ) {
-    return this.activation.activate(m, id, key, body);
+    const result = await this.activation.activate(m, id, key, body);
+    res.status(result.batchId ? 202 : 200);
+    return result;
+  }
+
+  @Get(':automationId/operations/:operationId')
+  @RequirePermission('publication.read')
+  @Header('Cache-Control', 'private, no-store')
+  getOperation(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Param('operationId', { schema: uuidParam }) operationId: string,
+  ) {
+    return this.activation.getOperation(m, id, operationId);
   }
 
   @Post(':automationId/copy')

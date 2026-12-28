@@ -193,6 +193,11 @@ async function bulkDelete(
       AND subscriber_id = ANY(ARRAY(SELECT id FROM pg_temp.bulk_delete_targets))
   `;
   await tx.$executeRaw`
+    DELETE FROM automation_batch_members
+    WHERE publication_id = ${publication}
+      AND subscriber_id = ANY(ARRAY(SELECT id FROM pg_temp.bulk_delete_targets))
+  `;
+  await tx.$executeRaw`
     DELETE FROM engagement_delivery_events
     WHERE delivery_id = ANY(ARRAY(
       SELECT id FROM engagement_deliveries

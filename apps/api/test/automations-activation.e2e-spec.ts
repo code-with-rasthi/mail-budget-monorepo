@@ -364,16 +364,8 @@ describe('Automation activation, signals, cutover & consent epochs (e2e)', () =>
     const pre = await preflight(a.id, 1);
     expect(pre.ready).toBe(true);
 
-    // Refuses INCLUDE_LAST_30_DAYS with clear 422 and leaves the Idempotency-Key free.
-    const reuseKey = randomUUID();
-    const refusedAudience = await activate(
-      a.id,
-      { expectedRevision: 1, confirmationId: pre.confirmationId, audience: 'INCLUDE_LAST_30_DAYS' },
-      { key: reuseKey },
-    ).expect(422);
-    expect(refusedAudience.body.code).toBe('audience_unavailable');
-
     // Refuses WRITER (403) and missing Idempotency-Key (400) and cross-tenant (404).
+    const reuseKey = randomUUID();
     await activate(a.id, { expectedRevision: 1, confirmationId: pre.confirmationId }, { user: 'WRITER' }).expect(403);
     await pubCall('EDITOR', 'post', `/automations/${a.id}/activate`, {
       expectedRevision: 1,
@@ -382,7 +374,7 @@ describe('Automation activation, signals, cutover & consent epochs (e2e)', () =>
     }).expect(400);
     await activate(a.id, { expectedRevision: 1, confirmationId: pre.confirmationId }, { user: 'OTHER', publicationId: otherPub }).expect(404);
 
-    // Activate with FUTURE using the previously-freed key; no external rendering call happens in activate.
+    // Activate with FUTURE; no external rendering call happens in activate.
     renderer.renderWelcome.mockClear();
     const activated = (
       await activate(a.id, { expectedRevision: 1, confirmationId: pre.confirmationId, audience: 'FUTURE' }, { key: reuseKey }).expect(200)

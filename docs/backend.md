@@ -277,7 +277,7 @@ Treat authored HTML/CSS as untrusted stored content. Retain the empty iframe san
 
 ## Automations
 
-Email workflows. What exists so far: the catalog, drafts, their emails, copies, preflight, activation with `audience: "FUTURE"`, durable `SIGNUP` signal capture, and consent epochs. `INCLUDE_LAST_30_DAYS` backfills, enrollment execution and email sending come in later slices; `ENABLED_TRIGGERS` remains empty in production until execution is ready. Values that need runs or deliveries are `null` with `unavailableReason`, never zero.
+Email workflows. What exists so far: the catalog, drafts, their emails, copies, preflight, activation (`FUTURE` and `INCLUDE_LAST_30_DAYS` backfill batches with operation status), durable `SIGNUP` signal capture, and consent epochs. Enrollment execution, chunked batch admission, and email sending come in milestone 4; `ENABLED_TRIGGERS` remains empty in production until execution is ready. Values that need runs or deliveries are `null` with `unavailableReason`, never zero.
 
 | Route (under `/v1/publications/:publicationId/automations`) | Permission                        | What it does                                                                 |
 | ----------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------- |
@@ -289,7 +289,8 @@ Email workflows. What exists so far: the catalog, drafts, their emails, copies, 
 | `GET` and `PUT /:id/emails/:stepId`                         | `publication.update`              | One email: save a `design`, or only `subject` and `preheader`                |
 | `POST /:id/emails/:stepId/copy`                             | `publication.update`              | Fill the step from `source: { type, id }`. Needs `Idempotency-Key`           |
 | `POST /:id/preflight`                                       | `publication.update`              | Check a draft before turning it on: `expectedRevision`, `intent`             |
-| `POST /:id/activate`                                        | `publication.update` + `posts.publish` | Turn a ready automation on (`FUTURE` audience). Needs `Idempotency-Key` |
+| `POST /:id/activate`                                        | `publication.update` + `posts.publish` | Turn a ready automation on (`FUTURE` → 200, `INCLUDE_LAST_30_DAYS` → 202). Needs `Idempotency-Key` |
+| `GET /:id/operations/:operationId`                          | Original op permission (requester only) | Batch status, counts, skipped by reason and failure summary              |
 | `POST /:id/copy`                                            | `publication.update`              | A separate automation with its own emails. Needs `Idempotency-Key`           |
 
 - **Revisions.** Every edit sends `expectedRevision`, the automation's `revision` it was based on, and gets the new one back. A stale edit gets 409 `version_conflict` with `details.currentRevision`, and nothing is saved.
@@ -351,7 +352,7 @@ Request (`welcomePolicy` is required when `SIGNUP` conflicts with an enabled leg
 }
 ```
 
-Response (`200 OK`): returns the updated automation view (`state: "ON"`, bumped `revision`, `liveVersion`, `hasUnpublishedChanges: false`, `firstActivatedAt`, `lastActivatedAt`, `allowedCommands`) together with the activation metadata:
+Response (`200 OK` for `FUTURE`, `202 Accepted` for `INCLUDE_LAST_30_DAYS`): returns the updated automation view (`state: "ON"`, bumped `revision`, `liveVersion`, `hasUnpublishedChanges: false`, `firstActivatedAt`, `lastActivatedAt`, `allowedCommands`) together with the activation metadata (`batchId` is `null` for `FUTURE`, and the frozen batch UUID for `INCLUDE_LAST_30_DAYS`, preserved identically on replay):
 
 ```json
 {
@@ -361,19 +362,49 @@ Response (`200 OK`): returns the updated automation view (`state: "ON"`, bumped 
   "liveVersion": { "id": "01900000-0000-7000-8000-000000000020", "number": 1, "sourceRevision": 12, "trigger": { "type": "SIGNUP" }, "emailCount": 3, "publishedAt": "2026-12-28T20:00:00.000Z" },
   "hasUnpublishedChanges": false,
   "generation": { "id": "01900000-0000-7000-8000-000000000030", "number": 1, "openedAt": "2026-12-28T20:00:00.000Z" },
-  "audience": "FUTURE",
+  "audience": "INCLUDE_LAST_30_DAYS",
   "welcomePolicy": "REPLACE",
   "canceledWelcomes": 2,
-  "batchId": null
+  "replacedQueuedIncluded": 1,
+  "batchId": "01900000-0000-7000-8000-000000000040"
+}
+```
+
+`GET /:id/operations/:operationId` returns requester-scoped batch progress and enforces the original operation's permissions (404 for another requester or publication, 403 if the requester lost permission):
+
+```json
+{
+  "id": "01900000-0000-7000-8000-000000000040",
+  "automationId": "01900000-0000-7000-8000-000000000010",
+  "versionId": "01900000-0000-7000-8000-000000000020",
+  "generationId": "01900000-0000-7000-8000-000000000030",
+  "generation": 1,
+  "kind": "BACKFILL_30D",
+  "status": "PENDING",
+  "total": 12,
+  "pending": 12,
+  "processed": 0,
+  "enrolled": 0,
+  "failed": 0,
+  "skipped": 28,
+  "skippedByReason": { "already_welcomed": 28 },
+  "replacedQueuedIncluded": 1,
+  "failureSummary": null,
+  "lookbackStart": "2026-11-28T20:00:00.000Z",
+  "cutoffAt": "2026-12-28T20:00:00.000Z",
+  "createdAt": "2026-12-28T20:00:00.000Z",
+  "completedAt": null
 }
 ```
 
 Errors:
 - `400 validation_failed` / `400 idempotency_key_required`
 - `403 forbidden` (role lacks `publication.update` or `posts.publish`, including demotion while waiting)
-- `404 publication_not_found` / `404 automation_not_found` / `404 confirmation_not_found`
-- `409 version_conflict` (`details.currentRevision`), `409 already_on`, `409 busy` (`"Something else is changing right now. Try again."`), `409 preflight_stale` (expired/missing confirmation, changed live version, changed publication render inputs, changed active signup automations, or changed welcome/queued snapshot with updated `details`), `409 idempotency_mismatch`
-- `422 audience_unavailable` (`INCLUDE_LAST_30_DAYS` is not available yet), `422 welcome_policy_required`, `422 welcome_conflict_absent`, `422 automation_not_ready` (`details.issues` from re-running `AutomationReadinessService.check` under lock)
+- `404 publication_not_found` / `404 automation_not_found` / `404 confirmation_not_found` / `404 operation_not_found`
+- `409 version_conflict` (`details.currentRevision`), `409 already_on`, `409 busy` (`"Something else is changing right now. Try again."`), `409 preflight_stale` (expired/missing confirmation, changed live version, changed publication render inputs, changed active signup automations, or changed eligible 30-day IDs/epochs/welcome/queued snapshot with updated `details`), `409 idempotency_mismatch`
+- `422 audience_not_allowed` (`INCLUDE_LAST_30_DAYS` is only for `SIGNUP` automations), `422 welcome_policy_required`, `422 welcome_conflict_absent`, `422 automation_not_ready` (`details.issues` from re-running `AutomationReadinessService.check` under lock)
+
+- **30-day backfill batches (`automation_batches` / `automation_batch_members`).** `INCLUDE_LAST_30_DAYS` is allowed for `SIGNUP` automations only. Activation compares the confirmed eligible IDs, consent epochs and queued welcomes under the exclusive registry lock, then freezes the exact set via a single set-based insert storing only `(batchId, publicationId, subscriberId, consentEpoch, status, skipReason)`. Under `REPLACE`, `SENT`, `SENDING` and `FAILED` legacy welcomes are excluded (`skippedByReason.already_welcomed`) while eligible canceled `QUEUED` welcomes are included and counted in `replacedQueuedIncluded`. Batches stay `PENDING` until milestone 4 adds the chunked admission worker; the set never grows after confirmation and is safe for single, bulk and publication deletion.
 
 - **Immutable versions & generations.** Activation publishes an immutable `automation_versions` row (enforced by a database trigger; only `published_by_id` may be cleared) and opens a monotonic `automation_activation_generations` row (at most one open per automation, recording `welcome_policy`). No external or renderer calls run inside the activation transaction.
 - **Registry lock & cutover invariant.** `src/automations/automation-registry-lock.ts` takes a per-publication PostgreSQL transactional advisory lock (`automation-registry:<publicationId>`): **shared** before website signup routing (`SubscribersService.addFromWebsite`), before the legacy welcome worker's final `QUEUED -> SENDING` claim, and before any worker retry transitioning back to `QUEUED` (`WelcomeEmailsService`); and **exclusive** for activation and for all legacy welcome-setting writes (`PublicationsService`). The lock is never held during mail or renderer I/O. Canonical lock order: registry lock → `publications` (`FOR NO KEY UPDATE`) → `publication_members` → `automations` → `domains` → `email_settings` → `websites` → `segments` → `tags`/`paid_plans`/`forms`/`posts`/`email_sends` → `subscribers` → `do_not_send` → `welcome_emails`.
