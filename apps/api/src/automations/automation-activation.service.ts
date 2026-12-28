@@ -26,6 +26,10 @@ type Tx = Prisma.TransactionClient;
 const DESIGN_BATCH = 5;
 /** Brief waits outside the transaction after NOWAIT / lock_timeout (55P03) or deadlock/serialization (40P01/P2034). */
 const LOCK_RETRY_DELAYS = [25, 50, 100];
+/** Max wait before acquiring the per-publication exclusive registry lock on one attempt. */
+const REGISTRY_LOCK_TIMEOUT_MS = 3_000;
+/** Total wall-clock budget across all lock-contention retries before returning 409 `busy`. */
+const MAX_LOCK_WAIT_MS = 3_500;
 /** Max wait for any implicit row lock (e.g. subscriber FK check or welcome cancel) after the registry lock. */
 const POST_REGISTRY_LOCK_TIMEOUT = '250ms';
 
@@ -131,14 +135,17 @@ export class AutomationActivationService {
       ? await this.preloadLinks(publicationId, automationId)
       : new Map<string, { stepId: string; links: StepLink[] }>();
 
+    const deadline = Date.now() + MAX_LOCK_WAIT_MS;
     for (let attempt = 0; ; attempt += 1) {
+      const remainingMs = Math.max(100, Math.min(REGISTRY_LOCK_TIMEOUT_MS, deadline - Date.now()));
       try {
-        return await this.activateOnce(m, automationId, key, input, request, preloadedLinks);
+        return await this.activateOnce(m, automationId, key, input, request, preloadedLinks, remainingMs);
       } catch (err) {
         if (!contended(err)) throw err;
-        if (attempt >= LOCK_RETRY_DELAYS.length)
+        const delay = LOCK_RETRY_DELAYS[attempt];
+        if (delay === undefined || Date.now() + delay >= deadline)
           throw apiError(409, 'busy', 'Something else is changing right now. Try again.');
-        await new Promise((r) => setTimeout(r, LOCK_RETRY_DELAYS[attempt]));
+        await new Promise((r) => setTimeout(r, delay));
       }
     }
   }
@@ -150,6 +157,7 @@ export class AutomationActivationService {
     input: ActivateAutomationInput,
     request: Record<string, unknown>,
     preloadedLinks: ReadonlyMap<string, { stepId: string; links: StepLink[] }>,
+    registryLockTimeoutMs: number,
   ) {
     const { publicationId } = m;
     return runCommand(
@@ -157,8 +165,10 @@ export class AutomationActivationService {
       m,
       { operation: 'ACTIVATE', key, request, permissions: ACTIVATE_PERMISSIONS },
       async (tx) => {
-        // 1. Per-publication registry lock (blocking), then a short lock_timeout plus NOWAIT
-        // on explicit row locks so contention rolls back immediately (releasing signups and retries).
+        // 1. Bounded wait on the per-publication registry lock (~3s ceiling within the total
+        // retry budget), then tighten lock_timeout to 250ms plus NOWAIT on explicit row locks
+        // so contention rolls back immediately (releasing signups and retries).
+        await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${registryLockTimeoutMs}ms'`);
         await lockAutomationRegistryExclusive(tx, publicationId);
         await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${POST_REGISTRY_LOCK_TIMEOUT}'`);
         await tx.$queryRaw`
@@ -437,27 +447,33 @@ export class AutomationActivationService {
     if (!hasPermission(m.role, 'publication.update') && !hasPermission(m.role, 'subscribers.manage'))
       throw apiError(403, 'forbidden', 'Your role in this publication does not allow this');
 
-    const batch = await this.prisma.automationBatch.findFirst({
-      where: {
-        id: operationId,
-        publicationId: m.publicationId,
-        automationId,
-        actorId: m.userId,
-        automation: { deletedAt: null },
+    const { batch, groups } = await this.prisma.$transaction(
+      async (tx) => {
+        const found = await tx.automationBatch.findFirst({
+          where: {
+            id: operationId,
+            publicationId: m.publicationId,
+            automationId,
+            actorId: m.userId,
+            automation: { deletedAt: null },
+          },
+        });
+        if (!found) throw apiError(404, 'operation_not_found', 'Operation not found');
+
+        for (const perm of found.requiredPermissions as Permission[]) {
+          if (!hasPermission(m.role, perm))
+            throw apiError(403, 'forbidden', 'Your role in this publication does not allow this');
+        }
+
+        const counts = await tx.automationBatchMember.groupBy({
+          by: ['status', 'skipReason'],
+          where: { publicationId: m.publicationId, batchId: found.id },
+          _count: true,
+        });
+        return { batch: found, groups: counts };
       },
-    });
-    if (!batch) throw apiError(404, 'operation_not_found', 'Operation not found');
-
-    for (const perm of batch.requiredPermissions as Permission[]) {
-      if (!hasPermission(m.role, perm))
-        throw apiError(403, 'forbidden', 'Your role in this publication does not allow this');
-    }
-
-    const groups = await this.prisma.automationBatchMember.groupBy({
-      by: ['status', 'skipReason'],
-      where: { publicationId: m.publicationId, batchId: batch.id },
-      _count: true,
-    });
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
     let pending = 0;
     let enrolled = 0;
     let failed = 0;

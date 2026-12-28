@@ -51,16 +51,17 @@ export async function runCommand<T>(
 
   return prisma.$transaction(
     async (tx) => {
-      const liveMember = await reauthorize(tx, m, permissions);
+      await reauthorize(tx, m, permissions);
       // A duplicate waits here until the first request commits or rolls back.
       const { count } = await tx.automationCommand.createMany({
         data: [{ ...id, fingerprint }],
         skipDuplicates: true,
       });
+      // Re-check after createMany in BOTH branches: a duplicate may have waited while the
+      // member was demoted and the first request either committed or rolled back.
+      const liveMember = await reauthorize(tx, m, permissions);
       const where = { publicationId_actorId_operation_key: id };
       if (!count) {
-        // Re-check after waiting on a concurrent in-flight command too.
-        await reauthorize(tx, m, permissions);
         const saved = await tx.automationCommand.findUniqueOrThrow({ where });
         if (saved.fingerprint !== fingerprint)
           throw apiError(409, 'idempotency_mismatch', 'This Idempotency-Key was already used for a different request');

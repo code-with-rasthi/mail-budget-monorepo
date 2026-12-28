@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
+import { completeAutomationBatchIfDrained } from '../src/automations/automation-audience.js';
 import { AutomationDraftsService } from '../src/automations/automation-drafts.service.js';
 import { AutomationReadinessService } from '../src/automations/automation-readiness.service.js';
 import { AUTOMATIONS_CLOCK, ENABLED_TRIGGERS } from '../src/automations/automations.service.js';
@@ -880,6 +881,25 @@ describe('Automation 30-day backfill batches & operations (e2e)', () => {
       await expect(welcomes.work()).resolves.toBe(true);
       expect((await prisma.welcomeEmail.findUniqueOrThrow({ where: { subscriberId: subs[0].id } })).status).toBe('SENT');
 
+      // 5b. Once older than PAUSED_AT_MOST (3 days), contention stops refunding and cancels the row cleanly.
+      await addWelcome(subs[1].id, 'QUEUED');
+      await prisma.welcomeEmail.update({
+        where: { subscriberId: subs[1].id },
+        data: {
+          createdAt: new Date(Date.now() - 4 * DAY_MS),
+          attempts: 0,
+          nextAttemptAt: new Date(Date.now() - 10_000),
+        },
+      });
+      const oldTxSpy = vi.spyOn(prisma, '$transaction').mockRejectedValueOnce(
+        Object.assign(new Error('Transaction API error: Transaction already closed'), { code: 'P2028' }),
+      );
+      await expect(welcomes.work()).resolves.toBe(true);
+      oldTxSpy.mockRestore();
+      const expiredWelcome = await prisma.welcomeEmail.findUniqueOrThrow({ where: { subscriberId: subs[1].id } });
+      expect(expiredWelcome.status).toBe('CANCELED');
+      expect(expiredWelcome.error).toBeTruthy();
+
       // 6. Fixed cutoff upper bound: subscriber created after checkedAt is excluded from preview and triggers preflight_stale.
       const d = await create('Cutoff upper bound');
       await addSubscriber({ createdAt: new Date(nowDate().getTime() + 10_000) }, 0);
@@ -898,6 +918,264 @@ describe('Automation 30-day backfill batches & operations (e2e)', () => {
       await blocker.end();
     }
   });
+
+  it('reauthorizes duplicate runCommand waiters after rollback, bounds registry(X) lock wait, completes batches under concurrent delete/processing, and reads operations in one snapshot', async () => {
+    // 1. Duplicate runCommand waiter: req1 holds command insert then rolls back; EDITOR is demoted
+    // while req2 waits on createMany -> req2 must return 403 forbidden and NOT execute work.
+    const dupKey = randomUUID();
+    const drafts = app.get(AutomationDraftsService);
+    const inWork = deferred();
+    const releaseReq1 = deferred();
+    const viewSpy = vi.spyOn(drafts, 'view').mockImplementationOnce(async () => {
+      inWork.resolve();
+      await releaseReq1.promise;
+      throw new Error('rollback req1');
+    });
+
+    const req1 = call('EDITOR', 'post', '', { name: 'Should roll back', starterKey: 'welcome-new-readers' }, { key: dupKey }).then((r) => r);
+    await inWork.promise;
+
+    const req2 = call('EDITOR', 'post', '', { name: 'Should roll back', starterKey: 'welcome-new-readers' }, { key: dupKey }).then((r) => r);
+    // Wait until req2 is actually blocked on req1's uncommitted automation_commands insert.
+    const cmdWaitDeadline = Date.now() + 2500;
+    let sawWaiter = false;
+    while (Date.now() < cmdWaitDeadline) {
+      const waiters = await prisma.$queryRaw<{ pid: number }[]>`
+        SELECT l.pid FROM pg_locks l
+        JOIN pg_stat_activity a ON a.pid = l.pid
+        WHERE NOT l.granted AND a.query LIKE '%automation_commands%'
+      `;
+      if (waiters.length > 0) {
+        sawWaiter = true;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    expect(sawWaiter).toBe(true);
+
+    // Demote EDITOR -> WRITER while req2 is waiting, then let req1 fail and roll back.
+    await pubCall('OWNER', 'patch', `/members/${userIds.EDITOR}`, { role: 'WRITER' }).expect(200);
+    releaseReq1.resolve();
+    const [res1, res2] = await Promise.all([req1, req2]);
+    viewSpy.mockRestore();
+    expect(res1.status).toBe(500);
+    expect(res2.status).toBe(403);
+    expect(res2.body.code).toBe('forbidden');
+    expect(await prisma.automation.count({ where: { publicationId: pub, name: 'Should roll back' } })).toBe(0);
+    await pubCall('OWNER', 'patch', `/members/${userIds.EDITOR}`, { role: 'EDITOR' }).expect(200);
+
+    // 2. Signup holding registry(S) while blocked on a locked subscriber: activation must bound
+    // its lock_timeout (~3s) across retries and return 409 busy (never 16s / 500 P2028).
+    const existing = await addSubscriber({}, 3);
+    const a = await create('Bounded registry wait');
+    const preA = await preflight(a.id, 1);
+
+    const c1 = new PgClient({ connectionString: process.env.DATABASE_URL! });
+    const c2 = new PgClient({ connectionString: process.env.DATABASE_URL! });
+    await c1.connect();
+    await c2.connect();
+    try {
+      await c1.query('BEGIN');
+      await c1.query('SELECT id FROM subscribers WHERE id = $1::uuid FOR UPDATE', [existing.id]);
+
+      // Real website signup for `existing.email` takes registry(S) and blocks on lockExisting().
+      const stuckSignup = subscribe(existing.email).then((r) => r);
+      const shareDeadline = Date.now() + 2500;
+      let sawShare = false;
+      const lockKey = `automation-registry:${pub}`;
+      while (Date.now() < shareDeadline) {
+        const held = await prisma.$queryRaw<{ pid: number }[]>`
+          WITH k AS (SELECT hashtextextended(${lockKey}, 0) AS h)
+          SELECT l.pid FROM pg_locks l CROSS JOIN k
+          WHERE l.locktype = 'advisory' AND l.granted AND l.mode = 'ShareLock'
+            AND l.classid = ((k.h >> 32) & x'ffffffff'::bigint)::oid
+            AND l.objid = (k.h & x'ffffffff'::bigint)::oid
+        `;
+        if (held.length > 0) {
+          sawShare = true;
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      expect(sawShare).toBe(true);
+
+      const actKey = randomUUID();
+      const tWait = performance.now();
+      const busyAct = await activate(
+        a.id,
+        { expectedRevision: 1, confirmationId: preA.confirmationId, audience: 'INCLUDE_LAST_30_DAYS' },
+        { key: actKey },
+      ).expect(409);
+      const waitMs = performance.now() - tWait;
+      expect(busyAct.body.code).toBe('busy');
+      expect(waitMs).toBeGreaterThanOrEqual(2_500);
+      expect(waitMs).toBeLessThan(6_000);
+
+      await c1.query('ROLLBACK');
+      expect((await stuckSignup).status).toBe(204);
+      // Same key now succeeds cleanly once contention clears.
+      await activate(
+        a.id,
+        { expectedRevision: 1, confirmationId: preA.confirmationId, audience: 'INCLUDE_LAST_30_DAYS' },
+        { key: actKey },
+      ).expect(202);
+
+      // 3a. Two concurrent deletions of a batch's last 2 PENDING members still complete the batch.
+      await prisma.subscriber.deleteMany({ where: { publicationId: pub } });
+      const d1 = await addSubscriber({}, 2);
+      const d2 = await addSubscriber({}, 2);
+      const bDel = await create('Concurrent deletes');
+      const preBDel = await preflight(bDel.id, 1);
+      const actBDel = (
+        await activate(bDel.id, {
+          expectedRevision: 1,
+          confirmationId: preBDel.confirmationId,
+          audience: 'INCLUDE_LAST_30_DAYS',
+        }).expect(202)
+      ).body;
+
+      await c1.query('BEGIN');
+      await c1.query('DELETE FROM subscribers WHERE id = $1::uuid', [d1.id]); // locks batch FOR UPDATE in trigger
+
+      await c2.query('BEGIN');
+      const c2Pid = Number((await c2.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
+      const del2Promise = c2.query('DELETE FROM subscribers WHERE id = $1::uuid', [d2.id]);
+      // Confirm c2 is waiting on the transaction/tuple lock held by c1's trigger on automation_batches.
+      const batchWaitDeadline = Date.now() + 2500;
+      let sawBatchWaiter = false;
+      while (Date.now() < batchWaitDeadline) {
+        const rows = await prisma.$queryRaw<{ pid: number }[]>`
+          SELECT l.pid FROM pg_locks l
+          WHERE NOT l.granted AND l.pid = ${c2Pid}::int
+        `;
+        if (rows.length > 0) {
+          sawBatchWaiter = true;
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      expect(sawBatchWaiter).toBe(true);
+
+      await c1.query('COMMIT');
+      await del2Promise;
+      await c2.query('COMMIT');
+
+      const completedBothDel = await prisma.automationBatch.findUniqueOrThrow({ where: { id: actBDel.batchId } });
+      expect(completedBothDel.status).toBe('COMPLETED');
+      expect(completedBothDel.completedAt).not.toBeNull();
+
+      // 3b. Deletion overlapping worker processing (completeAutomationBatchIfDrained) completes in both orders.
+      const w1 = await addSubscriber({}, 2);
+      const w2 = await addSubscriber({}, 2);
+      const bWork = await create('Delete vs worker');
+      const preBWork = await preflight(bWork.id, 1);
+      const actBWork = (
+        await activate(bWork.id, {
+          expectedRevision: 1,
+          confirmationId: preBWork.confirmationId,
+          audience: 'INCLUDE_LAST_30_DAYS',
+        }).expect(202)
+      ).body;
+
+      // Order A: worker marks w1 ENROLLED and calls completeAutomationBatchIfDrained (holding batch lock),
+      // concurrent delete removes w2 -> after commit, batch MUST be COMPLETED.
+      const workerLocked = deferred();
+      const releaseWorker = deferred();
+      const workerTx = prisma.$transaction(async (tx) => {
+        await tx.automationBatchMember.update({
+          where: { batchId_subscriberId: { batchId: actBWork.batchId, subscriberId: w1.id } },
+          data: { status: 'ENROLLED' },
+        });
+        const done = await completeAutomationBatchIfDrained(tx, pub, actBWork.batchId);
+        expect(done).toBe(false);
+        workerLocked.resolve();
+        await releaseWorker.promise;
+      });
+      await workerLocked.promise;
+
+      await c1.query('BEGIN');
+      const delW2 = c1.query('DELETE FROM subscribers WHERE id = $1::uuid', [w2.id]);
+      await new Promise((r) => setTimeout(r, 40));
+      releaseWorker.resolve();
+      await workerTx;
+      await delW2;
+      await c1.query('COMMIT');
+
+      expect((await prisma.automationBatch.findUniqueOrThrow({ where: { id: actBWork.batchId } })).status).toBe('COMPLETED');
+
+      // Order B: delete removes w3 first (holding batch lock), concurrent worker marks w4 ENROLLED
+      // and calls completeAutomationBatchIfDrained -> unblocks after delete commits and completes batch!
+      await prisma.subscriber.deleteMany({ where: { publicationId: pub } });
+      const w3 = await addSubscriber({}, 2);
+      const w4 = await addSubscriber({}, 2);
+      const bWork2 = await create('Delete vs worker rev');
+      const preBWork2 = await preflight(bWork2.id, 1);
+      const actBWork2 = (
+        await activate(bWork2.id, {
+          expectedRevision: 1,
+          confirmationId: preBWork2.confirmationId,
+          audience: 'INCLUDE_LAST_30_DAYS',
+        }).expect(202)
+      ).body;
+
+      await c1.query('BEGIN');
+      await c1.query('DELETE FROM subscribers WHERE id = $1::uuid', [w3.id]);
+
+      const workerTx2 = prisma.$transaction(async (tx) => {
+        await tx.automationBatchMember.update({
+          where: { batchId_subscriberId: { batchId: actBWork2.batchId, subscriberId: w4.id } },
+          data: { status: 'ENROLLED' },
+        });
+        return completeAutomationBatchIfDrained(tx, pub, actBWork2.batchId);
+      });
+      await new Promise((r) => setTimeout(r, 40));
+      await c1.query('COMMIT');
+      expect(await workerTx2).toBe(true);
+      expect((await prisma.automationBatch.findUniqueOrThrow({ where: { id: actBWork2.batchId } })).status).toBe('COMPLETED');
+
+      // 4. GET A/operations/:operationId reads batch and member counts in one RepeatableRead snapshot:
+      // deleting the sole pending member between findFirst and groupBy never produces torn counts.
+      await prisma.subscriber.deleteMany({ where: { publicationId: pub } });
+      const sole = await addSubscriber({}, 2);
+      const bSnap = await create('Snapshot op');
+      const preBSnap = await preflight(bSnap.id, 1);
+      const actBSnap = (
+        await activate(bSnap.id, {
+          expectedRevision: 1,
+          confirmationId: preBSnap.confirmationId,
+          audience: 'INCLUDE_LAST_30_DAYS',
+        }).expect(202)
+      ).body;
+
+      const realTx = prisma.$transaction.bind(prisma);
+      const snapSpy = vi.spyOn(prisma, '$transaction').mockImplementationOnce(((
+        fn: (tx: Prisma.TransactionClient) => Promise<unknown>,
+        opts?: unknown,
+      ) =>
+        realTx(async (tx) => {
+          const realGroupBy = tx.automationBatchMember.groupBy.bind(tx.automationBatchMember);
+          tx.automationBatchMember.groupBy = (async (...args: unknown[]) => {
+            // Delete the sole subscriber on a separate connection AFTER findFirst has already run!
+            await c1.query('DELETE FROM subscribers WHERE id = $1::uuid', [sole.id]);
+            return realGroupBy(...(args as [never]));
+          }) as unknown as typeof tx.automationBatchMember.groupBy;
+          return fn(tx);
+        }, opts as never)) as typeof prisma.$transaction);
+
+      const snapOp = (await call('EDITOR', 'get', `/${bSnap.id}/operations/${actBSnap.batchId}`).expect(200)).body;
+      snapSpy.mockRestore();
+      // RepeatableRead sees consistent pre-delete snapshot: PENDING with pending = 1 (never PENDING with pending = 0).
+      expect(snapOp).toMatchObject({ status: 'PENDING', total: 1, pending: 1, skipped: 0 });
+      // Subsequent read sees consistent post-delete COMPLETED snapshot.
+      const afterSnapOp = (await call('EDITOR', 'get', `/${bSnap.id}/operations/${actBSnap.batchId}`).expect(200)).body;
+      expect(afterSnapOp).toMatchObject({ status: 'COMPLETED', total: 1, pending: 0, skipped: 1 });
+    } finally {
+      await c1.query('ROLLBACK').catch(() => {});
+      await c2.query('ROLLBACK').catch(() => {});
+      await c1.end();
+      await c2.end();
+    }
+  }, 30_000);
 
   it('commits a large generated 30-day audience (5,000 subscribers) in bounded time without blocking signups for long', async () => {
     const TOTAL = 5_000;

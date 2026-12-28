@@ -136,6 +136,7 @@ export class WelcomeEmailsService implements OnModuleDestroy {
     const row = await this.prisma.welcomeEmail.findFirst({
       where: { subscriberId: claim.subscriberId, ...WANTED },
       select: {
+        createdAt: true,
         subscriber: {
           select: { id: true, email: true, name: true, subscribedAt: true },
         },
@@ -220,6 +221,21 @@ export class WelcomeEmailsService implements OnModuleDestroy {
       );
     } catch (err) {
       if (contended(err) || timedOut(err) || poolExhausted(err)) {
+        const expiredBefore = new Date(Date.now() - PAUSED_AT_MOST);
+        if (row.createdAt < expiredBefore) {
+          await this.prisma.welcomeEmail.updateMany({
+            where: {
+              subscriberId: claim.subscriberId,
+              attempts: claim.attempts,
+              status: 'QUEUED',
+            },
+            data: {
+              status: 'CANCELED',
+              error: 'Welcome email timed out waiting to send.',
+            },
+          });
+          return;
+        }
         await this.prisma.welcomeEmail.updateMany({
           where: {
             subscriberId: claim.subscriberId,

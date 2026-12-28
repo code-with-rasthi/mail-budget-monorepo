@@ -18,13 +18,16 @@ type Tx = Prisma.TransactionClient;
  *  10. subscribers (by id asc if multiple)
  *  11. do_not_send
  *  12. welcome_emails
+ *  13. automation_batch_members -> automation_batches (ORDER BY publication_id, id)
+ *      shared by the AFTER DELETE completion trigger and completeAutomationBatchIfDrained.
  *
  * Hold SHARED before website signup routing, before the legacy welcome worker's final
  * QUEUED -> SENDING claim, and before any worker retry transitioning back to QUEUED.
  * Hold EXCLUSIVE for automation activation and for legacy welcome settings changes.
- * After taking the blocking registry lock, activation takes every subsequent row lock
- * with NOWAIT and retries outside the transaction on 55P03/40P01/P2034 so slow external
- * locks never block signups or worker retries. Never hold across mail, render or other I/O.
+ * Activation bounds the wait for the registry lock (~3 s within the total retry budget),
+ * then sets a short lock_timeout (250 ms) plus NOWAIT on explicit row locks and retries
+ * outside the transaction on 55P03/40P01/P2034 so slow external locks never block signups
+ * or worker retries. Never hold across mail, render or other I/O.
  */
 export async function lockAutomationRegistryShared(tx: Tx, publicationId: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${`automation-registry:${publicationId}`}, 0))`;
