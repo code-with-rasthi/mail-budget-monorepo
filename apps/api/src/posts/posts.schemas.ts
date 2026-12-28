@@ -59,6 +59,11 @@ const fields = {
   seoDescription: z.string().trim().max(500).nullable(),
   sendEmail: z.boolean(),
   publishOnWeb: z.boolean(),
+  /**
+   * Who can read it on the website: EVERYONE is Free, FREE needs a sign-in, PAID needs a paid
+   * plan. `emailAudience` is something else: who gets the email.
+   */
+  audience: z.enum(PostAudience),
   emailAudience: z.enum(PostAudience).nullable(),
   emailIncludeSegments: segmentIds,
   emailExcludeSegments: segmentIds,

@@ -54,7 +54,7 @@ export async function publishedSlugTaken(
     audience: PostAudience | null;
   },
 ) {
-  if (!post.publishOnWeb || post.audience !== 'EVERYONE') return false;
+  if (!post.publishOnWeb || !post.audience) return false;
   const other = await tx.post.findFirst({
     where: {
       id: { not: post.id },
@@ -62,7 +62,7 @@ export async function publishedSlugTaken(
       deletedAt: null,
       status: 'PUBLISHED',
       publishedVersion: {
-        is: { slug: post.slug, publishOnWeb: true, audience: 'EVERYONE' },
+        is: { slug: post.slug, publishOnWeb: true, audience: { not: null } },
       },
     },
     select: { id: true },

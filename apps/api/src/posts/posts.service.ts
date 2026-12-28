@@ -9,8 +9,9 @@ import { decodeCursor, toPage } from '../common/pagination.js';
 import { nextFreeSlug, slugFrom } from '../common/slugs.js';
 import { EMPTY_BODY, hasUnsubscribe, visibleEmailBlocks } from '../documents/post-documents.js';
 import type { PuckDocument } from '../documents/puck-document.js';
-import { Prisma } from '../generated/prisma/client.js';
+import { Prisma, type PostAudience } from '../generated/prisma/client.js';
 import { lockedActor } from '../members/members.service.js';
+import { ReaderCheckoutService } from '../payments/reader-checkout.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PublinnPlansService } from '../publinn-plans/publinn-plans.service.js';
 import {
@@ -75,6 +76,7 @@ const RELATIONS = {
       createdAt: true,
       publishedById: true,
       publishOnWeb: true,
+      audience: true,
     },
   },
   // The one time this post was, or will be, emailed.
@@ -162,6 +164,7 @@ function view<T extends SummaryRow>(row: T, assets: AssetsService) {
           lastPublishedAt: publishedVersion.createdAt,
           publishedById: publishedVersion.publishedById,
           onWeb: publishedVersion.publishOnWeb !== false,
+          audience: publishedVersion.audience,
         }
       : null,
     // Null while the post was never emailed. How the email went is in /email-sends.
@@ -204,6 +207,12 @@ const cannotSetEmailAudience = () =>
     'forbidden',
     'Contributors can’t change the email audience. Ask a Member to change it.',
   );
+const cannotSetAccess = () =>
+  apiError(
+    403,
+    'forbidden',
+    'Contributors can’t change who can read a post. Ask a Member to change it.',
+  );
 const setsEmailAudience = (input: {
   emailAudience?: unknown;
   emailIncludeSegments?: unknown;
@@ -228,6 +237,7 @@ export class PostsService {
     private readonly newsletters: NewslettersService,
     private readonly membership: SegmentMembershipService,
     private readonly publinnPlans: PublinnPlansService,
+    private readonly readerPlans: ReaderCheckoutService,
   ) {}
 
   audienceSegments(publicationId: string) {
@@ -315,6 +325,7 @@ export class PostsService {
   async create(actor: Membership, input: CreatePostInput) {
     if (setsEmailAudience(input) && !hasPermission(actor.role, 'posts.publish'))
       throw cannotSetEmailAudience();
+    await this.checkAccess(actor, input.audience);
     const selectedDefault =
       input.emailTemplateId === undefined && input.emailLayout === undefined &&
       input.body === undefined && input.sendEmail !== false
@@ -408,6 +419,8 @@ export class PostsService {
       (await this.newsletters.isPending(this.prisma, postId))
     )
       throw emailPending('turn Email off');
+    if (input.audience !== undefined && input.audience !== current.audience)
+      await this.checkAccess(actor, input.audience);
     await this.checkReferences(
       actor,
       input,
@@ -489,6 +502,7 @@ export class PostsService {
    * This never emails the post; `send` does.
    */
   async publish(actor: Membership, postId: string, input: PublishPostInput) {
+    await this.checkPaidPlan(await this.findFull(this.prisma, actor.publicationId, postId), actor);
     return this.publishTransaction(actor, postId, async (tx) => {
       const post = await this.findFull(tx, actor.publicationId, postId);
       if (post.version !== input.version) throw this.conflict(post);
@@ -547,7 +561,9 @@ export class PostsService {
         );
       this.checkPublishable(post);
     };
-    check(await this.findFull(this.prisma, actor.publicationId, postId));
+    const draft = await this.findFull(this.prisma, actor.publicationId, postId);
+    check(draft);
+    await this.checkPaidPlan(draft, actor);
     // A design that can't be built is reported now, not when the email is due.
     await this.newsletters.checkRender(actor.publicationId, postId);
 
@@ -660,6 +676,28 @@ export class PostsService {
       });
       if (count !== 1) throw cannotDelete();
     });
+  }
+
+  /** Choosing who can read a post is a publishing decision, like choosing who gets the email. */
+  private async checkAccess(actor: Membership, audience: PostAudience | undefined) {
+    if (audience === undefined) return;
+    if (!hasPermission(actor.role, 'posts.publish')) throw cannotSetAccess();
+    if (audience === 'PAID') await this.requirePaidPlan(actor.publicationId);
+  }
+
+  /**
+   * A post can only become paid while readers can buy a plan. One that is paid already can
+   * still be corrected: when the last plan goes away, paid posts stay locked.
+   */
+  private async checkPaidPlan(post: FullRow, { publicationId }: Membership) {
+    const already = post.status === 'PUBLISHED' && post.publishedVersion?.audience === 'PAID';
+    if (post.audience === 'PAID' && !already) await this.requirePaidPlan(publicationId);
+  }
+
+  private async requirePaidPlan(publicationId: string) {
+    if (await this.readerPlans.hasPlanForSale(publicationId)) return;
+    const message = 'Put a paid plan on sale before you make a post paid.';
+    throw apiError(409, 'paid_plan_required', message, [{ path: 'audience', message }]);
   }
 
   /** What still blocks the post from reaching readers, as one error. */
