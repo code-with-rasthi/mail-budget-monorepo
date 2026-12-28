@@ -207,7 +207,7 @@ export class SubscribersService {
         });
         return { id: created!.id };
       },
-      { timeout: 35_000 },
+      { maxWait: 10_000, timeout: 35_000 },
     );
   }
 

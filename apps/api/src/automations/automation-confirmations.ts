@@ -42,7 +42,8 @@ export async function audienceSnapshot(
   publicationId: string,
   graph: WorkflowGraph,
   since: Date,
-  needed: { queued: boolean; recent: boolean },
+  cutoff: Date,
+  needed: { queued: boolean; recent: boolean; checkAfterCutoff?: boolean },
 ) {
   const settings = await tx.emailSettings.findUnique({
     where: { publicationId },
@@ -59,7 +60,9 @@ export async function audienceSnapshot(
     /** Only a signup automation can take in the signups of the last 30 days. */
     recent:
       needed.recent && signup && (graph.audience.type === 'EVERYONE' || segmentId)
-        ? await recentSignups(tx, publicationId, segmentId, since)
+        ? await recentSignups(tx, publicationId, segmentId, since, cutoff, {
+            checkAfterCutoff: needed.checkAfterCutoff,
+          })
         : null,
   };
 }
@@ -83,6 +86,8 @@ export async function requireConfirmation(
     intent: PreflightIntent;
     audience: 'FUTURE' | 'INCLUDE_LAST_30_DAYS';
     welcomePolicy: 'REPLACE' | 'BOTH' | null;
+    /** Skip scanning recent signups when the caller immediately verifies the same digest during the set-based insert. */
+    skipRecentCheck?: boolean;
   },
   now = new Date(),
 ) {
@@ -118,10 +123,17 @@ export async function requireConfirmation(
   const { digest: renderDigest } = await renderInputs(tx, publicationId);
   if (renderDigest !== confirmation.renderDigest)
     throw stale('Your publication’s name, logo or address changed since you checked. Check the automation again.');
-  const recent = choice.audience === 'INCLUDE_LAST_30_DAYS';
+  const recent = choice.audience === 'INCLUDE_LAST_30_DAYS' && !choice.skipRecentCheck;
   const queued = choice.welcomePolicy === 'REPLACE';
   const graph = automation.draftGraph as unknown as WorkflowGraph;
-  const current = await audienceSnapshot(tx, publicationId, graph, confirmation.lookbackStart, { queued, recent });
+  const current = await audienceSnapshot(
+    tx,
+    publicationId,
+    graph,
+    confirmation.lookbackStart,
+    confirmation.checkedAt,
+    { queued, recent, checkAfterCutoff: true },
+  );
   if (
     current.welcomeEnabled !== confirmation.welcomeEnabled ||
     current.welcomeRevision !== confirmation.welcomeRevision ||
@@ -130,16 +142,30 @@ export async function requireConfirmation(
         (current.queued?.count ?? null) !== confirmation.queuedCount)) ||
     (recent &&
       (!current.recent ||
+        current.recent.afterCutoff > 0 ||
         current.recent.digest !== confirmation.eligibleDigest ||
         current.recent.eligible !== confirmation.eligibleCount ||
         current.recent.alreadyWelcomed !== confirmation.alreadyWelcomedCount))
-  )
+  ) {
+    const staleRecent =
+      current.recent ??
+      (choice.audience === 'INCLUDE_LAST_30_DAYS' && graph.trigger.type === 'SIGNUP'
+        ? await recentSignups(
+            tx,
+            publicationId,
+            graph.audience.type === 'SEGMENT' ? graph.audience.segmentId : null,
+            confirmation.lookbackStart,
+            confirmation.checkedAt,
+            { checkAfterCutoff: true },
+          )
+        : null);
     throw stale('Your readers or your welcome email changed since you checked. Check the automation again.', {
       welcomeEnabled: current.welcomeEnabled,
       queuedWelcomes: current.queued?.count ?? null,
-      eligibleRecent: current.recent?.eligible ?? null,
-      alreadyWelcomed: current.recent?.alreadyWelcomed ?? null,
+      eligibleRecent: staleRecent ? staleRecent.eligible + staleRecent.afterCutoff : null,
+      alreadyWelcomed: staleRecent ? staleRecent.alreadyWelcomed + staleRecent.afterCutoffWelcomed : null,
     });
+  }
   if (graph.trigger.type === 'SIGNUP' && confirmation.otherSignupDigest !== null) {
     const otherSignup = await activeSignupAutomations(tx, publicationId, automationId);
     if (otherSignup.digest !== confirmation.otherSignupDigest)

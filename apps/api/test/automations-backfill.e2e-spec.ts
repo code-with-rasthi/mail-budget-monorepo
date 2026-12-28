@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
@@ -11,10 +12,19 @@ import { AUTOMATIONS_CLOCK, ENABLED_TRIGGERS } from '../src/automations/automati
 import type { WorkflowGraph } from '../src/automations/workflow.schemas.js';
 import { editorModule } from '../src/documents/editor-source.js';
 import { NewsletterRenderer, RenderError, type WelcomeRenderInput } from '../src/email/newsletter-renderer.js';
+import { WelcomeEmailsService } from '../src/email/welcome-emails.service.js';
 import { Prisma, type MemberRole } from '../src/generated/prisma/client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { setupApp } from '../src/setup.js';
 import { emailHashSql } from '../src/subscribers/do-not-send.js';
+
+const { Client: PgClient } = createRequire(createRequire(import.meta.url).resolve('@prisma/adapter-pg'))('pg') as {
+  Client: new (opts: { connectionString: string }) => {
+    connect: () => Promise<void>;
+    query: (sql: string, params?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>;
+    end: () => Promise<void>;
+  };
+};
 
 const runId = `auto3b${Date.now().toString(36)}`;
 const DAY_MS = 86_400_000;
@@ -58,7 +68,8 @@ describe('Automation 30-day backfill batches & operations (e2e)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
 
-  let fakeNow = new Date();
+  let clockOffsetMs = 0;
+  const nowDate = () => new Date(Date.now() + clockOffsetMs);
   const cookies = {} as Record<User, string>;
   const userIds = {} as Record<User, string>;
   let pub = '';
@@ -125,7 +136,7 @@ describe('Automation 30-day backfill batches & operations (e2e)', () => {
         publicationId: pub,
         email: at('sub'),
         source: 'WEBSITE',
-        createdAt: new Date(fakeNow.getTime() - daysAgo * DAY_MS),
+        createdAt: new Date(nowDate().getTime() - daysAgo * DAY_MS),
         ...data,
       },
     });
@@ -171,7 +182,7 @@ describe('Automation 30-day backfill batches & operations (e2e)', () => {
       .overrideProvider(NewsletterRenderer)
       .useValue(renderer)
       .overrideProvider(AUTOMATIONS_CLOCK)
-      .useValue(() => new Date(fakeNow))
+      .useValue(() => nowDate())
       .overrideProvider(ENABLED_TRIGGERS)
       .useValue(new Set(['SIGNUP', 'QUIET']));
     app = setupApp((await builder.compile()).createNestApplication());
@@ -220,7 +231,7 @@ describe('Automation 30-day backfill batches & operations (e2e)', () => {
   });
 
   beforeEach(async () => {
-    fakeNow = new Date();
+    clockOffsetMs = 0;
     renderer.renderWelcome.mockReset().mockImplementation(renderReal);
     await prisma.automationCommand.deleteMany({ where: { publicationId: pub } });
     await prisma.automation.deleteMany({ where: { publicationId: pub } });
@@ -372,7 +383,7 @@ describe('Automation 30-day backfill batches & operations (e2e)', () => {
       preSkipped: { already_welcomed: 3 },
     });
 
-    // GET A/operations/:operationId reports exact counts and skippedByReason without reader PII.
+    // GET A/operations/:operationId reports exact counts and keeps excludedAtActivation separate from skipped/skippedByReason.
     const op = (await call('EDITOR', 'get', `/${repFlow.id}/operations/${repRes.batchId}`).expect(200)).body;
     expect(op).toMatchObject({
       id: repRes.batchId,
@@ -387,12 +398,14 @@ describe('Automation 30-day backfill batches & operations (e2e)', () => {
       processed: 0,
       enrolled: 0,
       failed: 0,
-      skipped: 3,
-      skippedByReason: { already_welcomed: 3 },
+      skipped: 0,
+      skippedByReason: {},
+      excludedAtActivation: { already_welcomed: 3 },
       replacedQueuedIncluded: 1,
       failureSummary: null,
       completedAt: null,
     });
+    expect(op.pending + op.enrolled + op.skipped + op.failed).toBe(op.total);
     expect(JSON.stringify(op)).not.toContain(plain.email);
 
     // 5. Segment-scoped INCLUDE_LAST_30_DAYS freezes only eligible segment members.
@@ -612,7 +625,7 @@ describe('Automation 30-day backfill batches & operations (e2e)', () => {
 
     // 3. Lost-response replay after clock +120m and rename returns 202 with the exact same batchId.
     await call('EDITOR', 'patch', `/${a.id}`, { expectedRevision: 2, name: 'Renamed' }).expect(200);
-    fakeNow = new Date(fakeNow.getTime() + 120 * MINUTE_MS);
+    clockOffsetMs += 120 * MINUTE_MS;
     const replayed = await activate(
       a.id,
       { expectedRevision: 1, confirmationId: pre.confirmationId, audience: 'INCLUDE_LAST_30_DAYS' },
@@ -620,6 +633,7 @@ describe('Automation 30-day backfill batches & operations (e2e)', () => {
     ).expect(202);
     expect(replayed.body).toEqual(dupResults[0].body);
     expect(replayed.body.batchId).toBe(batchId);
+    clockOffsetMs = 0;
 
     // 4. Concurrent requests with DIFFERENT keys create exactly 1 batch.
     const b = await create('Racing backfill keys');
@@ -643,22 +657,74 @@ describe('Automation 30-day backfill batches & operations (e2e)', () => {
     await call('EDITOR', 'get', `/${a.id}/operations/${batchId}`).expect(403);
     await pubCall('OWNER', 'patch', `/members/${userIds.EDITOR}`, { role: 'EDITOR' }).expect(200);
 
-    // 6. Single subscriber delete & segment bulk delete clean up automation_batch_members safely.
+    // 6. Single subscriber delete & segment bulk delete clean up automation_batch_members safely,
+    // keep total === pending + enrolled + skipped + failed, and auto-complete when the last PENDING member is deleted.
     await prisma.subscriber.delete({ where: { id: s1.id } });
     expect(await prisma.automationBatchMember.count({ where: { batchId, subscriberId: s1.id } })).toBe(0);
     const afterSingleDelete = (await call('EDITOR', 'get', `/${a.id}/operations/${batchId}`).expect(200)).body;
     expect(afterSingleDelete).toMatchObject({
+      status: 'PENDING',
+      completedAt: null,
       total: 2,
       pending: 1,
       processed: 1,
+      enrolled: 0,
+      failed: 0,
       skipped: 1,
       skippedByReason: { subscriber_deleted: 1 },
+      excludedAtActivation: {},
     });
+    expect(afterSingleDelete.pending + afterSingleDelete.enrolled + afterSingleDelete.skipped + afterSingleDelete.failed).toBe(
+      afterSingleDelete.total,
+    );
 
     const seg = await prisma.segment.create({ data: { publicationId: pub, name: 'Del', type: 'MANUAL', createdById: userIds.OWNER } });
     await prisma.segmentMember.create({ data: { publicationId: pub, segmentId: seg.id, subscriberId: s2.id } });
     await pubCall('OWNER', 'post', `/segments/${seg.id}/bulk`, { action: 'delete', confirmed: true }).expect(200);
     expect(await prisma.automationBatchMember.count({ where: { batchId } })).toBe(0);
+    const afterLastDelete = (await call('EDITOR', 'get', `/${a.id}/operations/${batchId}`).expect(200)).body;
+    expect(afterLastDelete).toMatchObject({
+      status: 'COMPLETED',
+      total: 2,
+      pending: 0,
+      processed: 2,
+      enrolled: 0,
+      failed: 0,
+      skipped: 2,
+      skippedByReason: { subscriber_deleted: 2 },
+    });
+    expect(afterLastDelete.completedAt).toEqual(expect.any(String));
+
+    // Also verify single delete of the sole pending member (with excludedAtActivation) completes the batch cleanly without contradicting counts.
+    await enableLegacyWelcome(true);
+    const sole = await addSubscriber({}, 2);
+    const welcomed = await addSubscriber({}, 3);
+    await addWelcome(welcomed.id, 'SENT');
+    const c = await create('Sole pending');
+    const preC = await preflight(c.id, 1);
+    const actC = (
+      await activate(c.id, {
+        expectedRevision: 1,
+        confirmationId: preC.confirmationId,
+        audience: 'INCLUDE_LAST_30_DAYS',
+        welcomePolicy: 'REPLACE',
+      }).expect(202)
+    ).body;
+    await prisma.subscriber.delete({ where: { id: sole.id } });
+    const soleOp = (await call('EDITOR', 'get', `/${c.id}/operations/${actC.batchId}`).expect(200)).body;
+    expect(soleOp).toMatchObject({
+      status: 'COMPLETED',
+      total: 1,
+      pending: 0,
+      processed: 1,
+      enrolled: 0,
+      failed: 0,
+      skipped: 1,
+      skippedByReason: { subscriber_deleted: 1 },
+      excludedAtActivation: { already_welcomed: 1 },
+    });
+    expect(soleOp.completedAt).toEqual(expect.any(String));
+    expect(soleOp.pending + soleOp.enrolled + soleOp.skipped + soleOp.failed).toBe(soleOp.total);
 
     // 7. Publication delete cascades automation_batches and automation_batch_members cleanly.
     const tempPubRes = (
@@ -681,7 +747,7 @@ describe('Automation 30-day backfill batches & operations (e2e)', () => {
         publicationId: tempPubRes.id,
         email: at('temp-del-sub'),
         source: 'WEBSITE',
-        createdAt: new Date(fakeNow.getTime() - 2 * DAY_MS),
+        createdAt: new Date(nowDate().getTime() - 2 * DAY_MS),
       },
     });
     const tempFlow = (
@@ -703,9 +769,139 @@ describe('Automation 30-day backfill batches & operations (e2e)', () => {
     expect(await prisma.automationBatchMember.count({ where: { batchId: tempAct.batchId } })).toBe(0);
   });
 
+  it('bounds locked subscriber/welcome waits via lock_timeout, pins checkedAt cutoff, enforces composite batch FK, avoids duplicate audience scans, and survives welcome claim waits', async () => {
+    const subs = await Promise.all(Array.from({ length: 5 }, () => addSubscriber({}, 2)));
+    const otherSub = await prisma.subscriber.create({
+      data: { publicationId: otherPub, email: at('other-pub'), source: 'WEBSITE', createdAt: new Date(nowDate().getTime() - 2 * DAY_MS) },
+    });
+
+    const blocker = new PgClient({ connectionString: process.env.DATABASE_URL! });
+    await blocker.connect();
+    try {
+      // 1. Fixed cutoff: advancing clock +5m between preflight and activate keeps batch.cutoffAt === confirmation.checkedAt,
+      // and activation scans subscribers only ONCE (no duplicate sha256 digest query under the lock).
+      const a = await create('Pinned cutoff');
+      const preA = await preflight(a.id, 1);
+      clockOffsetMs += 5 * MINUTE_MS;
+
+      const querySpy = vi.spyOn(PgClient.prototype, 'query');
+      const actA = (
+        await activate(a.id, {
+          expectedRevision: 1,
+          confirmationId: preA.confirmationId,
+          audience: 'INCLUDE_LAST_30_DAYS',
+        }).expect(202)
+      ).body;
+      const audienceDigestQueries = querySpy.mock.calls
+        .map(([q]) => (typeof q === 'string' ? q : JSON.stringify(q)))
+        .filter((sql) => sql.includes('FROM subscribers s') && sql.includes('sha256'));
+      querySpy.mockRestore();
+      expect(audienceDigestQueries).toHaveLength(1);
+
+      const batchA = await prisma.automationBatch.findUniqueOrThrow({ where: { id: actA.batchId } });
+      expect(batchA.cutoffAt?.toISOString()).toBe(preA.checkedAt);
+      expect(batchA.totalCount).toBe(5);
+      clockOffsetMs = 0;
+
+      // 2. Composite FK (publication_id, batch_id) rejects a member from another publication referencing this batch.
+      await expect(
+        prisma.$executeRaw`
+          INSERT INTO automation_batch_members (batch_id, publication_id, subscriber_id, consent_epoch, status)
+          VALUES (${actA.batchId}::uuid, ${otherPub}::uuid, ${otherSub.id}::uuid, 0, 'PENDING'::"AutomationBatchMemberStatus")
+        `,
+      ).rejects.toThrow(/automation_batch_members_batch_fkey|23503|violates foreign key/i);
+
+      // 3. Locked subscriber row hits lock_timeout -> busy retry -> 409 busy (never 16s / 500), key stays free.
+      const b = await create('Locked sub');
+      const preB = await preflight(b.id, 1);
+      const lockedKey = randomUUID();
+      await blocker.query('BEGIN');
+      await blocker.query('SELECT id FROM subscribers WHERE id = $1::uuid FOR UPDATE', [subs[0].id]);
+
+      const tLocked = performance.now();
+      const subBusy = await activate(
+        b.id,
+        { expectedRevision: 1, confirmationId: preB.confirmationId, audience: 'INCLUDE_LAST_30_DAYS' },
+        { key: lockedKey },
+      ).expect(409);
+      expect(subBusy.body.code).toBe('busy');
+      expect(performance.now() - tLocked).toBeLessThan(3_000);
+      expect(await prisma.automationBatch.count({ where: { automationId: b.id } })).toBe(0);
+      await blocker.query('ROLLBACK');
+
+      // Same key now succeeds cleanly once subscriber lock is released.
+      await activate(
+        b.id,
+        { expectedRevision: 1, confirmationId: preB.confirmationId, audience: 'INCLUDE_LAST_30_DAYS' },
+        { key: lockedKey },
+      ).expect(202);
+
+      // 4. Short lock_timeout after registry(X) routes a locked QUEUED welcome row under REPLACE to 409 busy (never hangs/500).
+      await enableLegacyWelcome(true);
+      await addWelcome(subs[0].id, 'QUEUED');
+      const c = await create('Locked welcome');
+      const preC = await preflight(c.id, 1);
+      await blocker.query('BEGIN');
+      await blocker.query('SELECT subscriber_id FROM welcome_emails WHERE subscriber_id = $1::uuid FOR UPDATE', [subs[0].id]);
+
+      const tWel = performance.now();
+      const welBusy = await activate(c.id, {
+        expectedRevision: 1,
+        confirmationId: preC.confirmationId,
+        audience: 'INCLUDE_LAST_30_DAYS',
+        welcomePolicy: 'REPLACE',
+      }).expect(409);
+      expect(welBusy.body.code).toBe('busy');
+      expect(performance.now() - tWel).toBeLessThan(3_000);
+      expect(await prisma.automationBatch.count({ where: { automationId: c.id } })).toBe(0);
+      await blocker.query('ROLLBACK');
+
+      // 5. Welcome worker survives a wait timeout (P2028) on the registry lock: refunds attempts and stays QUEUED instead of failing.
+      const welcomes = app.get(WelcomeEmailsService);
+      await prisma.welcomeEmail.update({
+        where: { subscriberId: subs[0].id },
+        data: { status: 'QUEUED', attempts: 0, nextAttemptAt: new Date(Date.now() - 10_000) },
+      });
+      const txSpy = vi.spyOn(prisma, '$transaction').mockRejectedValueOnce(
+        Object.assign(new Error('Transaction API error: Transaction already closed'), { code: 'P2028' }),
+      );
+      await expect(welcomes.work()).resolves.toBe(true);
+      txSpy.mockRestore();
+      const afterWait = await prisma.welcomeEmail.findUniqueOrThrow({ where: { subscriberId: subs[0].id } });
+      expect(afterWait.status).toBe('QUEUED');
+      expect(afterWait.attempts).toBe(0);
+      expect(afterWait.nextAttemptAt.getTime()).toBeLessThan(Date.now() + 10_000);
+
+      // Next worker turn sends it cleanly once the lock clears.
+      await prisma.welcomeEmail.update({
+        where: { subscriberId: subs[0].id },
+        data: { nextAttemptAt: new Date(Date.now() - 10_000) },
+      });
+      await expect(welcomes.work()).resolves.toBe(true);
+      expect((await prisma.welcomeEmail.findUniqueOrThrow({ where: { subscriberId: subs[0].id } })).status).toBe('SENT');
+
+      // 6. Fixed cutoff upper bound: subscriber created after checkedAt is excluded from preview and triggers preflight_stale.
+      const d = await create('Cutoff upper bound');
+      await addSubscriber({ createdAt: new Date(nowDate().getTime() + 10_000) }, 0);
+      const preD = await preflight(d.id, 1);
+      expect(preD.eligibleRecent).toBe(5); // upper bound excludes the +10s subscriber from preview
+      const staleAfter = await activate(d.id, {
+        expectedRevision: 1,
+        confirmationId: preD.confirmationId,
+        audience: 'INCLUDE_LAST_30_DAYS',
+        welcomePolicy: 'BOTH',
+      }).expect(409);
+      expect(staleAfter.body).toMatchObject({ code: 'preflight_stale', details: { eligibleRecent: 6 } });
+      expect(await prisma.automationBatch.count({ where: { automationId: d.id } })).toBe(0);
+    } finally {
+      await blocker.query('ROLLBACK').catch(() => {});
+      await blocker.end();
+    }
+  });
+
   it('commits a large generated 30-day audience (5,000 subscribers) in bounded time without blocking signups for long', async () => {
     const TOTAL = 5_000;
-    const createdAt = new Date(fakeNow.getTime() - 5 * DAY_MS);
+    const createdAt = new Date(nowDate().getTime() - 5 * DAY_MS);
     await prisma.subscriber.createMany({
       data: Array.from({ length: TOTAL }, (_, i) => ({
         publicationId: pub,

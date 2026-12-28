@@ -5,6 +5,7 @@ import { lockAutomationRegistryShared } from '../automations/automation-registry
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PublinnPlansService } from '../publinn-plans/publinn-plans.service.js';
+import { contended, poolExhausted, timedOut } from '../segments/segment-errors.js';
 import { EmailConfig } from './email.config.js';
 import { NewsletterRenderer, RenderError } from './newsletter-renderer.js';
 import { SendPacer } from './send-pacer.js';
@@ -189,27 +190,51 @@ export class WelcomeEmailsService implements OnModuleDestroy {
     // across rendering, pacing or mail provider I/O (§5 cutover invariant). Record the
     // publication's REPLACE generations present at claim time so retry() can cancel if a
     // new REPLACE opens while this row is in SENDING (even if legacy welcome is later re-enabled).
-    const claimResult = await this.prisma.$transaction(async (tx) => {
-      await lockAutomationRegistryShared(tx, publication.id);
-      const { count } = await tx.welcomeEmail.updateMany({
-        where: {
-          subscriberId: claim.subscriberId,
-          status: 'QUEUED',
-          attempts: claim.attempts,
-          ...WANTED,
+    // If waiting on the registry lock times out or contends before claiming, release the
+    // attempt back to QUEUED (never overwriting CANCELED) so the worker retries shortly later.
+    let claimResult: { replacedBefore: string[] } | null;
+    try {
+      claimResult = await this.prisma.$transaction(
+        async (tx) => {
+          await lockAutomationRegistryShared(tx, publication.id);
+          const { count } = await tx.welcomeEmail.updateMany({
+            where: {
+              subscriberId: claim.subscriberId,
+              status: 'QUEUED',
+              attempts: claim.attempts,
+              ...WANTED,
+            },
+            data: {
+              status: 'SENDING',
+              nextAttemptAt: new Date(Date.now() + CLAIM_MS),
+            },
+          });
+          if (!count) return null;
+          const existingReplaces = await tx.automationActivationGeneration.findMany({
+            where: { publicationId: publication.id, welcomePolicy: 'REPLACE' },
+            select: { id: true },
+          });
+          return { replacedBefore: existingReplaces.map((g) => g.id) };
         },
-        data: {
-          status: 'SENDING',
-          nextAttemptAt: new Date(Date.now() + CLAIM_MS),
-        },
-      });
-      if (!count) return null;
-      const existingReplaces = await tx.automationActivationGeneration.findMany({
-        where: { publicationId: publication.id, welcomePolicy: 'REPLACE' },
-        select: { id: true },
-      });
-      return { replacedBefore: existingReplaces.map((g) => g.id) };
-    });
+        { maxWait: 10_000, timeout: 15_000 },
+      );
+    } catch (err) {
+      if (contended(err) || timedOut(err) || poolExhausted(err)) {
+        await this.prisma.welcomeEmail.updateMany({
+          where: {
+            subscriberId: claim.subscriberId,
+            attempts: claim.attempts,
+            status: 'QUEUED',
+          },
+          data: {
+            attempts: Math.max(0, claim.attempts - 1),
+            nextAttemptAt: new Date(Date.now() + 2 * SECOND),
+          },
+        });
+        return;
+      }
+      throw err;
+    }
     if (!claimResult) return this.finish(claim, { status: 'CANCELED' });
 
     let messageId: string;

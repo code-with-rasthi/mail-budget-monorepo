@@ -669,11 +669,11 @@ describe('Automation preflight (e2e)', () => {
       await prisma.subscriber.createMany({
         data: Array.from({ length: 2500 }, (_, i) => ({ publicationId: pub, email: `many${i}@${runId}.test`, source: 'WEBSITE' as const })),
       });
-      const { confirmationId, eligibleRecent } = await check(a.id);
-      expect(eligibleRecent).toBe(2500);
       const recent = { audience: 'INCLUDE_LAST_30_DAYS' } as const;
-      await use(a.id, confirmationId, recent);
       for (const email of ['many0', 'many2499']) {
+        const { confirmationId, eligibleRecent } = await check(a.id);
+        expect(eligibleRecent).toBe(2500);
+        await use(a.id, confirmationId, recent);
         const where = { publicationId_email: { publicationId: pub, email: `${email}@${runId}.test` } };
         await prisma.subscriber.update({ where, data: { status: 'UNSUBSCRIBED' } });
         await expect(use(a.id, confirmationId, recent)).rejects.toEqual(refusal('preflight_stale'));

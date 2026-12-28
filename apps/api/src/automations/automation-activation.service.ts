@@ -24,8 +24,10 @@ type Tx = Prisma.TransactionClient;
 
 /** Designs read into memory per batch outside the exclusive lock. */
 const DESIGN_BATCH = 5;
-/** Brief waits outside the transaction after NOWAIT (55P03) or deadlock/serialization (40P01/P2034). */
+/** Brief waits outside the transaction after NOWAIT / lock_timeout (55P03) or deadlock/serialization (40P01/P2034). */
 const LOCK_RETRY_DELAYS = [25, 50, 100];
+/** Max wait for any implicit row lock (e.g. subscriber FK check or welcome cancel) after the registry lock. */
+const POST_REGISTRY_LOCK_TIMEOUT = '250ms';
 
 const ACTIVATE_PERMISSIONS = ['publication.update', 'posts.publish'] as const;
 
@@ -97,9 +99,9 @@ function articleSlugsFromLinks(links: StepLink[]): string[] {
 /**
  * Turns a preflighted automation on atomically under the per-publication registry lock.
  * Preloads immutable email designs in bounded batches outside the lock. Inside the
- * transaction, takes the blocking registry lock first and every subsequent row lock with
- * NOWAIT so contention rolls back immediately (releasing signups and retries) and retries
- * outside the transaction before returning 409 `busy`.
+ * transaction, takes the blocking registry lock first, sets a short `lock_timeout` plus
+ * NOWAIT on explicit row locks, and performs a single exact set-based insert + digest
+ * verification for `INCLUDE_LAST_30_DAYS`.
  */
 @Injectable()
 export class AutomationActivationService {
@@ -155,9 +157,10 @@ export class AutomationActivationService {
       m,
       { operation: 'ACTIVATE', key, request, permissions: ACTIVATE_PERMISSIONS },
       async (tx) => {
-        // 1. Per-publication registry lock (blocking), then every row lock with NOWAIT so
-        // activation never holds the registry lock while blocked on a slow import or edit.
+        // 1. Per-publication registry lock (blocking), then a short lock_timeout plus NOWAIT
+        // on explicit row locks so contention rolls back immediately (releasing signups and retries).
         await lockAutomationRegistryExclusive(tx, publicationId);
+        await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${POST_REGISTRY_LOCK_TIMEOUT}'`);
         await tx.$queryRaw`
           SELECT id FROM publications
           WHERE id = ${publicationId}::uuid
@@ -233,9 +236,12 @@ export class AutomationActivationService {
         // Lock all mutable rows read by confirmation and readiness with NOWAIT before checking,
         // and hold these locks until commit so no dependency can change mid-activation.
         const requestedPolicy = input.welcomePolicy ?? null;
-        await this.lockMutableDependencies(tx, publicationId, graph, links, requestedPolicy === 'REPLACE');
+        await this.lockMutableDependencies(tx, publicationId, graph, links);
 
         const now = this.now();
+        // Skip the duplicate recent-signup scan on INCLUDE_LAST_30_DAYS because
+        // insertRecentBackfillMembers verifies the exact digest, counts and post-cutoff
+        // signups from the same statement snapshot in this transaction (rolling back on drift).
         const confirmation = await requireConfirmation(
           tx,
           liveMember,
@@ -245,6 +251,7 @@ export class AutomationActivationService {
             intent: 'ACTIVATE',
             audience: input.audience,
             welcomePolicy: requestedPolicy,
+            skipRecentCheck: input.audience === 'INCLUDE_LAST_30_DAYS',
           },
           now,
         );
@@ -277,10 +284,8 @@ export class AutomationActivationService {
             { issues },
           );
 
-        const [lastVersion, lastGen] = await Promise.all([
-          tx.automationVersion.aggregate({ where: { automationId: row.id }, _max: { number: true } }),
-          tx.automationActivationGeneration.aggregate({ where: { automationId: row.id }, _max: { generation: true } }),
-        ]);
+        const lastVersion = await tx.automationVersion.aggregate({ where: { automationId: row.id }, _max: { number: true } });
+        const lastGen = await tx.automationActivationGeneration.aggregate({ where: { automationId: row.id }, _max: { generation: true } });
         const triggerResourceId = triggerResourceIdOf(graph.trigger);
 
         const version = await tx.automationVersion.create({
@@ -340,31 +345,40 @@ export class AutomationActivationService {
               kind: 'BACKFILL_30D',
               requiredPermissions: [...ACTIVATE_PERMISSIONS],
               lookbackStart: confirmation.lookbackStart,
-              cutoffAt: now,
+              cutoffAt: confirmation.checkedAt,
               preSkipped,
             },
             select: { id: true },
           });
 
-          // Set-based freeze BEFORE disableLegacyWelcomeEmail cancels QUEUED welcomes, so
-          // replacedQueuedCount records the exact number of canceled-queued readers included,
-          // and the same statement snapshot verifies the exact confirmed digest.
+          // Single-pass set-based insert + exact digest check BEFORE disableLegacyWelcomeEmail
+          // cancels QUEUED rows so replacedQueuedCount is exact and any drift rolls back everything.
           const frozen = await insertRecentBackfillMembers(tx, {
             batchId: batch.id,
             publicationId,
             segmentId,
             since: confirmation.lookbackStart,
+            cutoff: confirmation.checkedAt,
             excludeAlreadyWelcomed,
           });
-          if (frozen.digest !== confirmation.eligibleDigest || frozen.insertedCount !== expectedMembers)
-            throw stale('Your eligible readers changed since you checked. Check the automation again.', {
-              eligibleRecent: frozen.eligibleCount,
-              alreadyWelcomed: frozen.alreadyWelcomedCount,
+          if (
+            frozen.afterCutoff > 0 ||
+            frozen.digest !== confirmation.eligibleDigest ||
+            frozen.eligibleCount !== eligibleCount ||
+            frozen.alreadyWelcomedCount !== alreadyWelcomedCount ||
+            frozen.insertedCount !== expectedMembers
+          ) {
+            throw stale('Your readers or your welcome email changed since you checked. Check the automation again.', {
+              welcomeEnabled: confirmation.welcomeEnabled,
+              queuedWelcomes: requestedPolicy === 'REPLACE' ? confirmation.queuedCount : null,
+              eligibleRecent: frozen.eligibleCount + frozen.afterCutoff,
+              alreadyWelcomed: frozen.alreadyWelcomedCount + frozen.afterCutoffWelcomed,
             });
+          }
 
           replacedQueuedIncluded = requestedPolicy === 'REPLACE' ? frozen.replacedQueuedCount : 0;
           await tx.automationBatch.update({
-            where: { id: batch.id },
+            where: { publicationId_id: { publicationId, id: batch.id } },
             data: {
               totalCount: frozen.insertedCount,
               replacedQueuedCount: replacedQueuedIncluded,
@@ -441,7 +455,7 @@ export class AutomationActivationService {
 
     const groups = await this.prisma.automationBatchMember.groupBy({
       by: ['status', 'skipReason'],
-      where: { batchId: batch.id },
+      where: { publicationId: m.publicationId, batchId: batch.id },
       _count: true,
     });
     let pending = 0;
@@ -449,14 +463,6 @@ export class AutomationActivationService {
     let failed = 0;
     let memberSkipped = 0;
     const skippedByReason: Record<string, number> = {};
-    const preSkipped = (batch.preSkipped as Record<string, number> | null) ?? {};
-    let preSkippedTotal = 0;
-    for (const [reason, count] of Object.entries(preSkipped)) {
-      if (count > 0) {
-        skippedByReason[reason] = (skippedByReason[reason] ?? 0) + count;
-        preSkippedTotal += count;
-      }
-    }
     for (const group of groups) {
       const n = group._count;
       if (group.status === 'PENDING') pending += n;
@@ -472,6 +478,16 @@ export class AutomationActivationService {
     if (removedAfterFreeze > 0)
       skippedByReason.subscriber_deleted = (skippedByReason.subscriber_deleted ?? 0) + removedAfterFreeze;
 
+    // Keep preflight exclusions (e.g. already_welcomed) separate from frozen batch member counts
+    // so `total === pending + enrolled + skipped + failed` and `processed + pending === total` always hold.
+    const preSkipped = (batch.preSkipped as Record<string, number> | null) ?? {};
+    const excludedAtActivation: Record<string, number> = {};
+    for (const [reason, count] of Object.entries(preSkipped)) {
+      if (count > 0) excludedAtActivation[reason] = count;
+    }
+    const skipped = memberSkipped + removedAfterFreeze;
+    const processed = enrolled + skipped + failed;
+
     return {
       id: batch.id,
       automationId: batch.automationId,
@@ -482,11 +498,12 @@ export class AutomationActivationService {
       status: batch.status,
       total: batch.totalCount,
       pending,
-      processed: enrolled + memberSkipped + failed + removedAfterFreeze,
+      processed,
       enrolled,
       failed,
-      skipped: memberSkipped + removedAfterFreeze + preSkippedTotal,
+      skipped,
       skippedByReason,
+      excludedAtActivation,
       replacedQueuedIncluded: batch.replacedQueuedCount,
       failureSummary: batch.failureSummary,
       lookbackStart: batch.lookbackStart?.toISOString() ?? null,
@@ -535,14 +552,14 @@ export class AutomationActivationService {
    * Locks publication-scoped mutable dependencies read by confirmation and readiness with
    * NOWAIT in canonical order. Account billing/plan limits are intentionally not locked
    * (they can change after activation and the milestone 4 sender rechecks emailsPaused
-   * before every send).
+   * before every send). Implicit row locks (subscriber FK checks during backfill insert
+   * and queued welcome updates under REPLACE) are bounded by `SET LOCAL lock_timeout`.
    */
   private async lockMutableDependencies(
     tx: Tx,
     publicationId: string,
     graph: WorkflowGraph,
     links: StepLink[],
-    lockQueuedWelcomes: boolean,
   ) {
     // 5. domains (before email_settings to match SenderDomainsService.add/remove)
     await tx.$queryRaw`
@@ -619,15 +636,6 @@ export class AutomationActivationService {
         WHERE publication_id = ${publicationId}::uuid AND id = ANY(${refs.sends}::uuid[])
         ORDER BY id
         FOR SHARE NOWAIT
-      `;
-    }
-    if (lockQueuedWelcomes) {
-      await tx.$queryRaw`
-        SELECT subscriber_id FROM welcome_emails
-        WHERE publication_id = ${publicationId}::uuid
-          AND status = 'QUEUED'::"WelcomeEmailStatus"
-        ORDER BY subscriber_id
-        FOR UPDATE NOWAIT
       `;
     }
   }
