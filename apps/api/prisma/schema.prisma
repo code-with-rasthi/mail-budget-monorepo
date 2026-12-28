@@ -1708,7 +1708,7 @@ model Automation {
   @@map("automations")
 }
 
-/// One saved version of one email step. Rows are never updated: every save adds one.
+/// One saved version of one email step. Every save adds a row; a trigger refuses changes to it.
 model AutomationEmailRevision {
   id            String   @id @default(uuid(7)) @db.Uuid
   publicationId String   @map("publication_id") @db.Uuid
@@ -1718,7 +1718,7 @@ model AutomationEmailRevision {
   design        Json // detached { name, body, email }
   subject       String // copies of the fields in design.email.root.props
   preheader     String
-  source        Json? // where a copy came from: { type, id }; null when written here
+  source        Json? // where the content came from (see Provenance); null when written from scratch
   createdById   String?  @map("created_by_id") @db.Uuid // audit only, no FK
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
