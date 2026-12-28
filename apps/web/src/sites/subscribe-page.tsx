@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
+import { currentReader } from "./reader-session";
 import { getSite } from "./site-api";
 import { SubscribeScreen } from "./subscribe-screen";
 import { STEP_PATHS, type SubscribeStep } from "./subscribe-steps";
@@ -21,5 +22,5 @@ export async function SubscribePage({ params, step }: { params: Params; step: Su
   const { site } = result;
   if (site.redirectTo)
     permanentRedirect(`https://${site.redirectTo}${STEP_PATHS[step]}`);
-  return <SubscribeScreen site={site} step={step} />;
+  return <SubscribeScreen site={site} step={step} signedIn={(await currentReader(site.publication.slug)) !== null} />;
 }

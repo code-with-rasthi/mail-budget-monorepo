@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
 import { cloudlineArticle } from "@/puck/website/templates/cloudline/article";
-import { getPost, getSite, type PublicSite } from "@/sites/site-api";
+import type { WebsiteRoot } from "@/puck/website/model";
+import { livePaywall } from "@/sites/live-paywall-copy";
+import { readerPost } from "@/sites/reader-session";
+import { getPlansForSale, getPost, getSite, type PublicSite } from "@/sites/site-api";
 import { SiteView } from "@/sites/site-view";
 import { pageMetadataText, pageSeo } from "@/puck/website/page-seo";
 
@@ -87,10 +90,25 @@ export default async function SitePage(props: Props) {
   if (!to) notFound();
   if (to.kind === "page") return <SiteView site={site} data={to.page.data} pagePath={pagePath} />;
 
-  const post = await getPost(host, to.slug);
-  if (!post) notFound();
+  const opening = await getPost(host, to.slug);
+  if (!opening) notFound();
+  const { slug } = site.publication;
+  const forReader = opening.locked ? await readerPost(slug, to.slug) : null;
+  const post = forReader ?? opening;
   const layout = site.website.parts.articleLayout ?? cloudlineArticle;
-  return <SiteView site={site} data={layout} pagePath={pagePath} article={post} />;
+  let paywall;
+  if (post.locked) {
+    const variant = post.audience === "PAID" ? "paid" : "signIn";
+    // Without the plans the paywall still works; it only doesn't mention a price.
+    const plans = variant === "paid" ? await getPlansForSale(slug).catch(() => null) : null;
+    paywall = {
+      variant,
+      settings: livePaywall((layout.root.props as Partial<WebsiteRoot> | undefined)?.paywall, variant, plans),
+      signedIn: forReader !== null,
+      forSale: plans?.length !== 0,
+    } as const;
+  }
+  return <SiteView site={site} data={layout} pagePath={pagePath} article={post} paywall={paywall} />;
 }
 
 function ComingSoon({ name }: { name?: string }) {

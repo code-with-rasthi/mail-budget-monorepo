@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { AssetsService } from '../assets/assets.service.js';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
-import type { PostAudience } from '../generated/prisma/client.js';
+import type { PostAudience, SubscriberTier } from '../generated/prisma/client.js';
 import { postOpening } from '../posts/post-opening.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ONBOARDING_FORM } from '../subscribers/onboarding-fields.js';
@@ -58,9 +58,13 @@ type CategoryRef = { id: string; name: string; slug: string };
 const list = <T>(value: unknown): T[] =>
   Array.isArray(value) ? (value as T[]) : [];
 
-function toPublicPost(row: PostRow, covers: Map<string, string>) {
+/** Who may read a whole post. `tier` is a signed-in reader's; strangers have none. */
+const opens = (audience: PostAudience | null, tier?: SubscriberTier) =>
+  audience === 'EVERYONE' || (audience === 'FREE' && !!tier) || (audience === 'PAID' && tier === 'PAID');
+
+function toPublicPost(row: PostRow, covers: Map<string, string>, tier?: SubscriberTier) {
   const v = row.publishedVersion!;
-  const locked = v.audience !== 'EVERYONE';
+  const locked = !opens(v.audience, tier);
   return {
     id: row.id,
     slug: v.slug,
@@ -279,8 +283,13 @@ export class PublicSitesService {
   /** One published web post by its slug, with its body, or only the opening if it is locked. */
   async post(rawHost: string, slug: string) {
     const { publication } = await this.resolve(rawHost);
+    return this.postFor(publication.id, slug);
+  }
+
+  /** The same for a reader who is signed in to this publication's website. */
+  async postFor(publicationId: string, slug: string, tier?: SubscriberTier) {
     const row = await this.prisma.post.findFirst({
-      where: this.livePosts(publication.id, slug),
+      where: this.livePosts(publicationId, slug),
       select: {
         ...POST_SUMMARY,
         publishedVersion: {
@@ -294,6 +303,6 @@ export class PublicSitesService {
         'post_not_found',
         'No published post has this address',
       );
-    return toPublicPost(row, await this.covers(publication.id, [row]));
+    return toPublicPost(row, await this.covers(publicationId, [row]), tier);
   }
 }

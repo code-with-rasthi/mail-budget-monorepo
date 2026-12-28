@@ -16,7 +16,8 @@ register(
     ? { url: ${JSON.stringify(asModule(api))}, shortCircuit: true }
     : next(name, context);`),
 );
-const { planOffer, yearlyLabel, readSignup, rememberSignup, startCheckout } = await import("./reader-checkout.ts");
+const { planOffer, yearlyLabel, readSignup, rememberSignup, startCheckout, nextFrom, planPath } = await import("./reader-checkout.ts");
+const { livePaywall, priceNote } = await import("../sites/live-paywall-copy.ts");
 const { siteLook } = await import("../sites/site-look.ts");
 
 const plan = { id: "p", name: "Plus", monthlyCents: 800, yearlyCents: 8000, benefits: [], trialDays: 7 };
@@ -97,4 +98,48 @@ test("our screens take the website's own button colour and fonts", () => {
   const themed = siteLook({ header, pages: page(inSection) });
   assert.equal(themed.accent, "#102A3A");
   assert.match(themed.headingFont, /outfit/i);
+});
+
+test("a paywall shows the real price, never the owner's old one", () => {
+  const dear = { ...plan, name: "Gold", monthlyCents: 2000, trialDays: 0 };
+  assert.equal(priceNote([dear]), "$20 a month.");
+  assert.equal(priceNote([{ ...dear, trialDays: 7 }]), "7 days free, then $20 a month.");
+  assert.equal(priceNote([dear, plan]), "Plans start at $8 a month.");
+
+  const { paid } = livePaywall(undefined, "paid", [dear]);
+  assert.equal(paid.heading, "Keep reading with Gold");
+  assert.equal(paid.description, "Get the rest of this story, plus every paid story we send.");
+  assert.equal(paid.note, "$20 a month.");
+
+  const own = livePaywall({ paid: {
+    heading: "Join the club", description: "We write slowly.\nOnly $5 a month! Try 14 days. Thank you.",
+    action: "Start free trial", note: "Just $5.",
+  } }, "paid", [dear]).paid;
+  assert.equal(own.heading, "Join the club");
+  assert.equal(own.description, "We write slowly.\nThank you.");
+  assert.equal(own.action, "Unlock now");
+  assert.equal(own.note, "$20 a month.");
+});
+
+test("a paywall without a known price promises nothing", () => {
+  assert.equal(livePaywall(undefined, "paid", null).paid.note, "");
+  const none = livePaywall(undefined, "paid", []).paid;
+  assert.equal(none.heading, "Keep reading");
+  assert.match(none.description, /no paid plan/);
+  // Signing up is really free, so that paywall keeps all its words.
+  assert.equal(livePaywall(undefined, "signIn", null).signIn.heading, "Keep reading for free");
+});
+
+test("the plan screen returns only to pages of the same website", () => {
+  assert.equal(nextFrom(new URL(planPath("/articles/a?b=c&d"), "https://a.test").search), "/articles/a?b=c&d");
+  for (const bad of ["https://evil.test", "//evil.test", "/\\evil.test", "/a/..//evil.test", ""])
+    assert.equal(nextFrom("?next=" + encodeURIComponent(bad)), null);
+});
+
+test("a signed-in reader's token replaces the one of an earlier sign-up", () => {
+  const saved = new Map();
+  globalThis.window = { sessionStorage: { getItem: (key) => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) } };
+  rememberSignup("s", { email: "a@b.test", token: "stand-in", next: "/" });
+  rememberSignup("s", { email: "a@b.test", token: "real", next: "/x" }, { signedIn: true });
+  assert.equal(readSignup("s").token, "real");
 });

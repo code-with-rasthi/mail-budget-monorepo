@@ -47,6 +47,22 @@
   pointer-events: none;
 }
 
+/* The real opening stays readable; only its end fades into the paywall. */
+.opening {
+  position: relative;
+}
+
+.opening[data-fade]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: min(var(--fade-height), 60%);
+  background: linear-gradient(to bottom, transparent, var(--fade-color));
+  backdrop-filter: blur(var(--blur));
+  mask: linear-gradient(to bottom, transparent, #000 75%);
+  pointer-events: none;
+}
+
 .prompt {
   display: flex;
   flex-direction: column;
@@ -129,7 +145,20 @@
   font-size: 13px;
 }
 
+.message:empty {
+  display: none;
+}
+
+.prompt .link {
+  width: auto;
+  min-height: 0;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+}
+
 .note span,
+.prompt .link,
 .dismiss {
   color: var(--link-color);
   text-decoration: underline;
@@ -152,4 +181,13 @@
     max-width: 100%;
     min-height: 44px;
   }
+}
+
+.prompt button:not(:disabled) {
+  cursor: pointer;
+}
+
+.prompt :is(button, a, input):focus-visible {
+  outline: 2px solid var(--link-color);
+  outline-offset: 2px;
 }

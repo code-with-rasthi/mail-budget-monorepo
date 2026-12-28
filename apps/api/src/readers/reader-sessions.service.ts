@@ -4,6 +4,7 @@ import { apiError } from '../common/errors.js';
 import { ReaderCheckoutService } from '../payments/reader-checkout.service.js';
 import { tierFor } from '../payments/reader-subscription-state.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { PublicSitesService } from '../public-sites/public-sites.service.js';
 
 const signedOut = () => apiError(401, 'reader_signed_out', 'Sign in first.');
 
@@ -14,28 +15,30 @@ export class ReaderSessionsService {
     private readonly prisma: PrismaService,
     private readonly tokens: TokenService,
     private readonly checkout: ReaderCheckoutService,
+    private readonly sites: PublicSitesService,
   ) {}
 
-  /** The signed-in reader, or null. A session of another publication's website doesn't count. */
-  async find(publication: { slug: string } | { id: string }, token: string | undefined) {
-    if (!token) return null;
+  /** The signed-in reader. A session of another publication's website doesn't count. */
+  private async require(slug: string, token: string | undefined) {
+    if (!token) throw signedOut();
     const session = await this.prisma.readerSession.findFirst({
       where: {
         tokenHash: this.tokens.hash(token),
         expiresAt: { gt: new Date() },
-        subscriber: { publication: { ...publication, deletedAt: null } },
+        subscriber: { publication: { slug, deletedAt: null } },
       },
       select: {
         subscriber: { select: { id: true, publicationId: true, email: true, name: true, tier: true, status: true } },
       },
     });
-    return session?.subscriber ?? null;
+    if (!session) throw signedOut();
+    return session.subscriber;
   }
 
-  private async require(slug: string, token: string | undefined) {
-    const reader = await this.find({ slug }, token);
-    if (!reader) throw signedOut();
-    return reader;
+  /** A post as this reader may read it now: whole, or still only its opening. */
+  async post(slug: string, token: string | undefined, postSlug: string) {
+    const { publicationId, tier } = await this.require(slug, token);
+    return this.sites.postFor(publicationId, postSlug, tier);
   }
 
   /** What the reader sees about themselves on the website. */
@@ -73,7 +76,7 @@ export class ReaderSessionsService {
 
   /** Lets a reader who signed up earlier use the plan screen. Null when nothing is for sale. */
   async checkoutToken(slug: string, token: string | undefined) {
-    const { id, publicationId, email } = await this.require(slug, token);
-    return { email, token: await this.checkout.offer(publicationId, id) };
+    const { id, publicationId, email, tier } = await this.require(slug, token);
+    return { email, tier, token: await this.checkout.offer(publicationId, id) };
   }
 }
