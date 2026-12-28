@@ -112,10 +112,10 @@ describe('Website (e2e)', () => {
     await app.close();
   });
 
-  it('lists Aera, Cloudline, Forma, and Logoipsum in the website catalog', async () => {
+  it('lists all five website designs in the catalog', async () => {
     const res = await as(dee).get('/v1/templates?kind=website').expect(200);
     expect(res.body.items.map((template: { catalogKey: string }) => template.catalogKey).sort())
-      .toEqual(['aera', 'cloudline', 'forma', 'logoipsum']);
+      .toEqual(['aera', 'cloudline', 'forma', 'journia', 'logoipsum']);
     const aera = res.body.items.find(
       (t: { catalogKey: string }) => t.catalogKey === 'aera',
     );
@@ -148,6 +148,29 @@ describe('Website (e2e)', () => {
     expect(body.website.pages.map((page: { path: string }) => page.path)).toEqual([
       '/', '/about', '/newsletter', '/contact', '/privacy', '/advertise',
     ]);
+  });
+
+  it('applies Journia with all seven pages and saves edits to its ordinary builder blocks', async () => {
+    const { body: catalog } = await as(ada).get('/v1/templates?kind=website').expect(200);
+    const journia = catalog.items.find((item: { catalogKey: string }) => item.catalogKey === 'journia');
+    const { body: publication } = await as(ada)
+      .post('/v1/publications', { name: `${runId} Journia` }).expect(201);
+    const website = `/v1/publications/${publication.id}/website`;
+    const { body: applied } = await as(ada)
+      .post(`${website}/apply-template`, { templateId: journia.id }).expect(200);
+    expect(applied.pages.map((page: { path: string }) => page.path)).toEqual([
+      '/', '/newsletter', '/about', '/advertise', '/contact', '/privacy', '/terms',
+    ]);
+    const about = applied.pages.find((page: { path: string }) => page.path === '/about');
+    const pageUrl = `${website}/pages/${about.id}`;
+    const { body: page } = await as(ada).get(pageUrl).expect(200);
+    const hero = page.data.content.find((block: { props: { name: string } }) =>
+      block.props.name === 'Stories worth\nslowing down for.');
+    expect(hero.type).toBe('Section');
+    hero.props.name = 'Our own Journia introduction';
+    await as(ada).patch(pageUrl, { version: page.version, data: page.data }).expect(200);
+    const { body: saved } = await as(ada).get(pageUrl).expect(200);
+    expect(saved.data).toEqual(page.data);
   });
 
   it('applies Forma as a separate website and saves edits to its team carousel', async () => {
