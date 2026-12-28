@@ -10,6 +10,7 @@ import {
   Prisma,
   type EmailSendStatus,
   type PostAudience,
+  type SubscriberTier,
 } from '../generated/prisma/client.js';
 import { lockPublication } from '../members/members.service.js';
 import {
@@ -19,6 +20,7 @@ import {
   publishLockTransaction,
   releasePost,
 } from '../posts/post-publishing.js';
+import { lockedEmailBody } from '../posts/post-opening.js';
 import { byline } from '../posts/post-rules.js';
 import { isMissingTable } from '../prisma/missing-table.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -69,6 +71,8 @@ const TESTS_PER_ADDRESS_PER_DAY = 20;
 const HOUR_MS = 60 * 60_000;
 
 type Tx = Prisma.TransactionClient;
+/** Paid readers get a paid post whole; the others get its opening. */
+type TieredRecipient = Recipient & { tier: SubscriberTier };
 
 type Snapshot = {
   title: string;
@@ -734,6 +738,7 @@ export class NewslettersService {
         includeSegments: true,
         excludeSegments: true,
         html: true,
+        lockedHtml: true,
         subject: true,
         fromAddress: true,
         replyTo: true,
@@ -779,7 +784,7 @@ export class NewslettersService {
     };
 
     for (;;) {
-      const batch: Recipient[] = hasSegments
+      const batch: TieredRecipient[] = hasSegments
         ? await this.nextSegmentBatch(sendId, send.publicationId, afterId)
         : await this.prisma.subscriber.findMany({
             where: {
@@ -790,7 +795,7 @@ export class NewslettersService {
             },
             orderBy: { id: 'asc' },
             take: BATCH,
-            select: { id: true, email: true, name: true, subscribedAt: true },
+            select: { id: true, email: true, name: true, subscribedAt: true, tier: true },
           });
       if (!batch.length) break;
       if (hasSegments) afterId = batch.at(-1)!.id;
@@ -918,19 +923,15 @@ export class NewslettersService {
     sendId: string,
     publicationId: string,
     afterId: string | null,
-  ): Promise<
-    { id: string; email: string; name: string | null; subscribedAt: Date }[]
-  > {
+  ): Promise<TieredRecipient[]> {
     const cursor = afterId
       ? Prisma.sql`AND r.subscriber_id > ${afterId}::uuid`
       : Prisma.empty;
     // Drive from the fixed recipient list in PK order and look up each active
     // subscriber via LATERAL LIMIT 1 so PostgreSQL cannot flip the join to scan
     // subscribers first when email_send_recipients has not been analyzed yet.
-    return this.prisma.$queryRaw<
-      { id: string; email: string; name: string | null; subscribedAt: Date }[]
-    >`
-      SELECT s.id, s.email, s.name, s.subscribed_at AS "subscribedAt"
+    return this.prisma.$queryRaw<TieredRecipient[]>`
+      SELECT s.id, s.email, s.name, s.subscribed_at AS "subscribedAt", s.tier
       FROM (
         SELECT r.subscriber_id
         FROM email_send_recipients r
@@ -943,7 +944,7 @@ export class NewslettersService {
         ORDER BY r.subscriber_id ASC
       ) pending
       JOIN LATERAL (
-        SELECT id, email, name, subscribed_at
+        SELECT id, email, name, subscribed_at, tier
         FROM subscribers
         WHERE id = pending.subscriber_id
           AND publication_id = ${publicationId}::uuid
@@ -986,6 +987,7 @@ export class NewslettersService {
             featured: true,
             readingMinutes: true,
             publishOnWeb: true,
+            audience: true,
             authors: true,
             categories: true,
             createdAt: true,
@@ -1021,28 +1023,33 @@ export class NewslettersService {
       return null;
     }
     let rendered;
+    let lockedHtml: string | null = null;
     try {
-      rendered = await this.renderer.render(
-        await this.renderInput(
-          send.publicationId,
-          version.post.id,
-          {
-            ...version,
-            publishOnWeb: version.publishOnWeb ?? true,
-            authors: list(version.authors),
-            categories: list(version.categories),
-          },
-          {
-            templateVersionId: plan
-              ? plan.templateVersionId
-              : version.post.emailTemplateVersionId,
-            publishedAt: version.post.publishedAt,
-            updatedAt: version.createdAt,
-            live: true,
-            sendEmail: true,
-          },
-        ),
+      const input = await this.renderInput(
+        send.publicationId,
+        version.post.id,
+        {
+          ...version,
+          publishOnWeb: version.publishOnWeb ?? true,
+          authors: list(version.authors),
+          categories: list(version.categories),
+        },
+        {
+          templateVersionId: plan
+            ? plan.templateVersionId
+            : version.post.emailTemplateVersionId,
+          publishedAt: version.post.publishedAt,
+          updatedAt: version.createdAt,
+          live: true,
+          sendEmail: true,
+        },
       );
+      rendered = await this.renderer.render(input);
+      if (version.audience === 'PAID') {
+        // Rendered from the opening alone, so nothing of the rest can be left in it.
+        const body = lockedEmailBody(input.post.body, input.postUrl ?? input.planUrl);
+        lockedHtml = (await this.renderer.render({ ...input, post: { ...input.post, body } })).html;
+      }
     } catch (err) {
       if (err instanceof RenderError) {
         await this.fail(send.id, err.message);
@@ -1068,6 +1075,7 @@ export class NewslettersService {
         });
     const prepared = {
       html: rendered.html,
+      lockedHtml,
       subject: rendered.subject,
       fromAddress: formatFrom(sender),
       replyTo: sender.replyTo,
@@ -1080,6 +1088,7 @@ export class NewslettersService {
           where: { id: send.id },
           select: {
             html: true,
+            lockedHtml: true,
             subject: true,
             fromAddress: true,
             replyTo: true,
@@ -1139,11 +1148,12 @@ export class NewslettersService {
     send: {
       publicationId: string;
       html: string | null;
+      lockedHtml: string | null;
       subject: string;
       replyTo: string | null;
     },
     from: { name: string; address: string },
-    subscriber: Recipient,
+    subscriber: TieredRecipient,
   ): Promise<
     | { ok: true; messageId: string }
     | { ok: false; error: string; maybeSent: boolean }
@@ -1155,7 +1165,7 @@ export class NewslettersService {
           from,
           replyTo: send.replyTo,
           subject: send.subject,
-          html: send.html!,
+          html: subscriber.tier === 'PAID' ? send.html! : (send.lockedHtml ?? send.html!),
         },
         subscriber,
       );
@@ -1180,7 +1190,7 @@ export class NewslettersService {
       live: boolean;
       sendEmail: boolean;
     },
-  ): Promise<RenderInput> {
+  ): Promise<RenderInput & { planUrl: string }> {
     const publication = await this.prisma.publication.findUniqueOrThrow({
       where: { id: publicationId },
       select: {
@@ -1281,6 +1291,8 @@ export class NewslettersService {
           ? postUrl
           : null,
       postUrl,
+      // Where a reader of an email-only post can start paying.
+      planUrl: `https://${host}/subscribe/plan`,
       baseUrl: this.config.webOrigin,
     };
   }

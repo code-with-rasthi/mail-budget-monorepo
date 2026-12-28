@@ -52,7 +52,7 @@ const BODY = {
 const fakeRenderer = {
   render: (input: RenderInput) =>
     Promise.resolve({
-      html: `<p>Hi {{first_name}}</p><p>${input.post.title}</p><a href="{{unsubscribe_url}}">Unsubscribe</a>`,
+      html: `<p>Hi {{first_name}}</p><p>${input.post.title}</p>${JSON.stringify(input.post.body).includes('locked-button') ? 'OPENING ONLY' : ''}<a href="{{unsubscribe_url}}">Unsubscribe</a>`,
       subject: input.post.emailSubject || input.post.title,
       preheader: '',
     }),
@@ -1401,6 +1401,25 @@ describe('Campaign audiences (e2e)', () => {
         'other@midsend.test',
         'rejoin@midsend.test',
       ]);
+    });
+
+    it('emails segments only the opening of a paid post, except to paying readers', async () => {
+      const { id: pubId, base } = await createPublication();
+      const payer = await createSubscriber(pubId, { email: 'payer@paid-seg.test', tier: 'PAID' });
+      const free = await createSubscriber(pubId, { email: 'free@paid-seg.test', tier: 'FREE' });
+      const seg = await createSegment(pubId, { memberIds: [payer.id, free.id] });
+      const post = await api(owner)
+        .post(`${base}/posts`, { title: 'Paid Segment Send', body: BODY, emailIncludeSegments: [seg.id] })
+        .expect(201);
+      const { body: queued } = await sendRequest(owner, base, post.body.id).expect(200);
+      const { postVersionId } = await db.emailSend.findUniqueOrThrow({ where: { id: queued.id } });
+      await db.postVersion.update({ where: { id: postVersionId! }, data: { audience: 'PAID' } });
+      await due(queued.id);
+      await drainSends();
+      expect(sentTo('Paid Segment Send')).toEqual(['free@paid-seg.test', 'payer@paid-seg.test']);
+      const got = (to: string) => mailbox.filter({ to })[0].html;
+      expect(got('payer@paid-seg.test')).not.toContain('OPENING ONLY');
+      expect(got('free@paid-seg.test')).toContain('OPENING ONLY');
     });
 
     it('uses the queued segment IDs and their latest membership when a scheduled send starts', async () => {
