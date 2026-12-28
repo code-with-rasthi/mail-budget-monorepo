@@ -10,6 +10,8 @@ import {
 } from "./sign-in-modal-model.ts";
 import { readFileSync as readLogoipsumAsset } from "node:fs";
 import { logoipsumTemplate } from "../../puck/website/templates/logoipsum/template.ts";
+import { journiaTemplate } from "../../puck/website/templates/journia/template.ts";
+import { journiaNewsletterTemplate } from "../../content/journia-newsletter.ts";
 import { legacyLogoipsumArticle } from "../../puck/website/templates/logoipsum/article.ts";
 import {
   findLogoipsumDemoArticle, logoipsumDemoArticleHref, logoipsumDemoArticles,
@@ -42,6 +44,38 @@ import {
   saveWebsiteSwitch,
   WEBSITE_COPIES_KEY,
 } from "./website-copies.ts";
+
+test("Journia copies all Template 8 pages using editable builder blocks and local images", () => {
+  const registry = createTemplateRegistry([journiaTemplate]);
+  assert.equal(registry.list()[0].id, "journia");
+  const first = createWebsiteCopy(journiaTemplate, journiaNewsletterTemplate.email, "journia-first");
+  const second = createWebsiteCopy(journiaTemplate, journiaNewsletterTemplate.email, "journia-second");
+  assert.equal(validWorkspace(first), true);
+  assert.deepEqual(first.pages.map(({ path }) => path),
+    ["/", "/newsletter", "/about", "/advertise", "/contact", "/privacy", "/terms"]);
+  const supported = new Set(["Section", "Container", "Heading", "Text", "Image", "Logo",
+    "Button", "Menu", "SubscribeForm", "Posts", "Form", "SitePart", "ArticleTitle",
+    "ArticleMeta", "ArticleCover", "ArticleBody", "ArticleShare"]);
+  const check = (blocks) => {
+    for (const { type, props } of blocks) {
+      assert.ok(supported.has(type), type);
+      if (type === "Image" || type === "Logo") {
+        assert.ok(props.src.startsWith("/templates/journia/"));
+        const bytes = readLogoipsumAsset(new URL("../../../public" + props.src, import.meta.url));
+        assert.ok(bytes.length > 0);
+        if (props.src.endsWith(".jpg")) assert.deepEqual([...bytes.subarray(0, 2)], [255, 216]);
+      }
+      if (props.content) check(props.content);
+    }
+  };
+  first.pages.forEach(({ data }) => check(data.content));
+  check(first.parts.header.content);
+  check(first.parts.footer.content);
+  check(first.articleTemplate.content);
+  first.pages[0].data.content[1].props.name = "My edited hero";
+  assert.notEqual(second.pages[0].data.content[1].props.name, "My edited hero");
+  assert.notEqual(journiaTemplate.pages[0].data.content[1].props.name, "My edited hero");
+});
 
 test("the sign-in modal starts with a heading and one required form", () => {
   const draft = defaultSignInModal();

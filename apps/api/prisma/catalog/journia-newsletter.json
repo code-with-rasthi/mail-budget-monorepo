@@ -1,0 +1,826 @@
+{
+  "key": "journia-newsletter",
+  "kind": "EMAIL",
+  "name": "Journia Newsletter",
+  "description": "Template 8. A quiet navy-and-paper newsletter with three illustrated stories and a note to keep.",
+  "design": {
+    "name": "Journia Newsletter",
+    "body": {
+      "root": {
+        "props": {}
+      },
+      "content": [
+        {
+          "type": "BodyText",
+          "props": {
+            "id": "journia-welcome",
+            "name": "welcome",
+            "html": "<p><strong>Sample issue.</strong> Hello and welcome. This fictional edition explores small habits, familiar places, and the things we notice when we slow down.</p>",
+            "style": {
+              "color": "#243644",
+              "background": "transparent",
+              "lineHeight": 1.65,
+              "padding": 0,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 15
+            }
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "journia-story-small",
+            "name": "Start smaller than feels useful",
+            "style": {
+              "color": "#243644",
+              "background": "transparent",
+              "lineHeight": 1.65,
+              "padding": 28,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 15
+            },
+            "content": [
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "journia-small-heading",
+                  "name": "Start smaller than feels useful",
+                  "html": "Start smaller than feels useful",
+                  "level": "h2",
+                  "style": {
+                    "color": "#243644",
+                    "background": "transparent",
+                    "lineHeight": 1.2,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 25,
+                    "fontWeight": 700
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "journia-small-intro",
+                  "name": "small intro",
+                  "html": "<p>A small daily action can be easier to keep than a plan that asks you to change everything at once. Begin with something that fits into your day.</p>",
+                  "style": {
+                    "color": "#243644",
+                    "background": "transparent",
+                    "lineHeight": 1.65,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              },
+              {
+                "type": "BodyImage",
+                "props": {
+                  "id": "journia-small-photo",
+                  "name": "Tea and a plant on a small table",
+                  "src": "/templates/journia/tea-on-table.jpg",
+                  "alt": "Tea and a plant on a small table",
+                  "webFrame": {
+                    "height": 320,
+                    "fit": "Cover"
+                  },
+                  "style": {
+                    "color": "#243644",
+                    "background": "transparent",
+                    "lineHeight": 1.65,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 6,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "journia-small-detail",
+                  "name": "small detail",
+                  "html": "<p>Try tying the new habit to something you already do. Make a note of what helps, and give yourself room to begin again.</p>",
+                  "style": {
+                    "color": "#243644",
+                    "background": "transparent",
+                    "lineHeight": 1.65,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "journia-story-heart",
+            "name": "Learn one meal by heart",
+            "style": {
+              "color": "#243644",
+              "background": "transparent",
+              "lineHeight": 1.65,
+              "padding": 28,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 15
+            },
+            "content": [
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "journia-heart-heading",
+                  "name": "Learn one meal by heart",
+                  "html": "Learn one meal by heart",
+                  "level": "h2",
+                  "style": {
+                    "color": "#243644",
+                    "background": "transparent",
+                    "lineHeight": 1.2,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 25,
+                    "fontWeight": 700
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "journia-heart-intro",
+                  "name": "heart intro",
+                  "html": "<p>There is comfort in a recipe you can make without checking a screen. Choose a simple meal, make it a few times, and change one thing as you go.</p>",
+                  "style": {
+                    "color": "#243644",
+                    "background": "transparent",
+                    "lineHeight": 1.65,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              },
+              {
+                "type": "BodyImage",
+                "props": {
+                  "id": "journia-heart-photo",
+                  "name": "Cooking in a bright kitchen",
+                  "src": "/templates/journia/cooking-at-home.jpg",
+                  "alt": "Cooking in a bright kitchen",
+                  "webFrame": {
+                    "height": 320,
+                    "fit": "Cover"
+                  },
+                  "style": {
+                    "color": "#243644",
+                    "background": "transparent",
+                    "lineHeight": 1.65,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 6,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "journia-heart-detail",
+                  "name": "heart detail",
+                  "html": "<p>It can become a useful little ritual. Share it with someone, or enjoy the quiet of making something for yourself.</p>",
+                  "style": {
+                    "color": "#243644",
+                    "background": "transparent",
+                    "lineHeight": 1.65,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "journia-story-road",
+            "name": "Take the longer road home",
+            "style": {
+              "color": "#243644",
+              "background": "transparent",
+              "lineHeight": 1.65,
+              "padding": 28,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 15
+            },
+            "content": [
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "journia-road-heading",
+                  "name": "Take the longer road home",
+                  "html": "Take the longer road home",
+                  "level": "h2",
+                  "style": {
+                    "color": "#243644",
+                    "background": "transparent",
+                    "lineHeight": 1.2,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 25,
+                    "fontWeight": 700
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "journia-road-intro",
+                  "name": "road intro",
+                  "html": "<p>A familiar route can still have something to show you. Turn down a different street or stop somewhere you usually pass.</p>",
+                  "style": {
+                    "color": "#243644",
+                    "background": "transparent",
+                    "lineHeight": 1.65,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              },
+              {
+                "type": "BodyImage",
+                "props": {
+                  "id": "journia-road-photo",
+                  "name": "A quiet road beside the coast",
+                  "src": "/templates/journia/coastal-road.jpg",
+                  "alt": "A quiet road beside the coast",
+                  "webFrame": {
+                    "height": 320,
+                    "fit": "Cover"
+                  },
+                  "style": {
+                    "color": "#243644",
+                    "background": "transparent",
+                    "lineHeight": 1.65,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 6,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "journia-road-detail",
+                  "name": "road detail",
+                  "html": "<p>Leave time to notice what is around you. A useful discovery does not always need a destination.</p>",
+                  "style": {
+                    "color": "#243644",
+                    "background": "transparent",
+                    "lineHeight": 1.65,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "journia-note",
+            "name": "A note to keep",
+            "style": {
+              "color": "#FFFFFF",
+              "background": "#243644",
+              "lineHeight": 1.65,
+              "padding": 32,
+              "gap": 24,
+              "radius": 8,
+              "align": "left",
+              "fontSize": 15
+            },
+            "content": [
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "journia-note-title",
+                  "name": "A note to keep",
+                  "html": "A note to keep",
+                  "level": "h2",
+                  "style": {
+                    "color": "#FFFFFF",
+                    "background": "transparent",
+                    "lineHeight": 1.65,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "center",
+                    "fontSize": 27
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "journia-note-text",
+                  "name": "note text",
+                  "html": "<p>You do not have to change your life.<br>You only have to change tomorrow morning.</p>",
+                  "style": {
+                    "color": "#FFFFFF",
+                    "background": "transparent",
+                    "lineHeight": 1.65,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "center",
+                    "fontSize": 15
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "journia-try",
+            "name": "Try one of these",
+            "style": {
+              "color": "#243644",
+              "background": "#E8EFF2",
+              "lineHeight": 1.65,
+              "padding": 24,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 15
+            },
+            "content": [
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "journia-try-heading",
+                  "name": "Try one of these",
+                  "html": "Try one of these",
+                  "level": "h2",
+                  "style": {
+                    "color": "#243644",
+                    "background": "transparent",
+                    "lineHeight": 1.2,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 25,
+                    "fontWeight": 700
+                  }
+                }
+              },
+              {
+                "type": "BodyList",
+                "props": {
+                  "id": "journia-try-list",
+                  "name": "Small things to try",
+                  "html": "<ul><li>Make one meal you know by heart.</li><li>Put your phone away for a short walk.</li><li>Call someone you have been thinking about.</li></ul>",
+                  "style": {
+                    "color": "#243644",
+                    "background": "transparent",
+                    "lineHeight": 1.65,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "BodyText",
+          "props": {
+            "id": "journia-reply",
+            "name": "reply",
+            "html": "<p>How was this issue? Reply with one thing you would like to read next.</p>",
+            "style": {
+              "color": "#243644",
+              "background": "transparent",
+              "lineHeight": 1.65,
+              "padding": 0,
+              "gap": 24,
+              "radius": 0,
+              "align": "left",
+              "fontSize": 15
+            }
+          }
+        }
+      ]
+    },
+    "email": {
+      "root": {
+        "props": {
+          "subject": "Sample issue — The quiet power of everyday habits",
+          "preheader": "Three small ideas for a more thoughtful morning.",
+          "layoutVersion": 2
+        }
+      },
+      "content": [
+        {
+          "type": "EmailSection",
+          "props": {
+            "id": "journia-email-header",
+            "name": "Journia masthead",
+            "content": [
+              {
+                "type": "EmailPublicationName",
+                "props": {
+                  "id": "journia-email-wordmark",
+                  "name": "Publication name",
+                  "label": "Journia",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 30,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#FFFFFF",
+                    "fontSize": 34,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.4,
+                    "background": "#243644",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2
+                  }
+                }
+              }
+            ],
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "left",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 0,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#29334A",
+              "fontSize": 16,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "transparent",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2
+            }
+          }
+        },
+        {
+          "type": "EmailArticleBody",
+          "props": {
+            "id": "journia-email-body",
+            "name": "Article body",
+            "showTitle": false,
+            "showMeta": false,
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "left",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 25,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#29334A",
+              "fontSize": 16,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "#FFFDF8",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2
+            }
+          }
+        },
+        {
+          "type": "EmailSection",
+          "props": {
+            "id": "journia-email-footer",
+            "name": "Publication details",
+            "content": [
+              {
+                "type": "EmailPublicationLogo",
+                "props": {
+                  "id": "journia-email-footer-logo",
+                  "name": "Publication logo",
+                  "style": {
+                    "width": 120,
+                    "height": 220,
+                    "widthMode": "Fixed",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#FFFFFF",
+                    "fontSize": 16,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingBottom": 8
+                  }
+                }
+              },
+              {
+                "type": "EmailAddress",
+                "props": {
+                  "id": "journia-email-footer-address",
+                  "name": "Mailing address",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#FFFFFF",
+                    "fontSize": 16,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingBottom": 8
+                  }
+                }
+              },
+              {
+                "type": "EmailText",
+                "props": {
+                  "id": "journia-email-footer-note",
+                  "name": "Subscription note",
+                  "text": "You are receiving this email because you subscribed.",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#FFFFFF",
+                    "fontSize": 16,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2
+                  }
+                }
+              },
+              {
+                "type": "EmailUnsubscribe",
+                "props": {
+                  "id": "journia-email-footer-unsubscribe",
+                  "name": "Unsubscribe",
+                  "label": "Unsubscribe",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#FFFFFF",
+                    "fontSize": 16,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingTop": 12
+                  }
+                }
+              },
+              {
+                "type": "EmailBrand",
+                "props": {
+                  "id": "journia-email-footer-brand",
+                  "name": "Powered by",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#FFFFFF",
+                    "fontSize": 16,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingTop": 10
+                  }
+                }
+              }
+            ],
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "center",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 30,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#FFFFFF",
+              "fontSize": 16,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "#243644",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2
+            }
+          }
+        }
+      ]
+    }
+  },
+  "version": 3
+}
