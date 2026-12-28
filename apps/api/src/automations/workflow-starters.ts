@@ -122,7 +122,7 @@ function buildDesign(spec: CopySpec, publicationName: string, accent: string): N
     email: {
       root: { props: { subject: spec.subject, preheader: spec.preheader } },
       content: [
-        { type: 'EmailHeader', props: { id: 'auto-header', text: publicationName, style: { padding: 20, align: 'left', fontSize: 18, weight: 'Bold' } } },
+        { type: 'EmailPublicationName', props: { id: 'auto-header', style: { padding: 20, align: 'left', fontSize: 18, weight: 'Bold' } } },
         { type: 'EmailArticleBody', props: { id: 'auto-body', showTitle: false, showMeta: false, style: { padding: 24 } } },
         {
           type: 'EmailFooter',
