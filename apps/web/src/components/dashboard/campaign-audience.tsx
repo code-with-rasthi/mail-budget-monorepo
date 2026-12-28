@@ -175,9 +175,6 @@ export function CampaignAudiencePicker({
           {(["EVERYONE", "PAID", "FREE"] as const).map((tier) => (
             <TierRow key={tier} publicationId={publicationId} tier={tier} selection={selection} choose={choose} />
           ))}
-          <button type="button" className={css.menuRow} disabled>
-            <Icon name="users" size={15} /> Signed-in readers <small>Coming soon</small>
-          </button>
         </div>
         <div className={css.segmentHeading}>
           Your segments

@@ -8,10 +8,11 @@ export type CampaignAudience = {
 
 export type AudienceSegment = { id: string; name: string; members?: number };
 
+/** Who gets the email. Who can read the post on the website is `POST_ACCESS`. */
 export const campaignTiers = {
-  EVERYONE: "Everyone",
-  FREE: "Free readers",
-  PAID: "Paid readers",
+  EVERYONE: "All subscribers",
+  FREE: "Free subscribers",
+  PAID: "Paid subscribers",
 } satisfies Record<CampaignTier, string>;
 
 export const MAX_CAMPAIGN_SEGMENTS = 20;

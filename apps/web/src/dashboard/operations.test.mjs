@@ -617,7 +617,7 @@ test("audience labels show all filters and flag missing segments without widenin
   ];
   assert.deepEqual(audienceLabel(selection, options), {
     label: "Patrons, Unavailable segment, New readers",
-    details: "Free readers · Excluding Away, Unavailable segment",
+    details: "Free subscribers · Excluding Away, Unavailable segment",
   });
   assert.deepEqual(missingAudienceSegments(selection, options), ["missing-include", "missing-exclude"]);
   assert.deepEqual(audienceLabel(selection).label, "Selected segment, Selected segment, Selected segment");
