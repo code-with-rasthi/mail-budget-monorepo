@@ -17,9 +17,17 @@ export const accountLabels = {
   status: "Status",
   emails: "Email updates",
   unsubscribe: "Unsubscribe",
-  cancel: "Cancel paid plan",
+  updateCard: "Update card",
+  cancel: "Cancel plan",
   signOut: "Sign out",
 };
+
+/** Websites saved before readers could cancel have no "Update card", and our earlier words for cancelling. */
+export const currentLabels = (saved: Partial<typeof accountLabels>): typeof accountLabels => ({
+  ...accountLabels,
+  ...saved,
+  ...(saved.cancel === "Cancel paid plan" ? { cancel: accountLabels.cancel } : {}),
+});
 
 export const accountDesign = {
   headingColor: "#17263D",
