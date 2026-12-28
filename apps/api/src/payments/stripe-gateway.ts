@@ -20,6 +20,8 @@ export interface StripeWebhookEvent {
   customerId?: string;
   /** Our `ReaderCheckout` id. Subscriptions sold by others have none. */
   checkoutId?: string;
+  /** The reader entered another card for this subscription. */
+  newCard?: boolean;
 }
 
 export interface CheckoutPage {
@@ -38,7 +40,19 @@ export interface CheckoutPage {
   cancelUrl: string;
 }
 
+export interface CardPage {
+  subscriptionId: string;
+  customerId: string;
+  publicationName: string;
+  successUrl: string;
+  cancelUrl: string;
+}
+
 const CHECKOUT_ID = 'publinn_checkout_id';
+/** On a page for another card: the subscription it is for. */
+const SUBSCRIPTION_ID = 'publinn_subscription_id';
+/** On a subscription: the last such page whose card we have put to use. */
+const CARD_PAGE_ID = 'publinn_card_page_id';
 
 const idOf = (value: string | { id: string } | null | undefined) =>
   typeof value === 'string' ? value : value?.id;
@@ -50,10 +64,11 @@ async function collect<T>(list: AsyncIterable<T>): Promise<T[]> {
 }
 
 /** Which subscription or customer a message is about. Its other contents may be old, so they are not used. */
-function subject(event: Stripe.Event): Pick<StripeWebhookEvent, 'subscriptionId' | 'customerId' | 'checkoutId'> {
+function subject(event: Stripe.Event): Omit<StripeWebhookEvent, 'type' | 'livemode' | 'account'> {
   switch (event.type) {
     case 'checkout.session.completed': {
-      const { subscription, metadata } = event.data.object;
+      const { mode, subscription, metadata } = event.data.object;
+      if (mode === 'setup') return { subscriptionId: metadata?.[SUBSCRIPTION_ID], newCard: true };
       return {
         subscriptionId: typeof subscription === 'string' ? subscription : subscription?.id,
         checkoutId: metadata?.[CHECKOUT_ID],
@@ -271,6 +286,98 @@ export class StripeGateway extends StripeConnection {
         throw err;
       }
     });
+  }
+
+  /** The reader keeps what they paid for, and is not charged for another period. */
+  async cancelAtPeriodEnd(stripeAccount: string, subscriptionId: string) {
+    await this.call((stripe) =>
+      stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true }, { stripeAccount }),
+    );
+  }
+
+  /** Stripe's page to enter another card. A page that is still open is used again. */
+  async openCardPage(stripeAccount: string, page: CardPage): Promise<string> {
+    return this.call(async (stripe) => {
+      const { customerId: customer, successUrl, cancelUrl } = page;
+      const open = stripe.checkout.sessions.list({ customer, status: 'open', limit: 100 }, { stripeAccount });
+      for await (const { mode, metadata, url, success_url } of open) {
+        if (mode === 'setup' && metadata?.[SUBSCRIPTION_ID] === page.subscriptionId && url && success_url === successUrl)
+          return url;
+      }
+      const session = await stripe.checkout.sessions.create(
+        {
+          mode: 'setup',
+          customer,
+          allowed_payment_method_types: ['card'],
+          wallet_options: { link: { display: 'never' } },
+          branding_settings: { display_name: page.publicationName },
+          metadata: { [SUBSCRIPTION_ID]: page.subscriptionId },
+          success_url: successUrl,
+          cancel_url: cancelUrl,
+        },
+        { stripeAccount },
+      );
+      return session.url!;
+    });
+  }
+
+  /**
+   * Charges this subscription to the card the reader entered last, and tries a failed payment
+   * again with it. Stripe does neither by itself. Safe to repeat: each card is used once.
+   */
+  async useNewCard(stripeAccount: string, subscriptionId: string) {
+    await this.call(async (stripe) => {
+      const subscription = await stripe.subscriptions.retrieve(
+        subscriptionId, { expand: ['latest_invoice'] }, { stripeAccount },
+      );
+      const { status, metadata, latest_invoice: invoice } = subscription;
+      if (status === 'canceled' || status === 'incomplete_expired') return;
+
+      // Newest first.
+      const pages = stripe.checkout.sessions.list(
+        { customer: idOf(subscription.customer)!, status: 'complete', limit: 100, expand: ['data.setup_intent'] },
+        { stripeAccount },
+      );
+      let page: Stripe.Checkout.Session | undefined;
+      for await (const found of pages) {
+        if (found.mode !== 'setup' || found.metadata?.[SUBSCRIPTION_ID] !== subscriptionId) continue;
+        page = found;
+        break;
+      }
+      const setup = page?.setup_intent;
+      const card = typeof setup === 'object' ? idOf(setup?.payment_method) : undefined;
+      if (!page || !card || metadata[CARD_PAGE_ID] === page.id) return;
+
+      if ((status === 'past_due' || status === 'unpaid') && typeof invoice === 'object' && invoice)
+        await this.payInvoice(stripe, stripeAccount, invoice, card, page.id);
+      await stripe.subscriptions.update(
+        subscriptionId,
+        { default_payment_method: card, metadata: { [CARD_PAGE_ID]: page.id } },
+        { stripeAccount },
+      );
+    });
+  }
+
+  /** One try per card. A card that is refused too leaves the invoice open. */
+  private async payInvoice(
+    stripe: Stripe, stripeAccount: string, invoice: Stripe.Invoice, card: string, pageId: string,
+  ) {
+    try {
+      // After Stripe gives up on a subscription, it leaves the newest invoice a draft.
+      if (invoice.status === 'draft')
+        await stripe.invoices.finalizeInvoice(invoice.id, { auto_advance: false }, { stripeAccount });
+      else if (invoice.status !== 'open') return;
+      await stripe.invoices.pay(
+        invoice.id,
+        { payment_method: card },
+        // The reader and Stripe's message often arrive together: the second waits for the first.
+        { stripeAccount, idempotencyKey: `publinn-card:${pageId}:${invoice.id}`, maxNetworkRetries: 5 },
+      );
+    } catch (err) {
+      const refused =
+        err instanceof Stripe.errors.StripeCardError || err instanceof Stripe.errors.StripeInvalidRequestError;
+      if (!refused) throw err;
+    }
   }
 
   /** Every invoice of this subscription and its refunds, or null if this account doesn't have it. */

@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { TokenService } from '../auth/token.service.js';
 import { apiError } from '../common/errors.js';
 import { ReaderCheckoutService } from '../payments/reader-checkout.service.js';
-import { tierFor } from '../payments/reader-subscription-state.js';
+import { ReaderPlanService } from '../payments/reader-plan.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PublicSitesService } from '../public-sites/public-sites.service.js';
 
@@ -16,6 +16,7 @@ export class ReaderSessionsService {
     private readonly tokens: TokenService,
     private readonly checkout: ReaderCheckoutService,
     private readonly sites: PublicSitesService,
+    private readonly plans: ReaderPlanService,
   ) {}
 
   /** The signed-in reader. A session of another publication's website doesn't count. */
@@ -44,20 +45,12 @@ export class ReaderSessionsService {
   /** What the reader sees about themselves on the website. */
   async account(slug: string, token: string | undefined) {
     const { id, name, email, tier, status } = await this.require(slug, token);
-    const subscriptions = await this.prisma.readerSubscription.findMany({
-      where: { subscriberId: id },
-      orderBy: { createdAt: 'desc' },
-      select: { planName: true, status: true, cancelsAt: true },
-    });
-    const running = subscriptions.find((row) => tierFor([row.status]) === 'PAID');
     return {
       name,
       email,
       tier,
       subscribed: status === 'ACTIVE',
-      plan: running
-        ? { name: running.planName, paymentFailed: running.status === 'PAST_DUE', cancelsAt: running.cancelsAt }
-        : null,
+      plan: await this.plans.current(id),
     };
   }
 
@@ -78,5 +71,17 @@ export class ReaderSessionsService {
   async checkoutToken(slug: string, token: string | undefined) {
     const { id, publicationId, email, tier } = await this.require(slug, token);
     return { email, tier, token: await this.checkout.offer(publicationId, id) };
+  }
+
+  async cancelPlan(slug: string, token: string | undefined, planId: string) {
+    await this.plans.cancel(await this.require(slug, token), planId);
+  }
+
+  async cardPage(slug: string, token: string | undefined, planId: string) {
+    return this.plans.cardPage(await this.require(slug, token), planId);
+  }
+
+  async cardSaved(slug: string, token: string | undefined, planId: string) {
+    await this.plans.cardSaved(await this.require(slug, token), planId);
   }
 }
