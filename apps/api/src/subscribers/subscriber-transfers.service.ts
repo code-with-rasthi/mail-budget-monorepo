@@ -5,10 +5,7 @@ import type { Membership } from '../access/access.decorators.js';
 import { hasPermission, type Permission } from '../access/permissions.js';
 import { requireMembership } from '../access/publication-access.guard.js';
 import type { AuthUser } from '../auth/token.service.js';
-import {
-  reconcileSubscriberEnrollments,
-  statusToExitReason,
-} from '../automations/automation-reconciliation.js';
+import { endRunsWithoutConsent } from '../automations/automation-reconciliation.js';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
 import type { MemberRole, Prisma } from '../generated/prisma/client.js';
@@ -458,13 +455,7 @@ export class SubscriberTransfersService {
               },
               select: { id: true, email: true },
             });
-            if (updatedRows.length) {
-              await reconcileSubscriberEnrollments(tx, {
-                publicationId,
-                subscriberIds: updatedRows.map(({ id: subId }) => subId),
-                reason: statusToExitReason(status),
-              });
-            }
+            await endRunsWithoutConsent(tx, updatedRows.map((row) => row.id));
             const updated = new Set(updatedRows.map(({ email }) => email));
             applied += updated.size;
             for (const row of matching)

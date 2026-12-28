@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { type MemberRole, type Prisma } from '../generated/prisma/client.js';
 import { hasPermission, permissionsFor } from '../access/permissions.js';
 import { AssetsService } from '../assets/assets.service.js';
-import { reconcilePublicationEnrollments } from '../automations/automation-reconciliation.js';
+import { endPublicationRuns } from '../automations/automation-reconciliation.js';
 import { lockAutomationRegistryExclusive } from '../automations/automation-registry-lock.js';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
@@ -574,8 +574,8 @@ export class PublicationsService {
         where: { id: publicationId },
         data: { deletedAt: now },
       });
-      await reconcilePublicationEnrollments(tx, publicationId, 'publication_deleted', now);
-    });
+      await endPublicationRuns(tx, publicationId, now);
+    }, { timeout: 30_000 }); // 50,000 runs take about 2 seconds
   }
 
   /** "Café Weekly" → cafe-weekly, or cafe-weekly-2 … if taken. */

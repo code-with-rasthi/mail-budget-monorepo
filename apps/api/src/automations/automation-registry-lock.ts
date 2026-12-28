@@ -22,7 +22,7 @@ type Tx = Prisma.TransactionClient;
  *      shared by the AFTER DELETE completion trigger and completeAutomationBatchIfDrained.
  *  14. automation_enrollments (ORDER BY id) -> automation_step_executions
  *
- * Hold SHARED before website signup routing, before the legacy welcome worker's final
+ * Hold SHARED before website signup routing, before admitting signals and batch members, before the legacy welcome worker's final
  * QUEUED -> SENDING claim, and before any worker retry transitioning back to QUEUED.
  * Hold EXCLUSIVE for automation activation and for legacy welcome settings changes.
  * Activation bounds the wait for the registry lock (~3 s within the total retry budget),

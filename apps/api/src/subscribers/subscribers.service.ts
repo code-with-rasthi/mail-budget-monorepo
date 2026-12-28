@@ -3,7 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
 import { z } from 'zod';
-import { reconcileSubscriberEnrollments } from '../automations/automation-reconciliation.js';
+import { endRunsWithoutConsent } from '../automations/automation-reconciliation.js';
 import { lockAutomationRegistryShared } from '../automations/automation-registry-lock.js';
 import { recordSignupSignals } from '../automations/automation-signals.js';
 import { apiError } from '../common/errors.js';
@@ -246,14 +246,7 @@ export class SubscribersService {
         },
         data: { status: 'UNSUBSCRIBED', unsubscribedAt: now },
       });
-      if (count) {
-        await reconcileSubscriberEnrollments(tx, {
-          publicationId: claims.publicationId,
-          subscriberIds: [claims.subscriberId],
-          reason: 'unsubscribed',
-          now,
-        });
-      }
+      if (count) await endRunsWithoutConsent(tx, [claims.subscriberId], now);
     });
   }
 

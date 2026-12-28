@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { reconcileSubscriberEnrollments } from '../automations/automation-reconciliation.js';
+import { endRunsWithoutConsent } from '../automations/automation-reconciliation.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { emailHashSql } from '../subscribers/do-not-send.js';
 import type { SegmentBulkActionInput } from './segments.schemas.js';
@@ -111,13 +111,7 @@ async function bulkUnsubscribe(
       AND id = ANY(ARRAY(SELECT id FROM targets))
     RETURNING id
   `;
-  if (updated.length) {
-    await reconcileSubscriberEnrollments(tx, {
-      publicationId,
-      subscriberIds: updated.map(({ id }) => id),
-      reason: 'unsubscribed',
-    });
-  }
+  await endRunsWithoutConsent(tx, updated.map(({ id }) => id));
   return updated.length;
 }
 

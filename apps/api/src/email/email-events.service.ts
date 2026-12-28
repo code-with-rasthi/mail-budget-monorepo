@@ -10,10 +10,7 @@ import {
   SQSClient,
 } from '@aws-sdk/client-sqs';
 import { z } from 'zod';
-import {
-  reconcileSubscriberEnrollments,
-  statusToExitReason,
-} from '../automations/automation-reconciliation.js';
+import { endRunsWithoutConsent } from '../automations/automation-reconciliation.js';
 import type { EmailEventType, Prisma } from '../generated/prisma/client.js';
 import { isMissingTable } from '../prisma/missing-table.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -321,12 +318,5 @@ async function suppress(
     WHERE id = ${subscriberId}::uuid
       AND status IN ('ACTIVE'::"SubscriberStatus", 'UNSUBSCRIBED'::"SubscriberStatus")
   `;
-  if (updated) {
-    await reconcileSubscriberEnrollments(tx, {
-      subscriberIds: [subscriberId],
-      reason: statusToExitReason(status),
-      now,
-    });
-  }
-  return updated;
+  if (updated) await endRunsWithoutConsent(tx, [subscriberId], now);
 }
