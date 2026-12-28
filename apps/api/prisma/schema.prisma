@@ -156,6 +156,28 @@ enum AutomationBatchMemberStatus {
   FAILED
 }
 
+enum AutomationEnrollmentStatus {
+  RUNNING
+  COMPLETED
+  EXITED
+  REMOVED
+  FAILED
+}
+
+enum AutomationEnrollmentEntryKind {
+  SIGNAL
+  BACKFILL_30D
+  MANUAL_ADD
+}
+
+enum AutomationStepExecutionState {
+  WAITING
+  HELD
+  COMPLETED
+  CANCELED
+  FAILED
+}
+
 enum EmailEventType {
   DELIVERED
   OPENED
@@ -386,6 +408,7 @@ model Publication {
   readerPayments  ReaderPayment[]
   automations     Automation[]
   automationCommands AutomationCommand[]
+  automationEnrollments AutomationEnrollment[]
 
   @@map("publications")
 }
@@ -1084,6 +1107,7 @@ model Subscriber {
   sessions               ReaderSession[]
   automationSignals      AutomationSignal[]
   automationBatchMembers AutomationBatchMember[]
+  automationEnrollments  AutomationEnrollment[]
 
   @@unique([publicationId, email])
   @@unique([publicationId, id])
@@ -1742,6 +1766,7 @@ model Automation {
   activationGenerations AutomationActivationGeneration[]
   signals               AutomationSignal[]
   batches               AutomationBatch[]
+  enrollments           AutomationEnrollment[]
   confirmations         AutomationConfirmation[]
 
   @@unique([publicationId, id])
@@ -1771,6 +1796,7 @@ model AutomationVersion {
   activationGenerations AutomationActivationGeneration[]
   signals               AutomationSignal[]
   batches               AutomationBatch[]
+  enrollments           AutomationEnrollment[]
 
   @@unique([publicationId, automationId, id])
   @@unique([automationId, number])
@@ -1796,8 +1822,9 @@ model AutomationActivationGeneration {
 
   automation Automation         @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_generations_automation_fkey")
   version    AutomationVersion  @relation(fields: [publicationId, automationId, versionId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_generations_version_fkey")
-  signals    AutomationSignal[]
-  batches    AutomationBatch[]
+  signals     AutomationSignal[]
+  batches     AutomationBatch[]
+  enrollments AutomationEnrollment[]
 
   @@unique([publicationId, automationId, id])
   @@unique([automationId, generation])
@@ -1824,6 +1851,10 @@ model AutomationSignal {
   leaseToken    String?                @map("lease_token") @db.Uuid
   leasedUntil   DateTime?              @map("leased_until") @db.Timestamptz(3)
   attempts      Int                    @default(0)
+  skipReason    String?                @map("skip_reason") @db.VarChar(64)
+  error         String?
+  enrollmentId  String?                @map("enrollment_id") @db.Uuid
+  processedAt   DateTime?              @map("processed_at") @db.Timestamptz(3)
   createdAt     DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
 
   automation    Automation                     @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_signals_automation_fkey")
@@ -1957,4 +1988,79 @@ model AutomationBatchMember {
   @@index([publicationId, batchId, status])
   @@index([batchId, status])
   @@map("automation_batch_members")
+}
+
+/// One reader's journey through one published version of an automation.
+/// A partial unique index enforces at most one RUNNING enrollment per (automationId, subscriberId).
+model AutomationEnrollment {
+  id            String                        @id @default(uuid(7)) @db.Uuid
+  publicationId String                        @map("publication_id") @db.Uuid
+  automationId  String                        @map("automation_id") @db.Uuid
+  versionId     String                        @map("version_id") @db.Uuid
+  generationId  String                        @map("generation_id") @db.Uuid
+  generation    Int
+  subscriberId  String                        @map("subscriber_id") @db.Uuid
+  consentEpoch  Int                           @map("consent_epoch")
+  eventKey      String                        @map("event_key") @db.VarChar(200)
+  entryKind     AutomationEnrollmentEntryKind @map("entry_kind")
+  entrySourceId String?                       @map("entry_source_id") @db.Uuid // signal or batch id, audit only
+  enteredAt     DateTime                      @default(now()) @map("entered_at") @db.Timestamptz(3)
+  currentStepId String?                       @map("current_step_id") @db.VarChar(64)
+  nextRunAt     DateTime?                     @map("next_run_at") @db.Timestamptz(3)
+  status        AutomationEnrollmentStatus    @default(RUNNING)
+  endedAt       DateTime?                     @map("ended_at") @db.Timestamptz(3)
+  reason        String?                       @db.VarChar(64)
+  holdReason    String?                       @map("hold_reason") @db.VarChar(64)
+  heldAt        DateTime?                     @map("held_at") @db.Timestamptz(3)
+  revision      Int                           @default(1) // fencing + optimistic lock
+  leaseToken    String?                       @map("lease_token") @db.Uuid
+  leasedUntil   DateTime?                     @map("leased_until") @db.Timestamptz(3)
+  attempts      Int                           @default(0)
+  createdAt     DateTime                      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  publication   Publication                    @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  automation    Automation                     @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_enrollments_automation_fkey")
+  version       AutomationVersion              @relation(fields: [publicationId, automationId, versionId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_enrollments_version_fkey")
+  generationRef AutomationActivationGeneration @relation(fields: [publicationId, automationId, generationId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_enrollments_generation_fkey")
+  subscriber    Subscriber                     @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_enrollments_subscriber_fkey")
+  steps         AutomationStepExecution[]
+
+  @@unique([publicationId, automationId, id])
+  @@unique([automationId, subscriberId, eventKey])
+  @@index([publicationId, automationId, status, enteredAt, id])
+  @@index([publicationId, subscriberId, status])
+  @@index([publicationId, automationId, generationId, status])
+  @@map("automation_enrollments")
+}
+
+/// Durable record of one step execution inside an acyclic enrollment graph.
+/// Persists wait start/due instants and check branch decisions once.
+model AutomationStepExecution {
+  id                      String                       @id @default(uuid(7)) @db.Uuid
+  publicationId           String                       @map("publication_id") @db.Uuid
+  automationId            String                       @map("automation_id") @db.Uuid
+  enrollmentId            String                       @map("enrollment_id") @db.Uuid
+  stepId                  String                       @map("step_id") @db.VarChar(64)
+  stepType                String                       @map("step_type") @db.VarChar(20)
+  resolvedVersionId       String                       @map("resolved_version_id") @db.Uuid
+  resolvedEmailRevisionId String?                      @map("resolved_email_revision_id") @db.Uuid
+  state                   AutomationStepExecutionState
+  startedAt               DateTime                     @default(now()) @map("started_at") @db.Timestamptz(3)
+  dueAt                   DateTime?                    @map("due_at") @db.Timestamptz(3)
+  completedAt             DateTime?                    @map("completed_at") @db.Timestamptz(3)
+  decision                String?                      @db.VarChar(20)
+  metadata                Json?
+  failureCode             String?                      @map("failure_code") @db.VarChar(64)
+  failureMessage          String?                      @map("failure_message")
+  attempts                Int                          @default(1)
+  createdAt               DateTime                     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime                     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  enrollment AutomationEnrollment @relation(fields: [publicationId, automationId, enrollmentId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_step_executions_enrollment_fkey")
+
+  @@unique([enrollmentId, stepId])
+  @@index([publicationId, enrollmentId])
+  @@index([publicationId, automationId, stepId, state])
+  @@map("automation_step_executions")
 }
