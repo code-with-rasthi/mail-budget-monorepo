@@ -64,7 +64,7 @@ export function PaywallInspector({
           onPreviewChange(true);
         }}
       />
-      <p className={styles.pageSettingsHint}>Edit the text for each version. Both use the same styles.</p>
+      <p className={styles.pageSettingsHint}>Edit the text for each version. Both use the same styles.{!free && " On your live website, the price and free trial always come from your paid plans."}</p>
       <div className={panel.groups}>
         <InspectorSection title="Content" initiallyOpen>
           <TextField label="Heading" value={copy.heading} onChange={(heading) => editCopy({ heading })} />

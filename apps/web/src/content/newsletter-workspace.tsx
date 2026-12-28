@@ -87,6 +87,7 @@ import { UploadsPanel } from "../components/editor/uploads-panel";
 import { replaceImageSource } from "../puck/shared/image-crop";
 import { EmailEnvelopeFields, EmailInboxPreview } from "./email-inbox-preview";
 import { EmailDeliveryDialog } from "./email-delivery-dialog";
+import { PostAccessField } from "./post-access-field";
 import { postDestination, type DeliveryCheck, type EmailDeliveryStatus } from "./email-delivery";
 import { listEmailSends } from "@/lib/email-sending";
 import { sendButtonLabel, toDeliveryStatus } from "@/lib/email-status";
@@ -1688,6 +1689,8 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
   const reviewOnly = canSend && !post.email && audience.sample;
   // A post that only goes out by email has nothing to publish here.
   const canPublishHere = !post?.canPublish || article.publishOnWeb !== false || post.onWeb || !canSend;
+  const postAccess = post?.canPublish && <PostAccessField publicationId={post.publicationId} article={article}
+    disabled={!props.writable} onChange={(webAccess) => props.onArticle?.({ webAccess })} />;
   function updateHeader(patch: Partial<EmailDetails>) {
     if (!props.writable) return;
     props.layoutEditor.onScope("layout");
@@ -2407,6 +2410,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                         <div className={styles.inboxFrom}><span>From</span><strong>{sender}</strong></div>
                       </div>
                     </InspectorGroup>
+                    {postAccess && <InspectorGroup title="Who can read it">{postAccess}</InspectorGroup>}
                     <PaletteColors scope="email" appearance={appearance} disabled={!props.writable}
                       onChange={(colors) => updateHeader({ emailAppearance: { ...appearance, colors } })} />
                     <InspectorGroup title="Email style">
@@ -2441,7 +2445,10 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                       </InspectorGroup>
                     )}
                   </div>
-                ) : !props.welcome && <NewsletterDetails {...props} design={current} />}
+                ) : !props.welcome && <>
+                  {postAccess && <InspectorGroup title="Who can read it">{postAccess}</InspectorGroup>}
+                  <NewsletterDetails {...props} design={current} />
+                </>}
               </div>
               <footer className={shell.inspectorFoot}>{props.saveLabel}</footer>
             </aside>
@@ -2461,6 +2468,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
               live: post.onWeb,
               emailed: !!post.email,
               onDestination: (next) => props.onArticle?.(next),
+              onAccess: (webAccess) => props.onArticle?.({ webAccess }),
               onPublish: () => { props.onDeliveryClose?.(); props.onPrimary(current); },
               onRetrySave: () => void flushRemotePost(),
             }}

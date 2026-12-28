@@ -198,8 +198,7 @@ function PublicationEmail({ publication }: { publication: Publication }) {
   );
   const senderDirty = draft.fromName.trim() !== saved.fromName ||
     draft.replyToEmail !== saved.replyToEmail || draft.trackOpens !== saved.trackOpens ||
-    draft.trackClicks !== saved.trackClicks || draft.showReadOnline !== saved.showReadOnline ||
-    draft.paywallPreview !== saved.paywallPreview;
+    draft.trackClicks !== saved.trackClicks || draft.showReadOnline !== saved.showReadOnline;
   const noReplyTo = !draft.replyToEmail?.trim();
   const isSender = tab === "sender";
   const dirty = isSender ? senderDirty : draft.defaultTemplateId !== saved.defaultTemplateId;
@@ -243,7 +242,6 @@ function PublicationEmail({ publication }: { publication: Publication }) {
       ...(draft.trackOpens !== saved.trackOpens && { trackOpens: draft.trackOpens }),
       ...(draft.trackClicks !== saved.trackClicks && { trackClicks: draft.trackClicks }),
       ...(draft.showReadOnline !== saved.showReadOnline && { showReadOnline: draft.showReadOnline }),
-      ...(draft.paywallPreview !== saved.paywallPreview && { paywallPreview: draft.paywallPreview }),
     } : { defaultTemplateId: draft.defaultTemplateId };
     setSaving(true);
     setSaveError("");
@@ -255,7 +253,7 @@ function PublicationEmail({ publication }: { publication: Publication }) {
         ...(isSender ? { defaultTemplateId: current.defaultTemplateId } : {
           fromName: current.fromName, replyToEmail: current.replyToEmail,
           trackOpens: current.trackOpens, trackClicks: current.trackClicks,
-          showReadOnline: current.showReadOnline, paywallPreview: current.paywallPreview,
+          showReadOnline: current.showReadOnline,
         }),
       }));
       notify(isSender ? "Sender settings saved." : "Default email template saved.");
@@ -342,8 +340,6 @@ function PublicationEmail({ publication }: { publication: Publication }) {
                       checked: draft.trackOpens && draft.trackClicks, set: (checked: boolean) => update({ trackOpens: checked, trackClicks: checked }) },
                     { label: "Read online link", hint: "Let readers open the email on your website.",
                       checked: draft.showReadOnline, set: (checked: boolean) => update({ showReadOnline: checked }) },
-                    { label: "Paywall preview", hint: "Show free readers a short preview of paid posts.",
-                      checked: draft.paywallPreview, set: (checked: boolean) => update({ paywallPreview: checked }) },
                   ].map((preference) => (
                     <label key={preference.label} className={`${s.notificationRow} ${s.emailPreference}`}>
                       <span><strong>{preference.label}</strong><small>{preference.hint}</small></span>

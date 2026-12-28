@@ -28,12 +28,12 @@ import { SampleContentDialog } from "@/content/sample-content-dialog";
 import { emailRate, useEmailSends } from "@/dashboard/email-sends";
 import { Icon } from "./icon";
 import { CampaignAudiencePicker } from "./campaign-audience";
+import { POST_ACCESS } from "@/content/post-access";
 import { PostEmailStatus } from "./post-email-status";
 import { Badge, Button, ChannelIcons, Empty, Modal, Pagination, Panel, Search, Tabs } from "./ui";
 import s from "./dashboard.module.css";
 
 const PAGE_SIZE = 6;
-const audienceLabels = { EVERYONE: "Everyone", FREE: "Free only", PAID: "Paid only" };
 
 export function formatPostDate(iso: string) {
   return new Date(iso).toLocaleDateString("en-GB", {
@@ -245,7 +245,7 @@ export function PostsScreen() {
                       </button>
                     </th>
                     <th scope="col">Status</th>
-                    <th scope="col">Audience</th>
+                    <th scope="col">Access</th>
                     <th scope="col">Sent to</th>
                     <th scope="col" aria-sort={sort === "date" ? "descending" : "none"}>
                       <button onClick={() => setSort("date")}>
@@ -281,8 +281,8 @@ export function PostsScreen() {
                           <Badge status={p.status} />
                         </td>
                         <td role="cell">
-                          <span className={s.postMobileLabel}>Audience</span>
-                          {p.post.audience ? (audienceLabels[p.post.audience] ?? "—") : "—"}
+                          <span className={s.postMobileLabel}>Access</span>
+                          {POST_ACCESS[p.post.audience ?? "EVERYONE"]}
                         </td>
                         <td role="cell">
                           <span className={s.postMobileLabel}>Sent to</span>
@@ -370,6 +370,10 @@ export function PostsScreen() {
             <div>
               <dt>Address</dt>
               <dd>/articles/{viewing.post.slug}</dd>
+            </div>
+            <div>
+              <dt>Who can read it</dt>
+              <dd>{POST_ACCESS[viewing.post.audience ?? "EVERYONE"]}</dd>
             </div>
           </dl>
           <ChannelChoice

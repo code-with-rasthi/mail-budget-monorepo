@@ -106,6 +106,8 @@ export type ArticleDocument = Article & {
   /** Where the post goes when published (API posts only; local drafts leave these out). */
   publishOnWeb?: boolean;
   sendEmail?: boolean;
+  /** Who can read it on the website (API posts only). */
+  webAccess?: import("./post-access").PostAccess;
 };
 
 export { postEmailFields } from "../puck/newsletter/email-envelope.ts";

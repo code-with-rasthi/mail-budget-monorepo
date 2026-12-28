@@ -76,6 +76,8 @@
   background: #f2f2f3;
   color: #25262b;
 }
+/* Who can read it: its explanation needs the whole row. */
+.fields > div:last-child { grid-column: 1 / -1; }
 .audience [role="alert"] { color: #a5361f; }
 .audience label { flex-direction: row; gap: 7px; font-weight: 400; }
 .audience label input { width: auto; min-height: 0; padding: 0; }
