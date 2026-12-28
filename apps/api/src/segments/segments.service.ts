@@ -3,6 +3,7 @@ import type { Membership } from '../access/access.decorators.js';
 import { hasPermission, type Permission } from '../access/permissions.js';
 import { requireMembership } from '../access/publication-access.guard.js';
 import { apiError } from '../common/errors.js';
+import { literalContains } from '../common/pagination.js';
 import { Prisma, type SegmentType } from '../generated/prisma/client.js';
 import { lockPublication } from '../members/members.service.js';
 import type { RateField } from './segment-activity.js';
@@ -40,11 +41,7 @@ const conflict = () =>
     'The segment changed. Reopen it and try again.',
   );
 
-/** Prisma's contains maps to ILIKE. Treat search input as literal text. */
-const containing = (text: string) => ({
-  contains: text.replace(/[\\%_]/g, '\\$&'),
-  mode: 'insensitive' as const,
-});
+const containing = literalContains;
 
 const hasMonthlyChange = (
   segment: { type: SegmentType; createdAt: Date },
