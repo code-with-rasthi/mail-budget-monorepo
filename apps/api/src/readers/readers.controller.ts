@@ -4,7 +4,7 @@ import type { z } from 'zod';
 import { Public } from '../auth/auth.decorators.js';
 import { ReaderSessionsService } from './reader-sessions.service.js';
 import { ReaderSignInService } from './reader-sign-in.service.js';
-import { confirmLinkSchema, requestLinkSchema, type RequestLinkInput } from './readers.schemas.js';
+import { confirmLinkSchema, planSchema, requestLinkSchema, type PlanInput, type RequestLinkInput } from './readers.schemas.js';
 
 /** Carries the value of the website's cookie. Only the web app's server sends it. */
 export const READER_SESSION_HEADER = 'x-reader-session';
@@ -76,5 +76,45 @@ export class ReadersController {
   @HttpCode(200)
   checkoutToken(@Param('publicationSlug') slug: string, @Headers(READER_SESSION_HEADER) token?: string) {
     return this.sessions.checkoutToken(slug, token);
+  }
+
+  /** The reader's plan ends after the period they paid for. */
+  @Post('session/plan/cancel')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @HttpCode(204)
+  cancelPlan(
+    @Param('publicationSlug') slug: string,
+    @Body({ schema: planSchema }) { planId }: PlanInput,
+    @Headers(READER_SESSION_HEADER) token?: string,
+  ) {
+    return this.sessions.cancelPlan(slug, token, planId);
+  }
+
+  /** Opens Stripe's page to enter another card. */
+  @Post('session/plan/card')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(200)
+  cardPage(
+    @Param('publicationSlug') slug: string,
+    @Body({ schema: planSchema }) { planId }: PlanInput,
+    @Headers(READER_SESSION_HEADER) token?: string,
+  ) {
+    return this.sessions.cardPage(slug, token, planId);
+  }
+
+  /** The reader came back from that page. */
+  @Post('session/plan/card/saved')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @HttpCode(204)
+  cardSaved(
+    @Param('publicationSlug') slug: string,
+    @Body({ schema: planSchema }) { planId }: PlanInput,
+    @Headers(READER_SESSION_HEADER) token?: string,
+  ) {
+    return this.sessions.cardSaved(slug, token, planId);
   }
 }

@@ -1,6 +1,6 @@
 # Reader payments
 
-What a paying reader looks like in our database, for whoever builds cancelling and refunds. How posts are locked and how readers sign in is in [reader-access.md](reader-access.md).
+What a paying reader looks like in our database, for whoever builds on it. How posts are locked and how readers sign in is in [reader-access.md](reader-access.md).
 
 ## How a reader becomes Paid
 
@@ -100,6 +100,22 @@ Paying never changes `subscribers.status`: someone who unsubscribed from emails 
 | `UNCOLLECTIBLE` | Stripe gave up trying to collect this invoice. |
 | `VOID` | Canceled after being finalized; kept so a previously saved `OPEN` invoice stops looking due. |
 
+## Readers managing their plan
+
+On `/my-account`. The website's server passes the reader's session on, after checking that the request came from the same website. The API only touches a subscription of that reader (`ReaderPlanService`).
+
+| Button | API, under `/v1/public/sites/:slug/session` | What happens |
+| --- | --- | --- |
+| Cancel plan | `POST plan/cancel` | Stripe ends the subscription at the end of the period. The reader stays Paid until then. Repeating it changes nothing |
+| Update card | `POST plan/card` | Opens Stripe's page (Checkout in `setup` mode) on the owner's account. We never see the card |
+| (back from Stripe) | `POST plan/card/saved` | Charges the subscription to the new card, and tries a failed payment again, once per card |
+
+- `checkout.session.completed` does the same as `plan/card/saved`, for readers who close the page early. The webhook endpoint already gets this event, so Stripe needs no new setup.
+- The subscription's metadata has `publinn_card_page_id`, the last card page we used. An old message can't bring an old card back.
+- After `UNPAID` (Stripe gave up), only the newest invoice is paid, not the months without access.
+- If the owner disconnected Stripe, the reader sees the plan and is asked to contact the publication (`409 plan_not_manageable`).
+- We don't use Stripe's customer portal. Its card page changes only the customer's default card, and a subscription with its own card ignores that. Stripe's docs also say to set the portal up for the platform, not for a connected account.
+
 ## If you change something at Stripe
 
 Call Stripe with the row's `stripe_account_id`, then `ReaderSubscriptionsService.sync(accountId, subscriptionId)` and `ReaderPaymentsService.sync(accountId, subscriptionId)`, or wait for the webhook. Don't write `status`, `tier` or payment rows yourself. Every call to Stripe goes through `StripeGateway`.
@@ -110,7 +126,8 @@ Call Stripe with the row's `stripe_account_id`, then `ReaderSubscriptionsService
 - Deleting a paying subscriber or a publication does **not** stop Stripe from charging. The row stays in `reader_subscriptions`.
 - After an ownership transfer, existing subscriptions keep paying the old owner.
 - If an owner disconnects Publinn in Stripe, charges go on but messages stop, so those readers stay Paid.
-- Readers can't cancel by themselves, so our text must not say "Cancel any time". Build that before real payments are switched on.
+- Readers can't undo a cancellation. They can buy again once the plan has ended.
+- A bank that asks the reader to approve a retried payment (3D Secure) counts as a failed payment.
 - A deleted reader who signs up again is new to us, and could get free days or a subscription twice.
 
 ## Try it on your computer
@@ -126,6 +143,6 @@ Use Stripe **test** keys only; the API refuses live ones. Any existing webhook e
 
 3. Start the apps with `pnpm dev`. In Paid Plans, connect Stripe with its test details and put a plan live. Publish the website.
 4. Open `http://<slug>.localhost:3000`, sign up with a new address, and pay with card `4242 4242 4242 4242`, any later date and any code. `4000 0000 0000 0002` is declined.
-5. To end a subscription, cancel it in the owner's test Dashboard on Stripe. The reader turns Free.
+5. Cancel or change the card on `/my-account`. To end a subscription at once, cancel it in the owner's test Dashboard on Stripe. The reader turns Free.
 
 The API tests need no Stripe: `apps/api/test/reader-checkout.e2e-spec.ts` uses a stand-in with real signature checks.

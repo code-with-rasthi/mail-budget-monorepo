@@ -58,6 +58,108 @@ function asyncItems<T>(items: T[]) {
   };
 }
 
+describe('StripeGateway for a reader’s own plan', () => {
+  const on = { stripeAccount: 'acct_1' };
+  const cardPage = (id: string, more: object = {}) => ({
+    id, mode: 'setup', metadata: { publinn_subscription_id: 'sub_1' },
+    setup_intent: { payment_method: `pm_${id}` }, url: `https://checkout.test/${id}`,
+    success_url: 'https://site.test/my-account?card=updated', ...more,
+  });
+  const cardError = () => new Stripe.errors.StripeCardError({ type: 'card_error', message: 'Declined' } as never);
+
+  function setup({ status = 'active', invoice = null as object | null, metadata = {}, pages = [] as object[] } = {}) {
+    const gateway = new StripeGateway({ get: () => 'sk_test_only_for_tests' } as unknown as ConfigService<never, true>);
+    const { client } = gateway as unknown as { client: Stripe };
+    vi.spyOn(client.subscriptions, 'retrieve').mockResolvedValue({
+      id: 'sub_1', customer: 'cus_1', status, metadata, latest_invoice: invoice,
+    } as never);
+    return {
+      gateway,
+      list: vi.spyOn(client.checkout.sessions, 'list').mockReturnValue(asyncItems(pages) as never),
+      create: vi.spyOn(client.checkout.sessions, 'create').mockResolvedValue({ url: 'https://checkout.test/new' } as never),
+      update: vi.spyOn(client.subscriptions, 'update').mockResolvedValue({} as never),
+      finalize: vi.spyOn(client.invoices, 'finalizeInvoice').mockResolvedValue({} as never),
+      pay: vi.spyOn(client.invoices, 'pay').mockResolvedValue({} as never),
+    };
+  }
+
+  it('cancels at the end of the period, on the owner’s account', async () => {
+    const { gateway, update } = setup();
+    await gateway.cancelAtPeriodEnd('acct_1', 'sub_1');
+    expect(update).toHaveBeenCalledWith('sub_1', { cancel_at_period_end: true }, on);
+  });
+
+  const page = {
+    subscriptionId: 'sub_1', customerId: 'cus_1', publicationName: 'Noma',
+    successUrl: 'https://site.test/my-account?card=updated', cancelUrl: 'https://site.test/my-account',
+  };
+  it('opens a page that only takes a card, for this customer', async () => {
+    const { gateway, create } = setup({ pages: [cardPage('other', { metadata: { publinn_subscription_id: 'sub_2' } })] });
+    expect(await gateway.openCardPage('acct_1', page)).toBe('https://checkout.test/new');
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      mode: 'setup', customer: 'cus_1', allowed_payment_method_types: ['card'],
+      metadata: { publinn_subscription_id: 'sub_1' }, success_url: page.successUrl, cancel_url: page.cancelUrl,
+    }), on);
+  });
+
+  it('uses a page that is still open again', async () => {
+    const { gateway, create } = setup({ pages: [cardPage('cs_1')] });
+    expect(await gateway.openCardPage('acct_1', page)).toBe('https://checkout.test/cs_1');
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('charges the subscription to the newest card, and pays nothing that is not due', async () => {
+    const { gateway, update, pay } = setup({
+      invoice: { id: 'in_1', status: 'paid' },
+      pages: [cardPage('buy', { mode: 'subscription' }), cardPage('cs_2'), cardPage('cs_1')],
+    });
+    await gateway.useNewCard('acct_1', 'sub_1');
+    expect(update).toHaveBeenCalledWith(
+      'sub_1', { default_payment_method: 'pm_cs_2', metadata: { publinn_card_page_id: 'cs_2' } }, on,
+    );
+    expect(pay).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['past_due', 'open', 0],
+    ['unpaid', 'draft', 1],
+  ])('tries the payment of a %s subscription again', async (status, invoiceStatus, finalized) => {
+    const { gateway, pay, finalize, update } = setup({
+      status, invoice: { id: 'in_1', status: invoiceStatus }, pages: [cardPage('cs_1')],
+    });
+    await gateway.useNewCard('acct_1', 'sub_1');
+    expect(finalize).toHaveBeenCalledTimes(finalized);
+    expect(pay).toHaveBeenCalledWith('in_1', { payment_method: 'pm_cs_1' }, {
+      ...on, idempotencyKey: 'publinn-card:cs_1:in_1', maxNetworkRetries: 5,
+    });
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the new card when it is refused, but tries again after an outage', async () => {
+    const options = { status: 'past_due', invoice: { id: 'in_1', status: 'open' }, pages: [cardPage('cs_1')] };
+    const refused = setup(options);
+    refused.pay.mockRejectedValue(cardError());
+    await refused.gateway.useNewCard('acct_1', 'sub_1');
+    expect(refused.update).toHaveBeenCalledTimes(1);
+
+    const outage = setup(options);
+    outage.pay.mockRejectedValue(new Stripe.errors.StripeConnectionError({ message: 'Down' } as never));
+    await expect(outage.gateway.useNewCard('acct_1', 'sub_1')).rejects.toThrow();
+    expect(outage.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the card is already in use', { metadata: { publinn_card_page_id: 'cs_1' }, pages: [cardPage('cs_1')] }],
+    ['no card was entered', {}],
+    ['the subscription has ended', { status: 'canceled', pages: [cardPage('cs_1')] }],
+  ])('does nothing when %s', async (_name, options) => {
+    const { gateway, update, pay } = setup({ invoice: { id: 'in_1', status: 'open' }, ...options });
+    await gateway.useNewCard('acct_1', 'sub_1');
+    expect(update).not.toHaveBeenCalled();
+    expect(pay).not.toHaveBeenCalled();
+  });
+});
+
 describe('StripeGateway.readPayments', () => {
   const makeGateway = () =>
     new StripeGateway({
