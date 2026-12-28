@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { accountLabels, currentLabels } from "../components/editor/my-account-model.ts";
 import { money } from "../lib/money.ts";
+import { isSubscribeLink } from "../puck/website/subscribe-link.ts";
 import { accountDetails, cancelTerms } from "./reader-account.ts";
 
 const DATE = "2027-01-28T23:30:00.000Z";
@@ -52,4 +53,15 @@ test("websites saved earlier get the new button names, and owners' own words sta
   assert.equal(updateCard, "Update card");
   assert.deepEqual(currentLabels({ ...earlier, cancel: "Cancel paid plan" }), accountLabels);
   assert.equal(currentLabels({ ...earlier, cancel: "Stop paying" }).cancel, "Stop paying");
+});
+
+test("links that ask people to subscribe are recognised by address or words", () => {
+  for (const link of [
+    { label: "Subscribe →" }, { label: "Join", href: "#subscribe" }, { label: "Join", href: "/#subscribe" },
+    { label: "Join", href: "/subscribe/plan?next=%2F" }, { label: "Join", href: "/subscribe" },
+  ]) assert.equal(isSubscribeLink(link), true, JSON.stringify(link));
+  for (const link of [
+    { label: "Unsubscribe", href: "/bye" }, { label: "Our subscribers", href: "/subscribers" },
+    { label: "Home", href: "/" }, { label: "Sign in", href: "/subscribe/sign-in" }, {},
+  ]) assert.equal(isSubscribeLink(link), false, JSON.stringify(link));
 });

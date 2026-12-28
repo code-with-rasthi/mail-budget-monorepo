@@ -31,7 +31,7 @@ import { responsivePresentation } from "./responsive-presentation";
 import { safeClasses } from "../shared/responsive-style";
 import { hasPhonePadding, paddingStyles } from "../shared/padding";
 import { hasPhoneMargin, marginStyles } from "../shared/margin";
-import { useSiteAppearance, useWebsiteEnvironment } from "./environment";
+import { useHiddenLink, useSiteAppearance, useWebsiteEnvironment } from "./environment";
 import { SIGN_IN_MODAL_HREF } from "./modal-link";
 import { WebsiteLink } from "./website-link";
 import { boxStyle, websiteStyle, type CarouselSettings, type EmailFormStyle, type VideoItem } from "./model";
@@ -274,6 +274,7 @@ export function MenuWidget({
   layout: "horizontal" | "vertical";
 }) {
   const { editing } = useWebsiteEnvironment();
+  const hidden = useHiddenLink();
   const appearance = useSiteAppearance();
   const [open, setOpen] = useState(false);
   return (
@@ -296,7 +297,7 @@ export function MenuWidget({
         </button>
       )}
       <div className={styles.menuLinks} data-open={open || undefined}>
-        {items.map((item, index) => (
+        {items.filter((item) => !hidden(item)).map((item, index) => (
           <WebsiteLink key={index} href={item.href || "#"} pageId={item.pageId} checkCurrent onFollow={() => setOpen(false)}>
             {item.label}
           </WebsiteLink>
