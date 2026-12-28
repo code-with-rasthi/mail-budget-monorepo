@@ -350,6 +350,87 @@ describe('Automation preflight (e2e)', () => {
     expect((await check(a.id, revision)).issues).toMatchObject([{ code: 'check_link_not_in_email', stepId: 'check_1' }]);
   });
 
+  it('finds the whole mailing address, not a part of another one', async () => {
+    const a = await create();
+    let revision = 1;
+    const issuesWith = async (html: string) => {
+      revision = await edit(a.id, 'email_2', revision, (design) => {
+        design.email.root.props.layoutVersion = 2;
+        design.email.content = [design.email.content.find((b) => b.type === 'EmailArticleBody')!, { type: 'EmailUnsubscribe', props: { id: 'stop', style: {} } }];
+        design.body.content = [{ type: 'BodyText', props: { id: 'address', style: {}, html } }];
+      });
+      return codes(await check(a.id, revision));
+    };
+    for (const other of ['11 Main St', '1<b>1 Main St</b>', '2/1 Main St', '12-1 Main St', '1.1 Main St', '1 Main Street', '1 Main St-2', '1 Main&#8203; Street'])
+      expect([other, await issuesWith(`<p>${other}</p>`)]).toEqual([other, ['address_not_in_email']]);
+    for (const same of ['1 Main St', 'Visit us (1 Main St, Melbourne).', 'No.1 Main St.', '1 Ma<strong>in</strong> St', '1&nbsp;Ma&#8203;in<br>St', '1 Main</p><p>St', '11 Main St, not 1 Main St'])
+      expect([same, await issuesWith(`<p>${same}</p>`)]).toEqual([same, []]);
+    for (const mailingAddress of ['\u200b', '{{company}}', '{{first_name|\u2060}}']) {
+      await settings({ mailingAddress });
+      expect(codes(await check(a.id, revision))).toEqual(['mailing_address_required']);
+    }
+  });
+
+  it('refuses a link that leads nowhere once its placeholders are removed or filled in', async () => {
+    const a = await create();
+    const good = ['https://ok.test/{{company}}?n={{first_name}}', 'mailto:me@ok.test?subject={{company}}'];
+    const bad = ['https://{{company}}', 'https://{{first_name}}.ok.test/', 'https://ok.test{{company}}/', 'https://%7B%7Bcompany%7D%7D/', 'mailto:{{company}}', 'mailto:{{company}}@ok.test'];
+    const revision = await edit(a.id, 'email_2', 1, (design) => {
+      design.body.content.push(...[...good, ...bad].map((url, i) => link(`l${i}`, url)), button('button', 'https://{{company}}'));
+      design.email.content.splice(1, 0, { type: 'EmailButton', props: { id: 'layout', style: { url: 'https://%7B%7Bcompany%7D%7D/', label: 'Go' } } });
+    });
+    const body = await check(a.id, revision);
+    const blocks = ['l2', 'l3', 'l4', 'l5', 'l6', 'l7', 'button', 'layout'];
+    expect(body.issues.map((i: Issue) => [i.code, i.stepId, i.path])).toEqual(blocks.map((id) => ['invalid_link', 'email_2', `blocks.${id}`]));
+    expect(body.linkChecks.filter((l: { syntax: string }) => l.syntax === 'unsafe').map((l: { blockId: string }) => l.blockId)).toEqual(blocks);
+
+    // The same for a link that only the renderer knows.
+    const plain = await create();
+    renderer.renderWelcome.mockImplementation((input: WelcomeRenderInput) => {
+      const email = renderWelcomeEmail(input.welcome, input.publication, input.baseUrl);
+      return Promise.resolve({ ...email, html: email.html.replace('<a href="{{unsubscribe_url}}"', '<a href="https://{{company}}/">x</a>$&') });
+    });
+    expect((await check(plain.id)).issues).toMatchObject(['email_1', 'email_2', 'email_3'].map((stepId) => ({ code: 'invalid_link', stepId, path: 'email.content' })));
+  });
+
+  it('counts only links that readers can see to click', async () => {
+    const a = await create('win-back-quiet-readers');
+    const url = 'https://elsewhere.test/a';
+    let revision = 1;
+    const issuesWith = async (block: object) => {
+      revision = await edit(a.id, 'email_1', revision, (design) => {
+        design.body.content = [{ type: 'BodyText', props: { id: 'words', style: {}, html: '<p>Hello</p>' } }, block as (typeof design.body.content)[number]];
+      });
+      const { body } = await call('EDITOR', 'get', `/${a.id}`).expect(200);
+      const found: string[][] = [];
+      for (const linkUrl of [null, url]) {
+        const steps = body.graph.steps.map((s: { id: string }) => (s.id === 'check_1' ? { ...s, rule: { type: 'CLICKED', emailStepId: 'email_1', linkUrl } } : s));
+        await prisma.automation.update({ where: { id: a.id }, data: { draftGraph: { ...body.graph, steps } } });
+        found.push(codes(await check(a.id, revision)));
+      }
+      return found;
+    };
+    const text = (html: string) => ({ type: 'BodyText', props: { id: 'link', style: {}, html: `<p>${html}</p>` } });
+    const nothing = [['check_email_without_links'], ['check_email_without_links']];
+    for (const label of ['', ' &nbsp;<b>&#8203;</b>', '{{company}}', '{{first_name|&#8203;}}'])
+      expect([label, await issuesWith(text(`<a href="${url}">${label}</a>`))]).toEqual([label, nothing]);
+    expect(await issuesWith({ type: 'BodyButton', props: { id: 'link', label: '{{company}}', href: url, style: {} } })).toEqual(nothing);
+    // A browser ends the first link where the second starts.
+    expect(await issuesWith(text(`<a href="${url}"><a href="https://elsewhere.test/b">Read</a></a>`))).toEqual([[], ['check_link_not_in_email']]);
+    expect(await issuesWith(text(`<a href="${url}">{{first_name|you}}</a>`))).toEqual([[], []]);
+    expect(await issuesWith({ type: 'BodyImage', props: { id: 'link', src: 'https://elsewhere.test/a.png', alt: '', href: url, style: {} } })).toEqual([[], []]);
+    // The link of a header without a logo is empty, but lies over its photo.
+    const look = { logoSource: 'none', logoAlign: 'center', showLine: false, backgroundColor: '#29382F', tintColor: '#152315', strength: 40, logoSize: 48, logoSrc: '', logoAlt: '', lineLogoSrc: '', lineLogoAlt: '', words: '' };
+    for (const [mode, expected] of [['photo', [[], []]], ['color', nothing]] as const) {
+      const masthead = { ...look, mode };
+      revision = await edit(a.id, 'email_1', revision, (design) => {
+        design.email.content = design.email.content.filter((b) => b.props.id !== 'banner');
+        design.email.content.unshift({ type: 'EmailImage', props: { id: 'banner', src: 'https://elsewhere.test/a.png', href: url, style: {}, masthead } });
+      });
+      expect([mode, await issuesWith(text('Hello'))]).toEqual([mode, expected]);
+    }
+  });
+
   it('needs somewhere to get opens and clicks from when emails go through SES', async () => {
     const quiet = await create('win-back-quiet-readers');
     const config = app.get(EmailConfig);
@@ -430,6 +511,19 @@ describe('Automation preflight (e2e)', () => {
     ]);
     await call('EDITOR', 'put', `/${a.id}/emails/email_1`, { expectedRevision: 2, subject: '{{ First_Name }}', preheader: '{{first_name|friend}}' }).expect(200);
     expect(await check(a.id, 3)).toMatchObject({ ready: true });
+    // Nothing to see for a reader without a name.
+    await call('EDITOR', 'put', `/${a.id}/emails/email_1`, { expectedRevision: 3, subject: '{{first_name|\u200b}}', preheader: '{{first_name|\u00ad\u2060}}' }).expect(200);
+    expect(codes(await check(a.id, 4))).toEqual(['subject_required', 'preheader_required']);
+    await call('EDITOR', 'put', `/${a.id}/emails/email_1`, { expectedRevision: 4, subject: 'Hi {{first_name|\u200b}}', preheader: 'Hello' }).expect(200);
+    const revision = await edit(a.id, 'email_2', 5, (design) => {
+      design.email.root.props.layoutVersion = 2;
+      design.email.content = [
+        design.email.content.find((b) => b.type === 'EmailArticleBody')!,
+        { type: 'EmailAddress', props: { id: 'address', style: {} } },
+        { type: 'EmailUnsubscribe', props: { id: 'stop', style: {}, label: '{{first_name|\u200b}}' } },
+      ];
+    });
+    expect((await check(a.id, revision)).issues).toMatchObject([{ code: 'unsubscribe_link_missing', stepId: 'email_2' }]);
   });
 
   it('counts recent signups, who was welcomed, and what replacing the welcome email cancels', async () => {

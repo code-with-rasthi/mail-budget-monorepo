@@ -13,6 +13,7 @@ import {
   visiblePlainText,
   visibleRichText,
   workflowIssue,
+  type EmailLinkCheck,
   type WorkflowIssue,
 } from './workflow-validation.js';
 import type { WorkflowGraph } from './workflow.schemas.js';
@@ -68,13 +69,16 @@ export class AutomationEmailChecksService {
     renderer: { down: boolean },
   ): Promise<CheckedEmail> {
     const content = validateEmailDesign(design, stepId);
-    const links = content.linkChecks.map((link) => ({ ...link, stepId }));
+    const leadsNowhere = (link: EmailLinkCheck) => !['blank', 'unsafe'].includes(link.status) && !isRelative(link.url) && !hasDestination(link.url);
+    const links = content.linkChecks.map((link) => ({ ...link, ...(leadsNowhere(link) ? { status: 'unsafe' as const } : {}), stepId }));
     const issues = [
       ...content.issues,
-      ...links.flatMap((link) => {
+      ...content.linkChecks.flatMap((link) => {
         const path = `blocks.${link.blockId}`;
+        if (content.issues.some((i) => i.path.includes(`${path}.`))) return [];
+        if (leadsNowhere(link)) return invalidLink(stepId, path);
         // The renderer completes these with the dashboard's address, not the website's.
-        return /^[/#]/.test(link.url) && link.status !== 'unsafe' && !content.issues.some((i) => i.path.includes(`${path}.`))
+        return isRelative(link.url) && link.status !== 'unsafe'
           ? workflowIssue('relative_link', 'Use the full address of this link, starting with https://', stepId, path)
           : [];
       }),
@@ -101,7 +105,13 @@ export class AutomationEmailChecksService {
       if (!rendered) return unavailable();
       const { html } = sendableEmail(rendered);
       const visible = html.slice(visibleStart(html));
-      return { issues: legalIssues(visible, stepId, publication.mailingAddress), links, clickable: clickableLinks(visible) };
+      // Before and after, because without its placeholder https://{{company}}/about leads to a host called "about".
+      const allLead = [...anchors(rendered.html), ...anchors(visible)].every(({ href }) => hasDestination(href));
+      return {
+        issues: [...legalIssues(visible, stepId, publication.mailingAddress), ...(allLead ? [] : [invalidLink(stepId, 'email.content')])],
+        links,
+        clickable: clickableLinks(visible),
+      };
     } catch (err) {
       if (err instanceof RenderError) return failed('cannot_render', err.message);
       renderer.down = true;
@@ -126,17 +136,51 @@ export class AutomationEmailChecksService {
 /** What the law wants in every email, looked for in what readers see. */
 function legalIssues(visible: string, stepId: string, mailingAddress: string | null) {
   const issues: WorkflowIssue[] = [];
-  if (mailingAddress && !visibleRichText(visible).includes(visiblePlainText(mailingAddress)))
+  const address = visiblePlainText(mailingAddress ?? ''); // without one, the publication has the issue
+  if (address && !hasWholeAddress(visibleRichText(visible), address))
     issues.push(workflowIssue('address_not_in_email', 'Add the Mailing address block or a Footer to this email', stepId, 'email.content'));
-  const links = [...visible.matchAll(/<a\b[^>]*\shref="\{\{unsubscribe_url\}\}"[^>]*>([\s\S]*?)<\/a>/g)];
-  if (!links.some(([, label]) => visibleRichText(label)))
+  if (!anchors(visible).some(({ href, label }) => href === '{{unsubscribe_url}}' && visibleRichText(label)))
     issues.push(workflowIssue('unsubscribe_link_missing', 'Add an Unsubscribe link to this email', stepId, 'email.content'));
   return issues;
 }
 
-/** As the event consumer records a click on them. */
+/** Not as a part of another address: 1 Main St is not in 11 Main St, 2/1 Main St or 1 Main Street. */
+function hasWholeAddress(text: string, address: string) {
+  const literal = address.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
+  const word = '[\\p{L}\\p{M}\\p{N}]';
+  const joined = `[/\\p{Pd}'’]`;
+  return new RegExp(
+    `(?<!${word}|${word}${joined}|\\p{N}\\.)${literal}(?!${word}|${joined}${word}|\\.\\p{N})`,
+    'u',
+  ).test(text);
+}
+
+const isRelative = (url: string) => /^[/#]/.test(url);
+const invalidLink = (stepId: string, path: string) =>
+  workflowIssue('invalid_link', 'Enter the full address of this link. A placeholder can’t be the website or the email address.', stepId, path);
+
+/** Whether a link has a website or an email address to go to that doesn't depend on a placeholder. */
+function hasDestination(url: string) {
+  if (url === '{{unsubscribe_url}}' || /^tel:/i.test(url)) return true;
+  const recipient = /^mailto:([^?]*)/i.exec(url)?.[1];
+  if (recipient !== undefined) return !/[{}]|%7[bd]/i.test(recipient);
+  return URL.canParse(url) && !!new URL(url).hostname && !/[{}]/.test(new URL(url).hostname);
+}
+
+/** The links of a rendered email with what is inside them. Like in a browser, a link ends where the next one starts. */
+const anchors = (html: string) =>
+  [...html.matchAll(/(<td data-email-masthead="photo"[^>]*>)?<a\b[^>]*\shref="([^"]*)"[^>]*>((?:(?!<\/?(?:a|td)\b)[\s\S])*)/g)].map(
+    ([, photo, href, label]) => ({ href: decodeEntities(href), label, overPhoto: !!photo }),
+  );
+
+const hasPicture = (label: string) =>
+  [...label.matchAll(/<img\b[^>]*\ssrc="([^"]*)"/g)].some(([, src]) => hasDestination(decodeEntities(src)));
+
+/** As the event consumer records a click on them, without those that show nothing to click. */
 const clickableLinks = (visible: string) =>
-  [...visible.matchAll(/<a\b[^>]*\shref="([^"]*)"/g)].flatMap(([, href]) => eligibleLink(decodeEntities(href)) ?? []);
+  anchors(visible).flatMap(({ href, label, overPhoto }) =>
+    overPhoto || hasPicture(label) || visibleRichText(label) ? (eligibleLink(href) ?? []) : [],
+  );
 
 /** A check for clicks that no click on the email could ever answer. */
 function clickIssues(graph: WorkflowGraph, emails: ReadonlyMap<string, CheckedEmail>) {

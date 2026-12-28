@@ -10,7 +10,7 @@ import { PublinnPlansService } from '../publinn-plans/publinn-plans.service.js';
 import { ENABLED_TRIGGERS } from './automations.service.js';
 import { WorkflowLinksService, type StepLink } from './workflow-links.service.js';
 import { WorkflowReferencesService } from './workflow-references.service.js';
-import { validateTriggerAvailability, workflowIssue, type WorkflowIssue } from './workflow-validation.js';
+import { validateTriggerAvailability, visiblePlainText, workflowIssue, type WorkflowIssue } from './workflow-validation.js';
 import type { TriggerType, WorkflowGraph } from './workflow.schemas.js';
 
 type Tx = Prisma.TransactionClient;
@@ -92,7 +92,7 @@ export class AutomationReadinessService {
     const sender = await this.senders.senderFor(publicationId, tx);
     if (!sender.name.trim() || !address.safeParse(sender.address).success)
       issues.push(workflowIssue('sender_required', 'Set a sender name and address in the email settings'));
-    if (!mailingAddress?.trim())
+    if (!visiblePlainText(mailingAddress ?? ''))
       issues.push(workflowIssue('mailing_address_required', 'Add your mailing address. The law requires it in every email.'));
     const paused = await this.plans.emailsPaused(publicationId, tx);
     if (paused) issues.push(workflowIssue('emails_paused', paused));
