@@ -40,9 +40,11 @@ The API is on another host, so the browser never calls it with the session. The 
 
 ## The paywall and My account
 
-The published website shows the paywall saved in **Globals → Article Page**. Text the owner wrote is shown exactly as they wrote it, also when it names a price. Our untouched sample text is replaced, field by field, with the real plan's name, price and free days (`isPaidSample` in `article-paywall.ts`; when you change a sample, add the old one to `EARLIER_SAMPLES`, because the editor saves samples into websites). Our own text doesn't promise "Cancel any time" until readers can cancel by themselves. "Unlock now" opens the plan screen, then Stripe, then the article.
+The published website shows the paywall saved in **Globals → Article Page**. Text the owner wrote is shown exactly as they wrote it, also when it names a price. Our untouched sample text is replaced, field by field, with the real plan's name, price and free days (`isPaidSample` in `article-paywall.ts`; when you change a sample, add the old one to `EARLIER_SAMPLES`, because the editor saves samples into websites). Our own text doesn't say "Cancel any time" yet, although readers can now cancel by themselves. "Unlock now" opens the plan screen, then Stripe, then the article.
 
-`/my-account` shows the reader's real details with the owner's layout. They can sign out and stop emails there. Cancelling a paid plan is not built yet, so there is no button for it.
+`/my-account` shows the reader's real details with the owner's layout. They can sign out and stop emails there. A reader with a plan sees its name, the price **they** pay, the status and the next date, with "Update card" and "Cancel plan". How these work is in [reader-payments.md](reader-payments.md#readers-managing-their-plan). A Paid reader without a plan was given access by the owner and has no buttons.
+
+In the website **header**, buttons and menu items that ask people to subscribe are left out for Paid readers (`isSubscribeLink` in `apps/web/src/puck/website/subscribe-link.ts`): links to `#subscribe` or `/subscribe`, or with the word "subscribe". The server makes each page for one visitor and sends it with `no-store`. Only the website's content is cached, never who is signed in.
 
 ## Not used any more
 

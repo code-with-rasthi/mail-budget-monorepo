@@ -7,11 +7,12 @@ import { resolveSiteBlockStyle, resolveSitePaint } from "@/puck/website/site-app
 import { BlockFrame } from "@/puck/website/widgets";
 import { signOutReader, stopEmails } from "@/lib/reader-sign-in";
 import { accountDetails } from "@/sites/reader-account";
+import { PlanActions } from "@/sites/plan-actions";
 import { SignInForm } from "@/sites/sign-in-form";
 import { InspectorSection } from "./inspector-section";
 import { ColorMenuField } from "./color-picker";
 import { Numeric, TextField } from "./style-inspector";
-import { ACCOUNT_PANEL, type AccountPanelProps, type AccountPreviewState } from "./my-account-model";
+import { ACCOUNT_PANEL, currentLabels, type AccountPanelProps, type AccountPreviewState } from "./my-account-model";
 import { SIGN_IN_FORM, signInModalFromHeader, type SignInFormProps } from "./sign-in-modal-model";
 import shell from "./editor-shell.module.css";
 import styles from "./my-account.module.css";
@@ -32,11 +33,11 @@ export function AccountPreviewSwitch({ value, onChange }: {
   );
 }
 
-function AccountPanel({ id, name, style, labels, design, puck }: AccountPanelProps & {
+function AccountPanel({ id, name, style, labels: savedLabels, design, puck }: AccountPanelProps & {
   id: string;
   puck: PuckContext;
 }) {
-  const { account, accountTier, parts, previewSignedOutAccount, published, publicationSlug } = useWebsiteEnvironment();
+  const { account, accountTier, parts, previewSignedOutAccount, published, publicationName, publicationSlug } = useWebsiteEnvironment();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const appearance = useSiteAppearance();
@@ -51,6 +52,7 @@ function AccountPanel({ id, name, style, labels, design, puck }: AccountPanelPro
     );
   }
   const colors = appearance ? resolveSitePaint(design, appearance) : design;
+  const labels = currentLabels(savedLabels);
   const paid = accountTier === "paid";
   const details = account ? accountDetails(account) : { plan: paid ? "Paid" : "Free", status: "Active" };
   const subscribed = account?.subscribed ?? true;
@@ -97,8 +99,11 @@ function AccountPanel({ id, name, style, labels, design, puck }: AccountPanelPro
             <div><dt>{labels.plan}</dt><dd>{details.plan}</dd></div>
             <div><dt>{labels.status}</dt><dd>{details.status}</dd></div>
           </dl>
-          {/* Readers can't cancel here yet, so a real one gets no button that does nothing. */}
-          {paid && !account && <button type="button" disabled className={styles.action}>{labels.cancel}</button>}
+          {account?.plan && <PlanActions plan={account.plan} labels={labels} publicationName={publicationName} />}
+          {paid && !account && <div className={styles.planActions}>
+            <button type="button" disabled className={styles.action}>{labels.updateCard}</button>
+            <button type="button" disabled className={styles.action}>{labels.cancel}</button>
+          </div>}
         </section>
         <section className={styles.row}>
           <div>
@@ -137,7 +142,8 @@ export function accountPageConfig(website: Config): Config {
 const labelFields = [
   ["profile", "Profile heading"], ["name", "Name"], ["email", "Email address"],
   ["subscription", "Subscription heading"], ["plan", "Plan"], ["status", "Status"],
-  ["emails", "Email updates heading"], ["unsubscribe", "Unsubscribe"], ["cancel", "Cancel paid plan"],
+  ["updateCard", "Update card"], ["cancel", "Cancel plan"],
+  ["emails", "Email updates heading"], ["unsubscribe", "Unsubscribe"],
   ["signOut", "Sign out"],
 ] as const;
 
@@ -145,7 +151,8 @@ export function AccountPanelSettings({ panel, onChange }: {
   panel: AccountPanelProps;
   onChange: (patch: Partial<AccountPanelProps>) => void;
 }) {
-  const { labels, design } = panel;
+  const { design } = panel;
+  const labels = currentLabels(panel.labels);
   const edit = (patch: Partial<AccountPanelProps["design"]>) => onChange({ design: { ...design, ...patch } });
   return (
     <>
