@@ -415,7 +415,7 @@ describe('Automation drafts, emails and copies (e2e)', () => {
     expect((await call('EDITOR', 'get', `/${a.id}`).expect(200)).body.revision).toBe(revision);
   });
 
-  it('copies the variant of a paid post that readers got, and asks when they got different ones', async () => {
+  it('asks which version of a paid post to copy when it was sent in two', async () => {
     const a = await create('welcome-new-readers');
     const paragraph = (id: string, text: string) => ({ type: 'BodyText', props: { id, style: {}, html: `<p>${text}</p>` } });
     const body = { root: { props: {} }, content: [paragraph('p1', 'Free start.'), paragraph('p2', 'Paid words. '.repeat(20)), paragraph('p3', 'Paid ending.')] };
@@ -427,21 +427,23 @@ describe('Automation drafts, emails and copies (e2e)', () => {
       if (res.status === 201) revision = res.body.revision;
       return res;
     };
-    const mixed = await paid({ audience: 'EVERYONE' });
-    const toFree = await paid({ audience: 'FREE' });
-    const toPaid = await paid({ audience: 'PAID' });
+    // The audience doesn't say who got which: a reader's plan is read when the email leaves.
+    const [mixed, toFree, toPaid] = [await paid({ audience: 'EVERYONE' }), await paid({ audience: 'FREE' }), await paid({ audience: 'PAID' })];
     // Sent before free readers got only the opening.
     const older = await paid({ audience: 'EVERYONE', lockedHtml: null });
 
-    const asked = await copy(mixed);
-    expect(asked.status).toBe(422);
-    expect(asked.body).toMatchObject({ code: 'variant_required', fieldErrors: [{ path: 'source.variant' }], details: { variants: ['FULL', 'OPENING'] } });
+    for (const id of [mixed, toFree, toPaid]) {
+      const asked = await copy(id);
+      expect(asked.status).toBe(422);
+      expect(asked.body).toMatchObject({ code: 'variant_required', fieldErrors: [{ path: 'source.variant' }], details: { variants: ['FULL', 'OPENING'] } });
+    }
     for (const [id, variant, sent] of [
       [mixed, 'FULL', 'FULL'],
       [mixed, 'OPENING', 'OPENING'],
-      [toFree, undefined, 'OPENING'],
-      [toPaid, undefined, 'FULL'],
+      [toFree, 'FULL', 'FULL'],
+      [toPaid, 'OPENING', 'OPENING'],
       [older, undefined, 'FULL'],
+      [older, 'FULL', 'FULL'],
     ] as const) {
       const res = await copy(id, variant);
       expect(res.status).toBe(201);
@@ -452,8 +454,12 @@ describe('Automation drafts, emails and copies (e2e)', () => {
       expect(html.includes('The rest of this story is for paid subscribers.')).toBe(sent === 'OPENING');
       if (sent === 'OPENING') expect(JSON.stringify(res.body)).not.toContain('Paid ending.');
     }
-    expect((await copy(toFree, 'FULL')).body.code).toBe('variant_unavailable');
-    expect((await copy(toPaid, 'OPENING')).body.code).toBe('variant_unavailable');
+    const refused = await copy(older, 'OPENING');
+    expect(refused.status).toBe(422);
+    expect(refused.body).toMatchObject({ code: 'variant_unavailable', details: { variants: ['FULL'] } });
+    const unknown = await copy(mixed, 'HALF');
+    expect(unknown.status).toBe(400);
+    expect(unknown.body.code).toBe('validation_failed');
 
     // Edits and copies of the paid content stay marked.
     const mark = { variant: 'FULL', paidPost: true };

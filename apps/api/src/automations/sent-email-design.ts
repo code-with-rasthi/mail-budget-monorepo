@@ -35,9 +35,11 @@ function firstNameAsText(html: string, blockId: string): string {
   });
 }
 
+/** Post blocks keep their rich text in `html`, newsletter blocks in `inlineContent.html`. */
 function withFirstNameText(block: PuckBlock): PuckBlock {
   const { id, html, inlineContent } = block.props as PuckBlock['props'] & { html?: unknown; inlineContent?: { html?: unknown } };
-  if (typeof html === 'string') return { ...block, props: { ...block.props, html: firstNameAsText(html, id) } };
+  if (block.type !== 'EmailText' && block.type !== 'EmailHeading')
+    return typeof html === 'string' ? { ...block, props: { ...block.props, html: firstNameAsText(html, id) } } : block;
   if (typeof inlineContent?.html !== 'string') return block;
   return { ...block, props: { ...block.props, inlineContent: { ...inlineContent, html: firstNameAsText(inlineContent.html, id) } } };
 }

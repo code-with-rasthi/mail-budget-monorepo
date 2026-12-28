@@ -43,8 +43,8 @@ export const saveEmailSchema = body({
 export type SaveEmailInput = z.infer<typeof saveEmailSchema>;
 
 const emailSourceSchema = z.discriminatedUnion('type', [
-  // The id is from /options?kind=sent_emails. `variant` chooses between the whole post and
-  // the opening that free readers got, when a paid post went to both.
+  // The id is from /options?kind=sent_emails. `variant` chooses the whole post or
+  // its opening, and is needed when a paid post was sent in those two versions.
   z.strictObject({ type: z.literal('SENT_EMAIL'), id, variant: z.enum(['FULL', 'OPENING']).optional() }),
   z.strictObject({ type: z.literal('TEMPLATE'), id }),
   z.strictObject({ type: z.literal('STARTER'), id: z.enum(EMAIL_STARTER_KEYS) }),

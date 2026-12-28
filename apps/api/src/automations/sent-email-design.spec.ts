@@ -114,11 +114,11 @@ describe('sentEmailDesign with the real renderer', () => {
     const personal: PuckDocument = {
       root: { props: {} },
       content: [
-        { type: 'BodyText', props: { id: "t'1", style: {}, html: `<p>Hello ${field('t%271', 'dear &lt;Tea&gt; &amp; {Co}')}! Bye ${field('t%271', 'x', 'Again')}, ${field('elsewhere', 'x', 'Words')}.</p>` } },
+        { type: 'BodyText', props: { id: "t'1", style: {}, html: `<p>Hello ${field('t%271', 'dear &lt;Tea&gt; &amp; {Co}')}! Bye ${field('t%271', 'x', 'Again')}, ${field('elsewhere', 'x', 'Words')}.</p>`, inlineContent: { html: 'Unused' } } },
       ],
     };
     const email = layout({ layoutVersion: 2 }, [
-      { type: 'EmailHeading', props: { id: 'head', style: {}, text: 'Hey', inlineContent: { html: `Hey ${field('head', '')}` } } },
+      { type: 'EmailHeading', props: { id: 'head', style: {}, text: 'Hey', html: 'Unused', inlineContent: { html: `Hey ${field('head', '')}` } } },
       articleBody(),
       footer,
     ]);

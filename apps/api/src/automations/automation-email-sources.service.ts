@@ -4,7 +4,7 @@ import { AssetsService } from '../assets/assets.service.js';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
 import type { PuckDocument } from '../documents/puck-document.js';
-import type { PostAudience, Prisma } from '../generated/prisma/client.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { lockedEmailBody } from '../posts/post-opening.js';
 import { byline } from '../posts/post-rules.js';
 import type { EmailSource } from './automation-drafts.schemas.js';
@@ -107,7 +107,7 @@ export class AutomationEmailSourcesService {
   private async sentEmail(tx: Tx, publicationId: string, source: SentEmailSource): Promise<LoadedEmail> {
     const send = await tx.emailSend.findFirst({
       where: { id: source.id, publicationId, ...SENT_EMAIL },
-      select: { audience: true, subject: true, previewText: true, postVersionId: true, plan: { select: { templateVersionId: true } } },
+      select: { subject: true, previewText: true, postVersionId: true, plan: { select: { templateVersionId: true } } },
     });
     if (!send) throw notFound();
     const version = send.postVersionId
@@ -118,7 +118,7 @@ export class AutomationEmailSourcesService {
       : null;
     if (!version) throw unavailable();
     const hasOpening = !!(await tx.emailSend.count({ where: { id: source.id, lockedHtml: { not: null } } }));
-    const variant = sentVariant(hasOpening ? send.audience : null, source.variant);
+    const variant = chooseVariant(hasOpening, source.variant);
 
     const templateVersion =
       !version.emailLayout && send.plan?.templateVersionId
@@ -170,17 +170,15 @@ export class AutomationEmailSourcesService {
   }
 }
 
-/** `audience` is null when every reader got the whole post, as in NewslettersService.deliver. */
-function sentVariant(audience: PostAudience | null, asked: SentEmailSource['variant']) {
-  if (audience === 'EVERYONE') {
-    if (asked) return asked;
-    const message = 'Paid readers got the whole post and free readers got its opening. Choose which one to copy.';
+/** A paid post was sent in two versions when it has an opening for free readers (`lockedHtml`). */
+function chooseVariant(hasOpening: boolean, asked: SentEmailSource['variant']) {
+  if (hasOpening && !asked) {
+    const message = 'This paid post was sent in two versions: the whole post and its opening. Choose a version to copy.';
     throw apiError(422, 'variant_required', message, [{ path: 'source.variant', message }], { variants: ['FULL', 'OPENING'] });
   }
-  const sent = audience === 'FREE' ? 'OPENING' : 'FULL';
-  if (asked && asked !== sent) {
-    const message = sent === 'FULL' ? 'Everyone got the whole post in this email.' : 'Everyone got only the opening in this email.';
-    throw apiError(422, 'variant_unavailable', message, [{ path: 'source.variant', message }], { variants: [sent] });
+  if (!hasOpening && asked === 'OPENING') {
+    const message = 'This email was sent in one version only: the whole post.';
+    throw apiError(422, 'variant_unavailable', message, [{ path: 'source.variant', message }], { variants: ['FULL'] });
   }
-  return sent;
+  return asked ?? 'FULL';
 }
