@@ -20,7 +20,7 @@ import { InspectorFields } from "@/components/editor/responsive-inspector";
 import type { ComponentType, CSSProperties, ReactNode } from "react";
 import { Render, type Config, type Fields } from "@puckeditor/core";
 import { BlockFrame, CarouselWidget, MenuWidget, PostsWidget, SubscribeWidget } from "./widgets";
-import { useSiteAppearance, useWebsiteEnvironment, WebsiteEnvironmentContext } from "./environment";
+import { useHiddenLink, useSiteAppearance, useWebsiteEnvironment, WebsiteEnvironmentContext } from "./environment";
 import {
   accountWidgetProps,
   defaultCarousel,
@@ -264,7 +264,7 @@ function SharedPart({ part, placement }: { part: "header" | "footer"; placement:
           Edit global {part} ↗
         </button>
       )}
-      <WebsiteEnvironmentContext.Provider value={{ ...env, renderingPart: true }}>
+      <WebsiteEnvironmentContext.Provider value={{ ...env, renderingPart: part }}>
         <Render config={websiteConfig} data={data} />
       </WebsiteEnvironmentContext.Provider>
     </>
@@ -718,24 +718,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           url: "#latest",
         }),
       },
-      render: ({ icon, iconStyle, hover, ...props }) => (
-        <BlockFrame {...props} buttonHover={hover} className={styles.buttonFrame}>
-          <WebsiteLink
-            className={styles.button}
-            href={props.style.url}
-            pageId={props.pageId}
-            newTab={props.newTab}
-            editing={props.puck.isEditing}
-            ariaLabel={
-              props.style.label === "↗" || !props.style.label?.trim()
-                ? `${props.name}${props.newTab ? " (opens in a new tab)" : ""}`
-                : undefined
-            }
-          >
-            <ButtonContent label={props.style.label} icon={icon} iconStyle={iconStyle} />
-          </WebsiteLink>
-        </BlockFrame>
-      ),
+      render: LinkButton,
     },
     Account: {
       label: "Account",
@@ -1326,6 +1309,29 @@ export const websiteConfig: typeof baseWebsiteConfig = {
     }];
   })) as unknown as typeof baseWebsiteConfig.components,
 };
+
+function LinkButton({ icon, iconStyle, hover, ...props }: Parameters<Config<WebsiteProps>["components"]["Button"]["render"]>[0]) {
+  const hidden = useHiddenLink();
+  if (hidden({ label: props.style.label, href: props.style.url })) return <></>;
+  return (
+    <BlockFrame {...props} buttonHover={hover} className={styles.buttonFrame}>
+      <WebsiteLink
+        className={styles.button}
+        href={props.style.url}
+        pageId={props.pageId}
+        newTab={props.newTab}
+        editing={props.puck.isEditing}
+        ariaLabel={
+          props.style.label === "↗" || !props.style.label?.trim()
+            ? `${props.name}${props.newTab ? " (opens in a new tab)" : ""}`
+            : undefined
+        }
+      >
+        <ButtonContent label={props.style.label} icon={icon} iconStyle={iconStyle} />
+      </WebsiteLink>
+    </BlockFrame>
+  );
+}
 
 function AccountButton({
   signInLabel, accountLabel, iconOnly, icon, iconStyle, hover, ...props

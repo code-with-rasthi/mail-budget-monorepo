@@ -44,6 +44,8 @@ The published website shows the paywall saved in **Globals → Article Page**. T
 
 `/my-account` shows the reader's real details with the owner's layout. They can sign out and stop emails there. A reader with a plan sees its name, the price **they** pay, the status and the next date, with "Update card" and "Cancel plan". How these work is in [reader-payments.md](reader-payments.md#readers-managing-their-plan). A Paid reader without a plan was given access by the owner and has no buttons.
 
+In the website **header**, buttons and menu items that ask people to subscribe are left out for Paid readers (`isSubscribeLink` in `apps/web/src/puck/website/subscribe-link.ts`): links to `#subscribe` or `/subscribe`, or with the word "subscribe". The server makes each page for one visitor and sends it with `no-store`. Only the website's content is cached, never who is signed in.
+
 ## Not used any more
 
 `publications.paywall_preview` was the old "Paywall preview" switch in Email settings. It has no effect. The API still accepts it, so older open dashboards keep working; the field and column can be removed in a later release.
