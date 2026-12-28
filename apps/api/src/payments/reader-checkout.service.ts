@@ -220,7 +220,7 @@ export class ReaderCheckoutService {
   }
 
   /** Where readers see this website: its own domain once verified, else its free address. */
-  private async siteOrigin({ id, slug }: Site) {
+  async siteOrigin({ id, slug }: Pick<Site, 'id' | 'slug'>) {
     const own = await this.prisma.domain.findFirst({
       where: { publicationId: id, purpose: 'WEBSITE', status: 'VERIFIED' },
       orderBy: { verifiedAt: 'asc' },
