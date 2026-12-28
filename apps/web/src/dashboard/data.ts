@@ -53,25 +53,6 @@ export const DEFAULT_EMAIL_TEMPLATE_ID = "aera-newsletter";
 
 const templates: DashboardTemplate[] = [
   {
-    id: "journia",
-    publicationId: null,
-    name: "Journia",
-    kind: "Web",
-    style: "editorial",
-    description: "Template 8. Thoughtful stories, navy sections, and a warm newsletter library.",
-    preview: { image: "/templates/journia/signup-architecture.png", href: "/templates/journia" },
-    collection: "Editorial",
-    tags: ["Newsletter", "Blog"],
-  },
-  {
-    id: "journia-newsletter",
-    publicationId: null,
-    name: "Journia Newsletter",
-    kind: "Newsletter",
-    style: "editorial",
-    description: "Template 8. Three illustrated stories and a thoughtful note to keep.",
-  },
-  {
     id: "cloudline",
     publicationId: null,
     name: "Cloudline",

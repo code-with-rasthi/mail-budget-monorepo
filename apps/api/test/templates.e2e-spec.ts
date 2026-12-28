@@ -115,7 +115,6 @@ describe('Templates (e2e)', () => {
         'aera-newsletter',
         'avenue-newsletter',
         'forma-newsletter',
-        'journia-newsletter',
         'logoipsum-newsletter',
       ]);
       expect(res.body.items[0]).not.toHaveProperty('design');
@@ -132,17 +131,17 @@ describe('Templates (e2e)', () => {
       ).toContain('EmailSection');
     });
 
-    it.each(['logoipsum', 'journia'])('creates a post with its own copy of the %s newsletter', async (key) => {
+    it('creates a post with its own copy of the Logoipsum newsletter', async () => {
       const { body } = await as(dee).get('/v1/templates?kind=email').expect(200);
       const logoipsum = body.items.find(
-        (t: { catalogKey: string }) => t.catalogKey === `${key}-newsletter`,
+        (t: { catalogKey: string }) => t.catalogKey === 'logoipsum-newsletter',
       );
       const design = await as(dee)
         .get(`/v1/templates/${logoipsum.id}`)
         .expect(200);
       const post = await as(dee)
         .post(`${base}/posts`, {
-          title: `${key} sample issue`,
+          title: 'Logoipsum issue',
           emailTemplateId: logoipsum.id,
         })
         .expect(201);
