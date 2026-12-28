@@ -102,8 +102,31 @@
   text-align: left;
 }
 
-.details + .action {
+.planActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
   margin-top: 16px;
+}
+
+.planNote {
+  margin: 16px 0 0;
+}
+
+.confirm {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--account-divider);
+  border-radius: var(--account-button-radius);
+}
+
+.confirm p {
+  margin: 0 0 4px;
+}
+
+.confirm p:focus {
+  outline: none;
 }
 
 @container (max-width: 430px) {

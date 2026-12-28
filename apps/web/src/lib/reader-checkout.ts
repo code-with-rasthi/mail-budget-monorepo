@@ -1,4 +1,7 @@
 import { API_URL, ApiError } from "./api";
+import { money } from "./money.ts";
+
+export { money };
 
 export const PLAN_PATH = "/subscribe/plan";
 export const DONE_PATH = "/subscribe/done";
@@ -121,13 +124,6 @@ export const startCheckout = async (
 
 export const isPaid = async (slug: string, token: string) =>
   (await send<{ paid: boolean }>(slug, "/checkout/status", { token })).paid;
-
-export const money = (cents: number) =>
-  new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: cents % 100 ? 2 : 0,
-  }).format(cents / 100);
 
 /** "Yearly", with what it really saves compared with twelve months. */
 export function yearlyLabel({ monthlyCents, yearlyCents }: Pick<PlanForSale, "monthlyCents" | "yearlyCents">) {
