@@ -29,6 +29,6 @@ import { SubscriberTransfersService } from './subscriber-transfers.service.js';
     SubscriberOnboardingService,
     SubscriberTransfersService,
   ],
-  exports: [UnsubscribeTokens],
+  exports: [SubscribersService, UnsubscribeTokens],
 })
 export class SubscribersModule {}
