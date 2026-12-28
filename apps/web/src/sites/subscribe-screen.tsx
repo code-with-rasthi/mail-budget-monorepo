@@ -13,6 +13,7 @@ import {
 } from "@/lib/reader-checkout";
 import { STEP_PATHS, type SubscribeStep } from "./subscribe-steps";
 import { EmailLinkForm, SignInScreen } from "./sign-in-screen";
+import type { ReaderAccount } from "./reader-account";
 import type { PublicSite } from "./site-api";
 import { siteLook } from "./site-look";
 import { SiteEnvironment } from "./site-view";
@@ -30,12 +31,12 @@ const Tick = () => (
 );
 
 /** A screen of ours inside someone's website: their header, colours and fonts around it. */
-export function SubscribeScreen({ site, step, signedIn }: { site: PublicSite; step: SubscribeStep; signedIn: boolean }) {
+export function SubscribeScreen({ site, step, reader }: { site: PublicSite; step: SubscribeStep; reader: ReaderAccount | null }) {
   const { pages, parts } = site.website;
   const look = useMemo(() => siteLook({ header: parts.header, pages }), [parts.header, pages]);
   const home = pages.find(({ path }) => path === "/")?.data.root.props as Partial<WebsiteRoot> | undefined;
   return (
-    <SiteEnvironment site={site} pagePath={STEP_PATHS[step]}>
+    <SiteEnvironment site={site} pagePath={STEP_PATHS[step]} reader={reader}>
       <main
         className={css.site}
         aria-label={site.publication.name}
@@ -48,7 +49,7 @@ export function SubscribeScreen({ site, step, signedIn }: { site: PublicSite; st
           <Render config={websiteConfig} data={HEADER} />
           <div className={css.screen}>
             {step === "plan" && <ChoosePlan slug={site.publication.slug} />}
-            {step === "done" && <Done slug={site.publication.slug} name={site.publication.name} signedIn={signedIn} />}
+            {step === "done" && <Done slug={site.publication.slug} name={site.publication.name} signedIn={reader !== null} />}
             {step === "sign-in" && <SignInScreen slug={site.publication.slug} name={site.publication.name} />}
           </div>
         </WebsitePageFrame>

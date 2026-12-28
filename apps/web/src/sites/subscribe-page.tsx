@@ -22,5 +22,5 @@ export async function SubscribePage({ params, step }: { params: Params; step: Su
   const { site } = result;
   if (site.redirectTo)
     permanentRedirect(`https://${site.redirectTo}${STEP_PATHS[step]}`);
-  return <SubscribeScreen site={site} step={step} signedIn={(await currentReader(site.publication.slug)) !== null} />;
+  return <SubscribeScreen site={site} step={step} reader={await currentReader(site.publication.slug)} />;
 }
