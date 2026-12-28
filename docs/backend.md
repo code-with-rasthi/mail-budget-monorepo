@@ -275,6 +275,28 @@ Notification rules:
 
 Treat authored HTML/CSS as untrusted stored content. Retain the empty iframe sandbox and fixed CSP in public rendering, and never execute it on the server or feed it into the email renderer. Do not add an allow-scripts switch. HTML/CSS bounds and document validation must be enforced server-side as well as in the local prototype.
 
+## Automations
+
+Email workflows. What exists so far: the catalog, drafts, their emails, and copies. Nothing here turns an automation on, queues or sends an email. Values that need runs or deliveries are `null` with `unavailableReason`, never zero.
+
+| Route (under `/v1/publications/:publicationId/automations`) | Permission           | What it does                                                                 |
+| ----------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------- |
+| `GET /`                                                     | `analytics.read`     | Automations, last changed first, with a cursor; counts by state              |
+| `GET /catalog`, `GET /options`                              | `publication.update` | Goals, triggers, limits and capabilities; choices for the editor             |
+| `POST /`                                                    | `publication.update` | New draft: `name`, optional `starterKey`. Needs `Idempotency-Key`            |
+| `GET /:id`, `PATCH /:id`                                    | `publication.update` | Graph, schedule, problems and email summaries; rename                        |
+| `PUT /:id/draft`                                            | `publication.update` | Save the graph                                                               |
+| `GET` and `PUT /:id/emails/:stepId`                         | `publication.update` | One email: save a `design`, or only `subject` and `preheader`                |
+| `POST /:id/emails/:stepId/copy`                             | `publication.update` | Fill the step from `source: { type, id }`                                    |
+| `POST /:id/copy`                                            | `publication.update` | A separate automation with its own emails. Needs `Idempotency-Key`           |
+
+- **Revisions.** Every edit sends `expectedRevision`, the automation's `revision` it was based on, and gets the new one back. A stale edit gets 409 `version_conflict` with `details.currentRevision`, and nothing is saved.
+- **Emails.** A save adds a row to `automation_email_revisions` and points the step at it. Rows are never changed. The subject and preview text live in `design.email.root.props`. A graph may only use an `emailRevisionId` saved for the same step of the same automation; otherwise 422 `invalid_email_revision`.
+- **Drafts** may be unfinished: `issues` lists what is still missing, with `stepId` and `path`. An unknown step type, a duplicate step ID or an unsafe link is refused with 400 (`invalid_workflow`, `invalid_email`).
+- **Copy sources.** `SENT_EMAIL` (an ID from `/options?kind=sent_emails`), `TEMPLATE`, `STARTER` and `AUTOMATION_EMAIL` (an `emailRevisionId`). The copy is detached. A sent email is rebuilt from the snapshot and layout that were sent, with the post's title, byline, date and pictures written in as normal blocks and without the "Read online" link. When the layout was not kept, the answer is 422 `source_unavailable`. The sent HTML is never returned.
+- **`Idempotency-Key`** (1 to 200 characters, no spaces) belongs to one person and one operation. The same request again gets the first answer, even if the automation changed since. The same key with another request gets 409 `idempotency_mismatch`. A refused request leaves the key free. `runCommand` in `src/automations/automation-commands.ts` does this for any command.
+- **An automation's copy** is off when the original was ever turned on, otherwise a draft. It has no history.
+
 ## External sharing references
 
 Article share controls open provider share dialogs for the current public article URL; they do not post from the user's account automatically. Production public metadata must be available to link crawlers. Provider references: [X Web Intent](https://developer.x.com/en/docs/x-for-websites/tweet-button/guides/web-intent), [LinkedIn Share plugin](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/plugins/share-plugin), [Facebook Share button](https://developers.facebook.com/docs/plugins/share-button/). Recheck provider behavior during deployment.

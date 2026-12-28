@@ -1,16 +1,53 @@
-import { Controller, Get, Header, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, Headers, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import {
   CurrentMembership,
   RequirePermission,
   type Membership,
 } from '../access/access.decorators.js';
+import type { PageQuery } from '../common/pagination.js';
+import { uuidParam } from '../members/members.schemas.js';
+import {
+  copyAutomationSchema,
+  copyEmailSchema,
+  createAutomationSchema,
+  listAutomationsSchema,
+  renameAutomationSchema,
+  saveDraftSchema,
+  saveEmailSchema,
+  type CopyAutomationInput,
+  type CopyEmailInput,
+  type CreateAutomationInput,
+  type RenameAutomationInput,
+  type SaveDraftInput,
+  type SaveEmailInput,
+} from './automation-drafts.schemas.js';
+import { AutomationDraftsService } from './automation-drafts.service.js';
 import { AutomationsService } from './automations.service.js';
-import { optionsQuerySchema, type OptionsQuery } from './workflow.schemas.js';
+import { optionsQuerySchema, stepIdSchema, type OptionsQuery } from './workflow.schemas.js';
 
 @Controller('publications/:publicationId/automations')
 @RequirePermission('publication.update')
 export class AutomationsController {
-  constructor(private readonly automations: AutomationsService) {}
+  constructor(
+    private readonly automations: AutomationsService,
+    private readonly drafts: AutomationDraftsService,
+  ) {}
+
+  @Get()
+  @RequirePermission('analytics.read')
+  @Header('Cache-Control', 'private, no-store')
+  list(@CurrentMembership() m: Membership, @Query({ schema: listAutomationsSchema }) query: PageQuery) {
+    return this.drafts.list(m.publicationId, query);
+  }
+
+  @Post()
+  create(
+    @CurrentMembership() m: Membership,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body({ schema: createAutomationSchema }) body: CreateAutomationInput,
+  ) {
+    return this.drafts.create(m, key, body);
+  }
 
   @Get('catalog')
   @Header('Cache-Control', 'private, no-store')
@@ -25,5 +62,69 @@ export class AutomationsController {
     @Query({ schema: optionsQuerySchema }) query: OptionsQuery,
   ) {
     return this.automations.options(m, query);
+  }
+
+  @Get(':automationId')
+  @Header('Cache-Control', 'private, no-store')
+  get(@CurrentMembership() m: Membership, @Param('automationId', { schema: uuidParam }) id: string) {
+    return this.drafts.get(m.publicationId, id);
+  }
+
+  @Patch(':automationId')
+  rename(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Body({ schema: renameAutomationSchema }) body: RenameAutomationInput,
+  ) {
+    return this.drafts.rename(m, id, body);
+  }
+
+  @Put(':automationId/draft')
+  saveDraft(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Body({ schema: saveDraftSchema }) body: SaveDraftInput,
+  ) {
+    return this.drafts.saveDraft(m, id, body);
+  }
+
+  @Post(':automationId/copy')
+  copy(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body({ schema: copyAutomationSchema }) body: CopyAutomationInput,
+  ) {
+    return this.drafts.copy(m, id, key, body);
+  }
+
+  @Get(':automationId/emails/:stepId')
+  @Header('Cache-Control', 'private, no-store')
+  getEmail(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Param('stepId', { schema: stepIdSchema }) stepId: string,
+  ) {
+    return this.drafts.getEmail(m.publicationId, id, stepId);
+  }
+
+  @Put(':automationId/emails/:stepId')
+  saveEmail(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Param('stepId', { schema: stepIdSchema }) stepId: string,
+    @Body({ schema: saveEmailSchema }) body: SaveEmailInput,
+  ) {
+    return this.drafts.saveEmail(m, id, stepId, body);
+  }
+
+  @Post(':automationId/emails/:stepId/copy')
+  copyEmail(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Param('stepId', { schema: stepIdSchema }) stepId: string,
+    @Body({ schema: copyEmailSchema }) body: CopyEmailInput,
+  ) {
+    return this.drafts.copyEmail(m, id, stepId, body);
   }
 }

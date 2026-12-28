@@ -48,6 +48,10 @@ const ENABLED_TRIGGERS: ReadonlySet<TriggerType> = new Set();
 const TRACKED_LINK_LOOKBACK_DAYS = 90;
 const MAX_TRACKED_LINK_BATCHES = 10;
 const DAY_MS = 86_400_000;
+/** Sends that reached at least one reader: what "My emails" offers. */
+export const SENT_EMAIL = {
+  OR: [{ status: 'SENT' }, { sentCount: { gt: 0 } }],
+} satisfies Prisma.EmailSendWhereInput;
 const uuidCheck = z.uuid();
 const sha256Hex = /^[0-9a-f]{64}$/;
 
@@ -58,6 +62,15 @@ function decodeUuidCursor<K extends string>(cursor: string, keys: readonly K[], 
   const decoded = decodeCursor(cursor, keys);
   if (!uuidCheck.safeParse(decoded[idKey]).success) throw invalidCursor();
   return decoded;
+}
+
+/** For lists ordered by a time and then the id, newest first. */
+export function beforeCursor<K extends string>(cursor: string | undefined, key: K) {
+  if (!cursor) return {};
+  const after = decodeUuidCursor(cursor, [key, 'id'], 'id') as Record<string, string>;
+  const at = new Date(after[key]);
+  if (Number.isNaN(at.getTime())) throw invalidCursor();
+  return { AND: [{ OR: [{ [key]: { lt: at } }, { [key]: at, id: { lt: after.id } }] }] };
 }
 
 function namePageWhere(publicationId: string, query: OptionsQuery) {
@@ -229,18 +242,12 @@ export class AutomationsService {
   }
 
   private async sentEmailOptions(publicationId: string, query: OptionsQuery) {
-    const after = query.cursor ? decodeUuidCursor(query.cursor, ['createdAt', 'id'] as const, 'id') : null;
-    const afterDate = after ? new Date(after.createdAt) : null;
-    if (afterDate && Number.isNaN(afterDate.getTime())) throw invalidCursor();
-
     const rows = await this.prisma.emailSend.findMany({
       where: {
         publicationId,
-        OR: [{ status: 'SENT' }, { sentCount: { gt: 0 } }],
+        ...SENT_EMAIL,
         ...(query.search && { subject: literalContains(query.search) }),
-        ...(afterDate && after && {
-          AND: [{ OR: [{ createdAt: { lt: afterDate } }, { createdAt: afterDate, id: { lt: after.id } }] }],
-        }),
+        ...beforeCursor(query.cursor, 'createdAt'),
       },
       select: { id: true, postId: true, subject: true, sentCount: true, startedAt: true, completedAt: true, createdAt: true },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],

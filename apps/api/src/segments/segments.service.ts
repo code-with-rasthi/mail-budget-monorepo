@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Membership } from '../access/access.decorators.js';
 import { hasPermission, type Permission } from '../access/permissions.js';
 import { requireMembership } from '../access/publication-access.guard.js';
+import { copyName } from '../common/copy-name.js';
 import { apiError } from '../common/errors.js';
 import { literalContains } from '../common/pagination.js';
 import { Prisma, type SegmentType } from '../generated/prisma/client.js';
@@ -69,21 +70,6 @@ function handleWriteError(error: unknown): never {
     ]);
   }
   throw error;
-}
-
-function copyName(name: string, copies: { name: string }[]) {
-  const taken = new Set(copies.map((copy) => copy.name.toLowerCase()));
-  const base = 'Copy of ' + name;
-  for (let index = 1; ; index++) {
-    const suffix = index === 1 ? '' : ' (' + index + ')';
-    // Keep room for the suffix without splitting a surrogate pair.
-    const candidate =
-      base
-        .slice(0, 120 - suffix.length)
-        .replace(/[\uD800-\uDBFF]$/, '')
-        .trimEnd() + suffix;
-    if (!taken.has(candidate.toLowerCase())) return candidate;
-  }
 }
 
 @Injectable()

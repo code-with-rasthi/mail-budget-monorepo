@@ -24,7 +24,7 @@ export const WORKFLOW_DEFAULTS = {
 
 const uuid = () => z.uuid().toLowerCase();
 
-const stepIdSchema = z
+export const stepIdSchema = z
   .string()
   .trim()
   .min(1, 'Step id is required')
