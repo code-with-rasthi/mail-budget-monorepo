@@ -110,7 +110,7 @@ Call Stripe with the row's `stripe_account_id`, then `ReaderSubscriptionsService
 - Deleting a paying subscriber or a publication does **not** stop Stripe from charging. The row stays in `reader_subscriptions`.
 - After an ownership transfer, existing subscriptions keep paying the old owner.
 - If an owner disconnects Publinn in Stripe, charges go on but messages stop, so those readers stay Paid.
-- Readers can't cancel by themselves, though the plan screen says "Cancel any time". Build that before real payments are switched on.
+- Readers can't cancel by themselves, so our text must not say "Cancel any time". Build that before real payments are switched on.
 - A deleted reader who signs up again is new to us, and could get free days or a subscription twice.
 
 ## Try it on your computer

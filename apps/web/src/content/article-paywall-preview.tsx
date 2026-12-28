@@ -92,7 +92,7 @@ export function ArticlePaywallPreview({ preview, live }: { preview: PaywallPrevi
         )}
         <h2 style={{ color: color(design.headingColor), fontSize: design.headingSize }}>{copy.heading}</h2>
         <p>{copy.description}</p>
-        {!free ? (!live || live.onUnlock) && button : live ? (
+        {!free ? (!live || live.onUnlock ? button : <p>There is no paid plan to choose right now.</p>) : live ? (
           <form
             className={styles.email}
             onSubmit={(event) => {

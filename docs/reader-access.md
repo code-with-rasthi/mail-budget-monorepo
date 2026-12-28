@@ -40,7 +40,7 @@ The API is on another host, so the browser never calls it with the session. The 
 
 ## The paywall and My account
 
-The published website shows the paywall saved in **Globals → Article Page**. The price and free trial always come from the live plans, so sentences in the design that state a price or trial are not shown. "Unlock now" opens the plan screen, then Stripe, then the article.
+The published website shows the paywall saved in **Globals → Article Page**. Text the owner wrote is shown exactly as they wrote it, also when it names a price. Our untouched sample text is replaced, field by field, with the real plan's name, price and free days (`isPaidSample` in `article-paywall.ts`; when you change a sample, add the old one to `EARLIER_SAMPLES`, because the editor saves samples into websites). Our own text doesn't promise "Cancel any time" until readers can cancel by themselves. "Unlock now" opens the plan screen, then Stripe, then the article.
 
 `/my-account` shows the reader's real details with the owner's layout. They can sign out and stop emails there. Cancelling a paid plan is not built yet, so there is no button for it.
 

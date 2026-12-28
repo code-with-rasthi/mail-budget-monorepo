@@ -145,6 +145,6 @@ export function planOffer(plan: PlanForSale, period: BillingPeriod) {
   const price = money(period === "YEARLY" ? plan.yearlyCents : plan.monthlyCents);
   const cadence = period === "YEARLY" ? "a year" : "a month";
   return plan.trialDays
-    ? { price, cadence, action: `Start ${plan.trialDays} free days`, terms: `Then ${price} ${cadence}. Cancel any time.` }
-    : { price, cadence, action: "Start now", terms: `${price} ${cadence}. Cancel any time.` };
+    ? { price, cadence, action: `Start ${plan.trialDays} free days`, terms: `Then ${price} ${cadence}.` }
+    : { price, cadence, action: "Start now", terms: `${price} ${cadence}.` };
 }

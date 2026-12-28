@@ -10,7 +10,7 @@ In a Button or menu item's **Goes to** picker, choose **Sign-in modal** and save
 
 Open **Globals → Article Page** and deselect any block. Expand **Paywall** above **Advanced**. Turn on **Preview paywall** or select **Sign-in required** or **Paid subscription required**. The preview uses sample text in the Article body block. Scroll past the prompt to see the rest of the page.
 
-Each version has its own copy. Both share colors, button styling, the lock icon, fade and spacing. The article template saves the design. Preview mode resets when you leave the template. In the editor, the email field, links and buttons are samples. On the published website they work, for posts set to Sign-in required or Paid. The published price and free trial always come from your paid plans, whatever the text says.
+Each version has its own copy. Both share colors, button styling, the lock icon, fade and spacing. The article template saves the design. Preview mode resets when you leave the template. In the editor, the email field, links and buttons are samples. On the published website they work, for posts set to Sign-in required or Paid. The sample plan name, price and free trial are replaced with your real plan. Text you write yourself is shown as you wrote it, so update it when your price changes.
 
 ## My account
 

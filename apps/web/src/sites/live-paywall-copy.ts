@@ -1,12 +1,5 @@
 import { money, type PlanForSale } from "../lib/reader-checkout.ts";
-import { articlePaywall, type ArticlePaywall, type PaywallVariant } from "../puck/website/article-paywall.ts";
-
-/** Words about price, free trials or renewing. Only the real plan may say those. */
-const CLAIM =
-  /[$€£¥₹]|\b(?:usd|eur|gbp|dollars?|euros?|cents?|free|trials?|discount|refund|cancel)\b|\d\s*%|\b\d+[\s-]*(?:days?|weeks?|months?|years?)\b|\b(?:a|per|each|every)\s+(?:day|week|month|year)\b|\/\s*(?:mo|month|yr|year)\b/i;
-
-const sentences = (text: string) => text.match(/[^.!?\n]+(?:[.!?]+(?=\s|$)|[.!?]+|\n|$)\s*/g) ?? [];
-const withoutClaims = (text: string) => sentences(text).filter((part) => !CLAIM.test(part)).join("").trim();
+import { articlePaywall, isPaidSample, type ArticlePaywall, type PaywallVariant } from "../puck/website/article-paywall.ts";
 
 /** What the plans on sale really cost. */
 export function priceNote(plans: PlanForSale[]) {
@@ -18,9 +11,9 @@ export function priceNote(plans: PlanForSale[]) {
 }
 
 /**
- * The owner's paywall as readers see it. The paid one keeps the owner's words, except what
- * they say about price: that comes from the plans on sale. `plans` is null when they
- * couldn't be read, and then no price is shown.
+ * The owner's paywall as readers see it. What the owner wrote stays as they wrote it. Only our
+ * untouched sample text is replaced, with what is true for the plans on sale. `plans` is null
+ * when they couldn't be read, and then no price is shown.
  */
 export function livePaywall(
   saved: Parameters<typeof articlePaywall>[0],
@@ -29,20 +22,24 @@ export function livePaywall(
 ): ArticlePaywall {
   const settings = articlePaywall(saved);
   if (variant === "signIn") return settings;
-  const standard = articlePaywall().paid;
   const { paid } = settings;
-  const named = plans?.length === 1 ? `Keep reading with ${plans[0].name}` : "Keep reading";
+  const real = {
+    heading: plans?.length === 1 ? `Keep reading with ${plans[0].name}` : "Keep reading",
+    description: plans?.length === 0
+      ? "This story is for paid subscribers."
+      : "Get the rest of this story, plus every paid story we send.",
+    note: priceNote(plans ?? []),
+  };
+  const text = (field: keyof typeof real) => isPaidSample(field, paid[field]) ? real[field] : paid[field];
   return {
     ...settings,
     paid: {
       ...paid,
-      // "Plus" is only our example of a plan's name.
-      heading: paid.heading === standard.heading || CLAIM.test(paid.heading) ? named : paid.heading,
-      description: plans?.length === 0
-        ? "This story is for paid subscribers. There is no paid plan to choose right now."
-        : withoutClaims(paid.description),
-      action: CLAIM.test(paid.action) || !paid.action.trim() ? standard.action : paid.action,
-      note: priceNote(plans ?? []),
+      heading: text("heading"),
+      description: text("description"),
+      note: text("note"),
+      // A button needs a name.
+      action: paid.action.trim() ? paid.action : articlePaywall().paid.action,
     },
   };
 }
