@@ -230,14 +230,15 @@ export async function updatePost(
   return withSampleAudience(publicationId, updated);
 }
 
-export function audienceOf(post: Pick<ApiPost, "audience" | "emailAudience" | "emailIncludeSegments" | "emailExcludeSegments">): CampaignAudience {
+/** Who gets the email. `post.audience` is something else: who can read it on the website. */
+export function audienceOf(post: Pick<ApiPost, "emailAudience" | "emailIncludeSegments" | "emailExcludeSegments">): CampaignAudience {
   return {
-    audience: post.emailAudience ?? post.audience ?? "EVERYONE",
+    audience: post.emailAudience ?? "EVERYONE",
     emailIncludeSegments: post.emailIncludeSegments ?? [],
     emailExcludeSegments: post.emailExcludeSegments ?? [],
   };
 }
-export function campaignAudienceFor(publicationId: string, post: Pick<ApiPost, "id" | "audience" | "emailAudience" | "emailIncludeSegments" | "emailExcludeSegments">) {
+export function campaignAudienceFor(publicationId: string, post: Pick<ApiPost, "id" | "emailAudience" | "emailIncludeSegments" | "emailExcludeSegments">) {
   return (!useSegmentsApi && typeof window !== "undefined" ? demoSavedAudience(publicationId, post.id) : undefined) ?? audienceOf(post);
 }
 function withSampleAudience(publicationId: string, post: ApiPost) {

@@ -54,6 +54,11 @@ export class ReaderCheckoutService {
     return { items: publication ? await this.forSale(publication.id) : [] };
   }
 
+  /** Whether readers can buy a plan now. Without one, nobody could open a paid post. */
+  async hasPlanForSale(publicationId: string) {
+    return (await this.forSale(publicationId)).length > 0;
+  }
+
   /**
    * A token for the plan screen after a sign-up, or null when there is nothing to buy.
    * `subscriberId` is null for an address that was already known: the token then works for

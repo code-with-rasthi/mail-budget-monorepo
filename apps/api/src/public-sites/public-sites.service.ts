@@ -3,6 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { AssetsService } from '../assets/assets.service.js';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
+import type { PostAudience } from '../generated/prisma/client.js';
+import { postOpening } from '../posts/post-opening.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ONBOARDING_FORM } from '../subscribers/onboarding-fields.js';
 import { normalizeHost, parseSiteHost } from './host.js';
@@ -20,6 +22,7 @@ const POST_SUMMARY = {
       coverUrl: true,
       coverAssetId: true,
       featured: true,
+      audience: true,
       readingMinutes: true,
       authors: true,
       categories: true,
@@ -39,6 +42,7 @@ type PostRow = {
     coverUrl: string | null;
     coverAssetId: string | null;
     featured: boolean;
+    audience: PostAudience | null;
     readingMinutes: number | null;
     authors: unknown;
     categories: unknown;
@@ -56,6 +60,7 @@ const list = <T>(value: unknown): T[] =>
 
 function toPublicPost(row: PostRow, covers: Map<string, string>) {
   const v = row.publishedVersion!;
+  const locked = v.audience !== 'EVERYONE';
   return {
     id: row.id,
     slug: v.slug,
@@ -65,6 +70,7 @@ function toPublicPost(row: PostRow, covers: Map<string, string>) {
     coverUrl: (v.coverAssetId && covers.get(v.coverAssetId)) || v.coverUrl,
     publishedAt: row.publishedAt,
     featured: v.featured,
+    audience: v.audience,
     readingMinutes: v.readingMinutes,
     seoTitle: v.seoTitle,
     seoDescription: v.seoDescription,
@@ -79,7 +85,10 @@ function toPublicPost(row: PostRow, covers: Map<string, string>) {
       name: c.name,
       slug: c.slug,
     })),
-    ...(v.body !== undefined ? { body: v.body } : {}),
+    // The only place a body leaves this service: a locked post gives its opening and no more.
+    ...(v.body !== undefined
+      ? { locked, body: locked ? postOpening(v.body) : v.body }
+      : {}),
   };
 }
 
@@ -175,7 +184,8 @@ export class PublicSitesService {
       publishedVersion: {
         is: {
           publishOnWeb: true,
-          audience: 'EVERYONE' as const,
+          // Null: published before this was saved with a post, so nobody knows who it was for.
+          audience: { not: null },
           ...(slug ? { slug } : {}),
         },
       },
@@ -266,7 +276,7 @@ export class PublicSitesService {
     };
   }
 
-  /** One published web post by its slug, with its body. */
+  /** One published web post by its slug, with its body, or only the opening if it is locked. */
   async post(rawHost: string, slug: string) {
     const { publication } = await this.resolve(rawHost);
     const row = await this.prisma.post.findFirst({
