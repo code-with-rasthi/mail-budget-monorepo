@@ -3,6 +3,19 @@ import { API_URL, ApiError } from "./api";
 export const PLAN_PATH = "/subscribe/plan";
 export const DONE_PATH = "/subscribe/done";
 
+/** The plan screen, which brings the reader back to `next` afterwards. */
+export const planPath = (next: string) => `${PLAN_PATH}?next=${encodeURIComponent(next)}`;
+
+/** The `next` of the plan screen's address: a path on this website, or null. */
+export function nextFrom(search: string): string | null {
+  const next = new URLSearchParams(search).get("next");
+  if (!next?.startsWith("/")) return null;
+  const url = new URL(next, "https://website.invalid");
+  return url.origin === "https://website.invalid" && !url.pathname.startsWith("//")
+    ? url.pathname + url.search
+    : null;
+}
+
 export type BillingPeriod = "MONTHLY" | "YEARLY";
 /** A plan readers can buy now, as the API publishes it. Prices are whole cents. */
 export interface PlanForSale {
@@ -38,17 +51,31 @@ export function readSignup(slug: string): ReaderSignup | null {
 }
 
 /** False when this browser keeps nothing, so the plan screen could not work. */
-export function rememberSignup(slug: string, signup: Omit<ReaderSignup, "at">) {
+export function rememberSignup(slug: string, signup: Omit<ReaderSignup, "at">, { signedIn = false } = {}) {
   try {
     const earlier = readSignup(slug);
     // Only an address's first sign-up can be used to pay, so sending the form again keeps it.
-    const token = earlier?.email === signup.email ? earlier : { token: signup.token, at: Date.now() };
+    // A signed-in reader's token always can.
+    const token = !signedIn && earlier?.email === signup.email ? earlier : { token: signup.token, at: Date.now() };
     const saved: ReaderSignup = { ...signup, token: token.token, at: token.at };
     window.sessionStorage.setItem(storageKey(slug), JSON.stringify(saved));
     return true;
   } catch {
     return false;
   }
+}
+
+/** The signed-in reader of this website, ready for the plan screen. Null when nobody is signed in. */
+export async function signedInReader(): Promise<{ email: string; tier: "FREE" | "PAID"; token: string | null } | null> {
+  let response: Response;
+  try {
+    response = await fetch("/subscribe/checkout", { method: "POST" });
+  } catch {
+    throw new ApiError(0, "network", "We couldn’t connect. Check your connection and try again.");
+  }
+  if (response.status === 401) return null;
+  if (!response.ok) throw new ApiError(response.status, "checkout_failed", "Something went wrong. Please try again.");
+  return response.json();
 }
 
 async function send<T>(slug: string, path: string, body?: object): Promise<T> {
@@ -87,7 +114,7 @@ export const startCheckout = async (
 export const isPaid = async (slug: string, token: string) =>
   (await send<{ paid: boolean }>(slug, "/checkout/status", { token })).paid;
 
-const money = (cents: number) =>
+export const money = (cents: number) =>
   new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",

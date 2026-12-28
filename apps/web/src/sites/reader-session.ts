@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { API_URL } from "@/lib/api";
+import type { PublicPost } from "./site-api";
 
 const API = (process.env.API_INTERNAL_URL ?? API_URL).replace(/\/$/, "");
 const SECURE = process.env.NODE_ENV === "production";
@@ -39,6 +40,38 @@ export function readerApi(
     },
     ...(body && { body: JSON.stringify(body) }),
   });
+}
+
+/** What a signed-in reader sees about themselves. */
+export type ReaderAccount = {
+  name: string | null;
+  email: string;
+  tier: "FREE" | "PAID";
+  subscribed: boolean;
+  plan: { name: string; paymentFailed: boolean; cancelsAt: string | null } | null;
+};
+
+/** The reader who is signed in to this website, or null. */
+export async function currentReader(slug: string): Promise<ReaderAccount | null> {
+  const token = await readerToken();
+  if (!token) return null;
+  const response = await readerApi(slug, "session", { token });
+  if (response.ok) return (await response.json()) as ReaderAccount;
+  if (response.status >= 500) throw new Error(`Reader lookup failed: HTTP ${response.status}`);
+  return null;
+}
+
+/**
+ * A locked post as the signed-in reader may read it now, or null when nobody is signed in.
+ * Asked on every visit, so a reader who stops paying loses access at once.
+ */
+export async function readerPost(slug: string, postSlug: string): Promise<PublicPost | null> {
+  const token = await readerToken();
+  if (!token) return null;
+  const response = await readerApi(slug, `session/posts/${encodeURIComponent(postSlug)}`, { token });
+  if (response.ok) return (await response.json()) as PublicPost;
+  if (response.status >= 500) throw new Error(`Post lookup for a reader failed: HTTP ${response.status}`);
+  return null;
 }
 
 export const answer = (status: number, body: object | null = null) =>

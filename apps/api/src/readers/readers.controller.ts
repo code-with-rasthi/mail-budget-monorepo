@@ -49,6 +49,16 @@ export class ReadersController {
     return this.sessions.account(slug, token);
   }
 
+  @Get('session/posts/:postSlug')
+  @Header('Cache-Control', 'no-store')
+  post(
+    @Param('publicationSlug') slug: string,
+    @Param('postSlug') postSlug: string,
+    @Headers(READER_SESSION_HEADER) token?: string,
+  ) {
+    return this.sessions.post(slug, token, postSlug);
+  }
+
   @Delete('session')
   @HttpCode(204)
   signOut(@Headers(READER_SESSION_HEADER) token?: string) {

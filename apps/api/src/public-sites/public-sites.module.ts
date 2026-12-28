@@ -7,5 +7,6 @@ import { PublicSitesService } from './public-sites.service.js';
   imports: [AssetsModule],
   controllers: [PublicSitesController],
   providers: [PublicSitesService],
+  exports: [PublicSitesService],
 })
 export class PublicSitesModule {}

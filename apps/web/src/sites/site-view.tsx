@@ -8,6 +8,7 @@ import type { Article } from "@/puck/website/queries";
 import type { ArticleDocument } from "@/content/model";
 import { POST_PLACEHOLDER } from "@/puck/website/placeholder-articles";
 import { formsOnPage } from "@/lib/site-forms";
+import type { LivePaywallState } from "./live-paywall";
 import type { PublicPost, PublicSite } from "./site-api";
 
 const EMPTY: Data = { root: { props: {} }, content: [] };
@@ -55,11 +56,13 @@ export function SiteEnvironment({
   site,
   pagePath,
   article,
+  paywall,
   children,
 }: {
   site: PublicSite;
   pagePath: string;
   article?: PublicPost;
+  paywall?: LivePaywallState;
   children: ReactNode;
 }) {
   const publicationId = site.publication.id;
@@ -73,6 +76,7 @@ export function SiteEnvironment({
         // Template sections made with sample articles list this publication's posts.
         ownPosts: true,
         ...(article ? { article: toArticleDocument(article, publicationId) } : {}),
+        paywall,
         articleHref: (post) => post.href,
         publicationId,
         publicationName: site.publication.name,
@@ -105,6 +109,7 @@ export function SiteView({
   data: Data;
   pagePath: string;
   article?: PublicPost;
+  paywall?: LivePaywallState;
 }) {
   return (
     <SiteEnvironment {...props}>
