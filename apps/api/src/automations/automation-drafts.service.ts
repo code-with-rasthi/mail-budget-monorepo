@@ -65,8 +65,9 @@ const REVISION_SELECT = {
 } satisfies Prisma.AutomationEmailRevisionSelect;
 type RevisionRow = Prisma.AutomationEmailRevisionGetPayload<{ select: typeof REVISION_SELECT }>;
 
-/** Runs and deliveries don't exist yet, so nothing was measured: null, not zero. */
+/** Deliveries and open-rate metrics don't exist yet: null, not zero. */
 const NOT_MEASURED = 'not_available_yet';
+const DRAFT_METRIC_REASON = 'draft';
 
 const BLANK_GRAPH: WorkflowGraph = {
   schemaVersion: WORKFLOW_SCHEMA_VERSION,
@@ -152,6 +153,26 @@ function revisionData(m: Membership, automationId: string, revision: number, { s
  * takes the row's lock, so of two edits of one revision only the first is saved. Nothing
  * here queues or sends an email.
  */
+/** Readers inside, held and finished per automation, over all its versions. */
+async function runCounts(db: Tx, publicationId: string, automationIds: string[]) {
+  const groups = await db.automationEnrollment.groupBy({
+    by: ['automationId', 'status', 'holdReason'],
+    where: { publicationId, automationId: { in: automationIds }, status: { in: ['RUNNING', 'COMPLETED'] } },
+    _count: true,
+  });
+  return (automationId: string) => {
+    const own = groups.filter((g) => g.automationId === automationId);
+    const total = (some: typeof own) => some.reduce((sum, g) => sum + g._count, 0);
+    const held = own.filter((g) => g.holdReason).toSorted((a, b) => b._count - a._count);
+    return {
+      inside: total(own.filter((g) => g.status === 'RUNNING')),
+      completed: total(own.filter((g) => g.status === 'COMPLETED')),
+      held: total(held),
+      holdReason: held[0]?.holdReason ?? null, // the most common one
+    };
+  };
+}
+
 @Injectable()
 export class AutomationDraftsService {
   constructor(
@@ -161,7 +182,7 @@ export class AutomationDraftsService {
   ) {}
 
   async list(publicationId: string, query: PageQuery) {
-    const [rows, states] = await Promise.all([
+    const [rows, states, insideNow] = await Promise.all([
       this.prisma.automation.findMany({
         where: { publicationId, deletedAt: null, ...beforeCursor(query.cursor, 'updatedAt') },
         select: SELECT,
@@ -169,7 +190,14 @@ export class AutomationDraftsService {
         take: query.limit + 1,
       }),
       this.prisma.automation.groupBy({ by: ['state'], where: { publicationId, deletedAt: null }, _count: true }),
+      this.prisma.automationEnrollment.count({
+        where: { publicationId, status: 'RUNNING', automation: { deletedAt: null } },
+      }),
     ]);
+    const pageRows = rows.slice(0, query.limit);
+    const nonDraftIds = pageRows.filter((r) => r.state !== 'DRAFT').map((r) => r.id);
+    const runs = await runCounts(this.prisma, publicationId, nonDraftIds);
+
     const count = (state: AutomationState) => states.find((s) => s.state === state)?._count ?? 0;
     const page = toPage(
       rows,
@@ -179,6 +207,18 @@ export class AutomationDraftsService {
         const draft = graphOf(row);
         const live = row.liveVersion ? (row.liveVersion.graph as unknown as WorkflowGraph) : null;
         const activeGraph = row.state === 'ON' && live ? live : draft;
+        const runCount = runs(row.id);
+        const metrics =
+          row.state === 'DRAFT'
+            ? { inside: null, completed: null, openRate: null, needsAttention: null, draining: null, unavailableReason: DRAFT_METRIC_REASON }
+            : {
+                inside: runCount.inside,
+                completed: runCount.completed,
+                openRate: null,
+                needsAttention: row.offReason !== null || runCount.holdReason !== null,
+                draining: row.drainMode === 'FINISH' && runCount.inside > 0,
+                unavailableReason: NOT_MEASURED,
+              };
         return {
           id: row.id,
           name: row.name,
@@ -191,7 +231,7 @@ export class AutomationDraftsService {
             : null,
           hasUnpublishedChanges: live ? canonical(draft) !== canonical(live) : true,
           offReason: row.offReason,
-          metrics: { inside: null, completed: null, openRate: null, needsAttention: null, draining: null, unavailableReason: NOT_MEASURED },
+          metrics,
           firstActivatedAt: row.firstActivatedAt?.toISOString() ?? null,
           lastActivatedAt: row.lastActivatedAt?.toISOString() ?? null,
           createdAt: row.createdAt.toISOString(),
@@ -205,7 +245,7 @@ export class AutomationDraftsService {
         draft: count('DRAFT'),
         on: count('ON'),
         off: count('OFF'),
-        metrics: { sent: null, opened: null, newsletterOpened: null, insideNow: null, unavailableReason: NOT_MEASURED },
+        metrics: { sent: null, opened: null, newsletterOpened: null, insideNow, unavailableReason: NOT_MEASURED },
       },
     };
   }
@@ -438,6 +478,11 @@ export class AutomationDraftsService {
       row.state === 'ON'
         ? ['RENAME', 'SAVE_DRAFT', 'SAVE_EMAIL', 'COPY_EMAIL', 'COPY']
         : ['RENAME', 'SAVE_DRAFT', 'SAVE_EMAIL', 'COPY_EMAIL', 'COPY', 'PREFLIGHT', 'ACTIVATE'];
+    const { holdReason, ...counts } = (await runCounts(db, publicationId, [row.id]))(row.id);
+    const metrics =
+      row.state === 'DRAFT'
+        ? { inside: null, completed: null, held: null, unavailableReason: DRAFT_METRIC_REASON }
+        : { ...counts, unavailableReason: null };
     return {
       id: row.id,
       name: row.name,
@@ -462,9 +507,9 @@ export class AutomationDraftsService {
             }
           : null,
       hasUnpublishedChanges: live ? canonical(graph) !== canonical(live) : true,
-      attentionReason: row.offReason,
+      attentionReason: row.offReason ?? holdReason,
       allowedCommands,
-      metrics: { inside: null, completed: null, unavailableReason: NOT_MEASURED },
+      metrics,
       firstActivatedAt: row.firstActivatedAt?.toISOString() ?? null,
       lastActivatedAt: row.lastActivatedAt?.toISOString() ?? null,
       createdAt: row.createdAt.toISOString(),

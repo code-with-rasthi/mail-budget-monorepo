@@ -277,7 +277,7 @@ Treat authored HTML/CSS as untrusted stored content. Retain the empty iframe san
 
 ## Automations
 
-Email workflows. What exists so far: the catalog, drafts, their emails, copies, preflight, activation (`FUTURE` and `INCLUDE_LAST_30_DAYS` backfill batches with operation status), durable `SIGNUP` signal capture, and consent epochs. Enrollment execution, chunked batch admission, and email sending come in milestone 4; `ENABLED_TRIGGERS` remains empty in production until execution is ready. Values that need runs or deliveries are `null` with `unavailableReason`, never zero.
+Email workflows. What exists so far: the catalog, drafts, their emails, copies, preflight, activation (`FUTURE` and `INCLUDE_LAST_30_DAYS`), signup signals, consent epochs, and the engine that lets readers in and moves them through waits, checks and tags. Sending the emails, and the checks for opens and clicks, come in slice 4b, so `ENABLED_TRIGGERS` stays empty in production until then. Values that need deliveries are `null` with `unavailableReason`, never zero.
 
 | Route (under `/v1/publications/:publicationId/automations`) | Permission                        | What it does                                                                 |
 | ----------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------- |
@@ -411,8 +411,54 @@ Errors:
 - **Immutable versions & generations.** Activation publishes an immutable `automation_versions` row (enforced by a database trigger; only `published_by_id` may be cleared) and opens a monotonic `automation_activation_generations` row (at most one open per automation, recording `welcome_policy`). No external or renderer calls run inside the activation transaction.
 - **Registry lock & cutover invariant.** `src/automations/automation-registry-lock.ts` takes a per-publication PostgreSQL transactional advisory lock (`automation-registry:<publicationId>`): **shared** before website signup routing (`SubscribersService.addFromWebsite`), before the legacy welcome worker's final `QUEUED -> SENDING` claim, and before any worker retry transitioning back to `QUEUED` (`WelcomeEmailsService`); and **exclusive** for activation (with a ~3 s `lock_timeout` bounded across retries before `409 busy`, then a 250 ms `lock_timeout` + `NOWAIT` row locks after acquiring it) and for all legacy welcome-setting writes (`PublicationsService`). The lock is never held during mail or renderer I/O. Canonical lock order: registry lock → `publications` (`FOR NO KEY UPDATE`) → `publication_members` → `automations` → `domains` → `email_settings` → `websites` → `segments` → `tags`/`paid_plans`/`forms`/`posts`/`email_sends` → `subscribers` → `do_not_send` → `welcome_emails` → `automation_batch_members` → `automation_batches` (`ORDER BY publication_id, id`).
 - **Legacy welcome cutover & web contract.** `REPLACE` uses shared transaction-aware logic (`disableLegacyWelcomeEmail` in `src/publications/publications.service.ts`) to disable `welcomeEmailEnabled`, bump `welcomeEmailRevision` (invalidating stale editors), keep saved content, and cancel only the exact confirmed `QUEUED` `welcome_emails` set (`SENT`, `SENDING`, `FAILED` stay untouched; a count mismatch rolls back with 409 `preflight_stale`). `BOTH` leaves the legacy welcome enabled. **Note for the web team:** while an open `SIGNUP` automation activated with `REPLACE` is live, turning the legacy welcome email back on via `PUT /welcome-email` or `PATCH /welcome-email` requires the caller's current `revision` (optional field in both schemas, from `GET /welcome-email/design`), otherwise the API returns `409 version_conflict` with `details.currentRevision`. Content-only edits (`enabled: false` or `PUT /welcome-email/design`) stay allowed, and when no open `REPLACE` signup automation exists, omitting `revision` behaves unchanged.
-- **`SIGNUP` signals.** `SubscribersService.addFromWebsite` calls `recordSignupSignals` in the same transaction only for genuinely new eligible website readers (not existing addresses, reactivations, imports, manual creates or suppressed attempts). Signals are written only for currently open `SIGNUP` generations, capture `generationId`, `generation`, `versionId` and `Subscriber.automationConsentEpoch`, and are unique per `(publicationId, eventKey, automationId)`. Nothing consumes them yet.
+- **`SIGNUP` signals.** `SubscribersService.addFromWebsite` calls `recordSignupSignals` in the same transaction only for genuinely new eligible website readers (not existing addresses, reactivations, imports, manual creates or suppressed attempts). Signals are written only for currently open `SIGNUP` generations, capture `generationId`, `generation`, `versionId` and `Subscriber.automationConsentEpoch`, and are unique per `(publicationId, eventKey, automationId)`.
 - **Consent epoch.** `subscribers.automation_consent_epoch` defaults to `0` and is incremented by a database trigger on every transition away from `ACTIVE` (unsubscribe links, reader routes, bounces/complaints, suppression imports, segment bulk unsubscribe, raw SQL). Reactivation never decrements or restores it.
+
+### Admission and the engine
+
+Two switches, both off by default and independent of each other (`GET /catalog` shows them):
+
+| Switch | On | Off |
+| --- | --- | --- |
+| `AUTOMATIONS_ADMISSION_ENABLED` | Signals and batches become enrollments. | They stay pending and enter when it is turned on. Runs already inside go on. |
+| `AUTOMATIONS_DISPATCH_ENABLED` | Email steps may send (from slice 4b). | Waits, checks and tags go on. A run that reaches an email parks there with `dispatch_disabled` and is due again as soon as the switch is on. |
+
+**Workers.** `AutomationAdmissionService` and `AutomationExecutionService` run every 2 seconds and keep going while there is work; not in test mode, where tests call `runPass(now)`. They claim with `FOR UPDATE SKIP LOCKED`, take turns between publications, and hold a claim for 2 minutes. Each signal, each chunk of 100 batch members and each step is one transaction, so a crash loses nothing and repeats nothing. A write needs the same lease token, revision, step and status, so a worker that lost its claim changes nothing. An error is tried again after 15 s, 1 min, 5 min and 30 min; the fifth makes the signal or run `FAILED`. When the server stops, unstarted work is given back.
+
+**Who enters.** Admission locks the reader, ends runs that lost their consent, and then checks in this order. A signal keeps the answer in `status` and `skip_reason`, a batch member too, and `GET /:id/operations/:operationId` counts them.
+
+| `skip_reason` | Meaning |
+| --- | --- |
+| `publication_deleted`, `automation_deleted` | Deleted before the reader entered. |
+| `generation_canceled`, `generation_closed` | The activation that saw the event was stopped or has ended. |
+| `subscriber_not_active` | Unsubscribed, bounced, complained or suppressed. |
+| `consent_changed` | Left and came back since the event. |
+| `do_not_send` | The address is on the do-not-send list. |
+| `not_in_segment` | Not in the audience's segment now. Rule-based segments are usually refreshed daily. |
+| `duplicate_event` | This event already started a run, even one that ended. A 30-day batch and the signup signal share the key `signup:<subscriberId>`. |
+| `already_enrolled` | `ONCE`: was inside before, in any version. Also for readers added by hand, whatever the rule. |
+| `already_inside` | `EVERY_TIME`: still inside. |
+
+**Runs** (`automation_enrollments.status`). One `RUNNING` run per automation and reader, kept by a partial unique index.
+
+| Status | `reason` |
+| --- | --- |
+| `RUNNING` | None. A held run has `hold_reason` and `held_at`. |
+| `COMPLETED` | `completed`: reached an End step or the end of a path. |
+| `EXITED` (can't go on) | `unsubscribed`, `bounced`, `complained`, `suppressed`, `consent_changed`, `do_not_send`, `publication_deleted` |
+| `REMOVED` (taken out on purpose) | `generation_canceled`, `automation_deleted` |
+| `FAILED` (something broke) | `tag_not_found`, `step_not_found`, `execution_error` |
+
+All of this is checked again before every step. Unsubscribing, a hard bounce, a complaint, a suppression import, a bulk unsubscribe and deleting the publication also end runs at once, in the same transaction, through `automation-reconciliation.ts`. New code that takes a reader out of `ACTIVE` must call `endRunsWithoutConsent`. A run that ended never comes back. Deleting a reader deletes their signals, runs and steps.
+
+**Steps** (`automation_step_executions`, one row per run and step). `WAITING`, `HELD`, `COMPLETED`, `CANCELED` or `FAILED`, with the due time of a wait and the answer of a check. Up to ten steps follow each other in one turn.
+
+- **Wait:** the due time is calculated once, when the wait starts, by `computeWaitDueAt` in `workflow-schedule.ts`, the function the schedule preview uses. Hours are elapsed time; days and weeks keep the local time of day. A local time that doesn't exist moves forward, one that happens twice uses the first, and `skipWeekends` moves Saturday and Sunday to Monday. The zone is the publication's, or UTC. The row's `metadata` says which was used. Changing the publication's timezone doesn't move a wait that has started.
+- **Check:** paid (the reader's tier, or a paid subscription to the chosen plan) and segment membership are read at the step. What is missing never counts as "no": the run is held with `plan_not_found`, `segment_not_found` or `segment_not_ready` (rules not calculated yet) and looked at again every hour.
+- **Add tag:** adds the tag in the step's transaction, once. If the publisher takes it off later, it stays off.
+- **Email, and checks for opens and clicks:** held with `email_step_unavailable` or `engagement_check_unavailable` until slice 4b. `mailStep` in `automation-execution.service.ts` is the place to add them.
+
+**Counts.** `metrics.inside` (running, held ones included) and `metrics.completed` cover all versions. `GET /:id` also has `metrics.held`, and `attentionReason` is the most common hold reason when the automation isn't off for a reason of its own. In the list, held runs set `needsAttention`. Drafts have `null` with `unavailableReason: "draft"`.
 
 ## External sharing references
 
