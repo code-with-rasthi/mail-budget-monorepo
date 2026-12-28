@@ -1769,6 +1769,7 @@ model AutomationActivationGeneration {
   closedAt          DateTime? @map("closed_at") @db.Timestamptz(3) // null = open for new signals
   draining          Boolean   @default(false) // true when turned off with FINISH
   canceled          Boolean   @default(false) // true when fenced by STOP or delete
+  welcomePolicy     String?   @map("welcome_policy") @db.VarChar(20) // REPLACE or BOTH when activated against legacy welcome
 
   automation Automation         @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_generations_automation_fkey")
   version    AutomationVersion  @relation(fields: [publicationId, automationId, versionId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_generations_version_fkey")
@@ -1848,6 +1849,7 @@ model AutomationConfirmation {
   welcomeRevision      Int      @map("welcome_revision")
   queuedCount          Int?     @map("queued_count") // old welcome emails still waiting; null when there is nothing to replace
   queuedDigest         String?  @map("queued_digest") @db.Char(64)
+  otherSignupDigest    String?  @map("other_signup_digest") @db.Char(64) // active SIGNUP automations & live versions shown at preflight
   renderDigest         String?  @map("render_digest") @db.Char(64) // publication name, logo and address in the emails
   eligibleCount        Int?     @map("eligible_count") // signups since lookbackStart; null for other triggers
   alreadyWelcomedCount Int?     @map("already_welcomed_count")
