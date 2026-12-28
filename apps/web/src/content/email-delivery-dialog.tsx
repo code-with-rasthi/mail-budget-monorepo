@@ -13,6 +13,8 @@ import { CampaignAudienceControl, DeliveryMenu, type CampaignAudienceState } fro
 import { audienceLabel, readerCount } from "../dashboard/campaign-audience-model";
 import { useSegmentsApi } from "../dashboard/segment-source";
 import { deviceTimeZone, suggestedTimeZone } from "../lib/email-status";
+import { PostAccessField } from "./post-access-field";
+import type { PostAccess } from "./post-access";
 import type { ArticleDocument, NewsletterDesign } from "./model";
 import type { EmailFooterPublication } from "../puck/newsletter/footer";
 import shell from "../components/editor/editor-shell.module.css";
@@ -28,6 +30,7 @@ export type DeliveryPost = {
   /** It already has an email, so it can't become web only. */
   emailed: boolean;
   onDestination: (channels: ReturnType<typeof destinationChannels>) => void;
+  onAccess: (access: PostAccess) => void;
   onPublish: () => void;
   onRetrySave: () => void;
 };
@@ -329,6 +332,7 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
                   </button>
                 ))}
               </DeliveryMenu>
+              <PostAccessField label publicationId={post.publicationId} article={article} disabled={!writable || locked} onChange={post.onAccess} />
             </div>
             {!webOnly && !saveError && blocker && <div className={styles.saveProblem} role="status">
               <p className={blocker.pending ? undefined : styles.error}>{blocker.message}</p>

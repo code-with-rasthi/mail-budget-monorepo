@@ -694,6 +694,10 @@ export class PostsService {
     if (post.audience === 'PAID' && !already) await this.requirePaidPlan(publicationId);
   }
 
+  async accessChoices(publicationId: string) {
+    return { paidPlanForSale: await this.readerPlans.hasPlanForSale(publicationId) };
+  }
+
   private async requirePaidPlan(publicationId: string) {
     if (await this.readerPlans.hasPlanForSale(publicationId)) return;
     const message = 'Put a paid plan on sale before you make a post paid.';

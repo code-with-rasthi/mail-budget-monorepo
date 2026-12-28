@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
+import { postAccessHint } from "./post-access.ts";
 import { postChanges, remotePostTarget, templateOps, toArticle } from "./remote-post.ts";
 import { MAX_POST_CATEGORIES, withPostCategory } from "./post-categories.ts";
 import { createDemoArticleDataset, DEMO_PUBLICATION_ID, isDemoArticle } from "./demo/articles.ts";
@@ -1833,6 +1834,11 @@ test("API posts map to editor articles, and saving sends only the fields that ch
   assert.equal(saved.status, "draft");
   assert.deepEqual(postChanges(saved, structuredClone(saved), new Set(["a1"])), {});
 
+  // Who can read it is saved as the API's "audience", and never touches who gets the email.
+  assert.equal(saved.webAccess, "EVERYONE");
+  assert.equal(toArticle({ ...post, audience: "PAID" }).webAccess, "PAID");
+  assert.deepEqual(postChanges(saved, { ...saved, webAccess: "FREE" }, new Set(["a1"])), { audience: "FREE" });
+
   const edited = {
     ...saved,
     title: "Hello again",
@@ -2057,4 +2063,11 @@ test("opening a post in the editor is not an edit: key order and empty zones do 
   assert.deepEqual(postChanges(saved, reordered, new Set()), {});
   const edited = { ...saved, body: { ...saved.body, content: [] } };
   assert.deepEqual(Object.keys(postChanges(saved, edited, new Set())), ["body"]);
+});
+
+test("the access hint matches where the post goes", () => {
+  assert.equal(postAccessHint("EVERYONE", { web: true, email: true }), "Anyone can read all of it.");
+  assert.match(postAccessHint("FREE", { web: false, email: true }), /only applies on your website/);
+  assert.match(postAccessHint("PAID", { web: true, email: true }), /In the email, others get only the opening/);
+  assert.doesNotMatch(postAccessHint("PAID", { web: true, email: false }), /email/);
 });

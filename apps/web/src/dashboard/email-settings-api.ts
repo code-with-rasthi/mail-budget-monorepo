@@ -8,7 +8,6 @@ export interface EmailSettings {
   trackOpens: boolean;
   trackClicks: boolean;
   showReadOnline: boolean;
-  paywallPreview: boolean;
 }
 
 export type EmailSettingsUpdate = Partial<Omit<EmailSettings, "fromEmail">>;

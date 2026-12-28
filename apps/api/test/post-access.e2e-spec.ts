@@ -120,6 +120,13 @@ describe('Who can read a post (e2e)', () => {
     expect(site.text).not.toContain(SECRET);
   });
 
+  it('tells the editor whether Paid can be chosen', async () => {
+    const choices = async () => (await call(owner, 'get', `${base}/posts/access`).expect(200)).body;
+    expect(await choices()).toEqual({ paidPlanForSale: true });
+    await plan('DRAFT');
+    expect(await choices()).toEqual({ paidPlanForSale: false });
+  });
+
   it('follows the published copy, not the draft', async () => {
     const post = await create({ audience: 'PAID' });
     await publish(post).expect(200);
