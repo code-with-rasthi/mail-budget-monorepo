@@ -2,7 +2,8 @@ import { allBlocks, type DocumentSpec, type PuckBlock } from '../documents/puck-
 import { BODY_SPEC, EMAIL_LAYOUT_SPEC, visibleEmailBlocks } from '../documents/post-documents.js';
 import { isSafeUrl } from '../documents/safe-url.js';
 import { designSchema, saveProblems, type NewsletterDesign } from '../templates/template-design.js';
-import { sendableText } from './email-placeholders.js';
+import { escapeHtml, personalize } from '../email/subscriber-mailer.js';
+import { sendableText, wordsOnly } from './email-placeholders.js';
 import {
   MAX_NESTED_CHECKS,
   MAX_WORKFLOW_STEPS,
@@ -278,12 +279,28 @@ export function decodeEntities(value: string): string {
   });
 }
 
-/** The words that readers get, without spaces around them and placeholders that stay empty. */
-export const visiblePlainText = (text: string) =>
-  sendableText(text).replace(/[\s\u00a0\u200b-\u200d\ufeff]+/g, ' ').trim();
+/** Without characters that show nothing, and with one space for any white space. */
+const readable = (text: string) =>
+  text.replace(/\p{Default_Ignorable_Code_Point}|(?!\s)\p{Cc}/gu, '').replace(/[\s\u2800]+/g, ' ').trim();
 
+/** The words that a reader without a name gets, so a placeholder's fallback has to be visible too. */
+export const visiblePlainText = (text: string) => readable(personalize(sendableText(text), null, false));
+
+/** Tags that start a new line or cell. Any other, such as <strong>, can be in the middle of a word. */
+const LAYOUT_BREAK =
+  /^<\/?(?:address|article|aside|blockquote|br|dd|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|tbody|td|tfoot|th|thead|tr|ul)\b/i;
+
+/** The same for saved rich text and for a rendered email. Placeholders are filled in as in the sent HTML. */
 export const visibleRichText = (html: string) =>
-  visiblePlainText(decodeEntities(html.replace(/<[^>]*>/g, ' ')));
+  readable(
+    html
+      .split(/(<[^>]*>)/)
+      .map((part, i) => {
+        if (i % 2) return LAYOUT_BREAK.test(part) ? ' ' : '';
+        return decodeEntities(personalize(wordsOnly(escapeHtml(decodeEntities(part))), null, true));
+      })
+      .join(''),
+  );
 
 /** Mirrors youtubeId in apps/web/src/puck/website/queries.ts. */
 function youtubeId(value: string): string | null {

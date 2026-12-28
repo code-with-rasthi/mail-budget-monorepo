@@ -18,7 +18,9 @@ export function normalizePlaceholders(text: string): string {
 }
 
 /** A subject, preview text or other words: a link of one's own only makes sense behind a link. */
-export const sendableText = (text: string) => normalizePlaceholders(text).replaceAll('{{unsubscribe_url}}', '').trim();
+export const sendableText = (text: string) => wordsOnly(text).trim();
+
+export const wordsOnly = (text: string) => normalizePlaceholders(text).replaceAll('{{unsubscribe_url}}', '');
 
 /** Where the visible part of a rendered email starts; before it are the title and preview text. */
 export const visibleStart = (html: string) => Math.max(0, html.search(/<table class="email-frame"/));
