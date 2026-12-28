@@ -1832,7 +1832,8 @@ model AutomationActivationGeneration {
   @@map("automation_activation_generations")
 }
 
-/// A durable domain event captured for an open activation generation. Consumed in milestone 4.
+/// A durable domain event captured for an open activation generation. AutomationAdmissionService
+/// turns it into an enrollment, or says in skipReason why not.
 model AutomationSignal {
   id            String                 @id @default(uuid(7)) @db.Uuid
   publicationId String                 @map("publication_id") @db.Uuid

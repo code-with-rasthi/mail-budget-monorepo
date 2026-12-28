@@ -4,9 +4,11 @@ import { EmailModule } from '../email/email.module.js';
 import { PublicSitesModule } from '../public-sites/public-sites.module.js';
 import { PublinnPlansModule } from '../publinn-plans/publinn-plans.module.js';
 import { AutomationActivationService } from './automation-activation.service.js';
+import { AutomationAdmissionService } from './automation-admission.service.js';
 import { AutomationDraftsService } from './automation-drafts.service.js';
 import { AutomationEmailSourcesService } from './automation-email-sources.service.js';
 import { AutomationEmailChecksService } from './automation-email-checks.service.js';
+import { AutomationExecutionService } from './automation-execution.service.js';
 import { AutomationPreflightService } from './automation-preflight.service.js';
 import { AutomationReadinessService } from './automation-readiness.service.js';
 import { AutomationsController } from './automations.controller.js';
@@ -24,6 +26,8 @@ import { WorkflowReferencesService } from './workflow-references.service.js';
     AutomationEmailChecksService,
     AutomationPreflightService,
     AutomationActivationService,
+    AutomationAdmissionService,
+    AutomationExecutionService,
     AutomationReadinessService,
     WorkflowLinksService,
     WorkflowReferencesService,

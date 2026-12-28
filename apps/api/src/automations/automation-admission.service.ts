@@ -1,0 +1,347 @@
+import { randomUUID } from 'node:crypto';
+import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Interval } from '@nestjs/schedule';
+import type { Env } from '../config/env.js';
+import {
+  Prisma,
+  type AutomationBatchKind,
+  type AutomationEnrollmentEntryKind,
+  type SubscriberStatus,
+} from '../generated/prisma/client.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { blockedEmailsQuery } from '../subscribers/do-not-send.js';
+import { completeAutomationBatchIfDrained } from './automation-audience.js';
+import { endRunsWithoutConsent } from './automation-reconciliation.js';
+import { lockAutomationRegistryShared } from './automation-registry-lock.js';
+import { AUTOMATIONS_CLOCK } from './automations.service.js';
+import type { WorkflowGraph } from './workflow.schemas.js';
+
+type Tx = Prisma.TransactionClient;
+
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const LEASE_MS = 2 * MINUTE;
+/** Waits between attempts, so five attempts in all. */
+const RETRY_DELAYS = [15 * SECOND, MINUTE, 5 * MINUTE, 30 * MINUTE];
+const MAX_ATTEMPTS = RETRY_DELAYS.length + 1;
+const SIGNALS_PER_PASS = 50;
+const BATCH_CHUNK = 100;
+
+/** What a signal and a batch have in common: the published version readers enter. */
+type Entry = {
+  id: string;
+  publicationId: string;
+  automationId: string;
+  versionId: string;
+  generationId: string;
+  generation: number;
+};
+type Signal = Entry & { eventKey: string; subscriberId: string; consentEpoch: number; attempts: number };
+type Batch = Entry & { kind: AutomationBatchKind };
+type Reader = { id: string; email: string; status: SubscriberStatus; currentEpoch: number };
+/** `consentEpoch` is the one captured with the event. */
+type Candidate = Reader & { consentEpoch: number; eventKey: string };
+type Admitted = { enrollmentId: string } | { skipReason: string };
+
+const ENTRY_COLUMNS = Prisma.sql`
+  x.id, x.publication_id AS "publicationId", x.automation_id AS "automationId", x.version_id AS "versionId",
+  x.generation_id AS "generationId", x.generation`;
+
+/**
+ * Turns signals and batch members into enrollments. Each signal, and each chunk of a batch, is
+ * one short transaction, so after a crash the rest is simply still pending.
+ */
+@Injectable()
+export class AutomationAdmissionService implements OnModuleDestroy {
+  private readonly logger = new Logger(AutomationAdmissionService.name);
+  private running: Promise<void> | null = null;
+  private stopping = false;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: ConfigService<Env, true>,
+    @Inject(AUTOMATIONS_CLOCK) private readonly clock: () => Date,
+  ) {}
+
+  @Interval(2 * SECOND)
+  async tick() {
+    if (this.running || this.stopping || this.config.get('NODE_ENV', { infer: true }) === 'test') return;
+    this.running = this.drain();
+    await this.running;
+    this.running = null;
+  }
+
+  /** Lets the current transaction finish before the database closes. */
+  async onModuleDestroy() {
+    this.stopping = true;
+    await this.running;
+  }
+
+  private async drain() {
+    try {
+      while (!this.stopping && (await this.runPass())) {
+        // keep going while there is work
+      }
+    } catch (err) {
+      this.logger.error(`Automation admission worker: ${String(err)}`);
+    }
+  }
+
+  /** Handles some signals and one chunk of a batch per publication. Returns how many readers it looked at. */
+  async runPass(now = this.clock()): Promise<number> {
+    if (!this.config.get('AUTOMATIONS_ADMISSION_ENABLED', { infer: true })) return 0;
+
+    const leaseToken = randomUUID();
+    const signals = await this.claimSignals(leaseToken, now);
+    for (const [index, signal] of signals.entries()) {
+      if (this.stopping) {
+        await this.releaseSignals(signals.slice(index), leaseToken);
+        return index;
+      }
+      await this.admitSignal(signal, leaseToken, now);
+    }
+
+    let members = 0;
+    for (const batch of await this.dueBatches()) {
+      if (this.stopping) break;
+      try {
+        members += await this.admitChunk(batch, now);
+      } catch (err) {
+        // The chunk rolled back, so its members are still pending. Other publications go on.
+        this.logger.error(`Automation batch ${batch.id}: ${String(err)}`);
+      }
+    }
+    return signals.length + members;
+  }
+
+  /** The oldest due signals, taking turns between publications. */
+  private claimSignals(leaseToken: string, now: Date) {
+    return this.prisma.$queryRaw<Signal[]>`
+      WITH due AS (
+        SELECT d.id, row_number() OVER (PARTITION BY p.id ORDER BY d.available_at, d.id) AS turn, d.available_at
+        FROM publications p
+        CROSS JOIN LATERAL (
+          SELECT id, available_at FROM automation_signals
+          WHERE publication_id = p.id
+            AND status = 'PENDING'::"AutomationSignalStatus"
+            AND available_at <= ${now}
+            AND (leased_until IS NULL OR leased_until <= ${now})
+          ORDER BY available_at, id
+          LIMIT ${SIGNALS_PER_PASS}
+          FOR UPDATE SKIP LOCKED
+        ) d
+      )
+      UPDATE automation_signals x
+      SET lease_token = ${leaseToken}::uuid,
+          leased_until = ${new Date(now.getTime() + LEASE_MS)},
+          attempts = x.attempts + 1
+      WHERE x.id = ANY(ARRAY(SELECT id FROM due ORDER BY turn, available_at, id LIMIT ${SIGNALS_PER_PASS}))
+      RETURNING ${ENTRY_COLUMNS}, x.event_key AS "eventKey", x.subscriber_id AS "subscriberId",
+        x.consent_epoch AS "consentEpoch", x.attempts`;
+  }
+
+  private async admitSignal(signal: Signal, leaseToken: string, now: Date) {
+    const mine = { id: signal.id, status: 'PENDING', leaseToken } as const;
+    const settled = { processedAt: now, leaseToken: null, leasedUntil: null };
+    try {
+      if (signal.attempts > MAX_ATTEMPTS) throw new Error('The server stopped several times.');
+      await this.prisma.$transaction(async (tx) => {
+        await lockAutomationRegistryShared(tx, signal.publicationId);
+        const [reader] = await tx.$queryRaw<Reader[]>`
+          SELECT id, email, status::text AS status, automation_consent_epoch AS "currentEpoch"
+          FROM subscribers
+          WHERE publication_id = ${signal.publicationId}::uuid AND id = ${signal.subscriberId}::uuid
+          FOR NO KEY UPDATE`;
+        const [locked] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM automation_signals
+          WHERE id = ${signal.id}::uuid
+            AND status = 'PENDING'::"AutomationSignalStatus"
+            AND lease_token = ${leaseToken}::uuid
+          FOR UPDATE`;
+        // Deleted with its reader, or another worker took it over.
+        if (!reader || !locked) return;
+
+        const { consentEpoch, eventKey } = signal;
+        const admitted = await this.admit(tx, signal, 'SIGNAL', [{ ...reader, consentEpoch, eventKey }], now);
+        const result = admitted.get(reader.id)!;
+        await tx.automationSignal.update({
+          where: { id: signal.id },
+          data: { ...settled, ...result, status: 'skipReason' in result ? 'SKIPPED' : 'ADMITTED', error: null },
+        });
+      });
+    } catch (err) {
+      const delay = RETRY_DELAYS[signal.attempts - 1];
+      const error = String(err).slice(0, 500);
+      this.logger.warn(`Automation signal ${signal.id}, attempt ${signal.attempts}: ${error}`);
+      await this.prisma.automationSignal.updateMany({
+        where: mine,
+        data: delay
+          ? { error, availableAt: new Date(now.getTime() + delay), leaseToken: null, leasedUntil: null }
+          : { ...settled, error, status: 'FAILED' },
+      });
+    }
+  }
+
+  private async releaseSignals(signals: Signal[], leaseToken: string) {
+    await this.prisma.automationSignal.updateMany({
+      where: { id: { in: signals.map(({ id }) => id) }, status: 'PENDING', leaseToken },
+      data: { leaseToken: null, leasedUntil: null, attempts: { decrement: 1 } },
+    });
+  }
+
+  /** Each publication's oldest unfinished batch. */
+  private dueBatches() {
+    return this.prisma.$queryRaw<Batch[]>`
+      SELECT DISTINCT ON (x.publication_id) ${ENTRY_COLUMNS}, x.kind::text AS kind
+      FROM automation_batches x
+      WHERE x.status IN ('PENDING'::"AutomationBatchStatus", 'PROCESSING'::"AutomationBatchStatus")
+      ORDER BY x.publication_id, x.created_at, x.id`;
+  }
+
+  private admitChunk(batch: Batch, now: Date): Promise<number> {
+    const { publicationId, id: batchId } = batch;
+    return this.prisma.$transaction(async (tx) => {
+      await lockAutomationRegistryShared(tx, publicationId);
+      const readers = await tx.$queryRaw<(Reader & { consentEpoch: number })[]>`
+        SELECT s.id, s.email, s.status::text AS status, s.automation_consent_epoch AS "currentEpoch",
+               m.consent_epoch AS "consentEpoch"
+        FROM automation_batch_members m
+        JOIN subscribers s ON s.publication_id = m.publication_id AND s.id = m.subscriber_id
+        WHERE m.publication_id = ${publicationId}::uuid
+          AND m.batch_id = ${batchId}::uuid
+          AND m.status = 'PENDING'::"AutomationBatchMemberStatus"
+        ORDER BY s.id
+        LIMIT ${BATCH_CHUNK}
+        FOR NO KEY UPDATE OF s SKIP LOCKED`;
+      // Another worker may have finished some of them just before their readers were locked.
+      const pending = await tx.$queryRaw<{ id: string }[]>`
+        SELECT subscriber_id AS id FROM automation_batch_members
+        WHERE publication_id = ${publicationId}::uuid
+          AND batch_id = ${batchId}::uuid
+          AND subscriber_id = ANY(${readers.map(({ id }) => id)}::uuid[])
+          AND status = 'PENDING'::"AutomationBatchMemberStatus"
+        ORDER BY subscriber_id
+        FOR UPDATE`;
+      const ids = new Set(pending.map(({ id }) => id));
+      const candidates = readers
+        .filter(({ id }) => ids.has(id))
+        // A recent signup has the same key as its signal, so nobody enters twice for one signup.
+        .map((r) => ({ ...r, eventKey: batch.kind === 'BACKFILL_30D' ? `signup:${r.id}` : `manual:${batchId}:${r.id}` }));
+
+      const admitted = await this.admit(tx, batch, batch.kind, candidates, now);
+      const byResult = Map.groupBy(admitted, ([, result]) => ('skipReason' in result ? result.skipReason : null));
+      for (const [skipReason, results] of byResult)
+        await tx.automationBatchMember.updateMany({
+          where: { publicationId, batchId, subscriberId: { in: results.map(([id]) => id) } },
+          data: { status: skipReason ? 'SKIPPED' : 'ENROLLED', skipReason },
+        });
+      if (candidates.length)
+        await tx.automationBatch.updateMany({
+          where: { publicationId, id: batchId, status: 'PENDING' },
+          data: { status: 'PROCESSING' },
+        });
+      await completeAutomationBatchIfDrained(tx, publicationId, batchId, now);
+      return candidates.length;
+    });
+  }
+
+  /**
+   * Decides on readers whose rows the caller has locked, so the history check and the insert
+   * can't race. The caller also holds the shared registry lock, so the generation can't close.
+   */
+  private async admit(tx: Tx, entry: Entry, entryKind: AutomationEnrollmentEntryKind, candidates: Candidate[], now: Date) {
+    const results = new Map<string, Admitted>();
+    if (!candidates.length) return results;
+    const { publicationId, automationId, versionId, generationId, generation } = entry;
+    const subscriberIds = candidates.map(({ id }) => id);
+
+    // A run that lost its consent must not count as an overlap.
+    await endRunsWithoutConsent(tx, subscriberIds, now);
+
+    const source = await tx.automationActivationGeneration.findUniqueOrThrow({
+      where: { id: generationId },
+      select: {
+        closedAt: true,
+        canceled: true,
+        version: { select: { graph: true } },
+        automation: { select: { state: true, deletedAt: true, publication: { select: { deletedAt: true } } } },
+      },
+    });
+    const graph = source.version.graph as unknown as WorkflowGraph;
+    const segmentId = graph.audience.type === 'SEGMENT' ? graph.audience.segmentId : null;
+    const inAudience = segmentId
+      ? new Set(
+          (
+            await tx.segmentMember.findMany({
+              where: { publicationId, segmentId, subscriberId: { in: subscriberIds } },
+              select: { subscriberId: true },
+            })
+          ).map((m) => m.subscriberId),
+        )
+      : null;
+    const blocked = new Set(
+      (await tx.$queryRaw<{ email: string }[]>(blockedEmailsQuery(publicationId, candidates.map(({ email }) => email)))).map(
+        ({ email }) => email,
+      ),
+    );
+    const history = Map.groupBy(
+      await tx.automationEnrollment.findMany({
+        where: { publicationId, automationId, subscriberId: { in: subscriberIds } },
+        select: { subscriberId: true, status: true, eventKey: true },
+      }),
+      (run) => run.subscriberId,
+    );
+    // Adding readers by hand never repeats someone, whatever the automation's own rule says.
+    const once = graph.reEntry === 'ONCE' || entryKind === 'MANUAL_ADD';
+
+    const closed = source.automation.publication.deletedAt
+      ? 'publication_deleted'
+      : source.automation.deletedAt
+        ? 'automation_deleted'
+        : source.canceled
+          ? 'generation_canceled'
+          : source.closedAt || source.automation.state !== 'ON'
+            ? 'generation_closed'
+            : null;
+    const skipReason = (reader: Candidate) => {
+      const runs = history.get(reader.id) ?? [];
+      if (closed) return closed;
+      if (reader.status !== 'ACTIVE') return 'subscriber_not_active';
+      if (reader.currentEpoch !== reader.consentEpoch) return 'consent_changed';
+      if (blocked.has(reader.email)) return 'do_not_send';
+      if (inAudience && !inAudience.has(reader.id)) return 'not_in_segment';
+      if (runs.some((run) => run.eventKey === reader.eventKey)) return 'duplicate_event';
+      if (once && runs.length) return 'already_enrolled';
+      if (runs.some((run) => run.status === 'RUNNING')) return 'already_inside';
+      return null;
+    };
+
+    const entering: Candidate[] = [];
+    for (const reader of candidates) {
+      const reason = skipReason(reader);
+      if (reason) results.set(reader.id, { skipReason: reason });
+      else entering.push(reader);
+    }
+    const created = await tx.automationEnrollment.createManyAndReturn({
+      data: entering.map(({ id: subscriberId, consentEpoch, eventKey }) => ({
+        publicationId,
+        automationId,
+        versionId,
+        generationId,
+        generation,
+        subscriberId,
+        consentEpoch,
+        eventKey,
+        entryKind,
+        entrySourceId: entry.id,
+        enteredAt: now,
+        currentStepId: graph.first,
+        nextRunAt: now,
+      })),
+      select: { id: true, subscriberId: true },
+    });
+    for (const { id, subscriberId } of created) results.set(subscriberId, { enrollmentId: id });
+    return results;
+  }
+}
