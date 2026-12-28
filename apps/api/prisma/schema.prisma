@@ -136,6 +136,26 @@ enum AutomationSignalStatus {
   FAILED
 }
 
+enum AutomationBatchKind {
+  BACKFILL_30D
+  MANUAL_ADD
+}
+
+enum AutomationBatchStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  CANCELED
+  FAILED
+}
+
+enum AutomationBatchMemberStatus {
+  PENDING
+  ENROLLED
+  SKIPPED
+  FAILED
+}
+
 enum EmailEventType {
   DELIVERED
   OPENED
@@ -1061,8 +1081,9 @@ model Subscriber {
   checkouts            ReaderCheckout[]
   subscriptions        ReaderSubscription[]
   signInLinks          ReaderSignInLink[]
-  sessions             ReaderSession[]
-  automationSignals    AutomationSignal[]
+  sessions               ReaderSession[]
+  automationSignals      AutomationSignal[]
+  automationBatchMembers AutomationBatchMember[]
 
   @@unique([publicationId, email])
   @@unique([publicationId, id])
@@ -1720,6 +1741,7 @@ model Automation {
   liveVersion           AutomationVersion?               @relation("AutomationLiveVersion", fields: [publicationId, id, liveVersionId], references: [publicationId, automationId, id], onDelete: NoAction, onUpdate: NoAction, map: "automations_live_version_fkey")
   activationGenerations AutomationActivationGeneration[]
   signals               AutomationSignal[]
+  batches               AutomationBatch[]
   confirmations         AutomationConfirmation[]
 
   @@unique([publicationId, id])
@@ -1748,6 +1770,7 @@ model AutomationVersion {
   liveFor               Automation?                      @relation("AutomationLiveVersion")
   activationGenerations AutomationActivationGeneration[]
   signals               AutomationSignal[]
+  batches               AutomationBatch[]
 
   @@unique([publicationId, automationId, id])
   @@unique([automationId, number])
@@ -1774,6 +1797,7 @@ model AutomationActivationGeneration {
   automation Automation         @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_generations_automation_fkey")
   version    AutomationVersion  @relation(fields: [publicationId, automationId, versionId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_generations_version_fkey")
   signals    AutomationSignal[]
+  batches    AutomationBatch[]
 
   @@unique([publicationId, automationId, id])
   @@unique([automationId, generation])
@@ -1879,4 +1903,56 @@ model AutomationCommand {
 
   @@unique([publicationId, actorId, operation, key])
   @@map("automation_commands")
+}
+
+/// A durable, frozen set of subscribers queued for chunked enrollment (e.g. 30-day
+/// activation backfill or milestone 6 manual additions). Never grows after creation.
+model AutomationBatch {
+  id                  String                @id @default(uuid(7)) @db.Uuid
+  publicationId       String                @map("publication_id") @db.Uuid
+  automationId        String                @map("automation_id") @db.Uuid
+  versionId           String                @map("version_id") @db.Uuid
+  generationId        String                @map("generation_id") @db.Uuid
+  generation          Int
+  actorId             String                @map("actor_id") @db.Uuid // requester (no FK); GET /operations/:id is requester-scoped
+  kind                AutomationBatchKind
+  requiredPermissions String[]              @default([]) @map("required_permissions") // original operation permissions enforced on read
+  status              AutomationBatchStatus @default(PENDING)
+  lookbackStart       DateTime?             @map("lookback_start") @db.Timestamptz(3)
+  cutoffAt            DateTime?             @map("cutoff_at") @db.Timestamptz(3)
+  totalCount          Int                   @default(0) @map("total_count")
+  replacedQueuedCount Int                   @default(0) @map("replaced_queued_count")
+  preSkipped          Json?                 @map("pre_skipped") // counts excluded when freezing the batch (e.g. { already_welcomed })
+  failureSummary      String?               @map("failure_summary")
+  createdAt           DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  completedAt         DateTime?             @map("completed_at") @db.Timestamptz(3)
+
+  automation    Automation                     @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_batches_automation_fkey")
+  version       AutomationVersion              @relation(fields: [publicationId, automationId, versionId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_batches_version_fkey")
+  generationRef AutomationActivationGeneration @relation(fields: [publicationId, automationId, generationId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_batches_generation_fkey")
+  members       AutomationBatchMember[]
+
+  @@unique([publicationId, automationId, id])
+  @@index([publicationId, automationId, createdAt])
+  @@index([status, createdAt])
+  @@map("automation_batches")
+}
+
+/// One frozen subscriber in an AutomationBatch. Stores subscriberId, captured consent
+/// epoch, status and skipReason only (no email/name PII). Safe for single and bulk delete.
+model AutomationBatchMember {
+  batchId       String                      @map("batch_id") @db.Uuid
+  publicationId String                      @map("publication_id") @db.Uuid
+  subscriberId  String                      @map("subscriber_id") @db.Uuid
+  consentEpoch  Int                         @map("consent_epoch")
+  status        AutomationBatchMemberStatus @default(PENDING)
+  skipReason    String?                     @map("skip_reason") @db.VarChar(64)
+
+  batch      AutomationBatch @relation(fields: [batchId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  subscriber Subscriber      @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_batch_members_subscriber_fkey")
+
+  @@id([batchId, subscriberId])
+  @@index([publicationId, subscriberId])
+  @@index([batchId, status])
+  @@map("automation_batch_members")
 }
