@@ -273,10 +273,11 @@ function decodeEntities(value: string): string {
   });
 }
 
-const visibleText = (html: string) =>
-  decodeEntities(html.replace(/<[^>]*>/g, ' '))
-    .replace(/[\s\u00a0\u200b-\u200d\ufeff]+/g, ' ')
-    .trim();
+const visiblePlainText = (text: string) =>
+  text.replace(/[\s\u00a0\u200b-\u200d\ufeff]+/g, ' ').trim();
+
+const visibleRichText = (html: string) =>
+  visiblePlainText(decodeEntities(html.replace(/<[^>]*>/g, ' ')));
 
 /** Mirrors youtubeId in apps/web/src/puck/website/queries.ts. */
 function youtubeId(value: string): string | null {
@@ -323,13 +324,27 @@ function extractAnchorHrefs(html: string): string[] {
   });
 }
 
-const isAbsoluteHttp = (url: string) => /^https?:\/\/[^/\s]+/i.test(url) && URL.canParse(url);
+function isHttpUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** Matches renderer's `emailUrl` (used by EmailButton & EmailImage href): absolute http(s), mailto: or tel:. */
+function isAbsoluteEmailLink(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed || !isSafeUrl(trimmed)) return false;
+  return /^mailto:[^<>"\s]+$/i.test(trimmed) || /^tel:\+?[\d().-]+$/i.test(trimmed) || isHttpUrl(trimmed);
+}
 
 function classifyLink(url: string, blockId: string): EmailLinkCheck {
   const trimmed = url.trim();
   if (!trimmed) return { url: '', blockId, status: 'blank' };
   if (!isSafeUrl(trimmed)) return { url: trimmed, blockId, status: 'unsafe' };
-  return { url: trimmed, blockId, status: isAbsoluteHttp(trimmed) ? 'unverified' : 'internal' };
+  return { url: trimmed, blockId, status: isHttpUrl(trimmed) ? 'unverified' : 'internal' };
 }
 
 function inlineHtmlOf(props: Record<string, unknown>): string | null {
@@ -342,13 +357,13 @@ function inlineHtmlOf(props: Record<string, unknown>): string | null {
 function blockHasMeaningfulContent(block: PuckBlock): boolean {
   const p = block.props;
   if (block.type === 'BodyText' || block.type === 'BodyHeading' || block.type === 'BodyList') {
-    return typeof p.html === 'string' && visibleText(p.html).length > 0;
+    return typeof p.html === 'string' && visibleRichText(p.html).length > 0;
   }
   if (block.type === 'EmailText' || block.type === 'EmailHeading') {
     const inline = inlineHtmlOf(p);
-    return inline !== null ? visibleText(inline).length > 0 : typeof p.text === 'string' && visibleText(p.text).length > 0;
+    return inline !== null ? visibleRichText(inline).length > 0 : typeof p.text === 'string' && visiblePlainText(p.text).length > 0;
   }
-  if (block.type === 'BodyButton') return typeof p.label === 'string' && visibleText(p.label).length > 0;
+  if (block.type === 'BodyButton') return typeof p.label === 'string' && visiblePlainText(p.label).length > 0;
   if (block.type === 'BodyImage' || block.type === 'EmailImage') {
     return typeof p.src === 'string' && p.src.trim().length > 0 && isSafeUrl(p.src, { image: true });
   }
@@ -388,21 +403,27 @@ function inspectBlockLinks(
   if (block.type === 'BodyButton' || block.type === 'EmailButton') {
     const field = block.type === 'BodyButton' ? 'href' : 'style.url';
     const raw = block.type === 'BodyButton' ? p.href : (p.style as Record<string, unknown>).url;
-    const check = classifyLink(typeof raw === 'string' ? raw : '', p.id);
+    const value = typeof raw === 'string' ? raw : '';
+    const check = classifyLink(value, p.id);
     linkChecks?.push(check);
     if (check.status === 'unsafe') reportUnsafe(field);
     else if (check.status === 'blank') {
       publishIssues.push({ code: 'blank_button_link', stepId, path: `${scope}.blocks.${p.id}.${field}`, message: 'Add a destination link for every button before turning on this automation' });
+    } else if (block.type === 'EmailButton' && !isAbsoluteEmailLink(value)) {
+      publishIssues.push({ code: 'invalid_email_link', stepId, path: `${scope}.blocks.${p.id}.${field}`, message: 'Enter an absolute http(s), mailto:, or tel: link' });
     }
   } else if ((block.type === 'BodyImage' || block.type === 'EmailImage') && typeof p.href === 'string' && p.href.trim()) {
     const check = classifyLink(p.href, p.id);
     linkChecks?.push(check);
     if (check.status === 'unsafe') reportUnsafe('href');
+    else if (block.type === 'EmailImage' && !isAbsoluteEmailLink(p.href)) {
+      publishIssues.push({ code: 'invalid_email_link', stepId, path: `${scope}.blocks.${p.id}.href`, message: 'Enter an absolute http(s), mailto:, or tel: link' });
+    }
   } else if (block.type === 'EmailSocialLinks' && p.profiles && typeof p.profiles === 'object') {
     for (const [platform, raw] of Object.entries(p.profiles as Record<string, unknown>)) {
       const url = typeof raw === 'string' ? raw.trim() : '';
       if (!url) continue;
-      if (!isSafeUrl(url) || !isAbsoluteHttp(url)) {
+      if (!isSafeUrl(url) || !/^https?:\/\/[^\s]+$/i.test(url) || !URL.canParse(url)) {
         reportUnsafe(`profiles.${platform}`, 'Use an http(s) URL for social profile links');
         linkChecks?.push({ url, blockId: p.id, status: 'unsafe' });
       } else {

@@ -257,8 +257,10 @@ export function computeAnniversaryDate(input: {
 
 type PathState = {
   ambiguous: boolean;
-  waits: WaitStep[];
+  waitIds: string[];
   waitSignature: string;
+  nominalDays: number | null;
+  nominalHours: number;
   hasCalendarRules: boolean;
   scheduledAt: Date | null;
   resolvedZone: string;
@@ -267,22 +269,27 @@ type PathState = {
 
 const waitSig = (w: WaitStep) => `${w.amount}:${w.unit}:${w.localTime ?? ''}:${w.skipWeekends ? 1 : 0}:${w.useReaderTimezone ? 1 : 0}`;
 
-function mergeIncomingStates(states: PathState[]): PathState {
+function mergeIncomingStates(states: PathState[], anchored: boolean): PathState {
   return states.slice(1).reduce((acc, next) => {
-    const sameTiming =
-      !acc.ambiguous &&
-      !next.ambiguous &&
-      acc.waitSignature === next.waitSignature &&
-      (acc.scheduledAt?.getTime() ?? null) === (next.scheduledAt?.getTime() ?? null);
-    const nextKeys = new Set(next.branchPath.map((c) => `${c.checkStepId}:${c.branch}`));
+    const sameTiming = anchored
+      ? !acc.ambiguous &&
+        !next.ambiguous &&
+        acc.scheduledAt !== null &&
+        next.scheduledAt !== null &&
+        acc.scheduledAt.getTime() === next.scheduledAt.getTime()
+      : !acc.ambiguous && !next.ambiguous && acc.waitSignature === next.waitSignature;
+    const nextWaitIds = new Set(next.waitIds);
+    const nextBranches = new Set(next.branchPath.map((c) => `${c.checkStepId}:${c.branch}`));
     return {
       ambiguous: !sameTiming,
-      waits: sameTiming ? acc.waits : [],
+      waitIds: acc.waitIds.filter((id) => nextWaitIds.has(id)),
       waitSignature: sameTiming ? acc.waitSignature : '',
+      nominalDays: sameTiming ? acc.nominalDays : null,
+      nominalHours: sameTiming ? acc.nominalHours : 0,
       hasCalendarRules: acc.hasCalendarRules || next.hasCalendarRules,
       scheduledAt: sameTiming ? acc.scheduledAt : null,
       resolvedZone: acc.resolvedZone,
-      branchPath: acc.branchPath.filter((c) => nextKeys.has(`${c.checkStepId}:${c.branch}`)),
+      branchPath: acc.branchPath.filter((c) => nextBranches.has(`${c.checkStepId}:${c.branch}`)),
     };
   }, states[0]);
 }
@@ -377,8 +384,19 @@ export function deriveWorkflowSchedule(
             const prev = stateOut.get(from)!;
             return branch ? { ...prev, branchPath: [...prev.branchPath, branch] } : prev;
           }),
+          startAt !== null,
         )
-      : { ambiguous: false, waits: [], waitSignature: '', hasCalendarRules: false, scheduledAt: startAt, resolvedZone: timeZone, branchPath: [] };
+      : {
+          ambiguous: false,
+          waitIds: [],
+          waitSignature: '',
+          nominalDays: 0,
+          nominalHours: 0,
+          hasCalendarRules: false,
+          scheduledAt: startAt,
+          resolvedZone: timeZone,
+          branchPath: [],
+        };
 
     if (step.type === 'EMAIL') {
       const base: DerivedEmailBase = {
@@ -388,7 +406,7 @@ export function deriveWorkflowSchedule(
         ambiguousOffset: merged.ambiguous,
         conditional: canReachExitWithout(graph.first, byId, step.id),
         branchPath: merged.branchPath,
-        waits: merged.ambiguous ? [] : merged.waits.map((w) => w.id),
+        waits: merged.waitIds,
       };
       if (startAt) {
         const at = !merged.ambiguous ? merged.scheduledAt : null;
@@ -400,22 +418,19 @@ export function deriveWorkflowSchedule(
           offsetHours: at ? Math.round(((at.getTime() - startAt.getTime()) / HOUR_MS) * 100) / 100 : null,
         });
       } else {
-        const allDayBased = merged.waits.every((w) => w.unit !== 'HOUR');
-        const days = merged.waits.reduce((sum, w) => sum + (w.unit === 'WEEK' ? w.amount * 7 : w.unit === 'DAY' ? w.amount : 0), 0);
-        const hours = merged.waits.reduce((sum, w) => sum + (w.unit === 'WEEK' ? w.amount * 168 : w.unit === 'DAY' ? w.amount * 24 : w.amount), 0);
         emails.push({
           ...base,
           offsetMode: 'nominal',
           scheduledAt: null,
-          offsetDays: merged.ambiguous || !allDayBased ? null : days,
-          offsetHours: merged.ambiguous ? null : hours,
+          offsetDays: merged.ambiguous ? null : merged.nominalDays,
+          offsetHours: merged.ambiguous ? null : merged.nominalHours,
         });
       }
       stateOut.set(id, merged);
     } else if (step.type === 'WAIT') {
       const hasCal = merged.hasCalendarRules || Boolean(step.skipWeekends || step.localTime || step.useReaderTimezone);
       if (merged.ambiguous) {
-        stateOut.set(id, { ...merged, hasCalendarRules: hasCal });
+        stateOut.set(id, { ...merged, waitIds: [...merged.waitIds, step.id], hasCalendarRules: hasCal });
       } else {
         const res = merged.scheduledAt
           ? computeWaitDueAt({
@@ -425,10 +440,14 @@ export function deriveWorkflowSchedule(
               readerTimezone: options.readerTimezone,
             })
           : null;
+        const addedDays = step.unit === 'WEEK' ? step.amount * 7 : step.unit === 'DAY' ? step.amount : null;
+        const addedHours = step.unit === 'WEEK' ? step.amount * 168 : step.unit === 'DAY' ? step.amount * 24 : step.amount;
         stateOut.set(id, {
           ...merged,
-          waits: [...merged.waits, step],
+          waitIds: [...merged.waitIds, step.id],
           waitSignature: merged.waitSignature ? `${merged.waitSignature}|${waitSig(step)}` : waitSig(step),
+          nominalDays: merged.nominalDays !== null && addedDays !== null ? merged.nominalDays + addedDays : null,
+          nominalHours: merged.nominalHours + addedHours,
           hasCalendarRules: hasCal,
           scheduledAt: res ? res.dueAt : null,
           resolvedZone: res ? res.timeZone : merged.resolvedZone,

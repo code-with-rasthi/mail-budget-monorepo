@@ -370,4 +370,61 @@ describe('workflow scheduling & derived offsets', () => {
       }),
     ).toThrow(RangeError);
   });
+
+  it('keeps only common wait IDs on converged branches and compares resolved instants when anchored (2d vs 1+1d)', () => {
+    // w0 (1d) -> c0 -> (yes: w_2d (2d) -> shared, no: w_1a (1d) -> w_1b (1d) -> shared)
+    const graph: WorkflowGraph = {
+      schemaVersion: 1,
+      trigger: { type: 'SIGNUP' },
+      audience: { type: 'EVERYONE' },
+      reEntry: 'ONCE',
+      first: 'w0',
+      steps: [
+        { id: 'w0', type: 'WAIT', amount: 1, unit: 'DAY', next: 'c0' },
+        { id: 'c0', type: 'CHECK', rule: { type: 'PAID', planId: null }, yes: 'w_2d', no: 'w_1a' },
+        { id: 'w_2d', type: 'WAIT', amount: 2, unit: 'DAY', next: 'shared' },
+        { id: 'w_1a', type: 'WAIT', amount: 1, unit: 'DAY', next: 'w_1b' },
+        { id: 'w_1b', type: 'WAIT', amount: 1, unit: 'DAY', next: 'shared' },
+        { id: 'shared', type: 'EMAIL', emailRevisionId: REV_1, next: 'end' },
+        { id: 'end', type: 'END' },
+      ],
+    };
+
+    // Anchored: 1+2d and 1+1+1d resolve to the same instant, so NOT ambiguous; waits keeps only common `w0`.
+    const anchored = deriveWorkflowSchedule(graph, {
+      startAt: new Date('2026-06-01T13:00:00.000Z'),
+      publicationTimezone: 'America/New_York',
+    });
+    expect(anchored.emails[0]).toMatchObject({
+      stepId: 'shared',
+      ambiguousOffset: false,
+      offsetMode: 'resolved',
+      offsetDays: 3,
+      waits: ['w0'],
+    });
+    expect(anchored.emails[0].scheduledAt?.toISOString()).toBe('2026-06-04T13:00:00.000Z');
+
+    // Equal-signature branch waits (w_a 2d vs w_b 2d) unanchored: nominal offset is 2d, waits keeps only common [].
+    const symGraph: WorkflowGraph = {
+      schemaVersion: 1,
+      trigger: { type: 'SIGNUP' },
+      audience: { type: 'EVERYONE' },
+      reEntry: 'ONCE',
+      first: 'c0',
+      steps: [
+        { id: 'c0', type: 'CHECK', rule: { type: 'PAID', planId: null }, yes: 'w_a', no: 'w_b' },
+        { id: 'w_a', type: 'WAIT', amount: 2, unit: 'DAY', next: 'shared' },
+        { id: 'w_b', type: 'WAIT', amount: 2, unit: 'DAY', next: 'shared' },
+        { id: 'shared', type: 'EMAIL', emailRevisionId: REV_1, next: null },
+      ],
+    };
+    const nominal = deriveWorkflowSchedule(symGraph);
+    expect(nominal.emails[0]).toMatchObject({
+      ambiguousOffset: false,
+      offsetMode: 'nominal',
+      offsetDays: 2,
+      offsetHours: 48,
+      waits: [],
+    });
+  });
 });

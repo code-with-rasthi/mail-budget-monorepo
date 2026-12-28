@@ -561,5 +561,66 @@ describe('workflow draft & publish validation', () => {
         expect.objectContaining({ code: 'preheader_required', stepId: 'email_3' }),
       ]),
     );
+
+    // EmailText plain text `<hello>` is escaped by the renderer and counts as visible content.
+    const angleBrackets = starterDesign();
+    angleBrackets.body.content = [];
+    angleBrackets.email.content.splice(1, 0, {
+      type: 'EmailText',
+      props: { id: 'et-angle', text: '<hello>', style: {} },
+    });
+    expect(validateEmailDesign(angleBrackets).valid).toBe(true);
+  });
+
+  it('requires absolute http(s)/mailto/tel links on EmailButton/EmailImage, keeps relative links in body, and marks https:pub.test unverified', () => {
+    // EmailButton and EmailImage with relative `/subscribe/plan` fail with invalid_email_link (renderer throws on them).
+    const relEmailBtn = starterDesign();
+    relEmailBtn.email.content.splice(1, 0, {
+      type: 'EmailButton',
+      props: { id: 'eb1', style: { url: '/subscribe/plan', label: 'Upgrade' } },
+    });
+    expect(validateEmailDesign(relEmailBtn).issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: 'invalid_email_link', path: 'email.blocks.eb1.style.url' }),
+      ]),
+    );
+
+    const relEmailImg = starterDesign();
+    relEmailImg.email.content.splice(1, 0, {
+      type: 'EmailImage',
+      props: { id: 'ei1', src: 'https://cdn.pub.test/hero.png', href: '/subscribe/plan', style: {} },
+    });
+    expect(validateEmailDesign(relEmailImg).issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: 'invalid_email_link', path: 'email.blocks.ei1.href' }),
+      ]),
+    );
+
+    // Absolute mailto: on EmailButton and https:// on EmailImage pass.
+    const absEmail = starterDesign();
+    absEmail.email.content.splice(
+      1,
+      0,
+      { type: 'EmailButton', props: { id: 'eb2', style: { url: 'mailto:hello@pub.test', label: 'Reply' } } },
+      { type: 'EmailImage', props: { id: 'ei2', src: 'https://cdn.pub.test/hero.png', href: 'https://pub.test/plan', style: {} } },
+    );
+    expect(validateEmailDesign(absEmail).valid).toBe(true);
+
+    // BodyButton & BodyText still support relative links (`/subscribe/plan`), and `https:pub.test` is `unverified`, never `internal`.
+    const bodyLinks = starterDesign();
+    bodyLinks.body.content = [
+      { type: 'BodyText', props: { id: 'bt1', html: '<p><a href="/subscribe/plan">Plans</a></p>', style: {} } },
+      { type: 'BodyButton', props: { id: 'bb1', label: 'Upgrade', href: '/subscribe/plan', style: {} } },
+      { type: 'BodyButton', props: { id: 'bb2', label: 'External', href: 'https:pub.test', style: {} } },
+    ];
+    const bodyRes = validateEmailDesign(bodyLinks);
+    expect(bodyRes.valid, JSON.stringify(bodyRes.issues)).toBe(true);
+    expect(bodyRes.linkChecks).toEqual(
+      expect.arrayContaining([
+        { url: '/subscribe/plan', blockId: 'bt1', status: 'internal' },
+        { url: '/subscribe/plan', blockId: 'bb1', status: 'internal' },
+        { url: 'https:pub.test', blockId: 'bb2', status: 'unverified' },
+      ]),
+    );
   });
 });
