@@ -1,4 +1,4 @@
-import { OPENING_MAX_CHARACTERS, OPENING_MAX_WORDS, postOpening } from './post-opening.js';
+import { lockedEmailBody, OPENING_MAX_CHARACTERS, OPENING_MAX_WORDS, postOpening } from './post-opening.js';
 
 const block = (type: string, props: object = {}) => ({ type, props: { id: Math.random().toString(36), style: {}, ...props } });
 const text = (html: string) => block('BodyText', { html });
@@ -52,5 +52,15 @@ describe('postOpening', () => {
 
   it('copes with an empty or broken body', () => {
     for (const body of [null, {}, doc()]) expect(postOpening(body).content).toEqual([]);
+  });
+});
+
+describe('lockedEmailBody', () => {
+  it('is the opening with a button, and nothing else of the post', () => {
+    const body = doc(text('<p>Hi</p>'), text(`<p>${long('hidden', 40)}</p>`), text('<p>SECRET</p>'));
+    const { content } = lockedEmailBody(body, 'https://a.test/articles/x');
+    expect(JSON.stringify(content)).not.toContain('SECRET');
+    expect(content.slice(0, -2)).toEqual(postOpening(body).content);
+    expect(content.at(-1)).toMatchObject({ type: 'BodyButton', props: { href: 'https://a.test/articles/x' } });
   });
 });

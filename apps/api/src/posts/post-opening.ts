@@ -71,3 +71,26 @@ export function postOpening(body: unknown): PuckDocument {
   while (opening.length && ['BodyHeading', 'BodyDivider'].includes(opening.at(-1)!.type)) opening.pop();
   return { root: { props: {} }, content: opening };
 }
+
+/** The same opening as an email body: what a paid post looks like to readers who don't pay. */
+export function lockedEmailBody(body: unknown, href: string): PuckDocument {
+  const { root, content } = postOpening(body);
+  const style = { align: 'center', marginTop: 24, marginBottom: 24 };
+  return {
+    root,
+    content: [
+      ...content,
+      {
+        type: 'BodyText',
+        props: { id: 'locked-note', name: 'Paid story', style, html: '<p>The rest of this story is for paid subscribers.</p>' },
+      },
+      {
+        type: 'BodyButton',
+        props: {
+          id: 'locked-button', name: 'Keep reading', label: 'Keep reading', href,
+          style: { ...style, radius: 8, buttonFill: '#17263D', buttonTextColor: '#FFFFFF' },
+        },
+      },
+    ],
+  };
+}

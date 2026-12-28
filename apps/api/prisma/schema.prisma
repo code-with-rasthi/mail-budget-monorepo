@@ -1322,6 +1322,7 @@ model EmailSend {
   clicksIncomplete Boolean      @default(false) @map("clicks_incomplete")
   replyTo        String?         @map("reply_to")
   html           String?         // rendered once, personalised per recipient
+  lockedHtml     String?         @map("locked_html") // a paid post's opening, for readers who don't pay; null for other posts
   lastError      String?         @map("last_error")
   lockedUntil    DateTime?       @map("locked_until") @db.Timestamptz(3) // Segment leases include SEGMENT_LEASE_OFFSET_MS.
   scheduledAt    DateTime?       @map("scheduled_at") @db.Timestamptz(3) // the worker waits until then: the chosen time, or the end of the undo time
