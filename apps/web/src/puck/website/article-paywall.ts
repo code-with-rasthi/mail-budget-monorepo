@@ -36,6 +36,17 @@ export type ArticlePaywall = {
   design: PaywallDesign;
 };
 
+/** Sample texts we shipped before. The editor saves samples into the website, so they still turn up. */
+const EARLIER_SAMPLES: { [K in keyof PaywallCopy]?: string[] } = {
+  note: ["Then $8 a month. Cancel any time."],
+};
+
+/** Whether a text of the paid paywall is still our sample, so not something the owner wrote. */
+export function isPaidSample(field: keyof PaywallCopy, text: string) {
+  const samples = [articlePaywall().paid[field], ...(EARLIER_SAMPLES[field] ?? [])];
+  return samples.includes(text.trim());
+}
+
 export type PaywallPreview = { variant: PaywallVariant; settings: ArticlePaywall };
 
 export function articlePaywall(saved?: { [K in keyof ArticlePaywall]?: Partial<ArticlePaywall[K]> }): ArticlePaywall {
@@ -54,7 +65,7 @@ export function articlePaywall(saved?: { [K in keyof ArticlePaywall]?: Partial<A
       heading: "Keep reading with Plus",
       description: "Get the rest of this story, plus every paid story we send. Try it free for 7 days.",
       action: "Unlock now",
-      note: "Then $8 a month. Cancel any time.",
+      note: "Then $8 a month.",
       signIn: "Sign in",
       emailPlaceholder: "",
       dismiss: "",

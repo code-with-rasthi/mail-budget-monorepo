@@ -18,6 +18,7 @@ register(
 );
 const { planOffer, yearlyLabel, readSignup, rememberSignup, startCheckout, nextFrom, planPath } = await import("./reader-checkout.ts");
 const { livePaywall, priceNote } = await import("../sites/live-paywall-copy.ts");
+const { articlePaywall } = await import("../puck/website/article-paywall.ts");
 const { siteLook } = await import("../sites/site-look.ts");
 
 const plan = { id: "p", name: "Plus", monthlyCents: 800, yearlyCents: 8000, benefits: [], trialDays: 7 };
@@ -34,10 +35,10 @@ test("the yearly label says only what is really saved", () => {
 
 test("the button and small text match the trial, period and price", () => {
   assert.deepEqual(planOffer(plan, "MONTHLY"), {
-    price: "$8", cadence: "a month", action: "Start 7 free days", terms: "Then $8 a month. Cancel any time.",
+    price: "$8", cadence: "a month", action: "Start 7 free days", terms: "Then $8 a month.",
   });
   assert.deepEqual(planOffer({ ...plan, trialDays: 0, yearlyCents: 7950 }, "YEARLY"), {
-    price: "$79.50", cadence: "a year", action: "Start now", terms: "$79.50 a year. Cancel any time.",
+    price: "$79.50", cadence: "a year", action: "Start now", terms: "$79.50 a year.",
   });
 });
 
@@ -100,32 +101,52 @@ test("our screens take the website's own button colour and fonts", () => {
   assert.match(themed.headingFont, /outfit/i);
 });
 
-test("a paywall shows the real price, never the owner's old one", () => {
-  const dear = { ...plan, name: "Gold", monthlyCents: 2000, trialDays: 0 };
-  assert.equal(priceNote([dear]), "$20 a month.");
-  assert.equal(priceNote([{ ...dear, trialDays: 7 }]), "7 days free, then $20 a month.");
-  assert.equal(priceNote([dear, plan]), "Plans start at $8 a month.");
+const gold = { ...plan, name: "Gold", monthlyCents: 2000, trialDays: 0 };
 
-  const { paid } = livePaywall(undefined, "paid", [dear]);
-  assert.equal(paid.heading, "Keep reading with Gold");
-  assert.equal(paid.description, "Get the rest of this story, plus every paid story we send.");
-  assert.equal(paid.note, "$20 a month.");
+test("the paywall's sample text becomes the real plan", () => {
+  assert.equal(priceNote([gold]), "$20 a month.");
+  assert.equal(priceNote([{ ...gold, trialDays: 14 }]), "14 days free, then $20 a month.");
+  assert.equal(priceNote([gold, plan]), "Plans start at $8 a month.");
 
-  const own = livePaywall({ paid: {
-    heading: "Join the club", description: "We write slowly.\nOnly $5 a month! Try 14 days. Thank you.",
-    action: "Start free trial", note: "Just $5.",
-  } }, "paid", [dear]).paid;
-  assert.equal(own.heading, "Join the club");
-  assert.equal(own.description, "We write slowly.\nThank you.");
-  assert.equal(own.action, "Unlock now");
-  assert.equal(own.note, "$20 a month.");
+  const samples = articlePaywall();
+  for (const saved of [
+    undefined,
+    // The editor saves the samples into the website, today's and the ones we shipped before.
+    samples,
+    { paid: { ...samples.paid, note: "Then $8 a month. Cancel any time." } },
+  ]) {
+    const { paid } = livePaywall(saved, "paid", [gold]);
+    assert.equal(paid.heading, "Keep reading with Gold");
+    assert.equal(paid.description, "Get the rest of this story, plus every paid story we send.");
+    assert.equal(paid.note, "$20 a month.");
+    assert.doesNotMatch(JSON.stringify(paid), /cancel/i);
+  }
 });
 
-test("a paywall without a known price promises nothing", () => {
-  assert.equal(livePaywall(undefined, "paid", null).paid.note, "");
-  const none = livePaywall(undefined, "paid", []).paid;
-  assert.equal(none.heading, "Keep reading");
-  assert.match(none.description, /no paid plan/);
+test("the owner's own paywall text is shown as they wrote it", () => {
+  const own = {
+    heading: "Join free for 14 days", description: "We write slowly.\nOnly $5 a month! Cancel any time.",
+    action: "Start free trial", note: "Just $5.",
+  };
+  const { paid } = livePaywall({ paid: own }, "paid", [gold]);
+  for (const field of Object.keys(own)) assert.equal(paid[field], own[field]);
+  // Also when no plan is on sale, and when they left a text out on purpose.
+  assert.equal(livePaywall({ paid: own }, "paid", []).paid.description, own.description);
+  assert.equal(livePaywall({ paid: { note: "" } }, "paid", [gold]).paid.note, "");
+
+  // Each text is judged by itself: one edit doesn't bring the other samples back.
+  const mixed = livePaywall({ paid: { ...articlePaywall().paid, heading: "Join the club" } }, "paid", [gold]).paid;
+  assert.equal(mixed.heading, "Join the club");
+  assert.equal(mixed.note, "$20 a month.");
+});
+
+test("sample text promises nothing without a known price", () => {
+  for (const plans of [null, []]) {
+    const { paid } = livePaywall(undefined, "paid", plans);
+    assert.equal(paid.heading, "Keep reading");
+    assert.equal(paid.note, "");
+    assert.doesNotMatch(paid.description, /free|\$/);
+  }
   // Signing up is really free, so that paywall keeps all its words.
   assert.equal(livePaywall(undefined, "signIn", null).signIn.heading, "Keep reading for free");
 });
