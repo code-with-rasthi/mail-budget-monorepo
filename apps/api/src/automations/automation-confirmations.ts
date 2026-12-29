@@ -29,6 +29,7 @@ export async function activeSignupAutomations(tx: Tx, publicationId: string, exc
     .digest('hex');
   return {
     items: rows.map(({ id, name }) => ({ id, name })),
+    versions: rows.map(({ id, liveVersionId }) => ({ id, liveVersionId })),
     digest,
   };
 }

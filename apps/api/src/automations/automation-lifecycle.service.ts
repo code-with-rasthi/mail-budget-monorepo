@@ -61,9 +61,14 @@ type OpenGenSnapshot = {
   welcomePolicy: string | null;
 };
 
+type ActiveSignupRef = {
+  id: string;
+  liveVersionId: string | null;
+};
+
 type SignupRoutingSnapshot = {
   welcomeEnabled: boolean;
-  otherActiveSignupAutomationIds: string[];
+  otherActiveSignupAutomations: ActiveSignupRef[];
 };
 
 type UndoSnapshot = {
@@ -296,6 +301,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
               data: {
                 closedAt: gen.closedAt ?? now,
                 draining: false,
+                canceledAt: now,
                 pendingCancelUntil: expiresAt,
                 cancelReason: 'generation_canceled',
                 cancelSweptAt: null,
@@ -425,6 +431,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
               data: {
                 closedAt: gen.closedAt ?? now,
                 draining: false,
+                canceledAt: now,
                 pendingCancelUntil: expiresAt,
                 cancelReason: 'automation_deleted',
                 cancelSweptAt: null,
@@ -582,12 +589,16 @@ export class AutomationLifecycleService implements OnModuleDestroy {
 
             if (snapshot.signupRouting) {
               const currentSignups = await activeSignupAutomations(tx, m.publicationId, row.id);
-              const priorIds = new Set(snapshot.signupRouting.otherActiveSignupAutomationIds);
-              if (currentSignups.items.some((other) => !priorIds.has(other.id)))
+              const priorPairs = new Set(
+                snapshot.signupRouting.otherActiveSignupAutomations.map(
+                  (other) => `${other.id}:${other.liveVersionId ?? ''}`,
+                ),
+              );
+              if (currentSignups.versions.some((other) => !priorPairs.has(`${other.id}:${other.liveVersionId ?? ''}`)))
                 throw apiError(
                   409,
                   'undo_conflict',
-                  'Another signup automation was turned on after this change, so it cannot be undone',
+                  'Another signup automation was turned on or changed after this change, so it cannot be undone',
                 );
             }
           }
@@ -688,6 +699,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
             await tx.automationActivationGeneration.update({
               where: { id: f.id },
               data: {
+                canceledAt: null,
                 pendingCancelUntil: null,
                 cancelReason: null,
                 draining: hasActive,
@@ -888,8 +900,13 @@ export class AutomationLifecycleService implements OnModuleDestroy {
     let sweptRuns = 0;
     let canceledDeliveries = 0;
     let batchesRun = 0;
+    const skippedPublications = new Set<string>();
 
     while (!this.stopping && batchesRun < maxBatches) {
+      const skipped = [...skippedPublications];
+      const excludeSkipped = skipped.length
+        ? Prisma.sql`AND publication_id <> ALL(${skipped}::uuid[])`
+        : Prisma.empty;
       const gens = await this.prisma.$queryRaw<
         {
           id: string;
@@ -904,6 +921,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
                cancel_reason AS "cancelReason", canceled_at AS "canceledAt", closed_at AS "closedAt"
         FROM automation_activation_generations
         WHERE canceled = true AND cancel_swept_at IS NULL
+          ${excludeSkipped}
         ORDER BY canceled_at ASC NULLS FIRST, id ASC
         LIMIT 20`;
       if (!gens.length) break;
@@ -911,105 +929,116 @@ export class AutomationLifecycleService implements OnModuleDestroy {
       let progressed = false;
       for (const gen of gens) {
         if (this.stopping || batchesRun >= maxBatches) break;
+        if (skippedPublications.has(gen.publicationId)) continue;
         const reason = gen.cancelReason ?? 'generation_canceled';
         const cancelAt = gen.canceledAt ?? gen.closedAt ?? now;
         const endedAt = cancelAt < now ? cancelAt : now;
-        const { count, strayCount, done } = await this.prisma.$transaction(async (tx) => {
-          // Canonical lock order step 2 before step 14 (runs -> steps -> deliveries).
-          await lockPublication(tx, gen.publicationId);
-          const locked = await tx.$queryRaw<{ id: string }[]>`
-            SELECT id FROM automation_enrollments
-            WHERE publication_id = ${gen.publicationId}::uuid
-              AND automation_id = ${gen.automationId}::uuid
-              AND generation_id = ${gen.id}::uuid
-              AND status = 'RUNNING'::"AutomationEnrollmentStatus"
-            ORDER BY id
-            LIMIT ${batchSize}
-            FOR UPDATE SKIP LOCKED`;
+        let result: { count: number; strayCount: number; done: boolean };
+        try {
+          result = await this.prisma.$transaction(async (tx) => {
+            await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${POST_REGISTRY_LOCK_TIMEOUT}'`);
+            // Canonical lock order step 2 before step 14 (runs -> steps -> deliveries).
+            await lockPublication(tx, gen.publicationId);
+            const locked = await tx.$queryRaw<{ id: string }[]>`
+              SELECT id FROM automation_enrollments
+              WHERE publication_id = ${gen.publicationId}::uuid
+                AND automation_id = ${gen.automationId}::uuid
+                AND generation_id = ${gen.id}::uuid
+                AND status = 'RUNNING'::"AutomationEnrollmentStatus"
+              ORDER BY id
+              LIMIT ${batchSize}
+              FOR UPDATE SKIP LOCKED`;
 
-          if (locked.length) {
-            const ids = locked.map((r) => r.id);
-            await tx.$executeRaw`
-              UPDATE automation_enrollments
-              SET status = 'REMOVED'::"AutomationEnrollmentStatus",
-                  reason = ${reason},
-                  ended_at = ${endedAt},
-                  current_step_id = NULL,
-                  next_run_at = NULL,
-                  hold_reason = NULL,
-                  held_at = NULL,
-                  lease_token = NULL,
-                  leased_until = NULL,
-                  revision = revision + 1,
-                  updated_at = ${now}
-              WHERE id = ANY(${ids}::uuid[])`;
-            await cancelOpenSteps(tx, ids, now);
-          }
-
-          // Cancel any delivery put back to QUEUED (e.g. takeBack, retry, or provider_unavailable hold)
-          // after its enrollment was already ended.
-          let stray = 0;
-          if (locked.length < batchSize) {
-            stray = await tx.$executeRaw`
-              UPDATE automation_deliveries d
-              SET state = 'CANCELED'::"AutomationDeliveryState",
-                  lease_token = NULL,
-                  leased_until = NULL,
-                  updated_at = ${now}
-              WHERE d.id = ANY(ARRAY(
-                SELECT q.id
-                FROM automation_deliveries q
-                JOIN automation_enrollments e ON e.id = q.enrollment_id
-                WHERE q.publication_id = ${gen.publicationId}::uuid
-                  AND q.automation_id = ${gen.automationId}::uuid
-                  AND e.generation_id = ${gen.id}::uuid
-                  AND e.status <> 'RUNNING'::"AutomationEnrollmentStatus"
-                  AND q.state = 'QUEUED'::"AutomationDeliveryState"
-                ORDER BY q.id
-                LIMIT ${batchSize}
-                FOR UPDATE OF q SKIP LOCKED
-              ))`;
-          }
-
-          if (locked.length < batchSize && stray < batchSize) {
-            // Confirm no momentarily-locked RUNNING enrollments, in-flight SENDING deliveries,
-            // or stray QUEUED deliveries remain before marking this generation swept.
-            const [remaining] = await tx.$queryRaw<{ anyRunning: boolean; anySending: boolean; anyQueued: boolean }[]>`
-              SELECT
-                EXISTS (
-                  SELECT 1 FROM automation_enrollments e
-                  WHERE e.publication_id = ${gen.publicationId}::uuid
-                    AND e.automation_id = ${gen.automationId}::uuid
-                    AND e.generation_id = ${gen.id}::uuid
-                    AND e.status = 'RUNNING'::"AutomationEnrollmentStatus"
-                ) AS "anyRunning",
-                EXISTS (
-                  SELECT 1 FROM automation_deliveries d
-                  JOIN automation_enrollments e ON e.id = d.enrollment_id
-                  WHERE d.publication_id = ${gen.publicationId}::uuid
-                    AND d.automation_id = ${gen.automationId}::uuid
-                    AND e.generation_id = ${gen.id}::uuid
-                    AND d.state = 'SENDING'::"AutomationDeliveryState"
-                ) AS "anySending",
-                EXISTS (
-                  SELECT 1 FROM automation_deliveries d
-                  JOIN automation_enrollments e ON e.id = d.enrollment_id
-                  WHERE d.publication_id = ${gen.publicationId}::uuid
-                    AND d.automation_id = ${gen.automationId}::uuid
-                    AND e.generation_id = ${gen.id}::uuid
-                    AND d.state = 'QUEUED'::"AutomationDeliveryState"
-                ) AS "anyQueued"`;
-            if (!remaining?.anyRunning && !remaining?.anySending && !remaining?.anyQueued) {
-              await tx.automationActivationGeneration.update({
-                where: { id: gen.id },
-                data: { cancelSweptAt: now },
-              });
-              return { count: locked.length, strayCount: stray, done: true };
+            if (locked.length) {
+              const ids = locked.map((r) => r.id);
+              await tx.$executeRaw`
+                UPDATE automation_enrollments
+                SET status = 'REMOVED'::"AutomationEnrollmentStatus",
+                    reason = ${reason},
+                    ended_at = ${endedAt},
+                    current_step_id = NULL,
+                    next_run_at = NULL,
+                    hold_reason = NULL,
+                    held_at = NULL,
+                    lease_token = NULL,
+                    leased_until = NULL,
+                    revision = revision + 1,
+                    updated_at = ${now}
+                WHERE id = ANY(${ids}::uuid[])`;
+              await cancelOpenSteps(tx, ids, now);
             }
-          }
-          return { count: locked.length, strayCount: stray, done: false };
-        });
 
+            // Cancel any delivery put back to QUEUED (e.g. takeBack, retry, or provider_unavailable hold)
+            // after its enrollment was already ended.
+            let stray = 0;
+            if (locked.length < batchSize) {
+              stray = await tx.$executeRaw`
+                UPDATE automation_deliveries d
+                SET state = 'CANCELED'::"AutomationDeliveryState",
+                    lease_token = NULL,
+                    leased_until = NULL,
+                    updated_at = ${now}
+                WHERE d.id = ANY(ARRAY(
+                  SELECT q.id
+                  FROM automation_deliveries q
+                  JOIN automation_enrollments e ON e.id = q.enrollment_id
+                  WHERE q.publication_id = ${gen.publicationId}::uuid
+                    AND q.automation_id = ${gen.automationId}::uuid
+                    AND e.generation_id = ${gen.id}::uuid
+                    AND e.status <> 'RUNNING'::"AutomationEnrollmentStatus"
+                    AND q.state = 'QUEUED'::"AutomationDeliveryState"
+                  ORDER BY q.id
+                  LIMIT ${batchSize}
+                  FOR UPDATE OF q SKIP LOCKED
+                ))`;
+            }
+
+            if (locked.length < batchSize && stray < batchSize) {
+              // Confirm no momentarily-locked RUNNING enrollments, in-flight SENDING deliveries,
+              // or stray QUEUED deliveries remain before marking this generation swept.
+              const [remaining] = await tx.$queryRaw<{ anyRunning: boolean; anySending: boolean; anyQueued: boolean }[]>`
+                SELECT
+                  EXISTS (
+                    SELECT 1 FROM automation_enrollments e
+                    WHERE e.publication_id = ${gen.publicationId}::uuid
+                      AND e.automation_id = ${gen.automationId}::uuid
+                      AND e.generation_id = ${gen.id}::uuid
+                      AND e.status = 'RUNNING'::"AutomationEnrollmentStatus"
+                  ) AS "anyRunning",
+                  EXISTS (
+                    SELECT 1 FROM automation_deliveries d
+                    JOIN automation_enrollments e ON e.id = d.enrollment_id
+                    WHERE d.publication_id = ${gen.publicationId}::uuid
+                      AND d.automation_id = ${gen.automationId}::uuid
+                      AND e.generation_id = ${gen.id}::uuid
+                      AND d.state = 'SENDING'::"AutomationDeliveryState"
+                  ) AS "anySending",
+                  EXISTS (
+                    SELECT 1 FROM automation_deliveries d
+                    JOIN automation_enrollments e ON e.id = d.enrollment_id
+                    WHERE d.publication_id = ${gen.publicationId}::uuid
+                      AND d.automation_id = ${gen.automationId}::uuid
+                      AND e.generation_id = ${gen.id}::uuid
+                      AND d.state = 'QUEUED'::"AutomationDeliveryState"
+                  ) AS "anyQueued"`;
+              if (!remaining?.anyRunning && !remaining?.anySending && !remaining?.anyQueued) {
+                await tx.automationActivationGeneration.update({
+                  where: { id: gen.id },
+                  data: { cancelSweptAt: now },
+                });
+                return { count: locked.length, strayCount: stray, done: true };
+              }
+            }
+            return { count: locked.length, strayCount: stray, done: false };
+          });
+        } catch (err) {
+          if (!contended(err)) throw err;
+          // One blocked publication must not stall sweeps for other publications; retry next pass.
+          skippedPublications.add(gen.publicationId);
+          continue;
+        }
+
+        const { count, strayCount, done } = result;
         sweptRuns += count;
         canceledDeliveries += strayCount;
         if (count > 0 || strayCount > 0 || done) {
@@ -1037,7 +1066,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
     ]);
     return {
       welcomeEnabled: settings?.welcomeEmailEnabled ?? false,
-      otherActiveSignupAutomationIds: otherSignups.items.map((a) => a.id),
+      otherActiveSignupAutomations: otherSignups.versions,
     };
   }
 
