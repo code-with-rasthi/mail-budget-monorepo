@@ -1,15 +1,13 @@
 import { createHmac, randomUUID } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   handleFormPublishedChanges,
   isFormConfirmationReady,
-  queueFormVerificationNotices,
+  recordFormSubmissionEvents,
 } from '../automations/automation-form-trigger.js';
-import {
-  lockAutomationRegistryExclusive,
-  lockAutomationRegistryShared,
-} from '../automations/automation-registry-lock.js';
+import { lockAutomationRegistryExclusive } from '../automations/automation-registry-lock.js';
+import { errorName } from '../automations/automation-send-errors.js';
 import { apiError } from '../common/errors.js';
 import { decodeCursor, toPage } from '../common/pagination.js';
 import type { Env } from '../config/env.js';
@@ -97,6 +95,7 @@ const formNotFound = () => apiError(404, 'form_not_found', 'Form not found');
 
 @Injectable()
 export class FormsService {
+  private readonly logger = new Logger(FormsService.name);
   private readonly ipSecret: string;
 
   constructor(
@@ -383,75 +382,56 @@ export class FormsService {
       );
     }
 
-    const initialVersionId = form.currentVersion.id;
+    const formVersionId = form.currentVersion.id;
     const ipHash = meta.ip
       ? createHmac('sha256', this.ipSecret)
           .update(`form-ip:${meta.ip}`)
           .digest('hex')
       : null;
+    const submissionData = {
+      publicationId: form.publicationId,
+      formId,
+      formVersionId,
+      data: result.values,
+      idempotencyKey: meta.idempotencyKey ?? null,
+      ipHash,
+      userAgent: meta.userAgent?.slice(0, 300) ?? null,
+    };
 
     try {
-      const row = await this.prisma.$transaction(async (tx) => {
-        await lockAutomationRegistryShared(tx, form.publicationId);
-        const liveForm = await tx.form.findFirst({
-          where: {
-            id: formId,
-            publicationId: form.publicationId,
-            isLive: true,
-            publication: { deletedAt: null },
-          },
-          select: {
-            id: true,
-            acceptingSubmissions: true,
-            currentVersion: { select: { id: true, definition: true } },
-          },
-        });
-        if (!liveForm?.currentVersion) throw formNotFound();
-        const liveDefinition = liveForm.currentVersion
-          .definition as unknown as FormDefinition;
-        if (!liveForm.acceptingSubmissions || liveDefinition.subscriberOnboarding)
-          throw apiError(
-            409,
-            'form_closed',
-            'This form is not accepting responses right now',
-          );
-        const checked =
-          liveForm.currentVersion.id === initialVersionId
-            ? result
-            : checkSubmission(liveDefinition, values);
-        if ('errors' in checked) {
-          throw apiError(
-            400,
-            'invalid_submission',
-            checked.errors[0].message,
-            checked.errors,
-          );
-        }
-        const created = await tx.formSubmission.create({
-          data: {
-            publicationId: form.publicationId,
-            formId,
-            formVersionId: liveForm.currentVersion.id,
-            data: checked.values,
-            idempotencyKey: meta.idempotencyKey ?? null,
-            ipHash,
-            userAgent: meta.userAgent?.slice(0, 300) ?? null,
-          },
-          select: { id: true, createdAt: true },
-        });
-        await queueFormVerificationNotices(tx, {
-          publicationId: form.publicationId,
-          formId,
-          formVersionId: liveForm.currentVersion.id,
-          definition: liveDefinition,
-          submissionId: created.id,
-          values: checked.values,
-          ipHash,
-          enabled: isFormConfirmationReady(this.config),
-          now: created.createdAt,
-        });
-        return created;
-      });
+      const confirmationReady = isFormConfirmationReady(this.config);
+      const row = !confirmationReady
+        ? await this.prisma.formSubmission.create({
+            data: submissionData,
+            select: { id: true, createdAt: true },
+          })
+        : await this.prisma.$transaction(async (tx) => {
+            const created = await tx.formSubmission.create({
+              data: submissionData,
+              select: { id: true, createdAt: true },
+            });
+            // Any error in automation event capture rolls back only its savepoint so
+            // an ordinary contact submission or its notification email is never affected.
+            await tx.$executeRawUnsafe('SAVEPOINT form_automation_event');
+            try {
+              await recordFormSubmissionEvents(tx, {
+                publicationId: form.publicationId,
+                formId,
+                formVersionId,
+                definition,
+                submissionId: created.id,
+                values: result.values,
+                ipHash,
+                enabled: true,
+                submittedAt: created.createdAt,
+              });
+              await tx.$executeRawUnsafe('RELEASE SAVEPOINT form_automation_event');
+            } catch (captureErr) {
+              await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT form_automation_event');
+              this.logger.warn(`Form automation event capture skipped (${errorName(captureErr)})`);
+            }
+            return created;
+          });
       return {
         submission: { id: row.id, receivedAt: row.createdAt },
         created: true,

@@ -1,10 +1,9 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
 import type { FormDefinition, FormField } from '../forms/form-rules.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
-import { lookupDoNotSendQuery } from '../subscribers/do-not-send.js';
 import { canonical } from '../templates/template-design.js';
 import { lockAutomationRegistryExclusive } from './automation-registry-lock.js';
 import type { WorkflowGraph } from './workflow.schemas.js';
@@ -13,11 +12,14 @@ type Tx = Prisma.TransactionClient;
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const FORM_PROOF_PURPOSE = 'FORM_AUTOMATION_CONFIRM';
 export const FORM_PROOF_TTL_MS = 30 * MINUTE;
+/** Events or queued notices older than 1 hour from submission expire without sending. */
+export const FORM_NOTICE_MAX_AGE_MS = HOUR;
+/** Throttle rows are pruned after the longest window (24h address allowance) plus a buffer. */
+export const FORM_THROTTLE_RETENTION_MS = 25 * HOUR;
 export const MAX_FORM_PROOFS_PER_PUBLICATION_HOUR = 60;
 export const MAX_FORM_PROOFS_PER_ADDRESS_DAY = 5;
 export const MAX_FORM_PROOFS_PER_IP_HOUR = 10;
@@ -29,6 +31,15 @@ export const FORM_OFF_REASONS = {
   ONBOARDING: 'form_onboarding_not_allowed',
   UNAVAILABLE: 'form_unavailable',
 } as const;
+
+export interface FormEventTarget {
+  automationId: string;
+  versionId: string;
+  generationId: string;
+  generation: number;
+  emailFieldId: string;
+  consentFieldId: string;
+}
 
 export type FormBindingCheck =
   | { ok: true; emailField: FormField; consentField: FormField }
@@ -123,7 +134,7 @@ export function hashProofToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
-function formTriggerBinding(graph: Prisma.JsonValue) {
+export function formTriggerBinding(graph: Prisma.JsonValue) {
   const parsed = graph as unknown as WorkflowGraph | null;
   if (!parsed || parsed.trigger?.type !== 'FORM_SUBMITTED') return null;
   const { formId, emailFieldId, consentFieldId } = parsed.trigger;
@@ -132,14 +143,12 @@ function formTriggerBinding(graph: Prisma.JsonValue) {
 }
 
 /**
- * Called inside FormsService.submit in the same transaction after a real validated insert,
- * while holding the shared per-publication automation registry lock.
- *
- * Queues at most one verification notice per (submission, automation) for a matching ACTIVE,
- * unsuppressed reader in the same publication when the dedicated opt-in checkbox is literal `true`.
- * Never creates, subscribes or reactivates a reader, and never leaks membership via errors.
+ * Captures one raw opted-in form event per distinct (submission, address) in FormsService.submit
+ * without taking the registry lock, locking subscribers or branching on whether the address belongs
+ * to a reader. The consent epoch is captured via one uniform LEFT JOIN statement with no FK to
+ * subscribers so concurrent subscriber deletion can never fail a public submission.
  */
-export async function queueFormVerificationNotices(
+export async function recordFormSubmissionEvents(
   tx: Tx,
   input: {
     publicationId: string;
@@ -150,7 +159,7 @@ export async function queueFormVerificationNotices(
     values: Record<string, unknown>;
     ipHash: string | null;
     enabled: boolean;
-    now: Date;
+    submittedAt: Date;
   },
 ): Promise<number> {
   if (!input.enabled || input.definition.subscriberOnboarding) return 0;
@@ -175,7 +184,7 @@ export async function queueFormVerificationNotices(
   });
   if (!openGenerations.length) return 0;
 
-  const byEmail = new Map<string, typeof openGenerations>();
+  const byEmail = new Map<string, FormEventTarget[]>();
   for (const gen of openGenerations) {
     const binding = formTriggerBinding(gen.version.graph);
     if (!binding || binding.formId !== input.formId.toLowerCase()) continue;
@@ -187,85 +196,58 @@ export async function queueFormVerificationNotices(
     );
     if (!extracted) continue;
     const list = byEmail.get(extracted.email) ?? [];
-    list.push(gen);
+    list.push({
+      automationId: gen.automationId,
+      versionId: gen.versionId,
+      generationId: gen.id,
+      generation: gen.generation,
+      emailFieldId: binding.emailFieldId,
+      consentFieldId: binding.consentFieldId,
+    });
     byEmail.set(extracted.email, list);
   }
   if (!byEmail.size) return 0;
 
-  let queued = 0;
-  const hourAgo = new Date(input.now.getTime() - HOUR);
-  const dayAgo = new Date(input.now.getTime() - DAY);
-
-  for (const [email, matchingGens] of [...byEmail.entries()].toSorted(([a], [b]) => a.localeCompare(b))) {
+  let inserted = 0;
+  for (const [email, targets] of [...byEmail.entries()].toSorted(([a], [b]) => a.localeCompare(b))) {
     const emailHash = globalEmailHash(email);
-    const emailHashHex = emailHash.toString('hex');
-
-    // Run subscriber, suppression and throttle checks uniformly whether matched or not so
-    // response work stays balanced. Advisory lock order: pub -> addr -> ip (never inverted).
-    const subscriber = await tx.subscriber.findUnique({
-      where: { publicationId_email: { publicationId: input.publicationId, email } },
-      select: { id: true, status: true, automationConsentEpoch: true },
-    });
-    const blocked = await tx.$queryRaw<{ reason: string }[]>(
-      lookupDoNotSendQuery(input.publicationId, email),
-    );
-
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`form-proof-pub:${input.publicationId}`}, 0))`;
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`form-proof-addr:${emailHashHex}`}, 0))`;
-    if (input.ipHash) {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`form-proof-ip:${input.ipHash}`}, 0))`;
-    }
-
-    const pubCount = await tx.automationFormProof.count({
-      where: { publicationId: input.publicationId, createdAt: { gt: hourAgo } },
-    });
-    const addrCount = await tx.automationFormProof.count({
-      where: { emailHash, createdAt: { gt: dayAgo } },
-    });
-    const ipCount = input.ipHash
-      ? await tx.automationFormProof.count({
-          where: { ipHash: input.ipHash, createdAt: { gt: hourAgo } },
-        })
-      : 0;
-
-    if (!subscriber || subscriber.status !== 'ACTIVE' || blocked.length > 0) continue;
-
-    const remainingPub = MAX_FORM_PROOFS_PER_PUBLICATION_HOUR - pubCount;
-    const remainingAddr = MAX_FORM_PROOFS_PER_ADDRESS_DAY - addrCount;
-    const remainingIp = input.ipHash ? MAX_FORM_PROOFS_PER_IP_HOUR - ipCount : matchingGens.length;
-    const allowed = Math.max(0, Math.min(matchingGens.length, remainingPub, remainingAddr, remainingIp));
-    if (allowed <= 0) continue;
-
-    const { count } = await tx.automationFormProof.createMany({
-      data: matchingGens.slice(0, allowed).map((gen) => ({
-        publicationId: input.publicationId,
-        automationId: gen.automationId,
-        versionId: gen.versionId,
-        generationId: gen.id,
-        generation: gen.generation,
-        formId: input.formId,
-        formVersionId: input.formVersionId,
-        submissionId: input.submissionId,
-        subscriberId: subscriber.id,
-        consentEpoch: subscriber.automationConsentEpoch,
-        emailHash,
-        ipHash: input.ipHash,
-        purpose: FORM_PROOF_PURPOSE,
-        status: 'QUEUED',
-        nextAttemptAt: input.now,
-        createdAt: input.now,
-      })),
-      skipDuplicates: true,
-    });
-    queued += count;
+    const eventId = randomUUID();
+    const targetsJson = JSON.stringify(targets);
+    const count = await tx.$executeRaw`
+      INSERT INTO automation_form_events (
+        id, publication_id, form_id, form_version_id, submission_id,
+        email_hash, ip_hash, targets, subscriber_id, consent_epoch,
+        submitted_at, next_attempt_at, created_at
+      )
+      SELECT
+        ${eventId}::uuid,
+        ${input.publicationId}::uuid,
+        ${input.formId}::uuid,
+        ${input.formVersionId}::uuid,
+        ${input.submissionId}::uuid,
+        ${emailHash}::bytea,
+        ${input.ipHash},
+        ${targetsJson}::jsonb,
+        s.id,
+        s.automation_consent_epoch,
+        ${input.submittedAt},
+        ${input.submittedAt},
+        ${input.submittedAt}
+      FROM (SELECT 1) AS dummy
+      LEFT JOIN subscribers s
+        ON s.publication_id = ${input.publicationId}::uuid
+       AND s.email = ${email}
+      ON CONFLICT (submission_id, email_hash) DO NOTHING`;
+    inserted += Number(count);
   }
 
-  return queued;
+  return inserted;
 }
 
 /**
- * Invalidates all outstanding (QUEUED or SENT) verification proofs matching the filter and
- * clears their token digests so they can never be dispatched or confirmed.
+ * Invalidates matching proof targets (or whole proofs for unavailable forms). When every target of
+ * an outstanding QUEUED/SENT proof is invalidated, the parent proof is invalidated and its token
+ * digest is cleared so it can never be dispatched or confirmed.
  */
 export async function invalidateFormProofs(
   tx: Tx,
@@ -278,26 +260,75 @@ export async function invalidateFormProofs(
     now: Date;
   },
 ): Promise<number> {
-  if (filter.generationIds && !filter.generationIds.length && (!filter.formIds || !filter.formIds.length)) {
-    return 0;
+  let invalidatedProofs = 0;
+
+  if (filter.formIds?.length) {
+    const formIds = [...filter.formIds];
+    const exceptVersion = filter.exceptFormVersionId
+      ? Prisma.sql`AND p.form_version_id <> ${filter.exceptFormVersionId}::uuid`
+      : Prisma.empty;
+    await tx.$executeRaw`
+      UPDATE automation_form_proof_targets t
+      SET invalidated_at = ${filter.now},
+          invalidated_reason = ${filter.reason}
+      FROM automation_form_proofs p
+      WHERE t.publication_id = p.publication_id
+        AND t.proof_id = p.id
+        AND p.publication_id = ${filter.publicationId}::uuid
+        AND p.form_id = ANY(${formIds}::uuid[])
+        AND p.status IN ('QUEUED'::"AutomationFormProofStatus", 'SENT'::"AutomationFormProofStatus")
+        AND t.invalidated_at IS NULL
+        ${exceptVersion}`;
+    const count = await tx.$executeRaw`
+      UPDATE automation_form_proofs p
+      SET status = 'INVALIDATED'::"AutomationFormProofStatus",
+          token_hash = NULL,
+          invalidated_at = ${filter.now},
+          invalidated_reason = ${filter.reason},
+          updated_at = ${filter.now}
+      WHERE p.publication_id = ${filter.publicationId}::uuid
+        AND p.form_id = ANY(${formIds}::uuid[])
+        AND p.status IN ('QUEUED'::"AutomationFormProofStatus", 'SENT'::"AutomationFormProofStatus")
+        ${exceptVersion}`;
+    invalidatedProofs += Number(count);
   }
-  const { count } = await tx.automationFormProof.updateMany({
-    where: {
-      publicationId: filter.publicationId,
-      status: { in: ['QUEUED', 'SENT'] },
-      ...(filter.generationIds?.length ? { generationId: { in: [...filter.generationIds] } } : {}),
-      ...(filter.formIds?.length ? { formId: { in: [...filter.formIds] } } : {}),
-      ...(filter.exceptFormVersionId ? { formVersionId: { not: filter.exceptFormVersionId } } : {}),
-    },
-    data: {
-      status: 'INVALIDATED',
-      tokenHash: null,
-      invalidatedAt: filter.now,
-      invalidatedReason: filter.reason,
-      updatedAt: filter.now,
-    },
-  });
-  return count;
+
+  if (filter.generationIds?.length) {
+    const genIds = [...filter.generationIds];
+    const exceptVersion = filter.exceptFormVersionId
+      ? Prisma.sql`AND p.form_version_id <> ${filter.exceptFormVersionId}::uuid`
+      : Prisma.empty;
+    await tx.$executeRaw`
+      UPDATE automation_form_proof_targets t
+      SET invalidated_at = ${filter.now},
+          invalidated_reason = ${filter.reason}
+      FROM automation_form_proofs p
+      WHERE t.publication_id = p.publication_id
+        AND t.proof_id = p.id
+        AND p.publication_id = ${filter.publicationId}::uuid
+        AND p.status IN ('QUEUED'::"AutomationFormProofStatus", 'SENT'::"AutomationFormProofStatus")
+        AND t.generation_id = ANY(${genIds}::uuid[])
+        AND t.invalidated_at IS NULL
+        ${exceptVersion}`;
+    const count = await tx.$executeRaw`
+      UPDATE automation_form_proofs p
+      SET status = 'INVALIDATED'::"AutomationFormProofStatus",
+          token_hash = NULL,
+          invalidated_at = ${filter.now},
+          invalidated_reason = ${filter.reason},
+          updated_at = ${filter.now}
+      WHERE p.publication_id = ${filter.publicationId}::uuid
+        AND p.status IN ('QUEUED'::"AutomationFormProofStatus", 'SENT'::"AutomationFormProofStatus")
+        AND NOT EXISTS (
+          SELECT 1 FROM automation_form_proof_targets t
+          WHERE t.publication_id = p.publication_id
+            AND t.proof_id = p.id
+            AND t.invalidated_at IS NULL
+        )`;
+    invalidatedProofs += Number(count);
+  }
+
+  return invalidatedProofs;
 }
 
 /**
@@ -556,8 +587,9 @@ export async function handleFormPublishedChanges(
 }
 
 /**
- * Periodic reconciliation for missed form unavailability (e.g. cascade/direct deletes or raw updates)
- * and stale/expired verification proofs. A closed form (`acceptingSubmissions: false`) is NOT unavailable.
+ * Periodic reconciliation for missed form unavailability (cascade/direct deletes, orphaned forms
+ * with pageId = null, raw updates) and stale/expired verification proofs and events.
+ * A closed form (`acceptingSubmissions: false`) is NOT unavailable.
  */
 export async function reconcileUnavailableForms(prisma: PrismaService, now = new Date()): Promise<number> {
   const pubRows = await prisma.automationActivationGeneration.findMany({
@@ -607,6 +639,7 @@ export async function reconcileUnavailableForms(prisma: PrismaService, now = new
               id: true,
               name: true,
               isLive: true,
+              pageId: true,
               currentVersionId: true,
               currentVersion: { select: { id: true, definition: true } },
             },
@@ -629,6 +662,10 @@ export async function reconcileUnavailableForms(prisma: PrismaService, now = new
           addOff(FORM_OFF_REASONS.REMOVED, gen.automationId);
           continue;
         }
+        if (!form.pageId) {
+          addOff(FORM_OFF_REASONS.PAGE_DELETED, gen.automationId);
+          continue;
+        }
         if (!form.currentVersion) {
           addOff(FORM_OFF_REASONS.UNAVAILABLE, gen.automationId);
           continue;
@@ -649,42 +686,53 @@ export async function reconcileUnavailableForms(prisma: PrismaService, now = new
           continue;
         }
 
-        // Check if any outstanding proofs for this open generation were created under an older
-        // form version whose bound fields no longer match the current live version.
-        const olderProofs = await tx.automationFormProof.findMany({
+        // Invalidate targets from older form versions whose bound fields changed.
+        const olderTargets = await tx.automationFormProofTarget.findMany({
           where: {
             publicationId,
             generationId: gen.id,
-            status: { in: ['QUEUED', 'SENT'] },
-            formVersionId: { not: form.currentVersion.id },
+            invalidatedAt: null,
+            proof: {
+              status: { in: ['QUEUED', 'SENT'] },
+              formVersionId: { not: form.currentVersion.id },
+            },
           },
           select: {
             id: true,
-            formVersion: { select: { definition: true } },
+            proof: { select: { formVersion: { select: { definition: true } } } },
           },
         });
-        const staleIds = olderProofs
+        const staleTargetIds = olderTargets
           .filter(
-            (p) =>
+            (t) =>
               !boundFieldsEqual(
-                p.formVersion.definition as unknown as FormDefinition,
+                t.proof.formVersion.definition as unknown as FormDefinition,
                 liveDef,
                 binding.emailFieldId,
                 binding.consentFieldId,
               ),
           )
-          .map((p) => p.id);
-        if (staleIds.length) {
-          await tx.automationFormProof.updateMany({
-            where: { id: { in: staleIds }, status: { in: ['QUEUED', 'SENT'] } },
-            data: {
-              status: 'INVALIDATED',
-              tokenHash: null,
-              invalidatedAt: now,
-              invalidatedReason: FORM_OFF_REASONS.FIELDS_CHANGED,
-              updatedAt: now,
-            },
+          .map((t) => t.id);
+        if (staleTargetIds.length) {
+          await tx.automationFormProofTarget.updateMany({
+            where: { id: { in: staleTargetIds }, invalidatedAt: null },
+            data: { invalidatedAt: now, invalidatedReason: FORM_OFF_REASONS.FIELDS_CHANGED },
           });
+          await tx.$executeRaw`
+            UPDATE automation_form_proofs p
+            SET status = 'INVALIDATED'::"AutomationFormProofStatus",
+                token_hash = NULL,
+                invalidated_at = ${now},
+                invalidated_reason = ${FORM_OFF_REASONS.FIELDS_CHANGED},
+                updated_at = ${now}
+            WHERE p.publication_id = ${publicationId}::uuid
+              AND p.status IN ('QUEUED'::"AutomationFormProofStatus", 'SENT'::"AutomationFormProofStatus")
+              AND NOT EXISTS (
+                SELECT 1 FROM automation_form_proof_targets t
+                WHERE t.publication_id = p.publication_id
+                  AND t.proof_id = p.id
+                  AND t.invalidated_at IS NULL
+              )`;
         }
       }
 
@@ -704,38 +752,77 @@ export async function reconcileUnavailableForms(prisma: PrismaService, now = new
     });
   }
 
-  // Sweep expired SENT proofs and proofs whose generation closed or automation stopped.
+  const maxAgeCutoff = new Date(now.getTime() - FORM_NOTICE_MAX_AGE_MS);
+  const throttleCutoff = new Date(now.getTime() - FORM_THROTTLE_RETENTION_MS);
+
+  // Expire stale pending form events older than 1 hour.
+  await prisma.automationFormEvent.updateMany({
+    where: { status: 'PENDING', submittedAt: { lte: maxAgeCutoff } },
+    data: { status: 'EXPIRED', processedAt: now },
+  });
+
+  // Invalidate targets whose generation closed or automation stopped.
+  await prisma.$executeRaw`
+    UPDATE automation_form_proof_targets t
+    SET invalidated_at = ${now},
+        invalidated_reason = CASE
+          WHEN a.deleted_at IS NOT NULL THEN 'automation_deleted'
+          WHEN g.canceled THEN 'generation_canceled'
+          ELSE 'generation_closed'
+        END
+    FROM automation_form_proofs p, automation_activation_generations g, automations a
+    WHERE p.publication_id = t.publication_id
+      AND p.id = t.proof_id
+      AND g.publication_id = t.publication_id
+      AND g.automation_id = t.automation_id
+      AND g.id = t.generation_id
+      AND a.publication_id = t.publication_id
+      AND a.id = t.automation_id
+      AND t.invalidated_at IS NULL
+      AND p.status IN ('QUEUED'::"AutomationFormProofStatus", 'SENT'::"AutomationFormProofStatus")
+      AND (a.deleted_at IS NOT NULL OR a.state <> 'ON'::"AutomationState" OR g.closed_at IS NOT NULL OR g.canceled)`;
+
+  // Sweep proofs that expired (30m after send or 1h before dispatch), lost consent, lost their form/page,
+  // or have no remaining valid targets.
   await prisma.$executeRaw`
     UPDATE automation_form_proofs p
     SET status = 'INVALIDATED'::"AutomationFormProofStatus",
         token_hash = NULL,
         invalidated_at = ${now},
         invalidated_reason = CASE
+          WHEN p.status = 'QUEUED'::"AutomationFormProofStatus" AND p.submitted_at <= ${maxAgeCutoff} THEN 'expired_before_dispatch'
           WHEN p.status = 'SENT'::"AutomationFormProofStatus" AND p.expires_at IS NOT NULL AND p.expires_at <= ${now} THEN 'expired'
-          WHEN a.deleted_at IS NOT NULL THEN 'automation_deleted'
-          WHEN g.canceled THEN 'generation_canceled'
-          WHEN g.closed_at IS NOT NULL OR a.state <> 'ON'::"AutomationState" THEN 'generation_closed'
-          ELSE 'consent_changed'
+          WHEN s.status <> 'ACTIVE'::"SubscriberStatus" OR s.automation_consent_epoch <> p.consent_epoch THEN 'consent_changed'
+          WHEN NOT f.is_live THEN 'form_removed'
+          WHEN f.page_id IS NULL THEN 'form_page_deleted'
+          ELSE 'generation_closed'
         END,
         updated_at = ${now}
-    FROM automation_activation_generations g, automations a, subscribers s
-    WHERE g.publication_id = p.publication_id
-      AND g.automation_id = p.automation_id
-      AND g.id = p.generation_id
-      AND a.publication_id = p.publication_id
-      AND a.id = p.automation_id
-      AND s.publication_id = p.publication_id
+    FROM subscribers s, forms f
+    WHERE s.publication_id = p.publication_id
       AND s.id = p.subscriber_id
+      AND f.publication_id = p.publication_id
+      AND f.id = p.form_id
       AND p.status IN ('QUEUED'::"AutomationFormProofStatus", 'SENT'::"AutomationFormProofStatus")
       AND (
-        (p.status = 'SENT'::"AutomationFormProofStatus" AND p.expires_at IS NOT NULL AND p.expires_at <= ${now})
-        OR a.deleted_at IS NOT NULL
-        OR a.state <> 'ON'::"AutomationState"
-        OR g.closed_at IS NOT NULL
-        OR g.canceled
+        (p.status = 'QUEUED'::"AutomationFormProofStatus" AND p.submitted_at <= ${maxAgeCutoff})
+        OR (p.status = 'SENT'::"AutomationFormProofStatus" AND p.expires_at IS NOT NULL AND p.expires_at <= ${now})
         OR s.status <> 'ACTIVE'::"SubscriberStatus"
         OR s.automation_consent_epoch <> p.consent_epoch
+        OR NOT f.is_live
+        OR f.page_id IS NULL
+        OR NOT EXISTS (
+          SELECT 1 FROM automation_form_proof_targets t
+          WHERE t.publication_id = p.publication_id
+            AND t.proof_id = p.id
+            AND t.invalidated_at IS NULL
+        )
       )`;
+
+  // Prune throttle rows older than the longest window (24h).
+  await prisma.automationFormThrottleEvent.deleteMany({
+    where: { createdAt: { lt: throttleCutoff } },
+  });
 
   return turnedOffCount;
 }

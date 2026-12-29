@@ -115,13 +115,13 @@ export class WorkflowReferencesService {
       const formId = graph.trigger.formId.toLowerCase();
       const form = await db.form.findFirst({
         where: { publicationId, id: formId },
-        select: { id: true, isLive: true, currentVersion: { select: { definition: true } } },
+        select: { id: true, isLive: true, pageId: true, currentVersion: { select: { definition: true } } },
       });
       if (!form) {
         issues.push({ code: 'form_not_found', stepId: null, path: 'trigger.formId', message: 'Choose a form in this publication' });
       } else {
         const def = form.currentVersion?.definition as FormDefinition | undefined;
-        if (!form.isLive) {
+        if (!form.isLive || !form.pageId) {
           issues.push({ code: 'form_not_live', stepId: null, path: 'trigger.formId', message: 'This form is no longer live on your website' });
         }
         if (def?.subscriberOnboarding) {

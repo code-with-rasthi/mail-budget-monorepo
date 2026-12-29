@@ -3,15 +3,19 @@ import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { Public } from '../auth/auth.decorators.js';
-import { AutomationFormConfirmationsService } from './automation-form-confirmations.service.js';
+import {
+  AutomationFormConfirmationsService,
+  invalidConfirmation,
+} from './automation-form-confirmations.service.js';
 
 const confirmFormAutomationSchema = z.strictObject({
-  token: z.string().trim().min(1, 'Confirmation token is required').max(512),
+  token: z.string().trim().min(1).max(512),
 });
 
 /**
  * Public confirmation endpoint for form-triggered automations.
  * Only POST consumes a proof; GET is not accepted so link scanners never consume proofs.
+ * Every invalid or malformed body returns the same generic error with Cache-Control: no-store.
  */
 @Controller('public/automation-confirmations')
 @Public()
@@ -22,11 +26,10 @@ export class AutomationFormConfirmationsController {
 
   @Post()
   @HttpCode(200)
-  confirm(
-    @Body({ schema: confirmFormAutomationSchema }) body: { token: string },
-    @Res({ passthrough: true }) res: Response,
-  ) {
+  confirm(@Body() rawBody: unknown, @Res({ passthrough: true }) res: Response) {
     res.setHeader('Cache-Control', 'no-store');
-    return this.confirmations.confirm(body.token);
+    const parsed = confirmFormAutomationSchema.safeParse(rawBody);
+    if (!parsed.success) throw invalidConfirmation();
+    return this.confirmations.confirm(parsed.data.token);
   }
 }

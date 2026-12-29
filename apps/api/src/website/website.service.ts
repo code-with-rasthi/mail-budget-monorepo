@@ -216,15 +216,16 @@ export class WebsiteService {
   }
 
   async createBlank(actor: Membership) {
-    await this.prisma.$transaction((tx) =>
-      this.replaceDrafts(tx, actor, {
+    await this.prisma.$transaction(async (tx) => {
+      await lockAutomationRegistryExclusive(tx, actor.publicationId);
+      await this.replaceDrafts(tx, actor, {
         templateId: null,
         templateVersionId: null,
         content: blankWebsiteContent(),
         replace: false,
         createOnly: true,
-      }),
-    );
+      });
+    });
     return this.overview(actor.publicationId);
   }
 
@@ -266,7 +267,6 @@ export class WebsiteService {
         templateVersionId: versionId,
         content,
         replace,
-        notifyAutomations: true,
       });
     });
     return this.overview(actor.publicationId);
@@ -286,7 +286,6 @@ export class WebsiteService {
       content: WebsiteContent;
       replace: boolean;
       createOnly?: boolean;
-      notifyAutomations?: boolean;
     },
   ): Promise<{ websiteId: string }> {
     const { content } = input;
@@ -324,13 +323,12 @@ export class WebsiteService {
           data: { ...data, publicationId: actor.publicationId },
           select: { id: true },
         });
-    const pageForms =
-      existing && input.notifyAutomations
-        ? await tx.form.findMany({
-            where: { publicationId: actor.publicationId, websiteId: website.id, pageId: { not: null } },
-            select: { id: true, name: true },
-          })
-        : [];
+    const pageForms = existing
+      ? await tx.form.findMany({
+          where: { publicationId: actor.publicationId, websiteId: website.id, pageId: { not: null } },
+          select: { id: true, name: true },
+        })
+      : [];
     await tx.websitePage.deleteMany({ where: { websiteId: website.id } });
     if (pageForms.length) {
       await disableAutomationsForUnavailableForms(tx, {
@@ -381,6 +379,7 @@ export class WebsiteService {
 
   async setSubscriberOnboarding(actor: Membership, enabled: boolean) {
     return this.prisma.$transaction(async (tx) => {
+      await lockAutomationRegistryExclusive(tx, actor.publicationId);
       let websiteId = await this.lockWebsiteForSettings(
         tx,
         actor.publicationId,

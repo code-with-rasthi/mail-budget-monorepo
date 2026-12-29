@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Membership } from '../access/access.decorators.js';
+import { lockAutomationRegistryExclusive } from '../automations/automation-registry-lock.js';
 import { apiError, type FieldError } from '../common/errors.js';
 import { nextFreeSlug, slugFrom, URL_SLUG } from '../common/slugs.js';
 import {
@@ -218,8 +219,9 @@ export class ImportsService {
     try {
       return await this.prisma.$transaction(
         async (tx) => {
-          // Imports publish posts and add templates: take turns with the publish,
-          // template and website checks that use the same lock.
+          // Imports can replace website pages (disabling dependent form automations),
+          // publish posts and add templates: take registry lock before publication lock.
+          await lockAutomationRegistryExclusive(tx, actor.publicationId);
           await lockPublication(tx, actor.publicationId);
           const importRun = await tx.importRun.create({
             data: {
