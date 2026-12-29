@@ -3,6 +3,7 @@ import {
   computeWaitDueAt,
   deriveWorkflowSchedule,
   resolveScheduleTimezone,
+  testSchedule,
 } from './workflow-schedule.js';
 import { createWorkflowStarter } from './workflow-starters.js';
 import type { WorkflowGraph, WorkflowStep } from './workflow.schemas.js';
@@ -426,5 +427,34 @@ describe('workflow scheduling & derived offsets', () => {
       offsetHours: 48,
       waits: [],
     });
+  });
+});
+
+describe('testSchedule', () => {
+  const email = (id: string, next: string | null): WorkflowStep => ({ id, type: 'EMAIL', emailRevisionId: null, next });
+  const graph = {
+    first: 'a',
+    steps: [
+      email('a', 'wait'),
+      { id: 'wait', type: 'WAIT', amount: 1, unit: 'DAY', localTime: '09:00', skipWeekends: true, next: 'check' },
+      { id: 'check', type: 'CHECK', rule: { type: 'PAID' }, yes: 'long', no: 'c' },
+      email('c', 'joined'),
+      { id: 'long', type: 'WAIT', amount: 1, unit: 'WEEK', next: 'b' },
+      email('b', 'joined'),
+      email('joined', 'a'),
+    ],
+  } as unknown as WorkflowGraph;
+  const friday = new Date('2026-05-08T12:00:00Z');
+  const plan = (skipWaits: boolean) =>
+    testSchedule(graph, friday, { skipWaits, publicationTimezone: 'Australia/Melbourne' }).map(({ stepId, dueAt }) => [stepId, dueAt.toISOString()]);
+
+  it('has every email once, yes before no, with the waits of the first path to it', () => {
+    const monday = '2026-05-10T23:00:00.000Z'; // 09:00 in Melbourne
+    const weekLater = '2026-05-17T23:00:00.000Z';
+    expect(plan(false)).toEqual([['a', friday.toISOString()], ['b', weekLater], ['joined', weekLater], ['c', monday]]);
+  });
+
+  it('has them all at once without waits', () => {
+    expect(plan(true)).toEqual(['a', 'b', 'joined', 'c'].map((id) => [id, friday.toISOString()]));
   });
 });

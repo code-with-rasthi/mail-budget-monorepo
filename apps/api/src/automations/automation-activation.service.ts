@@ -9,7 +9,7 @@ import { disableLegacyWelcomeEmail } from '../publications/publications.service.
 import { contended } from '../segments/segment-errors.js';
 import { canonical } from '../templates/template-design.js';
 import { insertRecentBackfillMembers } from './automation-audience.js';
-import { runCommand } from './automation-commands.js';
+import { isRepeated, runCommand } from './automation-commands.js';
 import { requireConfirmation, stale } from './automation-confirmations.js';
 import type { ActivateAutomationInput } from './automation-drafts.schemas.js';
 import { AUTOMATION_SELECT, AutomationDraftsService, requireRevision } from './automation-drafts.service.js';
@@ -144,8 +144,10 @@ export class AutomationActivationService {
       ...(input.operation === 'ACTIVATE' ? { audience, welcomePolicy: input.welcomePolicy ?? null } : {}),
     };
 
+    // Load immutable email designs and extract links in bounded batches OUTSIDE the
+    // exclusive lock, skipping preload if this Idempotency-Key is invalid or already committed.
     const validKey = Boolean(key && /^[\x21-\x7e]{1,200}$/.test(key));
-    const replay = validKey && (await this.hasCommittedCommand(m, operation, key));
+    const replay = validKey && (await isRepeated(this.prisma, m, operation, key));
     const preloadedLinks = validKey && !replay && operation === 'ACTIVATE'
       ? await this.preloadLinks(publicationId, automationId)
       : null;
@@ -575,22 +577,6 @@ export class AutomationActivationService {
     };
   }
 
-  private async hasCommittedCommand(m: Membership, operation: TurnOnInput['operation'], key: string | undefined): Promise<boolean> {
-    if (!key) return false;
-    const saved = await this.prisma.automationCommand.findUnique({
-      where: {
-        publicationId_actorId_operation_key: {
-          publicationId: m.publicationId,
-          actorId: m.userId,
-          operation,
-          key,
-        },
-      },
-      select: { id: true },
-    });
-    return saved !== null;
-  }
-
   private async preloadRepairContent(publicationId: string, automationId: string, expectedRevision: number): Promise<RepairContent | null> {
     const row = await this.prisma.automation.findFirst({
       where: { id: automationId, publicationId, revision: expectedRevision, deletedAt: null },
@@ -603,7 +589,6 @@ export class AutomationActivationService {
     const content = await this.emailChecks.check(graph, row.liveVersion.emailRevisionIds, rendered);
     return { ...content, digest: rendered.digest };
   }
-
   private async preloadLinks(publicationId: string, automationId: string) {
     const out = new Map<string, { stepId: string; links: StepLink[] }>();
     const row = await this.prisma.automation.findFirst({

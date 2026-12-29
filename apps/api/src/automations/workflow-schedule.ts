@@ -471,3 +471,27 @@ export function deriveWorkflowSchedule(
 
   return { offsetMode, timeZone, timeZoneSource, emailCount: emails.length, emails };
 }
+
+/**
+ * When a test sends each email: once, in path order (yes before no), and timed along the first path
+ * that leads to it.
+ */
+export function testSchedule(
+  graph: WorkflowGraph,
+  startAt: Date,
+  { skipWaits, publicationTimezone }: { skipWaits: boolean; publicationTimezone: string | null },
+) {
+  const byId = new Map(graph.steps.map((step) => [step.id, step]));
+  const seen = new Set<string>();
+  const emails: { stepId: string; emailRevisionId: string | null; dueAt: Date }[] = [];
+  const visit = (id: string, at: Date) => {
+    const step = byId.get(id);
+    if (!step || seen.has(id)) return;
+    seen.add(id);
+    if (step.type === 'EMAIL') emails.push({ stepId: id, emailRevisionId: step.emailRevisionId, dueAt: at });
+    const after = step.type === 'WAIT' && !skipWaits ? computeWaitDueAt({ from: at, wait: step, publicationTimezone }).dueAt : at;
+    for (const { target } of outgoingTargets(step)) visit(target, after);
+  };
+  if (graph.first) visit(graph.first, startAt);
+  return emails;
+}

@@ -4,7 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { Interval } from '@nestjs/schedule';
 import type { Env } from '../config/env.js';
 import { RenderError } from '../email/newsletter-renderer.js';
-import { PublicationMailService } from '../email/publication-mail.service.js';
+import { MAIL_HANDOVER_MS, PublicationMailService } from '../email/publication-mail.service.js';
 import type { Sender } from '../email/sender-domains.service.js';
 import type { ReaderMessage } from '../email/subscriber-mailer.js';
 import { Prisma, type AutomationDeliveryState } from '../generated/prisma/client.js';
@@ -28,7 +28,6 @@ const MINUTE = 60 * SECOND;
 /** Longer than rendering, waiting for a turn and sending one email can take. */
 const LEASE_MS = 2 * MINUTE;
 /** After the final gate: how late the provider may be asked, and how long that may take. Together under the lease. */
-const HANDOVER_MS = 30 * SECOND;
 const TRANSPORT_MS = MINUTE;
 /** Waits between attempts, so five attempts in all, as for the welcome email. */
 const RETRY_DELAYS = [15 * SECOND, MINUTE, 5 * MINUTE, 30 * MINUTE];
@@ -300,7 +299,7 @@ export class AutomationSendingService implements OnModuleDestroy {
     });
     if (gate.kind !== 'ready') return this.stopAt(job, gate, clock());
     // Late, the reader may have left since, and a sweep may have closed the email.
-    if (clock().getTime() - claimedAt.getTime() >= HANDOVER_MS) return this.save(job, () => this.takeBack(job, clock()));
+    if (clock().getTime() - claimedAt.getTime() >= MAIL_HANDOVER_MS) return this.save(job, () => this.takeBack(job, clock()));
     await this.handOver(job, gate, message, clock);
   }
 

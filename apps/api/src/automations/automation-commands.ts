@@ -5,9 +5,16 @@ import { requireMembership } from '../access/publication-access.guard.js';
 import { apiError } from '../common/errors.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import { contended } from '../segments/segment-errors.js';
 import { canonical } from '../templates/template-design.js';
 
 const KEY = /^[\x21-\x7e]{1,200}$/;
+
+/** Whether this request was done before, so that slow checks before `runCommand` can be skipped. */
+export async function isRepeated(prisma: PrismaService, m: Membership, operation: string, key = '') {
+  const id = { publicationId: m.publicationId, actorId: m.userId, operation, key };
+  return (await prisma.automationCommand.count({ where: id })) > 0;
+}
 
 async function reauthorize(
   tx: Prisma.TransactionClient,
@@ -36,11 +43,17 @@ export async function runCommand<T>(
     key = '',
     request,
     permissions = ['publication.update'],
+    lockTimeoutMs,
+    authorize,
   }: {
     operation: string;
     key: string | undefined;
     request: unknown;
     permissions?: readonly Permission[];
+    /** Bounds each lock wait and returns 409 busy on contention. */
+    lockTimeoutMs?: number;
+    /** Rechecks custom requirements, including any required locks, before work or replay. */
+    authorize?: (tx: Prisma.TransactionClient) => Promise<Membership>;
   },
   work: (tx: Prisma.TransactionClient, liveMember: Membership) => Promise<T>,
 ): Promise<T> {
@@ -51,6 +64,8 @@ export async function runCommand<T>(
 
   return prisma.$transaction(
     async (tx) => {
+      if (lockTimeoutMs !== undefined)
+        await tx.$queryRaw`SELECT set_config('lock_timeout', ${String(lockTimeoutMs)}, true)`;
       await reauthorize(tx, m, permissions);
       // A duplicate waits here until the first request commits or rolls back.
       const { count } = await tx.automationCommand.createMany({
@@ -59,7 +74,7 @@ export async function runCommand<T>(
       });
       // Re-check after createMany in BOTH branches: a duplicate may have waited while the
       // member was demoted and the first request either committed or rolled back.
-      const liveMember = await reauthorize(tx, m, permissions);
+      const liveMember = authorize ? await authorize(tx) : await reauthorize(tx, m, permissions);
       const where = { publicationId_actorId_operation_key: id };
       if (!count) {
         const saved = await tx.automationCommand.findUniqueOrThrow({ where });
@@ -72,5 +87,9 @@ export async function runCommand<T>(
       return result;
     },
     { maxWait: 10_000, timeout: 15_000 },
-  );
+  ).catch((err: unknown) => {
+    if (lockTimeoutMs !== undefined && contended(err))
+      throw apiError(409, 'busy', 'Something else is changing right now. Try again.');
+    throw err;
+  });
 }

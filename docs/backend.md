@@ -289,6 +289,8 @@ Email workflows. What exists so far: the catalog, drafts, their emails, copies, 
 | `GET` and `PUT /:id/emails/:stepId`                         | `publication.update`              | One email: save a `design`, or only `subject` and `preheader`                |
 | `POST /:id/emails/:stepId/copy`                             | `publication.update`              | Fill the step from `source: { type, id }`. Needs `Idempotency-Key`           |
 | `POST /:id/preflight`                                       | `publication.update`              | Check a draft before turning it on: `expectedRevision`, `intent`             |
+| `POST /:id/tests`                                           | `publication.update` (`+ posts.publish` for other addresses) | Email a test of the draft (202). Needs `Idempotency-Key` |
+| `GET /:id/tests/:runId`                                     | `publication.update` (requester only) | Progress of a test, due times and why an email wasn't sent              |
 | `POST /:id/activate`                                        | `publication.update` + `posts.publish` | Turn a ready automation on (`FUTURE` → 200, `INCLUDE_LAST_30_DAYS` → 202). Needs `Idempotency-Key` |
 | `POST /:id/turn-off`                                        | `publication.update` + `posts.publish` | Turn off (`FINISH` or `STOP`). Returns inside count, estimate (if predictable) and 30 s undo token. Needs `Idempotency-Key` |
 | `DELETE /:id`                                               | `publication.update` (`+ posts.publish` when `ON`) | Soft-delete with `If-Match` revision, fence active runs like `STOP`, return 30 s undo token. Needs `Idempotency-Key` |
@@ -593,6 +595,39 @@ Choose a live form in this publication or remap fields on the original form afte
 Repair returns `409 unpublished_changes` if the draft differs from the published workflow, `409 form_repair_not_available` for an ineligible state, and `404 form_not_found` for an unknown form or one outside the publication. Invalid live fields, identity settings and other readiness problems return `422 automation_not_ready` with `details.issues`. Changes to the publication name, logo or mailing address during rendering return `409 preflight_stale`. The normal `409 version_conflict`, `409 idempotency_mismatch` and `409 busy` rules apply.
 
 Undo of a turn-off or delete that would restore a form-triggered automation to `ON` checks the published form, its current field mapping and reader verification readiness under the same registry lock. If the form, fields or verification setup are unusable, undo returns `409 undo_conflict` with the reason and leaves the undo token available until it expires. Undoing a `STOP` or `DELETE` of an automation that was already `OFF` restores it to `OFF` without reopening form admission.
+
+### Test emails
+
+`POST /:id/tests` emails the saved draft, whether the automation is on or not. `AutomationTestsService` does all of it, in `automation_test_runs` and `automation_test_messages`.
+
+```json
+{ "expectedRevision": 12, "to": ["you@example.com", "friend@example.com"], "timing": "REAL_WAITS" }
+```
+
+```json
+{ "testRunId": "01900000-0000-7000-8000-000000000020", "messageCount": 6, "estimatedLastSendAt": "2026-05-09T10:00:00.000Z" }
+```
+
+- **Addresses:** one to five different ones. For the own-address exemption, the address must be the requester’s verified account address both when the test starts and when the email goes out. The exempt address gets the requester’s first name. Other addresses require `posts.publish`, follow the limits and suppression rules, and get the greeting without a name. Permissions are checked again at dispatch.
+- **Timing:** `NOW` skips the waits. `REAL_WAITS` plans all emails when the test starts, with the engine's `computeWaitDueAt` and the publication's time zone. Each written email goes out once, in path order (yes before no). Checks aren't answered: an email after one is timed along its own path, and an email that several paths lead to along the first of them.
+- **Content** is frozen: later edits don't change a test. Name, logo and mailing address are those of the moment an email is sent.
+- **Not ready:** 422 `email_not_ready` with `details.issues` (`code`, `stepId`, `path`, `message`) for email issues and a missing or invalid first step. An unfinished trigger, audience, check or tag can still be tested. 422 `no_emails` without an email step.
+- **Limits** are shared with post tests (`src/email/test-emails.ts`). The limits for other addresses are 30 an hour per publication and 20 a day per address across publications. The whole plan has to fit when it starts (429 `too_many_tests`, 409 `address_blocked`), and each email is checked and counted again at dispatch. Both test types lock the normalized addresses in sorted order before counting. At automation dispatch the matching subscriber row is locked before the do-not-send list. A refused email fails and the rest goes on.
+- **Sending** uses the newsletters' sender, pace and transport, `[Test]` in the subject and an unsubscribe link that does nothing. Each worker takes one turn per publication with due work. Rendering and pacing have 45 seconds together, and the transport has 60 seconds. Transient preparation errors retry every minute for up to ten attempts. Each email is handed over at most once. A worker that misses the 30-second handoff deadline skips transport and records `not_prepared`. An SES response without a provider message ID is `UNKNOWN`. The missed handoff failure or a late provider answer can settle the message from that claim after the lease expires. Only the current lease holder can advance the test.
+- **Separate from readers:** no run, tag, trigger, count or statistic, and no `automation_delivery` tag. Events about a test match nothing and are dropped.
+- **Stops:** deleting the automation cancels queued messages and marks in-flight messages `UNKNOWN`. Undo keeps those outcomes. A member who leaves the team takes their tests with them. A role or status change is checked at dispatch. A deleted publication’s tests are closed by cleanup, even with email off. Tests can run while the automation is off, while the plan is paused, or while `AUTOMATIONS_DISPATCH_ENABLED` is off.
+
+`GET /:id/tests/:runId` answers only the person who started it; everyone else gets 404 `test_not_found`. It has `finished`, the counts `sent`, `waiting` and `notSent`, and `messages` with `stepId`, `subject`, `to`, `dueAt`, `sentAt`, `state` and `failure`:
+
+| `state`             | `failure.code`                                                                                 |
+| ------------------- | ---------------------------------------------------------------------------------------------- |
+| `QUEUED`, `SENDING` | `null`                                                                                         |
+| `ACCEPTED`          | `null`: the provider took it                                                                   |
+| `FAILED`            | `too_many_tests`, `address_blocked`, `cannot_render`, `not_prepared`, `send_failed`: not sent   |
+| `UNKNOWN`           | `send_unknown`: it may have been sent, so it isn't sent again                                  |
+| `CANCELED`          | `automation_deleted`, `access_lost`                                                            |
+
+A test is deleted seven days after it finished, even with email off. An authorized retry with the original `Idempotency-Key` returns the stored result after email is turned off. New tests return 503 `email_unavailable` in that mode. Starting or replaying a test returns retryable 409 `busy` if a transaction lock stays held for three seconds. Other errors include `400 validation_failed` / `idempotency_key_required`, `404 automation_not_found`, and `409 version_conflict` / `idempotency_mismatch`.
 
 ## External sharing references
 
