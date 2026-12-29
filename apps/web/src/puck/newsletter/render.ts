@@ -3,131 +3,32 @@ import type { ArticleHeaderField, EmailBannerStyle, NewsletterData, ExportIssue 
 import { socialIconPath, socialIconSize, socialLinks, type SocialIconTone, type SocialProfiles } from "./social-links.ts";
 import type { ArticleDocument, BodyData } from "../../content/model";
 import { postEmailFields } from "../../content/model.ts";
-import { emailFont, isEmailFont, readEmailAppearance, resolveEmailStyle } from "./email-appearance.ts";
-import { isPaintHex, resolvePaletteColor } from "../shared/palette.ts";
+import { emailFont, readEmailAppearance, resolveEmailStyle } from "./email-appearance.ts";
+import { resolvePaletteColor } from "../shared/palette.ts";
 import { existingEmailMasthead, isPlainMasthead, readEmailMasthead, visibleEmailBlocks } from "./masthead.ts";
 import { renderEmailMasthead } from "./masthead-render.ts";
 export { EMAIL_FONTS, emailFont } from "./email-appearance.ts";
+import { color, emailButton, emailButtonMargin, normalizedEmailStyle, number, surface, typography } from "./email-style.ts";
+export { emailStyle, emailWeight, normalizedEmailStyle } from "./email-style.ts";
 import { ARTICLE_HEADER_DETAILS, emailArticleHeader, emailHeaderFieldStyle, emailHeaderFields } from "./article-header.ts";
 import { EMAIL_FOOTER_BRAND, emailFooterContent, emailFooterInset, emailFooterLogoWidth, type EmailFooterPublication } from "./footer.ts";
 import { authorImageUrl, authorInitials } from "../../content/authors.ts";
 import { contentUrl, contentImageUrl, renderDivider, linearBackground, renderBody, renderRichText } from "../../content/render.ts";
 import { emailColumnsTable, newsletterColumnSlots, newsletterColumnWidths } from "../../content/columns.ts";
-import { BORDER_WIDTH_FIELDS, borderWidths } from "../shared/border.ts";
-import {
-  PADDING_SIDES,
-  emailPadding,
-  paddingLimit,
-  paddingNumber,
-  paddingPixels,
-  safePaddingUnit,
-} from "../shared/padding.ts";
+import { borderWidths } from "../shared/border.ts";
+import { emailPadding, paddingPixels } from "../shared/padding.ts";
 
 import { EMAIL_CHILD_TYPES, isEmailWidget, isDynamicImage, widgetValue } from "./widgets.ts";
 
-const baseStyle: BlockStyle = {
-  width: 552,
-  height: 220,
-  widthMode: "Fill",
-  heightMode: "Hug",
-  align: "left",
-  verticalAlign: "top",
-  direction: "Vertical",
-  gap: 20,
-  padding: 24,
-  font: "Arial",
-  weight: "Regular",
-  color: "#29334A",
-  fontSize: 16,
-  fontUnit: "Px",
-  letterSpacing: 0,
-  lineHeight: 1.6,
-  background: "#FFFFFF",
-  borderColor: "#E6E8ED",
-  borderWidth: 0,
-  radius: 0,
-  opacity: 100,
-  shadow: "None",
-  overlay: "#000000",
-  overlayOpacity: 0,
-  label: "Read the story",
-  url: "https://example.com/story",
-  fit: "Contain",
-  alt: "",
-  columns: 2,
-};
 export const EMAIL_COLUMN_TYPES = EMAIL_CHILD_TYPES;
 export const DEFAULT_EMAIL_IMAGE =
   "https://placehold.co/1120x480/e7eee9/3b6256/png?text=A+fresh+perspective";
 
-export function emailStyle(patch: Partial<BlockStyle> = {}): BlockStyle {
-  return { ...baseStyle, ...patch };
-}
-function number(value: unknown, fallback: number, min: number, max: number) {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : fallback;
-}
 export function emailColumnWidth(value: unknown) {
   return typeof value === "number" ? number(value, 50, 15, 85) : 50;
 }
-function color(value: unknown, fallback: string) {
-  return isPaintHex(value) ? value : fallback;
-}
-
 export function emailCanvasColor(value: unknown) {
   return color(value, "") || undefined;
-}
-
-// Shared normalization keeps the editable preview and exported styles in agreement.
-export function normalizedEmailStyle(value: Partial<BlockStyle> = {}): BlockStyle {
-  const s = emailStyle(value);
-  const unit = safePaddingUnit(s.paddingUnit);
-  const maxPadding = paddingLimit(unit, true);
-  const padding = paddingNumber(s.padding, Math.min(24, maxPadding), maxPadding);
-  const borderWidth = number(s.borderWidth, 0, 0, 12);
-  return {
-    ...s,
-    paddingUnit: unit,
-    ...Object.fromEntries(
-      PADDING_SIDES.map((side) => [
-        `padding${side}`,
-        s[`padding${side}`] === undefined
-          ? undefined
-          : paddingNumber(s[`padding${side}`], padding, maxPadding),
-      ]),
-    ),
-    font: isEmailFont(s.font) ? s.font : "Arial",
-    fontUnit: "Px",
-    fontSize: number(s.fontSize, 16, 8, 72),
-    weight: ["Regular", "Medium", "Semibold", "Bold"].includes(s.weight) ? s.weight : "Regular",
-    color: color(s.color, baseStyle.color),
-    background: s.background === "transparent" ? "transparent" : color(s.background, "#FFFFFF"),
-    borderColor: color(s.borderColor, baseStyle.borderColor),
-    gradientTo: color(s.gradientTo, "") || undefined,
-    gradientAngle: number(s.gradientAngle, 135, 0, 360),
-    width: number(s.width, 552, 24, 600),
-    widthMode: ["Fixed", "Fill", "Hug"].includes(s.widthMode) ? s.widthMode : "Fill",
-    heightMode: "Hug",
-    padding,
-    gap: number(s.gap, 20, 0, 60),
-    radius: number(s.radius, 0, 0, 40),
-    borderWidth,
-    ...Object.fromEntries(
-      BORDER_WIDTH_FIELDS.map(([, key]) => [
-        key,
-        s[key] === undefined ? undefined : number(s[key], borderWidth, 0, 12),
-      ]),
-    ),
-    letterSpacing: number(s.letterSpacing, 0, -2, 8),
-    lineHeight: number(s.lineHeight, 1.6, 0.8, 3),
-    align: ["left", "center", "right"].includes(s.align) ? s.align : "left",
-    verticalAlign: ["top", "middle", "bottom"].includes(s.verticalAlign) ? s.verticalAlign : "top",
-    opacity: 100,
-    shadow: "None",
-    overlayOpacity: 0,
-    fit: "Contain",
-    columns: 2,
-  };
 }
 
 /** Old image padding belongs to the outer block. Only the banner's own inset surrounds the logo. */
@@ -171,34 +72,12 @@ export function emailUrl(
     return null;
   }
 }
-export function emailWeight(weight: string): number {
-  const weights: Record<string, number> = {
-    Regular: 400,
-    Medium: 500,
-    Semibold: 600,
-    Bold: 700,
-  };
-  return weights[weight] ?? 400;
-}
 function text(value: unknown) {
   return escapeHtml(value).replace(/\r\n|\r|\n/g, "<br />");
-}
-function typography(s: BlockStyle) {
-  return `font-family:${emailFont(s.font)};font-size:${s.fontSize}px;font-weight:${emailWeight(s.weight)};line-height:${s.lineHeight};letter-spacing:${s.letterSpacing}px;color:${s.color};text-align:${s.align};`;
 }
 export function emailFooterGradient(s: BlockStyle) {
   return s.backgroundType === "gradient" ? linearBackground(s) : undefined;
 }
-function surface(s: BlockStyle, gradient?: string) {
-  const widths = borderWidths(s);
-  const border = Object.values(widths).every((width) => width === widths.borderTopWidth)
-    ? `border:${widths.borderTopWidth}px solid ${s.borderColor};`
-    : BORDER_WIDTH_FIELDS.map(
-        ([side, key]) => `border-${side.toLowerCase()}:${widths[key]}px solid ${s.borderColor};`,
-      ).join("");
-  return `background-color:${s.background};${gradient ? `background-image:${gradient};` : ""}${border}border-radius:${s.radius}px;`;
-}
-
 /** Pure renderer: consumes document data, never the editor DOM or React markup. */
 export function renderNewsletter(
   data: NewsletterData,
@@ -399,20 +278,11 @@ export function renderNewsletter(
         } else if (node.type === "EmailButton") {
           const url = emailUrl(s.url);
           if (!url) issue(id, `${name}: enter an absolute HTTP(S), mailto, or tel link.`);
-          const width =
-            s.widthMode === "Fill"
-              ? ' width="100%"'
-              : s.widthMode === "Fixed"
-                ? ` width="${Math.round(Math.max(24, Math.min(available - 48, s.width)))}"`
-                : "";
-          // Button padding applies to the link; row spacing stays separate.
-          const buttonWidth =
-            s.widthMode === "Fixed" ? Math.min(available - 48, s.width) : available - 48;
-          const outlookPadding = PADDING_SIDES.map(
-            (side) => `${paddingPixels(s, side, buttonWidth)}px`,
-          ).join(" ");
-          const destination = url ? ` href="${escapeHtml(url)}"` : "";
-          return `<tr><td align="${s.align}" style="padding:16px 24px;"><table role="presentation" border="0" cellspacing="0" cellpadding="0" align="${s.align}"${width}><tr><td align="${s.align}" bgcolor="${s.background}" style="${surface(s)}mso-padding-alt:${outlookPadding};"><a${destination} style="display:block;${emailPadding(s, buttonWidth)}${typography(s)}text-decoration:none;mso-padding-alt:0;border-radius:${s.radius}px;">${text(personalized(s.label))}</a></td></tr></table></td></tr>`;
+          const margin = emailButtonMargin(s);
+          const space = margin.Bottom === margin.Top && margin.Left === margin.Right
+            ? `${margin.Top}px ${margin.Right}px` : Object.values(margin).map((side) => `${side}px`).join(" ");
+          return `<tr><td align="${s.align}" style="padding:${space};">${emailButton(s, available - margin.Left - margin.Right,
+            url ? escapeHtml(url) : "", text(personalized(s.label)))}</td></tr>`;
         } else if (node.type === "EmailDivider") {
           const divider = renderDivider(p.label, s, typography(s), true);
           return `<tr><td style="${emailPadding(s, available)}background-color:${s.background};">${divider}</td></tr>`;

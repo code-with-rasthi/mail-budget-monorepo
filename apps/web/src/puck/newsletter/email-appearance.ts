@@ -27,6 +27,7 @@ export function defaultEmailPalette(layout: NewsletterData, body: BodyData): Ema
       const props = item?.props;
       if (!props) continue;
       for (const key of ["color", "background", "gradientTo", "buttonFill", "buttonTextColor"]) add(props.style?.[key]);
+      for (const key of ["color", "background", "borderColor"]) add(props.style?.button?.[key]);
       for (const key of ["content", "left", "right", "third", "fourth", "social"]) collect(props[key]);
     }
   }

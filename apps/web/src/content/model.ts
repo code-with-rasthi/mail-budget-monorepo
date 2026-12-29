@@ -1,5 +1,6 @@
 import type { Data, Slot } from "@puckeditor/core";
 import type { Article } from "../puck/website/queries";
+import type { BlockStyle } from "../components/editor/mock-data";
 import type { NewsletterData } from "../puck/newsletter/model";
 import type { ColumnLayout } from "../puck/shared/columns";
 import { HEADING_LEVELS, isHeadingLevel, type HeadingLevel } from "../puck/shared/heading-levels.ts";
@@ -19,6 +20,8 @@ export type BodyStyle = DividerStyle & PaddingStyle & {
   background: string;
   buttonFill?: string;
   buttonTextColor?: string;
+  /** The box of a Button. Not in posts from before the shared Button panel, so never fill it in. */
+  button?: Partial<BlockStyle>;
   gradientTo?: string;
   gradientAngle?: number;
   borderColor?: string;

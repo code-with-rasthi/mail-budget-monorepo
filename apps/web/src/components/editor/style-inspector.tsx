@@ -542,6 +542,9 @@ type InspectorProps = {
   };
   onContentChange?: (patch: Record<string, unknown>) => void;
   buttonDestination?: { value: LinkDestination; onSave: (destination: LinkDestination) => void };
+  buttonLinkHint?: string;
+  /** Space around the widget, when it is not one of its own margin fields. */
+  margin?: ReactNode;
   imageReadOnly?: boolean;
   saveLabel?: string;
   email?: boolean;
@@ -584,6 +587,8 @@ function InspectorPanel({
   content,
   onContentChange,
   buttonDestination,
+  buttonLinkHint,
+  margin: marginControls,
   imageReadOnly,
   saveLabel = "Not saved",
   email = false,
@@ -801,10 +806,11 @@ function InspectorPanel({
     button: has("button") && blockType !== "Account" && (
       <Disclosure title="Button" initialOpen>
         <TextField label="Text" value={value.label} onChange={(label) => onChange({ label })} />
-        <LinkField label="Goes to" absolute={email} keepPageId={!!buttonDestination}
-          allowNewTab={!!buttonDestination} allowSignInModal={!!buttonDestination}
+        <LinkField label="Goes to" absolute={email && !buttonDestination} keepPageId={!email && !!buttonDestination}
+          allowNewTab={!email && !!buttonDestination} allowSignInModal={!email && !!buttonDestination}
           value={buttonDestination?.value ?? { href: value.url ?? "" }}
           onSave={buttonDestination?.onSave ?? (({ href }) => onChange({ url: href }))} />
+        {buttonLinkHint && <p className={styles.fieldHint}>{buttonLinkHint}</p>}
         {!email && content?.icon !== undefined && onContentChange && (
           <SwitchField label="Show arrow"
             checked={content.icon.startsWith("arrow-") || content.icon === "chevron-right"}
@@ -861,6 +867,7 @@ function InspectorPanel({
             onChange={(radius) => onChange({ radius })}
           />
         )}
+        {email && <p className={styles.fieldHint}>Emails can’t show button icons or hover effects.</p>}
       </Disclosure>
     ),
     typography: has("typography") && (
@@ -1040,6 +1047,7 @@ function InspectorPanel({
       has("gap") ||
       has("gridSpan") ||
       has("margin") ||
+      marginControls ||
       (!has("typography") && (has("horizontalAlign") || has("verticalAlign")))) && (
       <Disclosure title="Layout" initialOpen={layout} summary={layoutSummary}>
         {has("direction") && (
@@ -1080,6 +1088,7 @@ function InspectorPanel({
         {!layout && has("margin") && (
           <SpacingControl kind="margin" value={value} onChange={onChange} />
         )}
+        {marginControls}
       </Disclosure>
     ),
     layoutOptions: (has("responsiveLayout") ||

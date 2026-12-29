@@ -77,6 +77,8 @@ function SpacingValue({
 
 type SpacingProps = {
   kind: "padding" | "margin";
+  /** Another name for the setting, such as Margin for the padding around a button. */
+  label?: string;
   value: Partial<BlockStyle>;
   onChange: (patch: Partial<BlockStyle>) => void;
   email?: boolean;
@@ -95,6 +97,7 @@ export function SpacingControl(props: SpacingProps) {
 
 function LegacySpacingControl({
   kind,
+  label = kind === "padding" ? "Padding" : "Margin",
   value,
   onChange,
   email = false,
@@ -112,7 +115,6 @@ function LegacySpacingControl({
           unit: marginUnit,
           change: changeMargin,
         };
-  const label = kind === "padding" ? "Padding" : "Margin";
   const values = api.values(value);
   const unit = api.unit(value);
   const renderedMargins = marginStyles(value);
@@ -165,7 +167,7 @@ function LegacySpacingControl({
                 title={
                   automatic
                     ? "Automatic margin for alignment. Clear this side to restore it."
-                    : `${side} ${kind} (${unit})`
+                    : `${side} ${label.toLowerCase()} (${unit})`
                 }
                 onChange={(next) => onChange(api.change(value, side, next, "desktop", linked))}
                 onClear={() => {
@@ -183,11 +185,11 @@ function LegacySpacingControl({
             </label>
           );
         })}
-        <span className={styles.spacingDiagramContent}>{kind === "padding" ? "Content" : "Widget"}</span>
+        <span className={styles.spacingDiagramContent}>{label === "Padding" ? "Content" : "Widget"}</span>
         <button
           type="button"
           className={styles.paddingLink}
-          aria-label={`Link ${kind} sides`}
+          aria-label={`Link ${label.toLowerCase()} sides`}
           aria-pressed={linked}
           title={linked ? "Unlink sides to edit separately" : "Link sides using the top value"}
           onClick={() =>

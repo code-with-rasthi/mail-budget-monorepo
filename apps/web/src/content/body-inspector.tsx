@@ -2,7 +2,7 @@
 import type { BodyProps, BodyStyle } from "./model";
 import { BODY_FONTS, bodyHeadingLevel } from "./model";
 import { HEADING_LEVEL_OPTIONS } from "../puck/shared/heading-levels";
-import { bodyButtonColors, decodeEntities, escapeContent, normalizedBodyDividerStyle, normalizedBodyStyle } from "./render";
+import { decodeEntities, escapeContent, normalizedBodyDividerStyle, normalizedBodyStyle } from "./render";
 import { paddingSummary } from "../puck/shared/padding";
 import { PaddingControl } from "../components/editor/padding-control";
 import { bodyConfig } from "./config";
@@ -21,7 +21,6 @@ import {
 } from "../components/editor/style-inspector";
 import { InlineLink, InlineLook } from "../components/editor/inline-inspector";
 import { FontField } from "../components/editor/font-picker";
-import { LinkField } from "../components/editor/link-picker";
 import { PostColumnsControls } from "./post-columns-controls";
 import shell from "../components/editor/editor-shell.module.css";
 import styles from "./newsletter-editor.module.css";
@@ -32,7 +31,7 @@ export function BodyInspector({
   onChange,
   disabled,
 }: {
-  type: keyof BodyProps;
+  type: Exclude<keyof BodyProps, "BodyButton">;
   value: Record<string, unknown>;
   onChange: (patch: Record<string, unknown>) => void;
   disabled: boolean;
@@ -49,7 +48,6 @@ export function BodyInspector({
     type === "BodyHeading" ? bodyHeadingLevel(value.level) : undefined,
   );
   const change = (patch: Partial<BodyStyle>) => onChange({ style: { ...savedStyle, ...patch } });
-  const button = bodyButtonColors();
   const gradient = allowed.has("gradientTo") && savedStyle?.gradientTo !== undefined;
   const transparent = !gradient && style.background === "transparent";
   const backgroundOptions = allowed.has("gradientTo")
@@ -57,7 +55,6 @@ export function BodyInspector({
     : ["Solid", "Transparent"];
 
   const copy = ["BodyText", "BodyHeading", "BodyList"].includes(type);
-  const isButton = type === "BodyButton";
   const id = String(value.id ?? "");
   const alignment = allowed.has("align") && (
     <SegmentedField
@@ -76,7 +73,7 @@ export function BodyInspector({
   );
   const content = (
     <Disclosure
-      title={isButton ? "Button" : type === "BodyVideo" ? "Video" : "Content"}
+      title={type === "BodyVideo" ? "Video" : "Content"}
       initialOpen={!copy}
       summary={String(value.name ?? "")}
     >
@@ -117,24 +114,13 @@ export function BodyInspector({
           </p>
         </>
       )}
-      {type === "BodyButton" && (
-        <>
-          <TextField
-            label="Text"
-            value={String(value.label ?? "")}
-            onChange={(label) => onChange({ label })}
-          />
-          <LinkField label="Goes to" disabled={disabled}
-            value={{ href: String(value.href ?? "") }} onSave={({ href }) => onChange({ href })} />
-        </>
-      )}
     </Disclosure>
   );
   const layout = (
     <Disclosure
       title="Layout"
       summary={paddingSummary(style)}
-      initialOpen={!copy && !isButton}
+      initialOpen={!copy}
     >
       {!allowed.has("fontSize") && alignment}
       <PaddingControl value={style} email onChange={change} />
@@ -153,7 +139,7 @@ export function BodyInspector({
   const typography = allowed.has("fontSize") && (
     <Disclosure
       title="Typography"
-      initialOpen={!isButton && !divider}
+      initialOpen={!divider}
       summary={(style.font ?? inherited ?? "Arial") + ", " + style.fontSize}
     >
       {type === "BodyHeading" && (
@@ -217,22 +203,6 @@ export function BodyInspector({
       )}
       {alignment}
       {copy && <InlineLook id={id} />}
-    </Disclosure>
-  );
-  const buttonStyle = allowed.has("buttonFill") && (
-    <Disclosure title="Style" initialOpen>
-      <ColorField
-        label="Button fill"
-        value={savedStyle?.buttonFill ?? button.backgroundColor}
-        contrastColor={savedStyle?.buttonTextColor ?? button.color}
-        onChange={(buttonFill) => change({ buttonFill })}
-      />
-      <ColorField
-        label="Button text color"
-        value={savedStyle?.buttonTextColor ?? button.color}
-        contrastColor={savedStyle?.buttonFill ?? button.backgroundColor}
-        onChange={(buttonTextColor) => change({ buttonTextColor })}
-      />
     </Disclosure>
   );
   const background = (
@@ -310,7 +280,6 @@ export function BodyInspector({
     <Disclosure
       title="Corners"
       summary={style.radius + " px"}
-      initialOpen={isButton}
     >
       <RangeField
         label="Corners"
@@ -352,7 +321,6 @@ export function BodyInspector({
         </>
       ) : (
         <>
-          {buttonStyle}
           {corners}
           {typography}
           {layout}
