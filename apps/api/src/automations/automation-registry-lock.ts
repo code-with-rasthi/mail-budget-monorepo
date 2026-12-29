@@ -1,20 +1,9 @@
 import { apiError } from '../common/errors.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import { contended } from '../segments/segment-errors.js';
 
 type Tx = Prisma.TransactionClient;
-
-const CONTENDED_CODES = ['55P03', '40P01', '40001', 'P2034'];
-
-function isRegistryContended(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const { code, originalCode, meta, cause, driverAdapterError } = error as Record<string, unknown>;
-  return (
-    CONTENDED_CODES.includes(code as string) ||
-    CONTENDED_CODES.includes(originalCode as string) ||
-    [meta, cause, driverAdapterError].some(isRegistryContended)
-  );
-}
 
 /** Brief waits outside the transaction after lock_timeout (55P03) or deadlock/serialization (40P01/P2034). */
 export const REGISTRY_LOCK_RETRY_DELAYS = [25, 50, 100] as const;
@@ -114,7 +103,7 @@ export async function withBoundedExclusiveRegistryLock<T>(
         return work(tx);
       }, { timeout: REGISTRY_LOCK_TIMEOUT_MS + 5_000 }); // waiting doesn't use up the time for the work
     } catch (err) {
-      if (!isRegistryContended(err)) throw err;
+      if (!contended(err)) throw err;
       const delay = REGISTRY_LOCK_RETRY_DELAYS[attempt];
       if (delay === undefined || Date.now() + delay >= deadline) throw registryBusyError();
       await new Promise((resolve) => setTimeout(resolve, delay));

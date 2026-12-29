@@ -28,8 +28,8 @@ const DAY_MS = 86_400_000;
 const LEASE_MS = 2 * MINUTE;
 const RETRY_DELAYS = [15 * SECOND, MINUTE, 5 * MINUTE, 30 * MINUTE];
 const SCANS_PER_PASS = 5;
-export const DEFAULT_SCAN_CHUNK_SIZE = 1000;
-export const DEFAULT_CHUNKS_PER_PASS = 10;
+const DEFAULT_SCAN_CHUNK_SIZE = 1000;
+const DEFAULT_CHUNKS_PER_PASS = 10;
 /** While the queue with opens isn't read up to now. */
 const BEHIND_WAIT_MS = 5 * MINUTE;
 const SKIPPED_AT_ONCE = 1000;

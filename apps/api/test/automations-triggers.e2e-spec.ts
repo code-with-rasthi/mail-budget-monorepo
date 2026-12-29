@@ -355,8 +355,16 @@ describe('Automation triggers, from event to email (e2e)', () => {
     const messageId = await newsletter(id);
     await turnOn({ type: 'LINK_CLICKED', url: link }, 'More to read');
 
+    // Tick a separate worker so the app's automatic test timers stay disabled.
+    fixedNow = clock();
+    const worker = new AutomationScanService(prisma, new ConfigService<Env, true>({ NODE_ENV: 'development' }), clock);
+    const scanPass = vi.spyOn(worker, 'runPass');
+    await worker.tick();
+    expect(scanPass).toHaveBeenCalledTimes(1);
+    fixedNow = new Date(clock().getTime() + 2000);
     await feedback(messageId, 'Click', clock(), link);
-    await route();
+    await worker.tick();
+    expect(scanPass).toHaveBeenCalledTimes(1);
     await letIn();
     await send();
 

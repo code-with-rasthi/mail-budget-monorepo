@@ -188,17 +188,19 @@ export class EmailEventsService
     if (!type) return;
     const counter = COUNTERS[type];
     const subscriberStatus = suppression(event);
+    const engaged = delivery.sentAt !== null && !byBot(event) && (type === 'OPENED' || type === 'CLICKED');
     await this.prisma.$transaction(async (tx) => {
       // Lock the subscriber before the delivery (matching bulk delete) so a
       // concurrent delete waits instead of deadlocking with the event insert.
-      const [subscriber] = subscriberStatus
+      // Engagement writes also take turns with consent cleanup and paid-tier changes.
+      const [subscriber] = subscriberStatus || engaged
         ? await tx.$queryRaw<{ ok: number }[]>`SELECT 1 AS ok FROM subscribers WHERE id = ${subscriberId}::uuid FOR NO KEY UPDATE`
         : await tx.$queryRaw<{ ok: number }[]>`SELECT 1 AS ok FROM subscribers WHERE id = ${subscriberId}::uuid FOR KEY SHARE`;
       if (!subscriber) return;
       // Serialize events for one recipient so counts stay unique per person.
       await tx.$queryRaw`SELECT 1 FROM email_deliveries WHERE send_id = ${sendId}::uuid AND subscriber_id = ${subscriberId}::uuid FOR UPDATE`;
       // Before a repeat is dropped: the first one may have been a bot, or before an automation was on.
-      if (delivery.sentAt && !byBot(event) && (type === 'OPENED' || type === 'CLICKED'))
+      if (engaged)
         await recordEngagement(tx, {
           publicationId: delivery.send.publicationId, subscriberId, sourceKind: 'NEWSLETTER', sourceId: sendId,
           messageId, kind: type, link: event.click?.link, occurredAt, receivedAt: now,

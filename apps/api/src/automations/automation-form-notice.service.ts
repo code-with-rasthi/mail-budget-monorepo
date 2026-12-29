@@ -71,8 +71,6 @@ type ProofClaim = {
 };
 
 type PreparedSend = {
-  id: string;
-  attempts: number;
   email: string;
   publicationName: string;
   token: string;
@@ -882,8 +880,6 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
       });
 
       return {
-        id: proof.id,
-        attempts: claim.attempts,
         email: subscriber!.email,
         publicationName: proof.publication.name,
         token,

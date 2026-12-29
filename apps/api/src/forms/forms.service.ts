@@ -436,7 +436,6 @@ export class FormsService {
                   submissionId: created.id,
                   values: result.values,
                   ipHash,
-                  enabled: true,
                   submittedAt: created.createdAt,
                 });
                 await tx.$executeRawUnsafe('RELEASE SAVEPOINT form_automation_event');

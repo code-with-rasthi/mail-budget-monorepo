@@ -161,11 +161,10 @@ export async function recordFormSubmissionEvents(
     submissionId: string;
     values: Record<string, unknown>;
     ipHash: string | null;
-    enabled: boolean;
     submittedAt: Date;
   },
 ): Promise<number> {
-  if (!input.enabled || input.definition.subscriberOnboarding) return 0;
+  if (input.definition.subscriberOnboarding) return 0;
 
   const openGenerations = await tx.automationActivationGeneration.findMany({
     where: {

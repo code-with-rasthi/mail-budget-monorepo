@@ -11,6 +11,7 @@ import { AutomationAdmissionService } from '../src/automations/automation-admiss
 import { MAX_CLICK_CHAIN_DEPTH } from '../src/automations/automation-engagement-triggers.js';
 import { AutomationExecutionService } from '../src/automations/automation-execution.service.js';
 import { AutomationReadinessService } from '../src/automations/automation-readiness.service.js';
+import { endRunsWithoutConsent } from '../src/automations/automation-reconciliation.js';
 import { AutomationScanService } from '../src/automations/automation-scan.service.js';
 import { AutomationSendingService } from '../src/automations/automation-sending.service.js';
 import { AUTOMATIONS_CLOCK, ENABLED_TRIGGERS } from '../src/automations/automations.service.js';
@@ -807,6 +808,33 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
       await prisma.$executeRaw`UPDATE subscribers SET status = 'ACTIVE' WHERE id = ${sub.id}::uuid`;
       const { automationConsentSince } = await prisma.subscriber.findUniqueOrThrow({ where: { id: sub.id } });
       expect(Math.abs(Date.now() - automationConsentSince!.getTime())).toBeLessThan(MINUTE);
+    });
+
+    it('does not leave newsletter engagement behind when an open races with consent cleanup', async () => {
+      const sub = await makeReader();
+      const { send, deliveries: [{ messageId }] } = await makeNewsletter(pubA, { subscribers: [{ id: sub.id }] });
+      let finished = false;
+      let open: Promise<void> | undefined;
+      try {
+        await prisma.$transaction(async (tx) => {
+          await tx.subscriber.update({ where: { id: sub.id }, data: { status: 'UNSUBSCRIBED' } });
+          await endRunsWithoutConsent(tx, [sub.id]);
+          open = receive('Open', messageId!, atOffset(MINUTE)).finally(() => { finished = true; });
+          await vi.waitFor(async () => {
+            const [waiting] = await tx.$queryRaw<{ locked: boolean }[]>`
+              SELECT EXISTS (
+                SELECT 1 FROM pg_stat_activity
+                WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))
+              ) AS locked
+            `;
+            expect(finished || waiting.locked).toBe(true);
+          });
+        });
+      } finally {
+        await open;
+      }
+      expect(await prisma.emailEvent.count({ where: { sendId: send.id, subscriberId: sub.id, type: 'OPENED' } })).toBe(1);
+      expect(await prisma.automationEngagement.count({ where: { subscriberId: sub.id } })).toBe(0);
     });
 
     it('tells long links apart, and keeps no url with the signal', async () => {

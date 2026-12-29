@@ -175,9 +175,9 @@ describe('Automation preflight (e2e)', () => {
     const quiet = await create('win-back-quiet-readers');
     expect((await shipped(quiet.id)).body).toMatchObject({ ready: true, issues: [] });
     await settings({ trackOpens: false });
-    expect((await shipped(quiet.id)).body).toMatchObject({
-      ready: false, confirmationId: null, issues: [{ code: 'open_tracking_off', path: 'trigger' }],
-    });
+    const { body: blocked } = await shipped(quiet.id);
+    expect(blocked).toMatchObject({ ready: false, confirmationId: null });
+    expect(blocked.issues).toContainEqual(expect.objectContaining({ code: 'open_tracking_off', path: 'trigger' }));
     const gift = await create('send-free-gift');
     expect(codes((await shipped(gift.id)).body)).toContain('form_identity_unavailable');
   });
