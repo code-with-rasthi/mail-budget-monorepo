@@ -39,8 +39,18 @@ import type { TriggerType } from './workflow.schemas.js';
     AutomationReadinessService,
     WorkflowLinksService,
     WorkflowReferencesService,
-    // Later slices add each trigger once it is built and tested.
-    { provide: ENABLED_TRIGGERS, useValue: new Set<TriggerType>(['SIGNUP']) },
+    // Each trigger is added once it is built and tested.
+    {
+      provide: ENABLED_TRIGGERS,
+      useValue: new Set<TriggerType>([
+        'SIGNUP',
+        'FORM_SUBMITTED', // also needs its switch and confirmation page
+        'SEGMENT_JOINED',
+        'STARTS_PAYING',
+        'STOPS_PAYING',
+        'PAYMENT_PROBLEM',
+      ]),
+    },
     { provide: AUTOMATIONS_CLOCK, useValue: () => new Date() },
   ],
   exports: [AutomationsService, WorkflowReferencesService],

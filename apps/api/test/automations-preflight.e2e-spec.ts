@@ -168,7 +168,7 @@ describe('Automation preflight (e2e)', () => {
     expect(JSON.stringify(saved)).not.toContain('@');
   });
 
-  it('is only ready for a signup with the triggers that production has', async () => {
+  it('is not ready for a trigger that production doesn’t have, or for a form while its confirmation is off', async () => {
     const shipped = (id: string) => call('EDITOR', 'post', `/${id}/preflight`, { expectedRevision: 1, intent: 'ACTIVATE' }, { on: asShipped }).expect(200);
     expect((await shipped((await create()).id)).body).toMatchObject({ ready: true, issues: [] });
     const a = await create('win-back-quiet-readers');
@@ -176,7 +176,7 @@ describe('Automation preflight (e2e)', () => {
     expect(body).toMatchObject({ ready: false, confirmationId: null, expiresAt: null, issues: [{ code: 'trigger_unavailable', path: 'trigger' }] });
     expect(await prisma.automationConfirmation.count({ where: { automationId: a.id } })).toBe(0);
     const gift = await create('send-free-gift');
-    expect(codes(await check(gift.id))).toContain('form_identity_unavailable');
+    expect(codes((await shipped(gift.id)).body)).toContain('form_identity_unavailable');
   });
 
   it('points at the email without a subject or preview text, and passes once it is corrected', async () => {
