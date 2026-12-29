@@ -155,8 +155,8 @@ export class AutomationScanService implements OnModuleDestroy {
           WHEN COALESCE(pt.open_tracking_epoch, 0) = 0 THEN ${UNINTERRUPTED_SINCE}::timestamptz
           ELSE ${now}::timestamptz
         END,
-        ${now},
-        ${now}
+        ${now}::timestamptz,
+        ${now}::timestamptz
       FROM automation_activation_generations g
       JOIN automations a ON a.publication_id = g.publication_id AND a.id = g.automation_id
       JOIN publications p ON p.id = g.publication_id
@@ -199,8 +199,8 @@ export class AutomationScanService implements OnModuleDestroy {
             AND g.canceled = false
             AND a.deleted_at IS NULL
             AND a.state = 'ON'::"AutomationState"
-            AND (s.leased_until IS NULL OR s.leased_until <= ${now})
-            AND (s.active_date IS NOT NULL OR s.next_run_at <= ${now})
+            AND (s.leased_until IS NULL OR s.leased_until <= ${now}::timestamptz)
+            AND (s.active_date IS NOT NULL OR s.next_run_at <= ${now}::timestamptz)
           ORDER BY s.next_run_at, s.generation_id
           LIMIT ${SCANS_PER_PASS}
           FOR UPDATE OF s SKIP LOCKED
@@ -208,9 +208,9 @@ export class AutomationScanService implements OnModuleDestroy {
       )
       UPDATE automation_trigger_scans s
       SET lease_token = ${leaseToken}::uuid,
-          leased_until = ${leasedUntil},
+          leased_until = ${leasedUntil}::timestamptz,
           attempts = s.attempts + 1,
-          updated_at = ${now}
+          updated_at = ${now}::timestamptz
       FROM automation_activation_generations g
       JOIN automation_versions v
         ON v.publication_id = g.publication_id
@@ -493,90 +493,99 @@ export class AutomationScanService implements OnModuleDestroy {
         return { scannedCount: 0, lastId: null, insertedCount: 0 };
       }
 
-      const [res] = await tx.$queryRaw<ChunkResult[]>`
-        WITH chunk AS MATERIALIZED (
-          SELECT s.id, s.status, s.subscribed_at, s.automation_consent_epoch
-          FROM subscribers s
-          WHERE s.publication_id = ${claim.publicationId}::uuid
-            AND (${cursor}::uuid IS NULL OR s.id > ${cursor}::uuid)
-          ORDER BY s.id ASC
-          LIMIT ${chunkSize}
-        ),
-        active_chunk AS MATERIALIZED (
-          SELECT id, automation_consent_epoch
-          FROM chunk
-          WHERE status = 'ACTIVE'::"SubscriberStatus"
-            AND subscribed_at <= ${windowStart}
+      const cursorFilter = cursor ? Prisma.sql`AND s.id > ${cursor}::uuid` : Prisma.empty;
+      const chunkRows = await tx.$queryRaw<
+        { id: string; status: string; subscribedAt: Date; consentEpoch: number }[]
+      >`
+        SELECT s.id, s.status::text AS status, s.subscribed_at AS "subscribedAt",
+               s.automation_consent_epoch AS "consentEpoch"
+        FROM subscribers s
+        WHERE s.publication_id = ${claim.publicationId}::uuid
+          ${cursorFilter}
+        ORDER BY s.publication_id ASC, s.id ASC
+        LIMIT ${chunkSize}
+      `;
+      if (!chunkRows.length) return { scannedCount: 0, lastId: null, insertedCount: 0 };
+
+      const lastId = chunkRows[chunkRows.length - 1].id;
+      const activeRows = chunkRows.filter((r) => r.status === 'ACTIVE' && r.subscribedAt <= windowStart);
+      if (!activeRows.length) return { scannedCount: chunkRows.length, lastId, insertedCount: 0 };
+
+      const activeIds = activeRows.map((r) => r.id);
+      const activeEpochs = activeRows.map((r) => r.consentEpoch);
+
+      const [res] = await tx.$queryRaw<{ insertedCount: number }[]>`
+        WITH active_chunk AS (
+          SELECT id, consent_epoch
+          FROM unnest(${activeIds}::uuid[], ${activeEpochs}::int[]) AS t(id, consent_epoch)
         ),
         nl_stats AS (
           SELECT
             d.subscriber_id,
             bool_or(
-              d.sent_at >= ${windowStart} AND d.sent_at <= ${asOf}
+              d.sent_at >= ${windowStart}::timestamptz AND d.sent_at <= ${asOf}::timestamptz
               AND d.bounced_at IS NULL
               AND m.track_opens IS TRUE AND NOT m.opens_incomplete
             ) AS has_trackable,
             bool_or(
-              d.sent_at >= ${windowStart} AND d.sent_at <= ${asOf}
+              d.sent_at >= ${windowStart}::timestamptz AND d.sent_at <= ${asOf}::timestamptz
               AND (m.track_opens IS NOT TRUE OR m.opens_incomplete)
             ) AS has_gap,
             max(
               CASE
-                WHEN m.track_opens IS NOT FALSE AND d.opened_at <= ${now}
-                THEN CASE WHEN d.last_opened_at <= ${now} THEN d.last_opened_at ELSE d.opened_at END
+                WHEN m.track_opens IS NOT FALSE AND d.opened_at <= ${now}::timestamptz
+                THEN CASE WHEN d.last_opened_at <= ${now}::timestamptz THEN d.last_opened_at ELSE d.opened_at END
               END
             ) AS last_open_at
-          FROM active_chunk c
-          JOIN email_deliveries d ON d.subscriber_id = c.id
+          FROM email_deliveries d
           JOIN email_sends m ON m.id = d.send_id
-          WHERE m.publication_id = ${claim.publicationId}::uuid
+          WHERE d.subscriber_id = ANY(${activeIds}::uuid[])
+            AND m.publication_id = ${claim.publicationId}::uuid
             AND d.sent_at IS NOT NULL
-            AND d.sent_at <= ${now}
+            AND d.sent_at <= ${now}::timestamptz
           GROUP BY d.subscriber_id
         ),
         auto_stats AS (
           SELECT
             ad.subscriber_id,
             bool_or(
-              ad.accepted_at >= ${windowStart} AND ad.accepted_at <= ${asOf}
+              ad.accepted_at >= ${windowStart}::timestamptz AND ad.accepted_at <= ${asOf}::timestamptz
               AND ad.bounced_at IS NULL
               AND ad.track_opens IS TRUE AND NOT ad.opens_incomplete
             ) AS has_trackable,
             bool_or(
-              ad.accepted_at >= ${windowStart} AND ad.accepted_at <= ${asOf}
+              ad.accepted_at >= ${windowStart}::timestamptz AND ad.accepted_at <= ${asOf}::timestamptz
               AND (NOT ad.track_opens OR ad.opens_incomplete)
             ) AS has_gap,
             max(
               CASE
-                WHEN ad.track_opens IS TRUE AND ad.opened_at <= ${now}
-                THEN CASE WHEN ad.last_opened_at <= ${now} THEN ad.last_opened_at ELSE ad.opened_at END
+                WHEN ad.track_opens IS TRUE AND ad.opened_at <= ${now}::timestamptz
+                THEN CASE WHEN ad.last_opened_at <= ${now}::timestamptz THEN ad.last_opened_at ELSE ad.opened_at END
               END
             ) AS last_open_at
-          FROM active_chunk c
-          JOIN automation_deliveries ad
-            ON ad.publication_id = ${claim.publicationId}::uuid
-           AND ad.subscriber_id = c.id
-          WHERE ad.state = 'ACCEPTED'::"AutomationDeliveryState"
+          FROM automation_deliveries ad
+          WHERE ad.publication_id = ${claim.publicationId}::uuid
+            AND ad.subscriber_id = ANY(${activeIds}::uuid[])
+            AND ad.state = 'ACCEPTED'::"AutomationDeliveryState"
             AND ad.accepted_at IS NOT NULL
-            AND ad.accepted_at <= ${now}
+            AND ad.accepted_at <= ${now}::timestamptz
           GROUP BY ad.subscriber_id
         ),
         prev_quiet AS (
           SELECT
             sig.subscriber_id,
             max(sig.occurred_at) AS last_quiet_at
-          FROM active_chunk c
-          JOIN automation_signals sig
-            ON sig.publication_id = ${claim.publicationId}::uuid
-           AND sig.subscriber_id = c.id
-           AND sig.automation_id = ${claim.automationId}::uuid
-           AND sig.source_kind = 'QUIET'
+          FROM automation_signals sig
+          WHERE sig.publication_id = ${claim.publicationId}::uuid
+            AND sig.subscriber_id = ANY(${activeIds}::uuid[])
+            AND sig.automation_id = ${claim.automationId}::uuid
+            AND sig.source_kind = 'QUIET'
           GROUP BY sig.subscriber_id
         ),
         candidates AS (
           SELECT
             c.id AS subscriber_id,
-            c.automation_consent_epoch AS consent_epoch,
+            c.consent_epoch,
             CASE
               WHEN nl.last_open_at IS NULL THEN au.last_open_at
               WHEN au.last_open_at IS NULL THEN nl.last_open_at
@@ -600,7 +609,7 @@ export class AutomationScanService implements OnModuleDestroy {
               ELSE 'quiet:' || subscriber_id::text || ':' || ${days}::text || ':' || (round(extract(epoch FROM last_open_at) * 1000))::bigint::text
             END AS event_key
           FROM candidates
-          WHERE (last_open_at IS NULL OR last_open_at <= ${windowStart})
+          WHERE (last_open_at IS NULL OR last_open_at <= ${windowStart}::timestamptz)
             AND (last_quiet_at IS NULL OR (last_open_at IS NOT NULL AND last_open_at > last_quiet_at))
         ),
         inserted AS (
@@ -620,21 +629,18 @@ export class AutomationScanService implements OnModuleDestroy {
             q.event_key,
             q.subscriber_id,
             q.consent_epoch,
-            ${asOf},
+            ${asOf}::timestamptz,
             jsonb_build_object('days', ${days}::int, 'scanDate', ${activeDate}::text),
             'PENDING'::"AutomationSignalStatus",
-            ${now},
-            ${now}
+            ${now}::timestamptz,
+            ${now}::timestamptz
           FROM quiet_readers q
           ON CONFLICT (publication_id, event_key, automation_id) DO NOTHING
           RETURNING id
         )
-        SELECT
-          (SELECT count(*)::int FROM chunk) AS "scannedCount",
-          (SELECT max(id)::text FROM chunk) AS "lastId",
-          (SELECT count(*)::int FROM inserted) AS "insertedCount"
+        SELECT (SELECT count(*)::int FROM inserted) AS "insertedCount"
       `;
-      return res ?? { scannedCount: 0, lastId: null, insertedCount: 0 };
+      return { scannedCount: chunkRows.length, lastId, insertedCount: res?.insertedCount ?? 0 };
     }
 
     // SPECIAL_DATE (first signup anniversary only)
@@ -648,15 +654,16 @@ export class AutomationScanService implements OnModuleDestroy {
     const baseOccurred = dayStart < claim.openedAt ? claim.openedAt : dayStart;
     const occurredAt = baseOccurred <= now ? baseOccurred : now;
 
+    const cursorFilter = cursor ? Prisma.sql`AND s.id > ${cursor}::uuid` : Prisma.empty;
     const [res] = await tx.$queryRaw<ChunkResult[]>`
       WITH chunk AS MATERIALIZED (
         SELECT s.id, s.status, s.automation_consent_epoch
         FROM subscribers s
         WHERE s.publication_id = ${claim.publicationId}::uuid
-          AND s.subscribed_at >= ${range.from}
-          AND s.subscribed_at < ${range.to}
-          AND (${cursor}::uuid IS NULL OR s.id > ${cursor}::uuid)
-        ORDER BY s.id ASC
+          AND s.subscribed_at >= ${range.from}::timestamptz
+          AND s.subscribed_at < ${range.to}::timestamptz
+          ${cursorFilter}
+        ORDER BY s.publication_id ASC, s.id ASC
         LIMIT ${chunkSize}
       ),
       inserted AS (
@@ -676,11 +683,11 @@ export class AutomationScanService implements OnModuleDestroy {
           'special_date:SIGNUP_ANNIVERSARY:' || c.id::text || ':' || ${activeDate}::text,
           c.id,
           c.automation_consent_epoch,
-          ${occurredAt},
+          ${occurredAt}::timestamptz,
           jsonb_build_object('occasion', 'SIGNUP_ANNIVERSARY', 'localDate', ${activeDate}::text, 'timeZone', ${timeZone}::text),
           'PENDING'::"AutomationSignalStatus",
-          ${now},
-          ${now}
+          ${now}::timestamptz,
+          ${now}::timestamptz
         FROM chunk c
         WHERE c.status = 'ACTIVE'::"SubscriberStatus"
         ON CONFLICT (publication_id, event_key, automation_id) DO NOTHING
@@ -688,7 +695,7 @@ export class AutomationScanService implements OnModuleDestroy {
       )
       SELECT
         (SELECT count(*)::int FROM chunk) AS "scannedCount",
-        (SELECT max(id)::text FROM chunk) AS "lastId",
+        (SELECT id::text FROM chunk ORDER BY id DESC LIMIT 1) AS "lastId",
         (SELECT count(*)::int FROM inserted) AS "insertedCount"
     `;
     return res ?? { scannedCount: 0, lastId: null, insertedCount: 0 };

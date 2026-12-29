@@ -38,7 +38,7 @@ export function isSystemLinkPath(pathname: string): boolean {
 export function triggerEligibleLink(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const link = value.trim();
-  if (!/^https?:\/\/[^/\s]+/i.test(link) || !URL.canParse(link)) return null;
+  if (!/^https?:\/\/[^/\s]+/i.test(link) || /\s/.test(link) || !URL.canParse(link)) return null;
   const { pathname } = new URL(link);
   if (isSystemLinkPath(pathname)) return null;
   return link.slice(0, MAX_LINK_LENGTH);
@@ -195,6 +195,7 @@ export async function recordLinkClickSignals(tx: Tx, input: LinkClickInput): Pro
       subscriberId: input.subscriberId,
       consentEpoch: reader.automationConsentEpoch,
       occurredAt: input.occurredAt,
+      availableAt: input.occurredAt,
       context,
     })),
     skipDuplicates: true,
@@ -312,6 +313,7 @@ export async function recordFreeOpenThresholdSignals(tx: Tx, input: FreeOpenInpu
         subscriberId: input.subscriberId,
         consentEpoch: reader.automationConsentEpoch,
         occurredAt: stats._max.openedAt ?? input.occurredAt,
+        availableAt: stats._max.openedAt ?? input.occurredAt,
         context: {
           threshold: gen.threshold,
           distinctOpens: stats._count,
