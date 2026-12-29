@@ -12,6 +12,7 @@ import {
 import { z } from 'zod';
 import { DELIVERY_TAG, recordFeedback } from '../automations/automation-feedback.js';
 import { endRunsWithoutConsent } from '../automations/automation-reconciliation.js';
+import { errorName } from '../automations/automation-send-errors.js';
 import type { EmailEventType, Prisma } from '../generated/prisma/client.js';
 import { isMissingTable } from '../prisma/missing-table.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -103,7 +104,8 @@ export class EmailEventsService
             await this.record(JSON.parse(message.Body ?? '{}') as SesEvent);
           } catch (err) {
             // Not deleted: SQS retries it, then moves it to the dead-letter queue.
-            this.logger.warn(`Couldn't record an email event: ${String(err)}`);
+            // Its message can quote the event.
+            this.logger.warn(`Couldn't record an email event: ${errorName(err)}`);
             continue;
           }
           await sqs.send(
@@ -115,7 +117,7 @@ export class EmailEventsService
         }
       } catch (err) {
         if (this.stop.signal.aborted) return;
-        this.logger.warn(`Reading email events failed: ${String(err)}`);
+        this.logger.warn(`Reading email events failed: ${errorName(err)}`);
         await new Promise((r) => setTimeout(r, 10_000));
       }
     }
@@ -236,8 +238,13 @@ export class EmailEventsService
       const [reader] = await tx.$queryRaw<unknown[]>`
         SELECT 1 FROM subscribers WHERE id = ${delivery.subscriberId}::uuid FOR NO KEY UPDATE`;
       if (!reader) return;
-      const known = await tx.automationDelivery.findUnique({ where: { id: delivery.id }, select: { messageId: true } });
-      if (!known || (known.messageId && known.messageId !== messageId)) return; // about another email
+      const known = await tx.automationDelivery.findUnique({
+        where: { id: delivery.id },
+        select: { messageId: true, unmatchedEvents: { take: 1, select: { messageId: true } } },
+      });
+      if (!known) return;
+      const its = known.messageId ?? known.unmatchedEvents[0]?.messageId;
+      if (its && its !== messageId) return; // about another email
       // First, because it locks the reader's runs, and runs are locked before emails.
       if (status) await suppress(tx, delivery.subscriberId, status, now);
       await recordFeedback(tx, delivery.id, {

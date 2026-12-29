@@ -457,6 +457,22 @@ describe('Automation events (e2e)', () => {
       expect(await run(x.id)).toMatchObject({ status: 'EXITED', reason: 'bounced' });
     });
 
+    it.each(['Bounce', 'Complaint'] as const)('refuses an early %s with another message id than what came before', async (type) => {
+      const x = await entered();
+      const send = mailbox.send.bind(mailbox);
+      vi.spyOn(mailbox, 'send').mockImplementationOnce(async (message) => {
+        const { id: tag } = await delivery(x.id);
+        await report('Send', { messageId: message.messageId, tag }, T0);
+        await report(type, { messageId: 'another-id', tag }, later(MINUTE));
+        expect(await delivery(x.id)).toMatchObject({ state: 'SENDING', unmatchedEvents: [{ messageId: message.messageId }] });
+        return send(message);
+      });
+      await drain(T0);
+      expect(await delivery(x.id)).toMatchObject({ state: 'ACCEPTED', bouncedAt: null, complainedAt: null });
+      expect((await prisma.subscriber.findUniqueOrThrow({ where: { id: x.sub.id } })).status).toBe('ACTIVE');
+      expect((await run(x.id)).status).toBe('RUNNING');
+    });
+
     it.each(['before', 'after'] as const)('records an unknown email as accepted when an event %s the timeout proves it, and doesn’t go on', async (when) => {
       const x = await entered();
       if (when === 'before') early(['Send'], async () => (await delivery(x.id)).id, 'timeout');
@@ -509,22 +525,30 @@ describe('Automation events (e2e)', () => {
       expect(await run(x.id)).toMatchObject({ status: 'FAILED', reason: 'send_unknown' });
     });
 
-    it('drops what is left of an email that can’t be sent any more after a week', async () => {
-      const [canceled, queued] = [await entered(), await entered()];
+    it('settles the proof of an email whose reader left before upkeep, and keeps what another worker’s email may need', async () => {
+      const [left, queued] = [await entered(), await entered()];
       while (await engine().runPass(T0));
-      const rows = [await delivery(canceled.id), await delivery(queued.id)];
-      await prisma.automationUnmatchedEvent.createMany({
-        data: rows.map(({ id }) => ({ publicationId: pub.id, deliveryId: id, messageId: `ses-${id}`, sentAt: T0, occurredAt: T0, receivedAt: T0 })),
-      });
-      await prisma.automationDelivery.update({ where: { id: rows[0].id }, data: { state: 'CANCELED' } });
-      // Another worker has this one, so it isn't settled here.
-      await prisma.automationDelivery.update({ where: { id: rows[1].id }, data: { leaseToken: randomUUID(), leasedUntil: later(9 * DAY) } });
-      const kept = async (now: Date) => {
-        await (sender() as unknown as { keepUp: (now: Date) => Promise<void> }).keepUp(now);
-        return Promise.all([canceled, queued].map(async ({ id }) => (await delivery(id)).unmatchedEvents.length));
-      };
-      expect(await kept(later(6 * DAY))).toEqual([1, 1]);
-      expect(await kept(later(8 * DAY))).toEqual([0, 1]);
+      const refused = new MailProviderError({ provider: 'ses', status: 429 });
+      mailbox.failNext(refused);
+      mailbox.failNext(refused);
+      while (await sender().work(T0));
+      for (const { id } of [left, queued]) {
+        const { id: tag } = await delivery(id);
+        await report('Delivery', { messageId: `ses-${tag}`, tag }, later(SECOND));
+      }
+      const { body } = await call('post', `/subscribers/${left.sub.id}/unsubscribe-link`).expect(200);
+      const token = new URL(body.url as string).searchParams.get('token');
+      await request(app.getHttpServer()).post('/v1/public/unsubscribe').send({ token }).expect(204);
+      const ended = await run(left.id);
+      expect(ended).toMatchObject({ status: 'EXITED', reason: 'unsubscribed', steps: [{ state: 'CANCELED' }] });
+      expect(await delivery(left.id)).toMatchObject({ state: 'CANCELED', unmatchedEvents: [{}] });
+      const { id: busy } = await delivery(queued.id);
+      await prisma.automationDelivery.update({ where: { id: busy }, data: { leaseToken: randomUUID(), leasedUntil: later(9 * DAY) } });
+
+      await (sender() as unknown as { keepUp: (now: Date) => Promise<void> }).keepUp(later(8 * DAY));
+      expect(await delivery(left.id)).toMatchObject({ state: 'ACCEPTED', deliveredAt: later(SECOND), error: null, unmatchedEvents: [] });
+      expect(await run(left.id)).toEqual(ended);
+      expect(await delivery(queued.id)).toMatchObject({ state: 'QUEUED', unmatchedEvents: [{}] });
     });
 
     it.each(['in order', 'reversed'])('keeps the first and last times of several early events of each kind, %s', async (order) => {
@@ -754,8 +778,11 @@ describe('Automation events (e2e)', () => {
       while (await worker.runPass(later(DAY)));
       expect(await step(seen.id)).toMatchObject({ decision: 'yes' });
       expect(await run(unseen.id)).toMatchObject({ status: 'RUNNING', holdReason: `${what}_tracking_interrupted` });
-      env = { ...env, EMAIL_EVENTS_QUEUE_URL: 'https://sqs.test/queue' };
+      env = { ...env, SES_CONFIGURATION_SET: undefined }; // no email at all
       while (await worker.runPass(later(DAY + 2 * HOUR)));
+      expect(await run(unseen.id)).toMatchObject({ status: 'RUNNING', holdReason: `${what}_tracking_interrupted` });
+      env = { ...env, SES_CONFIGURATION_SET: 'set', EMAIL_EVENTS_QUEUE_URL: 'https://sqs.test/queue' };
+      while (await worker.runPass(later(DAY + 4 * HOUR)));
       expect(await step(unseen.id)).toMatchObject({ decision: 'no' });
     });
 

@@ -175,7 +175,7 @@ export class AutomationSendingService implements OnModuleDestroy {
         WHERE status = 'RUNNING'::"AutomationEnrollmentStatus" AND next_run_at IS NULL AND ${change.from}
         FOR UPDATE SKIP LOCKED
       ))`;
-    // Left over from an email whose run ended. Never of one that could still be sent.
+    // In case anything is left: never the proof of an email that could still be sent.
     await this.prisma.automationUnmatchedEvent.deleteMany({
       where: { receivedAt: { lt: new Date(now.getTime() - UNMATCHED_KEPT_MS) }, delivery: { state: { notIn: ['QUEUED', 'SENDING'] } } },
     });
@@ -198,16 +198,27 @@ export class AutomationSendingService implements OnModuleDestroy {
     }
   }
 
-  /** Queued emails that went out after all, as an event shows. Nobody else does this while dispatch is off. */
+  /**
+   * Queued emails that went out after all, as an event shows. Nobody else does this while dispatch is off.
+   * If the run ended first, only the email changes.
+   */
   private async closeProven(now: Date) {
-    const jobs = await this.prisma.$queryRaw<Job[]>`
-      SELECT ${jobColumns}
+    const jobs = await this.prisma.$queryRaw<(Job & { canceled: boolean })[]>`
+      SELECT ${jobColumns}, d.state = 'CANCELED'::"AutomationDeliveryState" AS canceled
       FROM automation_deliveries d
       JOIN automation_enrollments e ON e.id = d.enrollment_id
       WHERE d.id IN (SELECT delivery_id FROM automation_unmatched_events)
-        AND d.state = 'QUEUED'::"AutomationDeliveryState"
+        AND d.state IN ('QUEUED'::"AutomationDeliveryState", 'CANCELED'::"AutomationDeliveryState")
         AND (d.leased_until IS NULL OR d.leased_until <= ${now})`;
-    for (const job of jobs) await this.stopAt(job, { kind: 'sent' }, now);
+    for (const job of jobs) {
+      if (!job.canceled) await this.stopAt(job, { kind: 'sent' }, now);
+      else
+        await this.prisma.$transaction(async (tx) => {
+          await lockReader(tx, job);
+          await tx.$queryRaw`SELECT 1 FROM automation_deliveries WHERE id = ${job.id}::uuid FOR UPDATE`;
+          await applyUnmatched(tx, job.id);
+        });
+    }
   }
 
   /** The email that has been due the longest, of the next publication that has one. */
