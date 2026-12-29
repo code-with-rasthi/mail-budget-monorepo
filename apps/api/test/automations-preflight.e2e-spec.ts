@@ -279,7 +279,10 @@ describe('Automation preflight (e2e)', () => {
     const { body: before } = await call('EDITOR', 'get', `/${a.id}`).expect(200);
     expect(await check(a.id, revision)).toMatchObject({ ready: false, issues: [{ code: 'cannot_render', stepId: 'email_2' }] });
 
-    renderer.renderWelcome.mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+    const { subject } = (await call('EDITOR', 'get', `/${a.id}/emails/email_1`).expect(200)).body as { subject: string };
+    renderer.renderWelcome.mockImplementation((input: WelcomeRenderInput) =>
+      input.welcome.subject === subject ? Promise.reject(new Error('connect ECONNREFUSED')) : renderReal(input),
+    );
     const down = await check(a.id, revision);
     expect(down.issues).toMatchObject([{ code: 'render_unavailable', stepId: 'email_1' }, { code: 'cannot_render', stepId: 'email_2' }]);
     expect(JSON.stringify(down)).not.toContain('ECONNREFUSED');
