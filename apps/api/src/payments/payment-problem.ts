@@ -193,6 +193,12 @@ export async function markNewPaymentProblems(
   return marked.map(({ id }) => id);
 }
 
+const EVENT_KEY = 'payment_problem:';
+
+/** The invoice a run started with, or null when something else started it. */
+export const paymentProblemOf = (eventKey: string) =>
+  eventKey.startsWith(EVENT_KEY) ? eventKey.slice(EVENT_KEY.length) : null;
+
 /**
  * Builds a minimal PAYMENT_PROBLEM signal event keyed by the internal invoice UUID.
  * Never includes payment amounts, currency, card info, Stripe IDs or account details.
@@ -203,7 +209,7 @@ export function paymentProblemSignalEvent(
   occurredAt: Date,
 ): AutomationSignalEvent {
   return {
-    eventKey: `payment_problem:${paymentId}`,
+    eventKey: `${EVENT_KEY}${paymentId}`,
     subscriberId: subscriber.id,
     consentEpoch: subscriber.automationConsentEpoch,
     occurredAt,
