@@ -52,6 +52,10 @@ export const registryBusyError = () =>
  *      locks sorted -> IP lock once -> form_submissions (FOR KEY SHARE) -> subscribers (FOR KEY SHARE)
  *      -> automation_form_events (FOR UPDATE).
  *      Form dispatch gate takes: registry (#1) -> address lock -> subscriber (#10) -> proof (#15).
+ * Reader previews take membership (#3) -> automation (#4) -> source (#8 or #10) before
+ * creating a selection. Confirmation takes publication (#2) and the automation before consuming
+ * the selection and freezing batch members. The publication lock serializes it with bulk
+ * subscriber deletion. Selection cleanup runs on its own with SKIP LOCKED.
  *
  * Hold SHARED before website signup routing, before segment membership diffs/manual imports that
  * emit SEGMENT_JOINED signals, before reader subscription/payment syncs that emit payment signals,

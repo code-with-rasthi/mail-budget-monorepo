@@ -27,9 +27,9 @@ export async function selectReaders(
       SELECT subscriber_id FROM segment_members
       WHERE publication_id = ${publicationId}::uuid AND segment_id = ${segmentId}::uuid
     )`;
-  const rows = await tx.$queryRaw<{ skipReason: string | null; count: number; digest: string }[]>`
+  const rows = await tx.$queryRaw<{ skipReason: string | null; count: number; freeCount: number; digest: string }[]>`
     WITH chosen AS MATERIALIZED (
-      SELECT s.id, s.automation_consent_epoch AS epoch,
+      SELECT s.id, s.automation_consent_epoch AS epoch, s.tier,
         CASE
           WHEN s.status <> 'ACTIVE'::"SubscriberStatus" THEN 'subscriber_not_active'
           WHEN EXISTS (
@@ -56,6 +56,7 @@ export async function selectReaders(
         : Prisma.empty
     }
     SELECT skip_reason AS "skipReason", count(*)::int AS count,
+           count(*) FILTER (WHERE tier = 'FREE')::int AS "freeCount",
            encode(sha256(convert_to(string_agg(id || ':' || epoch, ',' ORDER BY id), 'UTF8')), 'hex') AS digest
     FROM chosen
     GROUP BY skip_reason`;
@@ -67,5 +68,6 @@ export async function selectReaders(
     counts: { chosen, entering: entering?.count ?? 0, skipped: chosen - (entering?.count ?? 0), skippedByReason },
     /** Of the readers who can enter and their consent epochs. Null when nobody can. */
     digest: entering?.digest ?? null,
+    freeEntering: entering?.freeCount ?? 0,
   };
 }

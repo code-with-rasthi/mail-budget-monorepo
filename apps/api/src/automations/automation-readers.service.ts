@@ -3,7 +3,7 @@ import type { Membership } from '../access/access.decorators.js';
 import { hasPermission, type Permission } from '../access/permissions.js';
 import { requireMembership } from '../access/publication-access.guard.js';
 import { apiError } from '../common/errors.js';
-import { Prisma } from '../generated/prisma/client.js';
+import { Prisma, type SegmentType } from '../generated/prisma/client.js';
 import { lockPublication } from '../members/members.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { runCommand } from './automation-commands.js';
@@ -11,14 +11,17 @@ import { CONFIRMATION_MINUTES, stale } from './automation-confirmations.js';
 import { requireRevision } from './automation-drafts.service.js';
 import { parseIfMatchRevision } from './automation-lifecycle.schemas.js';
 import { POST_REGISTRY_LOCK_TIMEOUT, withLockRetry } from './automation-lifecycle.service.js';
+import { paidContentWarnings } from './automation-preflight.service.js';
 import { selectReaders } from './automation-reader-selection.js';
 import type { AddReadersInput, PreviewReadersInput, SendNextInput } from './automation-readers.schemas.js';
 import { lockAutomationRegistryShared } from './automation-registry-lock.js';
 import { checkRun, endRun, FENCED_FOR_UNDO, lockReader } from './automation-runs.js';
 import { AUTOMATIONS_CLOCK } from './automations.service.js';
+import { computeWaitDueAt } from './workflow-schedule.js';
 import type { WorkflowGraph, WorkflowStep } from './workflow.schemas.js';
 
 type Tx = Prisma.TransactionClient;
+type Wait = Extract<WorkflowStep, { type: 'WAIT' }>;
 
 const MINUTE = 60_000;
 const MANAGE = ['subscribers.manage'] as const;
@@ -39,15 +42,32 @@ export class AutomationReadersService {
   /** Counts who would enter, and remembers it for `add`. Changes nothing for the readers. */
   async preview(m: Membership, automationId: string, source: PreviewReadersInput) {
     const { publicationId } = m;
+    await this.prisma.$executeRaw`
+      DELETE FROM automation_reader_selections
+      WHERE id IN (
+        SELECT id FROM automation_reader_selections
+        WHERE publication_id = ${publicationId}::uuid AND expires_at <= ${this.clock()}
+        FOR UPDATE SKIP LOCKED
+      )`;
     return this.prisma.$transaction(
       async (tx) => {
-        await requireMembership(tx, publicationId, m.userId, MANAGE[0]);
-        const { revision, versionId, audienceId } = await this.requireOn(tx, publicationId, automationId);
+        await this.recheckMember(tx, m, MANAGE);
+        await tx.$queryRaw`
+          SELECT 1 FROM automations WHERE publication_id = ${publicationId}::uuid AND id = ${automationId}::uuid FOR KEY SHARE`;
+        const { revision, versionId, audienceId, graph } = await this.requireOn(tx, publicationId, automationId);
         await this.requireSource(tx, publicationId, source);
-        const { counts, digest } = await selectReaders(tx, { publicationId, automationId, source, audienceId });
+        const { counts, digest, freeEntering } = await selectReaders(tx, { publicationId, automationId, source, audienceId });
+        const warnings = graph.trigger.type === 'STARTS_PAYING' && freeEntering > 0
+          ? paidContentWarnings(graph, await tx.automationEmailRevision.findMany({
+              where: {
+                publicationId, automationId,
+                id: { in: graph.steps.flatMap((step) => step.type === 'EMAIL' ? step.emailRevisionId ?? [] : []) },
+              },
+              select: { stepId: true, source: true },
+            }), false)
+          : [];
 
         const now = this.clock();
-        await tx.automationReaderSelection.deleteMany({ where: { publicationId, expiresAt: { lte: now } } });
         const selection = digest
           ? await tx.automationReaderSelection.create({
               data: {
@@ -57,7 +77,10 @@ export class AutomationReadersService {
               select: { id: true, expiresAt: true },
             })
           : null;
-        return { revision, ...counts, selectionId: selection?.id ?? null, expiresAt: selection?.expiresAt.toISOString() ?? null };
+        return {
+          revision, ...counts, selectionId: selection?.id ?? null, expiresAt: selection?.expiresAt.toISOString() ?? null,
+          ...(warnings.length ? { warnings } : {}),
+        };
       },
       { timeout: 15_000 },
     );
@@ -78,10 +101,20 @@ export class AutomationReadersService {
         const { revision, versionId, audienceId } = await this.requireOn(tx, publicationId, automationId);
         requireRevision({ revision }, expectedRevision, 'Load it again before adding readers.');
 
+        // Consume the selection with the batch. A failed confirmation rolls back the deletion.
+        const [selection] = await tx.$queryRaw<{
+          versionId: string;
+          expiresAt: Date;
+          subscriberId: string | null;
+          segmentId: string | null;
+          digest: string;
+        }[]>`
+          DELETE FROM automation_reader_selections
+          WHERE id = ${selectionId}::uuid AND publication_id = ${publicationId}::uuid
+            AND automation_id = ${automationId}::uuid AND actor_id = ${m.userId}::uuid
+          RETURNING version_id AS "versionId", expires_at AS "expiresAt", subscriber_id AS "subscriberId",
+                    segment_id AS "segmentId", digest`;
         const now = this.clock();
-        const selection = await tx.automationReaderSelection.findFirst({
-          where: { id: selectionId, publicationId, automationId, actorId: m.userId },
-        });
         if (!selection) throw apiError(404, 'selection_not_found', 'Choose the readers again before you add them');
         if (selection.expiresAt <= now) throw stale('This selection has expired. Choose the readers again.');
         if (selection.versionId !== versionId)
@@ -113,7 +146,6 @@ export class AutomationReadersService {
           data: { totalCount: counts.entering, preSkipped: counts.skipped ? counts.skippedByReason : Prisma.DbNull },
           select: { id: true },
         });
-        await tx.automationReaderSelection.delete({ where: { id: selection.id } });
         return { operationId: batch.id, automationId, revision, ...counts };
       }),
     );
@@ -125,9 +157,8 @@ export class AutomationReadersService {
     const request = { automationId: automationId.toLowerCase(), enrollmentId: enrollmentId.toLowerCase(), ...input };
     return withLockRetry((lockTimeoutMs) =>
       runCommand(this.prisma, m, { operation: 'SEND_NEXT', key, request, permissions: MANAGE_AND_SEND }, async (tx) => {
-        const { run, reader } = await this.lockRun(tx, m, automationId, enrollmentId, expectedEnrollmentRevision, MANAGE_AND_SEND, lockTimeoutMs);
-        const now = this.clock();
-        const { ended } = await checkRun(tx, run, reader);
+        const { run, reader, now } = await this.lockRun(tx, m, automationId, enrollmentId, expectedEnrollmentRevision, MANAGE_AND_SEND, lockTimeoutMs);
+        const { ended, timezone } = await checkRun(tx, run, reader);
         if (ended?.reason === FENCED_FOR_UNDO)
           throw conflict('automation_paused', 'This automation was just turned off. Undo that first, or leave it off.');
         if (ended) throw conflict('reader_not_inside', 'This reader is no longer in the automation');
@@ -139,7 +170,7 @@ export class AutomationReadersService {
         if (email.id !== expectedStepId)
           throw conflict('next_email_changed', 'Another email is next for this reader now', { nextEmailStepId: email.id });
 
-        for (const { id: stepId } of waits) await this.endWait(tx, run, stepId, now);
+        for (const wait of waits) await this.endWait(tx, run, wait, timezone, now);
         const { revision } = await tx.automationEnrollment.update({
           where: { id: run.id },
           data: {
@@ -159,8 +190,7 @@ export class AutomationReadersService {
     const request = { automationId: automationId.toLowerCase(), enrollmentId: enrollmentId.toLowerCase(), expectedRevision };
     return withLockRetry((lockTimeoutMs) =>
       runCommand(this.prisma, m, { operation: 'TAKE_OUT', key, request, permissions: MANAGE }, async (tx) => {
-        const { run } = await this.lockRun(tx, m, automationId, enrollmentId, expectedRevision, MANAGE, lockTimeoutMs);
-        const now = this.clock();
+        const { run, now } = await this.lockRun(tx, m, automationId, enrollmentId, expectedRevision, MANAGE, lockTimeoutMs);
         // This also takes the claim away from a worker, so what it holds is never sent.
         await endRun(tx, run.id, { status: 'REMOVED', reason: 'taken_out' }, now);
         const sending = await tx.automationDelivery.count({ where: { enrollmentId: run.id, state: 'SENDING' } });
@@ -198,8 +228,12 @@ export class AutomationReadersService {
     });
     if (!row) throw automationNotFound();
     if (row.state !== 'ON' || !row.liveVersion) throw conflict('not_on', 'Turn this automation on before adding readers');
-    const { audience } = row.liveVersion.graph as unknown as WorkflowGraph;
+    const graph = row.liveVersion.graph as unknown as WorkflowGraph;
+    if (graph.trigger.type === 'PAYMENT_PROBLEM')
+      throw conflict('manual_add_requires_payment_problem', 'This automation starts when an invoice payment fails. Readers can’t be added by hand.');
+    const { audience } = graph;
     return {
+      graph,
       revision: row.revision,
       versionId: row.liveVersion.id,
       audienceId: audience.type === 'SEGMENT' ? audience.segmentId : null,
@@ -208,11 +242,14 @@ export class AutomationReadersService {
 
   private async requireSource(tx: Tx, publicationId: string, { subscriberId, segmentId }: PreviewReadersInput) {
     if (subscriberId) {
-      if (!(await tx.subscriber.count({ where: { id: subscriberId, publicationId } })))
-        throw apiError(404, 'subscriber_not_found', 'Subscriber not found');
+      const [subscriber] = await tx.$queryRaw<unknown[]>`
+        SELECT 1 FROM subscribers WHERE publication_id = ${publicationId}::uuid AND id = ${subscriberId}::uuid FOR KEY SHARE`;
+      if (!subscriber) throw apiError(404, 'subscriber_not_found', 'Subscriber not found');
       return;
     }
-    const segment = await tx.segment.findFirst({ where: { id: segmentId, publicationId }, select: { type: true, calculatedAt: true } });
+    const [segment] = await tx.$queryRaw<{ type: SegmentType; calculatedAt: Date | null }[]>`
+      SELECT type, calculated_at AS "calculatedAt" FROM segments
+      WHERE publication_id = ${publicationId}::uuid AND id = ${segmentId}::uuid FOR KEY SHARE`;
     if (!segment) throw apiError(404, 'segment_not_found', 'Segment not found');
     if (segment.type !== 'MANUAL' && !segment.calculatedAt)
       throw conflict('segment_not_ready', 'This segment is still being calculated. Try again shortly.');
@@ -239,40 +276,60 @@ export class AutomationReadersService {
     const reader = found && (await lockReader(tx, found));
     if (!reader) throw notFound();
     await tx.$queryRaw`SELECT 1 FROM automation_enrollments WHERE id = ${enrollmentId}::uuid FOR UPDATE`;
-    const run = await tx.automationEnrollment.findFirst({ where });
+    const run = await tx.automationEnrollment.findFirst({
+      where,
+      include: { generationRef: { select: { canceled: true, pendingCancelUntil: true } } },
+    });
     if (!run) throw notFound();
-    if (run.status !== 'RUNNING') throw conflict('reader_not_inside', 'This reader is no longer in the automation');
+    const now = this.clock();
+    const { canceled, pendingCancelUntil } = run.generationRef;
+    if (run.status !== 'RUNNING' || canceled || (pendingCancelUntil && pendingCancelUntil <= now))
+      throw conflict('reader_not_inside', 'This reader is no longer in the automation');
     if (run.revision !== expectedRevision)
       throw conflict('version_conflict', 'This reader moved on since you looked. Load the list again.', { currentRevision: run.revision });
-    return { run, reader };
+    return { run, reader, now };
   }
 
-  /** The wait lasted until now, which is what a check about it goes by. */
-  private async endWait(tx: Tx, run: { id: string; publicationId: string; automationId: string; versionId: string; enteredAt: Date }, stepId: string, now: Date) {
-    const where = { enrollmentId_stepId: { enrollmentId: run.id, stepId } };
-    const started = await tx.automationStepExecution.findUnique({ where, select: { dueAt: true, metadata: true } });
-    const ended = { state: 'COMPLETED', dueAt: now, completedAt: now } as const;
-    if (started) {
-      const metadata = { ...(started.metadata as Prisma.JsonObject | null), endedByHand: true, plannedDueAt: started.dueAt?.toISOString() ?? null };
-      await tx.automationStepExecution.update({ where, data: { ...ended, metadata } });
-      return;
+  /** Close a wait without extending the observation window used by later checks. */
+  private async endWait(
+    tx: Tx,
+    run: { id: string; publicationId: string; automationId: string; versionId: string; enteredAt: Date },
+    wait: Wait,
+    publicationTimezone: string,
+    now: Date,
+  ) {
+    const where = { enrollmentId_stepId: { enrollmentId: run.id, stepId: wait.id } };
+    const started = await tx.automationStepExecution.findUnique({ where, select: { startedAt: true, dueAt: true, metadata: true } });
+    let from = started?.startedAt ?? run.enteredAt;
+    let plannedDueAt = started?.dueAt;
+    let metadata = started?.metadata as Prisma.JsonObject | null;
+    if (!plannedDueAt) {
+      // As in AutomationExecutionService, a wait starts when the previous step completed.
+      const previous = await tx.automationStepExecution.findFirst({
+        where: { enrollmentId: run.id, state: 'COMPLETED' },
+        orderBy: { completedAt: 'desc' },
+        select: { completedAt: true },
+      });
+      from = previous?.completedAt ?? run.enteredAt;
+      const { dueAt, ...schedule } = computeWaitDueAt({ from, wait, publicationTimezone });
+      plannedDueAt = dueAt;
+      metadata = schedule;
     }
-    // As in AutomationExecutionService: a wait starts when the step before it ended.
-    const previous = await tx.automationStepExecution.findFirst({
-      where: { enrollmentId: run.id, state: 'COMPLETED' },
-      orderBy: { completedAt: 'desc' },
-      select: { completedAt: true },
-    });
-    await tx.automationStepExecution.create({
-      data: {
+    const ended = {
+      state: 'COMPLETED', dueAt: plannedDueAt < now ? plannedDueAt : now, completedAt: now,
+      metadata: { ...metadata, endedByHand: true, plannedDueAt: plannedDueAt.toISOString() },
+    } as const;
+    await tx.automationStepExecution.upsert({
+      where,
+      update: ended,
+      create: {
         publicationId: run.publicationId,
         automationId: run.automationId,
         enrollmentId: run.id,
-        stepId,
+        stepId: wait.id,
         stepType: 'WAIT',
         resolvedVersionId: run.versionId,
-        startedAt: previous?.completedAt ?? run.enteredAt,
-        metadata: { endedByHand: true, plannedDueAt: null },
+        startedAt: from,
         ...ended,
       },
     });
@@ -281,7 +338,7 @@ export class AutomationReadersService {
 
 /** The email that only waits stand in front of. Refuses when something else has to happen first, or nothing has to. */
 function nextEmail(graph: WorkflowGraph, from: string | null) {
-  const waits: WorkflowStep[] = [];
+  const waits: Wait[] = [];
   for (let id = from; id !== null; ) {
     const step = graph.steps.find((s) => s.id === id);
     if (step?.type === 'EMAIL') {

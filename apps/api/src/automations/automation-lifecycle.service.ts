@@ -685,10 +685,13 @@ export class AutomationLifecycleService implements OnModuleDestroy {
                 AND e.automation_id = ${row.id}::uuid
                 AND e.generation_id = ANY(${trackedGenIds}::uuid[])
                 AND e.ended_at >= ${undoRow.createdAt}
-                AND e.status IN (
-                  'EXITED'::"AutomationEnrollmentStatus",
-                  'COMPLETED'::"AutomationEnrollmentStatus",
-                  'FAILED'::"AutomationEnrollmentStatus"
+                AND (
+                  e.status IN (
+                    'EXITED'::"AutomationEnrollmentStatus",
+                    'COMPLETED'::"AutomationEnrollmentStatus",
+                    'FAILED'::"AutomationEnrollmentStatus"
+                  )
+                  OR (e.status = 'REMOVED'::"AutomationEnrollmentStatus" AND e.reason = 'taken_out')
                 )
               GROUP BY 1`;
             for (const r of endedRows) {
@@ -975,8 +978,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
               await cancelOpenSteps(tx, ids, now);
             }
 
-            // Cancel any delivery put back to QUEUED (e.g. takeBack, retry, or provider_unavailable hold)
-            // after its enrollment was already ended.
+            // Cancel any remaining QUEUED deliveries on runs that already ended.
             let stray = 0;
             if (locked.length < batchSize) {
               stray = await tx.$executeRaw`

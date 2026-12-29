@@ -31,11 +31,11 @@ function isSerializationFailure(err: unknown): boolean {
  * Email steps that a reader who isn't known to pay can reach. Someone is known to pay when
  * paying started the automation, or right after a check for it; after a wait it may have ended.
  */
-export function stepsForFreeReaders(graph: WorkflowGraph): Set<string> {
+export function stepsForFreeReaders(graph: WorkflowGraph, startsPaid = graph.trigger.type === 'STARTS_PAYING'): Set<string> {
   const byId = new Map(graph.steps.map((step) => [step.id, step]));
   const found = new Set<string>();
   const seen = new Set<string>();
-  const todo: [string | null, boolean][] = [[graph.first, graph.trigger.type === 'STARTS_PAYING']];
+  const todo: [string | null, boolean][] = [[graph.first, startsPaid]];
   while (todo.length) {
     const [id, paid] = todo.pop()!;
     const step = id && byId.get(id);
@@ -50,6 +50,22 @@ export function stepsForFreeReaders(graph: WorkflowGraph): Set<string> {
     }
   }
   return found;
+}
+
+export function paidContentWarnings(
+  graph: WorkflowGraph,
+  emails: { stepId: string; source: Prisma.JsonValue }[],
+  startsPaid?: boolean,
+): WorkflowIssue[] {
+  const forFree = stepsForFreeReaders(graph, startsPaid);
+  return emails
+    .filter(({ stepId, source }) => {
+      const { variant, paidPost } = (source ?? {}) as Partial<Provenance>;
+      return variant === 'FULL' && paidPost && forFree.has(stepId);
+    })
+    .map(({ stepId }) =>
+      workflowIssue('paid_content_for_free_readers', 'This email was copied from a paid post and can reach readers who don’t pay', stepId),
+    );
 }
 
 /**
@@ -76,15 +92,7 @@ export class AutomationPreflightService {
     // The slow part, outside any transaction. Email revisions never change.
     const rendered = await renderInputs(this.prisma, publicationId);
     const content = await this.emails.check(graph, emails.map((email) => email.id), rendered);
-    const forFree = stepsForFreeReaders(graph);
-    const warnings = emails
-      .filter(({ stepId, source }) => {
-        const { variant, paidPost } = (source ?? {}) as Partial<Provenance>;
-        return variant === 'FULL' && paidPost && forFree.has(stepId);
-      })
-      .map(({ stepId }) =>
-        workflowIssue('paid_content_for_free_readers', 'This email was copied from a paid post and can reach readers who don’t pay', stepId),
-      );
+    const warnings = paidContentWarnings(graph, emails);
 
     // Skip locked confirmations so cleanup never deletes one an activation is validating.
     await this.prisma.$executeRaw`

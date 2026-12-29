@@ -8,6 +8,7 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
 import { AutomationAdmissionService } from '../src/automations/automation-admission.service.js';
+import { recentSignups } from '../src/automations/automation-audience.js';
 import { AutomationExecutionService } from '../src/automations/automation-execution.service.js';
 import { AutomationSendingService } from '../src/automations/automation-sending.service.js';
 import { AUTOMATIONS_CLOCK } from '../src/automations/automations.service.js';
@@ -100,13 +101,20 @@ describe('Readers of an automation: add, send next, take out (e2e)', () => {
     return { automationId, ...(await publish(automationId, graph, 1)) };
   };
   const publish = async (automationId: string, graph: Prisma.InputJsonObject, number: number) => {
-    const common = { publicationId: pub, automationId, triggerType: 'SIGNUP' as const };
+    const common = { publicationId: pub, automationId, triggerType: (graph as unknown as WorkflowGraph).trigger.type };
     const { id: versionId } = await prisma.automationVersion.create({ data: { ...common, number, schemaVersion: 1, sourceRevision: number, graph } });
     await prisma.automation.update({ where: { id: automationId }, data: { liveVersionId: versionId } });
     await prisma.automationActivationGeneration.updateMany({ where: { automationId, closedAt: null }, data: { closedAt: now } });
     const { id: generationId } = await prisma.automationActivationGeneration.create({ data: { ...common, generation: number, versionId, openedAt: now } });
     return { versionId, generationId };
   };
+  const signupSignal = (f: Flow, sub: { id: string; createdAt: Date }) =>
+    prisma.automationSignal.create({
+      data: {
+        publicationId: pub, ...f, generation: 1, subscriberId: sub.id, consentEpoch: 0,
+        sourceKind: 'SIGNUP', eventKey: `signup:${sub.id}`, occurredAt: sub.createdAt, availableAt: now,
+      },
+    });
   const bulk = async (action: 'unsubscribe' | 'delete', members: { id: string }[]) => {
     const res = await call('post', `/segments/${await segment(members)}/bulk`, { action, confirmed: true }, { user: 'OWNER' });
     expect(res.body).toEqual({ count: members.length });
@@ -303,6 +311,104 @@ describe('Readers of an automation: add, send next, take out (e2e)', () => {
       });
     });
 
+    it.each(['COMPLETED', 'REMOVED'] as const)('reserves signup for a manual run that was %s', async (status) => {
+      const f = await flow(status === 'COMPLETED' ? ([one]) => [next(one, null)] : undefined, { reEntry: 'EVERY_TIME' });
+      const sub = await reader({ createdAt: later(-DAY) });
+      const shown = await preview(f, { subscriberId: sub.id }).expect(200);
+      expect((await add(f, shown.body.selectionId)).status).toBe(202);
+      await drain();
+      const manual = await prisma.automationEnrollment.findFirstOrThrow({ where: { automationId: f.automationId } });
+      if (status === 'REMOVED') expect((await takeOut(f, manual.id)).status).toBe(200);
+
+      const recent = await recentSignups(prisma, pub, null, later(-30 * DAY), now, { automationId: f.automationId, reEntry: 'EVERY_TIME' });
+      const signal = await signupSignal(f, sub);
+      // A backfill that had already frozen this reader must also skip the signup.
+      const { id: batchId } = await prisma.automationBatch.create({
+        data: { publicationId: pub, ...f, generation: 1, actorId: users.EDITOR.id, kind: 'BACKFILL_30D', totalCount: 1 },
+      });
+      await prisma.automationBatchMember.create({ data: { batchId, publicationId: pub, subscriberId: sub.id, consentEpoch: 0 } });
+      await drain();
+      expect(await prisma.automationSignal.findUnique({ where: { id: signal.id } })).toMatchObject({ status: 'SKIPPED', skipReason: 'duplicate_event' });
+      expect(await operation(f, batchId)).toMatchObject({ enrolled: 0, skippedByReason: { duplicate_event: 1 } });
+      expect(recent.eligible).toBe(0);
+      expect(await run(manual.id)).toMatchObject({ eventKey: `signup:${sub.id}`, entryKind: 'MANUAL_ADD', status });
+      expect(mailbox.filter({ to: sub.email })).toHaveLength(1);
+    });
+
+    it.each(['SIGNAL', 'BACKFILL_30D'] as const)('skips a manual batch when %s admits the signup first', async (kind) => {
+      const f = await flow(([one]) => [next(one, null)], { reEntry: 'EVERY_TIME' });
+      const sub = await reader({ createdAt: later(-DAY) });
+      const shown = await preview(f, { subscriberId: sub.id }).expect(200);
+      if (kind === 'SIGNAL') await signupSignal(f, sub);
+      else {
+        const { id: batchId } = await prisma.automationBatch.create({
+          data: { publicationId: pub, ...f, generation: 1, actorId: users.EDITOR.id, kind, totalCount: 1, createdAt: later(-MINUTE) },
+        });
+        await prisma.automationBatchMember.create({ data: { batchId, publicationId: pub, subscriberId: sub.id, consentEpoch: 0 } });
+      }
+      expect((await add(f, shown.body.selectionId)).status).toBe(202);
+      await drain();
+      expect(await prisma.automationEnrollment.findMany({ where: { automationId: f.automationId } })).toMatchObject([
+        { entryKind: kind, eventKey: `signup:${sub.id}`, status: 'COMPLETED' },
+      ]);
+      expect(mailbox.filter({ to: sub.email })).toHaveLength(1);
+    });
+
+    it('requires an invoice for a payment-problem automation at preview and confirmation', async () => {
+      const f = await flow(undefined, { trigger: { type: 'PAYMENT_PROBLEM' } });
+      const sub = await reader();
+      const { revision, liveVersionId } = await automation(f);
+      const { id: selectionId } = await prisma.automationReaderSelection.create({
+        data: { publicationId: pub, automationId: f.automationId, versionId: liveVersionId!, actorId: users.EDITOR.id, subscriberId: sub.id, digest: '0'.repeat(64), expiresAt: later(MINUTE) },
+      });
+      const error = { status: 409, body: { code: 'manual_add_requires_payment_problem', message: expect.stringContaining('invoice') } };
+      expect(await preview(f, { subscriberId: sub.id })).toMatchObject(error);
+      expect(await add(f, selectionId, { revision })).toMatchObject(error);
+      expect(await prisma.automationBatch.count({ where: { automationId: f.automationId } })).toBe(0);
+    });
+
+    it('warns about full paid content when free readers can enter a starts-paying automation by hand', async () => {
+      const f = await flow(undefined, { trigger: { type: 'STARTS_PAYING', planId: null } });
+      const { graph } = await prisma.automationVersion.findUniqueOrThrow({ where: { id: f.versionId } });
+      const workflow = graph as unknown as WorkflowGraph;
+      const first = workflow.steps.find((step) => step.id === workflow.first);
+      if (first?.type !== 'EMAIL') throw new Error('Expected an email first');
+      const { design, subject, preheader } = await prisma.automationEmailRevision.findUniqueOrThrow({
+        where: { id: first.emailRevisionId! },
+      });
+      const { id } = await prisma.automationEmailRevision.create({
+        data: {
+          publicationId: pub, automationId: f.automationId, stepId: first.id, revision: 2,
+          design: design as Prisma.InputJsonObject, subject, preheader, source: { variant: 'FULL', paidPost: true },
+        },
+      });
+      first.emailRevisionId = id;
+      await publish(f.automationId, workflow as unknown as Prisma.InputJsonObject, 2);
+      const paid = await reader({ tier: 'PAID' });
+      const free = await reader();
+      const ineligible = await reader({ status: 'UNSUBSCRIBED' });
+      const withoutFree = await segment([paid, ineligible]);
+      expect((await preview(f, { segmentId: withoutFree }).expect(200)).body.warnings ?? []).toEqual([]);
+      const shown = await preview(f, { segmentId: await segment([paid, free, ineligible]) }).expect(200);
+      expect(shown.body).toMatchObject({ entering: 2, warnings: [{ code: 'paid_content_for_free_readers', stepId: first.id }] });
+      expect((await add(f, shown.body.selectionId)).status).toBe(202);
+      await drain();
+      expect(await prisma.automationSignal.count({ where: { publicationId: pub } })).toBe(0);
+    });
+
+    it('adds readers to a form automation without making proofs or signals', async () => {
+      const f = await flow(undefined, { trigger: { type: 'FORM_SUBMITTED', formId: randomUUID() } });
+      const sub = await reader();
+      const { body } = await preview(f, { subscriberId: sub.id }).expect(200);
+      expect((await add(f, body.selectionId)).status).toBe(202);
+      await admission.runPass(now);
+      expect(await prisma.automationEnrollment.findFirst({ where: { automationId: f.automationId } })).toMatchObject({
+        entryKind: 'MANUAL_ADD', subscriberId: sub.id,
+      });
+      expect(await prisma.automationFormProof.count({ where: { publicationId: pub } })).toBe(0);
+      expect(await prisma.automationSignal.count({ where: { publicationId: pub } })).toBe(0);
+    });
+
     it('says why readers are skipped, with the reasons and order of the admission', async () => {
       const [good, gone, blocked, outside, before] = [await reader(), await reader({ status: 'UNSUBSCRIBED' }), await reader(), await reader(), await reader()];
       const audience = await segment([good, gone, blocked, before]);
@@ -491,13 +597,75 @@ describe('Readers of an automation: add, send next, take out (e2e)', () => {
       for (const { selectionId } of [bySegment, byReader]) expect((await add(f, selectionId)).body.code).toBe('selection_not_found');
     });
 
+    it('skips the selection being confirmed when another preview cleans up expired selections', async () => {
+      const f = await flow();
+      const sub = await reader();
+      const { body: shown } = await preview(f, { subscriberId: sub.id }).expect(200);
+      const other = await reader();
+      const { body: expired } = await preview(f, { subscriberId: other.id }).expect(200);
+      let adding!: ReturnType<typeof add>;
+      await prisma.$transaction(async (tx) => {
+        // The batch insert waits here, after the selection was read and before creating any members.
+        await tx.$queryRaw`SELECT id FROM automation_activation_generations WHERE id = ${f.generationId}::uuid FOR UPDATE`;
+        adding = start(add(f, shown.selectionId, { revision: shown.revision }));
+        await someoneWaits();
+        now = later(15 * MINUTE);
+        expect((await preview(f, { subscriberId: other.id })).status).toBe(200);
+        expect(await prisma.automationReaderSelection.count({ where: { id: expired.selectionId } })).toBe(0);
+      });
+      expect((await adding).status).toBe(202);
+    });
+
+    it('finishes confirmation when segment deletion waits on the selection', async () => {
+      const f = await flow();
+      const chosen = await segment([await reader()]);
+      const { body: shown } = await preview(f, { segmentId: chosen }).expect(200);
+      const confirming = pauseBeforeCommit();
+      const added = start(add(f, shown.selectionId, { revision: shown.revision }));
+      await confirming.ready;
+      let deleting: Promise<unknown> | undefined;
+      try {
+        deleting = start(prisma.segment.delete({ where: { id: chosen } }));
+        await someoneWaits();
+      } finally {
+        confirming.release();
+        await deleting;
+      }
+      const result = await added;
+      expect(result.status).toBe(202);
+      while (await admission.runPass(now));
+      expect(await operation(f, result.body.operationId)).toMatchObject({ status: 'COMPLETED', enrolled: 1 });
+    });
+
+    it.each(['subscriber', 'segment'] as const)('answers not found when preview waits for a deleted %s', async (source) => {
+      const f = await flow();
+      const sub = await reader();
+      const chosen = await segment([sub]);
+      const deletion = pauseBeforeCommit();
+      const deleting = source === 'subscriber'
+        ? bulk('delete', [sub])
+        : prisma.$transaction((tx) => tx.segment.delete({ where: { id: chosen } }));
+      await deletion.ready;
+      const pending = start(preview(f, source === 'subscriber' ? { subscriberId: sub.id } : { segmentId: chosen }));
+      try {
+        await someoneWaits();
+      } finally {
+        deletion.release();
+        await deleting;
+      }
+      expect(await pending).toMatchObject({ status: 404, body: { code: `${source}_not_found` } });
+      expect(await prisma.automationReaderSelection.count({ where: { automationId: f.automationId } })).toBe(0);
+    });
+
     it('refuses someone who lost their role while the request waited', async () => {
       const f = await flow();
-      const { body: shown } = await preview(f, { subscriberId: (await reader()).id }).expect(200);
+      const source = { subscriberId: (await reader()).id };
+      const { body: shown } = await preview(f, source).expect(200);
       const id = await enter(f);
       const { revision } = await run(id);
       const where = { publicationId_userId: { publicationId: pub, userId: users.EDITOR.id } };
       for (const request of [
+        () => preview(f, source),
         () => add(f, shown.selectionId, { revision: 1 }),
         () => sendNext(f, id, 'email_2', { revision }),
         () => takeOut(f, id, { revision }),
@@ -615,6 +783,18 @@ describe('Readers of an automation: add, send next, take out (e2e)', () => {
       expect(mailbox.mails).toHaveLength(1);
     });
 
+    it.each([false, true])('keeps an overdue wait’s original end (recorded: %s)', async (recorded) => {
+      const f = await flow(([one]) => [wait('w', one.id), next(one, null)]);
+      const id = await enter(f);
+      if (recorded) await engine.runPass(now);
+      now = later(3 * DAY);
+      expect((await sendNext(f, id, 'email_1')).status).toBe(200);
+      expect((await run(id)).steps).toMatchObject([{
+        stepId: 'w', startedAt: T0, dueAt: later(2 * DAY), completedAt: now,
+        metadata: expect.objectContaining({ endedByHand: true, plannedDueAt: later(2 * DAY).toISOString() }),
+      }]);
+    });
+
     it('never jumps over a check or a tag, and refuses when no email is next', async () => {
       const tag = await prisma.tag.create({ data: { publicationId: pub, name: `tag ${++people}` } });
       const check = { id: 'c', type: 'CHECK', rule: { type: 'PAID', planId: randomUUID() }, yes: 'email_2', no: 'email_2' } as unknown as WorkflowStep;
@@ -672,6 +852,69 @@ describe('Readers of an automation: add, send next, take out (e2e)', () => {
       expect((await sendNext(f, id, 'email_2', { key, revision })).body).toEqual(a.body);
       await drain();
       expect(subjects(email)).toBe(2);
+    });
+
+    it('makes one delivery for simultaneous send-next requests with different keys', async () => {
+      const { f, id } = await waiting();
+      const { revision } = await run(id);
+      const transport = vi.spyOn(mailbox, 'send');
+      try {
+        const firstCommit = pauseBeforeCommit();
+        const first = start(sendNext(f, id, 'email_2', { key: randomUUID(), revision }));
+        await firstCommit.ready;
+        const second = start(sendNext(f, id, 'email_2', { key: randomUUID(), revision }));
+        try {
+          await someoneWaits();
+        } finally {
+          firstCommit.release();
+        }
+        const results = await Promise.all([first, second]);
+        expect(results.map(({ status }) => status).sort((a, b) => a - b)).toEqual([200, 409]);
+        expect(results.find(({ status }) => status === 409)?.body.code).toBe('version_conflict');
+        await drain();
+        expect((await run(id)).deliveries.filter((delivery) => delivery.stepId === 'email_2')).toMatchObject([{ state: 'ACCEPTED' }]);
+        expect(transport).toHaveBeenCalledTimes(1);
+      } finally {
+        transport.mockRestore();
+      }
+    });
+
+    it.each(['claimed', 'rendering', 'in flight'] as const)('refuses send next while the sender has the email %s', async (phase) => {
+      const f = await flow();
+      const id = await enter(f);
+      await engine.runPass(now);
+      const reached = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
+      const internals = sender as unknown as { process: (...args: unknown[]) => Promise<void> };
+      const block = <Args extends unknown[], Result>(real: (...args: Args) => Promise<Result>) => async (...args: Args) => {
+        reached.resolve();
+        await resume.promise;
+        return real(...args);
+      };
+      const process = internals.process.bind(sender);
+      const render = mail.render.bind(mail);
+      const send = mailbox.send.bind(mailbox);
+      const transport = vi.spyOn(mailbox, 'send');
+      const barrier = phase === 'claimed'
+        ? vi.spyOn(internals, 'process').mockImplementationOnce(block(process))
+        : phase === 'rendering'
+          ? vi.spyOn(mail, 'render').mockImplementationOnce(block(render))
+          : transport.mockImplementationOnce(block(send));
+      const working = sender.work(now);
+      try {
+        await reached.promise;
+        expect(await sendNext(f, id, 'email_1')).toMatchObject({ status: 409, body: { code: 'email_already_due' } });
+        expect((await run(id)).deliveries).toMatchObject([{ state: phase === 'in flight' ? 'SENDING' : 'QUEUED', leaseToken: expect.any(String) }]);
+      } finally {
+        resume.resolve();
+        await working;
+        const calls = transport.mock.calls.length;
+        barrier.mockRestore();
+        transport.mockRestore();
+        expect(calls).toBe(1);
+      }
+      await drain();
+      expect((await run(id)).deliveries).toMatchObject([{ state: 'ACCEPTED' }]);
     });
 
     it('sends once when the wait ends at the same moment, whoever is first', async () => {
@@ -830,7 +1073,7 @@ describe('Readers of an automation: add, send next, take out (e2e)', () => {
     });
 
     it('records an email that was already on its way, and sends no more', async () => {
-      for (const refused of [false, true]) {
+      for (const refused of [null, 429, 403]) {
         mailbox.clear();
         const f = await flow();
         const id = await enter(f);
@@ -843,13 +1086,14 @@ describe('Readers of an automation: add, send next, take out (e2e)', () => {
           await go.promise;
           return real(...args);
         });
-        if (refused) mailbox.failNext(new MailProviderError({ provider: 'ses', status: 429 }));
+        if (refused) mailbox.failNext(new MailProviderError({ provider: 'ses', status: refused }));
         const working = sender.work(now);
         await handed.promise;
         expect(await takeOut(f, id)).toMatchObject({ status: 200, body: { emailBeingSent: true } });
         go.resolve();
         await working;
         spy.mockRestore();
+        expect((await run(id)).deliveries).toMatchObject([{ state: refused ? 'CANCELED' : 'ACCEPTED' }]);
         now = later(9 * DAY, now);
         await drain();
         expect(mailbox.mails).toHaveLength(refused ? 0 : 1);
@@ -885,14 +1129,48 @@ describe('Readers of an automation: add, send next, take out (e2e)', () => {
       expect(await run(late)).toMatchObject({ status: 'REMOVED', deliveries: [{ state: 'CANCELED' }] });
     });
 
+    it.each([false, true])('refuses reader commands after cancellation is final (sweep recorded: %s)', async (canceled) => {
+      const f = await flow(([one]) => [wait('w', one.id), next(one, null)]);
+      const id = await enter(f);
+      expect((await turnOff(f, 'STOP')).status).toBe(200);
+      now = later(30_000);
+      if (canceled) await prisma.automationActivationGeneration.update({
+        where: { id: f.generationId }, data: { canceled: true, pendingCancelUntil: null },
+      });
+      expect(await sendNext(f, id, 'email_1')).toMatchObject({ status: 409, body: { code: 'reader_not_inside' } });
+      expect(await takeOut(f, id)).toMatchObject({ status: 409, body: { code: 'reader_not_inside' } });
+      expect((await run(id)).status).toBe('RUNNING');
+    });
+
+    it('cancels a late handoff after take-out without touching the provider', async () => {
+      const f = await flow();
+      const id = await enter(f);
+      await engine.runPass(now);
+      const real = prisma.$transaction.bind(prisma) as (...args: unknown[]) => Promise<unknown>;
+      const spy = vi.spyOn(prisma, '$transaction').mockImplementation((async (...args: unknown[]) => {
+        const result = await real(...args);
+        if ((await run(id)).deliveries[0].state === 'SENDING') {
+          spy.mockRestore();
+          expect((await takeOut(f, id)).status).toBe(200);
+          now = later(MINUTE);
+        }
+        return result;
+      }) as unknown as typeof prisma.$transaction);
+      await sender.work();
+      expect(await run(id)).toMatchObject({ status: 'REMOVED', deliveries: [{ state: 'CANCELED', leaseToken: null }] });
+      expect(mailbox.mails).toHaveLength(0);
+    });
+
     it('stays out when a turn-off is undone', async () => {
       const f = await flow();
       const [out, stays] = [await enter(f), await enter(f)];
       await drain();
       const off = await turnOff(f, 'STOP');
+      now = later(MINUTE / 4);
       expect((await takeOut(f, out)).status).toBe(200);
       const { body } = await call('post', `/automations/${f.automationId}/undo`, { expectedRevision: off.body.revision, token: off.body.undo.token }).expect(200);
       expect(body.restored.activeRunsResumed).toBe(1);
+      expect(body.notRestored.endedDuringWindowRuns).toBe(1);
       now = later(2 * DAY);
       await drain();
       expect((await run(out)).deliveries).toHaveLength(1);
