@@ -204,12 +204,60 @@ async function causalChain(tx: Tx, deliveryId: string): Promise<string[]> {
   return [...before, automationId];
 }
 
+/**
+ * Start of the continuous ON run for a FREE_OPEN_THRESHOLD generation: walks back across
+ * contiguous predecessors retired only by live changes (not turn-off or trigger swaps),
+ * so editing an ON automation never discards opens already counted toward the threshold.
+ */
+export async function freeOpensSince(
+  tx: Tx,
+  gen: { publicationId: string; automationId: string; generation: number; openedAt: Date },
+): Promise<Date> {
+  const earlier = await tx.automationActivationGeneration.findMany({
+    where: {
+      publicationId: gen.publicationId,
+      automationId: gen.automationId,
+      generation: { lt: gen.generation },
+    },
+    orderBy: { generation: 'desc' },
+    select: {
+      triggerType: true,
+      openedAt: true,
+      closedAt: true,
+      acceptsPinnedAdmissions: true,
+      canceled: true,
+      pendingCancelUntil: true,
+    },
+  });
+  let since = gen.openedAt;
+  for (const prev of earlier) {
+    if (
+      prev.triggerType !== 'FREE_OPEN_THRESHOLD' ||
+      !prev.acceptsPinnedAdmissions ||
+      prev.canceled ||
+      prev.pendingCancelUntil !== null ||
+      !prev.closedAt ||
+      prev.closedAt.getTime() !== since.getTime()
+    ) {
+      break;
+    }
+    since = prev.openedAt;
+  }
+  return since;
+}
+
 async function signalFreeOpens(tx: Tx, row: AutomationEngagement, now: Date) {
   if (!row.readerFree) return;
   for (const target of await listening(tx, row, 'FREE_OPEN_THRESHOLD')) {
     const { trigger } = target;
     if (trigger.type !== 'FREE_OPEN_THRESHOLD') continue;
-    const reachedAt = await freeOpensReachedAt(tx, row, target.openedAt, trigger.count);
+    const since = await freeOpensSince(tx, {
+      publicationId: row.publicationId,
+      automationId: target.automationId,
+      generation: target.generation,
+      openedAt: target.openedAt,
+    });
+    const reachedAt = await freeOpensReachedAt(tx, row, since, trigger.count);
     if (reachedAt)
       await signal(tx, row, target, `free_open_threshold:${row.subscriberId}:${trigger.count}`, reachedAt, { threshold: trigger.count }, now);
   }
@@ -271,7 +319,17 @@ async function signal(
         consent_epoch = EXCLUDED.consent_epoch, occurred_at = EXCLUDED.occurred_at, context = EXCLUDED.context,
         available_at = EXCLUDED.available_at, status = 'PENDING'::"AutomationSignalStatus",
         attempts = 0, skip_reason = NULL, processed_at = NULL
-    WHERE s.status = 'SKIPPED'::"AutomationSignalStatus"
+    WHERE (
+      s.status = 'SKIPPED'::"AutomationSignalStatus"
       AND (s.skip_reason = 'opens_not_reached'
-        OR s.skip_reason IN ('generation_closed', 'generation_canceled') AND s.generation_id <> EXCLUDED.generation_id)`;
+        OR s.skip_reason IN ('generation_closed', 'generation_canceled') AND s.generation_id <> EXCLUDED.generation_id)
+    ) OR (
+      s.status = 'PENDING'::"AutomationSignalStatus"
+      AND s.generation_id <> EXCLUDED.generation_id
+      AND EXISTS (
+        SELECT 1 FROM automation_activation_generations old_g
+        WHERE old_g.id = s.generation_id
+          AND (old_g.canceled OR old_g.pending_cancel_until IS NOT NULL OR (old_g.closed_at IS NOT NULL AND NOT old_g.accepts_pinned_admissions))
+      )
+    )`;
 }

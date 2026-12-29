@@ -15,7 +15,7 @@ import { isPaymentProblemUnresolved } from '../payments/payment-problem.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { blockedEmailsQuery } from '../subscribers/do-not-send.js';
 import { completeAutomationBatchIfDrained } from './automation-audience.js';
-import { refuted } from './automation-engagement-triggers.js';
+import { freeOpensSince, refuted } from './automation-engagement-triggers.js';
 import { cancelOpenSteps, endRunsWithoutConsent } from './automation-reconciliation.js';
 import { lockAutomationRegistryShared } from './automation-registry-lock.js';
 import { AUTOMATIONS_CLOCK } from './automations.service.js';
@@ -451,8 +451,11 @@ export class AutomationAdmissionService implements OnModuleDestroy {
         (!run.endedAt || reader.occurredAt < run.endedAt));
     // A signal has one reader. Recheck facts that can change while it waits.
     const [reader] = candidates;
+    const opensSince = entry.sourceKind === 'FREE_OPEN_THRESHOLD'
+      ? await freeOpensSince(tx, { publicationId, automationId, generation, openedAt: source.openedAt })
+      : source.openedAt;
     const untrue = entry.sourceKind
-      ? await refuted(tx, { subscriberId: reader.id, consentEpoch: reader.consentEpoch, occurredAt: reader.occurredAt }, graph.trigger, source.openedAt)
+      ? await refuted(tx, { subscriberId: reader.id, consentEpoch: reader.consentEpoch, occurredAt: reader.occurredAt }, graph.trigger, opensSince)
       : null;
     const context = entry.context;
     const paymentId = context && typeof context === 'object' && !Array.isArray(context) ? context.paymentId : null;
