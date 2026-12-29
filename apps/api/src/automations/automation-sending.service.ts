@@ -235,14 +235,17 @@ export class AutomationSendingService implements OnModuleDestroy {
           SELECT due.id
           FROM publications p
           CROSS JOIN LATERAL (
-            SELECT id FROM automation_deliveries
-            WHERE publication_id = p.id
-              AND state = 'QUEUED'::"AutomationDeliveryState"
-              AND next_attempt_at <= ${now}
-              AND (leased_until IS NULL OR leased_until <= ${now})
-            ORDER BY next_attempt_at, id
+            SELECT d.id FROM automation_deliveries d
+            JOIN automation_enrollments e ON e.id = d.enrollment_id
+            JOIN automation_activation_generations g ON g.id = e.generation_id
+            WHERE d.publication_id = p.id
+              AND d.state = 'QUEUED'::"AutomationDeliveryState"
+              AND d.next_attempt_at <= ${now}
+              AND (d.leased_until IS NULL OR d.leased_until <= ${now})
+              AND (g.pending_cancel_until IS NULL OR g.pending_cancel_until <= ${now})
+            ORDER BY d.next_attempt_at, d.id
             LIMIT 1
-            FOR UPDATE SKIP LOCKED
+            FOR UPDATE OF d SKIP LOCKED
           ) due
           ORDER BY p.id > ${this.lastPublication}::uuid DESC, p.id
           LIMIT 1

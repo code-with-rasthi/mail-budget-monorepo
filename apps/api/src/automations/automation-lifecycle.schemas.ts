@@ -15,11 +15,11 @@ export const undoAutomationSchema = z.strictObject({
 });
 export type UndoAutomationInput = z.infer<typeof undoAutomationSchema>;
 
-const IF_MATCH_RE = /^(?:W\/)?"?([1-9]\d{0,9})"?$/;
+const IF_MATCH_RE = /^(?:(?:W\/)?"([1-9]\d{0,9})"|([1-9]\d{0,9}))$/;
 
 /**
  * Parses a positive integer revision from an HTTP If-Match header.
- * Accepts `"12"`, `W/"12"`, or `12`; rejects `*`, multiple tags, or missing/invalid values.
+ * Accepts `"12"`, `W/"12"`, or `12`; rejects `*`, mismatched quotes, multiple tags, or missing/invalid values.
  */
 export function parseIfMatchRevision(header: string | undefined): number {
   const trimmed = header?.trim() ?? '';
@@ -31,7 +31,7 @@ export function parseIfMatchRevision(header: string | undefined): number {
       'Send the current revision in the If-Match header',
       [{ path: 'if-match', message: 'Use a positive integer revision such as "12"' }],
     );
-  const revision = Number(match[1]);
+  const revision = Number(match[1] ?? match[2]);
   if (!Number.isSafeInteger(revision) || revision < 1)
     throw apiError(
       400,

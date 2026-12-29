@@ -52,17 +52,33 @@ CREATE INDEX "automation_generations_unswept_cancel_idx"
 ON "automation_activation_generations"("publication_id", "automation_id", "id")
 WHERE "canceled" = true AND "cancel_swept_at" IS NULL;
 
--- Partial index for restoring deferred QUEUED deliveries on undo without scanning completed deliveries.
-CREATE INDEX "automation_deliveries_queued_automation_attempt_idx"
-ON "automation_deliveries"("publication_id", "automation_id", "next_attempt_at")
-WHERE "state" = 'QUEUED'::"AutomationDeliveryState";
+-- Partial index for bounded-batch STOP/DELETE sweeps ordered by id without sorting 50k rows per batch.
+CREATE INDEX "automation_enrollments_gen_running_id_idx"
+ON "automation_enrollments"("publication_id", "automation_id", "generation_id", "id")
+WHERE "status" = 'RUNNING'::"AutomationEnrollmentStatus";
+
+-- Partial index so draining triggers and the finalizer's empty-draining sweep never seq-scan generations.
+CREATE INDEX "automation_generations_draining_idx"
+ON "automation_activation_generations"("publication_id", "automation_id", "id")
+WHERE "draining" = true;
 
 -- Automatically end draining on a generation when its last RUNNING enrollment ends or is deleted.
+-- The lifecycle finalizer also sweeps any closed draining generation left empty by a FINISH race.
 CREATE OR REPLACE FUNCTION finish_draining_automation_generations_on_update() RETURNS TRIGGER AS $$
 DECLARE
   target RECORD;
   has_running BOOLEAN;
 BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM old_runs o
+    JOIN new_runs n ON n.id = o.id
+    WHERE o.status = 'RUNNING'::"AutomationEnrollmentStatus"
+      AND n.status <> 'RUNNING'::"AutomationEnrollmentStatus"
+  ) THEN
+    RETURN NULL;
+  END IF;
+
   FOR target IN
     SELECT g.publication_id, g.automation_id, g.id
     FROM automation_activation_generations g
@@ -108,6 +124,12 @@ DECLARE
   target RECORD;
   has_running BOOLEAN;
 BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM old_runs o WHERE o.status = 'RUNNING'::"AutomationEnrollmentStatus"
+  ) THEN
+    RETURN NULL;
+  END IF;
+
   FOR target IN
     SELECT g.publication_id, g.automation_id, g.id
     FROM automation_activation_generations g

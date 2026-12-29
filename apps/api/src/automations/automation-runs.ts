@@ -29,7 +29,7 @@ export type Reader = {
   tier: SubscriberTier;
   currentEpoch: number;
 };
-export type Ended = { status: Exclude<AutomationEnrollmentStatus, 'RUNNING'>; reason: string };
+export type Ended = { status: Exclude<AutomationEnrollmentStatus, 'RUNNING'>; reason: string; endedAt?: Date };
 
 /** Always before the run, its steps and its email: the order every other writer uses. */
 export async function lockReader(tx: Tx, run: RunKey): Promise<Reader | undefined> {
@@ -44,68 +44,75 @@ export async function lockReader(tx: Tx, run: RunKey): Promise<Reader | undefine
 
 /** Why a run can't go on, or null. Read under the locks of its reader and the run. */
 export async function checkRun(tx: Tx, run: RunKey, reader: Reader): Promise<{ ended: Ended | null; timezone: string }> {
-  const { canceled, pendingCancelUntil, cancelReason, automation } =
+  const { canceled, canceledAt, closedAt, pendingCancelUntil, cancelReason, automation } =
     await tx.automationActivationGeneration.findUniqueOrThrow({
       where: { id: run.generationId },
       select: {
         canceled: true,
+        canceledAt: true,
+        closedAt: true,
         pendingCancelUntil: true,
         cancelReason: true,
         automation: { select: { deletedAt: true, publication: { select: { deletedAt: true, timezone: true } } } },
       },
     });
   const { deletedAt, timezone } = automation.publication;
-  const answer = (status: Ended['status'], reason: string) => ({ ended: { status, reason }, timezone });
+  const answer = (status: Ended['status'], reason: string, endedAt?: Date) => ({
+    ended: { status, reason, ...(endedAt ? { endedAt } : {}) },
+    timezone,
+  });
+  const cancelAt = canceledAt ?? closedAt ?? automation.deletedAt ?? undefined;
   if (deletedAt) return answer('EXITED', 'publication_deleted');
   if (!pendingCancelUntil) {
-    if (automation.deletedAt) return answer('REMOVED', 'automation_deleted');
-    if (canceled) return answer('REMOVED', cancelReason ?? 'generation_canceled');
+    if (automation.deletedAt) return answer('REMOVED', 'automation_deleted', cancelAt);
+    if (canceled) return answer('REMOVED', cancelReason ?? 'generation_canceled', cancelAt);
   }
   if (reader.status !== 'ACTIVE') return answer('EXITED', reader.status.toLowerCase());
   if (reader.currentEpoch !== run.consentEpoch) return answer('EXITED', 'consent_changed');
   if ((await tx.$queryRaw<unknown[]>(lookupDoNotSendQuery(run.publicationId, reader.email))).length)
     return answer('EXITED', 'do_not_send');
-  if (canceled) return answer('REMOVED', cancelReason ?? 'generation_canceled');
-  if (pendingCancelUntil) return answer('REMOVED', FENCED_FOR_UNDO);
+  if (canceled) return answer('REMOVED', cancelReason ?? 'generation_canceled', cancelAt);
+  if (pendingCancelUntil) return answer('REMOVED', FENCED_FOR_UNDO, cancelAt);
   return { ended: null, timezone };
 }
 
 /** Ends a run that the caller locked, and what it was doing. */
-export async function endRun(tx: Tx, id: string, { status, reason }: Ended, now: Date) {
+export async function endRun(tx: Tx, id: string, { status, reason, endedAt }: Ended, now: Date) {
+  let effectiveEndedAt = endedAt && endedAt < now ? endedAt : now;
   if (reason === FENCED_FOR_UNDO) {
     const run = await tx.automationEnrollment.findUnique({
       where: { id },
       select: {
-        generationRef: { select: { pendingCancelUntil: true, cancelReason: true } },
+        generationRef: { select: { pendingCancelUntil: true, canceledAt: true, closedAt: true, cancelReason: true } },
         automation: { select: { deletedAt: true } },
       },
     });
     const until = run?.generationRef.pendingCancelUntil ?? null;
     if (until && now < until) {
-      // Reversible undo window is still open: release any QUEUED delivery lease and defer until expiry
-      // without removing the enrollment or burning retry attempts.
+      // Reversible undo window is still open: release any QUEUED delivery lease without touching
+      // next_attempt_at (claim() skips fenced generations, so real retry delays are preserved).
       await tx.$executeRaw`
         UPDATE automation_deliveries d
         SET lease_token = NULL,
             leased_until = NULL,
             attempts = GREATEST(0, d.attempts - 1),
-            next_attempt_at = GREATEST(d.next_attempt_at, ${until}),
             updated_at = ${now}
-        FROM automation_step_executions x
-        WHERE x.id = d.execution_id
-          AND x.enrollment_id = ${id}::uuid
-          AND d.state = 'QUEUED'::"AutomationDeliveryState"`;
+        WHERE d.enrollment_id = ${id}::uuid
+          AND d.state = 'QUEUED'::"AutomationDeliveryState"
+          AND d.lease_token IS NOT NULL`;
       return;
     }
     status = 'REMOVED';
     reason = run?.automation.deletedAt ? 'automation_deleted' : (run?.generationRef.cancelReason ?? 'generation_canceled');
+    const cancelAt = run?.generationRef.canceledAt ?? run?.generationRef.closedAt ?? run?.automation.deletedAt ?? now;
+    effectiveEndedAt = cancelAt < now ? cancelAt : now;
   }
   await tx.automationEnrollment.update({
     where: { id },
     data: {
       status,
       reason,
-      endedAt: now,
+      endedAt: effectiveEndedAt,
       currentStepId: null,
       nextRunAt: null,
       holdReason: null,

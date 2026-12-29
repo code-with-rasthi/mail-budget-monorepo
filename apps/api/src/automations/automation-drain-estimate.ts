@@ -27,6 +27,7 @@ export function simulateRemainingFinish(
   startStepId: string | null,
   from: Date,
   publicationTimezone: string | null | undefined,
+  floorNow?: Date,
 ): SimResult {
   const byId = new Map(graph.steps.map((s) => [s.id, s]));
 
@@ -40,18 +41,20 @@ export function simulateRemainingFinish(
       seen.add(curId);
       switch (step.type) {
         case 'END':
-          return { predictable: true, finishAt: curAt };
+          return { predictable: true, finishAt: floorNow && curAt < floorNow ? floorNow : curAt };
         case 'EMAIL':
         case 'ADD_TAG':
+          if (floorNow && curAt < floorNow) curAt = floorNow;
           curId = step.next;
           break;
         case 'WAIT': {
           const { dueAt } = computeWaitDueAt({ from: curAt, wait: step, publicationTimezone });
-          curAt = dueAt;
+          curAt = floorNow && dueAt < floorNow ? floorNow : dueAt;
           curId = step.next;
           break;
         }
         case 'CHECK': {
+          if (floorNow && curAt < floorNow) curAt = floorNow;
           const yes = walk(step.yes, curAt, new Set(seen));
           if (!yes.predictable) return yes;
           const no = walk(step.no, curAt, new Set(seen));
@@ -62,7 +65,7 @@ export function simulateRemainingFinish(
         }
       }
     }
-    return { predictable: true, finishAt: curAt };
+    return { predictable: true, finishAt: floorNow && curAt < floorNow ? floorNow : curAt };
   };
 
   return walk(startStepId, from, new Set());
@@ -98,6 +101,7 @@ type RunGroup = {
   count: number;
   hasHeld: boolean;
   maxAnchor: Date;
+  maxWaitOrigin: Date;
 };
 
 /**
@@ -126,12 +130,19 @@ export async function estimateDrainLastDueAt(
                END,
                ${now}
              )
-           ) AS "maxAnchor"
+           ) AS "maxAnchor",
+           max(COALESCE(prev.completed_at, e.entered_at)) AS "maxWaitOrigin"
     FROM automation_enrollments e
     JOIN automation_activation_generations g ON g.id = e.generation_id
     JOIN subscribers s ON s.id = e.subscriber_id
     LEFT JOIN automation_step_executions x ON x.enrollment_id = e.id AND x.step_id = e.current_step_id
     LEFT JOIN automation_deliveries d ON d.execution_id = x.id AND d.state = 'QUEUED'::"AutomationDeliveryState"
+    LEFT JOIN LATERAL (
+      SELECT max(px.completed_at) AS completed_at
+      FROM automation_step_executions px
+      WHERE px.enrollment_id = e.id
+        AND px.state = 'COMPLETED'::"AutomationStepExecutionState"
+    ) prev ON true
     WHERE e.publication_id = ${publicationId}::uuid
       AND e.automation_id = ${automationId}::uuid
       AND e.status = 'RUNNING'::"AutomationEnrollmentStatus"
@@ -165,29 +176,38 @@ export async function estimateDrainLastDueAt(
       return { insideCount, estimatedLastDueAt: null, estimatedLastDueAtUnavailableReason: 'version_not_found' };
 
     let startStepId: string | null = group.currentStepId;
+    let isUnstartedWait = false;
     if (startStepId !== null) {
       const step = graph.steps.find((s) => s.id === startStepId);
       if (!step)
         return { insideCount, estimatedLastDueAt: null, estimatedLastDueAtUnavailableReason: 'step_not_found' };
       if ((step.type === 'WAIT' && group.waitStarted) || step.type === 'EMAIL') startStepId = step.next;
+      else if (step.type === 'WAIT' && !group.waitStarted) isUnstartedWait = true;
     }
 
     if (group.count > 1 && hasNonMonotonicWeekendWait(graph, startStepId)) {
       if (group.count > MAX_INDIVIDUAL_CALENDAR_RUNS)
         return { insideCount, estimatedLastDueAt: null, estimatedLastDueAtUnavailableReason: 'calendar_rules_unbounded' };
-      const rows = await tx.$queryRaw<{ anchor: Date }[]>`
+      const rows = await tx.$queryRaw<{ anchor: Date; waitOrigin: Date }[]>`
         SELECT GREATEST(
                  CASE
                    WHEN x.step_type = 'EMAIL' THEN COALESCE(d.next_attempt_at, e.next_run_at, ${now})
                    ELSE COALESCE(x.due_at, e.next_run_at, ${now})
                  END,
                  ${now}
-               ) AS anchor
+               ) AS anchor,
+               COALESCE(prev.completed_at, e.entered_at) AS "waitOrigin"
         FROM automation_enrollments e
         JOIN automation_activation_generations g ON g.id = e.generation_id
         JOIN subscribers s ON s.id = e.subscriber_id
         LEFT JOIN automation_step_executions x ON x.enrollment_id = e.id AND x.step_id = e.current_step_id
         LEFT JOIN automation_deliveries d ON d.execution_id = x.id AND d.state = 'QUEUED'::"AutomationDeliveryState"
+        LEFT JOIN LATERAL (
+          SELECT max(px.completed_at) AS completed_at
+          FROM automation_step_executions px
+          WHERE px.enrollment_id = e.id
+            AND px.state = 'COMPLETED'::"AutomationStepExecutionState"
+        ) prev ON true
         WHERE e.publication_id = ${publicationId}::uuid
           AND e.automation_id = ${automationId}::uuid
           AND e.version_id = ${group.versionId}::uuid
@@ -199,7 +219,8 @@ export async function estimateDrainLastDueAt(
           AND s.status = 'ACTIVE'::"SubscriberStatus"
           AND s.automation_consent_epoch = e.consent_epoch`;
       for (const row of rows) {
-        const sim = simulateRemainingFinish(graph, startStepId, row.anchor, publicationTimezone);
+        const origin = isUnstartedWait ? row.waitOrigin : row.anchor;
+        const sim = simulateRemainingFinish(graph, startStepId, origin, publicationTimezone, now);
         if (!sim.predictable)
           return { insideCount, estimatedLastDueAt: null, estimatedLastDueAtUnavailableReason: sim.reason };
         consider(sim.finishAt);
@@ -207,7 +228,8 @@ export async function estimateDrainLastDueAt(
       continue;
     }
 
-    const sim = simulateRemainingFinish(graph, startStepId, group.maxAnchor, publicationTimezone);
+    const origin = isUnstartedWait ? group.maxWaitOrigin : group.maxAnchor;
+    const sim = simulateRemainingFinish(graph, startStepId, origin, publicationTimezone, now);
     if (!sim.predictable)
       return { insideCount, estimatedLastDueAt: null, estimatedLastDueAtUnavailableReason: sim.reason };
     consider(sim.finishAt);

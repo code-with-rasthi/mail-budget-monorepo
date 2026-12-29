@@ -16,6 +16,7 @@ import { lockPublication } from '../members/members.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { contended } from '../segments/segment-errors.js';
 import { runCommand } from './automation-commands.js';
+import { activeSignupAutomations } from './automation-confirmations.js';
 import { estimateDrainLastDueAt } from './automation-drain-estimate.js';
 import { AUTOMATION_SELECT, AutomationDraftsService, requireRevision } from './automation-drafts.service.js';
 import {
@@ -60,12 +61,18 @@ type OpenGenSnapshot = {
   welcomePolicy: string | null;
 };
 
+type SignupRoutingSnapshot = {
+  welcomeEnabled: boolean;
+  otherActiveSignupAutomationIds: string[];
+};
+
 type UndoSnapshot = {
   state: AutomationState;
   liveVersionId: string | null;
   offReason: string | null;
   drainMode: string | null;
   openGeneration: OpenGenSnapshot | null;
+  signupRouting?: SignupRoutingSnapshot | null;
   fencedGenerations: FencedGenSnapshot[];
   closedGenerationId: string | null;
   insideAtOperation: number;
@@ -134,8 +141,10 @@ export class AutomationLifecycleService implements OnModuleDestroy {
   private async drain() {
     try {
       while (!this.stopping) {
-        const { finalizedGenerations, batchesRun } = await this.runFinalizationPass(this.clock(), { maxBatches: 10 });
-        if (!finalizedGenerations && !batchesRun) break;
+        const { finalizedGenerations, batchesRun, clearedDraining } = await this.runFinalizationPass(this.clock(), {
+          maxBatches: 10,
+        });
+        if (!finalizedGenerations && !batchesRun && !clearedDraining) break;
       }
     } catch (err) {
       this.logger.error(`Automation lifecycle finalizer: ${String(err)}`);
@@ -198,6 +207,8 @@ export class AutomationLifecycleService implements OnModuleDestroy {
               where: { publicationId: m.publicationId, automationId: row.id, closedAt: null, canceled: false },
               orderBy: { generation: 'desc' },
             });
+            const signupRouting =
+              openGen?.triggerType === 'SIGNUP' ? await this.captureSignupRouting(tx, m.publicationId, row.id) : null;
             const estimate = await estimateDrainLastDueAt(
               tx,
               m.publicationId,
@@ -248,6 +259,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
                       welcomePolicy: openGen.welcomePolicy,
                     }
                   : null,
+                signupRouting,
                 fencedGenerations: [],
                 closedGenerationId: openGen?.id ?? null,
                 insideAtOperation: estimate.insideCount,
@@ -304,6 +316,10 @@ export class AutomationLifecycleService implements OnModuleDestroy {
           });
 
           const openGen = toFence.find((g) => g.closedAt === null) ?? null;
+          const signupRouting =
+            row.state === 'ON' && openGen?.triggerType === 'SIGNUP'
+              ? await this.captureSignupRouting(tx, m.publicationId, row.id)
+              : null;
           const undo = await this.createUndo(tx, {
             publicationId: m.publicationId,
             automationId: row.id,
@@ -328,6 +344,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
                     welcomePolicy: openGen.welcomePolicy,
                   }
                 : null,
+              signupRouting,
               fencedGenerations: toFence.map((g) => ({
                 id: g.id,
                 wasOpen: g.closedAt === null,
@@ -426,6 +443,10 @@ export class AutomationLifecycleService implements OnModuleDestroy {
           });
 
           const openGen = toFence.find((g) => g.closedAt === null) ?? null;
+          const signupRouting =
+            row.state === 'ON' && openGen?.triggerType === 'SIGNUP'
+              ? await this.captureSignupRouting(tx, m.publicationId, row.id)
+              : null;
           const undoPerms: Permission[] =
             row.state === 'ON' ? [...TURN_OFF_PERMISSIONS] : [...DELETE_BASE_PERMISSIONS];
           const undo = await this.createUndo(tx, {
@@ -452,6 +473,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
                     welcomePolicy: openGen.welcomePolicy,
                   }
                 : null,
+              signupRouting,
               fencedGenerations: toFence.map((g) => ({
                 id: g.id,
                 wasOpen: g.closedAt === null,
@@ -541,17 +563,33 @@ export class AutomationLifecycleService implements OnModuleDestroy {
             throw apiError(409, 'undo_conflict', 'This automation changed after it was turned off');
 
           const snapshot = undoRow.snapshot as unknown as UndoSnapshot;
-          if (snapshot.state === 'ON' && snapshot.openGeneration?.welcomePolicy === 'REPLACE') {
+          if (snapshot.state === 'ON' && snapshot.openGeneration?.triggerType === 'SIGNUP') {
+            await tx.$queryRaw`
+              SELECT publication_id FROM email_settings
+              WHERE publication_id = ${m.publicationId}::uuid
+              FOR SHARE NOWAIT`;
             const settings = await tx.emailSettings.findUnique({
               where: { publicationId: m.publicationId },
               select: { welcomeEmailEnabled: true },
             });
-            if (settings?.welcomeEmailEnabled)
+            const priorWelcomeEnabled = snapshot.signupRouting?.welcomeEnabled ?? snapshot.openGeneration.welcomePolicy === 'BOTH';
+            if (!priorWelcomeEnabled && settings?.welcomeEmailEnabled)
               throw apiError(
                 409,
                 'undo_conflict',
-                'Your welcome email was turned back on, so this change cannot be undone',
+                'Your welcome email was turned on after this change, so it cannot be undone',
               );
+
+            if (snapshot.signupRouting) {
+              const currentSignups = await activeSignupAutomations(tx, m.publicationId, row.id);
+              const priorIds = new Set(snapshot.signupRouting.otherActiveSignupAutomationIds);
+              if (currentSignups.items.some((other) => !priorIds.has(other.id)))
+                throw apiError(
+                  409,
+                  'undo_conflict',
+                  'Another signup automation was turned on after this change, so it cannot be undone',
+                );
+            }
           }
 
           // Verify fenced generations have not been finalized yet.
@@ -643,7 +681,8 @@ export class AutomationLifecycleService implements OnModuleDestroy {
 
           // Un-fence reversibly fenced generations. They stay closed (so pending signals/batches from
           // before the stop never replay) and mark draining = true while their existing runs finish.
-          const deferredTimestamps = new Set<number>();
+          // AutomationSendingService.claim() skips fenced generations, so delivery retry delays are
+          // never rewritten and resume untouched once pendingCancelUntil is cleared.
           for (const f of snapshot.fencedGenerations) {
             const hasActive = (activeByGen.get(f.id) ?? 0) > 0;
             await tx.automationActivationGeneration.update({
@@ -654,17 +693,6 @@ export class AutomationLifecycleService implements OnModuleDestroy {
                 draining: hasActive,
               },
             });
-            deferredTimestamps.add(new Date(f.pendingCancelUntil).getTime());
-          }
-          if (deferredTimestamps.size) {
-            const timestamps = [...deferredTimestamps].map((ms) => new Date(ms));
-            await tx.$executeRaw`
-              UPDATE automation_deliveries
-              SET next_attempt_at = ${now}, updated_at = ${now}
-              WHERE publication_id = ${m.publicationId}::uuid
-                AND automation_id = ${row.id}::uuid
-                AND state = 'QUEUED'::"AutomationDeliveryState"
-                AND next_attempt_at = ANY(${timestamps}::timestamptz[])`;
           }
 
           // Open a new generation when restoring ON so future events enter cleanly without replaying
@@ -747,14 +775,48 @@ export class AutomationLifecycleService implements OnModuleDestroy {
   async runFinalizationPass(
     at?: Date,
     options: { maxBatches?: number; batchSize?: number } = {},
-  ): Promise<{ finalizedGenerations: number; sweptRuns: number; batchesRun: number }> {
+  ): Promise<{
+    finalizedGenerations: number;
+    sweptRuns: number;
+    canceledDeliveries: number;
+    clearedDraining: number;
+    batchesRun: number;
+  }> {
     const now = at ?? this.clock();
     const batchSize = options.batchSize ?? STOP_SWEEP_BATCH_SIZE;
     const maxBatches = options.maxBatches ?? Number.POSITIVE_INFINITY;
 
     const finalizedGenerations = await this.finalizeExpiredWindows(now);
-    const { sweptRuns, batchesRun } = await this.sweepCanceledGenerations(now, batchSize, maxBatches);
-    return { finalizedGenerations, sweptRuns, batchesRun };
+    const { sweptRuns, canceledDeliveries, batchesRun } = await this.sweepCanceledGenerations(
+      now,
+      batchSize,
+      maxBatches,
+    );
+    const clearedDraining = await this.clearEmptyDrainingGenerations();
+    return { finalizedGenerations, sweptRuns, canceledDeliveries, clearedDraining, batchesRun };
+  }
+
+  /** Closes any closed draining generation that has no RUNNING enrollments left (covers FINISH vs last-run races). */
+  private clearEmptyDrainingGenerations(): Promise<number> {
+    return this.prisma.$executeRaw`
+      UPDATE automation_activation_generations
+      SET draining = false
+      WHERE id = ANY(ARRAY(
+        SELECT g.id
+        FROM automation_activation_generations g
+        WHERE g.draining = true
+          AND g.closed_at IS NOT NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM automation_enrollments e
+            WHERE e.publication_id = g.publication_id
+              AND e.automation_id = g.automation_id
+              AND e.generation_id = g.id
+              AND e.status = 'RUNNING'::"AutomationEnrollmentStatus"
+          )
+        ORDER BY g.publication_id, g.id
+        LIMIT 100
+        FOR UPDATE SKIP LOCKED
+      ))`;
   }
 
   private async finalizeExpiredWindows(now: Date): Promise<number> {
@@ -824,14 +886,22 @@ export class AutomationLifecycleService implements OnModuleDestroy {
 
   private async sweepCanceledGenerations(now: Date, batchSize: number, maxBatches: number) {
     let sweptRuns = 0;
+    let canceledDeliveries = 0;
     let batchesRun = 0;
 
     while (!this.stopping && batchesRun < maxBatches) {
       const gens = await this.prisma.$queryRaw<
-        { id: string; publicationId: string; automationId: string; cancelReason: string | null; canceledAt: Date | null }[]
+        {
+          id: string;
+          publicationId: string;
+          automationId: string;
+          cancelReason: string | null;
+          canceledAt: Date | null;
+          closedAt: Date | null;
+        }[]
       >`
         SELECT id, publication_id AS "publicationId", automation_id AS "automationId",
-               cancel_reason AS "cancelReason", canceled_at AS "canceledAt"
+               cancel_reason AS "cancelReason", canceled_at AS "canceledAt", closed_at AS "closedAt"
         FROM automation_activation_generations
         WHERE canceled = true AND cancel_swept_at IS NULL
         ORDER BY canceled_at ASC NULLS FIRST, id ASC
@@ -842,8 +912,9 @@ export class AutomationLifecycleService implements OnModuleDestroy {
       for (const gen of gens) {
         if (this.stopping || batchesRun >= maxBatches) break;
         const reason = gen.cancelReason ?? 'generation_canceled';
-        const endedAt = gen.canceledAt && gen.canceledAt < now ? gen.canceledAt : now;
-        const { count, done } = await this.prisma.$transaction(async (tx) => {
+        const cancelAt = gen.canceledAt ?? gen.closedAt ?? now;
+        const endedAt = cancelAt < now ? cancelAt : now;
+        const { count, strayCount, done } = await this.prisma.$transaction(async (tx) => {
           // Canonical lock order step 2 before step 14 (runs -> steps -> deliveries).
           await lockPublication(tx, gen.publicationId);
           const locked = await tx.$queryRaw<{ id: string }[]>`
@@ -875,9 +946,35 @@ export class AutomationLifecycleService implements OnModuleDestroy {
             await cancelOpenSteps(tx, ids, now);
           }
 
+          // Cancel any delivery put back to QUEUED (e.g. takeBack, retry, or provider_unavailable hold)
+          // after its enrollment was already ended.
+          let stray = 0;
           if (locked.length < batchSize) {
-            // Confirm no momentarily-locked RUNNING enrollments or in-flight SENDING deliveries remain.
-            const [remaining] = await tx.$queryRaw<{ anyRunning: boolean; anySending: boolean }[]>`
+            stray = await tx.$executeRaw`
+              UPDATE automation_deliveries d
+              SET state = 'CANCELED'::"AutomationDeliveryState",
+                  lease_token = NULL,
+                  leased_until = NULL,
+                  updated_at = ${now}
+              WHERE d.id = ANY(ARRAY(
+                SELECT q.id
+                FROM automation_deliveries q
+                JOIN automation_enrollments e ON e.id = q.enrollment_id
+                WHERE q.publication_id = ${gen.publicationId}::uuid
+                  AND q.automation_id = ${gen.automationId}::uuid
+                  AND e.generation_id = ${gen.id}::uuid
+                  AND e.status <> 'RUNNING'::"AutomationEnrollmentStatus"
+                  AND q.state = 'QUEUED'::"AutomationDeliveryState"
+                ORDER BY q.id
+                LIMIT ${batchSize}
+                FOR UPDATE OF q SKIP LOCKED
+              ))`;
+          }
+
+          if (locked.length < batchSize && stray < batchSize) {
+            // Confirm no momentarily-locked RUNNING enrollments, in-flight SENDING deliveries,
+            // or stray QUEUED deliveries remain before marking this generation swept.
+            const [remaining] = await tx.$queryRaw<{ anyRunning: boolean; anySending: boolean; anyQueued: boolean }[]>`
               SELECT
                 EXISTS (
                   SELECT 1 FROM automation_enrollments e
@@ -887,27 +984,35 @@ export class AutomationLifecycleService implements OnModuleDestroy {
                     AND e.status = 'RUNNING'::"AutomationEnrollmentStatus"
                 ) AS "anyRunning",
                 EXISTS (
-                  SELECT 1 FROM automation_enrollments e
-                  JOIN automation_step_executions x ON x.enrollment_id = e.id
-                  JOIN automation_deliveries d ON d.execution_id = x.id
-                  WHERE e.publication_id = ${gen.publicationId}::uuid
-                    AND e.automation_id = ${gen.automationId}::uuid
+                  SELECT 1 FROM automation_deliveries d
+                  JOIN automation_enrollments e ON e.id = d.enrollment_id
+                  WHERE d.publication_id = ${gen.publicationId}::uuid
+                    AND d.automation_id = ${gen.automationId}::uuid
                     AND e.generation_id = ${gen.id}::uuid
                     AND d.state = 'SENDING'::"AutomationDeliveryState"
-                ) AS "anySending"`;
-            if (!remaining?.anyRunning && !remaining?.anySending) {
+                ) AS "anySending",
+                EXISTS (
+                  SELECT 1 FROM automation_deliveries d
+                  JOIN automation_enrollments e ON e.id = d.enrollment_id
+                  WHERE d.publication_id = ${gen.publicationId}::uuid
+                    AND d.automation_id = ${gen.automationId}::uuid
+                    AND e.generation_id = ${gen.id}::uuid
+                    AND d.state = 'QUEUED'::"AutomationDeliveryState"
+                ) AS "anyQueued"`;
+            if (!remaining?.anyRunning && !remaining?.anySending && !remaining?.anyQueued) {
               await tx.automationActivationGeneration.update({
                 where: { id: gen.id },
                 data: { cancelSweptAt: now },
               });
-              return { count: locked.length, done: true };
+              return { count: locked.length, strayCount: stray, done: true };
             }
           }
-          return { count: locked.length, done: false };
+          return { count: locked.length, strayCount: stray, done: false };
         });
 
         sweptRuns += count;
-        if (count > 0 || done) {
+        canceledDeliveries += strayCount;
+        if (count > 0 || strayCount > 0 || done) {
           batchesRun += 1;
           progressed = true;
         }
@@ -915,7 +1020,25 @@ export class AutomationLifecycleService implements OnModuleDestroy {
       if (!progressed) break;
     }
 
-    return { sweptRuns, batchesRun };
+    return { sweptRuns, canceledDeliveries, batchesRun };
+  }
+
+  private async captureSignupRouting(
+    tx: Tx,
+    publicationId: string,
+    automationId: string,
+  ): Promise<SignupRoutingSnapshot> {
+    const [settings, otherSignups] = await Promise.all([
+      tx.emailSettings.findUnique({
+        where: { publicationId },
+        select: { welcomeEmailEnabled: true },
+      }),
+      activeSignupAutomations(tx, publicationId, automationId),
+    ]);
+    return {
+      welcomeEnabled: settings?.welcomeEmailEnabled ?? false,
+      otherActiveSignupAutomationIds: otherSignups.items.map((a) => a.id),
+    };
   }
 
   private async findGenerationsToFence(tx: Tx, publicationId: string, automationId: string) {

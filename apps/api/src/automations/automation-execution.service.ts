@@ -13,6 +13,7 @@ import { tierFor } from '../payments/reader-subscription-state.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { cancelOpenSteps, endRunsWithoutConsent } from './automation-reconciliation.js';
 import { forgetObservations, linkKey } from './automation-feedback.js';
+import { lockAutomationRegistryShared } from './automation-registry-lock.js';
 import { checkRun, DISPATCH_DISABLED, FENCED_FOR_UNDO, lockReader, type Reader } from './automation-runs.js';
 import { AUTOMATIONS_CLOCK } from './automations.service.js';
 import { computeWaitDueAt } from './workflow-schedule.js';
@@ -212,6 +213,7 @@ export class AutomationExecutionService implements OnModuleDestroy {
 
   /** Runs one step. Returns the claim for the next one, or null when this run stops here for now. */
   private async step(tx: Tx, claim: Claim, keepLease: boolean, clock: () => Date): Promise<Claim | null> {
+    await lockAutomationRegistryShared(tx, claim.publicationId);
     const reader = await lockReader(tx, claim);
     const [locked] = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM automation_enrollments
@@ -226,10 +228,17 @@ export class AutomationExecutionService implements OnModuleDestroy {
 
     const { ended, timezone } = await checkRun(tx, claim, reader);
     if (ended) {
+      const endedAt = ended.endedAt && ended.endedAt < now ? ended.endedAt : now;
       if (ended.reason === FENCED_FOR_UNDO) {
         const gen = await tx.automationActivationGeneration.findUnique({
           where: { id: claim.generationId },
-          select: { pendingCancelUntil: true, cancelReason: true, automation: { select: { deletedAt: true } } },
+          select: {
+            pendingCancelUntil: true,
+            canceledAt: true,
+            closedAt: true,
+            cancelReason: true,
+            automation: { select: { deletedAt: true } },
+          },
         });
         if (gen?.pendingCancelUntil && now < gen.pendingCancelUntil) {
           await this.save(tx, claim, { leaseToken: null, leasedUntil: null, attempts: claim.attempts - 1 });
@@ -238,9 +247,10 @@ export class AutomationExecutionService implements OnModuleDestroy {
         const finalReason = gen?.automation.deletedAt
           ? 'automation_deleted'
           : (gen?.cancelReason ?? 'generation_canceled');
-        return this.end(tx, claim, 'REMOVED', finalReason, now);
+        const cancelAt = gen?.canceledAt ?? gen?.closedAt ?? gen?.automation.deletedAt ?? now;
+        return this.end(tx, claim, 'REMOVED', finalReason, now, cancelAt < now ? cancelAt : now);
       }
-      return this.end(tx, claim, ended.status, ended.reason, now);
+      return this.end(tx, claim, ended.status, ended.reason, now, endedAt);
     }
     if (claim.currentStepId === null) return this.end(tx, claim, 'COMPLETED', 'completed', now);
     const version = await tx.automationVersion.findUniqueOrThrow({ where: { id: claim.versionId }, select: { graph: true } });
@@ -468,11 +478,12 @@ export class AutomationExecutionService implements OnModuleDestroy {
     status: Exclude<AutomationEnrollmentStatus, 'RUNNING'>,
     reason: string,
     now: Date,
+    endedAt = now,
   ): Promise<null> {
     const mine = await this.save(tx, claim, {
       status,
       reason,
-      endedAt: now,
+      endedAt,
       currentStepId: null,
       nextRunAt: null,
       holdReason: null,
