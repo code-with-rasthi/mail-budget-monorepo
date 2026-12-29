@@ -222,6 +222,21 @@ test("Avenue copies keep editable hero settings and independent page links", () 
     first.pages.find(({ path }) => path === "/newsletter").id);
 });
 
+test("Avenue's shared signup keeps the reference heading and four editable photo pairs", () => {
+  const band = avenueTemplate.parts.footer.content.find(({ props }) => props.anchor === "subscribe");
+  const blocks = logoipsumNodes({ content: [band] });
+  const heading = blocks.find(({ type }) => type === "Heading");
+  assert.equal(heading.props.text.replaceAll("\n", " "), "Subscribe to our newsletter and stay up to date with what matters.");
+  assert.equal(heading.props.style.fontSize, 64);
+
+  const photos = blocks.filter(({ type }) => type === "Image");
+  assert.deepEqual(photos.map(({ props }) => props.src),
+    ["top-left", "top-right", "bottom-left", "bottom-right"].map((corner) =>
+      `/templates/avenue/signup/${corner}.png`));
+  assert.ok(photos.every(({ props }) => props.loading === "lazy" && props.style.alt === ""));
+  assert.equal(blocks.filter(({ type }) => type === "SubscribeForm").length, 1);
+});
+
 test("Website registry isolates template masters, scopes presets/assets and resolves legacy aliases", () => {
   const source = registryFixture(),
     other = registryFixture("editorial");

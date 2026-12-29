@@ -53,8 +53,8 @@ export const signupTheme = {
   background: "#FFFFFF", inputColor: ink, placeholderColor: "#706158",
   buttonBackground: brown, buttonColor: "#FFFFFF", radius: 8, buttonRadius: 5,
 };
-export const signup = (id: string, center = false) =>
-  block("SubscribeForm", id, "Newsletter signup", { maxWidth: 445, align: center ? "center" : "left" }, {
+export const signup = (id: string, center = false, maxWidth = 445) =>
+  block("SubscribeForm", id, "Newsletter signup", { maxWidth, align: center ? "center" : "left" }, {
     placeholder: "Email address", label: "Subscribe", layout: "inline", showIcon: false, theme: signupTheme,
   });
 

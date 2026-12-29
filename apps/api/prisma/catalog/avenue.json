@@ -11109,7 +11109,7 @@
             "title": "Global footer",
             "partOnly": true,
             "background": "#FFFFFF",
-            "customCss": "\n:scope { padding-top: 0; }\n.avenue-signup { position: relative; isolation: isolate; }\n.avenue-flyer { position: absolute; width: clamp(60px, 10cqw, 150px); z-index: -1; }\n.avenue-flyer img { aspect-ratio: 1.3; object-fit: cover; border: 3px solid #fff; box-shadow: 0 6px 14px #3a291b2e; }\n.avenue-flyer-tl { top: 0; left: 0; transform: rotate(-14deg); }\n.avenue-flyer-tr { top: -8%; right: 2%; transform: rotate(13deg); }\n.avenue-flyer-bl { bottom: -5%; left: 7%; transform: rotate(-12deg); }\n.avenue-flyer-br { bottom: -10%; right: 0; transform: rotate(14deg); }\n@container (max-width: 750px) {\n  .avenue-flyer { opacity: .55; }\n  .avenue-flyer-tl, .avenue-flyer-tr { top: -23px; }\n  .avenue-flyer-bl, .avenue-flyer-br { bottom: -23px; }\n}"
+            "customCss": "\n:scope { padding-top: 0; }\n.avenue-signup {\n  --fluid-text-reference-width: 1440;\n  min-height: clamp(470px, 55.5556cqw, 800px);\n  isolation: isolate;\n}\n.avenue-signup > [data-direction] { width: min(100%, 41.1cqw, 592px); margin-inline: auto; }\n.avenue-signup-title > h2 { font-family: var(--font-avenue-cormorant, Georgia), Georgia, serif; }\n.avenue-signup form { min-height: 0; padding: 3px; }\n.avenue-signup form button[type=\"submit\"] { min-width: min(9.2cqw, 132px); padding-block: clamp(8px, .84cqw, 12px); }\n.avenue-flyer { z-index: -1; }\n.avenue-flyer img { width: var(--avenue-photo-width); height: auto; }\n.avenue-flyer-top-left { --avenue-photo-width: min(15.3cqw, 220px); top: 16%; left: 7.7%; }\n.avenue-flyer-top-right { --avenue-photo-width: min(13.9cqw, 200px); top: 7.6%; right: 6.6%; }\n.avenue-flyer-bottom-left { --avenue-photo-width: min(11.3cqw, 162px); bottom: 11.6%; left: 11.8%; }\n.avenue-flyer-bottom-right { --avenue-photo-width: min(13.4cqw, 193px); bottom: 14%; right: 5.8%; }\n@container (max-width: 680px) {\n  .avenue-signup { min-height: 440px; }\n  .avenue-signup > [data-direction] { width: min(100%, 410px); }\n  .avenue-flyer img { width: clamp(60px, 18cqw, 100px); }\n  .avenue-flyer-top-left, .avenue-flyer-top-right { top: 6%; }\n  .avenue-flyer-bottom-left, .avenue-flyer-bottom-right { bottom: 6%; }\n}"
           }
         },
         "content": [
@@ -11188,23 +11188,12 @@
                       "alt": "",
                       "columns": 2,
                       "styleVersion": 2,
-                      "maxWidth": 1280,
-                      "paddingTop": 88,
-                      "paddingBottom": 88,
-                      "paddingLeft": 40,
-                      "paddingRight": 40,
-                      "responsive": {
-                        "tablet": {
-                          "paddingLeft": 28,
-                          "paddingRight": 28
-                        },
-                        "mobile": {
-                          "padding": 20,
-                          "paddingTop": 48,
-                          "paddingBottom": 48,
-                          "gap": 28
-                        }
-                      }
+                      "maxWidth": 1440,
+                      "paddingTop": 0,
+                      "paddingBottom": 0,
+                      "paddingLeft": 0,
+                      "paddingRight": 0,
+                      "responsive": {}
                     },
                     "content": [
                       {
@@ -11218,9 +11207,9 @@
                             "widthMode": "Fill",
                             "heightMode": "Hug",
                             "align": "left",
-                            "verticalAlign": "top",
+                            "verticalAlign": "middle",
                             "direction": "Vertical",
-                            "gap": 25,
+                            "gap": 48,
                             "padding": 0,
                             "font": "Geist",
                             "weight": "Regular",
@@ -11244,19 +11233,24 @@
                             "columns": 2,
                             "styleVersion": 2,
                             "cssClass": "avenue-signup",
-                            "paddingTop": 32,
-                            "paddingBottom": 32
+                            "paddingLeft": 18,
+                            "paddingRight": 18,
+                            "responsive": {
+                              "mobile": {
+                                "gap": 24
+                              }
+                            }
                           },
                           "content": [
                             {
                               "type": "Image",
                               "props": {
                                 "id": "avenue-block-249",
-                                "name": "Decorative photo",
+                                "name": "Signup photos (top-left)",
                                 "style": {
                                   "width": 480,
                                   "height": 320,
-                                  "widthMode": "Fill",
+                                  "widthMode": "Hug",
                                   "heightMode": "Hug",
                                   "align": "left",
                                   "verticalAlign": "top",
@@ -11284,9 +11278,10 @@
                                   "alt": "",
                                   "columns": 2,
                                   "styleVersion": 2,
-                                  "cssClass": "avenue-flyer avenue-flyer-tl"
+                                  "cssClass": "avenue-flyer avenue-flyer-top-left",
+                                  "position": "absolute"
                                 },
-                                "src": "/templates/aera/gallery-interior.png",
+                                "src": "/templates/avenue/signup/top-left.png",
                                 "loading": "lazy"
                               }
                             },
@@ -11294,11 +11289,11 @@
                               "type": "Image",
                               "props": {
                                 "id": "avenue-block-250",
-                                "name": "Decorative photo",
+                                "name": "Signup photos (top-right)",
                                 "style": {
                                   "width": 480,
                                   "height": 320,
-                                  "widthMode": "Fill",
+                                  "widthMode": "Hug",
                                   "heightMode": "Hug",
                                   "align": "left",
                                   "verticalAlign": "top",
@@ -11326,9 +11321,10 @@
                                   "alt": "",
                                   "columns": 2,
                                   "styleVersion": 2,
-                                  "cssClass": "avenue-flyer avenue-flyer-tr"
+                                  "cssClass": "avenue-flyer avenue-flyer-top-right",
+                                  "position": "absolute"
                                 },
-                                "src": "/templates/aera/open-magazine.png",
+                                "src": "/templates/avenue/signup/top-right.png",
                                 "loading": "lazy"
                               }
                             },
@@ -11336,11 +11332,11 @@
                               "type": "Image",
                               "props": {
                                 "id": "avenue-block-251",
-                                "name": "Decorative photo",
+                                "name": "Signup photos (bottom-left)",
                                 "style": {
                                   "width": 480,
                                   "height": 320,
-                                  "widthMode": "Fill",
+                                  "widthMode": "Hug",
                                   "heightMode": "Hug",
                                   "align": "left",
                                   "verticalAlign": "top",
@@ -11368,9 +11364,10 @@
                                   "alt": "",
                                   "columns": 2,
                                   "styleVersion": 2,
-                                  "cssClass": "avenue-flyer avenue-flyer-bl"
+                                  "cssClass": "avenue-flyer avenue-flyer-bottom-left",
+                                  "position": "absolute"
                                 },
-                                "src": "/templates/aera/city-towers.png",
+                                "src": "/templates/avenue/signup/bottom-left.png",
                                 "loading": "lazy"
                               }
                             },
@@ -11378,11 +11375,11 @@
                               "type": "Image",
                               "props": {
                                 "id": "avenue-block-252",
-                                "name": "Decorative photo",
+                                "name": "Signup photos (bottom-right)",
                                 "style": {
                                   "width": 480,
                                   "height": 320,
-                                  "widthMode": "Fill",
+                                  "widthMode": "Hug",
                                   "heightMode": "Hug",
                                   "align": "left",
                                   "verticalAlign": "top",
@@ -11410,9 +11407,10 @@
                                   "alt": "",
                                   "columns": 2,
                                   "styleVersion": 2,
-                                  "cssClass": "avenue-flyer avenue-flyer-br"
+                                  "cssClass": "avenue-flyer avenue-flyer-bottom-right",
+                                  "position": "absolute"
                                 },
-                                "src": "/templates/forma/publication-coffee.png",
+                                "src": "/templates/avenue/signup/bottom-right.png",
                                 "loading": "lazy"
                               }
                             },
@@ -11420,7 +11418,7 @@
                               "type": "Heading",
                               "props": {
                                 "id": "avenue-block-253",
-                                "name": "Subscribe to our newsletter and engage with what matters.",
+                                "name": "Subscribe to our newsletter and stay up to date with what matters.",
                                 "style": {
                                   "width": 87,
                                   "height": 24,
@@ -11432,12 +11430,12 @@
                                   "gap": 16,
                                   "padding": 0,
                                   "font": "Georgia",
-                                  "weight": "Regular",
-                                  "color": "#35251E",
-                                  "fontSize": 54,
+                                  "weight": "Medium",
+                                  "color": "#302019",
+                                  "fontSize": 64,
                                   "fontUnit": "Px",
-                                  "letterSpacing": -1.7,
-                                  "lineHeight": 1.06,
+                                  "letterSpacing": -1.8,
+                                  "lineHeight": 1.015625,
                                   "background": "transparent",
                                   "borderColor": "#E8E8E8",
                                   "borderWidth": 0,
@@ -11453,10 +11451,14 @@
                                   "columns": 2,
                                   "styleVersion": 2,
                                   "fluidText": true,
-                                  "minFontSize": 30
+                                  "minFontSize": 31,
+                                  "cssClass": "avenue-signup-title"
                                 },
-                                "text": "Subscribe to our newsletter\nand engage with what matters.",
-                                "level": "h2"
+                                "text": "Subscribe to our newsletter\nand stay up to date with\nwhat matters.",
+                                "level": "h2",
+                                "inlineContent": {
+                                  "html": "<em>Subscribe to our newsletter<br>and stay up to date with<br>what matters.</em>"
+                                }
                               }
                             },
                             {
@@ -11495,7 +11497,7 @@
                                   "alt": "",
                                   "columns": 2,
                                   "styleVersion": 2,
-                                  "maxWidth": 445
+                                  "maxWidth": 592
                                 },
                                 "placeholder": "Email address",
                                 "label": "Subscribe",
@@ -12725,5 +12727,5 @@
       }
     }
   },
-  "version": 2
+  "version": 3
 }
