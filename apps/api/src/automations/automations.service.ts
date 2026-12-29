@@ -6,6 +6,7 @@ import { hasPermission } from '../access/permissions.js';
 import { apiError } from '../common/errors.js';
 import { decodeCursor, encodeCursor, literalContains, toPage } from '../common/pagination.js';
 import type { Env } from '../config/env.js';
+import { receivesEmailEvents } from '../email/email.config.js';
 import type { FormDefinition } from '../forms/form-rules.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { ownerOf } from '../payments/stripe-accounts.service.js';
@@ -94,10 +95,6 @@ export class AutomationsService {
     const admissionEnabled = this.config.get('AUTOMATIONS_ADMISSION_ENABLED', { infer: true });
     const dispatchEnabled = this.config.get('AUTOMATIONS_DISPATCH_ENABLED', { infer: true });
     const formConfirmationEnabled = this.config.get('AUTOMATIONS_FORM_CONFIRMATION_ENABLED', { infer: true });
-    const sesMode =
-      this.config.get('NODE_ENV', { infer: true }) !== 'test' &&
-      Boolean(this.config.get('SES_CONFIGURATION_SET', { infer: true }));
-    const recordsEvents = !sesMode || Boolean(this.config.get('EMAIL_EVENTS_QUEUE_URL', { infer: true }));
     const paymentsAvailable = hasPermission(m.role, 'plans.manage')
       ? await this.isPaymentsReady(m.publicationId)
       : null;
@@ -107,7 +104,7 @@ export class AutomationsService {
         ? { available: false, unavailableReason: 'form_identity_unavailable' as const }
         : !this.enabledTriggers.has(type)
           ? { available: false, unavailableReason: 'trigger_not_yet_available' as const }
-          : (type === 'LINK_CLICKED' || type === 'QUIET' || type === 'FREE_OPEN_THRESHOLD') && !recordsEvents
+          : (type === 'LINK_CLICKED' || type === 'QUIET' || type === 'FREE_OPEN_THRESHOLD') && !receivesEmailEvents(this.config)
             ? { available: false, unavailableReason: 'tracking_unavailable' as const }
             : { available: true, unavailableReason: null };
 

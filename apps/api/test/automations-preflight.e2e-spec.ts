@@ -1,4 +1,5 @@
 import { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
 import { Test } from '@nestjs/testing';
 import { ThrottlerGuard } from '@nestjs/throttler';
@@ -457,13 +458,15 @@ describe('Automation preflight (e2e)', () => {
 
   it('needs somewhere to get opens and clicks from when emails go through SES', async () => {
     const quiet = await create('win-back-quiet-readers');
-    const config = app.get(EmailConfig);
-    vi.spyOn(config, 'mode', 'get').mockReturnValue('ses');
+    const config = app.get(ConfigService);
+    const real = config.get.bind(config) as (key: string, options?: object) => unknown;
+    const env: Record<string, string | undefined> = { NODE_ENV: 'production', SES_CONFIGURATION_SET: 'set', EMAIL_EVENTS_QUEUE_URL: undefined };
+    vi.spyOn(config, 'get').mockImplementation(((key: string, options?: object) => (key in env ? env[key] : real(key, options))) as typeof config.get);
     expect((await check(quiet.id)).issues).toMatchObject([
       { code: 'tracking_unavailable', stepId: null, path: 'trigger' },
       { code: 'tracking_unavailable', stepId: 'check_1' },
     ]);
-    vi.spyOn(config, 'eventsQueueUrl', 'get').mockReturnValue('https://sqs.test/queue');
+    env.EMAIL_EVENTS_QUEUE_URL = 'https://sqs.test/queue';
     expect(await check(quiet.id)).toMatchObject({ ready: true });
   });
 

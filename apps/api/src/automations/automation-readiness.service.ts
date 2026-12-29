@@ -3,7 +3,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { z } from 'zod';
 import type { Env } from '../config/env.js';
-import { EmailConfig } from '../email/email.config.js';
+import { EmailConfig, receivesEmailEvents } from '../email/email.config.js';
 import { SenderDomainsService } from '../email/sender-domains.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PublinnPlansService } from '../publinn-plans/publinn-plans.service.js';
@@ -70,9 +70,8 @@ export class AutomationReadinessService {
     return { issues, linkChecks };
   }
 
-  /** SES reports opens and clicks through the queue. The other modes have no real emails to report on. */
   get recordsEvents() {
-    return this.mail.mode !== 'ses' || !!this.mail.eventsQueueUrl;
+    return receivesEmailEvents(this.config);
   }
 
   /** Triggers and checks for opens or clicks can't work when those events aren't recorded. No settings: both are on. */
