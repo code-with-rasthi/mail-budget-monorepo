@@ -188,7 +188,7 @@ export class AutomationActivationService {
         await tx.$queryRaw`
           SELECT id FROM automations
           WHERE publication_id = ${publicationId}::uuid AND id = ${automationId}::uuid
-          FOR UPDATE NOWAIT
+          FOR NO KEY UPDATE NOWAIT
         `;
 
         const row = await tx.automation.findFirst({

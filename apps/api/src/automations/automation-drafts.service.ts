@@ -476,9 +476,9 @@ export class AutomationDraftsService {
     return row;
   }
 
-  /** Locks the automation and refuses an edit that was based on an older revision. */
+  /** Locks the automation and refuses an edit that was based on an older revision. Signups can still refer to it. */
   private async lock(tx: Tx, publicationId: string, id: string, expectedRevision: number) {
-    await tx.$queryRaw`SELECT id FROM automations WHERE publication_id = ${publicationId}::uuid AND id = ${id}::uuid FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM automations WHERE publication_id = ${publicationId}::uuid AND id = ${id}::uuid FOR NO KEY UPDATE`;
     const row = await this.find(tx, publicationId, id);
     requireRevision(row, expectedRevision);
     return row;

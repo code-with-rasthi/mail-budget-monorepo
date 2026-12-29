@@ -9,7 +9,7 @@ type Tx = Prisma.TransactionClient;
  *   1. Automation registry lock (this advisory lock, per publication) — ALWAYS FIRST
  *   2. publications (FOR NO KEY UPDATE, matching MembersService.lockPublication)
  *   3. publication_members (FOR SHARE)
- *   4. automations (FOR UPDATE, by id asc if multiple)
+ *   4. automations (FOR NO KEY UPDATE, by id asc if multiple)
  *   5. domains (FOR SHARE, by id asc — before email_settings to match SenderDomainsService)
  *   6. email_settings (FOR UPDATE)
  *   7. websites (FOR SHARE)
