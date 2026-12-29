@@ -1,8 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { AssetsService } from '../assets/assets.service.js';
-import { EmailConfig } from '../email/email.config.js';
 import { eligibleLink } from '../email/email-events.service.js';
-import { NewsletterRenderer, RenderError } from '../email/newsletter-renderer.js';
+import { RenderError } from '../email/newsletter-renderer.js';
+import { PublicationMailService } from '../email/publication-mail.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { renderInputs } from './automation-readiness.service.js';
 import { sendableEmail, visibleStart } from './email-placeholders.js';
@@ -40,9 +39,7 @@ export class AutomationEmailChecksService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly mail: EmailConfig,
-    private readonly renderer: NewsletterRenderer,
-    private readonly assets: AssetsService,
+    private readonly mail: PublicationMailService,
   ) {}
 
   /** Checks the given revisions in order. Once the renderer doesn't answer, the rest isn't tried. */
@@ -88,19 +85,7 @@ export class AutomationEmailChecksService {
     const failed = (code: string, message: string) => ({ issues: [workflowIssue(code, message, stepId)], links, clickable: null });
     const unavailable = () => failed('render_unavailable', 'We couldn’t build this email. Please try again in a minute.');
     try {
-      const rendered = await this.inTurn(() =>
-        renderer.down
-          ? null
-          : this.renderer.renderWelcome({
-              welcome: { subject, body: '', design },
-              publication: {
-                name: publication.name,
-                logoUrl: publication.logoKey ? this.assets.urlFor(publication.logoKey) : null,
-                mailingAddress: publication.mailingAddress,
-              },
-              baseUrl: this.mail.webOrigin,
-            }),
-      );
+      const rendered = await this.inTurn(() => (renderer.down ? null : this.mail.render({ subject, design }, publication)));
       if (!rendered) return unavailable();
       const { html } = sendableEmail(rendered);
       const visible = html.slice(visibleStart(html));

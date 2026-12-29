@@ -127,6 +127,20 @@ export function certainlyNotSent(err: unknown) {
   return !(err instanceof MailError); // e.g. AWS credentials that couldn't be loaded
 }
 
+const ACCOUNT_PROBLEMS = new Set([
+  'AccountSuspendedException',
+  'SendingPausedException',
+  'MailFromDomainNotVerifiedException',
+]);
+
+/** Refused because of our account or its credentials, so every other email would be too. */
+export function accountRefused(err: unknown) {
+  return (
+    err instanceof MailProviderError &&
+    (err.code === 401 || err.code === 403 || ACCOUNT_PROBLEMS.has(err.providerCode ?? ''))
+  );
+}
+
 /** No answer either way: the provider may have taken the email, so it must not be sent again. */
 export function maybeSent(err: unknown) {
   return (

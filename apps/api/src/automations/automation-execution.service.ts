@@ -7,13 +7,11 @@ import {
   Prisma,
   type AutomationEnrollmentStatus,
   type ReaderSubscriptionStatus,
-  type SubscriberStatus,
-  type SubscriberTier,
 } from '../generated/prisma/client.js';
 import { tierFor } from '../payments/reader-subscription-state.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { lookupDoNotSendQuery } from '../subscribers/do-not-send.js';
-import { endRunsWithoutConsent } from './automation-reconciliation.js';
+import { cancelOpenSteps, endRunsWithoutConsent } from './automation-reconciliation.js';
+import { checkRun, DISPATCH_DISABLED, lockReader, type Reader } from './automation-runs.js';
 import { AUTOMATIONS_CLOCK } from './automations.service.js';
 import { computeWaitDueAt } from './workflow-schedule.js';
 import type { WorkflowGraph, WorkflowStep } from './workflow.schemas.js';
@@ -31,13 +29,9 @@ const HOLD_RECHECK_MS = 60 * MINUTE;
 const RUNS_PER_PASS = 25;
 /** Steps one run may take in a pass before others get a turn. */
 const STEPS_PER_TURN = 10;
-const RESUMED_PER_PASS = 1000;
 /** Runs that lost their consent past the API are looked for this often, some at a time. */
 const CONSENT_CHECK_MS = MINUTE;
 const CONSENT_CHUNK = 500;
-
-/** The one hold that ends by itself: with its switch. Such runs have no next_run_at. */
-const DISPATCH_DISABLED = 'dispatch_disabled';
 
 type Claim = {
   id: string;
@@ -53,12 +47,12 @@ type Claim = {
   attempts: number;
   leaseToken: string;
 };
-type Reader = { email: string; status: SubscriberStatus; tier: SubscriberTier; currentEpoch: number };
 
 /** What a step did. It is saved in the transaction that did it. */
 type Outcome =
   | { state: 'COMPLETED'; next: string | null; decision?: 'yes' | 'no'; metadata?: Prisma.InputJsonObject }
   | { state: 'WAITING'; dueAt: Date; metadata?: Prisma.InputJsonObject }
+  | { state: 'QUEUED' } // an email: AutomationSendingService takes over until it is sent
   | { state: 'HELD'; reason: string }
   | { state: 'FAILED'; reason: string };
 
@@ -112,14 +106,9 @@ export class AutomationExecutionService implements OnModuleDestroy {
     const clock = at ? () => at : this.clock;
     const now = clock();
     await this.endLostConsent(now);
-    if (this.dispatchEnabled()) await this.resumeDispatch(now);
     const claims = await this.claim(now);
     for (const claim of claims) await this.run(claim, clock);
     return claims.length;
-  }
-
-  private dispatchEnabled() {
-    return this.config.get('AUTOMATIONS_DISPATCH_ENABLED', { infer: true });
   }
 
   /**
@@ -146,22 +135,6 @@ export class AutomationExecutionService implements OnModuleDestroy {
       });
     // A full chunk means there may be more, so the next pass looks again.
     if (lost.length < CONSENT_CHUNK) this.consentCheckedAt = now.getTime();
-  }
-
-  /** Makes runs that waited for the dispatch switch due again. */
-  private async resumeDispatch(now: Date) {
-    await this.prisma.$executeRaw`
-      UPDATE automation_enrollments
-      SET next_run_at = ${now}, revision = revision + 1, updated_at = ${now}
-      WHERE id = ANY(ARRAY(
-        SELECT id FROM automation_enrollments
-        WHERE status = 'RUNNING'::"AutomationEnrollmentStatus"
-          AND next_run_at IS NULL
-          AND hold_reason = ${DISPATCH_DISABLED}
-        ORDER BY id
-        LIMIT ${RESUMED_PER_PASS}
-        FOR UPDATE SKIP LOCKED
-      ))`;
   }
 
   /** The runs that have been due the longest, taking turns between publications. */
@@ -221,7 +194,7 @@ export class AutomationExecutionService implements OnModuleDestroy {
           });
         else
           await this.prisma.$transaction(async (tx) => {
-            await this.lockReader(tx, turn);
+            await lockReader(tx, turn);
             await this.end(tx, turn, 'FAILED', 'execution_error', now);
           });
         return;
@@ -229,19 +202,9 @@ export class AutomationExecutionService implements OnModuleDestroy {
     }
   }
 
-  /** Always before the enrollment and its steps: the order every other writer uses. */
-  private async lockReader(tx: Tx, claim: Claim): Promise<Reader | undefined> {
-    const [reader] = await tx.$queryRaw<Reader[]>`
-      SELECT email, status::text AS status, tier::text AS tier, automation_consent_epoch AS "currentEpoch"
-      FROM subscribers
-      WHERE publication_id = ${claim.publicationId}::uuid AND id = ${claim.subscriberId}::uuid
-      FOR NO KEY UPDATE`;
-    return reader;
-  }
-
   /** Runs one step. Returns the claim for the next one, or null when this run stops here for now. */
   private async step(tx: Tx, claim: Claim, keepLease: boolean, clock: () => Date): Promise<Claim | null> {
-    const reader = await this.lockReader(tx, claim);
+    const reader = await lockReader(tx, claim);
     const [locked] = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM automation_enrollments
       WHERE id = ${claim.id}::uuid
@@ -253,28 +216,14 @@ export class AutomationExecutionService implements OnModuleDestroy {
     if (!reader || !locked) return null;
     const now = clock(); // after any wait for the locks
 
-    const source = await tx.automationActivationGeneration.findUniqueOrThrow({
-      where: { id: claim.generationId },
-      select: {
-        canceled: true,
-        automation: { select: { deletedAt: true, publication: { select: { deletedAt: true, timezone: true } } } },
-      },
-    });
-    const { publication } = source.automation;
-    if (publication.deletedAt) return this.end(tx, claim, 'EXITED', 'publication_deleted', now);
-    if (source.automation.deletedAt) return this.end(tx, claim, 'REMOVED', 'automation_deleted', now);
-    if (source.canceled) return this.end(tx, claim, 'REMOVED', 'generation_canceled', now);
-    if (reader.status !== 'ACTIVE') return this.end(tx, claim, 'EXITED', reader.status.toLowerCase(), now);
-    if (reader.currentEpoch !== claim.consentEpoch) return this.end(tx, claim, 'EXITED', 'consent_changed', now);
-    if ((await tx.$queryRaw<unknown[]>(lookupDoNotSendQuery(claim.publicationId, reader.email))).length)
-      return this.end(tx, claim, 'EXITED', 'do_not_send', now);
-
+    const { ended, timezone } = await checkRun(tx, claim, reader);
+    if (ended) return this.end(tx, claim, ended.status, ended.reason, now);
     if (claim.currentStepId === null) return this.end(tx, claim, 'COMPLETED', 'completed', now);
     const version = await tx.automationVersion.findUniqueOrThrow({ where: { id: claim.versionId }, select: { graph: true } });
     const step = (version.graph as unknown as WorkflowGraph).steps.find(({ id }) => id === claim.currentStepId);
     if (!step) return this.end(tx, claim, 'FAILED', 'step_not_found', now);
 
-    const outcome = await this.perform(tx, claim, step, reader, publication.timezone, now);
+    const outcome = await this.perform(tx, claim, step, reader, timezone, now);
     const done = clock(); // a tag may have waited for a lock
     await this.record(tx, claim, step, outcome, now, done);
     switch (outcome.state) {
@@ -296,11 +245,23 @@ export class AutomationExecutionService implements OnModuleDestroy {
       case 'WAITING':
         await this.save(tx, claim, { nextRunAt: outcome.dueAt, attempts: 0, leaseToken: null, leasedUntil: null });
         return null;
+      case 'QUEUED': {
+        const parked = !this.config.get('AUTOMATIONS_DISPATCH_ENABLED', { infer: true });
+        await this.save(tx, claim, {
+          nextRunAt: null,
+          holdReason: parked ? DISPATCH_DISABLED : null,
+          heldAt: parked ? now : null,
+          attempts: 0,
+          leaseToken: null,
+          leasedUntil: null,
+        });
+        return null;
+      }
       case 'HELD':
         await this.save(tx, claim, {
           holdReason: outcome.reason,
           heldAt: claim.heldAt ?? now,
-          nextRunAt: outcome.reason === DISPATCH_DISABLED ? null : new Date(now.getTime() + HOLD_RECHECK_MS),
+          nextRunAt: new Date(now.getTime() + HOLD_RECHECK_MS),
           attempts: 0,
           leaseToken: null,
           leasedUntil: null,
@@ -378,33 +339,27 @@ export class AutomationExecutionService implements OnModuleDestroy {
           if (!segment.ready) return { state: 'HELD', reason: 'segment_not_ready' };
           return decide(segment.member);
         }
-        return this.mailStep(step);
+        // Slice 4c answers checks for opens and clicks.
+        return { state: 'HELD', reason: 'engagement_check_unavailable' };
       }
 
       case 'EMAIL':
-        return this.mailStep(step);
+        return { state: 'QUEUED' };
     }
   }
 
-  /**
-   * Where slice 4b adds sending, and the checks for opens and clicks. Until then the run stays
-   * at the step with a reason that GET automation shows: nothing is skipped or marked as sent.
-   */
-  private mailStep(step: WorkflowStep): Outcome {
-    if (step.type === 'CHECK') return { state: 'HELD', reason: 'engagement_check_unavailable' };
-    return { state: 'HELD', reason: this.dispatchEnabled() ? 'email_step_unavailable' : DISPATCH_DISABLED };
-  }
-
   private async record(tx: Tx, claim: Claim, step: WorkflowStep, outcome: Outcome, startedAt: Date, done: Date) {
+    const queued = outcome.state === 'QUEUED';
     const result = {
-      state: outcome.state,
+      state: queued ? ('WAITING' as const) : outcome.state,
       completedAt: outcome.state === 'COMPLETED' || outcome.state === 'FAILED' ? done : null,
       failureCode: 'reason' in outcome ? outcome.reason : null,
       ...('decision' in outcome && { decision: outcome.decision }),
       ...('dueAt' in outcome && { dueAt: outcome.dueAt }),
+      ...(queued && { dueAt: startedAt }),
       ...('metadata' in outcome && { metadata: outcome.metadata }),
     };
-    await tx.automationStepExecution.upsert({
+    const { id: executionId } = await tx.automationStepExecution.upsert({
       where: { enrollmentId_stepId: { enrollmentId: claim.id, stepId: step.id } },
       create: {
         publicationId: claim.publicationId,
@@ -418,7 +373,19 @@ export class AutomationExecutionService implements OnModuleDestroy {
         ...result,
       },
       update: { ...result, attempts: { increment: 1 } },
+      select: { id: true },
     });
+    if (queued)
+      await tx.automationDelivery.create({
+        data: {
+          publicationId: claim.publicationId,
+          automationId: claim.automationId,
+          stepId: step.id,
+          executionId,
+          subscriberId: claim.subscriberId,
+          nextAttemptAt: startedAt,
+        },
+      });
   }
 
   private async end(
@@ -439,11 +406,7 @@ export class AutomationExecutionService implements OnModuleDestroy {
       leaseToken: null,
       leasedUntil: null,
     });
-    if (mine)
-      await tx.automationStepExecution.updateMany({
-        where: { enrollmentId: claim.id, state: { in: ['WAITING', 'HELD'] } },
-        data: { state: 'CANCELED', completedAt: now },
-      });
+    if (mine) await cancelOpenSteps(tx, [claim.id], now);
     return null;
   }
 

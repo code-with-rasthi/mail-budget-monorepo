@@ -11,6 +11,7 @@ import { AutomationEmailChecksService } from './automation-email-checks.service.
 import { AutomationExecutionService } from './automation-execution.service.js';
 import { AutomationPreflightService } from './automation-preflight.service.js';
 import { AutomationReadinessService } from './automation-readiness.service.js';
+import { AutomationSendingService } from './automation-sending.service.js';
 import { AutomationsController } from './automations.controller.js';
 import { AUTOMATIONS_CLOCK, AutomationsService, ENABLED_TRIGGERS } from './automations.service.js';
 import { WorkflowLinksService } from './workflow-links.service.js';
@@ -28,6 +29,7 @@ import { WorkflowReferencesService } from './workflow-references.service.js';
     AutomationActivationService,
     AutomationAdmissionService,
     AutomationExecutionService,
+    AutomationSendingService,
     AutomationReadinessService,
     WorkflowLinksService,
     WorkflowReferencesService,

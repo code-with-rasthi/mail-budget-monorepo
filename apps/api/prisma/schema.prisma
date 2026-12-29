@@ -178,6 +178,15 @@ enum AutomationStepExecutionState {
   FAILED
 }
 
+enum AutomationDeliveryState {
+  QUEUED
+  SENDING // handed to the provider, or about to be; never sent again from here
+  ACCEPTED
+  FAILED // certainly not sent
+  CANCELED // the run ended first
+  UNKNOWN // may have been sent
+}
+
 enum EmailEventType {
   DELIVERED
   OPENED
@@ -1108,6 +1117,7 @@ model Subscriber {
   automationSignals      AutomationSignal[]
   automationBatchMembers AutomationBatchMember[]
   automationEnrollments  AutomationEnrollment[]
+  automationDeliveries   AutomationDelivery[]
 
   @@unique([publicationId, email])
   @@unique([publicationId, id])
@@ -2062,9 +2072,52 @@ model AutomationStepExecution {
   updatedAt               DateTime                     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   enrollment AutomationEnrollment @relation(fields: [publicationId, automationId, enrollmentId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_step_executions_enrollment_fkey")
+  delivery   AutomationDelivery?
 
   @@unique([enrollmentId, stepId])
   @@index([publicationId, enrollmentId])
   @@index([publicationId, automationId, stepId, state])
   @@map("automation_step_executions")
+}
+
+/// The one email of an email step's execution, from its queue to what became of it.
+model AutomationDelivery {
+  id               String                  @id @default(uuid(7)) @db.Uuid
+  publicationId    String                  @map("publication_id") @db.Uuid
+  automationId     String                  @map("automation_id") @db.Uuid
+  stepId           String                  @map("step_id") @db.VarChar(64)
+  executionId      String                  @unique @map("execution_id") @db.Uuid
+  subscriberId     String                  @map("subscriber_id") @db.Uuid
+  emailRevisionId  String?                 @map("email_revision_id") @db.Uuid // the content that was sent, set right before sending
+  state            AutomationDeliveryState @default(QUEUED)
+  nextAttemptAt    DateTime                @map("next_attempt_at") @db.Timestamptz(3)
+  attempts         Int                     @default(0)
+  leaseToken       String?                 @map("lease_token") @db.Uuid
+  leasedUntil      DateTime?               @map("leased_until") @db.Timestamptz(3)
+  claimedAt        DateTime?               @map("claimed_at") @db.Timestamptz(3) // when it was handed to the provider
+  messageId        String?                 @unique @map("message_id") // SES message id once accepted
+  acceptedAt       DateTime?               @map("accepted_at") @db.Timestamptz(3)
+  error            String?
+  // The publication's settings when it was sent. Events of an untracked email don't count.
+  trackOpens       Boolean                 @default(false) @map("track_opens")
+  trackClicks      Boolean                 @default(false) @map("track_clicks")
+  // From provider events, as in email_deliveries. Written from slice 4c.
+  deliveredAt      DateTime?               @map("delivered_at") @db.Timestamptz(3)
+  openedAt         DateTime?               @map("opened_at") @db.Timestamptz(3)
+  lastOpenedAt     DateTime?               @map("last_opened_at") @db.Timestamptz(3)
+  clickedAt        DateTime?               @map("clicked_at") @db.Timestamptz(3)
+  bouncedAt        DateTime?               @map("bounced_at") @db.Timestamptz(3)
+  complainedAt     DateTime?               @map("complained_at") @db.Timestamptz(3)
+  // Tracking was interrupted after the email went out, so no open or click proves nothing.
+  opensIncomplete  Boolean                 @default(false) @map("opens_incomplete")
+  clicksIncomplete Boolean                 @default(false) @map("clicks_incomplete")
+  createdAt        DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  execution  AutomationStepExecution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+  subscriber Subscriber              @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_deliveries_subscriber_fkey")
+
+  @@index([publicationId, automationId, stepId, acceptedAt])
+  @@index([publicationId, subscriberId, acceptedAt])
+  @@map("automation_deliveries")
 }

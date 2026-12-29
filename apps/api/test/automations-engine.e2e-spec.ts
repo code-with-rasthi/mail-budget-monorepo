@@ -856,14 +856,14 @@ describe('Automation admission and engine (e2e)', () => {
         currentStepId: 'e',
         holdReason: 'dispatch_disabled',
         nextRunAt: null,
-        steps: [{ state: 'COMPLETED' }, { state: 'COMPLETED' }, { stepType: 'EMAIL', state: 'HELD', completedAt: null }],
+        steps: [{ state: 'COMPLETED' }, { state: 'COMPLETED' }, { stepType: 'EMAIL', state: 'WAITING', completedAt: null }],
       });
       expect(await engine().runPass(later(30 * DAY))).toBe(0);
-
-      // Turning dispatch on picks them up at once. Sending comes with slice 4b, so they stay held.
-      switches.AUTOMATIONS_DISPATCH_ENABLED = true;
-      expect(await engine().runPass(later(30 * DAY))).toBe(1);
-      expect(await run(id)).toMatchObject({ status: 'RUNNING', currentStepId: 'e', holdReason: 'email_step_unavailable', heldAt: later(DAY) });
+      expect(await prisma.automationDelivery.findFirst({ where: { execution: { enrollmentId: id } } })).toMatchObject({
+        state: 'QUEUED',
+        stepId: 'e',
+        nextAttemptAt: later(DAY),
+      });
     });
 
     it.each([false, true])('holds a check for opens or clicks (dispatch %s)', async (dispatch) => {
@@ -888,7 +888,7 @@ describe('Automation admission and engine (e2e)', () => {
       await prisma.subscriber.delete({ where: { id: gone.id } });
 
       const { body: one } = await call('get', `/automations/${f.automationId}`).expect(200);
-      expect(one.metrics).toEqual({ inside: 1, completed: 1, held: 1, unavailableReason: null });
+      expect(one.metrics).toEqual({ inside: 1, completed: 1, held: 1, failed: 0, failures: [], unavailableReason: null });
       expect(one.attentionReason).toBe('dispatch_disabled');
       const { body: list } = await call('get', '/automations').expect(200);
       expect(list.summary.metrics.insideNow).toBe(1);
@@ -1044,10 +1044,6 @@ describe('Automation admission and engine (e2e)', () => {
       const lock = Prisma.sql`SELECT id FROM automation_enrollments WHERE id = ${locked}::uuid FOR UPDATE`;
       await whileLocked(lock, async () => expect(await engine().runPass(T0)).toBe(1));
       expect([(await run(locked)).holdReason, (await run(free)).holdReason]).toEqual([null, 'dispatch_disabled']);
-      await engine().runPass(T0);
-      switches.AUTOMATIONS_DISPATCH_ENABLED = true;
-      await whileLocked(lock, async () => expect(await engine().runPass(T0)).toBe(1));
-      expect([(await run(locked)).holdReason, (await run(free)).holdReason]).toEqual(['dispatch_disabled', 'email_step_unavailable']);
     });
 
     it('gives up on a run without a deadlock while its reader is being deleted', async () => {

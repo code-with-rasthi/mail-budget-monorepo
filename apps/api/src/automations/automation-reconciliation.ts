@@ -4,7 +4,7 @@ type Tx = Prisma.TransactionClient;
 
 /**
  * Ends the RUNNING enrollments that `targets` locks and returns as (id, reason), and cancels
- * their open step. Clearing the lease and raising the revision stops a worker that holds one.
+ * their open step and email. Clearing the lease and raising the revision stops a worker that holds one.
  * The steps are cancelled in a statement of their own, which sees what a worker saved while
  * `targets` waited for its lock.
  */
@@ -27,11 +27,23 @@ async function exitRuns(tx: Tx, targets: Prisma.Sql, now: Date) {
         updated_at = ${now}
     FROM unnest(${ids}::uuid[], ${runs.map(({ reason }) => reason)}::text[]) AS t(id, reason)
     WHERE e.id = t.id`;
+  await cancelOpenSteps(tx, ids, now);
+}
+
+/** Of runs the caller locked. An email that is already being sent can't be called back. */
+export async function cancelOpenSteps(tx: Tx, enrollmentIds: readonly string[], now: Date) {
   await tx.$executeRaw`
     UPDATE automation_step_executions
     SET state = 'CANCELED'::"AutomationStepExecutionState", completed_at = ${now}, updated_at = ${now}
-    WHERE enrollment_id = ANY(${ids}::uuid[])
+    WHERE enrollment_id = ANY(${enrollmentIds}::uuid[])
       AND state IN ('WAITING'::"AutomationStepExecutionState", 'HELD'::"AutomationStepExecutionState")`;
+  await tx.$executeRaw`
+    UPDATE automation_deliveries d
+    SET state = 'CANCELED'::"AutomationDeliveryState", lease_token = NULL, leased_until = NULL, updated_at = ${now}
+    FROM automation_step_executions x
+    WHERE x.id = d.execution_id
+      AND x.enrollment_id = ANY(${enrollmentIds}::uuid[])
+      AND d.state = 'QUEUED'::"AutomationDeliveryState"`;
 }
 
 /**

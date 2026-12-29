@@ -86,7 +86,8 @@ export class AutomationReadinessService {
     });
   }
 
-  private async sendingIssues(tx: Tx, publicationId: string, mailingAddress?: string | null) {
+  /** Why the publication can't send now. The codes are also the reasons emails are held for. */
+  async sendingIssues(tx: Tx, publicationId: string, mailingAddress?: string | null) {
     const issues: WorkflowIssue[] = [];
     if (this.mail.mode === 'off') issues.push(workflowIssue('email_unavailable', 'Email sending is not configured on this server'));
     const sender = await this.senders.senderFor(publicationId, tx);

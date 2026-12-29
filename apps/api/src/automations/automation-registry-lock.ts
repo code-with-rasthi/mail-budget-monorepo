@@ -20,7 +20,9 @@ type Tx = Prisma.TransactionClient;
  *  12. welcome_emails
  *  13. automation_signals / automation_batch_members -> automation_batches (ORDER BY publication_id, id)
  *      shared by the AFTER DELETE completion trigger and completeAutomationBatchIfDrained.
- *  14. automation_enrollments (ORDER BY id) -> automation_step_executions
+ *  14. automation_enrollments (ORDER BY id) -> automation_step_executions -> automation_deliveries
+ *      A bulk delete goes the other way, so who locks runs without their readers and then waits
+ *      for their steps or emails takes 2 first, as the bulk delete does.
  *
  * Hold SHARED before website signup routing, before admitting signals and batch members, before the legacy welcome worker's final
  * QUEUED -> SENDING claim, and before any worker retry transitioning back to QUEUED.

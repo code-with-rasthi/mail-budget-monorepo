@@ -155,15 +155,17 @@ function revisionData(m: Membership, automationId: string, revision: number, { s
  * every subscriber per run while new rows have no statistics.
  */
 async function runCounts(db: Tx, publicationId: string, automationId?: string) {
-  const groups = await db.$queryRaw<{ automationId: string; status: string; holdReason: string | null; count: number }[]>`
-    SELECT e.automation_id AS "automationId", e.status::text AS status, e.hold_reason AS "holdReason", count(*)::int AS count
+  const groups = await db.$queryRaw<{ automationId: string; status: string; reason: string | null; count: number }[]>`
+    SELECT e.automation_id AS "automationId", e.status::text AS status,
+           CASE WHEN e.status = 'FAILED'::"AutomationEnrollmentStatus" THEN e.reason ELSE e.hold_reason END AS reason,
+           count(*)::int AS count
     FROM automation_enrollments e
     JOIN automations a ON a.publication_id = e.publication_id AND a.id = e.automation_id AND a.deleted_at IS NULL
     JOIN subscribers s ON s.id = e.subscriber_id
     WHERE e.publication_id = ${publicationId}::uuid
       ${automationId ? Prisma.sql`AND e.automation_id = ${automationId}::uuid` : Prisma.empty}
       AND (
-        e.status = 'COMPLETED'::"AutomationEnrollmentStatus"
+        e.status IN ('COMPLETED'::"AutomationEnrollmentStatus", 'FAILED'::"AutomationEnrollmentStatus")
         OR (
           e.status = 'RUNNING'::"AutomationEnrollmentStatus"
           AND s.status = 'ACTIVE'::"SubscriberStatus"
@@ -175,12 +177,15 @@ async function runCounts(db: Tx, publicationId: string, automationId?: string) {
   return (id?: string) => {
     const own = groups.filter((g) => !id || g.automationId === id);
     const total = (some: typeof own) => some.reduce((sum, g) => sum + g.count, 0);
-    const held = own.filter((g) => g.holdReason).toSorted((a, b) => b.count - a.count);
+    const held = own.filter((g) => g.status === 'RUNNING' && g.reason).toSorted((a, b) => b.count - a.count);
+    const failed = own.filter((g) => g.status === 'FAILED').toSorted((a, b) => b.count - a.count);
     return {
       inside: total(own.filter((g) => g.status === 'RUNNING')),
       completed: total(own.filter((g) => g.status === 'COMPLETED')),
       held: total(held),
-      holdReason: held[0]?.holdReason ?? null, // the most common one
+      failed: total(failed),
+      failures: failed.map(({ reason, count }) => ({ reason, count })),
+      holdReason: held[0]?.reason ?? null, // the most common one
     };
   };
 }
@@ -497,7 +502,7 @@ export class AutomationDraftsService {
     const { holdReason, ...counts } = (await runCounts(db, publicationId, row.id))();
     const metrics =
       row.state === 'DRAFT'
-        ? { inside: null, completed: null, held: null, unavailableReason: DRAFT_METRIC_REASON }
+        ? { inside: null, completed: null, held: null, failed: null, failures: null, unavailableReason: DRAFT_METRIC_REASON }
         : { ...counts, unavailableReason: null };
     return {
       id: row.id,
