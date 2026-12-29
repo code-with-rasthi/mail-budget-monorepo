@@ -8,7 +8,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { disableLegacyWelcomeEmail } from '../publications/publications.service.js';
 import { contended } from '../segments/segment-errors.js';
 import { insertRecentBackfillMembers } from './automation-audience.js';
-import { runCommand } from './automation-commands.js';
+import { isRepeated, runCommand } from './automation-commands.js';
 import { requireConfirmation, stale } from './automation-confirmations.js';
 import type { ActivateAutomationInput } from './automation-drafts.schemas.js';
 import { AUTOMATION_SELECT, AutomationDraftsService, requireRevision } from './automation-drafts.service.js';
@@ -132,7 +132,7 @@ export class AutomationActivationService {
 
     // Load immutable email designs and extract links in bounded batches OUTSIDE the
     // exclusive lock, skipping preload if this Idempotency-Key already committed.
-    const preloadedLinks = !(await this.hasCommittedCommand(m, key))
+    const preloadedLinks = !(await isRepeated(this.prisma, m, 'ACTIVATE', key))
       ? await this.preloadLinks(publicationId, automationId)
       : new Map<string, { stepId: string; links: StepLink[] }>();
 
@@ -533,22 +533,6 @@ export class AutomationActivationService {
       createdAt: batch.createdAt.toISOString(),
       completedAt: batch.completedAt?.toISOString() ?? null,
     };
-  }
-
-  private async hasCommittedCommand(m: Membership, key: string | undefined): Promise<boolean> {
-    if (!key) return false;
-    const saved = await this.prisma.automationCommand.findUnique({
-      where: {
-        publicationId_actorId_operation_key: {
-          publicationId: m.publicationId,
-          actorId: m.userId,
-          operation: 'ACTIVATE',
-          key,
-        },
-      },
-      select: { id: true },
-    });
-    return saved !== null;
   }
 
   private async preloadLinks(publicationId: string, automationId: string) {

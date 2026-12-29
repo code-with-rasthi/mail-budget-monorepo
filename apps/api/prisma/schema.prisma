@@ -187,6 +187,11 @@ enum AutomationDeliveryState {
   UNKNOWN // may have been sent
 }
 
+enum AutomationTestTiming {
+  NOW // skips the waits
+  REAL_WAITS
+}
+
 enum AutomationUndoOperation {
   TURN_OFF_FINISH
   TURN_OFF_STOP
@@ -446,6 +451,7 @@ model PublicationMember {
 
   publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
   user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  automationTestRuns AutomationTestRun[]
 
   @@id([publicationId, userId])
   @@index([userId])
@@ -1792,6 +1798,7 @@ model Automation {
   enrollments           AutomationEnrollment[]
   confirmations         AutomationConfirmation[]
   undos                 AutomationUndo[]
+  testRuns              AutomationTestRun[]
 
   @@unique([publicationId, id])
   @@unique([publicationId, id, liveVersionId])
@@ -1912,7 +1919,8 @@ model AutomationEmailRevision {
   createdById   String?  @map("created_by_id") @db.Uuid // audit only, no FK
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  automation Automation @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction)
+  automation   Automation              @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction)
+  testMessages AutomationTestMessage[]
 
   @@unique([publicationId, automationId, stepId, id])
   @@unique([automationId, stepId, revision])
@@ -1987,6 +1995,53 @@ model AutomationUndo {
   @@index([publicationId, automationId, actorId, status, expiresAt])
   @@index([status, expiresAt])
   @@map("automation_undos")
+}
+
+/// A test of an automation's emails. It has nothing to do with readers, runs or counts. It goes when
+/// its requester leaves the team, and a few days after it finished.
+model AutomationTestRun {
+  id            String               @id @default(uuid(7)) @db.Uuid
+  publicationId String               @map("publication_id") @db.Uuid
+  automationId  String               @map("automation_id") @db.Uuid
+  requesterId   String               @map("requester_id") @db.Uuid
+  timing        AutomationTestTiming
+  nextAttemptAt DateTime?            @map("next_attempt_at") @db.Timestamptz(3) // null = finished
+  attempts      Int                  @default(0) // at the next message
+  leaseToken    String?              @map("lease_token") @db.Uuid
+  leasedUntil   DateTime?            @map("leased_until") @db.Timestamptz(3)
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  finishedAt    DateTime?            @map("finished_at") @db.Timestamptz(3)
+
+  automation Automation              @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_test_runs_automation_fkey")
+  requester  PublicationMember       @relation(fields: [publicationId, requesterId], references: [publicationId, userId], onDelete: Cascade, onUpdate: NoAction, map: "automation_test_runs_requester_fkey")
+  messages   AutomationTestMessage[]
+
+  @@index([publicationId, automationId])
+  @@index([publicationId, requesterId])
+  @@index([nextAttemptAt])
+  @@index([finishedAt])
+  @@map("automation_test_runs")
+}
+
+/// One email of a test to one address, with the content it had when the test started.
+model AutomationTestMessage {
+  id              String                  @id @default(uuid(7)) @db.Uuid
+  runId           String                  @map("run_id") @db.Uuid
+  position        Int // by path order of the emails, then by address
+  stepId          String                  @map("step_id") @db.VarChar(64)
+  emailRevisionId String                  @map("email_revision_id") @db.Uuid
+  email           String
+  dueAt           DateTime                @map("due_at") @db.Timestamptz(3)
+  state           AutomationDeliveryState @default(QUEUED)
+  failure         String?                 @db.VarChar(64) // a code, see TEST_FAILURES
+  sentAt          DateTime?               @map("sent_at") @db.Timestamptz(3)
+
+  run           AutomationTestRun       @relation(fields: [runId], references: [id], onDelete: Cascade)
+  emailRevision AutomationEmailRevision @relation(fields: [emailRevisionId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, position])
+  @@index([emailRevisionId])
+  @@map("automation_test_messages")
 }
 
 /// A durable, frozen set of subscribers queued for chunked enrollment (e.g. 30-day

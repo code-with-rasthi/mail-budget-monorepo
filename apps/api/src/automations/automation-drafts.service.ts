@@ -94,7 +94,7 @@ const withRevisions = (graph: WorkflowGraph, ids: ReadonlyMap<string, string | n
 });
 
 /** `prefix` is where the checked value sits in the request body. */
-const invalid = (code: string, issues: WorkflowIssue[], prefix: string, status = 400) =>
+export const invalid = (code: string, issues: WorkflowIssue[], prefix: string, status = 400) =>
   apiError(
     status,
     code,
@@ -436,11 +436,11 @@ export class AutomationDraftsService {
   }
 
   /** The draft and which emails are in it, without their designs, in the order of the steps. */
-  async forPreflight(publicationId: string, automationId: string, expectedRevision: number) {
-    const row = await this.find(this.prisma, publicationId, automationId);
+  async forPreflight(publicationId: string, automationId: string, expectedRevision: number, db: Tx = this.prisma) {
+    const row = await this.find(db, publicationId, automationId);
     requireRevision(row, expectedRevision, 'Load it again to check it.');
     const graph = graphOf(row);
-    const saved = await this.prisma.automationEmailRevision.findMany({
+    const saved = await db.automationEmailRevision.findMany({
       where: { id: { in: revisionIds(graph) }, publicationId, automationId: row.id },
       select: { id: true, stepId: true, source: true },
     });

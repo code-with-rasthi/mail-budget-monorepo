@@ -9,6 +9,12 @@ import { canonical } from '../templates/template-design.js';
 
 const KEY = /^[\x21-\x7e]{1,200}$/;
 
+/** Whether this request was done before, so that slow checks before `runCommand` can be skipped. */
+export async function isRepeated(prisma: PrismaService, m: Membership, operation: string, key = '') {
+  const id = { publicationId: m.publicationId, actorId: m.userId, operation, key };
+  return (await prisma.automationCommand.count({ where: id })) > 0;
+}
+
 async function reauthorize(
   tx: Prisma.TransactionClient,
   m: Membership,

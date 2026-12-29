@@ -13,6 +13,7 @@ import { AutomationLifecycleService } from './automation-lifecycle.service.js';
 import { AutomationPreflightService } from './automation-preflight.service.js';
 import { AutomationReadinessService } from './automation-readiness.service.js';
 import { AutomationSendingService } from './automation-sending.service.js';
+import { AutomationTestsService } from './automation-tests.service.js';
 import { AutomationsController } from './automations.controller.js';
 import { AUTOMATIONS_CLOCK, AutomationsService, ENABLED_TRIGGERS } from './automations.service.js';
 import { WorkflowLinksService } from './workflow-links.service.js';
@@ -33,6 +34,7 @@ import type { TriggerType } from './workflow.schemas.js';
     AutomationAdmissionService,
     AutomationExecutionService,
     AutomationSendingService,
+    AutomationTestsService,
     AutomationReadinessService,
     WorkflowLinksService,
     WorkflowReferencesService,

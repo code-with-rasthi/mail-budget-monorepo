@@ -37,6 +37,8 @@ import {
 } from './automation-lifecycle.schemas.js';
 import { AutomationLifecycleService } from './automation-lifecycle.service.js';
 import { AutomationPreflightService } from './automation-preflight.service.js';
+import { testAutomationSchema, type TestAutomationInput } from './automation-tests.schemas.js';
+import { AutomationTestsService } from './automation-tests.service.js';
 import { AutomationsService } from './automations.service.js';
 import { optionsQuerySchema, stepIdSchema, type OptionsQuery } from './workflow.schemas.js';
 
@@ -49,6 +51,7 @@ export class AutomationsController {
     private readonly preflights: AutomationPreflightService,
     private readonly activation: AutomationActivationService,
     private readonly lifecycle: AutomationLifecycleService,
+    private readonly tests: AutomationTestsService,
   ) {}
 
   @Get()
@@ -115,6 +118,28 @@ export class AutomationsController {
     @Body({ schema: preflightSchema }) body: PreflightInput,
   ) {
     return this.preflights.preflight(m, id, body);
+  }
+
+  @Post(':automationId/tests')
+  @HttpCode(202)
+  @LimitPerUser(5)
+  startTest(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body({ schema: testAutomationSchema }) body: TestAutomationInput,
+  ) {
+    return this.tests.start(m, id, key, body);
+  }
+
+  @Get(':automationId/tests/:runId')
+  @Header('Cache-Control', 'private, no-store')
+  getTest(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Param('runId', { schema: uuidParam }) runId: string,
+  ) {
+    return this.tests.get(m, id, runId);
   }
 
   @Post(':automationId/activate')

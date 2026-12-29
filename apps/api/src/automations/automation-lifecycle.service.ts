@@ -26,6 +26,7 @@ import {
 } from './automation-lifecycle.schemas.js';
 import { cancelOpenSteps, endRunsWithoutConsent } from './automation-reconciliation.js';
 import { lockAutomationRegistryExclusive } from './automation-registry-lock.js';
+import { stopTests } from './automation-tests.service.js';
 import { AUTOMATIONS_CLOCK } from './automations.service.js';
 import { WORKFLOW_DEFAULTS } from './workflow.schemas.js';
 
@@ -448,6 +449,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
             },
             select: { id: true, revision: true, deletedAt: true },
           });
+          await stopTests(tx, { automationId: row.id }, 'automation_deleted', now);
 
           const openGen = toFence.find((g) => g.closedAt === null) ?? null;
           const signupRouting =
