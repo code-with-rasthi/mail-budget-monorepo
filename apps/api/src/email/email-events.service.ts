@@ -10,8 +10,13 @@ import {
   SQSClient,
 } from '@aws-sdk/client-sqs';
 import { z } from 'zod';
+import {
+  recordFreeOpenThresholdSignals,
+  recordLinkClickSignals,
+} from '../automations/automation-engagement-triggers.js';
 import { DELIVERY_TAG, recordFeedback } from '../automations/automation-feedback.js';
 import { endRunsWithoutConsent } from '../automations/automation-reconciliation.js';
+import { lockAutomationRegistryShared } from '../automations/automation-registry-lock.js';
 import { errorName } from '../automations/automation-send-errors.js';
 import type { EmailEventType, Prisma } from '../generated/prisma/client.js';
 import { isMissingTable } from '../prisma/missing-table.js';
@@ -132,8 +137,11 @@ export class EmailEventsService
       select: {
         sendId: true,
         subscriberId: true,
+        sentAt: true,
         send: {
           select: {
+            publicationId: true,
+            postId: true,
             trackOpens: true,
             trackClicks: true,
             publication: {
@@ -164,17 +172,21 @@ export class EmailEventsService
       (delivery.send.trackClicks === false || tracking?.trackClicks === false)
     )
       return;
-    const { sendId, subscriberId } = delivery;
+    const { sendId, subscriberId, sentAt } = delivery;
+    const { publicationId, postId } = delivery.send;
     const { type, url, occurredAt } = observed(event, now);
     if (!type) return;
     const counter = COUNTERS[type];
     const subscriberStatus = suppression(event);
+    const triggersEngagement = sentAt !== null && (type === 'OPENED' || type === 'CLICKED');
     await this.prisma.$transaction(async (tx) => {
+      if (triggersEngagement) await lockAutomationRegistryShared(tx, publicationId);
       // Lock the subscriber before the delivery (matching bulk delete) so a
       // concurrent delete waits instead of deadlocking with the event insert.
-      const [subscriber] = subscriberStatus
-        ? await tx.$queryRaw<{ ok: number }[]>`SELECT 1 AS ok FROM subscribers WHERE id = ${subscriberId}::uuid FOR NO KEY UPDATE`
-        : await tx.$queryRaw<{ ok: number }[]>`SELECT 1 AS ok FROM subscribers WHERE id = ${subscriberId}::uuid FOR KEY SHARE`;
+      const [subscriber] =
+        subscriberStatus || triggersEngagement
+          ? await tx.$queryRaw<{ ok: number }[]>`SELECT 1 AS ok FROM subscribers WHERE id = ${subscriberId}::uuid FOR NO KEY UPDATE`
+          : await tx.$queryRaw<{ ok: number }[]>`SELECT 1 AS ok FROM subscribers WHERE id = ${subscriberId}::uuid FOR KEY SHARE`;
       if (!subscriber) return;
       // Serialize events for one recipient so counts stay unique per person.
       await tx.$queryRaw`SELECT 1 FROM email_deliveries WHERE send_id = ${sendId}::uuid AND subscriber_id = ${subscriberId}::uuid FOR UPDATE`;
@@ -219,6 +231,10 @@ export class EmailEventsService
           where: { id: sendId },
           data: { [counter]: { increment: 1 } },
         });
+      if (triggersEngagement && type === 'CLICKED' && url)
+        await recordLinkClickSignals(tx, { publicationId, subscriberId, url, occurredAt, source: { kind: 'NEWSLETTER', sendId, postId } });
+      if (triggersEngagement && type === 'OPENED')
+        await recordFreeOpenThresholdSignals(tx, { publicationId, subscriberId, sourceKind: 'NEWSLETTER', deliveryKey: sendId, occurredAt });
       if (subscriberStatus)
         await suppress(tx, subscriberId, subscriberStatus, now);
     });
@@ -228,13 +244,14 @@ export class EmailEventsService
   private async recordAutomation(event: SesEvent, messageId: string, now: Date) {
     if (!ACCEPTED_EVENTS.has(event.eventType ?? '')) return false;
     const tag = z.uuid().safeParse(event.mail?.tags?.[DELIVERY_TAG]?.[0]).data;
-    const select = { id: true, subscriberId: true };
+    const select = { id: true, publicationId: true, subscriberId: true };
     const delivery =
       (await this.prisma.automationDelivery.findUnique({ where: { messageId }, select })) ??
       (tag && (await this.prisma.automationDelivery.findUnique({ where: { id: tag }, select })));
     if (!delivery) return false;
     const status = suppression(event);
     await this.prisma.$transaction(async (tx) => {
+      await lockAutomationRegistryShared(tx, delivery.publicationId);
       const [reader] = await tx.$queryRaw<unknown[]>`
         SELECT 1 FROM subscribers WHERE id = ${delivery.subscriberId}::uuid FOR NO KEY UPDATE`;
       if (!reader) return;
