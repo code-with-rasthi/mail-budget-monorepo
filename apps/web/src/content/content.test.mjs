@@ -1006,6 +1006,23 @@ test("post dividers keep their label typography, line settings and four padding 
   assert.deepEqual(saved, draft);
 });
 
+test("article blocks with one padding number keep their HTML, and four sides work on the web and in email", () => {
+  const image = (style) => block("BodyImage", "photo", { src: "https://example.com/a.jpg", alt: "", style: { ...defaultBodyStyle, ...style } });
+  const render = (style, view) => renderBody({ root: { props: {} }, content: [image(style)] }, view).html;
+  assert.match(render({ padding: 16 }, "web"), /^<div style="padding:16px;background-color:/);
+  assert.match(render({ padding: 16, borderWidth: 2 }, "email"), /<td style="padding:16px;[^>]*><img [^>]*width="516"/);
+
+  const sides = { padding: 16, paddingLinked: false, paddingTop: 4, paddingRight: 40, paddingLeft: 10 };
+  assert.match(render(sides, "web"), /^<div style="padding:4px 40px 16px 10px;background-color:/);
+  assert.match(render({ ...sides, borderWidth: 2 }, "email"), /<td style="padding:4px 40px 16px 10px;[^>]*><img [^>]*width="498"/);
+  const rem = { paddingUnit: "rem", padding: 1, paddingLeft: 2 };
+  assert.match(render(rem, "email"), /padding:16px 16px 16px 32px;padding:1rem 1rem 1rem 2rem;[^>]*><img [^>]*width="504"/);
+  assert.match(render({ padding: 16, paddingTop: 900, paddingLeft: -5 }, "web"), /padding:80px 16px 16px 0px;/);
+
+  const nested = block("BodyContainer", "box", { style: { ...defaultBodyStyle, ...sides, padding: 0, paddingTop: 0 }, content: [image({ padding: 0 })] });
+  assert.match(renderBody({ root: { props: {} }, content: [nested] }, "email").html, /width="502"/);
+});
+
 test("Avenue shares its editable dividers and serif headings across email and web", async () => {
   const { avenueNewsletterTemplate: template } = await import("./avenue-newsletter.ts");
   const origin = "https://publication.example";

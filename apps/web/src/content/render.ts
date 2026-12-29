@@ -9,7 +9,7 @@ import { columnDeviceWidths, columnTrackStyles } from "../puck/shared/columns.ts
 import { localRasterImage } from "../puck/shared/image-crop.ts";
 import { templateWebImage } from "../lib/template-images.ts";
 import { dividerLabel, dividerLine, dividerPaint, type DividerPaint } from "../puck/shared/divider.ts";
-import { emailPadding, paddingDeclaration, paddingLimit, paddingNumber, PADDING_SIDES, safePaddingUnit } from "../puck/shared/padding.ts";
+import { emailPadding, hasPaddingSides, paddingDeclaration, paddingPixels, savedPadding } from "../puck/shared/padding.ts";
 import { emailColumnsTable, newsletterColumnSlots, newsletterColumnWidths } from "./columns.ts";
 import { postEmailImageWidth, postImageStyle } from "./post-image-style.ts";
 import { FIRST_NAME_PLACEHOLDER, FIRST_NAME_TAG, firstNameAttributes, firstNameFallback, firstNameMarkup, firstNameOwner } from "../puck/shared/first-name.ts";
@@ -92,7 +92,7 @@ export function normalizedBodyStyle(value: Partial<BodyStyle> = {}, heading?: Bo
     ...(borderWidth ? { borderWidth, borderColor: color(value.borderColor, "#E4D8D4") } : {}),
     fontSize: bounded(value.fontSize, heading ? BODY_HEADING_SIZES[heading] : defaultBodyStyle.fontSize, 10, 48),
     lineHeight: bounded(value.lineHeight, 1.7, 1, 3),
-    padding: bounded(value.padding, 12, 0, 80),
+    ...savedPadding(value, 12),
     gap: bounded(value.gap, 24, 0, 60),
     radius: bounded(value.radius, 8, 0, 40),
     align: ["left", "center", "right"].includes(value.align ?? "") ? value.align! : "left",
@@ -100,14 +100,8 @@ export function normalizedBodyStyle(value: Partial<BodyStyle> = {}, heading?: Bo
 }
 export function normalizedBodyDividerStyle(value: Partial<BodyStyle> = {}): BodyStyle {
   const style = normalizedBodyStyle(value);
-  const paddingUnit = safePaddingUnit(value?.paddingUnit);
-  const limit = paddingLimit(paddingUnit, true);
-  const padding = paddingNumber(value?.padding, Math.min(12, limit), limit);
   return {
-    ...style, ...dividerLine(value ?? {}), padding, paddingUnit, paddingLinked: value?.paddingLinked,
-    ...Object.fromEntries(PADDING_SIDES.map((side) => [
-      `padding${side}`, paddingNumber(value?.[`padding${side}`], padding, limit),
-    ])),
+    ...style, ...dividerLine(value ?? {}),
     borderWidth: Math.max(1, style.borderWidth ?? 1),
     borderColor: color(value?.borderColor, style.borderColor ?? "#dce5ef"),
   };
@@ -308,11 +302,13 @@ export function renderBody(
         const gradient = node.type === "BodyContainer" ? linearBackground(s) : undefined;
         const borderWidth = node.type === "BodyContainer" || node.type === "BodyImage" ? s.borderWidth ?? 0 : 0;
         const border = borderWidth ? `border:${borderWidth}px solid ${s.borderColor};` : "";
-        const padding = node.type === "BodyDivider"
+        // Posts saved with one padding number keep exactly the HTML they always had.
+        const padding = node.type === "BodyDivider" || hasPaddingSides(s)
           ? email ? emailPadding(s, available) : paddingDeclaration(s)
           : `padding:${s.padding}px;`;
         const surface = `${padding}background-color:${s.background};${gradient ? `background-image:${gradient};` : ""}${border}border-radius:${s.radius}px;${typography}`;
-        const inner = Math.max(24, available - (s.padding + borderWidth) * 2);
+        const inner = Math.max(24, available
+          - (paddingPixels(s, "Left", available) + paddingPixels(s, "Right", available) + borderWidth * 2));
         let html = "";
         const copyOptions = { email, baseUrl, resolveHref, personalize, linkColor, palette: appearance ?? emailAppearance,
           blockId: p.id, firstName: email ? theming.firstName : undefined };

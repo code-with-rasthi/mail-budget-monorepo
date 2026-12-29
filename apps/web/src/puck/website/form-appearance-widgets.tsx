@@ -5,12 +5,13 @@ import { buttonHoverPresentation } from "./button-style";
 import { siteFontStack } from "./site-appearance";
 import type { FormChoice } from "./builder-model";
 import type {
-  FormActionStyle,
   FormChipStyle,
   FormStepProgress,
   FormStepTextStyle,
+  normalizeFormAction,
   normalizeFormStepHeading,
 } from "./form-appearance";
+import { paddingShorthand } from "../shared/padding";
 import styles from "./builder-widgets.module.css";
 import buttonStyles from "./website-blocks.module.css";
 
@@ -143,7 +144,7 @@ export function FormStepButton({
   disabled: boolean;
   label: string;
   icon?: ButtonIconName;
-  style: FormActionStyle;
+  style: ReturnType<typeof normalizeFormAction>;
   inheritHover?: boolean;
   onClick?: () => void;
 }) {
@@ -154,8 +155,7 @@ export function FormStepButton({
     "--step-button-border": style.borderColor,
     "--step-button-border-width": `${style.borderWidth}px`,
     "--step-button-radius": `${style.radius}px`,
-    "--step-button-padding-x": `${style.paddingX}px`,
-    "--step-button-padding-y": `${style.paddingY}px`,
+    "--step-button-padding": paddingShorthand(style.sides),
     "--step-button-size": `${style.fontSize}px`,
     "--step-button-weight": style.fontWeight,
     ...hover.variables,

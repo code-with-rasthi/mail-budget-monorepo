@@ -273,7 +273,7 @@
   align-self: var(--button-align);
   width: var(--button-width);
   border: 0;
-  padding: var(--form-buttonPadding) calc(var(--form-buttonPadding) * 1.5);
+  padding: var(--form-button-space);
   border-radius: var(--form-buttonRadius);
   background: var(--form-buttonBackground);
   color: var(--form-buttonColor);
@@ -311,7 +311,7 @@
   max-width: 100%;
   border: var(--step-button-border-width) solid var(--step-button-border);
   border-radius: var(--step-button-radius);
-  padding: var(--step-button-padding-y) var(--step-button-padding-x);
+  padding: var(--step-button-padding);
   background: var(--step-button-background);
   color: var(--step-button-text);
   font: inherit;

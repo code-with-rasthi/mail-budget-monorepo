@@ -5,8 +5,10 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { websiteConfig } from "@/puck/website/config";
 import { WebsiteEnvironmentContext, useWebsiteEnvironment } from "@/puck/website/environment";
 import { BlockFrame } from "@/puck/website/widgets";
+import { paddingStyles } from "@/puck/shared/padding";
 import { SignInForm } from "@/sites/sign-in-form";
 import { InspectorHeader, InspectorSection } from "./inspector-section";
+import { PaddingControl } from "./padding-control";
 import { ColorField, Numeric } from "./style-inspector";
 import { SIGN_IN_FORM, modalAppearance, signInModalFromHeader, type ModalAppearance, type SignInFormProps } from "./sign-in-modal-model";
 import shell from "./editor-shell.module.css";
@@ -15,7 +17,7 @@ import styles from "./sign-in-modal.module.css";
 function panelStyle(style: ModalAppearance): CSSProperties {
   return {
     width: style.width,
-    padding: style.padding,
+    ...paddingStyles(style),
     background: style.background,
     border: `${style.borderWidth}px solid ${style.borderColor}`,
     borderRadius: style.radius,
@@ -142,7 +144,7 @@ export function ModalInspector({ appearance, saveLabel, onChange }: {
       <div className={shell.inspectorScroll}>
         <InspectorSection title="Layout" initiallyOpen>
           <Numeric label="Width" value={value.width} min={260} max={920} unit="px" onChange={(width) => onChange({ width })} />
-          <Numeric label="Padding" value={value.padding} min={0} max={80} unit="px" onChange={(padding) => onChange({ padding })} />
+          <PaddingControl value={value} pixelsOnly onChange={onChange} />
           <Numeric label="Gap between elements" value={value.gap} min={0} max={80} unit="px" onChange={(gap) => onChange({ gap })} />
         </InspectorSection>
         <InspectorSection title="Background and border" initiallyOpen>

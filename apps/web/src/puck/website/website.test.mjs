@@ -642,6 +642,7 @@ import {
   groupFormFields,
   defaultProcess,
   defaultProcessSteps,
+  formButtonPadding,
   normalizeFormTheme,
   normalizeProcess,
   validFormFields,
@@ -832,6 +833,20 @@ test("form appearance preserves stage-one defaults and normalizes authored style
   const progress = normalizeFormProgress({ mode: "segmented", placement: "below", thickness: 100 }, base);
   assert.equal(progress.placement, "below");
   assert.equal(progress.thickness, 18);
+});
+test("form buttons keep their saved shape until one of the four padding sides is changed", () => {
+  const button = (theme) => paddingShorthand(formButtonPadding(normalizeFormTheme(theme)));
+  const step = (theme, primary) => paddingShorthand(normalizeFormNavigation({ primary }, normalizeFormTheme(theme)).primary.sides);
+  assert.equal(button({}), "14px 21px 14px 21px");
+  assert.equal(button({ buttonPadding: 13 }), "13px 19.5px 13px 19.5px");
+  assert.equal(step({ buttonPadding: 13 }), "13px 19.5px 13px 19.5px");
+  assert.equal(step({}, { paddingX: 30, paddingY: 6 }), "6px 30px 6px 30px");
+  assert.equal(paddingShorthand(normalizeFormNavigation(undefined, defaultFormTheme).back.sides), "4px 0px 4px 0px");
+
+  const theme = { buttonPadding: 13, buttonSides: { paddingTop: 2, paddingRight: 30, paddingBottom: 8, paddingLeft: 900 } };
+  assert.equal(button(theme), "2px 30px 8px 80px");
+  assert.equal(step(theme), "2px 30px 8px 80px");
+  assert.equal(step(theme, { paddingX: 12 }), "2px 12px 8px 12px");
 });
 test("step headings are hidden by default and support independent title and description styles", () => {
   const defaults = normalizeFormStepHeading(undefined, defaultFormTheme);
@@ -1079,6 +1094,7 @@ import {
   resetPhoneMargin,
 } from "../shared/margin.ts";
 import {
+  paddingShorthand,
   changePadding,
   changePaddingUnit,
   paddingStyles,
