@@ -4,7 +4,10 @@ import { type MemberRole, type Prisma } from '../generated/prisma/client.js';
 import { hasPermission, permissionsFor } from '../access/permissions.js';
 import { AssetsService } from '../assets/assets.service.js';
 import { endPublicationRuns } from '../automations/automation-reconciliation.js';
-import { lockAutomationRegistryExclusive } from '../automations/automation-registry-lock.js';
+import {
+  lockAutomationRegistryExclusive,
+  withBoundedExclusiveRegistryLock,
+} from '../automations/automation-registry-lock.js';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -464,8 +467,7 @@ export class PublicationsService {
       welcomeEmailSubject: input.subject,
       welcomeEmailBody: input.body,
     };
-    return this.prisma.$transaction(async (tx) => {
-      await lockAutomationRegistryExclusive(tx, publicationId);
+    return withBoundedExclusiveRegistryLock(this.prisma, publicationId, async (tx) => {
       const current = await tx.emailSettings.findUnique({
         where: { publicationId },
         select: { welcomeEmailEnabled: true, welcomeEmailRevision: true },
@@ -497,8 +499,7 @@ export class PublicationsService {
 
   async saveWelcomeDesign(publicationId: string, { revision, design }: UpdateWelcomeDesign) {
     const subject = String(design.email.root.props.subject ?? '').trim();
-    return this.prisma.$transaction(async (tx) => {
-      await lockAutomationRegistryExclusive(tx, publicationId);
+    return withBoundedExclusiveRegistryLock(this.prisma, publicationId, async (tx) => {
       const current = await this.ensureWelcomeSettings(tx, publicationId);
       if (current.welcomeEmailEnabled) requireWelcomeContent(subject, designHasBody(design));
       const [updated] = await tx.emailSettings.updateManyAndReturn({
@@ -520,8 +521,7 @@ export class PublicationsService {
   }
 
   async setWelcomeEnabled(publicationId: string, enabled: boolean, revision?: number) {
-    return this.prisma.$transaction(async (tx) => {
-      await lockAutomationRegistryExclusive(tx, publicationId);
+    return withBoundedExclusiveRegistryLock(this.prisma, publicationId, async (tx) => {
       const current = await this.ensureWelcomeSettings(tx, publicationId);
       await assertWelcomeRevision(
         tx,

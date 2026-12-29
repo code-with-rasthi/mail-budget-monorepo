@@ -1,11 +1,26 @@
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
-import type { Prisma } from '../generated/prisma/client.js';
+import { lockAutomationRegistryShared } from '../automations/automation-registry-lock.js';
+import { recordSignals } from '../automations/automation-signals.js';
+import type {
+  Prisma,
+  ReaderSubscriptionStatus,
+  SubscriberStatus,
+} from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import {
+  markNewPaymentProblems,
+  paymentProblemSignalEvent,
+  paymentTierTransitions,
+  sameSubscriptionState,
+  withSameMillisecondRetry,
+} from './payment-problem.js';
 import { ENDED_STATUSES, tierFor } from './reader-subscription-state.js';
 import { StripeGateway, type StripeWebhookEvent } from './stripe-gateway.js';
 
 const DAY_MS = 24 * 60 * 60_000;
+/** Covers waiting behind a 50k segment refresh + bounded exclusive registry waiter. */
+export const PAYMENT_TX_OPTIONS = { maxWait: 10_000, timeout: 35_000 } as const;
 const SUBSCRIPTION_EVENTS = new Set([
   'checkout.session.completed',
   'customer.subscription.created',
@@ -15,12 +30,32 @@ const SUBSCRIPTION_EVENTS = new Set([
   'customer.subscription.resumed',
 ]);
 
+export type LockedSubscriberRow = {
+  id: string;
+  status: SubscriberStatus;
+  automationConsentEpoch: number;
+};
+
+/**
+ * Waits for other changes to this reader in canonical lock order (before reader_subscriptions
+ * and reader_payments). Null when the reader no longer exists.
+ */
+export async function lockSubscriberRow(
+  tx: Prisma.TransactionClient,
+  id: string,
+): Promise<LockedSubscriberRow | null> {
+  const [row] = await tx.$queryRaw<LockedSubscriberRow[]>`
+    SELECT id, status::text AS status, automation_consent_epoch AS "automationConsentEpoch"
+    FROM subscribers
+    WHERE id = ${id}::uuid
+    FOR NO KEY UPDATE
+  `;
+  return row ?? null;
+}
+
 /** Waits for other changes to this reader. False when the reader no longer exists. */
 export async function lockSubscriber(tx: Prisma.TransactionClient, id: string) {
-  const rows = await tx.$queryRaw<unknown[]>`
-    SELECT id FROM subscribers WHERE id = ${id}::uuid FOR UPDATE
-  `;
-  return rows.length > 0;
+  return (await lockSubscriberRow(tx, id)) !== null;
 }
 
 /** Keeps our copy of readers' subscriptions, and `Subscriber.tier`, equal to what Stripe says. */
@@ -30,6 +65,11 @@ export class ReaderSubscriptionsService {
     private readonly prisma: PrismaService,
     private readonly stripe: StripeGateway,
   ) {}
+
+  /** Separated so tests can exercise same-millisecond Stripe read ties deterministically. */
+  protected now(): Date {
+    return new Date();
+  }
 
   /** A subscription that has not ended, so the reader must not buy another one. */
   async hasRunning(db: Pick<Prisma.TransactionClient, 'readerSubscription'>, subscriberId: string) {
@@ -49,61 +89,165 @@ export class ReaderSubscriptionsService {
 
   /** Reads the subscription from Stripe now and saves it. Safe to repeat, in any order. */
   async sync(stripeAccountId: string, stripeSubscriptionId: string) {
-    const askedAt = new Date();
-    const answer = await this.stripe.readSubscription(stripeAccountId, stripeSubscriptionId);
-    if (!answer) return;
-    const { checkoutId, state } = answer;
-    const saved = await this.find(stripeSubscriptionId);
-    const checkout =
-      !saved && z.uuid().safeParse(checkoutId).success
-        ? await this.prisma.readerCheckout.findUnique({ where: { id: checkoutId! } })
-        : null;
-    // Another account can write anything in its own metadata; only the one we sent the reader to counts.
-    const origin = saved ?? checkout;
-    if (origin?.stripeAccountId !== stripeAccountId) return;
-
-    await this.prisma.$transaction(async (tx) => {
-      const subscriberId =
-        origin.subscriberId && (await lockSubscriber(tx, origin.subscriberId))
-          ? origin.subscriberId
+    await withSameMillisecondRetry(async () => {
+      const askedAt = this.now();
+      const answer = await this.stripe.readSubscription(stripeAccountId, stripeSubscriptionId);
+      if (!answer) return 'done';
+      const { checkoutId, state } = answer;
+      const saved = await this.find(stripeSubscriptionId);
+      const checkout =
+        !saved && z.uuid().safeParse(checkoutId).success
+          ? await this.prisma.readerCheckout.findUnique({ where: { id: checkoutId! } })
           : null;
-      const copy = { ...state, checkedAt: askedAt };
-      if (checkout) {
-        // Skipped when the same message, delivered twice, was saved while we waited.
-        await tx.readerSubscription.createMany({
-          data: {
-            ...copy,
-            publicationId: checkout.publicationId,
-            subscriberId,
-            planId: checkout.planId,
-            planName: checkout.planName,
-            stripeAccountId,
-            stripeSubscriptionId,
-            nextCheckAt: new Date(askedAt.getTime() + DAY_MS),
-          },
-          skipDuplicates: true,
+      // Another account can write anything in its own metadata; only the one we sent the reader to counts.
+      const origin = saved ?? checkout;
+      if (origin?.stripeAccountId !== stripeAccountId) return 'done';
+
+      return this.prisma.$transaction(async (tx) => {
+        await lockAutomationRegistryShared(tx, origin.publicationId);
+        const subscriber = origin.subscriberId
+          ? await lockSubscriberRow(tx, origin.subscriberId)
+          : null;
+        const subscriberId = subscriber?.id ?? null;
+
+        // Single entitlement snapshot before writing; `afterSubs` is derived from this plus
+        // the accepted change, and selected-plan signals use only `savedSub.planId` when non-null.
+        const beforeSubs = subscriberId
+          ? await tx.readerSubscription.findMany({
+              where: { subscriberId },
+              select: { id: true, planId: true, status: true },
+            })
+          : [];
+
+        const copy = { ...state, checkedAt: askedAt };
+        let savedSub:
+          | {
+              id: string;
+              planId: string | null;
+              status: ReaderSubscriptionStatus;
+              transitionSeq: number;
+            }
+          | undefined;
+        if (checkout) {
+          // Skipped when the same message, delivered twice, was saved while we waited.
+          const [created] = await tx.readerSubscription.createManyAndReturn({
+            data: {
+              ...copy,
+              publicationId: checkout.publicationId,
+              subscriberId,
+              planId: checkout.planId,
+              planName: checkout.planName,
+              stripeAccountId,
+              stripeSubscriptionId,
+              transitionSeq: 1,
+              nextCheckAt: new Date(askedAt.getTime() + DAY_MS),
+            },
+            skipDuplicates: true,
+            select: { id: true, planId: true, status: true, transitionSeq: true },
+          });
+          savedSub = created;
+          await tx.readerCheckout.updateMany({
+            where: { id: checkout.id, closedAt: null },
+            data: { closedAt: new Date() },
+          });
+        }
+        if (!savedSub) {
+          // Strictly newer answers only; same-millisecond ties with differing state re-read Stripe.
+          const [updated] = await tx.readerSubscription.updateManyAndReturn({
+            where: { stripeSubscriptionId, checkedAt: { lt: askedAt } },
+            data: { ...copy, transitionSeq: { increment: 1 } },
+            select: { id: true, planId: true, status: true, transitionSeq: true },
+          });
+          savedSub = updated;
+        }
+        if (!savedSub) {
+          const stored = await tx.readerSubscription.findUnique({
+            where: { stripeSubscriptionId },
+            select: {
+              checkedAt: true,
+              stripeCustomerId: true,
+              billingPeriod: true,
+              priceCents: true,
+              currency: true,
+              status: true,
+              trialEndsAt: true,
+              currentPeriodEnd: true,
+              cancelAtPeriodEnd: true,
+              cancelsAt: true,
+              endedAt: true,
+            },
+          });
+          if (
+            stored &&
+            stored.checkedAt.getTime() === askedAt.getTime() &&
+            !sameSubscriptionState(stored, state)
+          ) {
+            return 'retry' as const;
+          }
+          return 'done' as const;
+        }
+
+        const occurredAt = new Date();
+        // Mark newly qualifying failed-card invoices even if no automation matches or the reader is inactive.
+        const newlyMarkedPayments =
+          savedSub.status === 'PAST_DUE'
+            ? await markNewPaymentProblems(tx, {
+                publicationId: origin.publicationId,
+                subscriptionId: savedSub.id,
+                markedAt: occurredAt,
+              })
+            : [];
+
+        if (!subscriberId || !subscriber) return 'done' as const;
+
+        const afterSubs = beforeSubs.some((s) => s.id === savedSub.id)
+          ? beforeSubs.map((s) =>
+              s.id === savedSub.id
+                ? { ...s, planId: savedSub.planId, status: savedSub.status }
+                : s,
+            )
+          : [
+              ...beforeSubs,
+              { id: savedSub.id, planId: savedSub.planId, status: savedSub.status },
+            ];
+        const tier = tierFor(afterSubs.map(({ status }) => status));
+        // Only the tier: paying says nothing about wanting emails.
+        await tx.subscriber.updateMany({
+          where: { id: subscriberId, tier: { not: tier } },
+          data: { tier },
         });
-        await tx.readerCheckout.updateMany({
-          where: { id: checkout.id, closedAt: null },
-          data: { closedAt: new Date() },
-        });
-      }
-      // An answer to an earlier question never replaces a later one.
-      await tx.readerSubscription.updateMany({
-        where: { stripeSubscriptionId, checkedAt: { lte: askedAt } },
-        data: copy,
-      });
-      if (!subscriberId) return;
-      const all = await tx.readerSubscription.findMany({
-        where: { subscriberId },
-        select: { status: true },
-      });
-      const tier = tierFor(all.map(({ status }) => status));
-      // Only the tier: paying says nothing about wanting emails.
-      await tx.subscriber.updateMany({
-        where: { id: subscriberId, tier: { not: tier } },
-        data: { tier },
-      });
+
+        if (subscriber.status !== 'ACTIVE') return 'done' as const;
+
+        const transitions = paymentTierTransitions(beforeSubs, afterSubs, savedSub.planId);
+        for (const { triggerType, planId } of transitions) {
+          await recordSignals(tx, {
+            publicationId: origin.publicationId,
+            triggerType,
+            triggerResourceId: planId,
+            events: [
+              {
+                eventKey: `${triggerType.toLowerCase()}:${savedSub.id}:${planId ?? 'any'}:${savedSub.transitionSeq}`,
+                subscriberId,
+                consentEpoch: subscriber.automationConsentEpoch,
+                occurredAt,
+              },
+            ],
+          });
+        }
+
+        if (newlyMarkedPayments.length) {
+          await recordSignals(tx, {
+            publicationId: origin.publicationId,
+            triggerType: 'PAYMENT_PROBLEM',
+            triggerResourceId: null,
+            events: newlyMarkedPayments.map((paymentId) =>
+              paymentProblemSignalEvent(paymentId, subscriber, occurredAt),
+            ),
+          });
+        }
+        return 'done' as const;
+      }, PAYMENT_TX_OPTIONS);
     });
   }
 

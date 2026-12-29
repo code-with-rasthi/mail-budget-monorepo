@@ -45,7 +45,9 @@ export async function initializeStaticSegments(
             where: { ...UNINITIALIZED, publicationId, id },
           }));
         if (!eligible) return null;
-        const { segment } = await membership.calculate(tx, locked);
+        const { segment } = await membership.calculate(tx, locked, {
+          emitSignals: false,
+        });
         return segment._count.members;
       });
       log(
