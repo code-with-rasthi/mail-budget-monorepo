@@ -1,0 +1,181 @@
+import { randomUUID } from 'node:crypto';
+import type { Prisma } from '../generated/prisma/client.js';
+import {
+  isFailedCardInvoice,
+  isPaymentProblemUnresolved,
+  paymentProblemSignalEvent,
+  paymentTierTransitions,
+} from './payment-problem.js';
+
+const PLAN_A = '01900000-0000-7000-8000-00000000000a';
+const PLAN_B = '01900000-0000-7000-8000-00000000000b';
+
+describe('paymentTierTransitions', () => {
+  it('starts paying on first trialing or active subscription for both any-plan and selected plan', () => {
+    expect(paymentTierTransitions([], [{ planId: PLAN_A, status: 'TRIALING' }])).toEqual([
+      { triggerType: 'STARTS_PAYING', planId: null },
+      { triggerType: 'STARTS_PAYING', planId: PLAN_A },
+    ]);
+    expect(
+      paymentTierTransitions(
+        [{ planId: PLAN_A, status: 'INCOMPLETE' }],
+        [{ planId: PLAN_A, status: 'ACTIVE' }],
+      ),
+    ).toEqual([
+      { triggerType: 'STARTS_PAYING', planId: null },
+      { triggerType: 'STARTS_PAYING', planId: PLAN_A },
+    ]);
+  });
+
+  it('does not fire on trial-to-active, active-to-past-due, incomplete-to-expired, or scheduled cancellation', () => {
+    expect(
+      paymentTierTransitions(
+        [{ planId: PLAN_A, status: 'TRIALING' }],
+        [{ planId: PLAN_A, status: 'ACTIVE' }],
+      ),
+    ).toEqual([]);
+    expect(
+      paymentTierTransitions(
+        [{ planId: PLAN_A, status: 'ACTIVE' }],
+        [{ planId: PLAN_A, status: 'PAST_DUE' }],
+      ),
+    ).toEqual([]);
+    expect(
+      paymentTierTransitions(
+        [{ planId: PLAN_A, status: 'ACTIVE' }],
+        [{ planId: PLAN_A, status: 'ACTIVE' }],
+      ),
+    ).toEqual([]);
+    expect(
+      paymentTierTransitions(
+        [{ planId: PLAN_A, status: 'INCOMPLETE' }],
+        [{ planId: PLAN_A, status: 'INCOMPLETE_EXPIRED' }],
+      ),
+    ).toEqual([]);
+  });
+
+  it('stops paying when the last paid subscription becomes canceled, unpaid or paused', () => {
+    for (const ended of ['CANCELED', 'UNPAID', 'PAUSED'] as const) {
+      expect(
+        paymentTierTransitions(
+          [{ planId: PLAN_A, status: 'PAST_DUE' }],
+          [{ planId: PLAN_A, status: ended }],
+        ),
+      ).toEqual([
+        { triggerType: 'STOPS_PAYING', planId: null },
+        { triggerType: 'STOPS_PAYING', planId: PLAN_A },
+      ]);
+    }
+  });
+
+  it('handles overlapping subscriptions on the same or different plans', () => {
+    // Two subscriptions on Plan A: ending one leaves both any-plan and Plan A paid.
+    expect(
+      paymentTierTransitions(
+        [
+          { planId: PLAN_A, status: 'ACTIVE' },
+          { planId: PLAN_A, status: 'ACTIVE' },
+        ],
+        [
+          { planId: PLAN_A, status: 'CANCELED' },
+          { planId: PLAN_A, status: 'ACTIVE' },
+        ],
+      ),
+    ).toEqual([]);
+
+    // Plan A + Plan B overlapping: canceling Plan A stops Plan A only, not any-plan.
+    expect(
+      paymentTierTransitions(
+        [
+          { planId: PLAN_A, status: 'ACTIVE' },
+          { planId: PLAN_B, status: 'ACTIVE' },
+        ],
+        [
+          { planId: PLAN_A, status: 'CANCELED' },
+          { planId: PLAN_B, status: 'ACTIVE' },
+        ],
+      ),
+    ).toEqual([{ triggerType: 'STOPS_PAYING', planId: PLAN_A }]);
+  });
+
+  it('handles upgrades between plans without firing any-plan triggers', () => {
+    // Step 1: starts Plan B while Plan A is still active.
+    expect(
+      paymentTierTransitions(
+        [{ planId: PLAN_A, status: 'ACTIVE' }],
+        [
+          { planId: PLAN_A, status: 'ACTIVE' },
+          { planId: PLAN_B, status: 'ACTIVE' },
+        ],
+      ),
+    ).toEqual([{ triggerType: 'STARTS_PAYING', planId: PLAN_B }]);
+
+    // Direct in-place switch from Plan A to Plan B.
+    expect(
+      paymentTierTransitions(
+        [{ planId: PLAN_A, status: 'ACTIVE' }],
+        [{ planId: PLAN_B, status: 'ACTIVE' }],
+      ),
+    ).toEqual([
+      { triggerType: 'STOPS_PAYING', planId: PLAN_A },
+      { triggerType: 'STARTS_PAYING', planId: PLAN_B },
+    ]);
+  });
+
+  it('still emits any-plan transitions when planId is null (deleted plan)', () => {
+    expect(paymentTierTransitions([], [{ planId: null, status: 'ACTIVE' }])).toEqual([
+      { triggerType: 'STARTS_PAYING', planId: null },
+    ]);
+    expect(
+      paymentTierTransitions(
+        [{ planId: null, status: 'ACTIVE' }],
+        [{ planId: null, status: 'CANCELED' }],
+      ),
+    ).toEqual([{ triggerType: 'STOPS_PAYING', planId: null }]);
+  });
+});
+
+describe('payment problem helpers', () => {
+  it('matches only OPEN invoices with attemptCount > 0', () => {
+    expect(isFailedCardInvoice({ status: 'OPEN', attemptCount: 0 })).toBe(false);
+    expect(isFailedCardInvoice({ status: 'OPEN', attemptCount: 1 })).toBe(true);
+    expect(isFailedCardInvoice({ status: 'OPEN', attemptCount: 3 })).toBe(true);
+    expect(isFailedCardInvoice({ status: 'PAID', attemptCount: 1 })).toBe(false);
+    expect(isFailedCardInvoice({ status: 'VOID', attemptCount: 1 })).toBe(false);
+    expect(isFailedCardInvoice({ status: 'UNCOLLECTIBLE', attemptCount: 2 })).toBe(false);
+  });
+
+  it('builds a payment-problem signal without amounts, currency or Stripe IDs', () => {
+    const paymentId = randomUUID();
+    const subscriberId = randomUUID();
+    const occurredAt = new Date('2026-06-01T12:00:00Z');
+    const event = paymentProblemSignalEvent(
+      paymentId,
+      { id: subscriberId, automationConsentEpoch: 2 },
+      occurredAt,
+    );
+    expect(event).toEqual({
+      eventKey: `payment_problem:${paymentId}`,
+      subscriberId,
+      consentEpoch: 2,
+      occurredAt,
+      context: { paymentId },
+    });
+  });
+
+  it('returns false without querying when given malformed UUIDs', async () => {
+    const findFirst = vi.fn();
+    const db = { readerPayment: { findFirst } } as unknown as Pick<
+      Prisma.TransactionClient,
+      'readerPayment'
+    >;
+    expect(
+      await isPaymentProblemUnresolved(db, {
+        publicationId: randomUUID(),
+        subscriberId: randomUUID(),
+        paymentId: 'not-a-uuid',
+      }),
+    ).toBe(false);
+    expect(findFirst).not.toHaveBeenCalled();
+  });
+});
