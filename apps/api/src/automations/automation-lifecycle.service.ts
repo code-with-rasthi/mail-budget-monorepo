@@ -17,9 +17,9 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { contended } from '../segments/segment-errors.js';
 import { runCommand } from './automation-commands.js';
 import { activeSignupAutomations } from './automation-confirmations.js';
-import { invalidateFormProofs, isFormOffReason } from './automation-form-trigger.js';
 import { estimateDrainLastDueAt } from './automation-drain-estimate.js';
 import { AUTOMATION_SELECT, AutomationDraftsService, requireRevision } from './automation-drafts.service.js';
+import { invalidateFormProofs, isFormConfirmationReady, isFormOffReason } from './automation-form-trigger.js';
 import {
   parseIfMatchRevision,
   type TurnOffAutomationInput,
@@ -28,7 +28,8 @@ import {
 import { cancelOpenSteps, endRunsWithoutConsent } from './automation-reconciliation.js';
 import { lockAutomationRegistryExclusive } from './automation-registry-lock.js';
 import { AUTOMATIONS_CLOCK } from './automations.service.js';
-import { WORKFLOW_DEFAULTS } from './workflow.schemas.js';
+import { formReferenceIssues } from './workflow-references.service.js';
+import { WORKFLOW_DEFAULTS, type WorkflowGraph } from './workflow.schemas.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -577,6 +578,34 @@ export class AutomationLifecycleService implements OnModuleDestroy {
             throw apiError(409, 'undo_conflict', 'This automation changed after it was turned off');
 
           const snapshot = undoRow.snapshot as unknown as UndoSnapshot;
+          if (snapshot.state === 'ON' && snapshot.liveVersionId) {
+            const version = await tx.automationVersion.findFirstOrThrow({
+              where: { id: snapshot.liveVersionId, publicationId: m.publicationId, automationId: row.id },
+              select: { graph: true },
+            });
+            const { trigger } = version.graph as unknown as WorkflowGraph;
+            if (trigger.type === 'FORM_SUBMITTED') {
+              if (!trigger.formId || !trigger.emailFieldId || !trigger.consentFieldId)
+                throw apiError(409, 'undo_conflict', 'This change cannot be undone. The form binding is incomplete.');
+              await tx.$queryRaw`
+                SELECT id FROM forms
+                WHERE publication_id = ${m.publicationId}::uuid AND id = ${trigger.formId}::uuid
+                FOR SHARE NOWAIT`;
+              const issues = [
+                ...(await formReferenceIssues(tx, m.publicationId, trigger)),
+                ...(isFormConfirmationReady(this.config)
+                  ? []
+                  : [{
+                      code: 'form_identity_unavailable',
+                      stepId: null,
+                      path: 'trigger',
+                      message: 'Form-triggered automations require reader verification, which is not enabled yet.',
+                    }]),
+              ];
+              if (issues.length)
+                throw apiError(409, 'undo_conflict', `This change cannot be undone. ${issues[0].message}`, undefined, { issues });
+            }
+          }
           if (snapshot.state === 'ON' && snapshot.openGeneration?.triggerType === 'SIGNUP') {
             await tx.$queryRaw`
               SELECT publication_id FROM email_settings
@@ -719,7 +748,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
           let newGen: { id: string; generation: number; openedAt: Date } | null = null;
           if (snapshot.state === 'ON' && snapshot.openGeneration) {
             const lastGen = await tx.automationActivationGeneration.aggregate({
-              where: { automationId: row.id },
+              where: { publicationId: m.publicationId, automationId: row.id },
               _max: { generation: true },
             });
             newGen = await tx.automationActivationGeneration.create({

@@ -293,6 +293,7 @@ Email workflows. What exists so far: the catalog, drafts, their emails, copies, 
 | `POST /:id/turn-off`                                        | `publication.update` + `posts.publish` | Turn off (`FINISH` or `STOP`). Returns inside count, estimate (if predictable) and 30 s undo token. Needs `Idempotency-Key` |
 | `DELETE /:id`                                               | `publication.update` (`+ posts.publish` when `ON`) | Soft-delete with `If-Match` revision, fence active runs like `STOP`, return 30 s undo token. Needs `Idempotency-Key` |
 | `POST /:id/undo`                                            | Original op permissions (actor only) | Undo a recent `FINISH`, `STOP` or `DELETE` within 30 s. Needs `Idempotency-Key` |
+| `POST /:id/repair-form`                                     | `publication.update` + `posts.publish` | Replace an unavailable form binding and turn the automation on. Needs `Idempotency-Key` |
 | `GET /:id/operations/:operationId`                          | Original op permission (requester only) | Batch status, counts, skipped by reason and failure summary              |
 | `POST /:id/copy`                                            | `publication.update`              | A separate automation with its own emails. Needs `Idempotency-Key`           |
 
@@ -573,6 +574,25 @@ All four write `automation_signals`. Admission rechecks consent, audience, gener
 **Reading the events queue.** With SES, the consumer saves in `email_event_reading` when it last found its queue empty, at most once a minute, and not within five minutes of an event that failed. `QUIET` scans wait, five minutes at a time, until that is less than five minutes ago. If the queue wasn't empty for longer than it keeps messages (4 days, see `infra/lib/email-stack.ts`), the N days start again. Without SES in development and in tests there is nothing to wait for. Where events can't be received at all, the catalog and preflight report `tracking_unavailable` for the three triggers that need them; preflight reports `open_tracking_off` and `click_tracking_off` when the publication turned tracking off.
 
 **Scans.** The worker checks for due date scans once a minute. `AutomationScanService.runPass` keeps one row in `automation_trigger_scans` per open `QUIET` or `SPECIAL_DATE` generation. It catches up missed days one at a time, 1,000 readers per transaction, with a 2-minute lease. A day is finished in the time zone it started with. A chunk that fails is tried again from there after 15 s, 1, 5 and then 30 minutes. A scan of 50,000 readers takes about 5 seconds.
+
+### Repairing a form trigger
+
+`POST /v1/publications/:publicationId/automations/:automationId/repair-form` requires `publication.update`, `posts.publish` and an `Idempotency-Key`. It is available when the automation is off because its published form binding became unavailable. The detail view exposes the cause in `attentionReason` and includes `REPAIR_FORM` in `allowedCommands` when the draft still matches the published workflow.
+
+```json
+{
+  "expectedRevision": 12,
+  "formId": "00000000-0000-4000-8000-000000000001",
+  "emailFieldId": "f_email",
+  "consentFieldId": "f_consent"
+}
+```
+
+Choose a live form in this publication or remap fields on the original form after publishing its updated definition. Repair checks the live email field, opt-in checkbox and reader verification configuration. It rechecks workflow and sending readiness through activation and serializes with website changes using the same bounded registry lock. It publishes a new version with the repaired trigger and opens a fresh generation in one transaction. The `200 OK` response has the activation shape with `audience: "FUTURE"` and `batchId: null`. The name, history and totals carry forward, and draining readers finish on their original version. Submissions made while the automation was off stay out of the new generation.
+
+Repair returns `409 unpublished_changes` if the draft differs from the published workflow, `409 form_repair_not_available` for an ineligible state, and `404 form_not_found` for an unknown form or one outside the publication. Invalid live fields, identity settings and other readiness problems return `422 automation_not_ready` with `details.issues`. Changes to the publication name, logo or mailing address during rendering return `409 preflight_stale`. The normal `409 version_conflict`, `409 idempotency_mismatch` and `409 busy` rules apply.
+
+Undo of a turn-off or delete that would restore a form-triggered automation to `ON` checks the published form, its current field mapping and reader verification readiness under the same registry lock. If the form, fields or verification setup are unusable, undo returns `409 undo_conflict` with the reason and leaves the undo token available until it expires. Undoing a `STOP` or `DELETE` of an automation that was already `OFF` restores it to `OFF` without reopening form admission.
 
 ## External sharing references
 

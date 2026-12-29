@@ -7,14 +7,16 @@ import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { disableLegacyWelcomeEmail } from '../publications/publications.service.js';
 import { contended } from '../segments/segment-errors.js';
+import { canonical } from '../templates/template-design.js';
 import { insertRecentBackfillMembers } from './automation-audience.js';
 import { runCommand } from './automation-commands.js';
 import { requireConfirmation, stale } from './automation-confirmations.js';
 import type { ActivateAutomationInput } from './automation-drafts.schemas.js';
 import { AUTOMATION_SELECT, AutomationDraftsService, requireRevision } from './automation-drafts.service.js';
-import { linksFromDesign } from './automation-email-checks.service.js';
+import { AutomationEmailChecksService, linksFromDesign } from './automation-email-checks.service.js';
+import { repairFormGraph, unavailableFormGraph, type RepairFormInput } from './automation-form-repair.js';
 import { finalizePendingCancelsInTx } from './automation-lifecycle.service.js';
-import { AutomationReadinessService } from './automation-readiness.service.js';
+import { AutomationReadinessService, renderInputs } from './automation-readiness.service.js';
 import {
   lockAutomationRegistryExclusive,
   MAX_REGISTRY_LOCK_WAIT_MS,
@@ -24,10 +26,14 @@ import {
 } from './automation-registry-lock.js';
 import { AUTOMATIONS_CLOCK } from './automations.service.js';
 import type { StepLink } from './workflow-links.service.js';
-import { validatePublishWorkflow, workflowIssue } from './workflow-validation.js';
+import { validatePublishWorkflow, workflowIssue, type WorkflowIssue } from './workflow-validation.js';
 import type { WorkflowGraph, WorkflowTrigger } from './workflow.schemas.js';
 
 type Tx = Prisma.TransactionClient;
+type TurnOnInput =
+  | ({ operation: 'ACTIVATE' } & ActivateAutomationInput)
+  | ({ operation: 'REPAIR_FORM'; audience: 'FUTURE' } & RepairFormInput);
+type RepairContent = { digest: string; issues: WorkflowIssue[]; links: StepLink[] };
 
 /** Designs read into memory per batch outside the exclusive lock. */
 const DESIGN_BATCH = 5;
@@ -114,33 +120,44 @@ export class AutomationActivationService {
     private readonly prisma: PrismaService,
     private readonly drafts: AutomationDraftsService,
     private readonly readiness: AutomationReadinessService,
+    private readonly emailChecks: AutomationEmailChecksService,
     @Inject(AUTOMATIONS_CLOCK) private readonly now: () => Date,
   ) {}
 
-  async activate(m: Membership, automationId: string, key: string | undefined, input: ActivateAutomationInput) {
+  activate(m: Membership, automationId: string, key: string | undefined, input: ActivateAutomationInput) {
+    return this.turnOn(m, automationId, key, { ...input, operation: 'ACTIVATE' });
+  }
+
+  repairForm(m: Membership, automationId: string, key: string | undefined, input: RepairFormInput) {
+    return this.turnOn(m, automationId, key, { ...input, operation: 'REPAIR_FORM', audience: 'FUTURE' });
+  }
+
+  private async turnOn(m: Membership, automationId: string, key: string | undefined, input: TurnOnInput) {
     if (!hasPermission(m.role, 'posts.publish'))
       throw apiError(403, 'forbidden', 'Your role in this publication does not allow turning automations on');
 
     const { publicationId } = m;
+    const { operation, audience, ...fields } = input;
     const request = {
       automationId: automationId.toLowerCase(),
-      expectedRevision: input.expectedRevision,
-      confirmationId: input.confirmationId,
-      audience: input.audience,
-      welcomePolicy: input.welcomePolicy ?? null,
+      ...fields,
+      ...(input.operation === 'ACTIVATE' ? { audience, welcomePolicy: input.welcomePolicy ?? null } : {}),
     };
 
-    // Load immutable email designs and extract links in bounded batches OUTSIDE the
-    // exclusive lock, skipping preload if this Idempotency-Key already committed.
-    const preloadedLinks = !(await this.hasCommittedCommand(m, key))
+    const validKey = Boolean(key && /^[\x21-\x7e]{1,200}$/.test(key));
+    const replay = validKey && (await this.hasCommittedCommand(m, operation, key));
+    const preloadedLinks = validKey && !replay && operation === 'ACTIVATE'
       ? await this.preloadLinks(publicationId, automationId)
-      : new Map<string, { stepId: string; links: StepLink[] }>();
+      : null;
+    const repairContent = validKey && !replay && operation === 'REPAIR_FORM'
+      ? await this.preloadRepairContent(publicationId, automationId, input.expectedRevision)
+      : null;
 
     const deadline = Date.now() + MAX_REGISTRY_LOCK_WAIT_MS;
     for (let attempt = 0; ; attempt += 1) {
       const remainingMs = Math.max(100, Math.min(REGISTRY_LOCK_TIMEOUT_MS, deadline - Date.now()));
       try {
-        return await this.activateOnce(m, automationId, key, input, request, preloadedLinks, remainingMs);
+        return await this.activateOnce(m, automationId, key, input, request, preloadedLinks, repairContent, remainingMs);
       } catch (err) {
         if (!contended(err)) throw err;
         const delay = REGISTRY_LOCK_RETRY_DELAYS[attempt];
@@ -154,16 +171,18 @@ export class AutomationActivationService {
     m: Membership,
     automationId: string,
     key: string | undefined,
-    input: ActivateAutomationInput,
+    input: TurnOnInput,
     request: Record<string, unknown>,
-    preloadedLinks: ReadonlyMap<string, { stepId: string; links: StepLink[] }>,
+    preloadedLinks: ReadonlyMap<string, { stepId: string; links: StepLink[] }> | null,
+    repairContent: RepairContent | null,
     registryLockTimeoutMs: number,
   ) {
     const { publicationId } = m;
+    const repair = input.operation === 'REPAIR_FORM';
     return runCommand(
       this.prisma,
       m,
-      { operation: 'ACTIVATE', key, request, permissions: ACTIVATE_PERMISSIONS },
+      { operation: input.operation, key, request, permissions: ACTIVATE_PERMISSIONS },
       async (tx) => {
         // 1. Bounded wait on the per-publication registry lock (~3s ceiling within the total
         // retry budget), then tighten lock_timeout to 250ms plus NOWAIT on explicit row locks
@@ -193,13 +212,16 @@ export class AutomationActivationService {
 
         const row = await tx.automation.findFirst({
           where: { id: automationId, publicationId, deletedAt: null },
-          select: { id: true, state: true, revision: true, draftGraph: true, firstActivatedAt: true },
+          select: {
+            id: true, state: true, revision: true, draftGraph: true, firstActivatedAt: true,
+            offReason: true, liveVersion: { select: { graph: true } },
+          },
         });
         if (!row) throw apiError(404, 'automation_not_found', 'Automation not found');
-        requireRevision(row, input.expectedRevision, 'Load it again before turning it on.');
-        if (row.state === 'ON') throw apiError(409, 'already_on', 'This automation is already on');
+        requireRevision(row, input.expectedRevision, repair ? 'Load it again before repairing the form.' : 'Load it again before turning it on.');
+        if (!repair && row.state === 'ON') throw apiError(409, 'already_on', 'This automation is already on');
 
-        const graph = row.draftGraph as unknown as WorkflowGraph;
+        const graph = repair ? repairFormGraph(row, input) : row.draftGraph as unknown as WorkflowGraph;
         if (input.audience === 'INCLUDE_LAST_30_DAYS' && graph.trigger.type !== 'SIGNUP')
           throw apiError(
             422,
@@ -227,10 +249,10 @@ export class AutomationActivationService {
 
         // Never load design JSONB under the exclusive lock: if preloaded revisions do not
         // match the locked automation, refuse with 409 version_conflict.
-        const links: StepLink[] = [];
-        for (const step of emailSteps) {
+        const links: StepLink[] = [...(repairContent?.links ?? [])];
+        for (const step of repair ? [] : emailSteps) {
           if (!step.emailRevisionId || revStepById.get(step.emailRevisionId) !== step.id) continue;
-          const preloaded = preloadedLinks.get(step.emailRevisionId);
+          const preloaded = preloadedLinks?.get(step.emailRevisionId);
           if (!preloaded || preloaded.stepId !== step.id) {
             throw apiError(
               409,
@@ -245,14 +267,17 @@ export class AutomationActivationService {
 
         // Lock all mutable rows read by confirmation and readiness with NOWAIT before checking,
         // and hold these locks until commit so no dependency can change mid-activation.
-        const requestedPolicy = input.welcomePolicy ?? null;
+        const requestedPolicy = !repair ? input.welcomePolicy ?? null : null;
         await this.lockMutableDependencies(tx, publicationId, graph, links);
+
+        if (repair && (!repairContent || repairContent.digest !== (await renderInputs(tx, publicationId)).digest))
+          throw stale('Your publication’s name, logo or address changed during the check. Try again.');
 
         const now = this.now();
         // Skip the duplicate recent-signup scan on INCLUDE_LAST_30_DAYS because
         // insertRecentBackfillMembers verifies the exact digest, counts and post-cutoff
         // signups from the same statement snapshot in this transaction (rolling back on drift).
-        const confirmation = await requireConfirmation(
+        const confirmation = repair ? null : await requireConfirmation(
           tx,
           liveMember,
           row.id,
@@ -266,7 +291,7 @@ export class AutomationActivationService {
           now,
         );
 
-        const hasWelcomeConflict = graph.trigger.type === 'SIGNUP' && confirmation.welcomeEnabled;
+        const hasWelcomeConflict = graph.trigger.type === 'SIGNUP' && confirmation?.welcomeEnabled;
         if (hasWelcomeConflict && !requestedPolicy)
           throw apiError(
             422,
@@ -284,7 +309,9 @@ export class AutomationActivationService {
 
         const publishIssues = validatePublishWorkflow(graph).issues;
         const liveIssues = (await this.readiness.check(tx, publicationId, graph, links)).issues;
-        const issues = [...publishIssues, ...missingRevIssues, ...liveIssues];
+        if (repair && liveIssues.some(({ code }) => code === 'form_not_found'))
+          throw apiError(404, 'form_not_found', 'Form not found');
+        const issues = [...publishIssues, ...missingRevIssues, ...liveIssues, ...(repairContent?.issues ?? [])];
         if (issues.length)
           throw apiError(
             422,
@@ -294,8 +321,8 @@ export class AutomationActivationService {
             { issues },
           );
 
-        const lastVersion = await tx.automationVersion.aggregate({ where: { automationId: row.id }, _max: { number: true } });
-        const lastGen = await tx.automationActivationGeneration.aggregate({ where: { automationId: row.id }, _max: { generation: true } });
+        const lastVersion = await tx.automationVersion.aggregate({ where: { publicationId, automationId: row.id }, _max: { number: true } });
+        const lastGen = await tx.automationActivationGeneration.aggregate({ where: { publicationId, automationId: row.id }, _max: { generation: true } });
         const triggerResourceId = triggerResourceIdOf(graph.trigger);
 
         // Permanently finalize any prior STOP undo window so turning on again never releases old stopped work.
@@ -307,15 +334,16 @@ export class AutomationActivationService {
             automationId: row.id,
             number: (lastVersion._max.number ?? 0) + 1,
             schemaVersion: graph.schemaVersion,
-            sourceRevision: row.revision,
-            graph: row.draftGraph as Prisma.InputJsonValue,
+            sourceRevision: repair ? row.revision + 1 : row.revision,
+            graph: graph as Prisma.InputJsonValue,
             emailRevisionIds: emailRevIds,
             triggerType: graph.trigger.type,
             triggerResourceId,
             activationMetadata: {
               audience: input.audience,
               welcomePolicy: requestedPolicy,
-              canceledWelcomes: requestedPolicy === 'REPLACE' ? (confirmation.queuedCount ?? 0) : 0,
+              canceledWelcomes: requestedPolicy === 'REPLACE' ? (confirmation?.queuedCount ?? 0) : 0,
+              ...(repair ? { operation: 'REPAIR_FORM' } : {}),
             },
             publishedById: m.userId,
           },
@@ -338,7 +366,7 @@ export class AutomationActivationService {
 
         let batchId: string | null = null;
         let replacedQueuedIncluded = 0;
-        if (input.audience === 'INCLUDE_LAST_30_DAYS') {
+        if (confirmation && input.audience === 'INCLUDE_LAST_30_DAYS') {
           const excludeAlreadyWelcomed = requestedPolicy === 'REPLACE';
           const eligibleCount = confirmation.eligibleCount ?? 0;
           const alreadyWelcomedCount = confirmation.alreadyWelcomedCount ?? 0;
@@ -404,7 +432,7 @@ export class AutomationActivationService {
         }
 
         let canceledWelcomes = 0;
-        if (requestedPolicy === 'REPLACE') {
+        if (confirmation && requestedPolicy === 'REPLACE') {
           const replaced = await disableLegacyWelcomeEmail(tx, publicationId, confirmation.welcomeRevision);
           if (!replaced.settings || replaced.canceledWelcomes !== (confirmation.queuedCount ?? 0))
             throw stale('Your welcome email or queued welcome emails changed since you checked. Check the automation again.');
@@ -420,7 +448,7 @@ export class AutomationActivationService {
             : null;
 
         const updated = await tx.automation.update({
-          where: { id: row.id },
+          where: { publicationId_id: { publicationId, id: row.id } },
           data: {
             state: 'ON',
             liveVersionId: version.id,
@@ -430,14 +458,17 @@ export class AutomationActivationService {
             drainMode: null,
             lastFormId: lastForm?.id ?? null,
             lastFormName: lastForm?.name ?? null,
+            ...(repair ? { draftGraph: graph as Prisma.InputJsonValue } : {}),
             revision: { increment: 1 },
             updatedById: m.userId,
           },
           select: AUTOMATION_SELECT,
         });
 
-        const { count: deletedConf } = await tx.automationConfirmation.deleteMany({ where: { id: confirmation.id } });
-        if (!deletedConf) throw stale('This check is no longer available. Check the automation again.');
+        if (confirmation) {
+          const { count: deletedConf } = await tx.automationConfirmation.deleteMany({ where: { id: confirmation.id } });
+          if (!deletedConf) throw stale('This check is no longer available. Check the automation again.');
+        }
 
         const view = await this.drafts.view(tx, publicationId, updated, liveMember.userId);
         return {
@@ -544,20 +575,33 @@ export class AutomationActivationService {
     };
   }
 
-  private async hasCommittedCommand(m: Membership, key: string | undefined): Promise<boolean> {
+  private async hasCommittedCommand(m: Membership, operation: TurnOnInput['operation'], key: string | undefined): Promise<boolean> {
     if (!key) return false;
     const saved = await this.prisma.automationCommand.findUnique({
       where: {
         publicationId_actorId_operation_key: {
           publicationId: m.publicationId,
           actorId: m.userId,
-          operation: 'ACTIVATE',
+          operation,
           key,
         },
       },
       select: { id: true },
     });
     return saved !== null;
+  }
+
+  private async preloadRepairContent(publicationId: string, automationId: string, expectedRevision: number): Promise<RepairContent | null> {
+    const row = await this.prisma.automation.findFirst({
+      where: { id: automationId, publicationId, revision: expectedRevision, deletedAt: null },
+      select: { state: true, offReason: true, draftGraph: true, liveVersion: { select: { graph: true, emailRevisionIds: true } } },
+    });
+    const graph = row && unavailableFormGraph(row);
+    if (!graph || !row?.liveVersion || canonical(row.draftGraph) !== canonical(graph)) return null;
+    // The live email revisions are immutable. Do renderer I/O before taking the registry lock.
+    const rendered = await renderInputs(this.prisma, publicationId);
+    const content = await this.emailChecks.check(graph, row.liveVersion.emailRevisionIds, rendered);
+    return { ...content, digest: rendered.digest };
   }
 
   private async preloadLinks(publicationId: string, automationId: string) {

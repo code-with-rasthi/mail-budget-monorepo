@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { FormDefinition } from '../forms/form-rules.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import type { WorkflowGraph } from './workflow.schemas.js';
+import type { WorkflowGraph, WorkflowTrigger } from './workflow.schemas.js';
 import type { WorkflowIssue } from './workflow-validation.js';
 
 type RefSite = { id: string; stepId: string | null; path: string };
@@ -110,33 +110,43 @@ export class WorkflowReferencesService {
       }
     }
 
-    if (graph.trigger.type === 'FORM_SUBMITTED' && graph.trigger.formId) {
-      const formTrigger = graph.trigger;
-      const formId = graph.trigger.formId.toLowerCase();
-      const form = await db.form.findFirst({
-        where: { publicationId, id: formId },
-        select: { id: true, isLive: true, pageId: true, currentVersion: { select: { definition: true } } },
-      });
-      if (!form) {
-        issues.push({ code: 'form_not_found', stepId: null, path: 'trigger.formId', message: 'Choose a form in this publication' });
-      } else {
-        const def = form.currentVersion?.definition as FormDefinition | undefined;
-        if (!form.isLive || !form.pageId) {
-          issues.push({ code: 'form_not_live', stepId: null, path: 'trigger.formId', message: 'This form is no longer live on your website' });
-        }
-        if (def?.subscriberOnboarding) {
-          issues.push({ code: 'form_onboarding_not_allowed', stepId: null, path: 'trigger.formId', message: 'Subscriber onboarding forms cannot trigger automations' });
-        }
-        const fields = def?.fields ?? [];
-        if (formTrigger.emailFieldId && !fields.some((f) => f.id === formTrigger.emailFieldId && f.type === 'email')) {
-          issues.push({ code: 'form_email_field_invalid', stepId: null, path: 'trigger.emailFieldId', message: 'Choose a valid email field on the selected form' });
-        }
-        if (formTrigger.consentFieldId && !fields.some((f) => f.id === formTrigger.consentFieldId && f.type === 'checkbox')) {
-          issues.push({ code: 'form_consent_field_invalid', stepId: null, path: 'trigger.consentFieldId', message: 'Choose a valid confirmation checkbox field on the selected form' });
-        }
-      }
-    }
+    if (graph.trigger.type === 'FORM_SUBMITTED')
+      issues.push(...await formReferenceIssues(db, publicationId, graph.trigger));
 
     return issues;
   }
+}
+
+/** Resolve the published form and the fields chosen for this trigger within its publication. */
+export async function formReferenceIssues(
+  db: Prisma.TransactionClient,
+  publicationId: string,
+  trigger: Extract<WorkflowTrigger, { type: 'FORM_SUBMITTED' }>,
+): Promise<WorkflowIssue[]> {
+  if (!trigger.formId) return [];
+  const formId = trigger.formId.toLowerCase();
+  const form = await db.form.findFirst({
+    where: { publicationId, id: formId },
+    select: {
+      isLive: true, pageId: true,
+      currentVersion: { select: { formId: true, definition: true } },
+    },
+  });
+  if (!form)
+    return [{ code: 'form_not_found', stepId: null, path: 'trigger.formId', message: 'Choose a form in this publication' }];
+  const definition = form.currentVersion?.formId === formId
+    ? form.currentVersion.definition as unknown as FormDefinition | null
+    : undefined;
+  const fields = Array.isArray(definition?.fields) ? definition.fields : null;
+  const issues: WorkflowIssue[] = [];
+  if (!form.isLive || !form.pageId || !fields)
+    issues.push({ code: 'form_not_live', stepId: null, path: 'trigger.formId', message: 'This form is no longer live on your website' });
+  if (definition?.subscriberOnboarding)
+    issues.push({ code: 'form_onboarding_not_allowed', stepId: null, path: 'trigger.formId', message: 'Subscriber onboarding forms cannot trigger automations' });
+
+  if (trigger.emailFieldId && !fields?.some((field) => field.id === trigger.emailFieldId && field.type === 'email'))
+    issues.push({ code: 'form_email_field_invalid', stepId: null, path: 'trigger.emailFieldId', message: 'Choose a valid email field on the selected form' });
+  if (trigger.consentFieldId && !fields?.some((field) => field.id === trigger.consentFieldId && field.type === 'checkbox'))
+    issues.push({ code: 'form_consent_field_invalid', stepId: null, path: 'trigger.consentFieldId', message: 'Choose a valid confirmation checkbox field on the selected form' });
+  return issues;
 }
