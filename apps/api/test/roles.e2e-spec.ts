@@ -148,6 +148,15 @@ const ROUTES: [Level, Method, string, object?][] = [
   ['admins', 'post', `/paid-plans/${NOWHERE}/live`],
   ['admins', 'post', `/paid-plans/${NOWHERE}/draft`],
   ['admins', 'delete', `/paid-plans/${NOWHERE}`],
+  // Automations
+  ['members', 'get', '/automations/catalog'],
+  ['members', 'get', '/automations/options?kind=forms'],
+  ['admins', 'get', '/automations/options?kind=plans'],
+  ['members', 'get', '/automations/options?kind=tags'],
+  ['members', 'get', '/automations/options?kind=segments'],
+  ['members', 'get', '/automations/options?kind=sent_emails'],
+  ['members', 'get', '/automations/options?kind=starters'],
+  ['members', 'get', '/automations/options?kind=tracked_links'],
   // The owner's Publinn plan
   ['members', 'get', '/publinn-plan'],
   ['owner', 'post', '/transfer-ownership', { userId: NOWHERE }],

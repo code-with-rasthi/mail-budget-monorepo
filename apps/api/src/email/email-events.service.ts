@@ -34,13 +34,15 @@ function eventTime(value: unknown, receivedAt: Date) {
   return occurred <= receivedAt ? occurred : receivedAt;
 }
 
-function eligibleLink(value: unknown): string | null {
+export const MAX_TRACKED_LINK_LENGTH = 2000;
+
+export function eligibleLink(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const link = value.trim();
   if (!/^https?:\/\/[^/\s]+/i.test(link) || !URL.canParse(link)) return null;
   const { pathname } = new URL(link);
   if (/^\/(v1\/public\/)?unsubscribe(\/|$)/i.test(pathname)) return null;
-  return link.slice(0, 2000);
+  return link.slice(0, MAX_TRACKED_LINK_LENGTH);
 }
 
 /**
