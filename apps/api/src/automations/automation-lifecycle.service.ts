@@ -247,10 +247,24 @@ export class AutomationLifecycleService implements OnModuleDestroy {
           if (input.mode === 'FINISH') {
             if (row.state !== 'ON') throw apiError(409, 'already_off', 'This automation is already off');
             await finalizePendingCancelsInTx(tx, m.publicationId, row.id, now);
-            await tx.automationActivationGeneration.updateMany({
+            const pinnedGens = await tx.automationActivationGeneration.findMany({
               where: { publicationId: m.publicationId, automationId: row.id, acceptsPinnedAdmissions: true },
-              data: { acceptsPinnedAdmissions: false, draining: true },
+              select: { id: true, triggerType: true },
             });
+            if (pinnedGens.length) {
+              const pinnedIds = pinnedGens.map((g) => g.id);
+              await tx.$executeRaw`
+                UPDATE automation_activation_generations g
+                SET accepts_pinned_admissions = false,
+                    draining = EXISTS (
+                      SELECT 1 FROM automation_enrollments e
+                      WHERE e.publication_id = g.publication_id
+                        AND e.automation_id = g.automation_id
+                        AND e.generation_id = g.id
+                        AND e.status = 'RUNNING'::"AutomationEnrollmentStatus"
+                    )
+                WHERE g.id = ANY(${pinnedIds}::uuid[])`;
+            }
 
             const openGen = await tx.automationActivationGeneration.findFirst({
               where: { publicationId: m.publicationId, automationId: row.id, closedAt: null, canceled: false },
@@ -271,9 +285,13 @@ export class AutomationLifecycleService implements OnModuleDestroy {
                 where: { id: openGen.id },
                 data: { closedAt: now, draining: openGenInside > 0 },
               });
-              if (openGen.triggerType === 'FORM_SUBMITTED')
-                await invalidateFormProofs(tx, { publicationId: m.publicationId, generationIds: [openGen.id], reason: 'generation_closed', now });
             }
+            const closedFormGenIds = [
+              ...(openGen?.triggerType === 'FORM_SUBMITTED' ? [openGen.id] : []),
+              ...pinnedGens.filter((g) => g.triggerType === 'FORM_SUBMITTED').map((g) => g.id),
+            ];
+            if (closedFormGenIds.length)
+              await invalidateFormProofs(tx, { publicationId: m.publicationId, generationIds: closedFormGenIds, reason: 'generation_closed', now });
 
             const updated = await tx.automation.update({
               where: { id: row.id },
@@ -369,8 +387,9 @@ export class AutomationLifecycleService implements OnModuleDestroy {
           });
 
           const openGen = toFence.find((g) => g.closedAt === null) ?? null;
-          if (openGen?.triggerType === 'FORM_SUBMITTED')
-            await invalidateFormProofs(tx, { publicationId: m.publicationId, generationIds: [openGen.id], reason: 'generation_canceled', now });
+          const fencedFormGenIds = toFence.filter((g) => g.triggerType === 'FORM_SUBMITTED').map((g) => g.id);
+          if (fencedFormGenIds.length)
+            await invalidateFormProofs(tx, { publicationId: m.publicationId, generationIds: fencedFormGenIds, reason: 'generation_canceled', now });
           const signupRouting =
             row.state === 'ON' && openGen?.triggerType === 'SIGNUP'
               ? await this.captureSignupRouting(tx, m.publicationId, row.id)
@@ -500,8 +519,9 @@ export class AutomationLifecycleService implements OnModuleDestroy {
           });
 
           const openGen = toFence.find((g) => g.closedAt === null) ?? null;
-          if (openGen?.triggerType === 'FORM_SUBMITTED')
-            await invalidateFormProofs(tx, { publicationId: m.publicationId, generationIds: [openGen.id], reason: 'automation_deleted', now });
+          const deletedFormGenIds = toFence.filter((g) => g.triggerType === 'FORM_SUBMITTED').map((g) => g.id);
+          if (deletedFormGenIds.length)
+            await invalidateFormProofs(tx, { publicationId: m.publicationId, generationIds: deletedFormGenIds, reason: 'automation_deleted', now });
           const signupRouting =
             row.state === 'ON' && openGen?.triggerType === 'SIGNUP'
               ? await this.captureSignupRouting(tx, m.publicationId, row.id)

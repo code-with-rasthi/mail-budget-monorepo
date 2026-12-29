@@ -428,14 +428,29 @@ export async function disableAutomationsForUnavailableForms(
   if (!affectedGenerations.length) return [];
 
   const generationIds = affectedGenerations.map((g) => g.id);
+  const affectedAutomationIds = affectedGenerations.map((g) => g.automationId);
+  const pinnedGenerations = await tx.automationActivationGeneration.findMany({
+    where: { publicationId: input.publicationId, automationId: { in: affectedAutomationIds }, acceptsPinnedAdmissions: true },
+    select: { id: true },
+  });
+  const pinnedIds = pinnedGenerations.map((g) => g.id);
   await tx.automationActivationGeneration.updateMany({
     where: { publicationId: input.publicationId, id: { in: generationIds }, closedAt: null },
     data: { closedAt: now, draining: true },
   });
-  await tx.automationActivationGeneration.updateMany({
-    where: { publicationId: input.publicationId, automationId: { in: affectedGenerations.map((g) => g.automationId) }, acceptsPinnedAdmissions: true },
-    data: { acceptsPinnedAdmissions: false, draining: true },
-  });
+  if (pinnedIds.length) {
+    await tx.$executeRaw`
+      UPDATE automation_activation_generations g
+      SET accepts_pinned_admissions = false,
+          draining = EXISTS (
+            SELECT 1 FROM automation_enrollments e
+            WHERE e.publication_id = g.publication_id
+              AND e.automation_id = g.automation_id
+              AND e.generation_id = g.id
+              AND e.status = 'RUNNING'::"AutomationEnrollmentStatus"
+          )
+      WHERE g.id = ANY(${pinnedIds}::uuid[])`;
+  }
 
   const turnedOff: string[] = [];
   for (const gen of affectedGenerations) {
@@ -462,7 +477,7 @@ export async function disableAutomationsForUnavailableForms(
 
   await invalidateFormProofs(tx, {
     publicationId: input.publicationId,
-    generationIds,
+    generationIds: [...generationIds, ...pinnedIds],
     reason: input.reason,
     now,
   });

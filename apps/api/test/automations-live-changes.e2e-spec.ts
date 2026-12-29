@@ -794,4 +794,157 @@ describe('Publishing changes to an automation (e2e)', () => {
     expect((await get(live)).body.liveVersion.id).toBe(live.liveVersion.id);
     await publish(saved, input).expect(200);
   });
+
+  it('does not leave empty retired generations draining on FINISH, so a follow-up STOP returns already_off', async () => {
+    const live = await activate(await create(linear));
+    const published = await apply(await edit(live, 'email_1', { subject: 'Published with no readers' }), 'NEW_ONLY');
+    const { body: off } = await call('post', `/automations/${live.id}/turn-off`, {
+      expectedRevision: published.revision, mode: 'FINISH',
+    }).expect(200);
+    expect(off).toMatchObject({ state: 'OFF', draining: false, drainingCount: 0 });
+    expect((await call('post', `/automations/${live.id}/turn-off`, {
+      expectedRevision: off.revision, mode: 'STOP',
+    }).expect(409)).body.code).toBe('already_off');
+  });
+
+  it('picks up an override after a pre-handoff takeBack, while keeping a retried handoff pinned', async () => {
+    const live = await activate(await create(linear));
+    const fresh = await subscribe();
+    const retried = await subscribe();
+    await queue();
+    const first = await delivery(live, fresh.id);
+    const second = await delivery(live, retried.id);
+
+    // Put `retried` through one confirmed provider 429 refusal so its delivery is pinned to ORIGINAL.
+    vi.spyOn(mailbox, 'send').mockImplementationOnce(async () => {
+      throw new MailProviderError({ provider: 'ses', status: 429 });
+    });
+    // Claim `retried` first by pushing `fresh` slightly later.
+    await prisma.automationDelivery.update({
+      where: { id: first.id }, data: { nextAttemptAt: new Date(now.getTime() + 1000) },
+    });
+    await sender.work(now);
+    const afterRefusal = await delivery(live, retried.id);
+    expect(afterRefusal.state).toBe('QUEUED');
+    expect(afterRefusal.emailRevisionId).not.toBeNull();
+
+    // Advance past `fresh` and `retried` retry time, and stall the clock by 30s at the gate commit so takeBack runs.
+    const saved = await edit(live, 'email_1', { subject: 'After takeBack' });
+    const published = await apply(saved, 'UNSENT_AND_NEW');
+
+    // Run `retried` with a 30s stall after gate -> takeBack must preserve its pinned revision.
+    now = afterRefusal.nextAttemptAt;
+    await prisma.automationDelivery.update({
+      where: { id: first.id }, data: { nextAttemptAt: new Date(now.getTime() + 60_000) },
+    });
+    let stepCalls = 0;
+    const realTx = prisma.$transaction.bind(prisma);
+    vi.spyOn(prisma, '$transaction').mockImplementation((async (work: (tx: Prisma.TransactionClient) => Promise<unknown>, options?: never) => {
+      const out = await realTx(work, options);
+      stepCalls += 1;
+      if (stepCalls === 2) now = new Date(now.getTime() + 31_000); // second tx is the gate
+      return out;
+    }) as typeof prisma.$transaction);
+    await sender.work();
+    vi.spyOn(prisma, '$transaction').mockRestore();
+    expect(mailbox.mails).toHaveLength(0);
+    expect((await delivery(live, retried.id))).toMatchObject({ state: 'QUEUED', emailRevisionId: afterRefusal.emailRevisionId });
+
+    // Turn `live` off (FINISH) so new signups only enter `live2`, then test pre-handoff takeBack picking up an override.
+    await call('post', `/automations/${live.id}/turn-off`, { expectedRevision: published.revision, mode: 'FINISH' }).expect(200);
+    const live2 = await activate(await create(linear));
+    const unstalled = await subscribe();
+    await queue();
+    const edit2 = await edit(live2, 'email_1', { subject: 'Picked up after takeBack' });
+    const input2 = await change(edit2, 'UNSENT_AND_NEW');
+    await prisma.automationDelivery.update({
+      where: { id: first.id }, data: { nextAttemptAt: new Date(now.getTime() + DAY) },
+    });
+    await prisma.automationDelivery.update({
+      where: { id: second.id }, data: { nextAttemptAt: new Date(now.getTime() + DAY) },
+    });
+    stepCalls = 0;
+    vi.spyOn(prisma, '$transaction').mockImplementation((async (work: (tx: Prisma.TransactionClient) => Promise<unknown>, options?: never) => {
+      const out = await realTx(work, options);
+      stepCalls += 1;
+      if (stepCalls === 2) now = new Date(now.getTime() + 31_000);
+      return out;
+    }) as typeof prisma.$transaction);
+    await sender.work();
+    vi.spyOn(prisma, '$transaction').mockRestore();
+    expect(mailbox.mails).toHaveLength(0);
+    expect((await delivery(live2, unstalled.id))).toMatchObject({ state: 'QUEUED', emailRevisionId: null });
+    await publish(edit2, input2).expect(200);
+    await drain();
+    expect(subjects(unstalled)).toEqual(['Picked up after takeBack']);
+
+    // And let `retried` finish: it still sends ORIGINAL.
+    now = new Date(now.getTime() + DAY);
+    await drain();
+    expect(subjects(retried)).toEqual([ORIGINAL]);
+  });
+
+  it('rerenders previous content when undo wins while rendering a published override', async () => {
+    const live = await activate(await create(linear));
+    const reader = await subscribe();
+    await queue();
+    const published = await apply(await edit(live, 'email_1', { subject: 'Temporary override' }), 'UNSENT_AND_NEW');
+    const pause = barrier();
+    const rendered: string[] = [];
+    duringRender = async (subject) => {
+      rendered.push(subject);
+      if (subject === 'Temporary override') await pause.pause();
+    };
+    const working = sender.work(now);
+    try {
+      await pause.arrived;
+      await undo(published).expect(200);
+      expect(mailbox.mails).toHaveLength(0);
+    } finally {
+      pause.release();
+      await working;
+    }
+    await drain();
+    expect(rendered).toEqual(['Temporary override', ORIGINAL]);
+    expect(subjects(reader)).toEqual([ORIGINAL]);
+    expect(await delivery(live, reader.id)).toMatchObject({ state: 'ACCEPTED', attempts: 1 });
+  });
+
+  it('counts readers at an undecided check step when an edited email sits on a branch', async () => {
+    const segment = await prisma.segment.create({
+      data: {
+        publicationId: pub, name: 'Pending segment', type: 'DYNAMIC',
+        rules: { match: 'all', conditions: [{ field: 'tier', operator: 'eq', value: 'PAID' }], groups: [] },
+      },
+    });
+    const live = await activate(await create((graph) => ({
+      ...graph, first: 'seg_check',
+      steps: [
+        { id: 'seg_check', type: 'CHECK', rule: { type: 'IN_SEGMENT', segmentId: segment.id }, yes: 'email_1', no: 'email_2' },
+        ...graph.steps.flatMap((step) => step.id === 'email_1' || step.id === 'email_2' ? [{ ...step, next: null }] : []),
+      ],
+    })));
+    const reader = await subscribe();
+    await queue();
+    // Dynamic segment has calculatedAt = null, so the reader is held at the undecided CHECK step.
+    expect(await enroll(live, reader.id)).toMatchObject({ currentStepId: 'seg_check', holdReason: 'segment_not_ready' });
+    const saved = await edit(live, 'email_2', { subject: 'Edited no-branch' });
+    const { body: preview } = await preflight(saved);
+    expect(preview.changeScopes.UNSENT_AND_NEW).toMatchObject({ available: true, impactedCount: 1 });
+    expect(await apply(saved, 'UNSENT_AND_NEW')).toMatchObject({ impactedCount: 1 });
+  });
+
+  it('rejects publishing changes when off, with an unnecessary welcomePolicy, or with an ACTIVATE confirmation', async () => {
+    const draftFlow = await create(linear);
+    const { body: activatePreflight } = await preflight(draftFlow, 'ACTIVATE');
+    expect((await publish(draftFlow, {
+      expectedRevision: draftFlow.revision, confirmationId: activatePreflight.confirmationId, scope: 'NEW_ONLY',
+    }).expect(409)).body.code).toBe('not_on');
+
+    const live = await activate(draftFlow);
+    const saved = await edit(live, 'email_1', { subject: 'Wrong intent or policy' });
+    const input = await change(saved, 'NEW_ONLY');
+    expect((await publish(saved, { ...input, welcomePolicy: 'REPLACE' }).expect(422)).body.code).toBe('welcome_conflict_absent');
+    expect((await publish(saved, { ...input, confirmationId: activatePreflight.confirmationId }).expect(404)).body.code).toBe('confirmation_not_found');
+  });
 });
