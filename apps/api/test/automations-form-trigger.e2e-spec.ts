@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import {
   InMemoryMailTransport,
   MailConnectionError,
+  Mailer,
   MailProviderError,
   MailTimeoutError,
 } from '@nestjs/mail';
@@ -16,6 +17,7 @@ import { AutomationAdmissionService } from '../src/automations/automation-admiss
 import { AutomationExecutionService } from '../src/automations/automation-execution.service.js';
 import { AutomationFormNoticeService } from '../src/automations/automation-form-notice.service.js';
 import {
+  FORM_EVENT_RETENTION_MS,
   FORM_NOTICE_MAX_AGE_MS,
   globalEmailHash,
   MAX_FORM_PROOFS_PER_ADDRESS_DAY,
@@ -35,6 +37,7 @@ import {
   NewsletterRenderer,
   type WelcomeRenderInput,
 } from '../src/email/newsletter-renderer.js';
+import { SendPacer } from '../src/email/send-pacer.js';
 import { Prisma } from '../src/generated/prisma/client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { setupApp } from '../src/setup.js';
@@ -133,13 +136,19 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
   let ipCounter = 1;
   let people = 0;
 
-  let now = new Date(Date.now() + 5_000);
+  let now = new Date();
   const createdAutomations: string[] = [];
   const switches = {
     AUTOMATIONS_FORM_CONFIRMATION_ENABLED: true,
     AUTOMATIONS_FORM_CONFIRMATION_URL: CONFIRM_URL as string | undefined,
     AUTOMATIONS_ADMISSION_ENABLED: true,
     AUTOMATIONS_DISPATCH_ENABLED: true,
+  };
+
+  const syncClock = (receivedAt?: string) => {
+    if (!receivedAt) return;
+    const ts = new Date(receivedAt).getTime();
+    if (!Number.isNaN(ts) && ts > now.getTime()) now = new Date(ts);
   };
 
   const nextIp = () => `198.51.100.${(ipCounter++ % 250) + 1}`;
@@ -169,7 +178,11 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
       .post(`/v1/public/forms/${formId}/submissions`)
       .set('CF-Connecting-IP', opts.ip ?? nextIp());
     if (opts.key) req.set('Idempotency-Key', opts.key);
-    return req.send({ values, ...(opts.trap !== undefined ? { trap: opts.trap } : {}) });
+    return req
+      .send({ values, ...(opts.trap !== undefined ? { trap: opts.trap } : {}) })
+      .expect((res) => {
+        if (typeof res.body?.receivedAt === 'string') syncClock(res.body.receivedAt);
+      });
   };
 
   const confirmToken = (token: string) =>
@@ -413,7 +426,7 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
   });
 
   beforeEach(() => {
-    now = new Date(Date.now() + 5_000);
+    now = new Date();
     switches.AUTOMATIONS_FORM_CONFIRMATION_ENABLED = true;
     switches.AUTOMATIONS_FORM_CONFIRMATION_URL = CONFIRM_URL;
     switches.AUTOMATIONS_ADMISSION_ENABLED = true;
@@ -1039,12 +1052,20 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
       f_consent: true,
       f_note: 'old-event',
     }).expect(201);
+    const staleEv = await prisma.automationFormEvent.findFirstOrThrow({
+      where: { submissionId: evSub.body.id },
+      select: { id: true },
+    });
     const afterOneHour = new Date(now.getTime() + FORM_NOTICE_MAX_AGE_MS + 1000);
     await noticeWorker.processEvents(afterOneHour);
     expect(
-      (await prisma.automationFormEvent.findFirstOrThrow({ where: { submissionId: evSub.body.id } }))
-        .status,
-    ).toBe('EXPIRED');
+      await prisma.automationFormEvent.findUniqueOrThrow({ where: { id: staleEv.id } }),
+    ).toMatchObject({
+      status: 'EXPIRED',
+      subscriberId: null,
+      emailHash: null,
+      submissionId: null,
+    });
     expect(
       await prisma.automationFormProof.count({ where: { submissionId: evSub.body.id } }),
     ).toBe(0);
@@ -1361,7 +1382,11 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
     const { token: tok0 } = await dispatchLatestNotice(readers[0].email, now);
     await submitForm(f.formId, { f_email: readers[1].email, f_consent: true, f_note: '1' }).expect(201);
     const { token: tok1 } = await dispatchLatestNotice(readers[1].email, now);
-    await submitForm(f.formId, { f_email: readers[2].email, f_consent: true, f_note: '2' }).expect(201);
+    const sub2 = await submitForm(f.formId, { f_email: readers[2].email, f_consent: true, f_note: '2' }).expect(201);
+    const event2 = await prisma.automationFormEvent.findFirstOrThrow({
+      where: { submissionId: sub2.body.id },
+      select: { id: true },
+    });
 
     const page = (await api('get', `/website/pages/${f.pageId}`).expect(200)).body;
     await api('patch', `/website/pages/${f.pageId}`, {
@@ -1389,6 +1414,13 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
     expect([201, 404]).toContain(results[0].status);
     expect([200, 400]).toContain(results[2].status);
     expect([200, 400]).toContain(results[3].status);
+
+    // Final-review Finding 10: claimed event completed cleanly without a retry.
+    const finishedEvent2 = await prisma.automationFormEvent.findUniqueOrThrow({
+      where: { id: event2.id },
+    });
+    expect(finishedEvent2.status).toBe('PROCESSED');
+    expect(finishedEvent2.attempts).toBe(1);
 
     expect((await api('get', `/automations/${flow.id}`).expect(200)).body).toMatchObject({
       state: 'OFF',
@@ -1427,5 +1459,401 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
     expect(
       await prisma.subscriber.findUnique({ where: { id: reader.id } }),
     ).toBeNull();
+  });
+
+  it('captures only ACTIVE unsuppressed readers at submission so unsubscribed -> resubscribe before processing gets nothing (Final Finding 1)', async () => {
+    await activateFormAutomation(pubA, formA, tagA);
+    const unsub = await prisma.subscriber.create({
+      data: {
+        publicationId: pubA,
+        email: readerEmail('unsub-resub'),
+        source: 'WEBSITE',
+        status: 'UNSUBSCRIBED',
+      },
+    });
+    const suppressed = await createActiveReader(readerEmail('dns-resub'));
+    await prisma.$executeRaw`
+      INSERT INTO do_not_send (publication_id, email_hash, reason)
+      VALUES (${pubA}::uuid, ${emailHashSql(Prisma.sql`${pubA}::uuid`, Prisma.sql`${suppressed.email}`)}, 'SUPPRESSED'::"SubscriberStatus")`;
+
+    const unsubSub = await submitForm(formA, {
+      f_email: unsub.email,
+      f_consent: true,
+      f_note: 'was unsub',
+    }).expect(201);
+    const dnsSub = await submitForm(formA, {
+      f_email: suppressed.email,
+      f_consent: true,
+      f_note: 'was suppressed',
+    }).expect(201);
+
+    // Event rows were written uniformly, but subscriber_id and consent_epoch stay NULL for both!
+    for (const sid of [unsubSub.body.id, dnsSub.body.id]) {
+      const ev = await prisma.automationFormEvent.findFirstOrThrow({ where: { submissionId: sid } });
+      expect(ev.subscriberId).toBeNull();
+      expect(ev.consentEpoch).toBeNull();
+    }
+
+    // Both become ACTIVE + unsuppressed BEFORE the worker processes the events.
+    await prisma.subscriber.update({ where: { id: unsub.id }, data: { status: 'ACTIVE' } });
+    await prisma.$executeRaw`
+      DELETE FROM do_not_send
+      WHERE publication_id = ${pubA}::uuid
+        AND email_hash = ${emailHashSql(Prisma.sql`${pubA}::uuid`, Prisma.sql`${suppressed.email}`)}`;
+
+    await noticeWorker.runPass(now);
+    expect(
+      await prisma.automationFormProof.count({ where: { subscriberId: { in: [unsub.id, suppressed.id] } } }),
+    ).toBe(0);
+    expect(mailbox.filter({ to: unsub.email })).toHaveLength(0);
+    expect(mailbox.filter({ to: suppressed.email })).toHaveLength(0);
+  });
+
+  it('clears event PII on finish and single/bulk reader delete, prunes finished events, and handles deleted submissions cleanly (Final Findings 2, 4)', async () => {
+    await activateFormAutomation(pubA, formA, tagA);
+
+    // 1. Finished event has subscriberId, consentEpoch, emailHash and submissionId cleared.
+    const finishedReader = await createActiveReader(readerEmail('ev-finish'));
+    const finSub = await submitForm(formA, {
+      f_email: finishedReader.email,
+      f_consent: true,
+      f_note: 'fin',
+    }).expect(201);
+    const finEv = await prisma.automationFormEvent.findFirstOrThrow({
+      where: { submissionId: finSub.body.id },
+      select: { id: true },
+    });
+    await noticeWorker.processEvents(now);
+    const afterFin = await prisma.automationFormEvent.findUniqueOrThrow({ where: { id: finEv.id } });
+    expect(afterFin).toMatchObject({
+      status: 'PROCESSED',
+      subscriberId: null,
+      consentEpoch: null,
+      emailHash: null,
+      submissionId: null,
+    });
+
+    // 2. Single reader delete clears pending event fields; worker finishes it with no proof while keeping throttle ledger.
+    const singleDel = await createActiveReader(readerEmail('single-del'));
+    const singleSub = await submitForm(formA, {
+      f_email: singleDel.email,
+      f_consent: true,
+      f_note: 'sdel',
+    }).expect(201);
+    const singleEv = await prisma.automationFormEvent.findFirstOrThrow({
+      where: { submissionId: singleSub.body.id },
+      select: { id: true },
+    });
+    await prisma.subscriber.delete({ where: { id: singleDel.id } });
+    const clearedSingle = await prisma.automationFormEvent.findUniqueOrThrow({
+      where: { id: singleEv.id },
+    });
+    expect(clearedSingle).toMatchObject({
+      status: 'PENDING',
+      subscriberId: null,
+      consentEpoch: null,
+      emailHash: null,
+      submissionId: null,
+    });
+    await noticeWorker.processEvents(now);
+    expect(
+      (await prisma.automationFormEvent.findUniqueOrThrow({ where: { id: singleEv.id } })).status,
+    ).toBe('PROCESSED');
+    expect(
+      await prisma.automationFormProof.count({ where: { submissionId: singleSub.body.id } }),
+    ).toBe(0);
+
+    // 3. Bulk reader delete clears pending event fields while keeping anonymous throttle ledger.
+    const bulkDel = await createActiveReader(readerEmail('bulk-ev-del'));
+    const bulkSub = await submitForm(formA, {
+      f_email: bulkDel.email,
+      f_consent: true,
+      f_note: 'bdel',
+    }).expect(201);
+    const bulkEv = await prisma.automationFormEvent.findFirstOrThrow({
+      where: { submissionId: bulkSub.body.id },
+      select: { id: true },
+    });
+    const seg = (await api('post', '/segments', { name: `BulkEv ${runId}`, type: 'MANUAL' }).expect(201)).body;
+    await prisma.segmentMember.create({
+      data: { publicationId: pubA, segmentId: seg.id, subscriberId: bulkDel.id },
+    });
+    await api('post', `/segments/${seg.id}/bulk`, { action: 'delete', confirmed: true }).expect(200);
+    expect(
+      await prisma.automationFormEvent.findUniqueOrThrow({ where: { id: bulkEv.id } }),
+    ).toMatchObject({
+      subscriberId: null,
+      consentEpoch: null,
+      emailHash: null,
+      submissionId: null,
+    });
+    // Throttle ledger stays intact.
+    expect(
+      await prisma.automationFormThrottleEvent.count({ where: { publicationId: pubA } }),
+    ).toBeGreaterThan(0);
+
+    // 4. Finished events older than FORM_EVENT_RETENTION_MS are pruned by cleanup.
+    await noticeWorker.processEvents(new Date(now.getTime() + FORM_EVENT_RETENTION_MS + 1000));
+    expect(
+      await prisma.automationFormEvent.findUnique({ where: { id: finEv.id } }),
+    ).toBeNull();
+
+    // 5. Finding 4: deleted submission before processing ends cleanly without error or proof.
+    const delSubReader = await createActiveReader(readerEmail('del-sub'));
+    const delSub = await submitForm(formA, {
+      f_email: delSubReader.email,
+      f_consent: true,
+      f_note: 'gone',
+    }).expect(201);
+    await api('delete', `/forms/${formA}/submissions/${delSub.body.id}`).expect(204);
+    await noticeWorker.processEvents(now);
+    expect(
+      await prisma.automationFormProof.count({ where: { subscriberId: delSubReader.id } }),
+    ).toBe(0);
+  });
+
+  it('bounds capture timeouts inside savepoint so slow capture never loses a contact message (Final Finding 5)', async () => {
+    await activateFormAutomation(pubA, formA, tagA);
+    const reader = await createActiveReader(readerEmail('slow-cap'));
+    await prisma.$executeRawUnsafe(`
+      CREATE OR REPLACE FUNCTION delay_form_event_test() RETURNS trigger AS $$
+      BEGIN
+        PERFORM pg_sleep(1.5);
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+      CREATE TRIGGER trg_delay_form_event_test
+        BEFORE INSERT ON automation_form_events
+        FOR EACH ROW EXECUTE FUNCTION delay_form_event_test();
+    `);
+    try {
+      const start = Date.now();
+      const res = await submitForm(formA, {
+        f_email: reader.email,
+        f_consent: true,
+        f_note: 'Contact message that must survive slow capture',
+      }).expect(201);
+      const elapsed = Date.now() - start;
+      expect(elapsed).toBeLessThan(3_000);
+      expect(
+        await prisma.formSubmission.findUnique({ where: { id: res.body.id } }),
+      ).toBeTruthy();
+      expect(
+        await prisma.automationFormEvent.count({ where: { submissionId: res.body.id } }),
+      ).toBe(0);
+    } finally {
+      await prisma.$executeRawUnsafe(`
+        DROP TRIGGER IF EXISTS trg_delay_form_event_test ON automation_form_events;
+        DROP FUNCTION IF EXISTS delay_form_event_test();
+      `);
+    }
+  });
+
+  it('skips registry lock on dry-run/non-replacing imports and returns 409 busy on contended replacing import (Final Finding 3)', async () => {
+    const ws = createDefaultWorkspace();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let acquired!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      acquired = resolve;
+    });
+    const holder = prisma.$transaction(
+      async (tx) => {
+        await lockAutomationRegistryExclusive(tx, pubB);
+        acquired();
+        await held;
+      },
+      { timeout: 15_000 },
+    );
+    await ready;
+    try {
+      // Dry run (even with replaceWebsite: true) does NOT take the exclusive registry lock!
+      const dry = await api(
+        'post',
+        '/imports',
+        { source: { workspace: ws }, options: { dryRun: true, replaceWebsite: true } },
+        pubB,
+      ).expect(200);
+      expect(dry.body.dryRun).toBe(true);
+
+      // Non-replacing import (replaceWebsite: false) does NOT take the exclusive registry lock!
+      const nonReplacing = await api(
+        'post',
+        '/imports',
+        { source: { workspace: ws }, options: { replaceWebsite: false } },
+        pubB,
+      ).expect(200);
+      expect(nonReplacing.body.website.status).toBe('skipped');
+
+      // Real replacing import takes the exclusive registry lock with bounded wait -> 409 busy!
+      const busy = await api(
+        'post',
+        '/imports',
+        { source: { workspace: ws }, options: { replaceWebsite: true } },
+        pubB,
+      ).expect(409);
+      expect(busy.body).toEqual({
+        code: 'busy',
+        message: 'Something else is changing right now. Try again.',
+      });
+    } finally {
+      release();
+      await holder;
+    }
+  });
+
+  it('reads injected clock after final locks in dispatch gate and confirmation (Final Finding 6)', async () => {
+    await activateFormAutomation(pubA, formA, tagA);
+
+    // 1. Dispatch gate: advance clock past 1h freshness DURING pacer.turn() -> expired, NOT sent!
+    const rDispatch = await createActiveReader(readerEmail('clk-dispatch'));
+    await submitForm(formA, { f_email: rDispatch.email, f_consent: true, f_note: 'd' }).expect(201);
+    await noticeWorker.processEvents();
+
+    const pacer = app.get(SendPacer);
+    const turnSpy = vi.spyOn(pacer, 'turn').mockImplementationOnce(async () => {
+      now = new Date(now.getTime() + FORM_NOTICE_MAX_AGE_MS + 1000);
+    });
+    await noticeWorker.dispatchNext();
+    turnSpy.mockRestore();
+
+    expect(mailbox.filter({ to: rDispatch.email })).toHaveLength(0);
+    expect(
+      (await prisma.automationFormProof.findFirstOrThrow({ where: { subscriberId: rDispatch.id } }))
+        .invalidatedReason,
+    ).toBe('expired_before_dispatch');
+
+    // 2. Confirmation: advance clock past 30m proof expiry WHILE confirm waits on locked subscriber row!
+    now = new Date();
+    const rConfirm = await createActiveReader(readerEmail('clk-confirm'));
+    await submitForm(formA, { f_email: rConfirm.email, f_consent: true, f_note: 'c' }).expect(201);
+    const { token } = await dispatchLatestNotice(rConfirm.email);
+
+    let releaseSub!: () => void;
+    const holdSub = new Promise<void>((resolve) => {
+      releaseSub = resolve;
+    });
+    let subLocked!: () => void;
+    const subReady = new Promise<void>((resolve) => {
+      subLocked = resolve;
+    });
+    const subHolder = prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM subscribers WHERE id = ${rConfirm.id}::uuid FOR UPDATE`;
+      subLocked();
+      await holdSub;
+    });
+    await subReady;
+
+    const confirmPromise = confirmToken(token);
+    await new Promise((r) => setTimeout(r, 80));
+    // Advance clock past 30m expiry BEFORE releasing the lock.
+    now = new Date(now.getTime() + 31 * MINUTE);
+    releaseSub();
+    await subHolder;
+
+    const res = await confirmPromise.expect(400);
+    expect(res.body).toEqual(GENERIC_INVALID);
+    expect(
+      (await prisma.automationFormProof.findFirstOrThrow({ where: { subscriberId: rConfirm.id } }))
+        .invalidatedReason,
+    ).toBe('expired');
+  });
+
+  it('charges publication intake allowance for unmatched opted-in events before membership lookup (Final Finding 7)', async () => {
+    const tagB = (await prisma.tag.create({ data: { publicationId: pubB, name: 'PubCap Tag' } })).id;
+    const { formId: formB } = await createLiveGiftForm(pubB, 'PubCap Page', 'PubCap Form');
+    await activateFormAutomation(pubB, formB, tagB);
+
+    // Seed 58 prior PUB_NOTICE rows, then submit 2 UNMATCHED stranger opted-in events.
+    await prisma.automationFormThrottleEvent.createMany({
+      data: Array.from({ length: MAX_FORM_PROOFS_PER_PUBLICATION_HOUR - 2 }, () => ({
+        kind: 'PUB_NOTICE' as const,
+        publicationId: pubB,
+        keyHash: pubB,
+        createdAt: now,
+      })),
+    });
+    await submitForm(formB, { f_email: readerEmail('pub-stranger-1'), f_consent: true, f_note: '1' }).expect(201);
+    await submitForm(formB, { f_email: readerEmail('pub-stranger-2'), f_consent: true, f_note: '2' }).expect(201);
+    await noticeWorker.processEvents(now);
+
+    expect(
+      await prisma.automationFormThrottleEvent.count({
+        where: { kind: 'PUB_NOTICE', keyHash: pubB },
+      }),
+    ).toBe(MAX_FORM_PROOFS_PER_PUBLICATION_HOUR);
+
+    // Next submission is an actual ACTIVE reader in pubB -> blocked because strangers exhausted pub intake cap!
+    const realReader = await createActiveReader(readerEmail('pub-after-strangers'), pubB);
+    const sub = await submitForm(formB, {
+      f_email: realReader.email,
+      f_consent: true,
+      f_note: 'blocked',
+    }).expect(201);
+    await noticeWorker.processEvents(now);
+    expect(
+      await prisma.automationFormProof.count({ where: { submissionId: sub.body.id } }),
+    ).toBe(0);
+  });
+
+  it('runs two concurrent notice workers across publications with overlapping addresses and IPs without deadlocks or retries (Final Finding 10)', async () => {
+    const tagB = (await prisma.tag.create({ data: { publicationId: pubB, name: 'TwoWorker Tag' } })).id;
+    const { formId: formB } = await createLiveGiftForm(pubB, 'TwoWorker Page', 'TwoWorker Form');
+    await activateFormAutomation(pubA, formA, tagA);
+    await activateFormAutomation(pubB, formB, tagB);
+
+    const sharedAddr1 = readerEmail('cross-1');
+    const sharedAddr2 = readerEmail('cross-2');
+    const sharedIp = '198.51.100.249';
+    await createActiveReader(sharedAddr1, pubA);
+    await createActiveReader(sharedAddr1, pubB);
+    await createActiveReader(sharedAddr2, pubA);
+    await createActiveReader(sharedAddr2, pubB);
+
+    const subs = await Promise.all([
+      submitForm(formA, { f_email: sharedAddr1, f_consent: true, f_note: 'a1' }, { ip: sharedIp }).expect(201),
+      submitForm(formB, { f_email: sharedAddr1, f_consent: true, f_note: 'b1' }, { ip: sharedIp }).expect(201),
+      submitForm(formA, { f_email: sharedAddr2, f_consent: true, f_note: 'a2' }, { ip: sharedIp }).expect(201),
+      submitForm(formB, { f_email: sharedAddr2, f_consent: true, f_note: 'b2' }, { ip: sharedIp }).expect(201),
+    ]);
+    const eventIds = (
+      await prisma.automationFormEvent.findMany({
+        where: { submissionId: { in: subs.map((s) => s.body.id) } },
+        select: { id: true },
+      })
+    ).map((e) => e.id);
+    expect(eventIds).toHaveLength(4);
+
+    // Run two separate worker instances concurrently across both publications!
+    const worker2 = new AutomationFormNoticeService(
+      prisma,
+      app.get(ConfigService),
+      app.get(EmailConfig),
+      app.get(Mailer),
+      app.get(SendPacer),
+      () => now,
+    );
+    const [count1, count2] = await Promise.all([
+      noticeWorker.processEvents(now),
+      worker2.processEvents(now),
+    ]);
+    expect(count1 + count2).toBe(4);
+
+    const finished = await prisma.automationFormEvent.findMany({
+      where: { id: { in: eventIds } },
+      select: { status: true, attempts: true },
+    });
+    expect(finished).toHaveLength(4);
+    for (const ev of finished) {
+      expect(ev.status).toBe('PROCESSED');
+      expect(ev.attempts).toBe(1);
+    }
+    expect(
+      await prisma.automationFormProof.count({
+        where: { submissionId: { in: subs.map((s) => s.body.id) } },
+      }),
+    ).toBe(4);
   });
 });
