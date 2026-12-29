@@ -6,6 +6,7 @@ import { hasPermission, type Permission } from '../access/permissions.js';
 import { requireMembership } from '../access/publication-access.guard.js';
 import type { AuthUser } from '../auth/token.service.js';
 import { endRunsWithoutConsent } from '../automations/automation-reconciliation.js';
+import { lockAutomationRegistryShared } from '../automations/automation-registry-lock.js';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
 import type { MemberRole, Prisma } from '../generated/prisma/client.js';
@@ -326,6 +327,8 @@ export class SubscriberTransfersService {
     this.assertEnabled();
     const { publicationId, userId } = membership;
     return this.runTransaction(publicationId, input.segmentId, async (tx) => {
+      if (input.segmentId)
+        await lockAutomationRegistryShared(tx, publicationId);
       await this.lockPublication(tx, publicationId);
       await this.requireRecentAccess(
         tx,

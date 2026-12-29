@@ -15,7 +15,7 @@ type Tx = Prisma.TransactionClient;
  *   7. websites (FOR SHARE)
  *   8. segments (FOR SHARE / FOR UPDATE, by id asc)
  *   9. tags, paid_plans, forms, posts, email_sends (FOR SHARE, by id asc)
- *  10. subscribers (by id asc if multiple)
+ *  10. subscribers (by id asc if multiple) -> reader_subscriptions -> reader_payments
  *  11. do_not_send
  *  12. welcome_emails
  *  13. automation_signals / automation_batch_members -> automation_batches (ORDER BY publication_id, id)
@@ -24,8 +24,10 @@ type Tx = Prisma.TransactionClient;
  *      A bulk delete goes the other way, so who locks runs without their readers and then waits
  *      for their steps or emails takes 2 first, as the bulk delete does.
  *
- * Hold SHARED before website signup routing, before admitting signals and batch members, before the final QUEUED -> SENDING claim of
- * the legacy welcome worker and of automation emails, and before any worker retry transitioning back to QUEUED.
+ * Hold SHARED before website signup routing, before segment membership diffs/manual imports that
+ * emit SEGMENT_JOINED signals, before reader subscription/payment syncs that emit payment signals,
+ * before admitting signals and batch members, before the final QUEUED -> SENDING claim of the
+ * legacy welcome worker and of automation emails, and before any worker retry transitioning back to QUEUED.
  * Hold EXCLUSIVE for automation activation and for legacy welcome settings changes.
  * Activation bounds the wait for the registry lock (~3 s within the total retry budget),
  * then sets a short lock_timeout (250 ms) plus NOWAIT on explicit row locks and retries
