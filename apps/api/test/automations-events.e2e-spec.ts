@@ -14,7 +14,6 @@ import { AutomationSendingService } from '../src/automations/automation-sending.
 import type { WorkflowGraph, WorkflowStep } from '../src/automations/workflow.schemas.js';
 import type { Env } from '../src/config/env.js';
 import { editorModule } from '../src/documents/editor-source.js';
-import { EmailConfig } from '../src/email/email.config.js';
 import { EmailEventsService, type SesEvent } from '../src/email/email-events.service.js';
 import { NewsletterRenderer, type WelcomeRenderInput } from '../src/email/newsletter-renderer.js';
 import { PublicationMailService } from '../src/email/publication-mail.service.js';
@@ -176,7 +175,9 @@ describe('Automation events (e2e)', () => {
     await prisma.subscriber.deleteMany({ where: { publicationId: pub.id } });
     await prisma.emailSettings.update({ where: { publicationId: pub.id }, data: { trackOpens: true, trackClicks: true } });
   });
-  afterEach(() => void vi.spyOn(mailbox, 'send').mockRestore());
+  afterEach(() => {
+    vi.spyOn(mailbox, 'send').mockRestore();
+  });
   afterAll(async () => {
     if (!app) return;
     await prisma.publication.deleteMany({ where: { slug: { startsWith: runId } } });
