@@ -21,7 +21,7 @@ import { EmailConfig } from '../src/email/email.config.js';
 import { EmailEventsService, type SesEvent } from '../src/email/email-events.service.js';
 import { NewsletterRenderer, type WelcomeRenderInput } from '../src/email/newsletter-renderer.js';
 import { PublicationMailService } from '../src/email/publication-mail.service.js';
-import type { Prisma } from '../src/generated/prisma/client.js';
+import { Prisma } from '../src/generated/prisma/client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { setupApp } from '../src/setup.js';
 import { emailHashSql } from '../src/subscribers/do-not-send.js';
@@ -616,7 +616,7 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
       await prisma.subscriber.update({ where: { id: resub.id }, data: { status: 'ACTIVE' } });
       await prisma.$executeRaw`
         INSERT INTO do_not_send (publication_id, email_hash, reason)
-        VALUES (${pubA}::uuid, ${emailHashSql(pubA, blocked.email)}, 'UNSUBSCRIBED'::"SubscriberStatus")
+        VALUES (${pubA}::uuid, ${emailHashSql(Prisma.sql`${pubA}::uuid`, Prisma.sql`${blocked.email}`)}, 'UNSUBSCRIBED'::"SubscriberStatus")
       `;
 
       await drainEngine(atOffset(2 * MINUTE));
@@ -1212,31 +1212,38 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
 
       const auto = await activateAutomation(pubA, { type: 'QUIET', days: 30 });
 
-      const start = performance.now();
-      const passes = await drainScans(BASE_NOW);
-      const elapsedMs = Math.round(performance.now() - start);
-      console.info(`[5c benchmark] 50,000-reader QUIET scan finished in ${elapsedMs}ms (${passes} passes)`);
+      try {
+        const start = performance.now();
+        const passes = await drainScans(BASE_NOW);
+        const elapsedMs = Math.round(performance.now() - start);
+        console.info(`[5c benchmark] 50,000-reader QUIET scan finished in ${elapsedMs}ms (${passes} passes)`);
 
-      const signalCount = await prisma.automationSignal.count({
-        where: { publicationId: pubA, automationId: auto.automationId },
-      });
-      expect(signalCount).toBe(EXPECTED_QUIET);
-      expect(passes).toBeGreaterThanOrEqual(5); // 50,000 / (1,000 * 10 chunks/pass) = 5+ passes
-
-      const scanState = await prisma.automationTriggerScan.findUniqueOrThrow({
-        where: { generationId: auto.generationId },
-      });
-      expect(scanState.watermarkDate).toBe('2026-06-15');
-      expect(scanState.activeDate).toBeNull();
-      expect(scanState.cursorSubscriberId).toBeNull();
-
-      // Re-scanning the same day does 0 work and creates 0 duplicates.
-      expect(await scanner(() => BASE_NOW).runPass(BASE_NOW)).toBe(0);
-      expect(
-        await prisma.automationSignal.count({
+        const signalCount = await prisma.automationSignal.count({
           where: { publicationId: pubA, automationId: auto.automationId },
-        }),
-      ).toBe(EXPECTED_QUIET);
-    }, 60_000);
+        });
+        expect(signalCount).toBe(EXPECTED_QUIET);
+        expect(passes).toBeGreaterThanOrEqual(5); // 50,000 / (1,000 * 10 chunks/pass) = 5+ passes
+
+        const scanState = await prisma.automationTriggerScan.findUniqueOrThrow({
+          where: { generationId: auto.generationId },
+        });
+        expect(scanState.watermarkDate).toBe('2026-06-15');
+        expect(scanState.activeDate).toBeNull();
+        expect(scanState.cursorSubscriberId).toBeNull();
+
+        // Re-scanning the same day does 0 work and creates 0 duplicates.
+        expect(await scanner(() => BASE_NOW).runPass(BASE_NOW)).toBe(0);
+        expect(
+          await prisma.automationSignal.count({
+            where: { publicationId: pubA, automationId: auto.automationId },
+          }),
+        ).toBe(EXPECTED_QUIET);
+      } finally {
+        // Set-based cleanup avoids slow row-by-row FK cascades in afterAll.
+        await prisma.$executeRaw`DELETE FROM automation_signals WHERE publication_id = ${pubA}::uuid`;
+        await prisma.$executeRaw`DELETE FROM email_deliveries WHERE send_id = ${send.id}::uuid`;
+        await prisma.$executeRaw`DELETE FROM subscribers WHERE publication_id = ${pubA}::uuid`;
+      }
+    }, 120_000);
   });
 });
