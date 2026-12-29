@@ -393,6 +393,24 @@ describe('Automation preflight (e2e)', () => {
     expect((await check(plain.id)).issues).toMatchObject(['email_1', 'email_2', 'email_3'].map((stepId) => ({ code: 'invalid_link', stepId, path: 'email.content' })));
   });
 
+  it('refuses the unsubscribe address anywhere but as the whole address of a link', async () => {
+    const a = await create();
+    let revision = 1;
+    const issuesWith = async (html: string, subject = 'Hello') => {
+      revision = await edit(a.id, 'email_2', revision, (design) => {
+        design.email.root.props.subject = subject;
+        design.body.content = [{ type: 'BodyText', props: { id: 'words', style: {}, html } }];
+      });
+      return (await check(a.id, revision)).issues.map((i: Issue) => [i.code, i.stepId, i.path]);
+    };
+    expect(await issuesWith('<p>Hi</p>')).toEqual([]); // the footer has the whole address in its link
+    for (const url of ['https://other.test/?ref={{unsubscribe_url}}', 'https://other.test/?ref=%7B%7BUnsubscribe_URL%7D%7D'])
+      expect(await issuesWith(`<p><a href="${url}">Read</a></p>`)).toEqual([['unsubscribe_link_misused', 'email_2', 'blocks.words']]);
+    for (const html of ['<p>Go to {{unsubscribe_url}}</p>', '<p>Go to {{unsubscribe_<b>url</b>}}</p>'])
+      expect(await issuesWith(html)).toEqual([['unsubscribe_link_misused', 'email_2', 'email.content']]);
+    expect(await issuesWith('<p>Hi</p>', 'Hi {{unsubscribe_url}}')).toEqual([['unsubscribe_link_misused', 'email_2', 'email.content']]);
+  });
+
   it('counts only links that readers can see to click', async () => {
     const a = await create('win-back-quiet-readers');
     const url = 'https://elsewhere.test/a';

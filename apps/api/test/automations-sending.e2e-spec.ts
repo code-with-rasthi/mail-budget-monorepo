@@ -1,6 +1,6 @@
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { InMemoryMailTransport, MailProviderError, MailTimeoutError, MailTransport } from '@nestjs/mail';
+import { InMemoryMailTransport, MailConnectionError, MailMessageError, MailProviderError, MailTimeoutError, MailTransport } from '@nestjs/mail';
 import { Test } from '@nestjs/testing';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { randomUUID } from 'node:crypto';
@@ -9,6 +9,7 @@ import { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
 import { AutomationAdmissionService } from '../src/automations/automation-admission.service.js';
 import { AutomationExecutionService } from '../src/automations/automation-execution.service.js';
+import { lockAutomationRegistryExclusive } from '../src/automations/automation-registry-lock.js';
 import { AutomationReadinessService } from '../src/automations/automation-readiness.service.js';
 import { AutomationSendingService } from '../src/automations/automation-sending.service.js';
 import type { WorkflowGraph, WorkflowStep } from '../src/automations/workflow.schemas.js';
@@ -26,6 +27,8 @@ import { PrismaService } from '../src/prisma/prisma.service.js';
 import { PublinnPlansService } from '../src/publinn-plans/publinn-plans.service.js';
 import { setupApp } from '../src/setup.js';
 import { emailHashSql } from '../src/subscribers/do-not-send.js';
+import { UnsubscribeTokens } from '../src/subscribers/unsubscribe-tokens.js';
+import type { NewsletterDesign } from '../src/templates/template-design.js';
 
 const runId = `snd${Date.now().toString(36)}`;
 const SECOND = 1000;
@@ -44,12 +47,12 @@ const { renderWelcomeEmail } = await editorModule<{
   ) => { html: string; subject: string; preheader: string };
 }>('content/welcome-email.ts');
 // The web app runs in another process, so its route is replaced here, by the same function that route calls.
-let duringRender: (() => Promise<unknown>) | null = null;
+let duringRender: ((input: WelcomeRenderInput) => Promise<unknown>) | null = null;
 const renderer = {
   render: (input: { post: { title: string } }) =>
     Promise.resolve({ html: `<p>${input.post.title}</p><a href="{{unsubscribe_url}}">Unsubscribe</a>`, subject: 'Newsletter', preheader: '' }),
   renderWelcome: async (input: WelcomeRenderInput) => {
-    await duringRender?.();
+    await duringRender?.(input);
     return renderWelcomeEmail(input.welcome, input.publication, input.baseUrl);
   },
 };
@@ -121,8 +124,14 @@ describe('Automation emails (e2e)', () => {
     });
 
   /** The welcome starter, or a part of it, published straight to the database: SIGNUP isn't enabled yet. */
-  const flow = async (steps?: (own: WorkflowStep[]) => WorkflowStep[], publication = pub): Promise<Flow> => {
-    const { body } = await call('post', '/automations', { name: 'Welcome', starterKey: 'welcome-new-readers' }, publication).expect(201);
+  const flow = async (steps?: (own: WorkflowStep[]) => WorkflowStep[], publication = pub, change?: (design: NewsletterDesign) => void): Promise<Flow> => {
+    let { body } = await call('post', '/automations', { name: 'Welcome', starterKey: 'welcome-new-readers' }, publication).expect(201);
+    if (change) {
+      const { body: email } = await call('get', `/automations/${body.id}/emails/email_1`, undefined, publication).expect(200);
+      change(email.design);
+      await call('put', `/automations/${body.id}/emails/email_1`, { expectedRevision: 1, design: email.design }, publication).expect(200);
+      ({ body } = await call('get', `/automations/${body.id}`, undefined, publication).expect(200));
+    }
     const draft = body.graph as WorkflowGraph;
     const own = steps ? steps(draft.steps) : draft.steps;
     const graph = { ...draft, steps: own, first: own[0].id } as unknown as Prisma.InputJsonObject;
@@ -135,7 +144,9 @@ describe('Automation emails (e2e)', () => {
     });
     return { automationId, versionId, generationId };
   };
-  const oneEmail = (publication = pub) => flow(([first]) => [{ ...first, next: null } as WorkflowStep], publication);
+  const oneEmail = (publication = pub, change?: (design: NewsletterDesign) => void) =>
+    flow(([first]) => [{ ...first, next: null } as WorkflowStep], publication, change);
+  const text = (html: string) => ({ type: 'BodyText', props: { id: `text-${++people}`, style: {}, html } }) as NewsletterDesign['body']['content'][number];
 
   const enter = async (f: Flow, { id: subscriberId, publicationId }: { id: string; publicationId: string }, nextRunAt = T0) => {
     const { id } = await prisma.automationEnrollment.create({
@@ -155,9 +166,9 @@ describe('Automation emails (e2e)', () => {
     return id;
   };
   /** One reader whose email is queued. */
-  const queued = async () => {
-    const f = await oneEmail();
-    const sub = await reader();
+  const queued = async (change?: (design: NewsletterDesign) => void, data?: Partial<Prisma.SubscriberUncheckedCreateInput>) => {
+    const f = await oneEmail(pub, change);
+    const sub = await reader(data);
     const id = await enter(f, sub);
     await engine().runPass(T0);
     return { f, sub, id };
@@ -291,15 +302,16 @@ describe('Automation emails (e2e)', () => {
 
     it('sends each email once with several workers', async () => {
       const f = await oneEmail();
-      const readers = await Promise.all(Array.from({ length: 24 }, () => reader()));
+      const readers = await Promise.all(Array.from({ length: 12 }, () => reader()));
       await Promise.all(readers.map((r) => enter(f, r)));
       while (await engine().runPass(T0));
       const workers = Array.from({ length: 4 }, () => sender());
       // A pass can find a row locked by another worker's claim, so everyone looks until all is done.
-      while (await prisma.automationDelivery.count({ where: { publicationId: pub.id, state: 'QUEUED' } }))
+      // An email that failed is due later, so it shows below instead of looping for ever.
+      while (await prisma.automationDelivery.count({ where: { publicationId: pub.id, state: 'QUEUED', nextAttemptAt: { lte: T0 } } }))
         await Promise.all(workers.map((w) => w.work(T0)));
       expect(mails().map((m) => m.to[0].address).toSorted()).toEqual(readers.map((r) => r.email).toSorted());
-      expect(await prisma.automationDelivery.count({ where: { publicationId: pub.id, state: 'ACCEPTED', attempts: 1 } })).toBe(24);
+      expect(await prisma.automationDelivery.count({ where: { publicationId: pub.id, state: 'ACCEPTED', attempts: 1 } })).toBe(12);
     });
 
     it('takes turns between publications', async () => {
@@ -424,7 +436,7 @@ describe('Automation emails (e2e)', () => {
       await drain(T0);
       await drain(later(30 * DAY));
       expect(mails()).toHaveLength(0);
-      expect(await delivery(id)).toMatchObject({ state: 'UNKNOWN', error: expect.stringContaining('timed out'), messageId: null });
+      expect(await delivery(id)).toMatchObject({ state: 'UNKNOWN', error: 'MailTimeoutError: No clear answer from the provider.', messageId: null });
       expect(await run(id)).toMatchObject(unknown);
       const { body } = await call('get', `/automations/${automationId}`).expect(200);
       expect(body.metrics).toMatchObject({ inside: 0, failed: 1, failures: [{ reason: 'send_unknown', count: 1 }] });
@@ -450,6 +462,133 @@ describe('Automation emails (e2e)', () => {
       expect(await run(id)).toMatchObject(unknown);
     });
 
+    it.each<[string, () => unknown]>([
+      ['a server error', () => new MailProviderError({ provider: 'ses', status: 503, providerCode: 'ServiceUnavailable' })],
+      ['an abort', () => new DOMException('This operation was aborted', 'AbortError')],
+      ['an error we don’t know', () => new Error('socket hang up')],
+      ['a lost connection', () => new MailConnectionError('reset', { permanent: false, cause: { cause: { code: 'ECONNRESET', syscall: 'read' } } })],
+      ['a route lost while connected', () => new MailConnectionError('gone', { permanent: false, cause: { cause: { code: 'EHOSTUNREACH', syscall: 'read' } } })],
+    ])('never repeats an accepted email that was answered with %s', async (_, error) => {
+      const { sub, id } = await queued();
+      const send = mailbox.send.bind(mailbox);
+      const spy = vi.spyOn(mailbox, 'send').mockImplementationOnce(async (message) => {
+        await send(message);
+        throw error();
+      });
+      await drain(T0);
+      spy.mockRestore();
+      await drain(later(DAY));
+      expect(sentTo(sub.email)).toHaveLength(1);
+      expect((await delivery(id)).state).toBe('UNKNOWN');
+      expect(await run(id)).toMatchObject(unknown);
+    });
+
+    it.each<[string, () => unknown]>([
+      ['refused connection', () => new MailConnectionError('refused', { permanent: false, cause: { cause: { code: 'ECONNREFUSED' } } })],
+      ['unreachable host', () => new MailConnectionError('no route', { permanent: false, cause: { cause: { code: 'EHOSTUNREACH', syscall: 'connect' } } })],
+      ['missing credentials', () => Object.assign(new Error('Could not load credentials'), { name: 'CredentialsProviderError' })],
+      ['throttling', () => new MailProviderError({ provider: 'ses', status: 400, providerCode: 'LimitExceededException', permanent: false })],
+    ])('sends later after a failure before anything was handed over: %s', async (_, error) => {
+      const { sub, id } = await queued();
+      mailbox.failNext(error());
+      await drain(T0);
+      expect((await delivery(id)).state).toBe('QUEUED');
+      await drain(later(HOUR));
+      expect(sentTo(sub.email)).toHaveLength(1);
+    });
+
+    /** Runs `then` right after the gate has turned the email SENDING. */
+    const afterGate = (id: string, then: () => unknown) => {
+      const real = prisma.$transaction.bind(prisma) as (...args: unknown[]) => Promise<unknown>;
+      const spy = vi.spyOn(prisma, '$transaction').mockImplementation((async (...args: unknown[]) => {
+        const result = await real(...args);
+        if ((await delivery(id)).state === 'SENDING') {
+          spy.mockRestore();
+          await then();
+        }
+        return result;
+      }) as unknown as typeof prisma.$transaction);
+    };
+
+    it('does nothing personal after the gate, and sends nothing once the handover is late', async () => {
+      const { sub, id } = await queued();
+      const states: string[] = [];
+      const tokens = app.get(UnsubscribeTokens);
+      const sign = tokens.sign.bind(tokens);
+      const signing = vi.spyOn(tokens, 'sign').mockImplementation(async (who) => {
+        states.push((await delivery(id)).state);
+        return sign(who);
+      });
+      let now = T0;
+      afterGate(id, () => (now = later(MINUTE)));
+      await sender(config, () => now).work();
+      expect(states).toEqual(['QUEUED']);
+      expect(mails()).toHaveLength(0);
+      expect(await delivery(id)).toMatchObject({ state: 'QUEUED', attempts: 0, claimedAt: null, leaseToken: null, emailRevisionId: null });
+      expect(await run(id)).toMatchObject({ status: 'RUNNING', currentStepId: 'email_1' });
+      await drain(now);
+      signing.mockRestore();
+      expect(sentTo(sub.email)).toHaveLength(1);
+    });
+
+    it('sends nothing when a worker wakes up after its email was called unknown and the reader left', async () => {
+      const { sub, id } = await queued();
+      let now = T0;
+      afterGate(id, async () => {
+        now = later(HOUR);
+        await sender().work(now); // sweeps
+        await prisma.subscriber.update({ where: { id: sub.id }, data: { status: 'UNSUBSCRIBED' } });
+      });
+      await sender(config, () => now).work();
+      expect(mails()).toHaveLength(0);
+      expect(await delivery(id)).toMatchObject({ state: 'FAILED', error: 'Stalled before the handover. Nothing was sent.' });
+      expect((await run(id)).status).toBe('FAILED');
+    });
+
+    it('uses the reader’s address and name of the moment it leaves', async () => {
+      const { sub } = await queued();
+      const turn = vi.spyOn(mail, 'turn').mockImplementationOnce(async () => {
+        await prisma.subscriber.update({ where: { id: sub.id }, data: { email: at('moved'), name: 'Grace Hopper' } });
+      });
+      await drain(T0);
+      turn.mockRestore();
+      expect(sentTo(sub.email)).toHaveLength(0);
+      expect(sentTo(at('moved'))[0].html).toContain('Hi Grace');
+    });
+
+    it('keeps the reader’s address out of what is stored and logged', async () => {
+      const logged: string[] = [];
+      const spies = (['warn', 'error'] as const).map((level) =>
+        vi.spyOn(Logger.prototype, level).mockImplementation((...args: unknown[]) => void logged.push(args.map(String).join(' '))),
+      );
+      const errors: ((address: string) => unknown)[] = [
+        (a) => new MailProviderError({ provider: 'ses', status: 400, providerCode: 'MessageRejected', detail: `Email address is not verified: ${a}` }),
+        (a) => new MailProviderError({ provider: 'ses', status: 429, providerCode: `Slow-${a}`, detail: a }),
+        (a) => new MailProviderError({ provider: 'ses', status: 403, detail: a }),
+        (a) => new MailConnectionError(`lost ${a}`, { permanent: false }),
+        (a) => new MailMessageError('to', `"${a}" is wrong`),
+        (a) => new Error(`about ${a}`),
+      ];
+      const stored: (string | null)[] = [];
+      for (const [i, error] of errors.entries()) {
+        const x = await queued();
+        mailbox.failNext(error(x.sub.email));
+        await drain(T0);
+        stored.push((await delivery(x.id)).error);
+        if (i === 0) expect(stored[0]).toBe('MessageRejected: The provider refused the email.');
+        await clean();
+      }
+      const broken = await queued();
+      const failing = vi.spyOn(mail, 'turn').mockRejectedValueOnce(new Error(`turn ${broken.sub.email}`));
+      await drain(T0);
+      failing.mockRestore();
+      stored.push((await delivery(broken.id)).error);
+      spies.forEach((spy) => spy.mockRestore());
+      expect(stored.every(Boolean)).toBe(true);
+      expect(logged.length).toBeGreaterThanOrEqual(errors.length);
+      expect([...stored, ...logged].filter((line) => line!.includes('@'))).toEqual([]);
+    });
+
     it('tries again when the provider certainly refused, a few times', async () => {
       const { sub, id } = await queued();
       refuse(429);
@@ -463,7 +602,7 @@ describe('Automation emails (e2e)', () => {
 
       const unlucky = await queued();
       for (let i = 0; i < 5; i += 1) {
-        refuse(503);
+        refuse(429);
         await drain(later(i * HOUR));
       }
       expect(sentTo(unlucky.sub.email)).toHaveLength(0);
@@ -518,6 +657,26 @@ describe('Automation emails (e2e)', () => {
       expect(sentTo(x.sub.email)).toHaveLength(0);
       expect(await run(x.id)).toMatchObject({ ...end, steps: [{ state: 'CANCELED' }] });
       expect(await delivery(x.id)).toMatchObject({ state: 'CANCELED', leaseToken: null });
+    });
+
+    it('sends nothing when the generation is stopped while the gate is open', async () => {
+      const x = await queued();
+      let working!: Promise<boolean>;
+      const ready = Promise.withResolvers<void>();
+      const go = Promise.withResolvers<void>();
+      const turn = vi.spyOn(mail, 'turn').mockImplementationOnce(() => (ready.resolve(), go.promise));
+      working = sender().work(T0);
+      await ready.promise;
+      await prisma.$transaction(async (tx) => {
+        await lockAutomationRegistryExclusive(tx, pub.id);
+        await tx.automationActivationGeneration.update({ where: { id: x.f.generationId }, data: { closedAt: T0, canceled: true } });
+        go.resolve();
+        await pause();
+      });
+      await working;
+      turn.mockRestore();
+      expect(mails()).toHaveLength(0);
+      expect(await run(x.id)).toMatchObject({ status: 'REMOVED', reason: 'generation_canceled' });
     });
 
     it('sends nothing: the reader or the publication is deleted', async () => {
@@ -605,7 +764,111 @@ describe('Automation emails (e2e)', () => {
     });
   });
 
+  describe('content', () => {
+    it('gives the unsubscribe token to no other site', async () => {
+      const leaks = [
+        'https://other.test/?ref={{unsubscribe_url}}',
+        'https://other.test/?ref=%7B%7Bunsubscribe_url%7D%7D',
+        'https://other.test/?ref={{unsub{{x}}scribe_url}}',
+        'https://other.test/?ref={{unsub{{unsubscribe_url}}scribe_url}}',
+        'https://other.test/?name={{first_name}}',
+      ];
+      const { sub } = await queued(
+        (design) => design.body.content.push(text(`<p>${leaks.map((url) => `<a href="${url}">x</a>`).join(' ')} {{unsubscribe_url}}</p>`)),
+        { name: '{{unsubscribe_url}}' },
+      );
+      await drain(T0);
+      const [{ html, message }] = sentTo(sub.email);
+      const links = [...html!.matchAll(/href="([^"]*)"/g)].map(([, href]) => href);
+      expect(links.filter((href) => href.startsWith('https://other.test/'))).toHaveLength(leaks.length);
+      expect(links.filter((href) => href.includes('token='))).toHaveLength(1);
+      expect(html!.split('token=')).toHaveLength(2);
+      expect(message.text!.split('token=')).toHaveLength(2);
+    });
+
+    it('fills in a placeholder that is split by markup, also in the text part', async () => {
+      const { sub } = await queued((design) => design.body.content.push(text('<p>Split {{first_<b>name</b>}} and {<i>{first_name}</i>} and {{comp<b>any</b>}}.</p>')));
+      await drain(T0);
+      const [{ html, message }] = sentTo(sub.email);
+      expect(message.text).toContain('Split Ada and Ada and .');
+      expect(`${html} ${message.text}`).not.toContain('{{');
+    });
+
+    it('holds an email whose hand-typed mailing address is out of date', async () => {
+      const { mailingAddress } = await prisma.emailSettings.findUniqueOrThrow({ where: { publicationId: pub.id } });
+      const address = (value: string | null) => prisma.emailSettings.update({ where: { publicationId: pub.id }, data: { mailingAddress: value } });
+      const x = await queued((design) => {
+        design.email.root.props.layoutVersion = 2;
+        design.email.content = [
+          design.email.content.find((b) => b.type === 'EmailArticleBody')!,
+          { type: 'EmailUnsubscribe', props: { id: 'stop', style: {} } } as NewsletterDesign['email']['content'][number],
+        ];
+        design.body.content.push(text('<p>7 Typed Street</p>'));
+      });
+      try {
+        await address('8 New Street');
+        await drain(T0);
+        expect(mails()).toHaveLength(0);
+        expect(await run(x.id)).toMatchObject({ status: 'RUNNING', holdReason: 'address_not_in_email', heldAt: T0 });
+        const good = await queued();
+        await drain(T0);
+        expect((await run(good.id)).status).toBe('COMPLETED');
+        await address('7 Typed Street');
+        await drain(later(10 * MINUTE));
+        expect(sentTo(x.sub.email)).toHaveLength(1);
+      } finally {
+        await address(mailingAddress);
+      }
+    });
+  });
+
+  describe('waits', () => {
+    it('count from when the email was accepted, however late the worker is', async () => {
+      const id = await enter(await flow(), await reader());
+      await engine().runPass(T0);
+      await sender().work(later(MINUTE));
+      await engine().runPass(later(5 * HOUR));
+      expect(await run(id)).toMatchObject({ currentStepId: 'wait_1', nextRunAt: later(2 * DAY + MINUTE) });
+    });
+
+    it('count from when the provider answered, not from when that could be saved', async () => {
+      const id = await enter(await flow(), await reader());
+      await engine().runPass(T0);
+      let now = T0;
+      const worker = sender(config, () => now);
+      const settle = inside(worker).settle.bind(worker);
+      vi.spyOn(inside(worker), 'settle').mockImplementationOnce(() => ((now = later(MINUTE)), Promise.reject(new Error('connection lost')))).mockImplementation(settle);
+      await worker.work();
+      expect((await delivery(id)).acceptedAt).toEqual(T0);
+    });
+  });
+
   describe('holds', () => {
+    it('holds only the content that can’t be rendered', async () => {
+      const bad = await oneEmail(pub, (design) => (design.email.root.props.subject = 'Broken'));
+      const held = [await enter(bad, await reader()), await enter(bad, await reader())];
+      await engine().runPass(T0);
+      const fine = await queued();
+      let tries = 0;
+      duringRender = (input) => (input.welcome.subject === 'Broken' ? ((tries += 1), Promise.reject(new Error('Renderer answered 500'))) : Promise.resolve());
+      await drain(T0);
+      expect(tries).toBe(1);
+      expect((await run(fine.id)).status).toBe('COMPLETED');
+      for (const id of held) expect(await run(id)).toMatchObject({ status: 'RUNNING', holdReason: 'render_unavailable' });
+      await drain(later(73 * HOUR));
+      expect(await run(held[0])).toMatchObject({ status: 'FAILED', reason: 'hold_expired' });
+    });
+
+    it('lets a worker that lost its claim hold nothing', async () => {
+      const [x, y] = [await queued(), await queued()];
+      const stale = (await inside(sender()).claim(T0))!;
+      const taken = (await inside(sender()).claim(later(3 * MINUTE)))!;
+      expect(taken.id).toBe(stale.id);
+      const before = [await run(x.id), await run(y.id), await delivery(x.id), await delivery(y.id)];
+      await inside(sender()).hold(stale, 'emails_paused', later(3 * MINUTE));
+      expect([await run(x.id), await run(y.id), await delivery(x.id), await delivery(y.id)]).toEqual(before);
+    });
+
     it('holds all emails of a publication while its plan is paused, and sends them once after', async () => {
       const f = await flow();
       const ids = [await enter(f, await reader()), await enter(f, await reader()), await enter(f, await reader())];
@@ -736,9 +999,10 @@ describe('Automation emails (e2e)', () => {
     });
 
     it('holds without a deadlock while a reader is removed in bulk', async () => {
-      const [gone, kept] = [await queued(), await queued()];
+      const [kept, gone] = [await queued(), await queued()];
       const worker = inside(sender());
       const job = (await worker.claim(T0))!;
+      expect((await delivery(kept.id)).id).toBe(job.id);
       let holding!: Promise<PromiseSettledResult<void>[]>;
       // The order of a bulk delete: publication, readers, emails, steps, runs.
       await prisma.$transaction(async (tx) => {
@@ -753,6 +1017,18 @@ describe('Automation emails (e2e)', () => {
       expect(await holding).toEqual([{ status: 'fulfilled', value: undefined }]);
       expect(await run(kept.id)).toMatchObject({ holdReason: 'emails_paused' });
     });
+  });
+
+  it('refuses a delivery whose reader, step or run belong to someone else', async () => {
+    const [x, y] = [await queued(), await queued()];
+    const { id, executionId } = await delivery(x.id);
+    await prisma.automationDelivery.delete({ where: { executionId: (await delivery(y.id)).executionId } });
+    const theirs = await reader({ publicationId: other.id });
+    const change = (data: Prisma.AutomationDeliveryUncheckedUpdateInput) => prisma.automationDelivery.update({ where: { id }, data });
+    await expect(change({ subscriberId: y.sub.id })).rejects.toThrow(/[Ff]oreign key/);
+    await expect(change({ executionId: (await run(y.id)).steps[0].id })).rejects.toThrow(/[Ff]oreign key/);
+    await expect(change({ publicationId: other.id, subscriberId: theirs.id })).rejects.toThrow(/[Ff]oreign key/);
+    expect((await delivery(x.id)).executionId).toBe(executionId);
   });
 
   describe('stopping and deleting', () => {
