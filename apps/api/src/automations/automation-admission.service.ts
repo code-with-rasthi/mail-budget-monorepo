@@ -37,11 +37,12 @@ type Entry = {
   generationId: string;
   generation: number;
 };
-type Signal = Entry & { eventKey: string; subscriberId: string; consentEpoch: number; attempts: number };
-type Batch = Entry & { kind: AutomationBatchKind };
+type Signal = Entry & { eventKey: string; subscriberId: string; consentEpoch: number; occurredAt: Date; attempts: number };
+type Batch = Entry & { kind: AutomationBatchKind; createdAt: Date };
 type Reader = { id: string; email: string; status: SubscriberStatus; currentEpoch: number };
 /** `consentEpoch` is the one captured with the event. */
-type Candidate = Reader & { consentEpoch: number; eventKey: string };
+type Candidate = Reader & { consentEpoch: number; eventKey: string; occurredAt: Date };
+type Member = Reader & { consentEpoch: number; createdAt: Date; attempts: number };
 type Admitted = { enrollmentId: string } | { skipReason: string };
 
 const ENTRY_COLUMNS = Prisma.sql`
@@ -103,12 +104,12 @@ export class AutomationAdmissionService implements OnModuleDestroy {
     }
 
     let members = 0;
-    for (const batch of await this.dueBatches()) {
+    for (const batch of await this.dueBatches(now)) {
       if (this.stopping) break;
       try {
         members += await this.admitChunk(batch, now);
       } catch (err) {
-        // The chunk rolled back, so its members are still pending. Other publications go on.
+        // Nothing was saved, so its members are still pending. Other publications go on.
         this.logger.error(`Automation batch ${batch.id}: ${String(err)}`);
       }
     }
@@ -138,7 +139,7 @@ export class AutomationAdmissionService implements OnModuleDestroy {
           attempts = x.attempts + 1
       WHERE x.id = ANY(ARRAY(SELECT id FROM due ORDER BY turn, available_at, id LIMIT ${SIGNALS_PER_PASS}))
       RETURNING ${ENTRY_COLUMNS}, x.event_key AS "eventKey", x.subscriber_id AS "subscriberId",
-        x.consent_epoch AS "consentEpoch", x.attempts`;
+        x.consent_epoch AS "consentEpoch", x.occurred_at AS "occurredAt", x.attempts`;
   }
 
   private async admitSignal(signal: Signal, leaseToken: string, now: Date) {
@@ -162,8 +163,8 @@ export class AutomationAdmissionService implements OnModuleDestroy {
         // Deleted with its reader, or another worker took it over.
         if (!reader || !locked) return;
 
-        const { consentEpoch, eventKey } = signal;
-        const admitted = await this.admit(tx, signal, 'SIGNAL', [{ ...reader, consentEpoch, eventKey }], now);
+        const { consentEpoch, eventKey, occurredAt } = signal;
+        const admitted = await this.admit(tx, signal, 'SIGNAL', [{ ...reader, consentEpoch, eventKey, occurredAt }], now);
         const result = admitted.get(reader.id)!;
         await tx.automationSignal.update({
           where: { id: signal.id },
@@ -190,59 +191,120 @@ export class AutomationAdmissionService implements OnModuleDestroy {
     });
   }
 
-  /** Each publication's oldest unfinished batch. */
-  private dueBatches() {
+  /** Each publication's oldest batch with something to do. One that only waits to try again lets later ones pass. */
+  private dueBatches(now: Date) {
+    const pending = Prisma.sql`
+      SELECT 1 FROM automation_batch_members m
+      WHERE m.publication_id = x.publication_id
+        AND m.batch_id = x.id
+        AND m.status = 'PENDING'::"AutomationBatchMemberStatus"`;
     return this.prisma.$queryRaw<Batch[]>`
-      SELECT DISTINCT ON (x.publication_id) ${ENTRY_COLUMNS}, x.kind::text AS kind
+      SELECT DISTINCT ON (x.publication_id) ${ENTRY_COLUMNS}, x.kind::text AS kind, x.created_at AS "createdAt"
       FROM automation_batches x
       WHERE x.status IN ('PENDING'::"AutomationBatchStatus", 'PROCESSING'::"AutomationBatchStatus")
+        AND (EXISTS (${pending} AND (m.next_attempt_at IS NULL OR m.next_attempt_at <= ${now})) OR NOT EXISTS (${pending}))
       ORDER BY x.publication_id, x.created_at, x.id`;
   }
 
-  private admitChunk(batch: Batch, now: Date): Promise<number> {
-    const { publicationId, id: batchId } = batch;
-    return this.prisma.$transaction(async (tx) => {
-      await lockAutomationRegistryShared(tx, publicationId);
-      const readers = await tx.$queryRaw<(Reader & { consentEpoch: number })[]>`
-        SELECT s.id, s.email, s.status::text AS status, s.automation_consent_epoch AS "currentEpoch",
-               m.consent_epoch AS "consentEpoch"
-        FROM automation_batch_members m
-        JOIN subscribers s ON s.publication_id = m.publication_id AND s.id = m.subscriber_id
-        WHERE m.publication_id = ${publicationId}::uuid
-          AND m.batch_id = ${batchId}::uuid
-          AND m.status = 'PENDING'::"AutomationBatchMemberStatus"
-        ORDER BY s.id
-        LIMIT ${BATCH_CHUNK}
-        FOR NO KEY UPDATE OF s SKIP LOCKED`;
-      // Another worker may have finished some of them just before their readers were locked.
-      const pending = await tx.$queryRaw<{ id: string }[]>`
-        SELECT subscriber_id AS id FROM automation_batch_members
-        WHERE publication_id = ${publicationId}::uuid
-          AND batch_id = ${batchId}::uuid
-          AND subscriber_id = ANY(${readers.map(({ id }) => id)}::uuid[])
-          AND status = 'PENDING'::"AutomationBatchMemberStatus"
-        ORDER BY subscriber_id
-        FOR UPDATE`;
-      const ids = new Set(pending.map(({ id }) => id));
-      const candidates = readers
-        .filter(({ id }) => ids.has(id))
-        // A recent signup has the same key as its signal, so nobody enters twice for one signup.
-        .map((r) => ({ ...r, eventKey: batch.kind === 'BACKFILL_30D' ? `signup:${r.id}` : `manual:${batchId}:${r.id}` }));
+  /**
+   * Admits up to 100 members that were never tried. After an error those are tried again one by
+   * one, so a reader who always fails ends as FAILED without holding up the others.
+   */
+  private async admitChunk(batch: Batch, now: Date): Promise<number> {
+    let members: Member[] = [];
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        await lockAutomationRegistryShared(tx, batch.publicationId);
+        members = await this.lockMembers(tx, batch, Prisma.sql`m.next_attempt_at IS NULL`, BATCH_CHUNK);
+        if (!members.length) members = await this.lockMembers(tx, batch, Prisma.sql`m.next_attempt_at <= ${now}`, 1);
+        await this.admitMembers(tx, batch, members, now);
+        return members.length;
+      });
+    } catch (err) {
+      if (!members.length) throw err;
+      this.logger.warn(`Automation batch ${batch.id}, ${members.length} readers, attempt ${members[0].attempts + 1}: ${String(err)}`);
+      await this.failMembers(batch, members, now);
+      return members.length;
+    }
+  }
 
-      const admitted = await this.admit(tx, batch, batch.kind, candidates, now);
-      const byResult = Map.groupBy(admitted, ([, result]) => ('skipReason' in result ? result.skipReason : null));
-      for (const [skipReason, results] of byResult)
-        await tx.automationBatchMember.updateMany({
-          where: { publicationId, batchId, subscriberId: { in: results.map(([id]) => id) } },
-          data: { status: skipReason ? 'SKIPPED' : 'ENROLLED', skipReason },
-        });
-      if (candidates.length)
-        await tx.automationBatch.updateMany({
-          where: { publicationId, id: batchId, status: 'PENDING' },
-          data: { status: 'PROCESSING' },
-        });
+  private async lockMembers(tx: Tx, { publicationId, id: batchId }: Batch, due: Prisma.Sql, limit: number) {
+    const members = await tx.$queryRaw<Member[]>`
+      SELECT s.id, s.email, s.status::text AS status, s.automation_consent_epoch AS "currentEpoch",
+             s.created_at AS "createdAt", m.consent_epoch AS "consentEpoch", m.attempts
+      FROM automation_batch_members m
+      JOIN subscribers s ON s.id = m.subscriber_id
+      WHERE m.publication_id = ${publicationId}::uuid
+        AND m.batch_id = ${batchId}::uuid
+        AND m.status = 'PENDING'::"AutomationBatchMemberStatus"
+        AND ${due}
+      ORDER BY s.id
+      LIMIT ${limit}
+      FOR NO KEY UPDATE OF s SKIP LOCKED`;
+    // Another worker may have handled some of them just before their readers were locked.
+    const pending = await tx.$queryRaw<{ id: string }[]>`
+      SELECT m.subscriber_id AS id FROM automation_batch_members m
+      WHERE m.publication_id = ${publicationId}::uuid
+        AND m.batch_id = ${batchId}::uuid
+        AND m.subscriber_id = ANY(${members.map(({ id }) => id)}::uuid[])
+        AND m.status = 'PENDING'::"AutomationBatchMemberStatus"
+        AND ${due}
+      ORDER BY m.subscriber_id
+      FOR UPDATE`;
+    const ids = new Set(pending.map(({ id }) => id));
+    return members.filter(({ id }) => ids.has(id));
+  }
+
+  private async admitMembers(tx: Tx, batch: Batch, members: Member[], now: Date) {
+    const { publicationId, id: batchId } = batch;
+    const candidates = members.map((member) => ({
+      ...member,
+      // A recent signup has the same key as its signal, so nobody enters twice for one signup.
+      ...(batch.kind === 'BACKFILL_30D'
+        ? { eventKey: `signup:${member.id}`, occurredAt: member.createdAt }
+        : { eventKey: `manual:${batchId}:${member.id}`, occurredAt: batch.createdAt }),
+    }));
+    const admitted = await this.admit(tx, batch, batch.kind, candidates, now);
+    const byResult = Map.groupBy(admitted, ([, result]) => ('skipReason' in result ? result.skipReason : null));
+    for (const [skipReason, results] of byResult)
+      await tx.automationBatchMember.updateMany({
+        where: { publicationId, batchId, subscriberId: { in: results.map(([id]) => id) } },
+        data: { status: skipReason ? 'SKIPPED' : 'ENROLLED', skipReason },
+      });
+    if (members.length)
+      await tx.automationBatch.updateMany({
+        where: { publicationId, id: batchId, status: 'PENDING' },
+        data: { status: 'PROCESSING' },
+      });
+    await completeAutomationBatchIfDrained(tx, publicationId, batchId, now);
+  }
+
+  /** Members of one chunk have had the same number of attempts. */
+  private async failMembers({ publicationId, id: batchId }: Batch, members: Member[], now: Date) {
+    const { attempts } = members[0];
+    const delay = RETRY_DELAYS[attempts];
+    const subscriberId = { in: members.map(({ id }) => id) };
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT id FROM subscribers
+        WHERE publication_id = ${publicationId}::uuid AND id = ANY(${subscriberId.in}::uuid[])
+        ORDER BY id
+        FOR NO KEY UPDATE`;
+      const { count } = await tx.automationBatchMember.updateMany({
+        where: { publicationId, batchId, subscriberId, status: 'PENDING', attempts },
+        data: {
+          attempts: attempts + 1,
+          ...(delay
+            ? { nextAttemptAt: new Date(now.getTime() + delay) }
+            : { status: 'FAILED', skipReason: 'admission_error' }),
+        },
+      });
+      if (delay || !count) return;
+      await tx.automationBatch.updateMany({
+        where: { publicationId, id: batchId },
+        data: { failureSummary: 'Some readers couldn’t be added because of an error.' },
+      });
       await completeAutomationBatchIfDrained(tx, publicationId, batchId, now);
-      return candidates.length;
     });
   }
 
@@ -288,7 +350,7 @@ export class AutomationAdmissionService implements OnModuleDestroy {
     const history = Map.groupBy(
       await tx.automationEnrollment.findMany({
         where: { publicationId, automationId, subscriberId: { in: subscriberIds } },
-        select: { subscriberId: true, status: true, eventKey: true },
+        select: { subscriberId: true, status: true, eventKey: true, consentEpoch: true, occurredAt: true, endedAt: true },
       }),
       (run) => run.subscriberId,
     );
@@ -304,6 +366,14 @@ export class AutomationAdmissionService implements OnModuleDestroy {
           : source.closedAt || source.automation.state !== 'ON'
             ? 'generation_closed'
             : null;
+    // An overlap is judged by when the event happened, so a late one gets the answer it would have
+    // had on time. A run lasts from the event that started it until just before its end. One from
+    // before the reader left and came back doesn't count.
+    const overlaps = (run: { status: string; consentEpoch: number; occurredAt: Date; endedAt: Date | null }, reader: Candidate) =>
+      run.status === 'RUNNING' ||
+      (run.consentEpoch === reader.consentEpoch &&
+        run.occurredAt <= reader.occurredAt &&
+        (!run.endedAt || reader.occurredAt < run.endedAt));
     const skipReason = (reader: Candidate) => {
       const runs = history.get(reader.id) ?? [];
       if (closed) return closed;
@@ -313,7 +383,7 @@ export class AutomationAdmissionService implements OnModuleDestroy {
       if (inAudience && !inAudience.has(reader.id)) return 'not_in_segment';
       if (runs.some((run) => run.eventKey === reader.eventKey)) return 'duplicate_event';
       if (once && runs.length) return 'already_enrolled';
-      if (runs.some((run) => run.status === 'RUNNING')) return 'already_inside';
+      if (runs.some((run) => overlaps(run, reader))) return 'already_inside';
       return null;
     };
 
@@ -324,7 +394,7 @@ export class AutomationAdmissionService implements OnModuleDestroy {
       else entering.push(reader);
     }
     const created = await tx.automationEnrollment.createManyAndReturn({
-      data: entering.map(({ id: subscriberId, consentEpoch, eventKey }) => ({
+      data: entering.map(({ id: subscriberId, consentEpoch, eventKey, occurredAt }) => ({
         publicationId,
         automationId,
         versionId,
@@ -335,6 +405,7 @@ export class AutomationAdmissionService implements OnModuleDestroy {
         eventKey,
         entryKind,
         entrySourceId: entry.id,
+        occurredAt,
         enteredAt: now,
         currentStepId: graph.first,
         nextRunAt: now,

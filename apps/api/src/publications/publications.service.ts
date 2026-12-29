@@ -570,6 +570,8 @@ export class PublicationsService {
   async remove(publicationId: string) {
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
+      // Admission holds this lock shared, so no reader enters an automation after the runs ended.
+      await lockAutomationRegistryExclusive(tx, publicationId);
       await tx.publication.update({
         where: { id: publicationId },
         data: { deletedAt: now },

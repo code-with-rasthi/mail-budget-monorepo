@@ -1972,14 +1972,16 @@ model AutomationBatch {
 }
 
 /// One frozen subscriber in an AutomationBatch. Stores subscriberId, captured consent
-/// epoch, status and skipReason only (no email/name PII). Safe for single and bulk delete.
+/// epoch, status, skipReason and attempts only (no email/name PII). Safe for single and bulk delete.
 model AutomationBatchMember {
   batchId       String                      @map("batch_id") @db.Uuid
   publicationId String                      @map("publication_id") @db.Uuid
   subscriberId  String                      @map("subscriber_id") @db.Uuid
   consentEpoch  Int                         @map("consent_epoch")
   status        AutomationBatchMemberStatus @default(PENDING)
-  skipReason    String?                     @map("skip_reason") @db.VarChar(64)
+  skipReason    String?                     @map("skip_reason") @db.VarChar(64) // also why it FAILED
+  attempts      Int                         @default(0)
+  nextAttemptAt DateTime?                   @map("next_attempt_at") @db.Timestamptz(3) // after an error; null before the first one
 
   batch      AutomationBatch @relation(fields: [publicationId, batchId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_batch_members_batch_fkey")
   subscriber Subscriber      @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_batch_members_subscriber_fkey")
@@ -2005,6 +2007,7 @@ model AutomationEnrollment {
   eventKey      String                        @map("event_key") @db.VarChar(200)
   entryKind     AutomationEnrollmentEntryKind @map("entry_kind")
   entrySourceId String?                       @map("entry_source_id") @db.Uuid // signal or batch id, audit only
+  occurredAt    DateTime                      @map("occurred_at") @db.Timestamptz(3) // when the event that started this run happened
   enteredAt     DateTime                      @default(now()) @map("entered_at") @db.Timestamptz(3)
   currentStepId String?                       @map("current_step_id") @db.VarChar(64)
   nextRunAt     DateTime?                     @map("next_run_at") @db.Timestamptz(3)

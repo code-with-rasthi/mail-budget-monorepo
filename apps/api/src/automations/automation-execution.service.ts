@@ -6,12 +6,14 @@ import type { Env } from '../config/env.js';
 import {
   Prisma,
   type AutomationEnrollmentStatus,
+  type ReaderSubscriptionStatus,
   type SubscriberStatus,
   type SubscriberTier,
 } from '../generated/prisma/client.js';
 import { tierFor } from '../payments/reader-subscription-state.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lookupDoNotSendQuery } from '../subscribers/do-not-send.js';
+import { endRunsWithoutConsent } from './automation-reconciliation.js';
 import { AUTOMATIONS_CLOCK } from './automations.service.js';
 import { computeWaitDueAt } from './workflow-schedule.js';
 import type { WorkflowGraph, WorkflowStep } from './workflow.schemas.js';
@@ -30,6 +32,9 @@ const RUNS_PER_PASS = 25;
 /** Steps one run may take in a pass before others get a turn. */
 const STEPS_PER_TURN = 10;
 const RESUMED_PER_PASS = 1000;
+/** Runs that lost their consent past the API are looked for this often, some at a time. */
+const CONSENT_CHECK_MS = MINUTE;
+const CONSENT_CHUNK = 500;
 
 /** The one hold that ends by itself: with its switch. Such runs have no next_run_at. */
 const DISPATCH_DISABLED = 'dispatch_disabled';
@@ -67,6 +72,7 @@ export class AutomationExecutionService implements OnModuleDestroy {
   private readonly logger = new Logger(AutomationExecutionService.name);
   private running: Promise<void> | null = null;
   private stopping = false;
+  private consentCheckedAt = 0;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -98,22 +104,48 @@ export class AutomationExecutionService implements OnModuleDestroy {
     }
   }
 
-  /** Claims some due runs and moves each as far as it goes now. Returns how many it claimed. */
-  async runPass(now = this.clock()): Promise<number> {
+  /**
+   * Claims some due runs and moves each as far as it goes now. Returns how many it claimed.
+   * Tests can fix the time with `at`. Otherwise each step reads the clock when it starts.
+   */
+  async runPass(at?: Date): Promise<number> {
+    const clock = at ? () => at : this.clock;
+    const now = clock();
+    await this.endLostConsent(now);
     if (this.dispatchEnabled()) await this.resumeDispatch(now);
     const claims = await this.claim(now);
-    for (const [index, claim] of claims.entries()) {
-      if (this.stopping) {
-        await this.release(claims.slice(index));
-        break;
-      }
-      await this.run(claim, now);
-    }
+    for (const claim of claims) await this.run(claim, clock);
     return claims.length;
   }
 
   private dispatchEnabled() {
     return this.config.get('AUTOMATIONS_DISPATCH_ENABLED', { infer: true });
+  }
+
+  /**
+   * The API ends runs when a reader leaves. This catches changes made straight in the database,
+   * also for runs that wait long or are parked. The counts leave such runs out right away.
+   */
+  private async endLostConsent(now: Date) {
+    if (Math.abs(now.getTime() - this.consentCheckedAt) < CONSENT_CHECK_MS) return;
+    const lost = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT DISTINCT s.id
+      FROM automation_enrollments e
+      JOIN subscribers s ON s.id = e.subscriber_id
+      WHERE e.status = 'RUNNING'::"AutomationEnrollmentStatus"
+        AND (s.status <> 'ACTIVE'::"SubscriberStatus" OR s.automation_consent_epoch <> e.consent_epoch)
+      LIMIT ${CONSENT_CHUNK}`;
+    if (lost.length)
+      await this.prisma.$transaction(async (tx) => {
+        const locked = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM subscribers
+          WHERE id = ANY(${lost.map(({ id }) => id)}::uuid[])
+          ORDER BY id
+          FOR NO KEY UPDATE SKIP LOCKED`;
+        await endRunsWithoutConsent(tx, locked.map(({ id }) => id), now);
+      });
+    // A full chunk means there may be more, so the next pass looks again.
+    if (lost.length < CONSENT_CHUNK) this.consentCheckedAt = now.getTime();
   }
 
   /** Makes runs that waited for the dispatch switch due again. */
@@ -164,22 +196,22 @@ export class AutomationExecutionService implements OnModuleDestroy {
     return rows.map((row) => ({ ...row, leaseToken }));
   }
 
-  /** Gives runs back unchanged when the server stops. */
-  private async release(claims: Claim[]) {
-    for (const claim of claims)
-      await this.save(this.prisma, claim, { leaseToken: null, leasedUntil: null, attempts: claim.attempts - 1 });
+  /** Gives a run back unchanged when the server stops. */
+  private async release(claim: Claim) {
+    await this.save(this.prisma, claim, { leaseToken: null, leasedUntil: null, attempts: claim.attempts - 1 });
   }
 
-  private async run(claim: Claim, now: Date) {
+  private async run(claim: Claim, clock: () => Date) {
     let current: Claim | null = claim;
     for (let steps = 1; current; steps += 1) {
       const turn: Claim = current;
+      if (this.stopping) return this.release(turn);
       try {
         if (turn.attempts > MAX_ATTEMPTS) throw new Error('The server stopped several times.');
-        const keepLease = steps < STEPS_PER_TURN && !this.stopping;
-        current = await this.prisma.$transaction((tx) => this.step(tx, turn, keepLease, now));
+        current = await this.prisma.$transaction((tx) => this.step(tx, turn, steps < STEPS_PER_TURN, clock));
       } catch (err) {
         this.logger.warn(`Automation run ${turn.id}, step ${turn.currentStepId}, attempt ${turn.attempts}: ${String(err)}`);
+        const now = clock();
         const delay = RETRY_DELAYS[turn.attempts - 1];
         if (delay)
           await this.save(this.prisma, turn, {
@@ -187,20 +219,29 @@ export class AutomationExecutionService implements OnModuleDestroy {
             leaseToken: null,
             leasedUntil: null,
           });
-        else await this.prisma.$transaction((tx) => this.end(tx, turn, 'FAILED', 'execution_error', now));
+        else
+          await this.prisma.$transaction(async (tx) => {
+            await this.lockReader(tx, turn);
+            await this.end(tx, turn, 'FAILED', 'execution_error', now);
+          });
         return;
       }
     }
   }
 
-  /** Runs one step. Returns the claim for the next one, or null when this run stops here for now. */
-  private async step(tx: Tx, claim: Claim, keepLease: boolean, now: Date): Promise<Claim | null> {
-    // Subscriber first, then enrollment: the order every other writer uses.
+  /** Always before the enrollment and its steps: the order every other writer uses. */
+  private async lockReader(tx: Tx, claim: Claim): Promise<Reader | undefined> {
     const [reader] = await tx.$queryRaw<Reader[]>`
       SELECT email, status::text AS status, tier::text AS tier, automation_consent_epoch AS "currentEpoch"
       FROM subscribers
       WHERE publication_id = ${claim.publicationId}::uuid AND id = ${claim.subscriberId}::uuid
       FOR NO KEY UPDATE`;
+    return reader;
+  }
+
+  /** Runs one step. Returns the claim for the next one, or null when this run stops here for now. */
+  private async step(tx: Tx, claim: Claim, keepLease: boolean, clock: () => Date): Promise<Claim | null> {
+    const reader = await this.lockReader(tx, claim);
     const [locked] = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM automation_enrollments
       WHERE id = ${claim.id}::uuid
@@ -210,6 +251,7 @@ export class AutomationExecutionService implements OnModuleDestroy {
         AND current_step_id IS NOT DISTINCT FROM ${claim.currentStepId}
       FOR UPDATE`;
     if (!reader || !locked) return null;
+    const now = clock(); // after any wait for the locks
 
     const source = await tx.automationActivationGeneration.findUniqueOrThrow({
       where: { id: claim.generationId },
@@ -308,24 +350,32 @@ export class AutomationExecutionService implements OnModuleDestroy {
           decision: yes ? 'yes' : 'no',
           next: yes ? step.yes : step.no,
         });
-        // What is missing holds the run. It never counts as "no".
+        // What is missing holds the run. It never counts as "no", so the plan or segment and the
+        // reader's place in it are read in one statement: it can't be deleted in between.
         if (rule.type === 'PAID') {
           if (!rule.planId) return decide(reader.tier === 'PAID');
-          const plan = await tx.paidPlan.findFirst({
-            where: { publicationId, id: rule.planId },
-            select: { subscriptions: { where: { subscriberId }, select: { status: true } } },
-          });
+          const [plan] = await tx.$queryRaw<{ statuses: ReaderSubscriptionStatus[] }[]>`
+            SELECT ARRAY(
+              SELECT r.status::text FROM reader_subscriptions r
+              WHERE r.plan_id = p.id AND r.subscriber_id = ${subscriberId}::uuid
+            ) AS statuses
+            FROM paid_plans p
+            WHERE p.publication_id = ${publicationId}::uuid AND p.id = ${rule.planId}::uuid`;
           if (!plan) return { state: 'HELD', reason: 'plan_not_found' };
-          return decide(tierFor(plan.subscriptions.map(({ status }) => status)) === 'PAID');
+          return decide(tierFor(plan.statuses) === 'PAID');
         }
         if (rule.type === 'IN_SEGMENT') {
-          const segment = await tx.segment.findFirst({
-            where: { publicationId, id: rule.segmentId ?? undefined },
-            select: { type: true, calculatedAt: true, members: { where: { subscriberId }, select: { subscriberId: true } } },
-          });
-          if (!rule.segmentId || !segment) return { state: 'HELD', reason: 'segment_not_found' };
-          if (segment.type !== 'MANUAL' && !segment.calculatedAt) return { state: 'HELD', reason: 'segment_not_ready' };
-          return decide(segment.members.length > 0);
+          const [segment] = await tx.$queryRaw<{ ready: boolean; member: boolean }[]>`
+            SELECT g.type = 'MANUAL'::"SegmentType" OR g.calculated_at IS NOT NULL AS ready,
+                   EXISTS (
+                     SELECT 1 FROM segment_members m
+                     WHERE m.publication_id = g.publication_id AND m.segment_id = g.id AND m.subscriber_id = ${subscriberId}::uuid
+                   ) AS member
+            FROM segments g
+            WHERE g.publication_id = ${publicationId}::uuid AND g.id = ${rule.segmentId}::uuid`;
+          if (!segment) return { state: 'HELD', reason: 'segment_not_found' };
+          if (!segment.ready) return { state: 'HELD', reason: 'segment_not_ready' };
+          return decide(segment.member);
         }
         return this.mailStep(step);
       }
