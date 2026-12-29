@@ -6,12 +6,15 @@ import type { Env } from '../config/env.js';
 import { RenderError } from '../email/newsletter-renderer.js';
 import { PublicationMailService } from '../email/publication-mail.service.js';
 import type { Sender } from '../email/sender-domains.service.js';
-import { accountRefused, certainlyNotSent, mailErrorMessage, maybeSent } from '../email/subscriber-mailer.js';
+import type { ReaderMessage } from '../email/subscriber-mailer.js';
 import { Prisma, type AutomationDeliveryState } from '../generated/prisma/client.js';
 import { lockPublication } from '../members/members.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { legalIssues } from './automation-email-checks.service.js';
 import { AutomationReadinessService, renderInputs } from './automation-readiness.service.js';
 import { checkRun, DISPATCH_DISABLED, endRun, lockReader, type Reader } from './automation-runs.js';
+import { lockAutomationRegistryShared } from './automation-registry-lock.js';
+import { errorName, sendFailure } from './automation-send-errors.js';
 import { AUTOMATIONS_CLOCK } from './automations.service.js';
 import { sendableEmail } from './email-placeholders.js';
 import { WORKFLOW_DEFAULTS, type WorkflowGraph } from './workflow.schemas.js';
@@ -22,6 +25,9 @@ const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 /** Longer than rendering, waiting for a turn and sending one email can take. */
 const LEASE_MS = 2 * MINUTE;
+/** After the final gate: how late the provider may be asked, and how long that may take. Together under the lease. */
+const HANDOVER_MS = 30 * SECOND;
+const TRANSPORT_MS = MINUTE;
 /** Waits between attempts, so five attempts in all, as for the welcome email. */
 const RETRY_DELAYS = [15 * SECOND, MINUTE, 5 * MINUTE, 30 * MINUTE];
 const HOLD_RECHECK_MS = 5 * MINUTE;
@@ -47,11 +53,12 @@ type Job = {
   heldAt: Date | null;
 };
 type Inputs = Awaited<ReturnType<typeof renderInputs>>;
-/** Everything one email depends on. `key` changes with anything the reader would see. */
+/** Everything one email depends on. `key` changes with anything about its content, sender or reader. */
 type Ready = {
   kind: 'ready';
   key: string;
   revisionId: string;
+  versionId: string;
   next: string | null;
   reader: Reader;
   inputs: Inputs;
@@ -74,11 +81,15 @@ const jobColumns = Prisma.sql`
   e.id AS "runId", e.generation_id AS "generationId", e.consent_epoch AS "consentEpoch",
   CASE WHEN e.hold_reason = ${DISPATCH_DISABLED} THEN NULL ELSE e.held_at END AS "heldAt"`;
 
+/** The finished email is missing what the law wants. */
+class HeldContent extends Error {}
+
 /**
  * Sends the emails that AutomationExecutionService queued, one at a time. Rendering, waiting for
- * a turn and sending hold no locks. Right before the provider gets an email, one transaction
- * checks everything again and turns it SENDING. From there it is only sent again when the
- * provider certainly didn't take it, so a crash can lose an email but never repeat it.
+ * a turn and sending hold no locks. Once the message for the reader is ready, one transaction
+ * checks everything again and turns it SENDING. After that only the transport is called, and it is
+ * only sent again when the provider certainly didn't take it, so a crash can lose an email but
+ * never repeat it.
  */
 @Injectable()
 export class AutomationSendingService implements OnModuleDestroy {
@@ -117,7 +128,7 @@ export class AutomationSendingService implements OnModuleDestroy {
         // keep going while emails are due
       }
     } catch (err) {
-      this.logger.error(`Automation emails: ${String(err)}`);
+      this.logger.error(`Automation emails: ${errorName(err)}`);
     }
   }
 
@@ -131,9 +142,9 @@ export class AutomationSendingService implements OnModuleDestroy {
     try {
       await this.process(job, clock);
     } catch (err) {
-      this.logger.warn(`Automation email ${job.id}, attempt ${job.attempts}: ${String(err)}`);
+      this.logger.warn(`Automation email ${job.id}, attempt ${job.attempts}: ${errorName(err)}`);
       // Only while it is still QUEUED. Once SENDING, it may have gone out.
-      await this.retry(job, 'QUEUED', 'execution_error', String(err), clock());
+      await this.retry(job, 'QUEUED', 'execution_error', `${errorName(err)}: Something went wrong before sending.`, clock());
     }
     return true;
   }
@@ -168,8 +179,7 @@ export class AutomationSendingService implements OnModuleDestroy {
       const jobs = await this.prisma.$queryRaw<Job[]>`
         SELECT ${jobColumns}
         FROM automation_deliveries d
-        JOIN automation_step_executions x ON x.id = d.execution_id
-        JOIN automation_enrollments e ON e.id = x.enrollment_id
+        JOIN automation_enrollments e ON e.id = d.enrollment_id
         WHERE d.state = 'SENDING'::"AutomationDeliveryState" AND d.leased_until <= ${now}
         ORDER BY d.leased_until
         LIMIT ${CHUNK}`;
@@ -187,9 +197,8 @@ export class AutomationSendingService implements OnModuleDestroy {
           leased_until = ${new Date(now.getTime() + LEASE_MS)},
           attempts = d.attempts + 1,
           updated_at = ${now}
-      FROM automation_step_executions x
-      JOIN automation_enrollments e ON e.id = x.enrollment_id
-      WHERE x.id = d.execution_id
+      FROM automation_enrollments e
+      WHERE e.id = d.enrollment_id
         AND d.id = ANY(ARRAY(
           SELECT due.id
           FROM publications p
@@ -225,16 +234,20 @@ export class AutomationSendingService implements OnModuleDestroy {
     } catch (err) {
       if (err instanceof RenderError)
         return this.settle(job, ['QUEUED'], { state: 'FAILED', reason: 'cannot_render', error: err.message }, clock());
-      return this.hold(job, 'render_unavailable', clock(), mailErrorMessage(err)); // the web app is down or restarting
+      // Only this content: the web app is down or restarting, or can't build this one email.
+      const reason = err instanceof HeldContent ? err.message : 'render_unavailable';
+      return this.hold(job, reason, clock(), before);
     }
+    const message = await this.mail.prepare(job.publicationId, before.sender, email, before.reader);
     await this.mail.turn();
     if (this.stopping) return this.release(job);
 
+    let claimedAt!: Date;
     const gate = await this.prisma.$transaction(async (tx): Promise<Check> => {
       const now = await this.check(tx, job, clock);
       if (now.kind !== 'ready') return now;
       if (now.key !== before.key) return { kind: 'again' };
-      const claimedAt = clock();
+      claimedAt = clock();
       await tx.automationDelivery.update({
         where: { id: job.id },
         data: {
@@ -248,11 +261,14 @@ export class AutomationSendingService implements OnModuleDestroy {
       return now;
     });
     if (gate.kind !== 'ready') return this.stopAt(job, gate, clock());
-    await this.handOver(job, gate, email, clock);
+    // Late, the reader may have left since, and a sweep may have closed the email.
+    if (clock().getTime() - claimedAt.getTime() >= HANDOVER_MS) return this.save(job, () => this.takeBack(job, clock()));
+    await this.handOver(job, gate, message, clock);
   }
 
   /** Everything that decides whether and what to send, under the locks. A run that is over ends here. */
   private async check(tx: Tx, job: Job, clock: () => Date): Promise<Check> {
+    await lockAutomationRegistryShared(tx, job.publicationId); // whoever stops the automation holds it alone
     const reader = await lockReader(tx, job);
     const [run] = await tx.$queryRaw<{ waiting: boolean; versionId: string }[]>`
       SELECT status = 'RUNNING'::"AutomationEnrollmentStatus" AND current_step_id = ${job.stepId} AS waiting, version_id AS "versionId"
@@ -288,8 +304,9 @@ export class AutomationSendingService implements OnModuleDestroy {
     const sender = await this.mail.senderFor(job.publicationId, tx);
     return {
       kind: 'ready',
-      key: JSON.stringify([step.emailRevisionId, inputs.digest, sender]),
+      key: JSON.stringify([step.emailRevisionId, inputs.digest, sender, reader.email, reader.name, reader.subscribedAt]),
       revisionId: step.emailRevisionId,
+      versionId: run.versionId,
       next: step.next,
       reader,
       inputs,
@@ -321,6 +338,9 @@ export class AutomationSendingService implements OnModuleDestroy {
     });
     if (!revision) throw new RenderError('The content of this email is gone.');
     const { subject, html } = sendableEmail(await this.mail.render(revision, inputs));
+    // It was right when the automation was turned on, but the publication's address may have changed.
+    const [issue] = legalIssues(html, job.stepId, inputs.mailingAddress);
+    if (issue) throw new HeldContent(issue.code);
     const email = { subject: subject || inputs.name, html };
     if (this.renders.size >= KEPT_RENDERS) this.renders.delete(this.renders.keys().next().value!);
     this.renders.set(key, email);
@@ -328,30 +348,48 @@ export class AutomationSendingService implements OnModuleDestroy {
   }
 
   /** The email is SENDING now. Whatever happens, it is only queued again when it certainly didn't go out. */
-  private async handOver(job: Job, ready: Ready, email: { subject: string; html: string }, clock: () => Date) {
-    let save: () => Promise<void>;
+  private async handOver(job: Job, { next, revisionId }: Ready, message: ReaderMessage, clock: () => Date) {
     try {
-      const messageId = await this.mail.send(job.publicationId, ready.sender, email, ready.reader);
-      const { next, revisionId } = ready;
+      const messageId = await this.mail.send(message, AbortSignal.timeout(TRANSPORT_MS));
+      const now = clock();
       // The provider may have been slow enough for another worker to call it unknown.
-      save = () => this.settle(job, ['SENDING', 'UNKNOWN'], { state: 'ACCEPTED', messageId, next, revisionId }, clock());
+      await this.save(job, () => this.settle(job, ['SENDING', 'UNKNOWN'], { state: 'ACCEPTED', messageId, next, revisionId }, now));
     } catch (err) {
-      const error = mailErrorMessage(err);
+      const now = clock();
+      const { kind, error } = sendFailure(err);
       this.logger.warn(`Automation email ${job.id}, attempt ${job.attempts}: ${error}`);
-      if (maybeSent(err)) save = () => this.settle(job, ['SENDING'], { state: 'UNKNOWN', reason: 'send_unknown', error }, clock());
-      else if (accountRefused(err)) save = () => this.hold(job, 'provider_unavailable', clock(), error);
-      else if (certainlyNotSent(err)) save = () => this.retry(job, 'SENDING', 'send_failed', error, clock());
-      else save = () => this.settle(job, ['SENDING'], { state: 'FAILED', reason: 'send_rejected', error }, clock());
+      await this.save(job, () => {
+        if (kind === 'unknown') return this.settle(job, ['SENDING'], { state: 'UNKNOWN', reason: 'send_unknown', error }, now);
+        if (kind === 'account') return this.hold(job, 'provider_unavailable', now, null, error);
+        if (kind === 'retry') return this.retry(job, 'SENDING', 'send_failed', error, now);
+        return this.settle(job, ['SENDING'], { state: 'FAILED', reason: 'send_rejected', error }, now);
+      });
     }
+  }
+
+  /** Saves what became of a SENDING email, a few times if needed. Never throws: it can't be sent again. */
+  private async save(job: Job, work: () => Promise<void>) {
     for (let attempt = 0; ; attempt += 1) {
       try {
-        return await save();
+        return await work();
       } catch (err) {
         // Left SENDING, it becomes UNKNOWN when its lease ends.
-        if (attempt >= SAVE_RETRIES.length) return this.logger.error(`Couldn't save automation email ${job.id}: ${String(err)}`);
+        if (attempt >= SAVE_RETRIES.length) return this.logger.error(`Couldn't save automation email ${job.id}: ${errorName(err)}`);
         await new Promise((resolve) => setTimeout(resolve, SAVE_RETRIES[attempt]));
       }
     }
+  }
+
+  /** Past the gate, but the provider was never asked. */
+  private async takeBack(job: Job, now: Date) {
+    const { count } = await this.prisma.automationDelivery.updateMany({
+      where: { id: job.id, leaseToken: job.leaseToken, state: 'SENDING' },
+      data: { state: 'QUEUED', attempts: job.attempts - 1, leaseToken: null, leasedUntil: null, claimedAt: null, emailRevisionId: null },
+    });
+    if (count) return;
+    // Another worker called it unknown and ended its run. At least it is known now that it wasn't sent.
+    const error = 'Stalled before the handover. Nothing was sent.';
+    await this.settle(job, ['UNKNOWN'], { state: 'FAILED', reason: 'not_handed_over', error }, now);
   }
 
   /** Saves what became of an email together with the run's next position, or its end. */
@@ -367,7 +405,7 @@ export class AutomationSendingService implements OnModuleDestroy {
         data: {
           state: result.state,
           leasedUntil: null,
-          error: accepted ? null : result.error.slice(0, 500),
+          error: accepted ? null : result.error,
           ...(accepted && { messageId: result.messageId, acceptedAt: now }),
         },
       });
@@ -412,16 +450,17 @@ export class AutomationSendingService implements OnModuleDestroy {
         leaseToken: null,
         leasedUntil: null,
         claimedAt: null,
-        error: error.slice(0, 500),
+        error,
       },
     });
   }
 
   /**
-   * What stops one email stops all of its publication, so they are held together and one of them
-   * is tried again after a while. An email that has been held for 72 hours fails instead.
+   * What stops one email stops all of its publication, or all with the same `content`, so they are
+   * held together and one of them is tried again after a while. An email that has been held for
+   * 72 hours fails instead.
    */
-  private async hold(job: Job, reason: string, now: Date, error?: string): Promise<void> {
+  private async hold(job: Job, reason: string, now: Date, content: { versionId: string } | null = null, error?: string): Promise<void> {
     const expired = new Date(now.getTime() - HOLD_AT_MOST_MS);
     if (job.heldAt && job.heldAt <= expired) {
       const why = `Held for ${WORKFLOW_DEFAULTS.billingHoldExpiryHours} hours: ${reason}${error ? ` (${error})` : ''}`;
@@ -430,11 +469,20 @@ export class AutomationSendingService implements OnModuleDestroy {
     const recheckAt = new Date(now.getTime() + HOLD_RECHECK_MS);
     await this.prisma.$transaction(async (tx) => {
       await lockPublication(tx, job.publicationId);
+      // Its runs are only locked if free, so having this row first can't deadlock.
+      const mine = await tx.$queryRaw<unknown[]>`
+        SELECT 1 FROM automation_deliveries
+        WHERE id = ${job.id}::uuid
+          AND lease_token = ${job.leaseToken}::uuid
+          AND state IN ('QUEUED'::"AutomationDeliveryState", 'SENDING'::"AutomationDeliveryState")
+        FOR UPDATE`;
+      if (!mine.length) return;
       const runs = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM automation_enrollments
         WHERE publication_id = ${job.publicationId}::uuid
           AND status = 'RUNNING'::"AutomationEnrollmentStatus"
           AND next_run_at IS NULL
+          ${content ? Prisma.sql`AND version_id = ${content.versionId}::uuid AND current_step_id = ${job.stepId}` : Prisma.empty}
           AND (held_at IS NULL OR held_at > ${expired} OR hold_reason = ${DISPATCH_DISABLED})
         ORDER BY id
         FOR UPDATE SKIP LOCKED`;
@@ -449,22 +497,19 @@ export class AutomationSendingService implements OnModuleDestroy {
       await tx.$executeRaw`
         UPDATE automation_deliveries d
         SET next_attempt_at = ${recheckAt}, updated_at = ${now}
-        FROM automation_step_executions x
-        WHERE x.id = d.execution_id
-          AND x.enrollment_id = ANY(${ids}::uuid[])
+        WHERE d.enrollment_id = ANY(${ids}::uuid[])
           AND d.state = 'QUEUED'::"AutomationDeliveryState"
           AND d.next_attempt_at < ${recheckAt}`;
-      await tx.automationDelivery.updateMany({
-        where: { id: job.id, leaseToken: job.leaseToken, state: { in: ['QUEUED', 'SENDING'] } },
+      await tx.automationDelivery.update({
+        where: { id: job.id },
         data: {
           state: 'QUEUED',
           attempts: job.attempts - 1,
-          // After the others, so an email that alone can't be rendered doesn't hold them for days.
-          nextAttemptAt: new Date(recheckAt.getTime() + SECOND),
+          nextAttemptAt: recheckAt,
           leaseToken: null,
           leasedUntil: null,
           claimedAt: null,
-          ...(error && { error: error.slice(0, 500) }),
+          ...(error && { error }),
         },
       });
     });

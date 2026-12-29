@@ -41,6 +41,7 @@ type Claim = {
   generationId: string;
   subscriberId: string;
   consentEpoch: number;
+  enteredAt: Date;
   currentStepId: string | null;
   revision: number;
   heldAt: Date | null;
@@ -164,7 +165,7 @@ export class AutomationExecutionService implements OnModuleDestroy {
       WHERE e.id = ANY(ARRAY(SELECT id FROM due ORDER BY turn, next_run_at, id LIMIT ${RUNS_PER_PASS}))
       RETURNING e.id, e.publication_id AS "publicationId", e.automation_id AS "automationId",
         e.version_id AS "versionId", e.generation_id AS "generationId", e.subscriber_id AS "subscriberId",
-        e.consent_epoch AS "consentEpoch", e.current_step_id AS "currentStepId", e.revision,
+        e.consent_epoch AS "consentEpoch", e.entered_at AS "enteredAt", e.current_step_id AS "currentStepId", e.revision,
         e.held_at AS "heldAt", e.attempts`;
     return rows.map((row) => ({ ...row, leaseToken }));
   }
@@ -272,7 +273,7 @@ export class AutomationExecutionService implements OnModuleDestroy {
 
   private async perform(
     tx: Tx,
-    { id: enrollmentId, publicationId, subscriberId }: Claim,
+    { id: enrollmentId, publicationId, subscriberId, enteredAt }: Claim,
     step: WorkflowStep,
     reader: Reader,
     publicationTimezone: string,
@@ -290,7 +291,15 @@ export class AutomationExecutionService implements OnModuleDestroy {
         // Calculated once: a later change of the publication's timezone doesn't move it.
         if (started?.dueAt)
           return started.dueAt <= now ? { state: 'COMPLETED', next: step.next } : { state: 'WAITING', dueAt: started.dueAt };
-        const { dueAt, ...metadata } = computeWaitDueAt({ from: now, wait: step, publicationTimezone });
+        // From the end of the step before it, for an email when the provider accepted it. A late worker
+        // doesn't move it.
+        const previous = await tx.automationStepExecution.findFirst({
+          where: { enrollmentId, state: 'COMPLETED' },
+          orderBy: { completedAt: 'desc' },
+          select: { completedAt: true },
+        });
+        const from = previous?.completedAt ?? enteredAt;
+        const { dueAt, ...metadata } = computeWaitDueAt({ from, wait: step, publicationTimezone });
         return { state: 'WAITING', dueAt, metadata };
       }
 
@@ -381,6 +390,7 @@ export class AutomationExecutionService implements OnModuleDestroy {
           publicationId: claim.publicationId,
           automationId: claim.automationId,
           stepId: step.id,
+          enrollmentId: claim.id,
           executionId,
           subscriberId: claim.subscriberId,
           nextAttemptAt: startedAt,

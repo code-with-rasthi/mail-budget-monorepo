@@ -40,9 +40,7 @@ export async function cancelOpenSteps(tx: Tx, enrollmentIds: readonly string[], 
   await tx.$executeRaw`
     UPDATE automation_deliveries d
     SET state = 'CANCELED'::"AutomationDeliveryState", lease_token = NULL, leased_until = NULL, updated_at = ${now}
-    FROM automation_step_executions x
-    WHERE x.id = d.execution_id
-      AND x.enrollment_id = ANY(${enrollmentIds}::uuid[])
+    WHERE d.enrollment_id = ANY(${enrollmentIds}::uuid[])
       AND d.state = 'QUEUED'::"AutomationDeliveryState"`;
 }
 

@@ -5,6 +5,7 @@ import {
   MailError,
   MailMessageError,
   MailProviderError,
+  type MailSendOptions,
 } from '@nestjs/mail';
 import { UnsubscribeTokens } from '../subscribers/unsubscribe-tokens.js';
 import { EmailConfig } from './email.config.js';
@@ -25,6 +26,9 @@ export interface Recipient {
   subscribedAt: Date;
 }
 
+/** A message with everything about its reader filled in. */
+export type ReaderMessage = Awaited<ReturnType<SubscriberMailer['prepare']>>;
+
 /**
  * Sends one email to one subscriber, newsletter or welcome email alike: their first name
  * filled in, their own unsubscribe link, and the one-click List-Unsubscribe headers.
@@ -43,6 +47,31 @@ export class SubscriberMailer {
     subscriber: Recipient,
     options: { retry?: false } = {},
   ): Promise<string> {
+    return this.handOver(await this.prepare(email, subscriber), {
+      // Repeating an email that may have been taken would reach the reader twice.
+      retry: { attempts: 3, retryIf: certainlyNotSent },
+      ...options,
+    });
+  }
+
+  /** Only the transport call, for a message that `prepare` made. */
+  async handOver(
+    message: ReaderMessage,
+    options: Pick<MailSendOptions, 'retry' | 'signal'>,
+  ): Promise<string> {
+    const result = await this.mailer.send({ ...message, ...options });
+    return result.providerMessageId ?? result.messageId;
+  }
+
+  /**
+   * Everything about the message that depends on the reader. With `wholeLinksOnly`, the unsubscribe
+   * address is only filled in where it is all of a link, and before the name, which can hold anything.
+   */
+  async prepare(
+    email: SubscriberEmail,
+    subscriber: Recipient,
+    { wholeLinksOnly = false } = {},
+  ) {
     const token = await this.tokens.sign({
       subscriberId: subscriber.id,
       publicationId: email.publicationId,
@@ -56,24 +85,30 @@ export class SubscriberMailer {
     );
     oneClick.searchParams.set('token', token);
     const firstName = subscriber.name?.trim().split(/\s+/)[0] ?? null;
-    const result = await this.mailer.send({
+    const address = escapeHtml(page.href);
+    return {
       from: email.from,
       ...(email.replyTo ? { replyTo: email.replyTo } : {}),
       to: subscriber.email,
       subject: personalize(email.subject, firstName, false),
-      html: personalize(email.html, firstName, true).replaceAll(
-        '{{unsubscribe_url}}',
-        escapeHtml(page.href),
-      ),
+      html: wholeLinksOnly
+        ? personalize(
+            email.html.replaceAll(
+              ' href="{{unsubscribe_url}}"',
+              ` href="${address}"`,
+            ),
+            firstName,
+            true,
+          )
+        : personalize(email.html, firstName, true).replaceAll(
+            '{{unsubscribe_url}}',
+            address,
+          ),
       headers: {
         'List-Unsubscribe': `<${oneClick.href}>`,
         'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
       },
-      // Repeating an email that may have been taken would reach the reader twice.
-      retry: { attempts: 3, retryIf: certainlyNotSent },
-      ...options,
-    });
-    return result.providerMessageId ?? result.messageId;
+    };
   }
 }
 
@@ -125,20 +160,6 @@ export function certainlyNotSent(err: unknown) {
   }
   if (err instanceof MailProviderError) return !err.permanent; // throttled, or a 5xx
   return !(err instanceof MailError); // e.g. AWS credentials that couldn't be loaded
-}
-
-const ACCOUNT_PROBLEMS = new Set([
-  'AccountSuspendedException',
-  'SendingPausedException',
-  'MailFromDomainNotVerifiedException',
-]);
-
-/** Refused because of our account or its credentials, so every other email would be too. */
-export function accountRefused(err: unknown) {
-  return (
-    err instanceof MailProviderError &&
-    (err.code === 401 || err.code === 403 || ACCOUNT_PROBLEMS.has(err.providerCode ?? ''))
-  );
 }
 
 /** No answer either way: the provider may have taken the email, so it must not be sent again. */

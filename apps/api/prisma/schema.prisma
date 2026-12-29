@@ -2039,8 +2039,10 @@ model AutomationEnrollment {
   generationRef AutomationActivationGeneration @relation(fields: [publicationId, automationId, generationId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_enrollments_generation_fkey")
   subscriber    Subscriber                     @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_enrollments_subscriber_fkey")
   steps         AutomationStepExecution[]
+  deliveries    AutomationDelivery[]
 
   @@unique([publicationId, automationId, id])
+  @@unique([publicationId, automationId, id, subscriberId])
   @@unique([automationId, subscriberId, eventKey])
   @@index([publicationId, automationId, status, enteredAt, id])
   @@index([publicationId, subscriberId, status])
@@ -2072,8 +2074,9 @@ model AutomationStepExecution {
   updatedAt               DateTime                     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   enrollment AutomationEnrollment @relation(fields: [publicationId, automationId, enrollmentId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_step_executions_enrollment_fkey")
-  delivery   AutomationDelivery?
+  deliveries AutomationDelivery[] // at most one, see its unique executionId
 
+  @@unique([publicationId, automationId, enrollmentId, id])
   @@unique([enrollmentId, stepId])
   @@index([publicationId, enrollmentId])
   @@index([publicationId, automationId, stepId, state])
@@ -2086,6 +2089,7 @@ model AutomationDelivery {
   publicationId    String                  @map("publication_id") @db.Uuid
   automationId     String                  @map("automation_id") @db.Uuid
   stepId           String                  @map("step_id") @db.VarChar(64)
+  enrollmentId     String                  @map("enrollment_id") @db.Uuid
   executionId      String                  @unique @map("execution_id") @db.Uuid
   subscriberId     String                  @map("subscriber_id") @db.Uuid
   emailRevisionId  String?                 @map("email_revision_id") @db.Uuid // the content that was sent, set right before sending
@@ -2114,9 +2118,12 @@ model AutomationDelivery {
   createdAt        DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  execution  AutomationStepExecution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+  // Together they keep a delivery to the step, run, reader and publication that belong together.
+  execution  AutomationStepExecution @relation(fields: [publicationId, automationId, enrollmentId, executionId], references: [publicationId, automationId, enrollmentId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_deliveries_execution_fkey")
+  enrollment AutomationEnrollment    @relation(fields: [publicationId, automationId, enrollmentId, subscriberId], references: [publicationId, automationId, id, subscriberId], onDelete: Cascade, onUpdate: NoAction, map: "automation_deliveries_enrollment_fkey")
   subscriber Subscriber              @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_deliveries_subscriber_fkey")
 
+  @@unique([enrollmentId, stepId])
   @@index([publicationId, automationId, stepId, acceptedAt])
   @@index([publicationId, subscriberId, acceptedAt])
   @@map("automation_deliveries")

@@ -5,7 +5,7 @@ import { EmailConfig } from './email.config.js';
 import { NewsletterRenderer } from './newsletter-renderer.js';
 import { SendPacer } from './send-pacer.js';
 import { SenderDomainsService, type Sender } from './sender-domains.service.js';
-import { SubscriberMailer, type Recipient } from './subscriber-mailer.js';
+import { SubscriberMailer, type ReaderMessage, type Recipient } from './subscriber-mailer.js';
 
 /** What automations need to email one reader, with the newsletters' sender, pace and transport. */
 @Injectable()
@@ -44,12 +44,17 @@ export class PublicationMailService {
     return this.pacer.turn();
   }
 
-  /** One attempt, never repeated here. Returns the provider's message id. */
-  send(publicationId: string, sender: Sender, email: { subject: string; html: string }, reader: Recipient) {
-    return this.mailer.send(
+  /** Fills in everything about the reader. */
+  prepare(publicationId: string, sender: Sender, email: { subject: string; html: string }, reader: Recipient) {
+    return this.mailer.prepare(
       { publicationId, from: { name: sender.name, address: sender.address }, replyTo: sender.replyTo, ...email },
       reader,
-      { retry: false },
+      { wholeLinksOnly: true },
     );
+  }
+
+  /** One attempt, never repeated here. Returns the provider's message id. */
+  send(message: ReaderMessage, signal: AbortSignal) {
+    return this.mailer.handOver(message, { retry: false, signal });
   }
 }
