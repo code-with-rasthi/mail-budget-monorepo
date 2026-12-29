@@ -18,6 +18,17 @@ import type {
 import { AutomationEmailSourcesService, copiedFrom, type Provenance } from './automation-email-sources.service.js';
 import { unavailableFormGraph } from './automation-form-repair.js';
 import { compareLiveDraft } from './automation-live-changes.js';
+import {
+  attentionOffReason,
+  loadAutomationTotals,
+  loadMonthlyTotals,
+  loadNewsletterTotals,
+  loadRunCounts,
+  monthComparisonWindows,
+  monthPeriodView,
+  rateOf,
+  roundRate,
+} from './automation-metrics.js';
 import { AUTOMATIONS_CLOCK, beforeCursor } from './automations.service.js';
 import { WorkflowReferencesService } from './workflow-references.service.js';
 import { deriveWorkflowSchedule } from './workflow-schedule.js';
@@ -69,11 +80,7 @@ const REVISION_SELECT = {
 } satisfies Prisma.AutomationEmailRevisionSelect;
 type RevisionRow = Prisma.AutomationEmailRevisionGetPayload<{ select: typeof REVISION_SELECT }>;
 
-/** Deliveries and open-rate metrics don't exist yet: null, not zero. */
-const NOT_MEASURED = 'not_available_yet';
 const DRAFT_METRIC_REASON = 'draft';
-/** Turning an automation off on purpose is not an error state that needs attention. */
-const MANUAL_OFF_REASONS = new Set(['manual_finish', 'manual_stop']);
 
 const BLANK_GRAPH: WorkflowGraph = {
   schemaVersion: WORKFLOW_SCHEMA_VERSION,
@@ -154,61 +161,6 @@ function revisionData(m: Membership, automationId: string, revision: number, { s
   };
 }
 
-/**
- * Readers inside, draining, held and finished per automation, over all its versions. A run whose
- * reader left, or left and came back, or whose generation is canceled/reversibly fenced is out
- * at once, even before the worker ends it. The subscriber is joined by id alone (the foreign key
- * ties the publication): with both, PostgreSQL may scan every subscriber per run while new rows
- * have no statistics.
- */
-async function runCounts(db: Tx, publicationId: string, automationId?: string) {
-  const groups = await db.$queryRaw<
-    { automationId: string; status: string; reason: string | null; draining: boolean; count: number }[]
-  >`
-    SELECT e.automation_id AS "automationId", e.status::text AS status,
-           CASE WHEN e.status = 'FAILED'::"AutomationEnrollmentStatus" THEN e.reason ELSE e.hold_reason END AS reason,
-           CASE WHEN e.status = 'RUNNING'::"AutomationEnrollmentStatus" THEN g.draining ELSE false END AS draining,
-           count(*)::int AS count
-    FROM automation_enrollments e
-    JOIN automations a ON a.publication_id = e.publication_id AND a.id = e.automation_id AND a.deleted_at IS NULL
-    JOIN automation_activation_generations g ON g.id = e.generation_id
-    JOIN subscribers s ON s.id = e.subscriber_id
-    WHERE e.publication_id = ${publicationId}::uuid
-      ${automationId ? Prisma.sql`AND e.automation_id = ${automationId}::uuid` : Prisma.empty}
-      AND (
-        e.status IN ('COMPLETED'::"AutomationEnrollmentStatus", 'FAILED'::"AutomationEnrollmentStatus")
-        OR (
-          e.status = 'RUNNING'::"AutomationEnrollmentStatus"
-          AND NOT g.canceled
-          AND g.pending_cancel_until IS NULL
-          AND s.status = 'ACTIVE'::"SubscriberStatus"
-          AND s.automation_consent_epoch = e.consent_epoch
-        )
-      )
-    GROUP BY 1, 2, 3, 4`;
-  /** Of one automation, or of all. */
-  return (id?: string) => {
-    const own = groups.filter((g) => !id || g.automationId === id);
-    const total = (some: typeof own) => some.reduce((sum, g) => sum + g.count, 0);
-    const running = own.filter((g) => g.status === 'RUNNING');
-    const heldByReason = new Map<string, number>();
-    for (const g of running) {
-      if (g.reason) heldByReason.set(g.reason, (heldByReason.get(g.reason) ?? 0) + g.count);
-    }
-    const held = [...heldByReason.entries()].toSorted((a, b) => b[1] - a[1]);
-    const failed = own.filter((g) => g.status === 'FAILED').toSorted((a, b) => b.count - a.count);
-    return {
-      inside: total(running),
-      drainingCount: total(running.filter((g) => g.draining)),
-      completed: total(own.filter((g) => g.status === 'COMPLETED')),
-      held: held.reduce((sum, [, count]) => sum + count, 0),
-      failed: total(failed),
-      failures: failed.map(({ reason, count }) => ({ reason, count })),
-      holdReason: held[0]?.[0] ?? null, // the most common one
-    };
-  };
-}
-
 type UndoAvailability = { operation: string; expiresAt: string };
 
 async function activeUndosByAutomation(
@@ -242,9 +194,6 @@ async function activeUndosByAutomation(
   return out;
 }
 
-const attentionOffReason = (offReason: string | null) =>
-  offReason !== null && !MANUAL_OFF_REASONS.has(offReason) ? offReason : null;
-
 /**
  * Automation drafts and their emails. Every edit names the revision it was based on and
  * takes the row's lock, so of two edits of one revision only the first is saved. Nothing
@@ -260,30 +209,36 @@ export class AutomationDraftsService {
   ) {}
 
   async list(publicationId: string, query: PageQuery, actorId?: string) {
+    const now = this.now();
     // One snapshot, so the summary and the rows agree.
-    const [rows, states, runs, undos] = await this.prisma.$transaction(
+    const { rows, states, runs, months, sent, newsletters, totals, undos } = await this.prisma.$transaction(
       async (tx) => {
-        const listRows = await tx.automation.findMany({
+        const { timezone } = await tx.publication.findUniqueOrThrow({ where: { id: publicationId }, select: { timezone: true } });
+        const rows = await tx.automation.findMany({
           where: { publicationId, deletedAt: null, ...beforeCursor(query.cursor, 'updatedAt') },
           select: SELECT,
           orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
           take: query.limit + 1,
         });
-        return [
-          listRows,
-          await tx.automation.groupBy({ by: ['state'], where: { publicationId, deletedAt: null }, _count: true }),
-          await runCounts(tx, publicationId),
-          await activeUndosByAutomation(
-            tx,
-            publicationId,
-            actorId,
-            listRows.slice(0, query.limit).map((r) => r.id),
-            this.now(),
-          ),
-        ] as const;
+        const ids = rows.slice(0, query.limit).map((r) => r.id);
+        const months = monthComparisonWindows(now, timezone);
+        return {
+          rows,
+          months,
+          states: await tx.automation.groupBy({ by: ['state'], where: { publicationId, deletedAt: null }, _count: true }),
+          runs: await loadRunCounts(tx, publicationId),
+          sent: await loadMonthlyTotals(tx, publicationId, months),
+          newsletters: await loadNewsletterTotals(tx, publicationId, months.current),
+          totals: await loadAutomationTotals(tx, publicationId, ids),
+          undos: await activeUndosByAutomation(tx, publicationId, actorId, ids, now),
+        };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
+    const opened = rateOf(sent.current, 'open');
+    const openedPrevious = rateOf(sent.previous, 'open');
+    const newsletterOpened = rateOf(newsletters, 'open');
+    const sentDelta = sent.current.accepted - sent.previous.accepted;
 
     const count = (state: AutomationState) => states.find((s) => s.state === state)?._count ?? 0;
     const page = toPage(
@@ -295,6 +250,7 @@ export class AutomationDraftsService {
         const live = row.liveVersion ? (row.liveVersion.graph as unknown as WorkflowGraph) : null;
         const activeGraph = row.state === 'ON' && live ? live : draft;
         const runCount = runs(row.id);
+        const opens = rateOf(totals(row.id), 'open');
         const undoEntry = undos.get(row.id);
         const undo = undoEntry && undoEntry.resultRevision === row.revision ? undoEntry.undo : null;
         const metrics =
@@ -311,11 +267,11 @@ export class AutomationDraftsService {
             : {
                 inside: runCount.inside,
                 completed: runCount.completed,
-                openRate: null,
+                openRate: opens.rate,
                 needsAttention: attentionOffReason(row.offReason) !== null || runCount.holdReason !== null,
                 draining: runCount.drainingCount > 0,
                 drainingCount: runCount.drainingCount,
-                unavailableReason: NOT_MEASURED,
+                unavailableReason: opens.reason,
               };
         return {
           id: row.id,
@@ -346,13 +302,33 @@ export class AutomationDraftsService {
         draft: count('DRAFT'),
         on: count('ON'),
         off: count('OFF'),
-        metrics: { sent: null, opened: null, newsletterOpened: null, insideNow: runs().inside, unavailableReason: NOT_MEASURED },
+        metrics: {
+          sent: sent.current.accepted,
+          sentPrevious: sent.previous.accepted,
+          sentDelta,
+          sentDeltaPercent: sent.previous.accepted ? roundRate((100 * sentDelta) / sent.previous.accepted) : null,
+          opened: opened.rate,
+          openedUnavailableReason: opened.reason,
+          openedPrevious: openedPrevious.rate,
+          openedPreviousUnavailableReason: openedPrevious.reason,
+          // In percentage points, from the unrounded rates.
+          openedDeltaPp:
+            opened.exact === null || openedPrevious.exact === null ? null : roundRate(opened.exact - openedPrevious.exact),
+          newsletterOpened: newsletterOpened.rate,
+          newsletterOpenedUnavailableReason: newsletterOpened.reason,
+          insideNow: runs().inside,
+          period: monthPeriodView(months),
+        },
       },
     };
   }
 
   async get(publicationId: string, automationId: string, actorId?: string) {
-    return this.view(this.prisma, publicationId, await this.find(this.prisma, publicationId, automationId), actorId);
+    // One snapshot, so the counts agree with each other.
+    return this.prisma.$transaction(
+      async (tx) => this.view(tx, publicationId, await this.find(tx, publicationId, automationId), actorId),
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
 
   create(m: Membership, key: string | undefined, input: CreateAutomationInput) {
@@ -577,7 +553,8 @@ export class AutomationDraftsService {
       where: { publicationId, automationId: row.id, id: { in: revisionIds(graph) } },
       select: REVISION_SELECT,
     });
-    const { holdReason, drainingCount, ...counts } = (await runCounts(db, publicationId, row.id))();
+    const runs = (await loadRunCounts(db, publicationId, { automationId: row.id }))(row.id);
+    const { holdReason, drainingCount, inside, completed, held, failed, failures } = runs;
     const undos = await activeUndosByAutomation(db, publicationId, actorId, [row.id], this.now());
     const undoEntry = undos.get(row.id);
     const undo = undoEntry && undoEntry.resultRevision === row.revision ? undoEntry.undo : null;
@@ -600,7 +577,7 @@ export class AutomationDraftsService {
     const metrics =
       row.state === 'DRAFT'
         ? { inside: null, completed: null, held: null, failed: null, failures: null, unavailableReason: DRAFT_METRIC_REASON }
-        : { ...counts, unavailableReason: null };
+        : { inside, completed, held, failed, failures, unavailableReason: null };
     return {
       id: row.id,
       name: row.name,

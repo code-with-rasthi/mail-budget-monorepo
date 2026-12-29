@@ -277,11 +277,12 @@ Treat authored HTML/CSS as untrusted stored content. Retain the empty iframe san
 
 ## Automations
 
-Email workflows. Includes the catalog, drafts, their emails, copies, preflight (`ACTIVATE` and `PUBLISH_CHANGES`), test sends, activation (`FUTURE` and `INCLUDE_LAST_30_DAYS`), live changes (`NEW_ONLY` and `UNSENT_AND_NEW`), turn off (`FINISH` and `STOP`), delete, 30-second undo, form repair, manual reader management (add, send next, take out), consent epochs, and the engine that lets readers in, moves them through waits, checks and tags, sends their emails and records what the provider reports about them. All ten triggers are implemented. `FORM_SUBMITTED` requires form confirmation, and `LINK_CLICKED`, `QUIET` and `FREE_OPEN_THRESHOLD` require email event tracking. Values that need deliveries are `null` with `unavailableReason`, never zero.
+Email workflows. Includes the catalog, drafts, their emails, copies, preflight (`ACTIVATE` and `PUBLISH_CHANGES`), test sends, activation (`FUTURE` and `INCLUDE_LAST_30_DAYS`), live changes (`NEW_ONLY` and `UNSENT_AND_NEW`), turn off (`FINISH` and `STOP`), delete, 30-second undo, form repair, manual reader management (add, send next, take out), dashboard and per-automation results, consent epochs, and the engine that lets readers in, moves them through waits, checks and tags, sends their emails and records what the provider reports about them. All ten triggers are implemented. `FORM_SUBMITTED` requires form confirmation, and `LINK_CLICKED`, `QUIET` and `FREE_OPEN_THRESHOLD` require email event tracking. Unmeasured or denominator-free rates are `null` with a reason, never a fabricated zero.
 
 | Route (under `/v1/publications/:publicationId/automations`) | Permission                        | What it does                                                                 |
 | ----------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------- |
-| `GET /`                                                     | `analytics.read`                  | Automations, last changed first, with a cursor; counts by state              |
+| `GET /`                                                     | `analytics.read`                  | Automations, last changed first, with a cursor; publication monthly summary and per-automation totals |
+| `GET /:id/results`                                          | `analytics.read`                  | Lifetime and monthly results, newsletter benchmark, health, per-email breakdown and weakest step |
 | `GET /catalog`, `GET /options`                              | `publication.update`              | Goals, triggers, limits and capabilities; choices for the editor             |
 | `POST /`                                                    | `publication.update`              | New draft: `name`, optional `starterKey`. Needs `Idempotency-Key`            |
 | `GET /:id`, `PATCH /:id`                                    | `publication.update`              | Graph, schedule, problems, live version and email summaries; rename          |
@@ -683,6 +684,169 @@ Undo of a turn-off or delete that would restore a form-triggered automation to `
 | `CANCELED`          | `automation_deleted`, `access_lost`                                                            |
 
 A test is deleted seven days after it finished, even with email off. An authorized retry with the original `Idempotency-Key` returns the stored result after email is turned off. New tests return 503 `email_unavailable` in that mode. Starting or replaying a test returns retryable 409 `busy` if a transaction lock stays held for three seconds. Other errors include `400 validation_failed` / `idempotency_key_required`, `404 automation_not_found`, and `409 version_conflict` / `idempotency_mismatch`.
+
+### Dashboard metrics and results
+
+`GET /` (summary and rows), `GET /:id` (detail) and `GET /:id/results` use the same queries (`src/automations/automation-metrics.ts`), each in one database snapshot, so their numbers agree. `GET /` and `GET /:id/results` need `analytics.read`: Contributors get `403 forbidden`. A deleted automation and one of another publication answer `404 automation_not_found`. Nothing here has reader data.
+
+**What counts.**
+
+| Number | Definition |
+| --- | --- |
+| Sent (`accepted`) | Emails the provider accepted. Tests, and emails that are waiting, failed, canceled or uncertain, never count |
+| `delivered` ("Got it") | Accepted emails with a delivery event |
+| Open and click rate | 100 × delivered emails that were opened (clicked) / delivered emails whose opens (clicks) could be tracked. Five opens, or two links clicked in one email, count once. An open without a delivery event counts nowhere. `openEligibleDelivered` and `clickEligibleDelivered` are the denominators, `opened` and `clicked` in the results the counts |
+| Tracking | Judged per email and per metric: left out when tracking was off when it was sent, or was turned off since |
+| `inside` / `insideNow` | Running runs, also of an automation that is finishing after it was turned off. Not those of readers who left, or of runs that were stopped, even while that can still be undone |
+| `completed` | Runs that reached a normal end, including an early one on a check. Not failed runs or readers taken out |
+| `allEmailsFinished` | Completed runs that were sent every email of the version they were on. When a check leads to different emails, no run can get all of them. `hasConditionalPaths` says whether any version has emails that some readers skip |
+
+A reader who goes through twice has two runs, which count separately. Deleting a reader deletes their runs and emails, so past numbers go down.
+
+**Rates.** Rounded once, to one decimal. `openedDeltaPp` is the difference of the unrounded rates in percentage points. Without a denominator a rate is `null`, with a reason: `no_deliveries`, `tracking_off`, `tracking_interrupted`, `tracking_unknown` (old newsletters), `never_activated` (a newsletter comparison without a start) or `draft`. A measured `0` stays `0`.
+
+**Periods.** An email belongs to the time it was accepted, however late it was opened. The month is the publication's local one (UTC if its time zone is unknown), from its first moment until now. It is compared with last month until the same local day and time, or with all of last month when it didn't have that day (March 31). A time skipped by daylight saving moves forward, and of a repeated one the first counts. All periods include `from` and exclude `to`, so `to` is one millisecond from now. `completedThisMonth` and `completedPreviousMonth` go by when the run ended.
+
+- `GET /` summary: this month, for the whole publication. It includes what automations sent that were deleted since, but not their readers.
+- Rows and results: since the automation was first turned on, over all its versions. In a row, `metrics.unavailableReason` is about `openRate`; `emailCount` is the number of email steps, not of emails sent.
+- Newsletters: ordinary newsletter emails of the same publication, counted one by one with the same rules, by when each was sent. `newsletterOpened` covers the same month so far, `newsletterBenchmark` the time since the automation was first turned on. The counters on a send are never used.
+
+**Emails in the results.** Current ones come first, as last published: `ordinal`, `offset`, revision and subject. Then removed ones that were sent, with `removed: true`, no `ordinal` or `offset`, and the last revision that was sent. `revisions` splits the totals by the content that was actually sent, also when a change reached readers who were already inside. `editable` means the step is also in the draft. There is no thumbnail, since none is stored.
+
+`weakestStep` is the lowest open rate, before rounding, of the editable emails with tracked deliveries. It needs at least two of them and a difference; otherwise `weakestStepUnavailableReason` is `not_enough_comparable_steps`, `no_difference` or `draft`.
+
+`activityState` is `draft`, `empty` (no reader entered yet) or `has_activity`. `health` is `draft`, `healthy` or `needs_attention`, the last when it was turned off by something other than a person, or runs are held; `attentionReason` says why. For a draft all numbers are `null`.
+
+**Speed.** Measured locally with 50,000 runs and 130,000 automation emails in the publication, 1.3 million newsletter emails, and as much again in another publication: list about 0.2 s, results 0.4 s (0.2 s of it the newsletter comparison over half a year), detail 0.05 s. No extra index or stored totals are needed at this size.
+
+Example `GET /v1/publications/:publicationId/automations` summary:
+
+```json
+{
+  "items": [
+    {
+      "id": "01900000-0000-7000-8000-000000000010",
+      "name": "Welcome new readers",
+      "state": "ON",
+      "emailCount": 3,
+      "metrics": {
+        "inside": 12, "completed": 48, "openRate": 62.5,
+        "needsAttention": false, "draining": false, "drainingCount": 0,
+        "unavailableReason": null
+      }
+    }
+  ],
+  "nextCursor": null,
+  "summary": {
+    "draft": 1, "on": 2, "off": 0,
+    "metrics": {
+      "sent": 120, "sentPrevious": 100, "sentDelta": 20, "sentDeltaPercent": 20,
+      "opened": 66.7, "openedUnavailableReason": null,
+      "openedPrevious": 33.3, "openedPreviousUnavailableReason": null, "openedDeltaPp": 33.3,
+      "newsletterOpened": 42.5, "newsletterOpenedUnavailableReason": null,
+      "insideNow": 12,
+      "period": {
+        "timeZone": "America/New_York",
+        "from": "2026-06-01T04:00:00.000Z",
+        "to": "2026-06-15T12:00:00.001Z",
+        "previousFrom": "2026-05-01T04:00:00.000Z",
+        "previousTo": "2026-05-15T12:00:00.001Z"
+      }
+    }
+  }
+}
+```
+
+Example `GET /v1/publications/:publicationId/automations/:automationId/results` (one of three emails and one of its two revisions shown):
+
+```json
+{
+  "automationId": "01900000-0000-7000-8000-000000000010",
+  "name": "Welcome new readers",
+  "state": "ON",
+  "revision": 4,
+  "firstActivatedAt": "2026-05-01T04:00:00.000Z",
+  "lastActivatedAt": "2026-05-01T04:00:00.000Z",
+  "activityState": "has_activity",
+  "health": "healthy",
+  "attentionReason": null,
+  "offReason": null,
+  "drainMode": null,
+  "draining": false,
+  "drainingCount": 0,
+  "hasConditionalPaths": false,
+  "summary": {
+    "insideNow": 12,
+    "completed": 48,
+    "completedThisMonth": 20,
+    "completedPreviousMonth": 15,
+    "completedMonthDelta": 5,
+    "allEmailsFinished": 48,
+    "held": 0,
+    "failed": 0,
+    "failures": [],
+    "accepted": 156,
+    "delivered": 150,
+    "opened": 90,
+    "openEligibleDelivered": 144,
+    "openRate": 62.5,
+    "openRateUnavailableReason": null,
+    "clicked": 28,
+    "clickEligibleDelivered": 150,
+    "clickRate": 18.7,
+    "clickRateUnavailableReason": null,
+    "newsletterBenchmark": {
+      "openRate": 45.2,
+      "openRateUnavailableReason": null,
+      "clickRate": 9.4,
+      "clickRateUnavailableReason": null,
+      "period": { "from": "2026-05-01T04:00:00.000Z", "to": "2026-06-15T12:00:00.001Z" }
+    },
+    "monthPeriod": {
+      "timeZone": "America/New_York",
+      "from": "2026-06-01T04:00:00.000Z",
+      "to": "2026-06-15T12:00:00.001Z",
+      "previousFrom": "2026-05-01T04:00:00.000Z",
+      "previousTo": "2026-05-15T12:00:00.001Z"
+    },
+    "unavailableReason": null
+  },
+  "weakestStep": { "stepId": "email_3", "ordinal": 3, "subject": "Best stories", "openRate": 50 },
+  "weakestStepUnavailableReason": null,
+  "emails": [
+    {
+      "stepId": "email_1",
+      "ordinal": 1,
+      "removed": false,
+      "editable": true,
+      "emailRevisionId": "01900000-0000-7000-8000-000000000021",
+      "emailRevision": 2,
+      "subject": "Updated Welcome v2",
+      "preheader": "Fresh preview",
+      "offset": { "days": 0, "hours": 0, "hasCalendarRules": false, "ambiguous": false, "conditional": false },
+      "accepted": 60,
+      "delivered": 58,
+      "opened": 40,
+      "openEligibleDelivered": 58,
+      "openRate": 69,
+      "openRateUnavailableReason": null,
+      "clicked": 12,
+      "clickEligibleDelivered": 58,
+      "clickRate": 20.7,
+      "clickRateUnavailableReason": null,
+      "revisions": [
+        {
+          "emailRevisionId": "01900000-0000-7000-8000-000000000020",
+          "emailRevision": 1,
+          "subject": "Welcome!",
+          "accepted": 20, "delivered": 20, "opened": 12, "openEligibleDelivered": 20, "openRate": 60, "openRateUnavailableReason": null,
+          "clicked": 4, "clickEligibleDelivered": 20, "clickRate": 20, "clickRateUnavailableReason": null
+        }
+      ]
+    }
+  ]
+}
+```
 
 ## External sharing references
 

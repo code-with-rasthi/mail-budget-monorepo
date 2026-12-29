@@ -682,11 +682,16 @@ describe('Automation drafts, emails and copies (e2e)', () => {
           metrics:
             item.state === 'DRAFT'
               ? { inside: null, completed: null, openRate: null, unavailableReason: 'draft' }
-              : { inside: 0, completed: 0, openRate: null, unavailableReason: 'not_available_yet' },
+              : { inside: 0, completed: 0, openRate: null, unavailableReason: 'no_deliveries' },
         });
       // Created while paging: it belongs on the first page and shifts nothing.
       if (!cursor) {
-        expect(body.summary).toMatchObject({ draft: 4, on: 0, off: 1, metrics: { sent: null, opened: null, insideNow: 0 } });
+        expect(body.summary).toMatchObject({
+          draft: 4,
+          on: 0,
+          off: 1,
+          metrics: { sent: 0, opened: null, openedUnavailableReason: 'no_deliveries', insideNow: 0 },
+        });
         await create('win-back-quiet-readers');
       }
       cursor = body.nextCursor;
