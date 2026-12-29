@@ -345,7 +345,7 @@ export async function invalidateFormProofs(
  * Single helper for turning off dependent FORM_SUBMITTED automations when their form becomes
  * unavailable (removed on publish, page deleted, cascade-deleted, onboarding, or bound fields
  * broken). Stops new admissions, keeps running enrollments finishing (FINISH drain), preserves
- * lastFormId and lastFormName, and invalidates outstanding proofs. Milestone 6 builds repair on this.
+ * lastFormId and lastFormName, and invalidates outstanding proofs.
  *
  * Caller must hold `lockAutomationRegistryExclusive(tx, publicationId)`.
  */
@@ -823,7 +823,7 @@ export async function reconcileUnavailableForms(prisma: PrismaService, now = new
       AND a.id = t.automation_id
       AND t.invalidated_at IS NULL
       AND p.status IN ('QUEUED'::"AutomationFormProofStatus", 'SENT'::"AutomationFormProofStatus")
-      AND (a.deleted_at IS NOT NULL OR a.state <> 'ON'::"AutomationState" OR (g.closed_at IS NOT NULL AND NOT g.accepts_pinned_admissions) OR g.canceled)`;
+      AND (a.deleted_at IS NOT NULL OR a.state <> 'ON'::"AutomationState" OR (g.closed_at IS NOT NULL AND NOT g.accepts_pinned_admissions) OR g.canceled OR g.pending_cancel_until IS NOT NULL)`;
 
   // Sweep proofs that expired (30m after send or 1h before dispatch), lost consent, lost their form/page,
   // or have no remaining valid targets.

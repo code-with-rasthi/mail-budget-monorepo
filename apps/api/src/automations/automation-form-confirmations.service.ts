@@ -109,6 +109,7 @@ export class AutomationFormConfirmationsService {
                   closedAt: true,
                   acceptsPinnedAdmissions: true,
                   canceled: true,
+                  pendingCancelUntil: true,
                   triggerType: true,
                   triggerResourceId: true,
                   versionId: true,
@@ -170,7 +171,7 @@ export class AutomationFormConfirmationsService {
       for (const target of proof.targets) {
         let reason: string | null = null;
         if (target.automation.deletedAt) reason = 'automation_deleted';
-        else if (target.generationRef.canceled) reason = 'generation_canceled';
+        else if (target.generationRef.canceled || target.generationRef.pendingCancelUntil !== null) reason = 'generation_canceled';
         else if (
           (target.generationRef.closedAt && !target.generationRef.acceptsPinnedAdmissions) ||
           target.automation.state !== 'ON' ||

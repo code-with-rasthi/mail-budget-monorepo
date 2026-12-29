@@ -28,7 +28,13 @@ import {
 import { refreshQueuedContent } from './automation-live-changes.js';
 import { freezeVersion, openGeneration, retireGenerationForPublish } from './automation-publishing.js';
 import { cancelOpenSteps, endRunsWithoutConsent } from './automation-reconciliation.js';
-import { lockAutomationRegistryExclusive } from './automation-registry-lock.js';
+import {
+  lockAutomationRegistryExclusive,
+  MAX_REGISTRY_LOCK_WAIT_MS,
+  REGISTRY_LOCK_RETRY_DELAYS,
+  REGISTRY_LOCK_TIMEOUT_MS,
+  registryBusyError,
+} from './automation-registry-lock.js';
 import { stopTests } from './automation-tests.service.js';
 import { AUTOMATIONS_CLOCK } from './automations.service.js';
 import { formReferenceIssues } from './workflow-references.service.js';
@@ -38,10 +44,6 @@ type Tx = Prisma.TransactionClient;
 
 const SECOND = 1000;
 const UNDO_WINDOW_MS = WORKFLOW_DEFAULTS.undoWindowSeconds * SECOND;
-/** Bounded lock retry budget matching AutomationActivationService. */
-const LOCK_RETRY_DELAYS = [25, 50, 100];
-const REGISTRY_LOCK_TIMEOUT_MS = 3_000;
-const MAX_LOCK_WAIT_MS = 3_500;
 export const POST_REGISTRY_LOCK_TIMEOUT = '250ms';
 /** Enrollments marked REMOVED per bounded batch transaction during STOP / DELETE sweep. */
 export const STOP_SWEEP_BATCH_SIZE = 1_000;
@@ -85,6 +87,7 @@ type UndoSnapshot = {
   signupRouting?: SignupRoutingSnapshot | null;
   fencedGenerations: FencedGenSnapshot[];
   closedGenerationId: string | null;
+  trackedGenerationIds?: string[];
   insideAtOperation: number;
 };
 
@@ -306,6 +309,24 @@ export class AutomationLifecycleService implements OnModuleDestroy {
               select: AUTOMATION_SELECT,
             });
 
+            const drainingGens = await tx.automationActivationGeneration.findMany({
+              where: {
+                publicationId: m.publicationId,
+                automationId: row.id,
+                canceled: false,
+                pendingCancelUntil: null,
+                OR: [{ draining: true }, { enrollments: { some: { status: 'RUNNING' } } }],
+              },
+              select: { id: true },
+            });
+            const trackedGenerationIds = [
+              ...new Set([
+                ...(openGen ? [openGen.id] : []),
+                ...pinnedGens.map((g) => g.id),
+                ...drainingGens.map((g) => g.id),
+              ]),
+            ];
+
             const undo = await createAutomationUndo(tx, {
               publicationId: m.publicationId,
               automationId: row.id,
@@ -332,6 +353,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
                 signupRouting,
                 fencedGenerations: [],
                 closedGenerationId: openGen?.id ?? null,
+                trackedGenerationIds,
                 insideAtOperation: estimate.insideCount,
               },
             });
@@ -733,6 +755,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
             ...new Set([
               ...fencedIds,
               ...(snapshot.closedGenerationId ? [snapshot.closedGenerationId] : []),
+              ...(snapshot.trackedGenerationIds ?? []),
             ]),
           ];
 
@@ -1258,16 +1281,15 @@ export class AutomationLifecycleService implements OnModuleDestroy {
 
 /** Tries a command again when something else holds what it needs, within a few seconds. */
 export async function withLockRetry<T>(work: (registryLockTimeoutMs: number) => Promise<T>): Promise<T> {
-  const deadline = Date.now() + MAX_LOCK_WAIT_MS;
+  const deadline = Date.now() + MAX_REGISTRY_LOCK_WAIT_MS;
   for (let attempt = 0; ; attempt += 1) {
     const remainingMs = Math.max(100, Math.min(REGISTRY_LOCK_TIMEOUT_MS, deadline - Date.now()));
     try {
       return await work(remainingMs);
     } catch (err) {
       if (!contended(err)) throw err;
-      const delay = LOCK_RETRY_DELAYS[attempt];
-      if (delay === undefined || Date.now() + delay >= deadline)
-        throw apiError(409, 'busy', 'Something else is changing right now. Try again.');
+      const delay = REGISTRY_LOCK_RETRY_DELAYS[attempt];
+      if (delay === undefined || Date.now() + delay >= deadline) throw registryBusyError();
       await new Promise((r) => setTimeout(r, delay));
     }
   }
