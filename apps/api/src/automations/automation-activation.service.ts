@@ -7,6 +7,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { disableLegacyWelcomeEmail } from '../publications/publications.service.js';
 import { contended } from '../segments/segment-errors.js';
+import { canonical } from '../templates/template-design.js';
 import { insertRecentBackfillMembers } from './automation-audience.js';
 import { runCommand } from './automation-commands.js';
 import { requireConfirmation, stale } from './automation-confirmations.js';
@@ -143,11 +144,12 @@ export class AutomationActivationService {
       ...(input.operation === 'ACTIVATE' ? { audience, welcomePolicy: input.welcomePolicy ?? null } : {}),
     };
 
-    const replay = await this.hasCommittedCommand(m, operation, key);
-    const preloadedLinks = !replay && operation === 'ACTIVATE'
+    const validKey = Boolean(key && /^[\x21-\x7e]{1,200}$/.test(key));
+    const replay = validKey && (await this.hasCommittedCommand(m, operation, key));
+    const preloadedLinks = validKey && !replay && operation === 'ACTIVATE'
       ? await this.preloadLinks(publicationId, automationId)
       : null;
-    const repairContent = !replay && operation === 'REPAIR_FORM'
+    const repairContent = validKey && !replay && operation === 'REPAIR_FORM'
       ? await this.preloadRepairContent(publicationId, automationId, input.expectedRevision)
       : null;
 
@@ -595,7 +597,7 @@ export class AutomationActivationService {
       select: { state: true, offReason: true, draftGraph: true, liveVersion: { select: { graph: true, emailRevisionIds: true } } },
     });
     const graph = row && unavailableFormGraph(row);
-    if (!graph || !row?.liveVersion) return null;
+    if (!graph || !row?.liveVersion || canonical(row.draftGraph) !== canonical(graph)) return null;
     // The live email revisions are immutable. Do renderer I/O before taking the registry lock.
     const rendered = await renderInputs(this.prisma, publicationId);
     const content = await this.emailChecks.check(graph, row.liveVersion.emailRevisionIds, rendered);

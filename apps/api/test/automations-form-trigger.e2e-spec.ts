@@ -1593,6 +1593,17 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
         expect.objectContaining({ subscriberId: confirms.id, versionId: repaired.liveVersion.id, status: 'COMPLETED' }),
       ]));
       expect(await runs()).toHaveLength(3);
+
+      // The reader still inside from before the form broke completes on version 1 after their wait.
+      now = new Date(now.getTime() + 25 * 60 * MINUTE);
+      await runAndSend();
+      const finished = await getFlow(flow.id);
+      expect(finished.metrics).toMatchObject({ completed: 3, inside: 0 });
+      expect(finished.draining).toBe(false);
+      expect(await prisma.automationEnrollment.findFirst({
+        where: { publicationId: pubA, automationId: flow.id, subscriberId: inside.id },
+        select: { status: true, versionId: true },
+      })).toEqual({ status: 'COMPLETED', versionId: originalView.liveVersion.id });
     });
 
     it('requires a valid live replacement in this publication and the normal reader identity checks', async () => {
@@ -1629,9 +1640,12 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
       });
       const key = randomUUID();
       switches.AUTOMATIONS_FORM_CONFIRMATION_ENABLED = false;
-      const disabled = await repair(broken.id, broken.revision, valid.id, {}, key).expect(422);
-      expect(disabled.body.details.issues).toEqual([expect.objectContaining({ code: 'form_identity_unavailable' })]);
-      switches.AUTOMATIONS_FORM_CONFIRMATION_ENABLED = true;
+      try {
+        const disabled = await repair(broken.id, broken.revision, valid.id, {}, key).expect(422);
+        expect(disabled.body.details.issues).toEqual([expect.objectContaining({ code: 'form_identity_unavailable' })]);
+      } finally {
+        switches.AUTOMATIONS_FORM_CONFIRMATION_ENABLED = true;
+      }
       expect(await getFlow(broken.id)).toEqual(broken);
       const result = await repair(broken.id, broken.revision, valid.id, {}, key).expect(200);
       expect(result.body.state).toBe('ON');
@@ -1682,6 +1696,156 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
       });
       expect(await prisma.automationUndo.findFirst({ where: { automationId: flow.id } })).toMatchObject({ status: 'ACTIVE' });
       expect(await prisma.automationActivationGeneration.count({ where: { automationId: flow.id, closedAt: null } })).toBe(0);
+    });
+
+    it('allows undo when the form is still usable or when restoring OFF, and refuses ON undo when form verification is off', async () => {
+      const form = await createLiveGiftForm(pubA, 'Undo usable form');
+      const flow = await activateFormAutomation(pubA, form.formId, tagA, { waitAfterTag: true });
+      const path = `/automations/${flow.id}`;
+
+      // Turning off then undoing while form verification is disabled is refused; re-enabling lets undo succeed.
+      const off = (await lifecycleCommand(`${path}/turn-off`, { expectedRevision: flow.revision, mode: 'FINISH' }).expect(200)).body;
+      switches.AUTOMATIONS_FORM_CONFIRMATION_ENABLED = false;
+      try {
+        const blocked = await lifecycleCommand(`${path}/undo`, { expectedRevision: off.revision, token: off.undo.token }).expect(409);
+        expect(blocked.body).toMatchObject({
+          code: 'undo_conflict',
+          details: { issues: [expect.objectContaining({ code: 'form_identity_unavailable' })] },
+        });
+      } finally {
+        switches.AUTOMATIONS_FORM_CONFIRMATION_ENABLED = true;
+      }
+      const restoredOn = (await lifecycleCommand(`${path}/undo`, { expectedRevision: off.revision, token: off.undo.token }).expect(200)).body;
+      expect(restoredOn.state).toBe('ON');
+
+      // Put one reader inside, delete the page (now OFF & draining with broken form), then STOP and undo STOP -> stays OFF and resumes draining.
+      const reader = await createActiveReader(readerEmail('undo-off-drain'));
+      await submitForm(form.formId, { f_email: reader.email, f_consent: true }).expect(201);
+      await confirmToken((await dispatchLatestNotice(reader.email)).token).expect(200);
+      await runAndSend();
+      await api('delete', `/website/pages/${form.pageId}`).expect(204);
+      const broken = await getFlow(flow.id);
+      expect(broken).toMatchObject({ state: 'OFF', offReason: 'form_page_deleted', draining: true, metrics: { inside: 1 } });
+
+      const stopped = (await lifecycleCommand(`${path}/turn-off`, { expectedRevision: broken.revision, mode: 'STOP' }).expect(200)).body;
+      const undoneStop = (await lifecycleCommand(`${path}/undo`, { expectedRevision: stopped.revision, token: stopped.undo.token }).expect(200)).body;
+      expect(undoneStop).toMatchObject({ state: 'OFF', offReason: 'form_page_deleted', drainMode: 'FINISH', draining: true });
+      expect(await prisma.automationActivationGeneration.count({ where: { publicationId: pubA, automationId: flow.id, closedAt: null } })).toBe(0);
+
+      // Deleting that already-OFF form-broken automation and undoing DELETE restores it as OFF so it can still be repaired.
+      const deleted = (await api('delete', path, undefined, pubA, {
+        'If-Match': String(undoneStop.revision), 'Idempotency-Key': randomUUID(),
+      }).expect(200)).body;
+      const undoneDelete = (await lifecycleCommand(`${path}/undo`, { expectedRevision: deleted.revision, token: deleted.undo.token }).expect(200)).body;
+      expect(undoneDelete).toMatchObject({
+        state: 'OFF', offReason: 'form_page_deleted', allowedCommands: expect.arrayContaining(['REPAIR_FORM']),
+      });
+    });
+
+    it('finalizes a pending STOP undo window when repairing a form-broken automation', async () => {
+      const form = await createLiveGiftForm(pubA, 'Stop before repair');
+      const replacement = await createLiveGiftForm(pubA, 'After stop replacement');
+      const flow = await activateFormAutomation(pubA, form.formId, tagA, { waitAfterTag: true });
+      const reader = await createActiveReader(readerEmail('stop-before-repair'));
+      await submitForm(form.formId, { f_email: reader.email, f_consent: true }).expect(201);
+      await confirmToken((await dispatchLatestNotice(reader.email)).token).expect(200);
+      await runAndSend();
+      await api('delete', `/website/pages/${form.pageId}`).expect(204);
+      const broken = await getFlow(flow.id);
+      const stopped = (await lifecycleCommand(`/automations/${flow.id}/turn-off`, {
+        expectedRevision: broken.revision, mode: 'STOP',
+      }).expect(200)).body;
+      expect(stopped).toMatchObject({ state: 'OFF', offReason: 'form_page_deleted', drainMode: 'STOP' });
+
+      const repaired = (await repair(flow.id, stopped.revision, replacement.formId).expect(200)).body;
+      expect(repaired).toMatchObject({ state: 'ON', offReason: null, drainMode: null, draining: false });
+      expect(await prisma.automationUndo.findFirst({ where: { publicationId: pubA, automationId: flow.id } }))
+        .toMatchObject({ status: 'INVALIDATED' });
+      expect(await prisma.automationActivationGeneration.findFirst({
+        where: { publicationId: pubA, automationId: flow.id, generation: 1 },
+        select: { canceled: true, pendingCancelUntil: true },
+      })).toEqual({ canceled: true, pendingCancelUntil: null });
+    });
+
+    it('rechecks member permissions inside the transaction and on idempotent replay', async () => {
+      const broken = await repairableFlow('Demote during repair');
+      const replacement = await createLiveGiftForm(pubA, 'Demote replacement');
+      const memberEmail = readerEmail('demote-member');
+      const signed = await request(app.getHttpServer())
+        .post('/v1/auth/signup')
+        .send({ email: memberEmail, password: 'a-long-enough-password', name: 'Member' })
+        .expect(201);
+      await prisma.user.update({ where: { id: signed.body.id }, data: { emailVerifiedAt: new Date() } });
+      await prisma.publicationMember.create({ data: { publicationId: pubA, userId: signed.body.id, role: 'EDITOR' } });
+      const memberCookie = (signed.headers['set-cookie'] as unknown as string[])
+        .find((c) => c.startsWith('mb_access='))!
+        .split(';')[0];
+      const asMember = (key: string, revision = broken.revision) =>
+        request(app.getHttpServer())
+          .post(`/v1/publications/${pubA}/automations/${broken.id}/repair-form`)
+          .set('Cookie', memberCookie)
+          .set('Origin', origin)
+          .set('Idempotency-Key', key)
+          .send({ expectedRevision: revision, formId: replacement.formId, emailFieldId: 'f_email', consentFieldId: 'f_consent' });
+
+      // Demote to WRITER (Contributor) while repair waits on the registry lock -> 403 and no state change.
+      await whileLocked(registryKey(), async (unlock) => {
+        const pending = Promise.resolve(asMember(randomUUID()));
+        try {
+          await waitForAdvisoryWaiters(registryKey(), 1);
+          await prisma.publicationMember.update({
+            where: { publicationId_userId: { publicationId: pubA, userId: signed.body.id } },
+            data: { role: 'WRITER' },
+          });
+          await unlock();
+          await pending.then((res) => expect(res.status).toBe(403));
+        } finally {
+          await unlock();
+          await Promise.allSettled([pending]);
+        }
+      });
+      expect(await getFlow(broken.id)).toEqual(broken);
+
+      // Restore EDITOR, commit repair, demote again, then replay same Idempotency-Key -> 403.
+      await prisma.publicationMember.update({
+        where: { publicationId_userId: { publicationId: pubA, userId: signed.body.id } },
+        data: { role: 'EDITOR' },
+      });
+      const committedKey = randomUUID();
+      await asMember(committedKey).expect(200);
+      await prisma.publicationMember.update({
+        where: { publicationId_userId: { publicationId: pubA, userId: signed.body.id } },
+        data: { role: 'WRITER' },
+      });
+      await asMember(committedKey).expect(403);
+    });
+
+    it('returns preflight_stale when publication render inputs change before the repair lock is acquired', async () => {
+      const original = await createLiveGiftForm(pubA, 'Stale inputs original');
+      const replacement = await createLiveGiftForm(pubA, 'Stale inputs replacement');
+      const flow = await activateFormAutomation(pubA, original.formId, tagA, { gift: true });
+      await api('delete', `/website/pages/${original.pageId}`).expect(204);
+      const broken = await getFlow(flow.id);
+      const pub = await prisma.publication.findUniqueOrThrow({ where: { id: pubA }, select: { name: true } });
+      try {
+        await whileLocked(registryKey(), async (unlock) => {
+          const pending = Promise.resolve(repair(flow.id, broken.revision, replacement.formId));
+          try {
+            await waitForAdvisoryWaiters(registryKey(), 1);
+            await prisma.publication.update({ where: { id: pubA }, data: { name: `${pub.name} Renamed` } });
+            await unlock();
+            const res = await pending;
+            expect(res.status).toBe(409);
+            expect(res.body.code).toBe('preflight_stale');
+          } finally {
+            await unlock();
+            await Promise.allSettled([pending]);
+          }
+        });
+        expect(await getFlow(flow.id)).toEqual(broken);
+      } finally {
+        await prisma.publication.update({ where: { id: pubA }, data: { name: pub.name } });
+      }
     });
 
     it('repairs the mapping on the same form after a bound field is replaced', async () => {

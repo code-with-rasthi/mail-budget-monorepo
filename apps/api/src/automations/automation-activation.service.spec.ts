@@ -29,6 +29,19 @@ describe('AutomationActivationService (unit)', () => {
         },
       ),
     ).rejects.toMatchObject({ response: { code: 'forbidden' } });
+    await expect(
+      service.repairForm(
+        { publicationId: '01900000-0000-7000-8000-000000000001', userId: '01900000-0000-7000-8000-000000000002', role: 'WRITER' },
+        '01900000-0000-7000-8000-000000000003',
+        'key-2',
+        {
+          expectedRevision: 1,
+          formId: '01900000-0000-7000-8000-000000000005',
+          emailFieldId: 'f_email',
+          consentFieldId: 'f_consent',
+        },
+      ),
+    ).rejects.toMatchObject({ response: { code: 'forbidden' } });
     expect(tx).not.toHaveBeenCalled();
   });
 

@@ -572,7 +572,7 @@ Choose a live form in this publication or remap fields on the original form afte
 
 Repair returns `409 unpublished_changes` if the draft differs from the published workflow, `409 form_repair_not_available` for an ineligible state, and `404 form_not_found` for an unknown form or one outside the publication. Invalid live fields, identity settings and other readiness problems return `422 automation_not_ready` with `details.issues`. Changes to the publication name, logo or mailing address during rendering return `409 preflight_stale`. The normal `409 version_conflict`, `409 idempotency_mismatch` and `409 busy` rules apply.
 
-Undo of turn-off or delete checks the published form and its current field mapping under the same registry lock. If the form or fields are unusable, undo returns `409 undo_conflict` with the reason and leaves the undo token available until it expires.
+Undo of a turn-off or delete that would restore a form-triggered automation to `ON` checks the published form, its current field mapping and reader verification readiness under the same registry lock. If the form, fields or verification setup are unusable, undo returns `409 undo_conflict` with the reason and leaves the undo token available until it expires. Undoing a `STOP` or `DELETE` of an automation that was already `OFF` restores it to `OFF` without reopening form admission.
 
 ## External sharing references
 

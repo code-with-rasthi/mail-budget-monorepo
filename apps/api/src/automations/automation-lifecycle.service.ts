@@ -19,7 +19,7 @@ import { runCommand } from './automation-commands.js';
 import { activeSignupAutomations } from './automation-confirmations.js';
 import { estimateDrainLastDueAt } from './automation-drain-estimate.js';
 import { AUTOMATION_SELECT, AutomationDraftsService, requireRevision } from './automation-drafts.service.js';
-import { invalidateFormProofs, isFormOffReason } from './automation-form-trigger.js';
+import { invalidateFormProofs, isFormConfirmationReady, isFormOffReason } from './automation-form-trigger.js';
 import {
   parseIfMatchRevision,
   type TurnOffAutomationInput,
@@ -578,7 +578,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
             throw apiError(409, 'undo_conflict', 'This automation changed after it was turned off');
 
           const snapshot = undoRow.snapshot as unknown as UndoSnapshot;
-          if (snapshot.liveVersionId) {
+          if (snapshot.state === 'ON' && snapshot.liveVersionId) {
             const version = await tx.automationVersion.findFirstOrThrow({
               where: { id: snapshot.liveVersionId, publicationId: m.publicationId, automationId: row.id },
               select: { graph: true },
@@ -591,7 +591,17 @@ export class AutomationLifecycleService implements OnModuleDestroy {
                 SELECT id FROM forms
                 WHERE publication_id = ${m.publicationId}::uuid AND id = ${trigger.formId}::uuid
                 FOR SHARE NOWAIT`;
-              const issues = await formReferenceIssues(tx, m.publicationId, trigger);
+              const issues = [
+                ...(await formReferenceIssues(tx, m.publicationId, trigger)),
+                ...(isFormConfirmationReady(this.config)
+                  ? []
+                  : [{
+                      code: 'form_identity_unavailable',
+                      stepId: null,
+                      path: 'trigger',
+                      message: 'Form-triggered automations require reader verification, which is not enabled yet.',
+                    }]),
+              ];
               if (issues.length)
                 throw apiError(409, 'undo_conflict', `This change cannot be undone. ${issues[0].message}`, undefined, { issues });
             }
@@ -738,7 +748,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
           let newGen: { id: string; generation: number; openedAt: Date } | null = null;
           if (snapshot.state === 'ON' && snapshot.openGeneration) {
             const lastGen = await tx.automationActivationGeneration.aggregate({
-              where: { automationId: row.id },
+              where: { publicationId: m.publicationId, automationId: row.id },
               _max: { generation: true },
             });
             newGen = await tx.automationActivationGeneration.create({
