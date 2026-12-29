@@ -17,7 +17,7 @@ import { AUTOMATIONS_CLOCK, ENABLED_TRIGGERS } from '../src/automations/automati
 import type { TriggerType, WorkflowGraph, WorkflowTrigger } from '../src/automations/workflow.schemas.js';
 import type { Env } from '../src/config/env.js';
 import { editorModule } from '../src/documents/editor-source.js';
-import { EmailConfig } from '../src/email/email.config.js';
+import { eventsCompleteSince, noteQueueRead } from '../src/email/email-event-reading.js';
 import { EmailEventsService, type SesEvent } from '../src/email/email-events.service.js';
 import { NewsletterRenderer, type WelcomeRenderInput } from '../src/email/newsletter-renderer.js';
 import { PublicationMailService } from '../src/email/publication-mail.service.js';
@@ -76,7 +76,7 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
   const admission = (clock = () => now) => new AutomationAdmissionService(prisma, config, clock);
   const engine = (clock = () => now) => new AutomationExecutionService(prisma, config, clock);
   const sender = (clock = () => now) => new AutomationSendingService(prisma, config, mail, readiness, clock);
-  const scanner = (clock = () => now) => new AutomationScanService(prisma, config, readiness, clock);
+  const scanner = (clock = () => now) => new AutomationScanService(prisma, config, clock);
 
   const call = (
     method: 'get' | 'post' | 'put' | 'patch' | 'delete',
@@ -130,7 +130,7 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
       trackClicks?: boolean;
       opensIncomplete?: boolean;
       sentAt?: Date;
-      subscribers?: { id: string; messageId?: string | null; sentAt?: Date | null; openedAt?: Date | null; lastOpenedAt?: Date | null }[];
+      subscribers?: { id: string; messageId?: string | null; sentAt?: Date | null; openedAt?: Date | null; lastOpenedAt?: Date | null; deliveredAt?: Date | null }[];
     } = {},
   ) => {
     const send = await prisma.emailSend.create({
@@ -159,8 +159,16 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
           sentAt: sub.sentAt === undefined ? (opts.sentAt ?? now) : sub.sentAt,
           openedAt: sub.openedAt ?? null,
           lastOpenedAt: sub.lastOpenedAt ?? null,
+          deliveredAt: sub.deliveredAt === undefined ? (opts.sentAt ?? now) : sub.deliveredAt,
         },
       });
+      if (sub.openedAt)
+        await prisma.automationEngagement.create({
+          data: {
+            publicationId, subscriberId: sub.id, sourceKind: 'NEWSLETTER', sourceId: send.id, messageId: messageId!, kind: 'OPENED', linkKey: '',
+            consentEpoch: 0, readerFree: true, occurredAt: sub.openedAt, lastOccurredAt: sub.lastOpenedAt ?? sub.openedAt,
+          },
+        });
       deliveries.push({ subscriberId: sub.id, messageId });
     }
     return { send, deliveries };
@@ -254,11 +262,20 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
     return { automationId, versionId: version.id, generationId: gen.id, tagId: tag.id };
   };
 
-  const reportSes = (
+  /** What SES reports, and then what the worker makes of it. */
+  const reportSes = async (...args: Parameters<typeof receive>) => {
+    await receive(...args);
+    await route(args[3]?.receivedAt ?? args[2]);
+  };
+  const route = async (atTime = now) => {
+    while (await scanner(() => atTime).routePass(atTime));
+  };
+
+  const receive = (
     eventType: 'Open' | 'Click' | 'Delivery' | 'Bounce' | 'Complaint',
     messageId: string,
     occurredAt: Date,
-    opts: { link?: string; tag?: string; receivedAt?: Date; sentAt?: Date } = {},
+    opts: { link?: string; tag?: string; receivedAt?: Date; sentAt?: Date; bot?: boolean } = {},
   ) => {
     const ts = occurredAt.toISOString();
     const event: SesEvent = {
@@ -269,12 +286,50 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
         tags: opts.tag ? { automation_delivery: [opts.tag] } : {},
       },
       delivery: { timestamp: ts },
-      open: { timestamp: ts },
-      click: { timestamp: ts, link: opts.link ?? LINK_A },
+      open: { timestamp: ts, isBotEvent: opts.bot ? 'Likely' : 'Unlikely' },
+      click: { timestamp: ts, link: opts.link ?? LINK_A, isBotEvent: opts.bot ? 'Likely' : 'Unlikely' },
       bounce: { timestamp: ts, bounceType: 'Permanent' },
       complaint: { timestamp: ts },
     };
     return events.record(event, opts.receivedAt ?? occurredAt);
+  };
+
+  /** What counts towards a threshold of an automation turned on at BASE_NOW. */
+  const counted = (subscriberId: string) =>
+    prisma.automationEngagement.count({ where: { subscriberId, kind: 'OPENED', readerFree: true, occurredAt: { gte: BASE_NOW } } });
+  const signalsOf = (automationId: string, subscriberId?: string) =>
+    prisma.automationSignal.findMany({ where: { automationId, subscriberId }, orderBy: { occurredAt: 'asc' } });
+  /** Turns the automation off, or off and on again, at `closedAt`. */
+  const replaceGeneration = async (x: { automationId: string; versionId: string; generationId: string }, closedAt: Date, triggerType: string) => {
+    await prisma.automationActivationGeneration.update({ where: { id: x.generationId }, data: { closedAt } });
+    return prisma.automationActivationGeneration.create({
+      data: { publicationId: pubA, automationId: x.automationId, versionId: x.versionId, generation: 2, triggerType, openedAt: closedAt },
+    });
+  };
+  /** One leaves and comes back, at `since`. */
+  const resubscribe = async (id: string, since: Date) => {
+    await prisma.subscriber.update({ where: { id }, data: { status: 'UNSUBSCRIBED' } });
+    await prisma.subscriber.update({ where: { id }, data: { status: 'ACTIVE' } });
+    await prisma.subscriber.update({ where: { id }, data: { automationConsentSince: since } });
+  };
+  /** Starts an automation that sends one email, and runs `during` while the provider is asked. */
+  const sendingAutomation = async (subscriberId: string, during: (email: { messageId: string; tag: string }) => Promise<unknown>) => {
+    const auto = await activateAutomation(pubA, { type: 'SIGNUP' }, { withEmail: true });
+    await prisma.automationSignal.create({
+      data: {
+        publicationId: pubA, automationId: auto.automationId, versionId: auto.versionId, generationId: auto.generationId, generation: 1,
+        sourceKind: 'SIGNUP', eventKey: `signup:${subscriberId}`, subscriberId, consentEpoch: 0, occurredAt: BASE_NOW, availableAt: BASE_NOW,
+      },
+    });
+    const delivery = () => prisma.automationDelivery.findFirstOrThrow({ where: { automationId: auto.automationId }, include: { unmatchedEvents: true } });
+    const send = mailbox.send.bind(mailbox);
+    vi.spyOn(mailbox, 'send').mockImplementationOnce(async (message) => {
+      const { id: tag } = await delivery();
+      await during({ messageId: message.messageId, tag });
+      return send(message);
+    });
+    await drainEngine(BASE_NOW);
+    return { ...auto, delivery };
   };
 
   beforeAll(async () => {
@@ -346,14 +401,12 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
       await prisma.tag.deleteMany({ where: { publicationId } });
       await prisma.doNotSend.deleteMany({ where: { publicationId } });
       await prisma.subscriber.deleteMany({ where: { publicationId } });
-      await prisma.automationPublicationTracking.deleteMany({ where: { publicationId } });
       await prisma.publication.update({ where: { id: publicationId }, data: { timezone: 'UTC' } });
       await prisma.emailSettings.update({
         where: { publicationId },
         data: { trackOpens: true, trackClicks: true },
       });
-      // Reset tracking epoch after ensuring trackOpens is true.
-      await prisma.automationPublicationTracking.deleteMany({ where: { publicationId } });
+      await prisma.emailSettings.update({ where: { publicationId }, data: { opensTrackedSince: null } });
     }
   });
 
@@ -440,12 +493,15 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
         where: { publicationId: pubA },
         data: { trackOpens: true, trackClicks: true },
       });
-      const mailConfig = app.get(EmailConfig);
-      vi.spyOn(mailConfig, 'mode', 'get').mockReturnValue('ses');
+      const env: Record<string, string | undefined> = { NODE_ENV: 'production', SES_CONFIGURATION_SET: 'set', EMAIL_EVENTS_QUEUE_URL: undefined };
+      vi.spyOn(config, 'get').mockImplementation(((key: string, options?: object) => (key in env ? env[key] : realConfigGet(key, options))) as typeof config.get);
       expect((await preflight(clickId)).body.issues).toMatchObject([{ code: 'tracking_unavailable', path: 'trigger' }]);
       expect((await preflight(quietId)).body.issues).toMatchObject([{ code: 'tracking_unavailable', path: 'trigger' }]);
       expect((await preflight(freeId)).body.issues).toMatchObject([{ code: 'tracking_unavailable', path: 'trigger' }]);
       expect((await preflight(annivId)).body).toMatchObject({ ready: true, issues: [] });
+      env.SES_CONFIGURATION_SET = undefined; // no email at all
+      expect((await preflight(quietId)).body.issues).toMatchObject([{ code: 'tracking_unavailable', path: 'trigger' }]);
+      vi.restoreAllMocks();
 
       // Non-supported SPECIAL_DATE occasion rejected with 400.
       const { body: bad } = await call('post', '/automations', { name: 'Bad date' }).expect(201);
@@ -629,70 +685,141 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
       expect(bySub.get(inside.id)).toMatchObject({ status: 'ADMITTED', skipReason: null });
     });
 
-    it('fires LINK_CLICKED for early buffered automation clicks on settle and skips sendId-scoped triggers for automation emails', async () => {
-      const sub = await makeReader(pubA);
+
+    it('starts with a click that arrived while the email was being sent, once it was accepted', async () => {
+      const sub = await makeReader();
       const nl = await makeNewsletter(pubA, { subscribers: [{ id: sub.id }] });
-      const senderAuto = await activateAutomation(pubA, { type: 'SIGNUP' }, { withEmail: true });
-      const unscopedClick = await activateAutomation(pubA, { type: 'LINK_CLICKED', url: LINK_A });
-      const sendScopedClick = await activateAutomation(pubA, {
-        type: 'LINK_CLICKED',
-        url: LINK_A,
-        sendId: nl.send.id,
+      const any = await activateAutomation(pubA, { type: 'LINK_CLICKED', url: LINK_A });
+      const scoped = await activateAutomation(pubA, { type: 'LINK_CLICKED', url: LINK_A, sendId: nl.send.id });
+      let email = { messageId: '', tag: '' };
+      const x = await sendingAutomation(sub.id, async (sending) => {
+        email = sending;
+        await reportSes('Click', email.messageId, atOffset(SECOND), { tag: email.tag, sentAt: BASE_NOW });
+        const during = await prisma.automationDelivery.findUniqueOrThrow({ where: { id: email.tag }, include: { unmatchedEvents: true } });
+        expect(during).toMatchObject({ state: 'SENDING', messageId: null, unmatchedEvents: [{ type: 'CLICKED', url: LINK_A }] });
+        expect(await signalsOf(any.automationId)).toEqual([]);
       });
+      expect(await x.delivery()).toMatchObject({ state: 'ACCEPTED', messageId: email.messageId, unmatchedEvents: [] });
+      await route(atOffset(2 * MINUTE));
+      expect(await signalsOf(any.automationId)).toMatchObject([{ occurredAt: atOffset(SECOND), context: { causalChain: [x.automationId] } }]);
+      expect(await signalsOf(scoped.automationId)).toEqual([]);
+      await reportSes('Click', email.messageId, atOffset(SECOND), { tag: email.tag, receivedAt: atOffset(3 * MINUTE) });
+      expect(await signalsOf(any.automationId)).toHaveLength(1);
+      expect(await prisma.automationEngagement.count({ where: { publicationId: pubA } })).toBe(0);
+    });
 
-      // Seed an enrollment and a SENDING delivery (messageId not saved yet).
-      const run = await prisma.automationEnrollment.create({
-        data: {
-          publicationId: pubA,
-          automationId: senderAuto.automationId,
-          versionId: senderAuto.versionId,
-          generationId: senderAuto.generationId,
-          generation: 1,
-          subscriberId: sub.id,
-          consentEpoch: 0,
-          eventKey: `signup:${sub.id}`,
-          entryKind: 'SIGNAL',
-          occurredAt: BASE_NOW,
-          enteredAt: BASE_NOW,
-          currentStepId: 'email_1',
-          nextRunAt: null,
-        },
-      });
-      const stepExec = await prisma.automationStepExecution.create({
-        data: {
-          publicationId: pubA,
-          automationId: senderAuto.automationId,
-          enrollmentId: run.id,
-          stepId: 'email_1',
-          stepType: 'EMAIL',
-          resolvedVersionId: senderAuto.versionId,
-          state: 'WAITING',
-        },
-      });
-      const del = await prisma.automationDelivery.create({
-        data: {
-          publicationId: pubA,
-          automationId: senderAuto.automationId,
-          stepId: 'email_1',
-          enrollmentId: run.id,
-          executionId: stepExec.id,
-          subscriberId: sub.id,
-          state: 'UNKNOWN',
-          nextAttemptAt: BASE_NOW,
-          trackOpens: true,
-          trackClicks: true,
-        },
-      });
+    it('drops an early click that turns out to be about another email', async () => {
+      const sub = await makeReader();
+      const any = await activateAutomation(pubA, { type: 'LINK_CLICKED', url: null });
+      await sendingAutomation(sub.id, ({ tag }) => reportSes('Click', 'another-email', atOffset(SECOND), { tag }));
+      expect(await prisma.automationEngagement.count({ where: { subscriberId: sub.id } })).toBe(1);
+      await route(atOffset(2 * MINUTE));
+      expect(await prisma.automationEngagement.count({ where: { subscriberId: sub.id } })).toBe(0);
+      expect(await signalsOf(any.automationId)).toEqual([]);
+    });
 
-      // Event arrives with delivery tag, proving acceptance and carrying a click on LINK_A.
-      await reportSes('Click', `early-${randomUUID()}`, atOffset(2 * MINUTE), {
-        link: LINK_A,
-        tag: del.id,
-        sentAt: BASE_NOW,
-      });
+    it('starts nothing for bots, and still starts for the reader who clicks after one', async () => {
+      const sub = await makeReader();
+      const auto = await activateAutomation(pubA, { type: 'LINK_CLICKED', url: LINK_A });
+      const { send, deliveries: [{ messageId }] } = await makeNewsletter(pubA, { subscribers: [{ id: sub.id }] });
+      await reportSes('Click', messageId!, atOffset(MINUTE), { bot: true });
+      expect(await signalsOf(auto.automationId)).toEqual([]);
+      await reportSes('Click', messageId!, atOffset(2 * MINUTE));
+      expect(await signalsOf(auto.automationId)).toMatchObject([{ occurredAt: atOffset(2 * MINUTE) }]);
+      // The newsletter's own numbers are as they were: they count the first one.
+      expect(await prisma.emailSend.findUniqueOrThrow({ where: { id: send.id } })).toMatchObject({ clickCount: 1 });
+      expect(await prisma.emailEvent.findMany({ where: { sendId: send.id } })).toMatchObject([{ occurredAt: atOffset(MINUTE) }]);
+    });
 
-      expect(await prisma.automationSignal.count({ where: { automationId: unscopedClick.automationId } })).toBe(1);
-      expect(await prisma.automationSignal.count({ where: { automationId: sendScopedClick.automationId } })).toBe(0);
+    it('records the event when an automation can’t be started, tries that again later, and goes on with others', async () => {
+      const [first, second] = [await makeReader(), await makeReader()];
+      const auto = await activateAutomation(pubA, { type: 'LINK_CLICKED', url: LINK_A });
+      const broken = await activateAutomation(pubA, { type: 'LINK_CLICKED', url: LINK_B });
+      const version = await prisma.automationVersion.create({
+        data: { publicationId: pubA, automationId: broken.automationId, number: 2, schemaVersion: 1, sourceRevision: 2, graph: {}, triggerType: 'LINK_CLICKED' },
+      });
+      await prisma.automationActivationGeneration.update({
+        where: { id: broken.generationId },
+        data: { versionId: version.id, openedAt: atOffset(MINUTE), closedAt: atOffset(MINUTE + SECOND) },
+      });
+      const { send, deliveries } = await makeNewsletter(pubA, { subscribers: [{ id: first.id }, { id: second.id }] });
+      await receive('Click', deliveries[0].messageId!, atOffset(MINUTE));
+      await receive('Click', deliveries[1].messageId!, atOffset(2 * MINUTE));
+      await route(atOffset(3 * MINUTE));
+      expect(await prisma.emailSend.findUniqueOrThrow({ where: { id: send.id } })).toMatchObject({ clickCount: 2 });
+      expect((await signalsOf(auto.automationId)).map((x) => x.subscriberId)).toEqual([second.id]);
+      const waiting = { subscriberId: first.id, attempts: 1, nextAttemptAt: atOffset(3 * MINUTE + 15 * SECOND) };
+      expect(await prisma.automationEngagement.findMany({ where: { publicationId: pubA } })).toMatchObject([waiting]);
+
+      await prisma.automationActivationGeneration.delete({ where: { id: broken.generationId } });
+      await route(atOffset(3 * MINUTE + 14 * SECOND));
+      expect(await signalsOf(auto.automationId, first.id)).toEqual([]);
+      await route(atOffset(3 * MINUTE + 15 * SECOND));
+      expect(await signalsOf(auto.automationId, first.id)).toHaveLength(1);
+    });
+
+    it('goes to the generation that was open at the click, also when it was replaced before the worker came', async () => {
+      const sub = await makeReader();
+      const auto = await activateAutomation(pubA, { type: 'LINK_CLICKED', url: LINK_A });
+      const { deliveries: [{ messageId }] } = await makeNewsletter(pubA, { subscribers: [{ id: sub.id }] });
+      await receive('Click', messageId!, atOffset(MINUTE));
+      const next = await replaceGeneration(auto, atOffset(2 * MINUTE), 'LINK_CLICKED');
+      await route(atOffset(3 * MINUTE));
+      expect(await signalsOf(auto.automationId)).toMatchObject([{ generationId: auto.generationId }]);
+      await drainEngine(atOffset(3 * MINUTE));
+      expect(await signalsOf(auto.automationId)).toMatchObject([{ status: 'SKIPPED', skipReason: 'generation_closed' }]);
+      // Clicking again now is for the new one.
+      await reportSes('Click', messageId!, atOffset(4 * MINUTE));
+      await drainEngine(atOffset(4 * MINUTE));
+      expect(await signalsOf(auto.automationId)).toMatchObject([{ status: 'ADMITTED', skipReason: null, generationId: next.id }]);
+    });
+
+    it('gives what happened before a reader left no new consent', async () => {
+      const sub = await makeReader();
+      const auto = await activateAutomation(pubA, { type: 'LINK_CLICKED', url: null }, { reEntry: 'EVERY_TIME' });
+      const { deliveries: [{ messageId }] } = await makeNewsletter(pubA, { subscribers: [{ id: sub.id }] });
+      // One that waited for its email, and one that SES reports late.
+      await sendingAutomation(sub.id, async (email) => {
+        await receive('Click', email.messageId, atOffset(SECOND), { tag: email.tag });
+        await resubscribe(sub.id, atOffset(MINUTE));
+      });
+      await receive('Click', messageId!, atOffset(30 * SECOND), { receivedAt: atOffset(2 * MINUTE) });
+      await route(atOffset(3 * MINUTE));
+      expect(await signalsOf(auto.automationId)).toEqual([]);
+      expect(await prisma.automationEngagement.count({ where: { subscriberId: sub.id } })).toBe(0);
+      await reportSes('Click', messageId!, atOffset(4 * MINUTE));
+      expect(await signalsOf(auto.automationId)).toMatchObject([{ consentEpoch: 1, occurredAt: atOffset(4 * MINUTE) }]);
+    });
+
+    it('keeps when a reader came back, and forgets their opens and clicks when they leave', async () => {
+      const sub = await makeReader();
+      const { deliveries: [{ messageId }] } = await makeNewsletter(pubA, { subscribers: [{ id: sub.id }] });
+      await receive('Open', messageId!, atOffset(MINUTE));
+      await receive('Click', messageId!, atOffset(MINUTE));
+      expect(await prisma.automationEngagement.count({ where: { subscriberId: sub.id } })).toBe(2);
+      const { body } = await call('post', `/subscribers/${sub.id}/unsubscribe-link`).expect(200);
+      const token = new URL(body.url as string).searchParams.get('token');
+      await request(app.getHttpServer()).post('/v1/public/unsubscribe').send({ token }).expect(204);
+      expect(await prisma.automationEngagement.count({ where: { subscriberId: sub.id } })).toBe(0);
+      await receive('Click', messageId!, atOffset(2 * MINUTE));
+      expect(await prisma.automationEngagement.count({ where: { subscriberId: sub.id } })).toBe(0);
+      expect((await prisma.subscriber.findUniqueOrThrow({ where: { id: sub.id } })).automationConsentSince).toBeNull();
+      await prisma.$executeRaw`UPDATE subscribers SET status = 'ACTIVE' WHERE id = ${sub.id}::uuid`;
+      const { automationConsentSince } = await prisma.subscriber.findUniqueOrThrow({ where: { id: sub.id } });
+      expect(Math.abs(Date.now() - automationConsentSince!.getTime())).toBeLessThan(MINUTE);
+    });
+
+    it('tells long links apart, and keeps no url with the signal', async () => {
+      const sub = await makeReader();
+      const auto = await activateAutomation(pubA, { type: 'LINK_CLICKED', url: null }, { reEntry: 'EVERY_TIME' });
+      const { deliveries: [{ messageId }] } = await makeNewsletter(pubA, { subscribers: [{ id: sub.id }] });
+      const long = `https://site.test/private-name?x=${'a'.repeat(2000)}`;
+      for (const end of ['1', '2']) await receive('Click', messageId!, atOffset(MINUTE), { link: `${long}${end}` });
+      const rows = await prisma.automationEngagement.findMany({ where: { subscriberId: sub.id } });
+      await route(atOffset(2 * MINUTE));
+      const signals = await signalsOf(auto.automationId);
+      expect([rows.length, signals.length]).toEqual([2, 2]);
+      expect(JSON.stringify([rows, signals])).not.toMatch(/site\.test|private-name/);
     });
   });
 
@@ -723,7 +850,7 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
 
       // Repeat open of a pre-activation email AFTER activation must NOT count!
       await reportSes('Open', preSends[0].deliveries[0].messageId!, atOffset(MINUTE));
-      expect(await prisma.automationFreeOpen.count({ where: { subscriberId: sub.id } })).toBe(0);
+      expect(await counted(sub.id)).toBe(0);
 
       // Create 6 post-activation newsletters and 1 automation delivery for sub.
       const postSends = await Promise.all(
@@ -743,7 +870,7 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
       // Upgrade to PAID temporarily, open #3 -> MUST NOT count!
       await prisma.subscriber.update({ where: { id: sub.id }, data: { tier: 'PAID' } });
       await reportSes('Open', postSends[2].deliveries[0].messageId!, atOffset(12 * MINUTE));
-      expect(await prisma.automationFreeOpen.count({ where: { subscriberId: sub.id } })).toBe(2);
+      expect(await counted(sub.id)).toBe(2);
 
       // Downgrade back to FREE, open #4 -> count = 3 (still < 5).
       await prisma.subscriber.update({ where: { id: sub.id }, data: { tier: 'FREE' } });
@@ -779,7 +906,7 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
       expect(upgSig).toMatchObject({ status: 'SKIPPED', skipReason: 'subscriber_not_free' });
     });
 
-    it('counts mixed newsletter + automation email opens and cleans up automation_free_opens on bulk segment delete', async () => {
+    it('counts mixed newsletter + automation email opens and deletes opens with their reader, alone or in bulk', async () => {
       const sub = await makeReader(pubA, { tier: 'FREE' });
       const bulkSub = await makeReader(pubA, { tier: 'FREE' });
       const freeAuto = await activateAutomation(pubA, { type: 'FREE_OPEN_THRESHOLD', count: 5 });
@@ -794,7 +921,7 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
       }
       await reportSes('Open', nls[0].deliveries[1].messageId!, atOffset(MINUTE));
       expect(await prisma.automationSignal.count({ where: { automationId: freeAuto.automationId } })).toBe(0);
-      expect(await prisma.automationFreeOpen.count({ where: { subscriberId: bulkSub.id } })).toBe(1);
+      expect(await prisma.automationEngagement.count({ where: { subscriberId: bulkSub.id } })).toBe(1);
 
       // 5th distinct open comes from an accepted automation email!
       await prisma.automationSignal.create({
@@ -821,7 +948,7 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
       await reportSes('Open', del.messageId!, atOffset(7 * MINUTE), { tag: del.id });
       expect(await prisma.automationSignal.count({ where: { automationId: freeAuto.automationId, subscriberId: sub.id } })).toBe(1);
 
-      // Bulk delete cleans up automation_free_opens cleanly.
+      
       const seg = await prisma.segment.create({
         data: { publicationId: pubA, name: 'DeleteMe', type: 'MANUAL' },
       });
@@ -829,14 +956,49 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
         data: { publicationId: pubA, segmentId: seg.id, subscriberId: bulkSub.id },
       });
       await call('post', `/segments/${seg.id}/bulk`, { action: 'delete', confirmed: true }).expect(200);
-      expect(await prisma.automationFreeOpen.count({ where: { subscriberId: bulkSub.id } })).toBe(0);
+      expect(await prisma.automationEngagement.count({ where: { subscriberId: bulkSub.id } })).toBe(0);
+      expect(await prisma.automationEngagement.count({ where: { subscriberId: sub.id } })).toBe(5);
+      await prisma.subscriber.delete({ where: { id: sub.id } });
+      expect(await prisma.automationEngagement.count({ where: { subscriberId: sub.id } })).toBe(0);
+    });
+
+    it('counts no opens by bots, but the reader’s own open after one', async () => {
+      const sub = await makeReader();
+      const auto = await activateAutomation(pubA, { type: 'FREE_OPEN_THRESHOLD', count: 2 });
+      const emails = await Promise.all([1, 2].map(() => makeNewsletter(pubA, { subscribers: [{ id: sub.id }] })));
+      const report = async (minutes: number, bot: boolean) => {
+        for (const { deliveries } of emails) await reportSes('Open', deliveries[0].messageId!, atOffset(minutes * MINUTE), { bot });
+      };
+      await report(1, true);
+      expect(await signalsOf(auto.automationId)).toEqual([]);
+      await report(2, false);
+      expect(await signalsOf(auto.automationId)).toHaveLength(1);
+      for (const { send } of emails)
+        expect(await prisma.emailSend.findUniqueOrThrow({ where: { id: send.id } })).toMatchObject({ openCount: 1 });
+    });
+
+    it('takes back a crossing when an earlier open shows that it wasn’t one, and crosses later', async () => {
+      const sub = await makeReader();
+      const auto = await activateAutomation(pubA, { type: 'FREE_OPEN_THRESHOLD', count: 2 });
+      const ids = [];
+      for (let i = 0; i < 3; i += 1) ids.push((await makeNewsletter(pubA, { subscribers: [{ id: sub.id }] })).deliveries[0].messageId!);
+      await reportSes('Open', ids[0], atOffset(2 * MINUTE));
+      await reportSes('Open', ids[1], atOffset(MINUTE));
+      expect(await signalsOf(auto.automationId)).toMatchObject([{ status: 'PENDING', occurredAt: atOffset(2 * MINUTE) }]);
+      // The first time was before the automation was on.
+      await reportSes('Open', ids[0], atOffset(-MINUTE), { receivedAt: atOffset(3 * MINUTE) });
+      await drainEngine(atOffset(3 * MINUTE));
+      expect(await signalsOf(auto.automationId)).toMatchObject([{ status: 'SKIPPED', skipReason: 'opens_not_reached' }]);
+      await reportSes('Open', ids[2], atOffset(4 * MINUTE));
+      await drainEngine(atOffset(4 * MINUTE));
+      expect(await signalsOf(auto.automationId)).toMatchObject([{ status: 'ADMITTED', skipReason: null, occurredAt: atOffset(4 * MINUTE) }]);
     });
   });
 
   describe('QUIET', () => {
     it('scans active readers with full observable period + trackable delivery, respects episodes and resets on real open', async () => {
       const quietReader = await makeReader(pubA, { subscribedAt: atOffset(-45 * DAY) });
-      const newReader = await makeReader(pubA, { subscribedAt: atOffset(-10 * DAY) });
+      const newReader = await makeReader(pubA, { createdAt: atOffset(-10 * DAY) });
       const noMailReader = await makeReader(pubA, { subscribedAt: atOffset(-45 * DAY) });
       const openerReader = await makeReader(pubA, { subscribedAt: atOffset(-45 * DAY) });
       const untrackedReader = await makeReader(pubA, { subscribedAt: atOffset(-45 * DAY) });
@@ -927,6 +1089,9 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
       // Toggle trackOpens OFF then ON before the scan (interrupts open tracking!).
       await prisma.emailSettings.update({ where: { publicationId: pubA }, data: { trackOpens: false } });
       await prisma.emailSettings.update({ where: { publicationId: pubA }, data: { trackOpens: true } });
+      const { opensTrackedSince } = await prisma.emailSettings.findUniqueOrThrow({ where: { publicationId: pubA } });
+      expect(Math.abs(Date.now() - opensTrackedSince!.getTime())).toBeLessThan(MINUTE); // by the database's clock
+      await prisma.emailSettings.update({ where: { publicationId: pubA }, data: { opensTrackedSince: BASE_NOW } });
 
       // New trackable delivery after re-enabling tracking.
       await makeNewsletter(pubA, {
@@ -935,7 +1100,7 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
         subscribers: [{ id: sub.id }],
       });
 
-      // Scan on Day 0 (initializes observable_since = BASE_NOW because open_tracking_epoch > 0) and Day +29: NOT quiet!
+      // Day 0 and Day +29: NOT quiet!
       await drainScans(BASE_NOW);
       await drainScans(atOffset(29 * DAY));
       expect(await prisma.automationSignal.count({ where: { automationId: auto.automationId } })).toBe(0);
@@ -971,7 +1136,6 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
           automationId: auto.automationId,
           triggerType: 'QUIET',
           watermarkDate: '2026-06-14',
-          observableSince: new Date(0),
           nextRunAt: BASE_NOW,
         },
       });
@@ -982,6 +1146,84 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
       await drainScans(atOffset(4 * DAY));
       const signals = await prisma.automationSignal.findMany({ where: { automationId: auto.automationId } });
       expect(signals.map((s) => s.subscriberId)).toEqual([trulyQuiet.id]);
+    });
+
+    const quietFor30 = (openedAt = BASE_NOW) => activateAutomation(pubA, { type: 'QUIET', days: 30 }, { reEntry: 'EVERY_TIME', openedAt });
+    const emailed = (id: string, daysAgo = 10, more: { deliveredAt?: Date | null } = {}) =>
+      makeNewsletter(pubA, { sentAt: atOffset(-daysAgo * DAY), subscribers: [{ id, ...more }] });
+
+    it('needs an email that arrived, a full period here, and no open but a bot’s', async () => {
+      const readers = {
+        quiet: await makeReader(),
+        scanned: await makeReader(),
+        opened: await makeReader(),
+        undelivered: await makeReader(),
+        imported: await makeReader(pubA, { createdAt: atOffset(-DAY), subscribedAt: atOffset(-700 * DAY) }),
+        returned: await makeReader(),
+        returnedLongAgo: await makeReader(),
+      };
+      await resubscribe(readers.returned.id, atOffset(-5 * DAY));
+      await resubscribe(readers.returnedLongAgo.id, atOffset(-31 * DAY));
+      const sent: Record<string, string> = {};
+      for (const [name, { id }] of Object.entries(readers))
+        sent[name] = (await emailed(id, 1, name === 'undelivered' ? { deliveredAt: null } : {})).deliveries[0].messageId!;
+      await reportSes('Open', sent.scanned, atOffset(-HOUR), { bot: true });
+      await reportSes('Open', sent.opened, atOffset(-HOUR));
+      await prisma.emailSettings.update({ where: { publicationId: pubA }, data: { opensTrackedSince: atOffset(-31 * DAY) } }); // long enough ago
+      const auto = await quietFor30();
+      await drainScans(BASE_NOW);
+      expect((await signalsOf(auto.automationId)).map((x) => x.subscriberId).toSorted()).toEqual(
+        [readers.quiet.id, readers.scanned.id, readers.returnedLongAgo.id].toSorted(),
+      );
+    });
+
+    it('takes back a quiet period when an open arrives before the reader enters, and finds the next one', async () => {
+      const sub = await makeReader();
+      const { deliveries: [{ messageId }] } = await emailed(sub.id);
+      const auto = await quietFor30();
+      await drainScans(BASE_NOW);
+      expect(await signalsOf(auto.automationId)).toMatchObject([{ status: 'PENDING' }]);
+      await reportSes('Open', messageId!, atOffset(-5 * DAY), { receivedAt: atOffset(MINUTE) });
+      await drainEngine(atOffset(MINUTE));
+      expect(await signalsOf(auto.automationId)).toMatchObject([{ status: 'SKIPPED', skipReason: 'not_quiet' }]);
+      await emailed(sub.id, -10);
+      await drainScans(atOffset(24 * DAY));
+      expect(await signalsOf(auto.automationId)).toHaveLength(1);
+      await drainScans(atOffset(25 * DAY));
+      await drainEngine(atOffset(25 * DAY));
+      expect(await signalsOf(auto.automationId)).toMatchObject([{ status: 'SKIPPED' }, { status: 'ADMITTED' }]);
+    });
+
+    it('waits until the queue with opens was read, and starts over when events may be lost', async () => {
+      const env: Record<string, string> = { NODE_ENV: 'production', SES_CONFIGURATION_SET: 'set', EMAIL_EVENTS_QUEUE_URL: 'https://sqs.test/queue' };
+      vi.spyOn(config, 'get').mockImplementation(((key: string, options?: object) => env[key] ?? realConfigGet(key, options)) as typeof config.get);
+      const sub = await makeReader();
+      await emailed(sub.id);
+      const auto = await quietFor30();
+      const found = async (when: Date) => {
+        await drainScans(when);
+        return (await signalsOf(auto.automationId)).length;
+      };
+      await prisma.emailEventReading.deleteMany();
+      try {
+        expect(await found(BASE_NOW)).toBe(0); // never read
+        await noteQueueRead(prisma, atOffset(-60 * DAY));
+        for (let day = -57; day < 0; day += 4) await noteQueueRead(prisma, atOffset(day * DAY));
+        expect(await found(atOffset(5 * MINUTE))).toBe(0); // behind
+        expect(await prisma.automationTriggerScan.findUniqueOrThrow({ where: { generationId: auto.generationId } })).toMatchObject({
+          watermarkDate: null, leaseToken: null, nextRunAt: atOffset(10 * MINUTE),
+        });
+        await noteQueueRead(prisma, atOffset(10 * MINUTE));
+        expect(await eventsCompleteSince(prisma, atOffset(10 * MINUTE))).toEqual(atOffset(-60 * DAY));
+        expect(await found(atOffset(10 * MINUTE))).toBe(1);
+
+        await prisma.automationSignal.deleteMany({ where: { automationId: auto.automationId } });
+        await noteQueueRead(prisma, atOffset(5 * DAY)); // more than four days later
+        expect(await eventsCompleteSince(prisma, atOffset(5 * DAY))).toEqual(atOffset(5 * DAY));
+        expect(await found(atOffset(5 * DAY))).toBe(0);
+      } finally {
+        await prisma.emailEventReading.deleteMany();
+      }
     });
   });
 
@@ -1062,6 +1304,37 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
       const utcSignals = await prisma.automationSignal.findMany({ where: { automationId: utcAuto.automationId } });
       expect(utcSignals.map((s) => s.subscriberId)).toEqual([utcReader.id]);
       expect(utcSignals[0].context).toMatchObject({ timeZone: 'UTC', localDate: '2026-06-15' });
+    });
+
+    it('happens once when the publication’s time zone changes, and scans a day in the zone it started with', async () => {
+      const zone = (timezone: string) => prisma.publication.update({ where: { id: pubA }, data: { timezone } });
+      const sub = await makeReader(pubA, { subscribedAt: new Date('2025-06-15T23:30:00.000Z') });
+      const early = await Promise.all([1, 2, 3].map(() => makeReader(pubA, { subscribedAt: new Date('2025-06-15T00:30:00.000Z') })));
+      const auto = await activateAutomation(pubA, { type: 'SPECIAL_DATE', occasion: 'SIGNUP_ANNIVERSARY' }, { reEntry: 'EVERY_TIME' });
+      await scanner().runPass(BASE_NOW, { chunkSize: 1, chunksPerPass: 1 });
+      await zone('Etc/GMT+5'); // where the early ones signed up on the 14th
+      await drainScans(BASE_NOW, { chunkSize: 1 });
+      expect((await signalsOf(auto.automationId)).map((x) => x.subscriberId).toSorted()).toEqual([sub, ...early].map(({ id }) => id).toSorted());
+      await zone('Etc/GMT-2'); // where it was the 16th
+      await drainScans(atOffset(DAY));
+      expect(await signalsOf(auto.automationId)).toHaveLength(4);
+    });
+
+    it('waits before it tries a scan that failed halfway again', async () => {
+      await Promise.all([1, 2].map(() => makeReader(pubA, { subscribedAt: new Date('2025-06-15T10:00:00.000Z') })));
+      const auto = await activateAutomation(pubA, { type: 'SPECIAL_DATE', occasion: 'SIGNUP_ANNIVERSARY' });
+      const worker = scanner();
+      const inside = worker as unknown as { scanChunk: (...args: unknown[]) => Promise<unknown> };
+      const real = inside.scanChunk.bind(worker);
+      const chunk = vi.spyOn(inside, 'scanChunk').mockImplementationOnce(real).mockRejectedValueOnce(new Error('Broken'));
+      await worker.runPass(BASE_NOW, { chunkSize: 1 });
+      expect(await prisma.automationTriggerScan.findUniqueOrThrow({ where: { generationId: auto.generationId } })).toMatchObject({
+        activeDate: '2026-06-15', nextRunAt: atOffset(15 * SECOND), leaseToken: null,
+      });
+      expect(await worker.runPass(atOffset(14 * SECOND), { chunkSize: 1 })).toBe(0);
+      expect(chunk).toHaveBeenCalledTimes(2);
+      await worker.runPass(atOffset(15 * SECOND), { chunkSize: 1 });
+      expect(await signalsOf(auto.automationId)).toHaveLength(2);
     });
   });
 
@@ -1198,16 +1471,29 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
           ${subDate}::timestamptz
         FROM generate_series(1, ${COUNT}) AS g
       `;
-      await prisma.$executeRaw`
-        INSERT INTO email_deliveries (send_id, subscriber_id, sent_at, opened_at, last_opened_at, created_at)
+      // The checks of each row would otherwise keep a plan made while the table was empty.
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SET LOCAL plan_cache_mode = force_custom_plan`;
+        await tx.$executeRaw`
+        INSERT INTO email_deliveries (send_id, subscriber_id, sent_at, delivered_at, opened_at, last_opened_at, created_at)
         SELECT
           ${send.id}::uuid,
           (${prefix} || '-0000-7000-8000-' || lpad(to_hex(g), 12, '0'))::uuid,
+          ${sendDate}::timestamptz,
           ${sendDate}::timestamptz,
           CASE WHEN g <= ${OPENED_COUNT} THEN ${recentOpenDate}::timestamptz ELSE NULL END,
           CASE WHEN g <= ${OPENED_COUNT} THEN ${recentOpenDate}::timestamptz ELSE NULL END,
           ${sendDate}::timestamptz
         FROM generate_series(1, ${COUNT}) AS g
+      `;
+      }, { timeout: 60_000 });
+
+      await prisma.$executeRaw`
+        INSERT INTO automation_engagements (
+          id, publication_id, subscriber_id, source_kind, source_id, message_id, kind, link_key, consent_epoch, reader_free, occurred_at, last_occurred_at
+        )
+        SELECT gen_random_uuid(), ${pubA}::uuid, subscriber_id, 'NEWSLETTER', send_id, 'bench', 'OPENED', '', 0, true, opened_at, opened_at
+        FROM email_deliveries WHERE send_id = ${send.id}::uuid AND opened_at IS NOT NULL
       `;
 
       const auto = await activateAutomation(pubA, { type: 'QUIET', days: 30 });
@@ -1242,6 +1528,9 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
         // Set-based cleanup avoids slow row-by-row FK cascades in afterAll.
         await prisma.$executeRaw`DELETE FROM automation_signals WHERE publication_id = ${pubA}::uuid`;
         await prisma.$executeRaw`DELETE FROM email_deliveries WHERE send_id = ${send.id}::uuid`;
+        await prisma.$executeRaw`DELETE FROM automation_engagements WHERE publication_id = ${pubA}::uuid`;
+        // Or a new database, without statistics, goes through all deleted rows for each reader.
+        await prisma.$executeRaw`VACUUM (ANALYZE) automation_signals, email_deliveries, automation_engagements, subscribers`;
         await prisma.$executeRaw`DELETE FROM subscribers WHERE publication_id = ${pubA}::uuid`;
       }
     }, 120_000);
