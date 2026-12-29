@@ -687,17 +687,37 @@ A test is deleted seven days after it finished, even with email off. An authoriz
 
 ### Dashboard metrics and results
 
-`GET /` (list summary and rows), `GET /:id` (detail counts) and `GET /:id/results` all read from one `RepeatableRead` transaction snapshot and share the same queries (`src/automations/automation-metrics.ts`). `GET /` and `GET /:id/results` require `analytics.read` (Owner, Admin, Member; Contributors receive `403 forbidden`). Cross-publication or soft-deleted automations return `404 automation_not_found`.
+`GET /` (summary and rows), `GET /:id` (detail) and `GET /:id/results` use the same queries (`src/automations/automation-metrics.ts`), each in one database snapshot, so their numbers agree. `GET /` and `GET /:id/results` need `analytics.read`: Contributors get `403 forbidden`. A deleted automation and one of another publication answer `404 automation_not_found`. Nothing here has reader data.
 
-**Metric definitions.**
-- **Production deliveries only:** only `automation_deliveries` rows with `state = 'ACCEPTED'` and `accepted_at IS NOT NULL` count as sent/accepted. Test runs (`automation_test_runs` / `automation_test_messages`), queued/failed/canceled/unknown rows and other publications never enter any figure. Soft-deleted automations are excluded from `GET /` totals.
-- **Delivered denominator and distinct deliveries:** open and click rates are `100 × distinct delivered messages with signal / eligible delivered messages`, rounded once to one decimal place. An open or click without `delivered_at` is excluded from both numerator and denominator. Five opens by one reader contribute `1`; clicking two links in one email contributes `1`. Repeated runs (`EVERY_TIME`) create separate enrollments and deliveries and count separately.
-- **Per-metric tracking eligibility:** a delivery is eligible for open rate only when `track_opens = true` and `opens_incomplete = false` (and correspondingly `track_clicks = true` and `clicks_incomplete = false` for click rate). When eligible delivered count is `0`, the rate is `null` with `no_deliveries` (if `delivered = 0`), `tracking_interrupted` (if any tracked delivery was interrupted), `tracking_off` (if all confirmed deliveries had tracking off) or `tracking_unavailable`. When `delivered > 0` and tracking was off or interrupted for all deliveries, the per-email `opened`/`clicked` count is also `null` rather than a false zero.
-- **Publication-local month windows:** current month is `[currentMonthStart, asOf + 1ms)` in the publication's IANA time zone (fallback `UTC`). The comparison window is `[prevMonthStart, prevEnd)` using the same local wall-clock instant in the previous month (DST gaps move forward; repeated DST times choose the first occurrence), clamped to `currentMonthStart` (the full previous month) when `asOf`'s day exceeds the previous month's length (e.g. March 31 vs February 28/29). Cohorts filter by acceptance time (`accepted_at` / `sent_at`), never open/click event time. Percentage-point deltas (`openedDeltaPp`) subtract unrounded rates before rounding once to one decimal.
-- **Newsletter benchmark:** computed by a delivery-level query joining `email_deliveries` to `email_sends` filtered by `send.publication_id` and `delivery.sent_at` over the exact same half-open period as the automation cohort — current publication-local month for `GET /` (`summary.metrics.newsletterOpened`), and `[firstActivatedAt, asOf + 1ms)` for `GET /:id/results` (`summary.newsletterBenchmark`). Never substitutes lifetime rolled-up counters on `email_sends`.
-- **Completed vs all-emails-finished:** `completed` counts all `COMPLETED` enrollments (including intentional early `END` branches). `allEmailsFinished` counts the subset of `COMPLETED` enrollments that received an accepted delivery for every reachable `EMAIL` step in their pinned version's graph.
-- **Per-email table and weakest step:** current steps follow the live version's schedule (`ordinal`, nominal `offset`, current revision and subject); removed steps that sent at least one accepted delivery remain identifiable with `removed: true`, `editable: false`, `ordinal: null`, `offset: null` and their latest sent revision/subject and totals. Each row also carries a per-revision `revisions[]` breakdown so content edits and `UNSENT_AND_NEW` overrides stay traceable by revision. `weakestStep` selects the lowest unrounded open rate among editable steps only when at least two editable tracked steps have confirmed deliveries and their rates differ; otherwise it is `null` with `weakestStepUnavailableReason` (`draft`, `not_enough_comparable_steps`, or `no_difference`).
-- **Drafts and deleted readers:** draft automations return `null` metrics with `unavailableReason: "draft"` and `activityState: "draft"`. Activated automations with no enrollments or accepted deliveries return `activityState: "empty"`. Deleting a reader cascades their enrollments and deliveries cleanly with no orphaned counts.
+**What counts.**
+
+| Number | Definition |
+| --- | --- |
+| Sent (`accepted`) | Emails the provider accepted. Tests, and emails that are waiting, failed, canceled or uncertain, never count |
+| `delivered` ("Got it") | Accepted emails with a delivery event |
+| Open and click rate | 100 × delivered emails that were opened (clicked) / delivered emails whose opens (clicks) could be tracked. Five opens, or two links clicked in one email, count once. An open without a delivery event counts nowhere. `openEligibleDelivered` and `clickEligibleDelivered` are the denominators, `opened` and `clicked` in the results the counts |
+| Tracking | Judged per email and per metric: left out when tracking was off when it was sent, or was turned off since |
+| `inside` / `insideNow` | Running runs, also of an automation that is finishing after it was turned off. Not those of readers who left, or of runs that were stopped, even while that can still be undone |
+| `completed` | Runs that reached a normal end, including an early one on a check. Not failed runs or readers taken out |
+| `allEmailsFinished` | Completed runs that were sent every email of the version they were on. When a check leads to different emails, no run can get all of them. `hasConditionalPaths` says whether any version has emails that some readers skip |
+
+A reader who goes through twice has two runs, which count separately. Deleting a reader deletes their runs and emails, so past numbers go down.
+
+**Rates.** Rounded once, to one decimal. `openedDeltaPp` is the difference of the unrounded rates in percentage points. Without a denominator a rate is `null`, with a reason: `no_deliveries`, `tracking_off`, `tracking_interrupted`, `tracking_unknown` (old newsletters), `never_activated` (a newsletter comparison without a start) or `draft`. A measured `0` stays `0`.
+
+**Periods.** An email belongs to the time it was accepted, however late it was opened. The month is the publication's local one (UTC if its time zone is unknown), from its first moment until now. It is compared with last month until the same local day and time, or with all of last month when it didn't have that day (March 31). A time skipped by daylight saving moves forward, and of a repeated one the first counts. All periods include `from` and exclude `to`, so `to` is one millisecond from now. `completedThisMonth` and `completedPreviousMonth` go by when the run ended.
+
+- `GET /` summary: this month, for the whole publication. It includes what automations sent that were deleted since, but not their readers.
+- Rows and results: since the automation was first turned on, over all its versions. In a row, `metrics.unavailableReason` is about `openRate`; `emailCount` is the number of email steps, not of emails sent.
+- Newsletters: ordinary newsletter emails of the same publication, counted one by one with the same rules, by when each was sent. `newsletterOpened` covers the same month so far, `newsletterBenchmark` the time since the automation was first turned on. The counters on a send are never used.
+
+**Emails in the results.** Current ones come first, as last published: `ordinal`, `offset`, revision and subject. Then removed ones that were sent, with `removed: true`, no `ordinal` or `offset`, and the last revision that was sent. `revisions` splits the totals by the content that was actually sent, also when a change reached readers who were already inside. `editable` means the step is also in the draft. There is no thumbnail, since none is stored.
+
+`weakestStep` is the lowest open rate, before rounding, of the editable emails with tracked deliveries. It needs at least two of them and a difference; otherwise `weakestStepUnavailableReason` is `not_enough_comparable_steps`, `no_difference` or `draft`.
+
+`activityState` is `draft`, `empty` (no reader entered yet) or `has_activity`. `health` is `draft`, `healthy` or `needs_attention`, the last when it was turned off by something other than a person, or runs are held; `attentionReason` says why. For a draft all numbers are `null`.
+
+**Speed.** Measured locally with 50,000 runs and 130,000 automation emails in the publication, 1.3 million newsletter emails, and as much again in another publication: list about 0.2 s, results 0.4 s (0.2 s of it the newsletter comparison over half a year), detail 0.05 s. No extra index or stored totals are needed at this size.
 
 Example `GET /v1/publications/:publicationId/automations` summary:
 
@@ -722,7 +742,7 @@ Example `GET /v1/publications/:publicationId/automations` summary:
     "metrics": {
       "sent": 120, "sentPrevious": 100, "sentDelta": 20, "sentDeltaPercent": 20,
       "opened": 66.7, "openedUnavailableReason": null,
-      "openedPrevious": 33.3, "openedDeltaPp": 33.3,
+      "openedPrevious": 33.3, "openedPreviousUnavailableReason": null, "openedDeltaPp": 33.3,
       "newsletterOpened": 42.5, "newsletterOpenedUnavailableReason": null,
       "insideNow": 12,
       "period": {
@@ -737,7 +757,7 @@ Example `GET /v1/publications/:publicationId/automations` summary:
 }
 ```
 
-Example `GET /v1/publications/:publicationId/automations/:automationId/results`:
+Example `GET /v1/publications/:publicationId/automations/:automationId/results` (one of three emails and one of its two revisions shown):
 
 ```json
 {
@@ -765,12 +785,16 @@ Example `GET /v1/publications/:publicationId/automations/:automationId/results`:
     "held": 0,
     "failed": 0,
     "failures": [],
-    "accepted": 144,
-    "delivered": 140,
-    "opened": 62.5,
-    "openedUnavailableReason": null,
-    "clicked": 18.6,
-    "clickedUnavailableReason": null,
+    "accepted": 156,
+    "delivered": 150,
+    "opened": 90,
+    "openEligibleDelivered": 144,
+    "openRate": 62.5,
+    "openRateUnavailableReason": null,
+    "clicked": 28,
+    "clickEligibleDelivered": 150,
+    "clickRate": 18.7,
+    "clickRateUnavailableReason": null,
     "newsletterBenchmark": {
       "openRate": 45.2,
       "openRateUnavailableReason": null,
@@ -787,7 +811,7 @@ Example `GET /v1/publications/:publicationId/automations/:automationId/results`:
     },
     "unavailableReason": null
   },
-  "weakestStep": { "stepId": "email_3", "ordinal": 2, "subject": "Best stories", "openRate": 50 },
+  "weakestStep": { "stepId": "email_3", "ordinal": 3, "subject": "Best stories", "openRate": 50 },
   "weakestStepUnavailableReason": null,
   "emails": [
     {
