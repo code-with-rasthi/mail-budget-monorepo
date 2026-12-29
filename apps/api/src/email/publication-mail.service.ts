@@ -45,17 +45,17 @@ export class PublicationMailService {
   }
 
   /** Fills in everything about the reader. */
-  prepare(publicationId: string, sender: Sender, email: { subject: string; html: string }, reader: Recipient, tag: string) {
+  prepare(publicationId: string, sender: Sender, email: { subject: string; html: string }, reader: Recipient) {
     return this.mailer.prepare(
       { publicationId, from: { name: sender.name, address: sender.address }, replyTo: sender.replyTo, ...email },
       reader,
-      { wholeLinksOnly: true, tag },
+      { wholeLinksOnly: true },
     );
   }
 
-  /** One attempt, never repeated here. Returns the provider's message id. */
-  async send(message: ReaderMessage, signal: AbortSignal) {
-    const { providerMessageId, messageId } = await this.mailer.handOver(message, { retry: false, signal });
+  /** One attempt, never repeated here. SES repeats the `tag`, `name=value`, in every event. Returns the provider's message id. */
+  async send(message: ReaderMessage, signal: AbortSignal, tag: string) {
+    const { providerMessageId, messageId } = await this.mailer.handOver(message, { retry: false, signal, idempotencyKey: tag });
     if (providerMessageId) return providerMessageId;
     // Our own id would never match an event from SES, so what became of the email is unknown.
     if (this.config.mode === 'ses') throw new Error('SES gave no message id.');

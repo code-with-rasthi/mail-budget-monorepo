@@ -16,7 +16,6 @@ import type { EmailEventType, Prisma } from '../generated/prisma/client.js';
 import { isMissingTable } from '../prisma/missing-table.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { EmailConfig } from './email.config.js';
-import { TAGS_HEADER } from './subscriber-mailer.js';
 
 /** The parts of an SES event (configuration set -> SNS -> SQS, raw delivery) we read. */
 export interface SesEvent {
@@ -25,13 +24,12 @@ export interface SesEvent {
     messageId?: string;
     timestamp?: string;
     tags?: Record<string, string[]>;
-    headers?: { name?: string; value?: string }[];
   };
   delivery?: { timestamp?: string };
-  open?: { timestamp?: string };
+  open?: { timestamp?: string; isBotEvent?: string };
   complaint?: { timestamp?: string };
   bounce?: { bounceType?: string; timestamp?: string };
-  click?: { link?: string; timestamp?: string };
+  click?: { link?: string; timestamp?: string; isBotEvent?: string };
 }
 
 const providerTimestamp = z.iso.datetime({ offset: true });
@@ -227,9 +225,7 @@ export class EmailEventsService
   /** False when it isn't an automation's email. Its tag is needed until its message id is saved. */
   private async recordAutomation(event: SesEvent, messageId: string, now: Date) {
     if (!ACCEPTED_EVENTS.has(event.eventType ?? '')) return false;
-    const { tags, headers } = event.mail ?? {};
-    const header = headers?.find(({ name }) => name?.toLowerCase() === TAGS_HEADER.toLowerCase());
-    const tag = z.uuid().safeParse(tags?.[DELIVERY_TAG]?.[0] ?? header?.value?.split('=')[1]).data;
+    const tag = z.uuid().safeParse(event.mail?.tags?.[DELIVERY_TAG]?.[0]).data;
     const select = { id: true, subscriberId: true };
     const delivery =
       (await this.prisma.automationDelivery.findUnique({ where: { messageId }, select })) ??
@@ -240,10 +236,14 @@ export class EmailEventsService
       const [reader] = await tx.$queryRaw<unknown[]>`
         SELECT 1 FROM subscribers WHERE id = ${delivery.subscriberId}::uuid FOR NO KEY UPDATE`;
       if (!reader) return;
+      const known = await tx.automationDelivery.findUnique({ where: { id: delivery.id }, select: { messageId: true } });
+      if (!known || (known.messageId && known.messageId !== messageId)) return; // about another email
       // First, because it locks the reader's runs, and runs are locked before emails.
       if (status) await suppress(tx, delivery.subscriberId, status, now);
       await recordFeedback(tx, delivery.id, {
         ...observed(event, now),
+        // A mail scanner, not the reader. It still proves the acceptance.
+        ...([event.open, event.click].some((e) => e?.isBotEvent === 'Likely') && { type: null, url: null }),
         messageId,
         sentAt: eventTime(event.mail?.timestamp, now),
         receivedAt: now,

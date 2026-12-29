@@ -26,8 +26,6 @@ export interface Recipient {
   subscribedAt: Date;
 }
 
-export const TAGS_HEADER = 'X-SES-MESSAGE-TAGS';
-
 /** A message with everything about its reader filled in. */
 export type ReaderMessage = Awaited<ReturnType<SubscriberMailer['prepare']>>;
 
@@ -60,7 +58,7 @@ export class SubscriberMailer {
   /** Only the transport call, for a message that `prepare` made. */
   handOver(
     message: ReaderMessage,
-    options: Pick<MailSendOptions, 'retry' | 'signal'>,
+    options: Pick<MailSendOptions, 'retry' | 'signal' | 'idempotencyKey'>,
   ) {
     return this.mailer.send({ ...message, ...options });
   }
@@ -68,12 +66,12 @@ export class SubscriberMailer {
   /**
    * Everything about the message that depends on the reader. With `wholeLinksOnly`, the unsubscribe
    * address is only filled in where it is all of a link, and before the name, which can hold anything.
-   * SES repeats the `tag`, `name=value`, in every event of the email.
+   * SES then doesn't track that link (`ses:no-track`).
    */
   async prepare(
     email: SubscriberEmail,
     subscriber: Recipient,
-    { wholeLinksOnly = false, tag }: { wholeLinksOnly?: boolean; tag?: string } = {},
+    { wholeLinksOnly = false }: { wholeLinksOnly?: boolean } = {},
   ) {
     const token = await this.tokens.sign({
       subscriberId: subscriber.id,
@@ -98,7 +96,7 @@ export class SubscriberMailer {
         ? personalize(
             email.html.replaceAll(
               ' href="{{unsubscribe_url}}"',
-              ` href="${address}"`,
+              ` ses:no-track href="${address}"`,
             ),
             firstName,
             true,
@@ -110,7 +108,6 @@ export class SubscriberMailer {
       headers: {
         'List-Unsubscribe': `<${oneClick.href}>`,
         'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
-        ...(tag && { [TAGS_HEADER]: tag }),
       },
     };
   }

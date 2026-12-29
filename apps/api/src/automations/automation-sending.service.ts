@@ -162,6 +162,7 @@ export class AutomationSendingService implements OnModuleDestroy {
     const dispatch = this.dispatchEnabled();
     if (this.keptUp?.dispatch === dispatch && Math.abs(now.getTime() - this.keptUp.at) < MINUTE) return;
     await this.closeInterrupted(now);
+    await this.closeProven(now);
     // Turning it on also clears `held_at`, so the time it was off doesn't count towards the 72 hours.
     const change = dispatch
       ? { from: Prisma.sql`hold_reason = ${DISPATCH_DISABLED}`, reason: null, heldAt: null }
@@ -174,8 +175,10 @@ export class AutomationSendingService implements OnModuleDestroy {
         WHERE status = 'RUNNING'::"AutomationEnrollmentStatus" AND next_run_at IS NULL AND ${change.from}
         FOR UPDATE SKIP LOCKED
       ))`;
-    // An early event waits for minutes at most. Left over: a refused email, whose run then ended.
-    await this.prisma.automationUnmatchedEvent.deleteMany({ where: { receivedAt: { lt: new Date(now.getTime() - UNMATCHED_KEPT_MS) } } });
+    // Left over from an email whose run ended. Never of one that could still be sent.
+    await this.prisma.automationUnmatchedEvent.deleteMany({
+      where: { receivedAt: { lt: new Date(now.getTime() - UNMATCHED_KEPT_MS) }, delivery: { state: { notIn: ['QUEUED', 'SENDING'] } } },
+    });
     this.keptUp = { at: now.getTime(), dispatch };
   }
 
@@ -193,6 +196,18 @@ export class AutomationSendingService implements OnModuleDestroy {
       for (const job of jobs) await this.settle(job, ['SENDING'], result, now);
       if (jobs.length < CHUNK) return;
     }
+  }
+
+  /** Queued emails that went out after all, as an event shows. Nobody else does this while dispatch is off. */
+  private async closeProven(now: Date) {
+    const jobs = await this.prisma.$queryRaw<Job[]>`
+      SELECT ${jobColumns}
+      FROM automation_deliveries d
+      JOIN automation_enrollments e ON e.id = d.enrollment_id
+      WHERE d.id IN (SELECT delivery_id FROM automation_unmatched_events)
+        AND d.state = 'QUEUED'::"AutomationDeliveryState"
+        AND (d.leased_until IS NULL OR d.leased_until <= ${now})`;
+    for (const job of jobs) await this.stopAt(job, { kind: 'sent' }, now);
   }
 
   /** The email that has been due the longest, of the next publication that has one. */
@@ -244,7 +259,7 @@ export class AutomationSendingService implements OnModuleDestroy {
       const reason = err instanceof HeldContent ? err.message : 'render_unavailable';
       return this.hold(job, reason, clock(), before);
     }
-    const message = await this.mail.prepare(job.publicationId, before.sender, email, before.reader, `${DELIVERY_TAG}=${job.id}`);
+    const message = await this.mail.prepare(job.publicationId, before.sender, email, before.reader);
     await this.mail.turn();
     if (this.stopping) return this.release(job);
 
@@ -367,7 +382,7 @@ export class AutomationSendingService implements OnModuleDestroy {
   /** The email is SENDING now. Whatever happens, it is only queued again when it certainly didn't go out. */
   private async handOver(job: Job, { next, revisionId }: Ready, message: ReaderMessage, clock: () => Date) {
     try {
-      const messageId = await this.mail.send(message, AbortSignal.timeout(TRANSPORT_MS));
+      const messageId = await this.mail.send(message, AbortSignal.timeout(TRANSPORT_MS), `${DELIVERY_TAG}=${job.id}`);
       const now = clock();
       // The provider may have been slow enough for another worker to call it unknown.
       await this.save(job, () => this.settle(job, ['SENDING', 'UNKNOWN'], { state: 'ACCEPTED', messageId, next, revisionId }, now));
