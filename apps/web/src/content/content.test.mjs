@@ -14,7 +14,9 @@ import { logoipsumNewsletterTemplate } from "./logoipsum-newsletter.ts";
 import { logoipsumSampleIssue } from "../puck/website/templates/logoipsum/article-preview.ts";
 import { insertNewsletterSection, newsletterSectionTemplates } from "./section-templates.ts";
 import { snapshotEmailSection, isSavedEmailSection, reusableEmailSection, savedSectionImages } from "./saved-email-section.ts";
-import { defaultEmailMasthead, emailHeaderBanner, postHeaderSection } from "../puck/newsletter/masthead.ts";
+import { defaultEmailMasthead, emailHeaderBanner, postHeaderSection, selectsPostHeader } from "../puck/newsletter/masthead.ts";
+import { pressesEmailLayout, showCanvasBlock } from "./canvas-blocks.ts";
+import postcss from "postcss";
 import { clonePageData } from "../components/editor/workspace-model.ts";
 import { withoutPostEnvelope } from "../puck/newsletter/email-envelope.ts";
 import {
@@ -2082,4 +2084,53 @@ test("the access hint matches where the post goes", () => {
   assert.match(postAccessHint("FREE", { web: false, email: true }), /only applies on your website/);
   assert.match(postAccessHint("PAID", { web: true, email: true }), /In the email, others get only the opening/);
   assert.doesNotMatch(postAccessHint("PAID", { web: true, email: false }), /email/);
+});
+
+test("an email without a banner shows its inbox settings until the header is selected", async () => {
+  const { aeraNewsletterTemplate: { email } } = await import("./aera-newsletter.ts");
+  const header = postHeaderSection(email);
+  assert.equal(emailHeaderBanner(email), undefined);
+  assert.equal(selectsPostHeader(email, undefined), false);
+  assert.equal(selectsPostHeader(email, header.props.id), true);
+  assert.equal(selectsPostHeader(email, header.props.content[0].props.id), false);
+});
+
+test("the article's block bar keeps the article selected; the rest of the layout selects the layout", () => {
+  const layout = {};
+  // Both bars are drawn inside the layout, whichever editor they belong to.
+  const target = (overlay) => ({ closest: (selector) => selector === "[data-puck-overlay]" ? overlay : layout });
+  assert.equal(pressesEmailLayout(target({}), layout, "content"), false);
+  assert.equal(pressesEmailLayout(target({}), layout, "layout"), true);
+  assert.equal(pressesEmailLayout(target(null), layout, "content"), true);
+  const article = { closest: (selector) => selector === "[data-puck-overlay]" ? null : {} };
+  assert.equal(pressesEmailLayout(article, layout, "layout"), false);
+});
+
+test("choosing a layer scrolls to article blocks as well as layout blocks", (t) => {
+  globalThis.CSS = { escape: (value) => value };
+  t.after(() => delete globalThis.CSS);
+  const scrolls = [];
+  const page = { querySelector: (selector) => selector === '[data-puck-component="article-button"]'
+    ? { scrollIntoView: (options) => scrolls.push(options) } : null };
+  showCanvasBlock(page, "article-button");
+  assert.deepEqual(scrolls, [{ block: "nearest", inline: "nearest" }]);
+  showCanvasBlock(page, "missing");
+  assert.equal(scrolls.length, 1);
+});
+
+test("email columns stack on the phone canvas and stay side by side in the desktop email", () => {
+  const limits = (file, columns) => {
+    const found = {};
+    postcss.parse(readFileSync(new URL(file, import.meta.url), "utf8")).walkAtRules("container", (container) =>
+      container.walkRules(columns, ({ selector }) => {
+        if (/:not\(\[data-channel="email"\]\)|\[data-channel="web"\]/.test(selector)) return;
+        found[selector.match(/^\.\w+/)[0]] = container.params;
+      }));
+    return found;
+  };
+  // The phone canvas is 375px wide. In a small window the desktop email can be about 400px.
+  assert.deepEqual(limits("./content.module.css", /^\.(columns|responsiveColumns)\b/),
+    { ".responsiveColumns": "(max-width: 380px)", ".columns": "(max-width: 380px)" });
+  assert.deepEqual(limits("../puck/newsletter/newsletter-blocks.module.css", /^\.columns\b/),
+    { ".columns": "(max-width: 380px)" });
 });
