@@ -11,6 +11,8 @@ type Tx = Prisma.TransactionClient;
 
 /** The hold that ends with its switch, and doesn't count towards the 72 hours of the others. */
 export const DISPATCH_DISABLED = 'dispatch_disabled';
+/** Internal sentinel returned by checkRun when a generation is reversibly fenced for undo; never written to the DB. */
+export const FENCED_FOR_UNDO = '__fenced_for_undo__';
 
 export type RunKey = {
   publicationId: string;
@@ -42,27 +44,62 @@ export async function lockReader(tx: Tx, run: RunKey): Promise<Reader | undefine
 
 /** Why a run can't go on, or null. Read under the locks of its reader and the run. */
 export async function checkRun(tx: Tx, run: RunKey, reader: Reader): Promise<{ ended: Ended | null; timezone: string }> {
-  const { canceled, automation } = await tx.automationActivationGeneration.findUniqueOrThrow({
-    where: { id: run.generationId },
-    select: {
-      canceled: true,
-      automation: { select: { deletedAt: true, publication: { select: { deletedAt: true, timezone: true } } } },
-    },
-  });
+  const { canceled, pendingCancelUntil, cancelReason, automation } =
+    await tx.automationActivationGeneration.findUniqueOrThrow({
+      where: { id: run.generationId },
+      select: {
+        canceled: true,
+        pendingCancelUntil: true,
+        cancelReason: true,
+        automation: { select: { deletedAt: true, publication: { select: { deletedAt: true, timezone: true } } } },
+      },
+    });
   const { deletedAt, timezone } = automation.publication;
   const answer = (status: Ended['status'], reason: string) => ({ ended: { status, reason }, timezone });
   if (deletedAt) return answer('EXITED', 'publication_deleted');
-  if (automation.deletedAt) return answer('REMOVED', 'automation_deleted');
-  if (canceled) return answer('REMOVED', 'generation_canceled');
+  if (!pendingCancelUntil) {
+    if (automation.deletedAt) return answer('REMOVED', 'automation_deleted');
+    if (canceled) return answer('REMOVED', cancelReason ?? 'generation_canceled');
+  }
   if (reader.status !== 'ACTIVE') return answer('EXITED', reader.status.toLowerCase());
   if (reader.currentEpoch !== run.consentEpoch) return answer('EXITED', 'consent_changed');
   if ((await tx.$queryRaw<unknown[]>(lookupDoNotSendQuery(run.publicationId, reader.email))).length)
     return answer('EXITED', 'do_not_send');
+  if (canceled) return answer('REMOVED', cancelReason ?? 'generation_canceled');
+  if (pendingCancelUntil) return answer('REMOVED', FENCED_FOR_UNDO);
   return { ended: null, timezone };
 }
 
 /** Ends a run that the caller locked, and what it was doing. */
 export async function endRun(tx: Tx, id: string, { status, reason }: Ended, now: Date) {
+  if (reason === FENCED_FOR_UNDO) {
+    const run = await tx.automationEnrollment.findUnique({
+      where: { id },
+      select: {
+        generationRef: { select: { pendingCancelUntil: true, cancelReason: true } },
+        automation: { select: { deletedAt: true } },
+      },
+    });
+    const until = run?.generationRef.pendingCancelUntil ?? null;
+    if (until && now < until) {
+      // Reversible undo window is still open: release any QUEUED delivery lease and defer until expiry
+      // without removing the enrollment or burning retry attempts.
+      await tx.$executeRaw`
+        UPDATE automation_deliveries d
+        SET lease_token = NULL,
+            leased_until = NULL,
+            attempts = GREATEST(0, d.attempts - 1),
+            next_attempt_at = GREATEST(d.next_attempt_at, ${until}),
+            updated_at = ${now}
+        FROM automation_step_executions x
+        WHERE x.id = d.execution_id
+          AND x.enrollment_id = ${id}::uuid
+          AND d.state = 'QUEUED'::"AutomationDeliveryState"`;
+      return;
+    }
+    status = 'REMOVED';
+    reason = run?.automation.deletedAt ? 'automation_deleted' : (run?.generationRef.cancelReason ?? 'generation_canceled');
+  }
   await tx.automationEnrollment.update({
     where: { id },
     data: {

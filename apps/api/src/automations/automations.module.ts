@@ -9,6 +9,7 @@ import { AutomationDraftsService } from './automation-drafts.service.js';
 import { AutomationEmailSourcesService } from './automation-email-sources.service.js';
 import { AutomationEmailChecksService } from './automation-email-checks.service.js';
 import { AutomationExecutionService } from './automation-execution.service.js';
+import { AutomationLifecycleService } from './automation-lifecycle.service.js';
 import { AutomationPreflightService } from './automation-preflight.service.js';
 import { AutomationReadinessService } from './automation-readiness.service.js';
 import { AutomationSendingService } from './automation-sending.service.js';
@@ -28,6 +29,7 @@ import type { TriggerType } from './workflow.schemas.js';
     AutomationEmailChecksService,
     AutomationPreflightService,
     AutomationActivationService,
+    AutomationLifecycleService,
     AutomationAdmissionService,
     AutomationExecutionService,
     AutomationSendingService,

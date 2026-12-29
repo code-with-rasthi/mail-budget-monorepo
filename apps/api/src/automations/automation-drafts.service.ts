@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import type { Membership } from '../access/access.decorators.js';
 import { copyName } from '../common/copy-name.js';
 import { apiError } from '../common/errors.js';
@@ -16,7 +16,7 @@ import type {
   SaveEmailInput,
 } from './automation-drafts.schemas.js';
 import { AutomationEmailSourcesService, copiedFrom, type Provenance } from './automation-email-sources.service.js';
-import { beforeCursor } from './automations.service.js';
+import { AUTOMATIONS_CLOCK, beforeCursor } from './automations.service.js';
 import { WorkflowReferencesService } from './workflow-references.service.js';
 import { deriveWorkflowSchedule } from './workflow-schedule.js';
 import { createWorkflowStarter } from './workflow-starters.js';
@@ -68,6 +68,8 @@ type RevisionRow = Prisma.AutomationEmailRevisionGetPayload<{ select: typeof REV
 /** Deliveries and open-rate metrics don't exist yet: null, not zero. */
 const NOT_MEASURED = 'not_available_yet';
 const DRAFT_METRIC_REASON = 'draft';
+/** Turning an automation off on purpose is not an error state that needs attention. */
+const MANUAL_OFF_REASONS = new Set(['manual_finish', 'manual_stop']);
 
 const BLANK_GRAPH: WorkflowGraph = {
   schemaVersion: WORKFLOW_SCHEMA_VERSION,
@@ -149,18 +151,23 @@ function revisionData(m: Membership, automationId: string, revision: number, { s
 }
 
 /**
- * Readers inside, held and finished per automation, over all its versions. A run whose reader
- * left, or left and came back, is out at once, even before the worker ends it. The subscriber
- * is joined by id alone (the foreign key ties the publication): with both, PostgreSQL may scan
- * every subscriber per run while new rows have no statistics.
+ * Readers inside, draining, held and finished per automation, over all its versions. A run whose
+ * reader left, or left and came back, or whose generation is canceled/reversibly fenced is out
+ * at once, even before the worker ends it. The subscriber is joined by id alone (the foreign key
+ * ties the publication): with both, PostgreSQL may scan every subscriber per run while new rows
+ * have no statistics.
  */
 async function runCounts(db: Tx, publicationId: string, automationId?: string) {
-  const groups = await db.$queryRaw<{ automationId: string; status: string; reason: string | null; count: number }[]>`
+  const groups = await db.$queryRaw<
+    { automationId: string; status: string; reason: string | null; draining: boolean; count: number }[]
+  >`
     SELECT e.automation_id AS "automationId", e.status::text AS status,
            CASE WHEN e.status = 'FAILED'::"AutomationEnrollmentStatus" THEN e.reason ELSE e.hold_reason END AS reason,
+           CASE WHEN e.status = 'RUNNING'::"AutomationEnrollmentStatus" THEN g.draining ELSE false END AS draining,
            count(*)::int AS count
     FROM automation_enrollments e
     JOIN automations a ON a.publication_id = e.publication_id AND a.id = e.automation_id AND a.deleted_at IS NULL
+    JOIN automation_activation_generations g ON g.id = e.generation_id
     JOIN subscribers s ON s.id = e.subscriber_id
     WHERE e.publication_id = ${publicationId}::uuid
       ${automationId ? Prisma.sql`AND e.automation_id = ${automationId}::uuid` : Prisma.empty}
@@ -168,27 +175,71 @@ async function runCounts(db: Tx, publicationId: string, automationId?: string) {
         e.status IN ('COMPLETED'::"AutomationEnrollmentStatus", 'FAILED'::"AutomationEnrollmentStatus")
         OR (
           e.status = 'RUNNING'::"AutomationEnrollmentStatus"
+          AND NOT g.canceled
+          AND g.pending_cancel_until IS NULL
           AND s.status = 'ACTIVE'::"SubscriberStatus"
           AND s.automation_consent_epoch = e.consent_epoch
         )
       )
-    GROUP BY 1, 2, 3`;
+    GROUP BY 1, 2, 3, 4`;
   /** Of one automation, or of all. */
   return (id?: string) => {
     const own = groups.filter((g) => !id || g.automationId === id);
     const total = (some: typeof own) => some.reduce((sum, g) => sum + g.count, 0);
-    const held = own.filter((g) => g.status === 'RUNNING' && g.reason).toSorted((a, b) => b.count - a.count);
+    const running = own.filter((g) => g.status === 'RUNNING');
+    const heldByReason = new Map<string, number>();
+    for (const g of running) {
+      if (g.reason) heldByReason.set(g.reason, (heldByReason.get(g.reason) ?? 0) + g.count);
+    }
+    const held = [...heldByReason.entries()].toSorted((a, b) => b[1] - a[1]);
     const failed = own.filter((g) => g.status === 'FAILED').toSorted((a, b) => b.count - a.count);
     return {
-      inside: total(own.filter((g) => g.status === 'RUNNING')),
+      inside: total(running),
+      drainingCount: total(running.filter((g) => g.draining)),
       completed: total(own.filter((g) => g.status === 'COMPLETED')),
-      held: total(held),
+      held: held.reduce((sum, [, count]) => sum + count, 0),
       failed: total(failed),
       failures: failed.map(({ reason, count }) => ({ reason, count })),
-      holdReason: held[0]?.reason ?? null, // the most common one
+      holdReason: held[0]?.[0] ?? null, // the most common one
     };
   };
 }
+
+type UndoAvailability = { operation: string; expiresAt: string };
+
+async function activeUndosByAutomation(
+  db: Tx,
+  publicationId: string,
+  actorId: string | undefined,
+  automationIds: readonly string[],
+  now: Date,
+): Promise<Map<string, { resultRevision: number; undo: UndoAvailability }>> {
+  const out = new Map<string, { resultRevision: number; undo: UndoAvailability }>();
+  if (!actorId || !automationIds.length) return out;
+  const rows = await db.automationUndo.findMany({
+    where: {
+      publicationId,
+      actorId,
+      automationId: { in: [...automationIds] },
+      status: 'ACTIVE',
+      expiresAt: { gt: now },
+    },
+    select: { automationId: true, operation: true, resultRevision: true, expiresAt: true },
+    orderBy: { createdAt: 'desc' },
+  });
+  for (const row of rows) {
+    if (!out.has(row.automationId)) {
+      out.set(row.automationId, {
+        resultRevision: row.resultRevision,
+        undo: { operation: row.operation, expiresAt: row.expiresAt.toISOString() },
+      });
+    }
+  }
+  return out;
+}
+
+const attentionOffReason = (offReason: string | null) =>
+  offReason !== null && !MANUAL_OFF_REASONS.has(offReason) ? offReason : null;
 
 /**
  * Automation drafts and their emails. Every edit names the revision it was based on and
@@ -201,21 +252,32 @@ export class AutomationDraftsService {
     private readonly prisma: PrismaService,
     private readonly references: WorkflowReferencesService,
     private readonly sources: AutomationEmailSourcesService,
+    @Inject(AUTOMATIONS_CLOCK) private readonly now: () => Date,
   ) {}
 
-  async list(publicationId: string, query: PageQuery) {
+  async list(publicationId: string, query: PageQuery, actorId?: string) {
     // One snapshot, so the summary and the rows agree.
-    const [rows, states, runs] = await this.prisma.$transaction(
-      async (tx) => [
-        await tx.automation.findMany({
+    const [rows, states, runs, undos] = await this.prisma.$transaction(
+      async (tx) => {
+        const listRows = await tx.automation.findMany({
           where: { publicationId, deletedAt: null, ...beforeCursor(query.cursor, 'updatedAt') },
           select: SELECT,
           orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
           take: query.limit + 1,
-        }),
-        await tx.automation.groupBy({ by: ['state'], where: { publicationId, deletedAt: null }, _count: true }),
-        await runCounts(tx, publicationId),
-      ] as const,
+        });
+        return [
+          listRows,
+          await tx.automation.groupBy({ by: ['state'], where: { publicationId, deletedAt: null }, _count: true }),
+          await runCounts(tx, publicationId),
+          await activeUndosByAutomation(
+            tx,
+            publicationId,
+            actorId,
+            listRows.slice(0, query.limit).map((r) => r.id),
+            this.now(),
+          ),
+        ] as const;
+      },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
 
@@ -229,15 +291,26 @@ export class AutomationDraftsService {
         const live = row.liveVersion ? (row.liveVersion.graph as unknown as WorkflowGraph) : null;
         const activeGraph = row.state === 'ON' && live ? live : draft;
         const runCount = runs(row.id);
+        const undoEntry = undos.get(row.id);
+        const undo = undoEntry && undoEntry.resultRevision === row.revision ? undoEntry.undo : null;
         const metrics =
           row.state === 'DRAFT'
-            ? { inside: null, completed: null, openRate: null, needsAttention: null, draining: null, unavailableReason: DRAFT_METRIC_REASON }
+            ? {
+                inside: null,
+                completed: null,
+                openRate: null,
+                needsAttention: null,
+                draining: null,
+                drainingCount: null,
+                unavailableReason: DRAFT_METRIC_REASON,
+              }
             : {
                 inside: runCount.inside,
                 completed: runCount.completed,
                 openRate: null,
-                needsAttention: row.offReason !== null || runCount.holdReason !== null,
-                draining: row.drainMode === 'FINISH' && runCount.inside > 0,
+                needsAttention: attentionOffReason(row.offReason) !== null || runCount.holdReason !== null,
+                draining: runCount.drainingCount > 0,
+                drainingCount: runCount.drainingCount,
                 unavailableReason: NOT_MEASURED,
               };
         return {
@@ -252,6 +325,8 @@ export class AutomationDraftsService {
             : null,
           hasUnpublishedChanges: live ? canonical(draft) !== canonical(live) : true,
           offReason: row.offReason,
+          drainMode: row.drainMode,
+          undo,
           metrics,
           firstActivatedAt: row.firstActivatedAt?.toISOString() ?? null,
           lastActivatedAt: row.lastActivatedAt?.toISOString() ?? null,
@@ -271,8 +346,8 @@ export class AutomationDraftsService {
     };
   }
 
-  async get(publicationId: string, automationId: string) {
-    return this.view(this.prisma, publicationId, await this.find(this.prisma, publicationId, automationId));
+  async get(publicationId: string, automationId: string, actorId?: string) {
+    return this.view(this.prisma, publicationId, await this.find(this.prisma, publicationId, automationId), actorId);
   }
 
   create(m: Membership, key: string | undefined, input: CreateAutomationInput) {
@@ -317,7 +392,7 @@ export class AutomationDraftsService {
   rename(m: Membership, automationId: string, { expectedRevision, name }: RenameAutomationInput) {
     return this.prisma.$transaction(async (tx) => {
       const row = await this.lock(tx, m.publicationId, automationId, expectedRevision);
-      return this.view(tx, m.publicationId, await this.update(tx, m, row.id, { name }));
+      return this.view(tx, m.publicationId, await this.update(tx, m, row.id, { name }), m.userId);
     });
   }
 
@@ -327,7 +402,7 @@ export class AutomationDraftsService {
     return this.prisma.$transaction(async (tx) => {
       const row = await this.lock(tx, m.publicationId, automationId, input.expectedRevision);
       await this.checkEmailRevisions(tx, m.publicationId, row.id, graph);
-      return this.view(tx, m.publicationId, await this.update(tx, m, row.id, { draftGraph: json(graph) }));
+      return this.view(tx, m.publicationId, await this.update(tx, m, row.id, { draftGraph: json(graph) }), m.userId);
     });
   }
 
@@ -431,7 +506,7 @@ export class AutomationDraftsService {
       data: { draftGraph: json(withRevisions(graph, ids)) },
       select: SELECT,
     });
-    return this.view(tx, m.publicationId, row);
+    return this.view(tx, m.publicationId, row, m.userId);
   }
 
   private savedEmail(db: Tx, publicationId: string, automationId: string, id: string) {
@@ -484,7 +559,7 @@ export class AutomationDraftsService {
     return row;
   }
 
-  async view(db: Tx, publicationId: string, row: Row) {
+  async view(db: Tx, publicationId: string, row: Row, actorId?: string) {
     const graph = graphOf(row);
     const live = row.liveVersion ? (row.liveVersion.graph as unknown as WorkflowGraph) : null;
     const { timezone } = await db.publication.findUniqueOrThrow({
@@ -495,11 +570,22 @@ export class AutomationDraftsService {
       where: { publicationId, automationId: row.id, id: { in: revisionIds(graph) } },
       select: REVISION_SELECT,
     });
-    const allowedCommands =
-      row.state === 'ON'
-        ? ['RENAME', 'SAVE_DRAFT', 'SAVE_EMAIL', 'COPY_EMAIL', 'COPY']
-        : ['RENAME', 'SAVE_DRAFT', 'SAVE_EMAIL', 'COPY_EMAIL', 'COPY', 'PREFLIGHT', 'ACTIVATE'];
-    const { holdReason, ...counts } = (await runCounts(db, publicationId, row.id))();
+    const { holdReason, drainingCount, ...counts } = (await runCounts(db, publicationId, row.id))();
+    const undos = await activeUndosByAutomation(db, publicationId, actorId, [row.id], this.now());
+    const undoEntry = undos.get(row.id);
+    const undo = undoEntry && undoEntry.resultRevision === row.revision ? undoEntry.undo : null;
+    const allowedCommands = [
+      'RENAME',
+      'SAVE_DRAFT',
+      'SAVE_EMAIL',
+      'COPY_EMAIL',
+      'COPY',
+      'DELETE',
+      ...(row.state === 'ON'
+        ? ['TURN_OFF_FINISH', 'TURN_OFF_STOP']
+        : ['PREFLIGHT', 'ACTIVATE', ...(row.state === 'OFF' && drainingCount > 0 ? ['TURN_OFF_STOP'] : [])]),
+      ...(undo ? ['UNDO'] : []),
+    ];
     const metrics =
       row.state === 'DRAFT'
         ? { inside: null, completed: null, held: null, failed: null, failures: null, unavailableReason: DRAFT_METRIC_REASON }
@@ -528,7 +614,12 @@ export class AutomationDraftsService {
             }
           : null,
       hasUnpublishedChanges: live ? canonical(graph) !== canonical(live) : true,
-      attentionReason: row.offReason ?? holdReason,
+      offReason: row.offReason,
+      drainMode: row.drainMode,
+      draining: row.state === 'DRAFT' ? null : drainingCount > 0,
+      drainingCount: row.state === 'DRAFT' ? null : drainingCount,
+      attentionReason: attentionOffReason(row.offReason) ?? holdReason,
+      undo,
       allowedCommands,
       metrics,
       firstActivatedAt: row.firstActivatedAt?.toISOString() ?? null,
