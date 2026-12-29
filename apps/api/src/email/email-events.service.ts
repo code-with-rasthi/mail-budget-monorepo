@@ -10,7 +10,7 @@ import {
   SQSClient,
 } from '@aws-sdk/client-sqs';
 import { z } from 'zod';
-import { DELIVERY_TAG, recordFeedback } from '../automations/automation-feedback.js';
+import { DELIVERY_TAG, FORM_PROOF_TAG, recordFeedback } from '../automations/automation-feedback.js';
 import { endRunsWithoutConsent } from '../automations/automation-reconciliation.js';
 import { errorName } from '../automations/automation-send-errors.js';
 import type { EmailEventType, Prisma } from '../generated/prisma/client.js';
@@ -56,7 +56,8 @@ export function eligibleLink(value: unknown): string | null {
  * Reads SES delivery, open, click, bounce and complaint events from the queue and
  * records them against the newsletter send and subscriber, matched by SES message id.
  * A hard bounce or a spam complaint stops all further email to that subscriber, also
- * when it comes from their welcome email; nothing else is kept for welcome emails.
+ * when it comes from their welcome email or the one that asks them to confirm a form;
+ * nothing else is kept for those.
  * Events of automation emails go to their own delivery (see automation-feedback.ts).
  * The same goes for addresses that receive a publication's form answers.
  * Events for other email (sign-in links, test emails) have no delivery row and are dropped.
@@ -227,7 +228,7 @@ export class EmailEventsService
   /** False when it isn't an automation's email. Its tag is needed until its message id is saved. */
   private async recordAutomation(event: SesEvent, messageId: string, now: Date) {
     if (!ACCEPTED_EVENTS.has(event.eventType ?? '')) return false;
-    const tag = z.uuid().safeParse(event.mail?.tags?.[DELIVERY_TAG]?.[0]).data;
+    const tag = tagged(event, DELIVERY_TAG);
     const select = { id: true, subscriberId: true };
     const delivery =
       (await this.prisma.automationDelivery.findUnique({ where: { messageId }, select })) ??
@@ -262,13 +263,14 @@ export class EmailEventsService
   private async recordWelcome(event: SesEvent, messageId: string, now: Date) {
     const status = suppression(event);
     if (!status) return;
-    const welcome = await this.prisma.welcomeEmail.findUnique({
-      where: { messageId },
-      select: { subscriberId: true },
-    });
-    if (welcome) {
+    const reader =
+      (await this.prisma.welcomeEmail.findUnique({
+        where: { messageId },
+        select: { subscriberId: true },
+      })) ?? (await this.formNotice(event, messageId));
+    if (reader) {
       await this.prisma.$transaction((tx) =>
-        suppress(tx, welcome.subscriberId, status, now),
+        suppress(tx, reader.subscriberId, status, now),
       );
       return;
     }
@@ -278,6 +280,17 @@ export class EmailEventsService
       // During a deploy: nothing was sent from these tables yet.
       if (!isMissingTable(err)) throw err;
     }
+  }
+
+  /** The email that asked a reader to confirm a form. Its tag is needed until its message id is saved. */
+  private async formNotice(event: SesEvent, messageId: string) {
+    const id = tagged(event, FORM_PROOF_TAG);
+    const [notice] = await this.prisma.automationFormProof.findMany({
+      where: { OR: [{ messageId }, ...(id ? [{ id, messageId: null }] : [])] },
+      select: { subscriberId: true },
+      take: 1,
+    });
+    return notice;
   }
 
   /** An email about a form answer, or the one asking a receiver to confirm. */
@@ -315,6 +328,8 @@ const COUNTERS = {
 
 /** SES only sends these for an email that it accepted. */
 const ACCEPTED_EVENTS = new Set(['Send', 'Delivery', 'DeliveryDelay', 'Open', 'Click', 'Bounce', 'Complaint']);
+
+const tagged = (event: SesEvent, name: string) => z.uuid().safeParse(event.mail?.tags?.[name]?.[0]).data;
 
 /** What we keep of an event. No type: nothing to show yet, or a click on a link that doesn't count. */
 function observed(event: SesEvent, now: Date) {

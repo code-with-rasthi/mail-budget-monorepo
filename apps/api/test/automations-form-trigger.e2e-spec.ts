@@ -6,6 +6,7 @@ import {
   Mailer,
   MailProviderError,
   MailTimeoutError,
+  MailTransport,
 } from '@nestjs/mail';
 import { Test } from '@nestjs/testing';
 import { ThrottlerGuard } from '@nestjs/throttler';
@@ -36,6 +37,7 @@ import {
 import type { Env } from '../src/config/env.js';
 import { editorModule } from '../src/documents/editor-source.js';
 import { EmailConfig } from '../src/email/email.config.js';
+import { EmailEventsService, type SesEvent } from '../src/email/email-events.service.js';
 import {
   NewsletterRenderer,
   type WelcomeRenderInput,
@@ -1858,6 +1860,72 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
         where: { submissionId: { in: subs.map((s) => s.body.id) } },
       }),
     ).toBe(4);
+  });
+
+  describe('what the provider reports about a notice', () => {
+    const report = (eventType: string, messageId: string, tag?: string) => {
+      const event: SesEvent = {
+        eventType,
+        mail: { messageId, tags: tag ? { automation_form_proof: [tag] } : {} },
+        bounce: { bounceType: 'Permanent' },
+        click: { link: 'https://app.example.test/automations/confirm' },
+      };
+      return app.get(EmailEventsService).record(event, now);
+    };
+    const submitted = async (label: string) => {
+      const reader = await createActiveReader(readerEmail(label));
+      await submitForm(formA, { f_email: reader.email, f_consent: true, f_note: 'x' }).expect(201);
+      await noticeWorker.processEvents(now);
+      const proof = () => prisma.automationFormProof.findFirstOrThrow({ where: { subscriberId: reader.id } });
+      const status = async () => (await prisma.subscriber.findUniqueOrThrow({ where: { id: reader.id } })).status;
+      return { reader, proof, status };
+    };
+    afterEach(() => {
+      vi.spyOn(mailbox, 'send').mockRestore();
+    });
+
+    it.each([
+      ['Bounce', 'BOUNCED'],
+      ['Complaint', 'COMPLAINED'],
+    ])('stops all email to the reader after a %s, also before the message id is saved or when it never is', async (type, expected) => {
+      await activateFormAutomation(pubA, formA, tagA);
+
+      // Known by its message id. The notice asks nothing about opens or clicks.
+      const known = await submitted('known');
+      const { token } = await dispatchLatestNotice(known.reader.email);
+      const before = await known.proof();
+      for (const other of ['Send', 'Delivery', 'Open', 'Click']) await report(other, before.messageId!, before.id);
+      expect(await known.proof()).toEqual(before);
+      await report(type, 'another-id', before.id); // another email than the one it was
+      expect(await known.status()).toBe('ACTIVE');
+      await report(type, before.messageId!);
+      expect(await known.status()).toBe(expected);
+      expect(await known.proof()).toMatchObject({ status: 'INVALIDATED', invalidatedReason: expected.toLowerCase() });
+      await confirmToken(token).expect(400);
+
+      // While the provider is still answering.
+      const early = await submitted('early');
+      const send = mailbox.send.bind(mailbox);
+      const spy = vi.spyOn(mailbox as MailTransport, 'send');
+      spy.mockImplementationOnce(async (message, options) => {
+        const { id, status, messageId } = await early.proof();
+        expect({ status, messageId, tag: options.idempotencyKey }).toEqual({ status: 'SENDING', messageId: null, tag: `automation_form_proof=${id}` });
+        await report(type, message.messageId, id);
+        return send(message);
+      });
+      const { token: late } = await dispatchLatestNotice(early.reader.email);
+      expect(await early.status()).toBe(expected);
+      await confirmToken(late).expect(400);
+
+      // The provider took it, but its answer was lost.
+      const unclear = await submitted('unclear');
+      spy.mockRejectedValueOnce(new MailTimeoutError('request', 30_000));
+      while (await noticeWorker.runPass(now));
+      const lost = await unclear.proof();
+      expect(lost).toMatchObject({ status: 'FAILED', messageId: null });
+      await report(type, 'ses-id', lost.id);
+      expect(await unclear.status()).toBe(expected);
+    });
   });
 
   it('answers 409 busy to a website change behind a slow segment refresh, and reconciles that publication later', async () => {

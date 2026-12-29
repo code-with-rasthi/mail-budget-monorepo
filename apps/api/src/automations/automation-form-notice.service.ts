@@ -11,6 +11,7 @@ import type { FormDefinition } from '../forms/form-rules.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lookupDoNotSendQuery } from '../subscribers/do-not-send.js';
+import { FORM_PROOF_TAG } from './automation-feedback.js';
 import {
   boundFieldsEqual,
   extractVerifiedSubmissionInput,
@@ -667,7 +668,7 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
       token: prepared.token,
     });
 
-    let messageId: string;
+    let messageId: string | null;
     try {
       const sent = await this.mailer.send({
         from: {
@@ -678,8 +679,10 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
         subject,
         text,
         retry: false,
+        idempotencyKey: `${FORM_PROOF_TAG}=${claim.id}`,
       });
-      messageId = sent.providerMessageId ?? sent.messageId;
+      // Our own id would never match an event from SES. Without one, events match by the tag.
+      messageId = sent.providerMessageId ?? (this.mail.mode === 'ses' ? null : sent.messageId);
     } catch (err) {
       const settledNow = clock();
       // Strict send-error classification: SES 5xx, timeouts and unclassified exceptions are
