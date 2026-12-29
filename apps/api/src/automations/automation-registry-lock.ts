@@ -23,9 +23,10 @@ type Tx = Prisma.TransactionClient;
  *  14. automation_enrollments (ORDER BY id) -> automation_step_executions -> automation_deliveries
  *      A bulk delete goes the other way, so who locks runs without their readers and then waits
  *      for their steps or emails takes 2 first, as the bulk delete does.
- *  15. automation_form_proofs (after subscribers #10 and forms #9)
+ *  15. automation_form_proofs / automation_form_events (after subscribers #10 and forms #9)
  *      Form event -> proof worker takes: registry (#1) -> publication throttle -> distinct address
- *      locks sorted -> IP lock once, before reading subscribers (#10) and inserting proofs (#15).
+ *      locks sorted -> IP lock once -> form_submissions (FOR KEY SHARE) -> subscribers (FOR KEY SHARE)
+ *      -> automation_form_events (FOR UPDATE).
  *      Form dispatch gate takes: registry (#1) -> address lock -> subscriber (#10) -> proof (#15).
  *
  * Hold SHARED before website signup routing, before form proof event processing/dispatch/confirmation,

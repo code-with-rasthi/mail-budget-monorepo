@@ -4,6 +4,7 @@ import type { Env } from '../config/env.js';
 import type { FormDefinition, FormField } from '../forms/form-rules.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import { emailHashSql } from '../subscribers/do-not-send.js';
 import { canonical } from '../templates/template-design.js';
 import { lockAutomationRegistryExclusive } from './automation-registry-lock.js';
 import type { WorkflowGraph } from './workflow.schemas.js';
@@ -18,6 +19,8 @@ export const FORM_PROOF_PURPOSE = 'FORM_AUTOMATION_CONFIRM';
 export const FORM_PROOF_TTL_MS = 30 * MINUTE;
 /** Events or queued notices older than 1 hour from submission expire without sending. */
 export const FORM_NOTICE_MAX_AGE_MS = HOUR;
+/** Finished form events are pruned shortly after completion. */
+export const FORM_EVENT_RETENTION_MS = 2 * HOUR;
 /** Throttle rows are pruned after the longest window (24h address allowance) plus a buffer. */
 export const FORM_THROTTLE_RETENTION_MS = 25 * HOUR;
 export const MAX_FORM_PROOFS_PER_PUBLICATION_HOUR = 60;
@@ -213,6 +216,7 @@ export async function recordFormSubmissionEvents(
     const emailHash = globalEmailHash(email);
     const eventId = randomUUID();
     const targetsJson = JSON.stringify(targets);
+    const pubSql = Prisma.sql`${input.publicationId}::uuid`;
     const count = await tx.$executeRaw`
       INSERT INTO automation_form_events (
         id, publication_id, form_id, form_version_id, submission_id,
@@ -221,22 +225,25 @@ export async function recordFormSubmissionEvents(
       )
       SELECT
         ${eventId}::uuid,
-        ${input.publicationId}::uuid,
+        ${pubSql},
         ${input.formId}::uuid,
         ${input.formVersionId}::uuid,
         ${input.submissionId}::uuid,
         ${emailHash}::bytea,
         ${input.ipHash},
         ${targetsJson}::jsonb,
-        s.id,
-        s.automation_consent_epoch,
+        CASE WHEN s.status = 'ACTIVE'::"SubscriberStatus" AND d.publication_id IS NULL THEN s.id ELSE NULL END,
+        CASE WHEN s.status = 'ACTIVE'::"SubscriberStatus" AND d.publication_id IS NULL THEN s.automation_consent_epoch ELSE NULL END,
         ${input.submittedAt},
         ${input.submittedAt},
         ${input.submittedAt}
       FROM (SELECT 1) AS dummy
       LEFT JOIN subscribers s
-        ON s.publication_id = ${input.publicationId}::uuid
+        ON s.publication_id = ${pubSql}
        AND s.email = ${email}
+      LEFT JOIN do_not_send d
+        ON d.publication_id = ${pubSql}
+       AND d.email_hash = ${emailHashSql(pubSql, Prisma.sql`${email}`)}
       ON CONFLICT (submission_id, email_hash) DO NOTHING`;
     inserted += Number(count);
   }
@@ -753,12 +760,26 @@ export async function reconcileUnavailableForms(prisma: PrismaService, now = new
   }
 
   const maxAgeCutoff = new Date(now.getTime() - FORM_NOTICE_MAX_AGE_MS);
+  const finishedEventCutoff = new Date(now.getTime() - FORM_EVENT_RETENTION_MS);
   const throttleCutoff = new Date(now.getTime() - FORM_THROTTLE_RETENTION_MS);
 
-  // Expire stale pending form events older than 1 hour.
+  // Expire stale pending form events older than 1 hour and clear reader-identifying links.
   await prisma.automationFormEvent.updateMany({
     where: { status: 'PENDING', submittedAt: { lte: maxAgeCutoff } },
-    data: { status: 'EXPIRED', processedAt: now },
+    data: {
+      status: 'EXPIRED',
+      processedAt: now,
+      subscriberId: null,
+      consentEpoch: null,
+      emailHash: null,
+      submissionId: null,
+    },
+  });
+  await prisma.automationFormEvent.deleteMany({
+    where: {
+      status: { in: ['PROCESSED', 'EXPIRED'] },
+      processedAt: { lt: finishedEventCutoff },
+    },
   });
 
   // Invalidate targets whose generation closed or automation stopped.

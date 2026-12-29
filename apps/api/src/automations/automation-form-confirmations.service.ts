@@ -36,9 +36,10 @@ export class AutomationFormConfirmationsService {
     @Inject(AUTOMATIONS_CLOCK) private readonly clock: () => Date,
   ) {}
 
-  async confirm(token: string, now = this.clock()): Promise<{ confirmed: true }> {
+  async confirm(token: string, at?: Date): Promise<{ confirmed: true }> {
     if (!isFormConfirmationReady(this.config)) throw invalidConfirmation();
 
+    const clock = at ? () => at : this.clock;
     const tokenHash = hashProofToken(token);
     const lookup = await this.prisma.automationFormProof.findUnique({
       where: { tokenHash },
@@ -62,6 +63,9 @@ export class AutomationFormConfirmationsService {
         SELECT id FROM automation_form_proofs
         WHERE publication_id = ${lookup.publicationId}::uuid AND id = ${lookup.id}::uuid
         FOR UPDATE`;
+
+      // Read clock after final locks so expiry checks see the exact post-lock instant.
+      const now = clock();
 
       const proof = await tx.automationFormProof.findFirst({
         where: { id: lookup.id, publicationId: lookup.publicationId },
@@ -234,6 +238,7 @@ export class AutomationFormConfirmationsService {
           subscriberId: proof.subscriberId,
           consentEpoch: proof.consentEpoch,
           occurredAt: proof.submission.createdAt,
+          availableAt: now,
           context: {
             formId: proof.formId,
             formVersionId: proof.formVersionId,

@@ -14,6 +14,7 @@ import { lookupDoNotSendQuery } from '../subscribers/do-not-send.js';
 import {
   boundFieldsEqual,
   extractVerifiedSubmissionInput,
+  FORM_EVENT_RETENTION_MS,
   FORM_NOTICE_MAX_AGE_MS,
   FORM_PROOF_PURPOSE,
   FORM_PROOF_TTL_MS,
@@ -49,8 +50,8 @@ type EventClaim = {
   publicationId: string;
   formId: string;
   formVersionId: string;
-  submissionId: string;
-  emailHash: Uint8Array;
+  submissionId: string | null;
+  emailHash: Uint8Array | null;
   ipHash: string | null;
   targets: Prisma.JsonValue;
   subscriberId: string | null;
@@ -184,25 +185,41 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
    * Processes pending opted-in form events into proofs, then claims and dispatches at most one
    * due verification notice. Returns total events processed + notices dispatched.
    */
-  async runPass(now = this.clock()): Promise<number> {
-    const events = await this.processEvents(now);
-    const notices = await this.dispatchNext(now);
+  async runPass(at?: Date): Promise<number> {
+    const events = await this.processEvents(at);
+    const notices = await this.dispatchNext(at);
     return events + notices;
   }
 
   /**
    * Worker step that turns pending AutomationFormEvent rows into AutomationFormProof rows.
-   * Takes locks in documented order: registry -> publication throttle -> distinct address locks
-   * (sorted) -> IP lock once. Charges the IP allowance for every opted-in event (matched or not).
+   * Lock order: registry -> publication throttle -> distinct address locks sorted -> IP lock once
+   * -> form_submissions (FOR KEY SHARE) -> subscribers (FOR KEY SHARE) -> automation_form_events.
+   * Charges both publication and IP intake allowances for every opted-in event before membership lookup.
    */
-  async processEvents(now = this.clock()): Promise<number> {
-    const maxAgeCutoff = new Date(now.getTime() - FORM_NOTICE_MAX_AGE_MS);
+  async processEvents(at?: Date): Promise<number> {
+    const clock = at ? () => at : this.clock;
+    const startNow = clock();
+    const maxAgeCutoff = new Date(startNow.getTime() - FORM_NOTICE_MAX_AGE_MS);
     await this.prisma.automationFormEvent.updateMany({
       where: { status: 'PENDING', submittedAt: { lte: maxAgeCutoff } },
-      data: { status: 'EXPIRED', processedAt: now },
+      data: {
+        status: 'EXPIRED',
+        processedAt: startNow,
+        subscriberId: null,
+        consentEpoch: null,
+        emailHash: null,
+        submissionId: null,
+      },
+    });
+    await this.prisma.automationFormEvent.deleteMany({
+      where: {
+        status: { in: ['PROCESSED', 'EXPIRED'] },
+        processedAt: { lt: new Date(startNow.getTime() - FORM_EVENT_RETENTION_MS) },
+      },
     });
     await this.prisma.automationFormThrottleEvent.deleteMany({
-      where: { createdAt: { lt: new Date(now.getTime() - FORM_THROTTLE_RETENTION_MS) } },
+      where: { createdAt: { lt: new Date(startNow.getTime() - FORM_THROTTLE_RETENTION_MS) } },
     });
 
     if (!isFormConfirmationReady(this.config)) return 0;
@@ -210,11 +227,11 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
     const claims = await this.prisma.$queryRaw<EventClaim[]>`
       UPDATE automation_form_events
       SET attempts = attempts + 1,
-          next_attempt_at = ${new Date(now.getTime() + CLAIM_MS)}
+          next_attempt_at = ${new Date(startNow.getTime() + CLAIM_MS)}
       WHERE id = ANY(ARRAY(
         SELECT id FROM automation_form_events
         WHERE status = 'PENDING'::"AutomationFormEventStatus"
-          AND next_attempt_at <= ${now}
+          AND next_attempt_at <= ${startNow}
         ORDER BY submitted_at, id
         LIMIT ${EVENTS_PER_PASS}
         FOR UPDATE SKIP LOCKED
@@ -228,31 +245,38 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
     for (const claim of claims) {
       if (this.stopping) break;
       try {
-        await this.processOneEvent(claim, now);
+        await this.processOneEvent(claim, clock);
       } catch (err) {
+        const failNow = clock();
         this.logger.warn(`Form event ${claim.id} failed (${errorName(err)})`);
         const delay = RETRY_DELAYS[claim.attempts - 1];
         await this.prisma.automationFormEvent.updateMany({
           where: { id: claim.id, status: 'PENDING', attempts: claim.attempts },
           data:
-            delay !== undefined && claim.submittedAt.getTime() + FORM_NOTICE_MAX_AGE_MS > now.getTime()
-              ? { nextAttemptAt: new Date(now.getTime() + delay) }
-              : { status: 'EXPIRED', processedAt: now },
+            delay !== undefined && claim.submittedAt.getTime() + FORM_NOTICE_MAX_AGE_MS > failNow.getTime()
+              ? { nextAttemptAt: new Date(failNow.getTime() + delay) }
+              : {
+                  status: 'EXPIRED',
+                  processedAt: failNow,
+                  subscriberId: null,
+                  consentEpoch: null,
+                  emailHash: null,
+                  submissionId: null,
+                },
         });
       }
     }
     return claims.length;
   }
 
-  private processOneEvent(claim: EventClaim, now: Date) {
-    const emailHashBuf = Buffer.from(claim.emailHash);
-    const emailHashHex = emailHashBuf.toString('hex');
-    const distinctAddresses = [emailHashHex].toSorted();
-    const hourAgo = new Date(now.getTime() - HOUR);
-    const dayAgo = new Date(now.getTime() - DAY);
+  private processOneEvent(claim: EventClaim, clock: () => Date) {
+    const initialEmailHashHex = claim.emailHash ? Buffer.from(claim.emailHash).toString('hex') : null;
+    const distinctAddresses = initialEmailHashHex ? [initialEmailHashHex].toSorted() : [];
 
     return this.prisma.$transaction(async (tx) => {
-      // Documented lock order: registry -> publication throttle -> distinct address locks sorted -> IP lock once.
+      // Documented lock order:
+      // registry -> pub throttle -> distinct address locks sorted -> IP lock once
+      // -> form_submissions (FOR KEY SHARE) -> subscribers (FOR KEY SHARE) -> automation_form_events (FOR UPDATE)
       await lockAutomationRegistryShared(tx, claim.publicationId);
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`form-proof-pub:${claim.publicationId}`}, 0))`;
       for (const addrHash of distinctAddresses) {
@@ -262,18 +286,64 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`form-proof-ip:${claim.ipHash}`}, 0))`;
       }
 
-      const [locked] = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM automation_form_events
+      const submission = claim.submissionId
+        ? (
+            await tx.$queryRaw<
+              { id: string; formId: string; formVersionId: string; data: Prisma.JsonValue }[]
+            >`
+              SELECT id, form_id AS "formId", form_version_id AS "formVersionId", data
+              FROM form_submissions
+              WHERE publication_id = ${claim.publicationId}::uuid AND id = ${claim.submissionId}::uuid
+              FOR KEY SHARE`
+          )[0] ?? null
+        : null;
+
+      const subscriber = claim.subscriberId
+        ? (
+            await tx.$queryRaw<
+              { id: string; email: string; status: string; consentEpoch: number }[]
+            >`
+              SELECT id, email, status::text AS status, automation_consent_epoch AS "consentEpoch"
+              FROM subscribers
+              WHERE publication_id = ${claim.publicationId}::uuid AND id = ${claim.subscriberId}::uuid
+              FOR KEY SHARE`
+          )[0] ?? null
+        : null;
+
+      const [locked] = await tx.$queryRaw<
+        {
+          id: string;
+          submissionId: string | null;
+          emailHash: Uint8Array | null;
+          subscriberId: string | null;
+          consentEpoch: number | null;
+        }[]
+      >`
+        SELECT id, submission_id AS "submissionId", email_hash AS "emailHash",
+               subscriber_id AS "subscriberId", consent_epoch AS "consentEpoch"
+        FROM automation_form_events
         WHERE id = ${claim.id}::uuid
           AND status = 'PENDING'::"AutomationFormEventStatus"
           AND attempts = ${claim.attempts}
         FOR UPDATE`;
       if (!locked) return;
 
+      // Read injected clock AFTER final locks.
+      const now = clock();
+      const hourAgo = new Date(now.getTime() - HOUR);
+      const dayAgo = new Date(now.getTime() - DAY);
+
       const finishEvent = (status: 'PROCESSED' | 'EXPIRED') =>
         tx.automationFormEvent.update({
           where: { id: claim.id },
-          data: { status, processedAt: now },
+          data: {
+            status,
+            processedAt: now,
+            subscriberId: null,
+            consentEpoch: null,
+            emailHash: null,
+            submissionId: null,
+          },
         });
 
       // Expire events older than 1 hour from submission (never burst stale submissions after a pause).
@@ -284,55 +354,71 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
 
       if (!isFormConfirmationReady(this.config)) return;
 
-      // Charge the IP allowance for EVERY opted-in event, matched or not, in a ledger that
-      // survives submission or subscriber deletion.
-      let ipThrottled = false;
+      // Charge BOTH publication intake and IP allowances for EVERY opted-in event before looking
+      // at reader membership, in a hash-only ledger that survives submission or reader deletion.
+      const pubCount = await tx.automationFormThrottleEvent.count({
+        where: { kind: 'PUB_NOTICE', keyHash: claim.publicationId, createdAt: { gt: hourAgo } },
+      });
+      const ipCount = claim.ipHash
+        ? await tx.automationFormThrottleEvent.count({
+            where: { kind: 'IP_EVENT', keyHash: claim.ipHash, createdAt: { gt: hourAgo } },
+          })
+        : 0;
+
+      const intakeEntries: Prisma.AutomationFormThrottleEventCreateManyInput[] = [
+        {
+          kind: 'PUB_NOTICE',
+          publicationId: claim.publicationId,
+          keyHash: claim.publicationId,
+          createdAt: now,
+        },
+      ];
       if (claim.ipHash) {
-        const ipCount = await tx.automationFormThrottleEvent.count({
-          where: { kind: 'IP_EVENT', keyHash: claim.ipHash, createdAt: { gt: hourAgo } },
+        intakeEntries.push({
+          kind: 'IP_EVENT',
+          publicationId: claim.publicationId,
+          keyHash: claim.ipHash,
+          createdAt: now,
         });
-        await tx.automationFormThrottleEvent.create({
-          data: {
-            kind: 'IP_EVENT',
-            publicationId: claim.publicationId,
-            keyHash: claim.ipHash,
-            createdAt: now,
-          },
-        });
-        if (ipCount >= MAX_FORM_PROOFS_PER_IP_HOUR) ipThrottled = true;
       }
-      if (ipThrottled) {
+      await tx.automationFormThrottleEvent.createMany({ data: intakeEntries });
+
+      if (
+        pubCount >= MAX_FORM_PROOFS_PER_PUBLICATION_HOUR ||
+        (claim.ipHash && ipCount >= MAX_FORM_PROOFS_PER_IP_HOUR)
+      ) {
         await finishEvent('PROCESSED');
         return;
       }
 
-      // Recheck form (must be live AND have a non-null pageId), formVersion, and submission.
-      const [form, formVersion, submission] = [
-        await tx.form.findFirst({
-          where: { id: claim.formId, publicationId: claim.publicationId, publication: { deletedAt: null } },
-          select: {
-            id: true,
-            isLive: true,
-            pageId: true,
-            currentVersion: { select: { id: true, definition: true } },
-          },
-        }),
-        await tx.formVersion.findFirst({
-          where: { id: claim.formVersionId, formId: claim.formId },
-          select: { id: true, definition: true },
-        }),
-        await tx.formSubmission.findFirst({
-          where: { id: claim.submissionId, publicationId: claim.publicationId },
-          select: { id: true, formId: true, formVersionId: true, data: true },
-        }),
-      ];
+      // If submission or reader was deleted (trigger cleared fields), end cleanly without a proof.
+      if (!locked.submissionId || !locked.emailHash || !submission) {
+        await finishEvent('PROCESSED');
+        return;
+      }
+      const emailHashBuf = Buffer.from(locked.emailHash);
+      const emailHashHex = emailHashBuf.toString('hex');
+
+      // Recheck form (must be live AND have a non-null pageId) and formVersion.
+      const form = await tx.form.findFirst({
+        where: { id: claim.formId, publicationId: claim.publicationId, publication: { deletedAt: null } },
+        select: {
+          id: true,
+          isLive: true,
+          pageId: true,
+          currentVersion: { select: { id: true, definition: true } },
+        },
+      });
+      const formVersion = await tx.formVersion.findFirst({
+        where: { id: claim.formVersionId, formId: claim.formId },
+        select: { id: true, definition: true },
+      });
       if (
         !form ||
         !form.isLive ||
         !form.pageId ||
         !form.currentVersion ||
         !formVersion ||
-        !submission ||
         submission.formId !== claim.formId ||
         submission.formVersionId !== claim.formVersionId
       ) {
@@ -347,20 +433,14 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
         return;
       }
 
-      // Recheck subscriber captured at submission time: must still be ACTIVE with equal consent epoch,
-      // matching email hash, and not on do_not_send.
-      if (!claim.subscriberId || claim.consentEpoch === null) {
-        await finishEvent('PROCESSED');
-        return;
-      }
-      const subscriber = await tx.subscriber.findFirst({
-        where: { publicationId: claim.publicationId, id: claim.subscriberId },
-        select: { id: true, email: true, status: true, automationConsentEpoch: true },
-      });
+      // Recheck subscriber captured at submission time: must have been ACTIVE & unsuppressed at
+      // submission, and still ACTIVE with equal consent epoch, matching email hash and unsuppressed.
       if (
+        !locked.subscriberId ||
+        locked.consentEpoch === null ||
         !subscriber ||
         subscriber.status !== 'ACTIVE' ||
-        subscriber.automationConsentEpoch !== claim.consentEpoch ||
+        subscriber.consentEpoch !== locked.consentEpoch ||
         !globalEmailHash(subscriber.email).equals(emailHashBuf)
       ) {
         await finishEvent('PROCESSED');
@@ -446,7 +526,7 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
       // Dedupe by (submissionId, emailHash): one proof & one notice per submission and address.
       const existingProof = await tx.automationFormProof.findUnique({
         where: {
-          submissionId_emailHash: { submissionId: claim.submissionId, emailHash: emailHashBuf },
+          submissionId_emailHash: { submissionId: locked.submissionId, emailHash: emailHashBuf },
         },
         select: { id: true },
       });
@@ -455,17 +535,11 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
         return;
       }
 
-      // Check publication and address allowances from persistent throttle rows (survive deletion).
-      const pubCount = await tx.automationFormThrottleEvent.count({
-        where: { kind: 'PUB_NOTICE', keyHash: claim.publicationId, createdAt: { gt: hourAgo } },
-      });
+      // Check address allowance from persistent throttle rows (survives deletion).
       const addrCount = await tx.automationFormThrottleEvent.count({
         where: { kind: 'ADDR_NOTICE', keyHash: emailHashHex, createdAt: { gt: dayAgo } },
       });
-      if (
-        pubCount >= MAX_FORM_PROOFS_PER_PUBLICATION_HOUR ||
-        addrCount >= MAX_FORM_PROOFS_PER_ADDRESS_DAY
-      ) {
+      if (addrCount >= MAX_FORM_PROOFS_PER_ADDRESS_DAY) {
         await finishEvent('PROCESSED');
         return;
       }
@@ -475,9 +549,9 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
           publicationId: claim.publicationId,
           formId: claim.formId,
           formVersionId: claim.formVersionId,
-          submissionId: claim.submissionId,
+          submissionId: locked.submissionId,
           subscriberId: subscriber.id,
-          consentEpoch: claim.consentEpoch,
+          consentEpoch: locked.consentEpoch,
           emailHash: emailHashBuf,
           ipHash: claim.ipHash,
           submittedAt: claim.submittedAt,
@@ -506,13 +580,6 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
       await tx.automationFormThrottleEvent.createMany({
         data: [
           {
-            kind: 'PUB_NOTICE',
-            publicationId: claim.publicationId,
-            keyHash: claim.publicationId,
-            proofId: proof.id,
-            createdAt: now,
-          },
-          {
             kind: 'ADDR_NOTICE',
             publicationId: claim.publicationId,
             keyHash: emailHashHex,
@@ -528,17 +595,19 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
   }
 
   /** Claims and dispatches at most one due QUEUED verification notice. */
-  async dispatchNext(now = this.clock()): Promise<number> {
-    await this.closeInterrupted(now);
-    const maxAgeCutoff = new Date(now.getTime() - FORM_NOTICE_MAX_AGE_MS);
+  async dispatchNext(at?: Date): Promise<number> {
+    const clock = at ? () => at : this.clock;
+    const startNow = clock();
+    await this.closeInterrupted(startNow);
+    const maxAgeCutoff = new Date(startNow.getTime() - FORM_NOTICE_MAX_AGE_MS);
     await this.prisma.automationFormProof.updateMany({
       where: { status: 'QUEUED', submittedAt: { lte: maxAgeCutoff } },
       data: {
         status: 'INVALIDATED',
         tokenHash: null,
-        invalidatedAt: now,
+        invalidatedAt: startNow,
         invalidatedReason: 'expired_before_dispatch',
-        updatedAt: now,
+        updatedAt: startNow,
       },
     });
 
@@ -553,12 +622,12 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
     const [claim] = await this.prisma.$queryRaw<ProofClaim[]>`
       UPDATE automation_form_proofs
       SET attempts = attempts + 1,
-          next_attempt_at = ${new Date(now.getTime() + CLAIM_MS)},
-          updated_at = ${now}
+          next_attempt_at = ${new Date(startNow.getTime() + CLAIM_MS)},
+          updated_at = ${startNow}
       WHERE id = (
         SELECT id FROM automation_form_proofs
         WHERE status = 'QUEUED'::"AutomationFormProofStatus"
-          AND next_attempt_at <= ${now}
+          AND next_attempt_at <= ${startNow}
         ORDER BY next_attempt_at, id
         LIMIT 1
         FOR UPDATE SKIP LOCKED
@@ -566,7 +635,7 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
       RETURNING id, publication_id AS "publicationId", subscriber_id AS "subscriberId",
         email_hash AS "emailHash", submitted_at AS "submittedAt", attempts`;
     if (!claim) return 0;
-    await this.processNotice(claim, now);
+    await this.processNotice(claim, clock);
     return 1;
   }
 
@@ -585,11 +654,11 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
     return count;
   }
 
-  private async processNotice(claim: ProofClaim, now: Date) {
+  private async processNotice(claim: ProofClaim, clock: () => Date) {
     // Pace outside any database lock.
     await this.pacer.turn();
 
-    const prepared = await this.gate(claim, now);
+    const prepared = await this.gate(claim, clock);
     if (!prepared) return;
 
     const { subject, text } = renderFormVerificationEmail({
@@ -612,22 +681,22 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
       });
       messageId = sent.providerMessageId ?? sent.messageId;
     } catch (err) {
+      const settledNow = clock();
       // Strict send-error classification: SES 5xx, timeouts and unclassified exceptions are
       // `unknown` and are NEVER resent. `failure.error` never contains emails or tokens.
       const failure = sendFailure(err);
       this.logger.warn(`Form verification notice ${claim.id} failed (${failure.kind})`);
 
       if (failure.kind !== 'unknown') {
-        // Provably not sent: release the dispatch address slot so an unsent failure does not burn it.
         await this.prisma.automationFormThrottleEvent.deleteMany({
           where: { kind: 'ADDR_SENT', proofId: claim.id },
         });
       }
 
       if (failure.kind === 'retry') {
-        await this.retryOrFail(claim, failure.error, now);
+        await this.retryOrFail(claim, failure.error, settledNow);
       } else {
-        await this.finish(claim, now, {
+        await this.finish(claim, settledNow, {
           status: 'FAILED',
           tokenHash: null,
           error: failure.error,
@@ -636,9 +705,10 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
       return;
     }
 
-    await this.finish(claim, now, {
+    const sentNow = clock();
+    await this.finish(claim, sentNow, {
       status: 'SENT',
-      sentAt: now,
+      sentAt: sentNow,
       messageId,
       error: null,
     });
@@ -646,13 +716,13 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
 
   /**
    * Final gate in canonical lock order (registry shared -> address lock -> subscriber -> proof):
+   * reads the injected clock AFTER acquiring the final locks and again right before handoff,
    * rechecks 1h freshness, switches, live non-orphan form, valid targets, subscriber status,
    * consent epoch, suppression, and the 24h address send allowance, then generates a fresh random
    * token and transitions QUEUED -> SENDING.
    */
-  private gate(claim: ProofClaim, now: Date): Promise<PreparedSend | null> {
+  private gate(claim: ProofClaim, clock: () => Date): Promise<PreparedSend | null> {
     const emailHashHex = Buffer.from(claim.emailHash).toString('hex');
-    const dayAgo = new Date(now.getTime() - DAY);
 
     return this.prisma.$transaction(async (tx) => {
       await lockAutomationRegistryShared(tx, claim.publicationId);
@@ -670,6 +740,10 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
         SELECT id FROM automation_form_proofs
         WHERE publication_id = ${claim.publicationId}::uuid AND id = ${claim.id}::uuid
         FOR UPDATE`;
+
+      // Read clock after acquiring the final locks.
+      const now = clock();
+      const dayAgo = new Date(now.getTime() - DAY);
 
       const proof = await tx.automationFormProof.findFirst({
         where: {
@@ -721,13 +795,11 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
       });
       if (!proof) return null;
 
-      // Expire notices not dispatched within 1 hour of the submission.
       if (proof.submittedAt.getTime() + FORM_NOTICE_MAX_AGE_MS <= now.getTime()) {
         await this.invalidateProof(tx, proof.id, 'expired_before_dispatch', now);
         return null;
       }
 
-      // If switches turned off while waiting on pacer, put the row back cleanly without burning attempts.
       const confirmationBaseUrl = this.config.get('AUTOMATIONS_FORM_CONFIRMATION_URL', { infer: true });
       if (
         !isFormConfirmationReady(this.config) ||
@@ -765,12 +837,18 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
         return null;
       }
 
-      // Recheck the 24-hour address allowance again at dispatch so paused backlogs cannot burst.
       const addrSentCount = await tx.automationFormThrottleEvent.count({
         where: { kind: 'ADDR_SENT', keyHash: emailHashHex, createdAt: { gt: dayAgo } },
       });
       if (addrSentCount >= MAX_FORM_PROOFS_PER_ADDRESS_DAY) {
         await this.invalidateProof(tx, proof.id, 'throttled_address', now);
+        return null;
+      }
+
+      // Read clock again right before committing QUEUED -> SENDING for handoff.
+      const handoffNow = clock();
+      if (proof.submittedAt.getTime() + FORM_NOTICE_MAX_AGE_MS <= handoffNow.getTime()) {
+        await this.invalidateProof(tx, proof.id, 'expired_before_dispatch', handoffNow);
         return null;
       }
 
@@ -781,10 +859,10 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
         data: {
           status: 'SENDING',
           tokenHash,
-          claimedAt: now,
-          expiresAt: new Date(now.getTime() + FORM_PROOF_TTL_MS),
-          nextAttemptAt: new Date(now.getTime() + CLAIM_MS),
-          updatedAt: now,
+          claimedAt: handoffNow,
+          expiresAt: new Date(handoffNow.getTime() + FORM_PROOF_TTL_MS),
+          nextAttemptAt: new Date(handoffNow.getTime() + CLAIM_MS),
+          updatedAt: handoffNow,
         },
       });
       await tx.automationFormThrottleEvent.createMany({
@@ -794,7 +872,7 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
             publicationId: proof.publicationId,
             keyHash: emailHashHex,
             proofId: proof.id,
-            createdAt: now,
+            createdAt: handoffNow,
           },
         ],
         skipDuplicates: true,

@@ -93,6 +93,10 @@ const submissionNotFound = () =>
   apiError(404, 'submission_not_found', 'Submission not found');
 const formNotFound = () => apiError(404, 'form_not_found', 'Form not found');
 
+const CAPTURE_LOCK_TIMEOUT_MS = 250;
+const CAPTURE_STATEMENT_TIMEOUT_MS = 500;
+const SUBMIT_TX_TIMEOUT_MS = 10_000;
+
 @Injectable()
 export class FormsService {
   private readonly logger = new Logger(FormsService.name);
@@ -405,33 +409,49 @@ export class FormsService {
             data: submissionData,
             select: { id: true, createdAt: true },
           })
-        : await this.prisma.$transaction(async (tx) => {
-            const created = await tx.formSubmission.create({
-              data: submissionData,
-              select: { id: true, createdAt: true },
-            });
-            // Any error in automation event capture rolls back only its savepoint so
-            // an ordinary contact submission or its notification email is never affected.
-            await tx.$executeRawUnsafe('SAVEPOINT form_automation_event');
-            try {
-              await recordFormSubmissionEvents(tx, {
-                publicationId: form.publicationId,
-                formId,
-                formVersionId,
-                definition,
-                submissionId: created.id,
-                values: result.values,
-                ipHash,
-                enabled: true,
-                submittedAt: created.createdAt,
+        : await this.prisma.$transaction(
+            async (tx) => {
+              const created = await tx.formSubmission.create({
+                data: submissionData,
+                select: { id: true, createdAt: true },
               });
-              await tx.$executeRawUnsafe('RELEASE SAVEPOINT form_automation_event');
-            } catch (captureErr) {
-              await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT form_automation_event');
-              this.logger.warn(`Form automation event capture skipped (${errorName(captureErr)})`);
-            }
-            return created;
-          });
+              // Bound event capture with short local lock/statement timeouts inside a
+              // savepoint and restore them afterwards, so slow or failing capture never
+              // delays, times out or loses an ordinary contact submission.
+              const [{ prevLock, prevStmt }] = await tx.$queryRaw<
+                { prevLock: string; prevStmt: string }[]
+              >`
+                SELECT current_setting('lock_timeout') AS "prevLock",
+                       current_setting('statement_timeout') AS "prevStmt"`;
+              await tx.$executeRawUnsafe('SAVEPOINT form_automation_event');
+              try {
+                await tx.$queryRaw`
+                  SELECT set_config('lock_timeout', ${`${CAPTURE_LOCK_TIMEOUT_MS}ms`}, true),
+                         set_config('statement_timeout', ${`${CAPTURE_STATEMENT_TIMEOUT_MS}ms`}, true)`;
+                await recordFormSubmissionEvents(tx, {
+                  publicationId: form.publicationId,
+                  formId,
+                  formVersionId,
+                  definition,
+                  submissionId: created.id,
+                  values: result.values,
+                  ipHash,
+                  enabled: true,
+                  submittedAt: created.createdAt,
+                });
+                await tx.$executeRawUnsafe('RELEASE SAVEPOINT form_automation_event');
+              } catch (captureErr) {
+                await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT form_automation_event');
+                this.logger.warn(`Form automation event capture skipped (${errorName(captureErr)})`);
+              } finally {
+                await tx.$queryRaw`
+                  SELECT set_config('lock_timeout', ${prevLock}, true),
+                         set_config('statement_timeout', ${prevStmt}, true)`;
+              }
+              return created;
+            },
+            { timeout: SUBMIT_TX_TIMEOUT_MS },
+          );
       return {
         submission: { id: row.id, receivedAt: row.createdAt },
         created: true,

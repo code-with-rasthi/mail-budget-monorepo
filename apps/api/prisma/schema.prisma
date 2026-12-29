@@ -2170,17 +2170,18 @@ model AutomationDelivery {
 
 /// Raw opted-in form submission event captured in FormsService.submit in one uniform statement
 /// whether or not the submitted email belongs to a subscriber. No FK to subscribers so a
-/// concurrent subscriber delete can never fail a public form submission.
+/// concurrent subscriber delete can never fail a public submission. Reader-identifying fields
+/// are cleared when the event finishes or when the reader is deleted.
 model AutomationFormEvent {
   id            String                    @id @default(uuid(7)) @db.Uuid
   publicationId String                    @map("publication_id") @db.Uuid
   formId        String                    @map("form_id") @db.Uuid
   formVersionId String                    @map("form_version_id") @db.Uuid
-  submissionId  String                    @map("submission_id") @db.Uuid
-  emailHash     Bytes                     @map("email_hash") // SHA-256(lower(email))
+  submissionId  String?                   @map("submission_id") @db.Uuid // cleared when finished or reader deleted
+  emailHash     Bytes?                    @map("email_hash") // SHA-256(lower(email)); cleared when finished or reader deleted
   ipHash        String?                   @map("ip_hash") @db.VarChar(64)
   targets       Json // [{ automationId, versionId, generationId, generation, emailFieldId, consentFieldId }]
-  subscriberId  String?                   @map("subscriber_id") @db.Uuid // no FK: captured at submit time if present
+  subscriberId  String?                   @map("subscriber_id") @db.Uuid // no FK: captured at submit time only if ACTIVE & unsuppressed
   consentEpoch  Int?                      @map("consent_epoch")
   status        AutomationFormEventStatus @default(PENDING)
   attempts      Int                       @default(0)
@@ -2189,13 +2190,15 @@ model AutomationFormEvent {
   processedAt   DateTime?                 @map("processed_at") @db.Timestamptz(3)
   createdAt     DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  publication Publication    @relation(fields: [publicationId], references: [id], onDelete: Cascade)
-  form        Form           @relation(fields: [publicationId, formId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_form_events_form_fkey")
-  formVersion FormVersion    @relation(fields: [formId, formVersionId], references: [formId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_form_events_form_version_fkey")
-  submission  FormSubmission @relation(fields: [publicationId, submissionId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_form_events_submission_fkey")
+  publication Publication     @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  form        Form            @relation(fields: [publicationId, formId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_form_events_form_fkey")
+  formVersion FormVersion     @relation(fields: [formId, formVersionId], references: [formId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_form_events_form_version_fkey")
+  submission  FormSubmission? @relation(fields: [publicationId, submissionId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_form_events_submission_fkey")
 
   @@unique([submissionId, emailHash])
   @@index([status, nextAttemptAt, id])
+  @@index([status, processedAt])
+  @@index([publicationId, subscriberId])
   @@index([publicationId, submittedAt])
   @@map("automation_form_events")
 }

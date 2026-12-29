@@ -286,6 +286,7 @@ export class WebsiteService {
       content: WebsiteContent;
       replace: boolean;
       createOnly?: boolean;
+      dryRun?: boolean;
     },
   ): Promise<{ websiteId: string }> {
     const { content } = input;
@@ -323,12 +324,13 @@ export class WebsiteService {
           data: { ...data, publicationId: actor.publicationId },
           select: { id: true },
         });
-    const pageForms = existing
-      ? await tx.form.findMany({
-          where: { publicationId: actor.publicationId, websiteId: website.id, pageId: { not: null } },
-          select: { id: true, name: true },
-        })
-      : [];
+    const pageForms =
+      existing && !input.dryRun
+        ? await tx.form.findMany({
+            where: { publicationId: actor.publicationId, websiteId: website.id, pageId: { not: null } },
+            select: { id: true, name: true },
+          })
+        : [];
     await tx.websitePage.deleteMany({ where: { websiteId: website.id } });
     if (pageForms.length) {
       await disableAutomationsForUnavailableForms(tx, {

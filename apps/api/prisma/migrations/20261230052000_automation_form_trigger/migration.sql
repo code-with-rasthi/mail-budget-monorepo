@@ -17,8 +17,8 @@ CREATE TABLE "automation_form_events" (
     "publication_id" UUID NOT NULL,
     "form_id" UUID NOT NULL,
     "form_version_id" UUID NOT NULL,
-    "submission_id" UUID NOT NULL,
-    "email_hash" BYTEA NOT NULL,
+    "submission_id" UUID,
+    "email_hash" BYTEA,
     "ip_hash" VARCHAR(64),
     "targets" JSONB NOT NULL,
     "subscriber_id" UUID,
@@ -96,6 +96,12 @@ CREATE TABLE "automation_form_throttle_events" (
 
 -- CreateIndex
 CREATE INDEX "automation_form_events_status_next_attempt_at_id_idx" ON "automation_form_events"("status", "next_attempt_at", "id");
+
+-- CreateIndex
+CREATE INDEX "automation_form_events_status_processed_at_idx" ON "automation_form_events"("status", "processed_at");
+
+-- CreateIndex
+CREATE INDEX "automation_form_events_publication_id_subscriber_id_idx" ON "automation_form_events"("publication_id", "subscriber_id");
 
 -- CreateIndex
 CREATE INDEX "automation_form_events_publication_id_submitted_at_idx" ON "automation_form_events"("publication_id", "submitted_at");
@@ -193,3 +199,22 @@ ALTER TABLE "automation_form_proof_targets" ADD CONSTRAINT "automation_form_proo
 -- AddForeignKey
 ALTER TABLE "automation_form_proof_targets" ADD CONSTRAINT "automation_form_proof_targets_generation_fkey" FOREIGN KEY ("publication_id", "automation_id", "generation_id") REFERENCES "automation_activation_generations"("publication_id", "automation_id", "id") ON DELETE CASCADE ON UPDATE NO ACTION;
 
+
+-- Clear reader-identifying links on automation_form_events whenever a subscriber is deleted (single or bulk).
+CREATE FUNCTION clear_automation_form_events_on_subscriber_delete() RETURNS trigger AS $$
+BEGIN
+  UPDATE automation_form_events
+  SET subscriber_id = NULL,
+      consent_epoch = NULL,
+      email_hash = NULL,
+      submission_id = NULL
+  WHERE publication_id = OLD.publication_id
+    AND subscriber_id = OLD.id;
+  RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER subscribers_clear_automation_form_events
+  AFTER DELETE ON subscribers
+  FOR EACH ROW
+  EXECUTE FUNCTION clear_automation_form_events_on_subscriber_delete();
