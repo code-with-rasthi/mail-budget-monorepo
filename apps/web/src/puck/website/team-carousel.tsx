@@ -5,6 +5,7 @@ import type { Config } from "@puckeditor/core";
 import { useRef, useState, type CSSProperties } from "react";
 import { InspectorFields } from "@/components/editor/responsive-inspector";
 import { safeBackgroundImage } from "./background";
+import { templateWebImage } from "../../lib/template-images";
 import { useWebsiteEnvironment } from "./environment";
 import { websiteStyle, type TeamMember, type WebsiteProps, type WebsiteRoot } from "./model";
 import { carouselIndex, carouselStartIndex } from "./queries";
@@ -85,7 +86,7 @@ function TeamSlider({ items, start }: { items: TeamMember[]; start: number }) {
               data-carousel-active={offset === 0 ? "" : undefined}
               aria-hidden={offset !== 0}
             >
-              <img src={safeBackgroundImage(member.image) || "/editor/landscape.svg"} alt="" />
+              <img loading="lazy" src={templateWebImage(safeBackgroundImage(member.image) || "/editor/landscape.svg")} alt="" />
               <figcaption>
                 <strong>{member.name}</strong>
                 {member.role && <span>{member.role}</span>}

@@ -20,7 +20,8 @@ export function pageCssError(source: string): string | undefined {
   if (/<\/?style\b/i.test(source)) return "Enter CSS rules without style tags.";
 
   try {
-    const sheet = parse(source, { map: false });
+    // An unnamed PostCSS input gets a random ID, which opts this page out of prerendering.
+    const sheet = parse(source, { from: "/publication-page.css", map: false });
     let error: string | undefined;
     sheet.walk((node) => {
       if (

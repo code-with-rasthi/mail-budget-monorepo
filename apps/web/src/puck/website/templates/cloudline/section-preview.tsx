@@ -6,7 +6,8 @@ import { WebsiteEnvironmentContext } from "../../environment";
 import { standaloneSections } from "../../section-library";
 import { cloudlineSectionCatalog as sectionCatalog } from "./section-catalog";
 import { cloudlinePresets } from "./document";
-import { demoArticles } from "./data";
+import { DEMO_PUBLICATION_ID } from "@/content/demo/articles";
+import { sharedDemoArticles } from "../../article-source";
 import websiteStyles from "../../website-blocks.module.css";
 
 /** A clean rendering surface for recapturing the section-library thumbnails. */
@@ -82,7 +83,7 @@ export function SectionPresetPreview({ presetId }: { presetId: string }) {
           style={{ width: 1120, minHeight: 0, padding: 0, background: "#FFFFFF" }}
         >
           <WebsiteEnvironmentContext.Provider
-            value={{ articles: demoArticles, publicationId: "flywill", editing: false }}
+            value={{ articles: sharedDemoArticles, publicationId: DEMO_PUBLICATION_ID, editing: false }}
           >
             <Render
               config={websiteConfig}

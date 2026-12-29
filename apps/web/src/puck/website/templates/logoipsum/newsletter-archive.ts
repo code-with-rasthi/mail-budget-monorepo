@@ -90,7 +90,7 @@ const newsletterGrid = section(
       "Newsletter archive posts",
       {},
       {
-        dataSource: "demo",
+        dataSource: "shared-demo",
         query: { ...defaultQuery, count: 24 },
         layout: "alternating",
         showMeta: true,
