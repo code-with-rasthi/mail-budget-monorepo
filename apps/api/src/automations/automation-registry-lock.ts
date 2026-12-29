@@ -18,6 +18,7 @@ type Tx = Prisma.TransactionClient;
  *  10. subscribers (by id asc if multiple)
  *  11. do_not_send
  *  12. welcome_emails
+ *      automation_engagements (after the reader; a worker that skips unused ones takes only those)
  *  13. automation_signals / automation_batch_members -> automation_batches (ORDER BY publication_id, id)
  *      shared by the AFTER DELETE completion trigger and completeAutomationBatchIfDrained.
  *  14. automation_enrollments (ORDER BY id) -> automation_step_executions -> automation_deliveries

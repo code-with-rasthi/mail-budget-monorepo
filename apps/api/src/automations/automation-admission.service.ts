@@ -14,6 +14,7 @@ import { lockPublication } from '../members/members.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { blockedEmailsQuery } from '../subscribers/do-not-send.js';
 import { completeAutomationBatchIfDrained } from './automation-audience.js';
+import { refuted } from './automation-engagement-triggers.js';
 import { endRunsWithoutConsent } from './automation-reconciliation.js';
 import { lockAutomationRegistryShared } from './automation-registry-lock.js';
 import { AUTOMATIONS_CLOCK } from './automations.service.js';
@@ -334,6 +335,7 @@ export class AutomationAdmissionService implements OnModuleDestroy {
     const source = await tx.automationActivationGeneration.findUniqueOrThrow({
       where: { id: generationId },
       select: {
+        openedAt: true,
         closedAt: true,
         canceled: true,
         version: { select: { graph: true } },
@@ -384,12 +386,16 @@ export class AutomationAdmissionService implements OnModuleDestroy {
       (run.consentEpoch === reader.consentEpoch &&
         run.occurredAt <= reader.occurredAt &&
         (!run.endedAt || reader.occurredAt < run.endedAt));
+    // A signal has one reader. What it says may have been refuted while it waited.
+    const [{ id: subscriberId, consentEpoch, occurredAt }] = candidates;
+    const untrue = entry.sourceKind ? await refuted(tx, { subscriberId, consentEpoch, occurredAt }, graph.trigger, source.openedAt) : null;
     const skipReason = (reader: Candidate) => {
       const runs = history.get(reader.id) ?? [];
       if (closed) return closed;
       if (reader.status !== 'ACTIVE') return 'subscriber_not_active';
       if (reader.currentEpoch !== reader.consentEpoch) return 'consent_changed';
       if (entry.sourceKind === 'FREE_OPEN_THRESHOLD' && reader.tier !== 'FREE') return 'subscriber_not_free';
+      if (untrue) return untrue;
       if (blocked.has(reader.email)) return 'do_not_send';
       if (inAudience && !inAudience.has(reader.id)) return 'not_in_segment';
       if (runs.some((run) => run.eventKey === reader.eventKey)) return 'duplicate_event';

@@ -3,9 +3,11 @@ import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common
 import { ConfigService } from '@nestjs/config';
 import { Interval } from '@nestjs/schedule';
 import type { Env } from '../config/env.js';
+import { emailMode, receivesEmailEvents } from '../email/email.config.js';
+import { eventsCompleteSince } from '../email/email-event-reading.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { AutomationReadinessService } from './automation-readiness.service.js';
+import { NOT_QUIET, routeEngagement, skipUnusedEngagements } from './automation-engagement-triggers.js';
 import { lockAutomationRegistryShared } from './automation-registry-lock.js';
 import {
   addCalendarDaysToDate,
@@ -28,8 +30,10 @@ const RETRY_DELAYS = [15 * SECOND, MINUTE, 5 * MINUTE, 30 * MINUTE];
 const SCANS_PER_PASS = 5;
 export const DEFAULT_SCAN_CHUNK_SIZE = 1000;
 export const DEFAULT_CHUNKS_PER_PASS = 10;
-/** Sentinel meaning open tracking has been continuously enabled since publication creation. */
-const UNINTERRUPTED_SINCE = new Date(0);
+/** While the queue with opens isn't read up to now. */
+const BEHIND_WAIT_MS = 5 * MINUTE;
+const SKIPPED_AT_ONCE = 1000;
+const ROUTED_PER_PASS = 100;
 
 type ScanClaim = {
   generationId: string;
@@ -40,12 +44,10 @@ type ScanClaim = {
   triggerType: 'QUIET' | 'SPECIAL_DATE';
   openedAt: Date;
   graph: unknown;
-  timezone: string;
   watermarkDate: string | null;
   activeDate: string | null;
   cursorSubscriberId: string | null;
-  lastOpenTrackingEpoch: number;
-  observableSince: Date | null;
+  timeZone: string | null;
   attempts: number;
   leaseToken: string;
 };
@@ -64,11 +66,11 @@ type LiveState = {
   publicationDeletedAt: Date | null;
   timezone: string;
   trackOpens: boolean | null;
-  openTrackingEpoch: number;
+  opensTrackedSince: Date | null;
 };
 
 /**
- * Runs daily time-based trigger scans (QUIET and SPECIAL_DATE) using persisted watermarks,
+ * Turns opens and clicks into signals (see automation-engagement-triggers.ts), and runs daily time-based trigger scans (QUIET and SPECIAL_DATE) using persisted watermarks,
  * keyset-paginated chunks, multi-worker leases and idempotent signal keys.
  * Holds the shared registry lock only for one bounded chunk at a time so 50k+ reader scans
  * neither exhaust memory nor starve activation or welcome settings.
@@ -82,7 +84,6 @@ export class AutomationScanService implements OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService<Env, true>,
-    private readonly readiness: AutomationReadinessService,
     @Inject(AUTOMATIONS_CLOCK) private readonly clock: () => Date,
   ) {}
 
@@ -101,12 +102,49 @@ export class AutomationScanService implements OnModuleDestroy {
 
   private async drain() {
     try {
-      while (!this.stopping && (await this.runPass())) {
-        // keep going while scans have due chunks or catch-up days
+      for (let busy = true; busy && !this.stopping; ) {
+        busy = (await this.routePass()) > 0;
+        busy = (await this.runPass()) > 0 || busy;
       }
     } catch (err) {
       this.logger.error(`Automation scan worker: ${String(err)}`);
     }
+  }
+
+  /** Handles some new opens and clicks of each publication. Returns how many it looked at. */
+  async routePass(now = this.clock()): Promise<number> {
+    const due = { nextAttemptAt: { lte: now } };
+    const publications = await this.prisma.automationEngagement.groupBy({ by: ['publicationId'], where: due });
+    let handled = 0;
+    for (const { publicationId } of publications) {
+      if (this.stopping) break;
+      try {
+        handled += await this.prisma.$transaction((tx) => skipUnusedEngagements(tx, publicationId, now, SKIPPED_AT_ONCE));
+      } catch (err) {
+        this.logger.warn(`Automation opens and clicks of ${publicationId}: ${String(err)}`);
+      }
+      const rows = await this.prisma.automationEngagement.findMany({
+        where: { publicationId, ...due },
+        orderBy: [{ nextAttemptAt: 'asc' }, { id: 'asc' }],
+        take: ROUTED_PER_PASS,
+        select: { id: true, publicationId: true, subscriberId: true, attempts: true },
+      });
+      for (const { attempts, ...row } of rows) {
+        if (this.stopping) break;
+        try {
+          await this.prisma.$transaction((tx) => routeEngagement(tx, row, now));
+        } catch (err) {
+          this.logger.warn(`Automation open or click ${row.id}, attempt ${attempts + 1}: ${String(err)}`);
+          const delay = RETRY_DELAYS[Math.min(attempts, RETRY_DELAYS.length - 1)];
+          await this.prisma.automationEngagement.updateMany({
+            where: { id: row.id, ...due },
+            data: { attempts: { increment: 1 }, nextAttemptAt: new Date(now.getTime() + delay) },
+          });
+        }
+        handled += 1;
+      }
+    }
+    return handled;
   }
 
   /**
@@ -137,31 +175,20 @@ export class AutomationScanService implements OnModuleDestroy {
 
   /** Ensures every currently open QUIET or SPECIAL_DATE generation has a persisted scan row. */
   private async syncOpenScans(now: Date) {
-    const recordsEvents = this.readiness.recordsEvents;
     await this.prisma.$executeRaw`
       INSERT INTO automation_trigger_scans (
-        generation_id, publication_id, automation_id, trigger_type,
-        last_open_tracking_epoch, observable_since, next_run_at, updated_at
+        generation_id, publication_id, automation_id, trigger_type, next_run_at, updated_at
       )
       SELECT
         g.id,
         g.publication_id,
         g.automation_id,
         g.trigger_type,
-        COALESCE(pt.open_tracking_epoch, 0),
-        CASE
-          WHEN g.trigger_type <> 'QUIET' THEN NULL
-          WHEN es.track_opens IS FALSE OR NOT ${recordsEvents} THEN NULL
-          WHEN COALESCE(pt.open_tracking_epoch, 0) = 0 THEN ${UNINTERRUPTED_SINCE}::timestamptz
-          ELSE ${now}::timestamptz
-        END,
         ${now}::timestamptz,
         ${now}::timestamptz
       FROM automation_activation_generations g
       JOIN automations a ON a.publication_id = g.publication_id AND a.id = g.automation_id
       JOIN publications p ON p.id = g.publication_id
-      LEFT JOIN email_settings es ON es.publication_id = g.publication_id
-      LEFT JOIN automation_publication_tracking pt ON pt.publication_id = g.publication_id
       WHERE g.trigger_type IN ('QUIET', 'SPECIAL_DATE')
         AND g.closed_at IS NULL
         AND g.canceled = false
@@ -200,7 +227,7 @@ export class AutomationScanService implements OnModuleDestroy {
             AND a.deleted_at IS NULL
             AND a.state = 'ON'::"AutomationState"
             AND (s.leased_until IS NULL OR s.leased_until <= ${now}::timestamptz)
-            AND (s.active_date IS NOT NULL OR s.next_run_at <= ${now}::timestamptz)
+            AND s.next_run_at <= ${now}::timestamptz
           ORDER BY s.next_run_at, s.generation_id
           LIMIT ${SCANS_PER_PASS}
           FOR UPDATE OF s SKIP LOCKED
@@ -216,7 +243,6 @@ export class AutomationScanService implements OnModuleDestroy {
         ON v.publication_id = g.publication_id
        AND v.automation_id = g.automation_id
        AND v.id = g.version_id
-      JOIN publications p ON p.id = g.publication_id
       WHERE s.generation_id = g.id
         AND s.generation_id = ANY(ARRAY(SELECT generation_id FROM due ORDER BY turn, next_run_at, generation_id LIMIT ${SCANS_PER_PASS}))
       RETURNING
@@ -228,12 +254,10 @@ export class AutomationScanService implements OnModuleDestroy {
         s.trigger_type AS "triggerType",
         g.opened_at AS "openedAt",
         v.graph,
-        p.timezone,
         s.watermark_date AS "watermarkDate",
         s.active_date AS "activeDate",
         s.cursor_subscriber_id AS "cursorSubscriberId",
-        s.last_open_tracking_epoch AS "lastOpenTrackingEpoch",
-        s.observable_since AS "observableSince",
+        s.time_zone AS "timeZone",
         s.attempts
     `;
     return rows.map((row) => ({ ...row, leaseToken }));
@@ -258,8 +282,7 @@ export class AutomationScanService implements OnModuleDestroy {
     let currentWatermark = claim.watermarkDate;
     let currentActiveDate = claim.activeDate;
     let currentCursor = claim.cursorSubscriberId;
-    let currentEpoch = claim.lastOpenTrackingEpoch;
-    let currentObservableSince = claim.observableSince;
+    let currentTimeZone = claim.timeZone;
     let leaseHeld = true;
 
     try {
@@ -285,12 +308,11 @@ export class AutomationScanService implements OnModuleDestroy {
               p.deleted_at AS "publicationDeletedAt",
               p.timezone,
               es.track_opens AS "trackOpens",
-              COALESCE(pt.open_tracking_epoch, 0) AS "openTrackingEpoch"
+              es.opens_tracked_since AS "opensTrackedSince"
             FROM automation_activation_generations g
             JOIN automations a ON a.publication_id = g.publication_id AND a.id = g.automation_id
             JOIN publications p ON p.id = g.publication_id
             LEFT JOIN email_settings es ON es.publication_id = g.publication_id
-            LEFT JOIN automation_publication_tracking pt ON pt.publication_id = g.publication_id
             WHERE g.id = ${claim.generationId}::uuid
           `;
           if (
@@ -308,23 +330,23 @@ export class AutomationScanService implements OnModuleDestroy {
             return { kind: 'closed' as const };
           }
 
-          const timeZone = resolveScanTimezone(live.timezone);
+          // A day is scanned in one time zone, also when the publication's changes meanwhile.
+          const timeZone = (currentActiveDate && currentTimeZone) || resolveScanTimezone(live.timezone);
           const today = localDateString(now, timeZone);
           const tomorrowStart = startOfLocalDate(addCalendarDaysToDate(today, 1), timeZone);
           const effectiveWatermark =
             currentWatermark ?? addCalendarDaysToDate(localDateString(claim.openedAt, timeZone), -1);
 
-          // QUIET: verify continuous open tracking before processing any day or chunk.
+          // Opens that nobody recorded or read yet aren't silence.
+          let observedSince = live.opensTrackedSince;
           if (claim.triggerType === 'QUIET') {
-            const trackingOn = this.readiness.recordsEvents && live.trackOpens !== false;
-            if (!trackingOn) {
+            if (live.trackOpens === false || !receivesEmailEvents(this.config)) {
               await tx.automationTriggerScan.update({
                 where: { generationId: claim.generationId },
                 data: {
-                  observableSince: null,
-                  lastOpenTrackingEpoch: live.openTrackingEpoch,
                   watermarkDate: effectiveWatermark < today ? today : effectiveWatermark,
                   activeDate: null,
+                  timeZone: null,
                   cursorSubscriberId: null,
                   leaseToken: null,
                   leasedUntil: null,
@@ -336,24 +358,16 @@ export class AutomationScanService implements OnModuleDestroy {
               });
               return { kind: 'skipped' as const, worked: 1 };
             }
-            if (live.openTrackingEpoch !== currentEpoch || currentObservableSince === null) {
-              await tx.automationTriggerScan.update({
-                where: { generationId: claim.generationId },
-                data: {
-                  observableSince: now,
-                  lastOpenTrackingEpoch: live.openTrackingEpoch,
-                  watermarkDate: effectiveWatermark < today ? today : effectiveWatermark,
-                  activeDate: null,
-                  cursorSubscriberId: null,
-                  leaseToken: null,
-                  leasedUntil: null,
-                  nextRunAt: tomorrowStart,
-                  attempts: 0,
-                  lastError: null,
-                  updatedAt: now,
-                },
-              });
-              return { kind: 'skipped' as const, worked: 1 };
+            if (emailMode(this.config) === 'ses') {
+              const completeSince = await eventsCompleteSince(tx, now);
+              if (!completeSince) {
+                await tx.automationTriggerScan.update({
+                  where: { generationId: claim.generationId },
+                  data: { leaseToken: null, leasedUntil: null, nextRunAt: new Date(now.getTime() + BEHIND_WAIT_MS), attempts: 0, updatedAt: now },
+                });
+                return { kind: 'skipped' as const, worked: 0 };
+              }
+              if (!observedSince || observedSince < completeSince) observedSince = completeSince;
             }
           }
 
@@ -365,6 +379,7 @@ export class AutomationScanService implements OnModuleDestroy {
               data: {
                 watermarkDate: effectiveWatermark,
                 activeDate: null,
+                timeZone: null,
                 cursorSubscriberId: null,
                 leaseToken: null,
                 leasedUntil: null,
@@ -384,7 +399,7 @@ export class AutomationScanService implements OnModuleDestroy {
             today,
             timeZone,
             currentCursor,
-            currentObservableSince,
+            observedSince,
             now,
             chunkSize,
           );
@@ -402,8 +417,7 @@ export class AutomationScanService implements OnModuleDestroy {
               watermarkDate: nextWatermark,
               activeDate: nextActiveDate,
               cursorSubscriberId: nextCursor,
-              lastOpenTrackingEpoch: live.openTrackingEpoch,
-              observableSince: currentObservableSince,
+              timeZone: dayFinished ? null : timeZone,
               leaseToken: releaseNow ? null : claim.leaseToken,
               leasedUntil: releaseNow ? null : new Date(now.getTime() + LEASE_MS),
               nextRunAt: caughtUp ? tomorrowStart : now,
@@ -418,7 +432,7 @@ export class AutomationScanService implements OnModuleDestroy {
             nextWatermark,
             nextActiveDate,
             nextCursor,
-            nextEpoch: live.openTrackingEpoch,
+            nextTimeZone: dayFinished ? null : timeZone,
             released: releaseNow,
           };
         });
@@ -437,7 +451,7 @@ export class AutomationScanService implements OnModuleDestroy {
         currentWatermark = outcome.nextWatermark;
         currentActiveDate = outcome.nextActiveDate;
         currentCursor = outcome.nextCursor;
-        currentEpoch = outcome.nextEpoch;
+        currentTimeZone = outcome.nextTimeZone;
         if (outcome.released) {
           leaseHeld = false;
           break;
@@ -477,7 +491,7 @@ export class AutomationScanService implements OnModuleDestroy {
     today: string,
     timeZone: string,
     cursor: string | null,
-    observableSince: Date | null,
+    observedSince: Date | null,
     now: Date,
     chunkSize: number,
   ): Promise<ChunkResult> {
@@ -489,15 +503,15 @@ export class AutomationScanService implements OnModuleDestroy {
       const asOf = activeDate === today ? now : dayEnd < now ? dayEnd : now;
       const windowStart = new Date(asOf.getTime() - days * DAY_MS);
 
-      if (!observableSince || observableSince > windowStart) {
+      if (observedSince && observedSince > windowStart) {
         return { scannedCount: 0, lastId: null, insertedCount: 0 };
       }
 
       const cursorFilter = cursor ? Prisma.sql`AND s.id > ${cursor}::uuid` : Prisma.empty;
       const chunkRows = await tx.$queryRaw<
-        { id: string; status: string; subscribedAt: Date; consentEpoch: number }[]
+        { id: string; status: string; since: Date; consentEpoch: number }[]
       >`
-        SELECT s.id, s.status::text AS status, s.subscribed_at AS "subscribedAt",
+        SELECT s.id, s.status::text AS status, GREATEST(s.created_at, s.automation_consent_since) AS since,
                s.automation_consent_epoch AS "consentEpoch"
         FROM subscribers s
         WHERE s.publication_id = ${claim.publicationId}::uuid
@@ -508,7 +522,7 @@ export class AutomationScanService implements OnModuleDestroy {
       if (!chunkRows.length) return { scannedCount: 0, lastId: null, insertedCount: 0 };
 
       const lastId = chunkRows[chunkRows.length - 1].id;
-      const activeRows = chunkRows.filter((r) => r.status === 'ACTIVE' && r.subscribedAt <= windowStart);
+      const activeRows = chunkRows.filter((r) => r.status === 'ACTIVE' && r.since <= windowStart);
       if (!activeRows.length) return { scannedCount: chunkRows.length, lastId, insertedCount: 0 };
 
       const activeIds = activeRows.map((r) => r.id);
@@ -525,18 +539,13 @@ export class AutomationScanService implements OnModuleDestroy {
             bool_or(
               d.sent_at >= ${windowStart}::timestamptz AND d.sent_at <= ${asOf}::timestamptz
               AND d.bounced_at IS NULL
+              AND (d.delivered_at <= ${asOf}::timestamptz OR d.opened_at <= ${asOf}::timestamptz OR d.clicked_at <= ${asOf}::timestamptz)
               AND m.track_opens IS TRUE AND NOT m.opens_incomplete
             ) AS has_trackable,
             bool_or(
               d.sent_at >= ${windowStart}::timestamptz AND d.sent_at <= ${asOf}::timestamptz
               AND (m.track_opens IS NOT TRUE OR m.opens_incomplete)
-            ) AS has_gap,
-            max(
-              CASE
-                WHEN m.track_opens IS NOT FALSE AND d.opened_at <= ${now}::timestamptz
-                THEN CASE WHEN d.last_opened_at <= ${now}::timestamptz THEN d.last_opened_at ELSE d.opened_at END
-              END
-            ) AS last_open_at
+            ) AS has_gap
           FROM email_deliveries d
           JOIN email_sends m ON m.id = d.send_id
           WHERE d.subscriber_id = ANY(${activeIds}::uuid[])
@@ -551,18 +560,13 @@ export class AutomationScanService implements OnModuleDestroy {
             bool_or(
               ad.accepted_at >= ${windowStart}::timestamptz AND ad.accepted_at <= ${asOf}::timestamptz
               AND ad.bounced_at IS NULL
+              AND (ad.delivered_at <= ${asOf}::timestamptz OR ad.opened_at <= ${asOf}::timestamptz OR ad.clicked_at <= ${asOf}::timestamptz)
               AND ad.track_opens IS TRUE AND NOT ad.opens_incomplete
             ) AS has_trackable,
             bool_or(
               ad.accepted_at >= ${windowStart}::timestamptz AND ad.accepted_at <= ${asOf}::timestamptz
               AND (NOT ad.track_opens OR ad.opens_incomplete)
-            ) AS has_gap,
-            max(
-              CASE
-                WHEN ad.track_opens IS TRUE AND ad.opened_at <= ${now}::timestamptz
-                THEN CASE WHEN ad.last_opened_at <= ${now}::timestamptz THEN ad.last_opened_at ELSE ad.opened_at END
-              END
-            ) AS last_open_at
+            ) AS has_gap
           FROM automation_deliveries ad
           WHERE ad.publication_id = ${claim.publicationId}::uuid
             AND ad.subscriber_id = ANY(${activeIds}::uuid[])
@@ -570,6 +574,14 @@ export class AutomationScanService implements OnModuleDestroy {
             AND ad.accepted_at IS NOT NULL
             AND ad.accepted_at <= ${now}::timestamptz
           GROUP BY ad.subscriber_id
+        ),
+        -- Not the statistics, where bots count too.
+        opens AS (
+          SELECT e.subscriber_id, max(e.last_occurred_at) AS last_open_at
+          FROM active_chunk c
+          JOIN automation_engagements e ON e.subscriber_id = c.id AND e.consent_epoch = c.consent_epoch
+          WHERE e.kind = 'OPENED'::"EmailEventType" AND e.last_occurred_at <= ${now}::timestamptz
+          GROUP BY e.subscriber_id
         ),
         prev_quiet AS (
           SELECT
@@ -580,21 +592,19 @@ export class AutomationScanService implements OnModuleDestroy {
             AND sig.subscriber_id = ANY(${activeIds}::uuid[])
             AND sig.automation_id = ${claim.automationId}::uuid
             AND sig.source_kind = 'QUIET'
+            AND sig.skip_reason IS DISTINCT FROM ${NOT_QUIET}
           GROUP BY sig.subscriber_id
         ),
         candidates AS (
           SELECT
             c.id AS subscriber_id,
             c.consent_epoch,
-            CASE
-              WHEN nl.last_open_at IS NULL THEN au.last_open_at
-              WHEN au.last_open_at IS NULL THEN nl.last_open_at
-              ELSE GREATEST(nl.last_open_at, au.last_open_at)
-            END AS last_open_at,
+            o.last_open_at,
             pq.last_quiet_at
           FROM active_chunk c
           LEFT JOIN nl_stats nl ON nl.subscriber_id = c.id
           LEFT JOIN auto_stats au ON au.subscriber_id = c.id
+          LEFT JOIN opens o ON o.subscriber_id = c.id
           LEFT JOIN prev_quiet pq ON pq.subscriber_id = c.id
           WHERE (COALESCE(nl.has_trackable, false) OR COALESCE(au.has_trackable, false))
             AND NOT COALESCE(nl.has_gap, false)
@@ -680,7 +690,7 @@ export class AutomationScanService implements OnModuleDestroy {
           ${claim.generationId}::uuid,
           ${claim.generation}::int,
           'SPECIAL_DATE',
-          'special_date:SIGNUP_ANNIVERSARY:' || c.id::text || ':' || ${activeDate}::text,
+          'special_date:SIGNUP_ANNIVERSARY:' || c.id::text, -- the first one, once, whatever date it falls on
           c.id,
           c.automation_consent_epoch,
           ${occurredAt}::timestamptz,

@@ -55,6 +55,10 @@ export async function cancelOpenSteps(tx: Tx, enrollmentIds: readonly string[], 
  */
 export async function endRunsWithoutConsent(tx: Tx, subscriberIds: readonly string[], now = new Date()) {
   if (!subscriberIds.length) return;
+  // No automation can use what they opened or clicked before that either.
+  await tx.$executeRaw`
+    DELETE FROM automation_engagements e USING subscribers s
+    WHERE s.id = ANY(${subscriberIds}::uuid[]) AND e.subscriber_id = s.id AND e.consent_epoch <> s.automation_consent_epoch`;
   await exitRuns(
     tx,
     Prisma.sql`

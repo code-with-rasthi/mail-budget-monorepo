@@ -1,9 +1,5 @@
 import { createHash } from 'node:crypto';
 import type { AutomationDelivery, EmailEventType, Prisma } from '../generated/prisma/client.js';
-import {
-  recordFreeOpenThresholdSignals,
-  recordLinkClickSignals,
-} from './automation-engagement-triggers.js';
 import type { WorkflowGraph } from './workflow.schemas.js';
 
 type Tx = Prisma.TransactionClient;
@@ -55,7 +51,7 @@ export async function applyUnmatched(tx: Tx, deliveryId: string) {
   for (const event of events) {
     let delivery = await tx.automationDelivery.findUniqueOrThrow({ where: { id: deliveryId } }); // as the last one left it
     if (!delivery.messageId) delivery = await proveAccepted(tx, delivery, event);
-    if (delivery.messageId === event.messageId) delivery = (await apply(tx, delivery, event)) ?? delivery;
+    if (delivery.messageId === event.messageId) await apply(tx, delivery, event);
   }
   await tx.automationUnmatchedEvent.deleteMany({ where });
 }
@@ -76,7 +72,11 @@ async function keep(tx: Tx, delivery: AutomationDelivery, event: AutomationFeedb
 }
 
 /** Opens and clicks count as for newsletters: tracked when it was sent, and not turned off since. */
-async function counts(tx: Tx, { publicationId, trackOpens, trackClicks }: AutomationDelivery, type: EmailEventType | null) {
+export async function counts(
+  tx: Tx,
+  { publicationId, trackOpens, trackClicks }: Pick<AutomationDelivery, 'publicationId' | 'trackOpens' | 'trackClicks'>,
+  type: EmailEventType | null,
+) {
   if (type !== 'OPENED' && type !== 'CLICKED') return true;
   const now = await tx.emailSettings.findUnique({ where: { publicationId }, select: { trackOpens: true, trackClicks: true } });
   return type === 'OPENED' ? !!trackOpens && now?.trackOpens !== false : !!trackClicks && now?.trackClicks !== false;
@@ -105,21 +105,18 @@ async function apply(tx: Tx, delivery: AutomationDelivery, { type, url, occurred
     case 'CLICKED': {
       const opened = type === 'OPENED';
       if (!(await counts(tx, delivery, type))) return;
-      const isFirstOpen = opened && delivery.openedAt === null;
       const last = delivery.lastOpenedAt;
-      const updated = await save(
+      await save(
         opened
           ? { openedAt: first(delivery.openedAt), lastOpenedAt: last && last > occurredAt ? last : occurredAt }
           : { clickedAt: first(delivery.clickedAt) },
       );
       const key = opened ? '' : linkKey(url!);
-      let isFirstClick = false;
       if (!opened) {
-        const created = await tx.automationClick.createMany({
+        await tx.automationClick.createMany({
           data: [{ publicationId, deliveryId, url: url!, linkKey: key, clickedAt: occurredAt }],
           skipDuplicates: true,
         });
-        isFirstClick = created.count > 0;
         await tx.automationClick.updateMany({
           where: { deliveryId, linkKey: key, clickedAt: { gt: occurredAt } },
           data: { clickedAt: occurredAt },
@@ -130,11 +127,6 @@ async function apply(tx: Tx, delivery: AutomationDelivery, { type, url, occurred
           data: [{ publicationId, deliveryId, kind: type, linkKey: key, occurredAt, receivedAt }],
           skipDuplicates: true,
         });
-      if (isFirstOpen)
-        await recordFreeOpenThresholdSignals(tx, { publicationId, subscriberId: delivery.subscriberId, sourceKind: 'AUTOMATION', deliveryKey: deliveryId, occurredAt });
-      else if (isFirstClick && url)
-        await recordLinkClickSignals(tx, { publicationId, subscriberId: delivery.subscriberId, url, occurredAt, source: { kind: 'AUTOMATION', deliveryId, automationId: delivery.automationId, enrollmentId: delivery.enrollmentId } });
-      return updated;
     }
   }
 }
