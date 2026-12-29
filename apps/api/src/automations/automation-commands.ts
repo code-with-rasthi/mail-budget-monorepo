@@ -36,11 +36,13 @@ export async function runCommand<T>(
     key = '',
     request,
     permissions = ['publication.update'],
+    lockTimeoutMs,
   }: {
     operation: string;
     key: string | undefined;
     request: unknown;
     permissions?: readonly Permission[];
+    lockTimeoutMs?: number;
   },
   work: (tx: Prisma.TransactionClient, liveMember: Membership) => Promise<T>,
 ): Promise<T> {
@@ -52,6 +54,8 @@ export async function runCommand<T>(
   return prisma.$transaction(
     async (tx) => {
       await reauthorize(tx, m, permissions);
+      if (lockTimeoutMs !== undefined)
+        await tx.$executeRaw`SELECT set_config('lock_timeout', ${`${lockTimeoutMs}ms`}, true)`;
       // A duplicate waits here until the first request commits or rolls back.
       const { count } = await tx.automationCommand.createMany({
         data: [{ ...id, fingerprint }],

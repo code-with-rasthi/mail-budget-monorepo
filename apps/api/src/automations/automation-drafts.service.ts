@@ -16,6 +16,7 @@ import type {
   SaveEmailInput,
 } from './automation-drafts.schemas.js';
 import { AutomationEmailSourcesService, copiedFrom, type Provenance } from './automation-email-sources.service.js';
+import { compareLiveDraft } from './automation-live-changes.js';
 import { AUTOMATIONS_CLOCK, beforeCursor } from './automations.service.js';
 import { WorkflowReferencesService } from './workflow-references.service.js';
 import { deriveWorkflowSchedule } from './workflow-schedule.js';
@@ -577,6 +578,10 @@ export class AutomationDraftsService {
     const undos = await activeUndosByAutomation(db, publicationId, actorId, [row.id], this.now());
     const undoEntry = undos.get(row.id);
     const undo = undoEntry && undoEntry.resultRevision === row.revision ? undoEntry.undo : null;
+    const liveDraft = live && compareLiveDraft(live, graph);
+    const allowedChangeScopes = row.state === 'ON' && liveDraft?.hasChanges
+      ? ['NEW_ONLY', ...(liveDraft.unsentUnavailableReason ? [] : ['UNSENT_AND_NEW'])]
+      : [];
     const allowedCommands = [
       'RENAME',
       'SAVE_DRAFT',
@@ -585,7 +590,7 @@ export class AutomationDraftsService {
       'COPY',
       'DELETE',
       ...(row.state === 'ON'
-        ? ['TURN_OFF_FINISH', 'TURN_OFF_STOP']
+        ? ['TURN_OFF_FINISH', 'TURN_OFF_STOP', ...(allowedChangeScopes.length ? ['PREFLIGHT', 'PUBLISH_CHANGES'] : [])]
         : ['PREFLIGHT', 'ACTIVATE', ...(row.state === 'OFF' && drainingCount > 0 ? ['TURN_OFF_STOP'] : [])]),
       ...(undo ? ['UNDO'] : []),
     ];
@@ -616,7 +621,7 @@ export class AutomationDraftsService {
               publishedAt: row.liveVersion.createdAt.toISOString(),
             }
           : null,
-      hasUnpublishedChanges: live ? canonical(graph) !== canonical(live) : true,
+      hasUnpublishedChanges: liveDraft?.hasChanges ?? true,
       offReason: row.offReason,
       lastForm: row.lastFormId ? { id: row.lastFormId, name: row.lastFormName } : null,
       drainMode: row.drainMode,
@@ -625,6 +630,7 @@ export class AutomationDraftsService {
       attentionReason: attentionOffReason(row.offReason) ?? holdReason,
       undo,
       allowedCommands,
+      allowedChangeScopes,
       metrics,
       firstActivatedAt: row.firstActivatedAt?.toISOString() ?? null,
       lastActivatedAt: row.lastActivatedAt?.toISOString() ?? null,

@@ -620,7 +620,7 @@ describe('Automation preflight (e2e)', () => {
     expect((await check(a.id)).warnings).toEqual([]);
   });
 
-  it('refuses stale revisions, other people and intents that are not built', async () => {
+  it('refuses stale revisions, other people and intents that do not match the state', async () => {
     const a = await create();
     const theirs = await create('welcome-new-readers', 'OTHER', otherPub);
     const post = (user: User, id: string, body: object) => call(user, 'post', `/${id}/preflight`, body);
@@ -629,7 +629,7 @@ describe('Automation preflight (e2e)', () => {
     expect((await post('EDITOR', theirs.id, input).expect(404)).body.code).toBe('automation_not_found');
     const stale = await post('EDITOR', a.id, { ...input, expectedRevision: 2 }).expect(409);
     expect(stale.body).toMatchObject({ code: 'version_conflict', details: { currentRevision: 1 } });
-    expect((await post('EDITOR', a.id, { ...input, intent: 'PUBLISH_CHANGES' }).expect(422)).body.code).toBe('intent_unavailable');
+    expect((await post('EDITOR', a.id, { ...input, intent: 'PUBLISH_CHANGES' }).expect(409)).body.code).toBe('not_on');
     await post('EDITOR', a.id, { ...input, intent: 'DELETE' }).expect(400);
     await prisma.automation.update({ where: { id: a.id }, data: { state: 'ON' } });
     expect((await post('EDITOR', a.id, input).expect(409)).body.code).toBe('already_on');

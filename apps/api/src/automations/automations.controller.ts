@@ -15,6 +15,7 @@ import {
   createAutomationSchema,
   listAutomationsSchema,
   preflightSchema,
+  publishAutomationChangesSchema,
   renameAutomationSchema,
   saveDraftSchema,
   saveEmailSchema,
@@ -23,6 +24,7 @@ import {
   type CopyEmailInput,
   type CreateAutomationInput,
   type PreflightInput,
+  type PublishAutomationChangesInput,
   type RenameAutomationInput,
   type SaveDraftInput,
   type SaveEmailInput,
@@ -128,6 +130,18 @@ export class AutomationsController {
     const result = await this.activation.activate(m, id, key, body);
     res.status(result.batchId ? 202 : 200);
     return result;
+  }
+
+  @Post(':automationId/changes')
+  @RequirePermission('publication.update')
+  @HttpCode(200)
+  publishChanges(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body({ schema: publishAutomationChangesSchema }) body: PublishAutomationChangesInput,
+  ) {
+    return this.activation.publishChanges(m, id, key, body);
   }
 
   @Post(':automationId/turn-off')

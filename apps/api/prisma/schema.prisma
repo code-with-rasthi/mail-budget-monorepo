@@ -213,6 +213,7 @@ enum AutomationUndoOperation {
   TURN_OFF_FINISH
   TURN_OFF_STOP
   DELETE
+  PUBLISH_CHANGES
 }
 
 enum AutomationUndoStatus {
@@ -1851,6 +1852,7 @@ model AutomationVersion {
   triggerType        String   @map("trigger_type") @db.VarChar(40)
   triggerResourceId  String?  @map("trigger_resource_id") @db.Uuid
   activationMetadata Json?    @map("activation_metadata")
+  inheritedWelcomePolicy Boolean @default(false) @map("inherited_welcome_policy")
   publishedById      String?  @map("published_by_id") @db.Uuid // audit only, no FK
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
@@ -1861,6 +1863,7 @@ model AutomationVersion {
   batches               AutomationBatch[]
   enrollments           AutomationEnrollment[]
   formProofTargets      AutomationFormProofTarget[]
+  emailOverrides        AutomationEmailOverride[]
 
   @@unique([publicationId, automationId, id])
   @@unique([automationId, number])
@@ -1880,6 +1883,7 @@ model AutomationActivationGeneration {
   triggerResourceId String?   @map("trigger_resource_id") @db.Uuid
   openedAt          DateTime  @default(now()) @map("opened_at") @db.Timestamptz(3)
   closedAt           DateTime? @map("closed_at") @db.Timestamptz(3) // null = open for new signals
+  acceptsPinnedAdmissions Boolean @default(false) @map("accepts_pinned_admissions") // closed by a live publish
   draining           Boolean   @default(false) // true when turned off with FINISH
   canceled           Boolean   @default(false) // true when fenced permanently by STOP or delete
   pendingCancelUntil DateTime? @map("pending_cancel_until") @db.Timestamptz(3) // fenced reversibly during the 30s undo window
@@ -1954,10 +1958,28 @@ model AutomationEmailRevision {
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   automation Automation @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction)
+  overrides  AutomationEmailOverride[]
 
   @@unique([publicationId, automationId, stepId, id])
   @@unique([automationId, stepId, revision])
   @@map("automation_email_revisions")
+}
+
+model AutomationEmailOverride {
+  publicationId   String @map("publication_id") @db.Uuid
+  automationId    String @map("automation_id") @db.Uuid
+  versionId       String @map("version_id") @db.Uuid // base graph runs are pinned to
+  stepId          String @map("step_id") @db.VarChar(64)
+  publishRevision Int    @map("publish_revision")
+  emailRevisionId String @map("email_revision_id") @db.Uuid
+
+  version       AutomationVersion       @relation(fields: [publicationId, automationId, versionId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_email_overrides_version_fkey")
+  emailRevision AutomationEmailRevision @relation(fields: [publicationId, automationId, stepId, emailRevisionId], references: [publicationId, automationId, stepId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_email_overrides_email_revision_fkey")
+
+  @@id([publicationId, automationId, versionId, stepId, publishRevision])
+  @@index([publicationId, automationId, publishRevision])
+  @@index([publicationId, automationId, stepId, emailRevisionId])
+  @@map("automation_email_overrides")
 }
 
 /// What a person saw when a check found an automation ready, for a few minutes. Readers are
@@ -1976,6 +1998,7 @@ model AutomationConfirmation {
   queuedDigest         String?  @map("queued_digest") @db.Char(64)
   otherSignupDigest    String?  @map("other_signup_digest") @db.Char(64) // active SIGNUP automations & live versions shown at preflight
   renderDigest         String?  @map("render_digest") @db.Char(64) // publication name, logo and address in the emails
+  changeScopes         Json?    @map("change_scopes")
   eligibleCount        Int?     @map("eligible_count") // signups since lookbackStart; null for other triggers
   alreadyWelcomedCount Int?     @map("already_welcomed_count")
   eligibleDigest       String?  @map("eligible_digest") @db.Char(64)

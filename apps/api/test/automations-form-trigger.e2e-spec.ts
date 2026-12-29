@@ -645,6 +645,44 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
     ).toBe(0);
   });
 
+  it('keeps pre-publish form submissions and verification proofs pinned to the original version', async () => {
+    const live = await activateFormAutomation(pubA, formA, tagA);
+    const event = await createActiveReader(readerEmail('event-before-publish'));
+    const proof = await createActiveReader(readerEmail('proof-before-publish'));
+    const later = await createActiveReader(readerEmail('submission-after-publish'));
+    const submit = (email: string) => submitForm(formA, { f_email: email, f_consent: true, f_note: 'Example' }).expect(201);
+    await submit(proof.email);
+    const { token } = await dispatchLatestNotice(proof.email);
+    await submit(event.email);
+
+    const { body } = await api('get', `/automations/${live.id}`).expect(200);
+    body.graph.steps.find((step: { id: string }) => step.id === 't1').tagId = tagA2;
+    const { body: draft } = await api('put', `/automations/${live.id}/draft`, {
+      expectedRevision: live.revision, graph: body.graph,
+    }).expect(200);
+    const { body: preview } = await api('post', `/automations/${live.id}/preflight`, {
+      expectedRevision: draft.revision, intent: 'PUBLISH_CHANGES',
+    }).expect(200);
+    await api('post', `/automations/${live.id}/changes`, {
+      expectedRevision: draft.revision, confirmationId: preview.confirmationId, scope: 'NEW_ONLY',
+    }, pubA, { 'Idempotency-Key': randomUUID() }).expect(200);
+
+    await confirmToken(token).expect(200);
+    await confirmToken((await dispatchLatestNotice(event.email)).token).expect(200);
+    await submit(later.email);
+    await confirmToken((await dispatchLatestNotice(later.email)).token).expect(200);
+    await admission.runPass(now);
+    await execution.runPass(now);
+    expect(await prisma.subscriberTag.findMany({
+      where: { publicationId: pubA, subscriberId: { in: [proof.id, event.id, later.id] } },
+      select: { subscriberId: true, tagId: true },
+    })).toEqual(expect.arrayContaining([
+      { subscriberId: proof.id, tagId: tagA },
+      { subscriberId: event.id, tagId: tagA },
+      { subscriberId: later.id, tagId: tagA2 },
+    ]));
+  });
+
   it('sends ONE verification notice when two automations share a form and confirms only still-valid targets (Finding 5)', async () => {
     const flow1 = await activateFormAutomation(pubA, formA, tagA);
     const flow2 = await activateFormAutomation(pubA, formA, tagA2);

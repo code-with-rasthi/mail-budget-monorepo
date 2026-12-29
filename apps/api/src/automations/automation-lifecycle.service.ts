@@ -17,7 +17,8 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { contended } from '../segments/segment-errors.js';
 import { runCommand } from './automation-commands.js';
 import { activeSignupAutomations } from './automation-confirmations.js';
-import { invalidateFormProofs, isFormOffReason } from './automation-form-trigger.js';
+import type { FormDefinition } from '../forms/form-rules.js';
+import { formTriggerBinding, invalidateFormProofs, isFormConfirmationReady, isFormOffReason, validateLiveFormBinding } from './automation-form-trigger.js';
 import { estimateDrainLastDueAt } from './automation-drain-estimate.js';
 import { AUTOMATION_SELECT, AutomationDraftsService, requireRevision } from './automation-drafts.service.js';
 import {
@@ -25,10 +26,12 @@ import {
   type TurnOffAutomationInput,
   type UndoAutomationInput,
 } from './automation-lifecycle.schemas.js';
+import { refreshQueuedContent } from './automation-live-changes.js';
+import { freezeVersion, openGeneration, retireGenerationForPublish } from './automation-publishing.js';
 import { cancelOpenSteps, endRunsWithoutConsent } from './automation-reconciliation.js';
 import { lockAutomationRegistryExclusive } from './automation-registry-lock.js';
 import { AUTOMATIONS_CLOCK } from './automations.service.js';
-import { WORKFLOW_DEFAULTS } from './workflow.schemas.js';
+import { WORKFLOW_DEFAULTS, type WorkflowGraph } from './workflow.schemas.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -85,6 +88,42 @@ type UndoSnapshot = {
 };
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+
+export async function createAutomationUndo(
+  tx: Tx,
+  input: {
+    publicationId: string;
+    automationId: string;
+    actorId: string;
+    operation: AutomationUndoOperation;
+    requiredPermissions: Permission[];
+    beforeRevision: number;
+    resultRevision: number;
+    now: Date;
+    expiresAt?: Date;
+    snapshot: UndoSnapshot;
+  },
+) {
+  const token = randomBytes(32).toString('base64url');
+  const expiresAt = input.expiresAt ?? new Date(input.now.getTime() + UNDO_WINDOW_MS);
+  await tx.automationUndo.create({
+    data: {
+      publicationId: input.publicationId,
+      automationId: input.automationId,
+      actorId: input.actorId,
+      tokenHash: hashToken(token),
+      operation: input.operation,
+      requiredPermissions: input.requiredPermissions,
+      beforeRevision: input.beforeRevision,
+      resultRevision: input.resultRevision,
+      snapshot: input.snapshot as unknown as Prisma.InputJsonValue,
+      expiresAt,
+      createdAt: input.now,
+    },
+    select: { id: true },
+  });
+  return { token, operation: input.operation, expiresAt: expiresAt.toISOString() };
+}
 
 /**
  * Permanently finalizes any pending reversible STOP/DELETE cancel on `automationId` and
@@ -208,6 +247,10 @@ export class AutomationLifecycleService implements OnModuleDestroy {
           if (input.mode === 'FINISH') {
             if (row.state !== 'ON') throw apiError(409, 'already_off', 'This automation is already off');
             await finalizePendingCancelsInTx(tx, m.publicationId, row.id, now);
+            await tx.automationActivationGeneration.updateMany({
+              where: { publicationId: m.publicationId, automationId: row.id, acceptsPinnedAdmissions: true },
+              data: { acceptsPinnedAdmissions: false, draining: true },
+            });
 
             const openGen = await tx.automationActivationGeneration.findFirst({
               where: { publicationId: m.publicationId, automationId: row.id, closedAt: null, canceled: false },
@@ -244,7 +287,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
               select: AUTOMATION_SELECT,
             });
 
-            const undo = await this.createUndo(tx, {
+            const undo = await createAutomationUndo(tx, {
               publicationId: m.publicationId,
               automationId: row.id,
               actorId: liveMember.userId,
@@ -303,6 +346,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
               where: { id: gen.id },
               data: {
                 closedAt: gen.closedAt ?? now,
+                acceptsPinnedAdmissions: false,
                 draining: false,
                 canceledAt: now,
                 pendingCancelUntil: expiresAt,
@@ -331,7 +375,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
             row.state === 'ON' && openGen?.triggerType === 'SIGNUP'
               ? await this.captureSignupRouting(tx, m.publicationId, row.id)
               : null;
-          const undo = await this.createUndo(tx, {
+          const undo = await createAutomationUndo(tx, {
             publicationId: m.publicationId,
             automationId: row.id,
             actorId: liveMember.userId,
@@ -435,6 +479,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
               where: { id: gen.id },
               data: {
                 closedAt: gen.closedAt ?? now,
+                acceptsPinnedAdmissions: false,
                 draining: false,
                 canceledAt: now,
                 pendingCancelUntil: expiresAt,
@@ -463,7 +508,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
               : null;
           const undoPerms: Permission[] =
             row.state === 'ON' ? [...TURN_OFF_PERMISSIONS] : [...DELETE_BASE_PERMISSIONS];
-          const undo = await this.createUndo(tx, {
+          const undo = await createAutomationUndo(tx, {
             publicationId: m.publicationId,
             automationId: row.id,
             actorId: liveMember.userId,
@@ -512,7 +557,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
   }
 
   /**
-   * Undoes a recent TURN_OFF_FINISH, TURN_OFF_STOP or DELETE within its 30-second window.
+   * Undoes a recent lifecycle command or live publish within its 30-second window.
    * Bound to actor, publication, automation and revision. Never resends accepted emails,
    * never replays events from the off interval, and never undoes consent changes or edits.
    */
@@ -573,8 +618,9 @@ export class AutomationLifecycleService implements OnModuleDestroy {
 
           if (undoRow.operation === 'DELETE' && row.deletedAt === null)
             throw apiError(409, 'undo_conflict', 'This automation is no longer deleted');
-          if (undoRow.operation !== 'DELETE' && (row.deletedAt !== null || row.state !== 'OFF'))
-            throw apiError(409, 'undo_conflict', 'This automation changed after it was turned off');
+          const liveChanges = undoRow.operation === 'PUBLISH_CHANGES';
+          if (undoRow.operation !== 'DELETE' && (row.deletedAt !== null || row.state !== (liveChanges ? 'ON' : 'OFF')))
+            throw apiError(409, 'undo_conflict', 'This automation changed after that action, so it cannot be undone');
 
           const snapshot = undoRow.snapshot as unknown as UndoSnapshot;
           if (snapshot.state === 'ON' && snapshot.openGeneration?.triggerType === 'SIGNUP') {
@@ -714,28 +760,45 @@ export class AutomationLifecycleService implements OnModuleDestroy {
             });
           }
 
-          // Open a new generation when restoring ON so future events enter cleanly without replaying
-          // old signals or duplicating runs still finishing in prior closed generations.
-          let newGen: { id: string; generation: number; openedAt: Date } | null = null;
-          if (snapshot.state === 'ON' && snapshot.openGeneration) {
-            const lastGen = await tx.automationActivationGeneration.aggregate({
-              where: { automationId: row.id },
-              _max: { generation: true },
+          const automation = { publicationId: m.publicationId, automationId: row.id };
+          const restoredGraph = liveChanges
+            ? (await tx.automationVersion.findFirstOrThrow({
+                where: { ...automation, id: snapshot.liveVersionId! },
+                select: { graph: true },
+              })).graph
+            : null;
+          let restoredForm: { id: string; name: string } | null = null;
+          const binding = restoredGraph && formTriggerBinding(restoredGraph);
+          if (binding) {
+            const form = await tx.form.findFirst({
+              where: { publicationId: m.publicationId, id: binding.formId, isLive: true, pageId: { not: null } },
+              select: { id: true, name: true, currentVersion: { select: { definition: true } } },
             });
-            newGen = await tx.automationActivationGeneration.create({
-              data: {
-                publicationId: m.publicationId,
-                automationId: row.id,
-                generation: (lastGen._max.generation ?? 0) + 1,
-                versionId: snapshot.openGeneration.versionId,
-                triggerType: snapshot.openGeneration.triggerType,
-                triggerResourceId: snapshot.openGeneration.triggerResourceId,
-                openedAt: now,
-                welcomePolicy: snapshot.openGeneration.welcomePolicy,
-              },
-              select: { id: true, generation: true, openedAt: true },
-            });
+            const fields = form?.currentVersion?.definition as FormDefinition | undefined;
+            if (!form || !isFormConfirmationReady(this.config) ||
+                !validateLiveFormBinding(fields, binding.emailFieldId, binding.consentFieldId).ok)
+              throw apiError(409, 'undo_conflict', 'The previous form can no longer start this automation');
+            restoredForm = form;
           }
+
+          const welcomePolicy = snapshot.openGeneration?.welcomePolicy ?? null;
+          let nextVersion = snapshot.openGeneration && {
+            id: snapshot.openGeneration.versionId,
+            triggerType: snapshot.openGeneration.triggerType,
+            triggerResourceId: snapshot.openGeneration.triggerResourceId,
+          };
+          if (restoredGraph) {
+            const overrides = { ...automation, publishRevision: undoRow.resultRevision };
+            const removed = await tx.automationEmailOverride.findMany({ where: overrides });
+            await tx.automationEmailOverride.deleteMany({ where: overrides });
+            await refreshQueuedContent(tx, automation, removed, now);
+            await retireGenerationForPublish(tx, automation, now);
+            nextVersion = await freezeVersion(tx, automation, restoredGraph as unknown as WorkflowGraph, row.revision + 1,
+              liveMember.userId, { audience: 'FUTURE', welcomePolicy, undoOf: undoRow.resultRevision }, welcomePolicy === 'REPLACE');
+          }
+          const newGen = snapshot.state === 'ON' && nextVersion
+            ? await openGeneration(tx, automation, nextVersion, now, welcomePolicy)
+            : null;
 
           const updated = await tx.automation.update({
             where: { id: row.id },
@@ -744,6 +807,12 @@ export class AutomationLifecycleService implements OnModuleDestroy {
               state: snapshot.state,
               offReason: snapshot.offReason,
               drainMode: snapshot.drainMode,
+              ...(restoredGraph && {
+                draftGraph: restoredGraph as Prisma.InputJsonValue,
+                liveVersionId: nextVersion!.id,
+                lastFormId: restoredForm?.id ?? null,
+                lastFormName: restoredForm?.name ?? null,
+              }),
               revision: { increment: 1 },
               updatedById: liveMember.userId,
             },
@@ -1087,6 +1156,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
         OR: [
           { closedAt: null },
           { draining: true },
+          { acceptsPinnedAdmissions: true },
           { enrollments: { some: { status: 'RUNNING' } } },
         ],
       },
@@ -1106,42 +1176,6 @@ export class AutomationLifecycleService implements OnModuleDestroy {
         AND s.status = 'ACTIVE'::"SubscriberStatus"
         AND s.automation_consent_epoch = e.consent_epoch`;
     return row?.count ?? 0;
-  }
-
-  private async createUndo(
-    tx: Tx,
-    input: {
-      publicationId: string;
-      automationId: string;
-      actorId: string;
-      operation: AutomationUndoOperation;
-      requiredPermissions: Permission[];
-      beforeRevision: number;
-      resultRevision: number;
-      now: Date;
-      expiresAt?: Date;
-      snapshot: UndoSnapshot;
-    },
-  ) {
-    const token = randomBytes(32).toString('base64url');
-    const expiresAt = input.expiresAt ?? new Date(input.now.getTime() + UNDO_WINDOW_MS);
-    await tx.automationUndo.create({
-      data: {
-        publicationId: input.publicationId,
-        automationId: input.automationId,
-        actorId: input.actorId,
-        tokenHash: hashToken(token),
-        operation: input.operation,
-        requiredPermissions: input.requiredPermissions,
-        beforeRevision: input.beforeRevision,
-        resultRevision: input.resultRevision,
-        snapshot: input.snapshot as unknown as Prisma.InputJsonValue,
-        expiresAt,
-        createdAt: input.now,
-      },
-      select: { id: true },
-    });
-    return { token, operation: input.operation, expiresAt: expiresAt.toISOString() };
   }
 
   private async acquireLocks(
@@ -1203,6 +1237,7 @@ function formatUndoSummary(
   notRestored: { consentChangedRuns: number; endedDuringWindowRuns: number },
 ): string {
   const parts: string[] = [];
+  if (operation === 'PUBLISH_CHANGES') return 'Previous content restored for future events and eligible unsent emails.';
   if (operation === 'DELETE') {
     parts.push(
       restored.admissionReopened

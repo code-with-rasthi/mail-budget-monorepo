@@ -468,7 +468,7 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
           id: { in: genIds },
           triggerType: 'FORM_SUBMITTED',
           triggerResourceId: claim.formId,
-          closedAt: null,
+          OR: [{ closedAt: null }, { acceptsPinnedAdmissions: true }],
           canceled: false,
           automation: { deletedAt: null, state: 'ON' },
         },
@@ -477,6 +477,7 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
           automationId: true,
           versionId: true,
           generation: true,
+          acceptsPinnedAdmissions: true,
           automation: { select: { liveVersionId: true } },
           version: { select: { graph: true } },
         },
@@ -492,7 +493,7 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
           !gen ||
           gen.automationId !== target.automationId ||
           gen.versionId !== target.versionId ||
-          gen.automation.liveVersionId !== target.versionId
+          (!gen.acceptsPinnedAdmissions && gen.automation.liveVersionId !== target.versionId)
         ) {
           continue;
         }
@@ -786,6 +787,7 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
               generationRef: {
                 select: {
                   closedAt: true,
+                  acceptsPinnedAdmissions: true,
                   canceled: true,
                   triggerType: true,
                   triggerResourceId: true,
@@ -928,6 +930,7 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
         version: { graph: Prisma.JsonValue };
         generationRef: {
           closedAt: Date | null;
+          acceptsPinnedAdmissions: boolean;
           canceled: boolean;
           triggerType: string;
           triggerResourceId: string | null;
@@ -960,9 +963,9 @@ export class AutomationFormNoticeService implements OnModuleDestroy {
       if (target.automation.deletedAt) reason = 'automation_deleted';
       else if (target.generationRef.canceled) reason = 'generation_canceled';
       else if (
-        target.generationRef.closedAt ||
+        (target.generationRef.closedAt && !target.generationRef.acceptsPinnedAdmissions) ||
         target.automation.state !== 'ON' ||
-        target.automation.liveVersionId !== target.versionId ||
+        (!target.generationRef.acceptsPinnedAdmissions && target.automation.liveVersionId !== target.versionId) ||
         target.generationRef.versionId !== target.versionId
       ) {
         reason = 'generation_closed';

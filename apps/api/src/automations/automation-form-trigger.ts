@@ -432,6 +432,10 @@ export async function disableAutomationsForUnavailableForms(
     where: { publicationId: input.publicationId, id: { in: generationIds }, closedAt: null },
     data: { closedAt: now, draining: true },
   });
+  await tx.automationActivationGeneration.updateMany({
+    where: { publicationId: input.publicationId, automationId: { in: affectedGenerations.map((g) => g.automationId) }, acceptsPinnedAdmissions: true },
+    data: { acceptsPinnedAdmissions: false, draining: true },
+  });
 
   const turnedOff: string[] = [];
   for (const gen of affectedGenerations) {
@@ -805,7 +809,7 @@ export async function reconcileUnavailableForms(prisma: PrismaService, now = new
       AND a.id = t.automation_id
       AND t.invalidated_at IS NULL
       AND p.status IN ('QUEUED'::"AutomationFormProofStatus", 'SENT'::"AutomationFormProofStatus")
-      AND (a.deleted_at IS NOT NULL OR a.state <> 'ON'::"AutomationState" OR g.closed_at IS NOT NULL OR g.canceled)`;
+      AND (a.deleted_at IS NOT NULL OR a.state <> 'ON'::"AutomationState" OR (g.closed_at IS NOT NULL AND NOT g.accepts_pinned_admissions) OR g.canceled)`;
 
   // Sweep proofs that expired (30m after send or 1h before dispatch), lost consent, lost their form/page,
   // or have no remaining valid targets.

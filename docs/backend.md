@@ -306,7 +306,7 @@ Email workflows. What exists so far: the catalog, drafts, their emails, copies, 
 
 ### Preflight
 
-`POST /:id/preflight` with `{"expectedRevision":12,"intent":"ACTIVATE"}` checks the saved draft. It renders every email with the real renderer, outside any transaction, and never sends, queues or enrolls. The only thing it saves is a confirmation. One person can check 10 times a minute, then gets 429. `PUBLISH_CHANGES` is a known intent, but gets 422 `intent_unavailable` until automations can be on.
+`POST /:id/preflight` with `{"expectedRevision":12,"intent":"ACTIVATE"}` checks the saved draft. It renders every email with the real renderer, outside any transaction, and never sends, queues or enrolls. The only thing it saves is a confirmation. One person can check 10 times a minute, then gets 429. For an automation that is already on, use `PUBLISH_CHANGES`.
 
 A problem that can be corrected is not an error: the answer is 200 with `ready: false`.
 
@@ -534,6 +534,16 @@ All three commands use `runCommand` (idempotent per actor, publication, operatio
 - **Reactivating after `OFF`** uses the normal preflight and activation flow. Any prior pending `STOP` undo window is finalized immediately under lock so old stopped runs can never resume. `INCLUDE_LAST_30_DAYS` preflight and backfill freeze exclude readers who already entered the automation under the same history and overlap rules as admission. Draining runs from an earlier `FINISH` continue unaffected, and `ONCE` / overlap rules still apply across generations.
 
 Errors: `400 validation_failed` / `idempotency_key_required`, `403 forbidden`, `404 automation_not_found` / `undo_not_found`, `409 not_on` / `already_off` / `version_conflict` / `busy` / `idempotency_mismatch` / `undo_expired` / `undo_already_used` / `undo_conflict`.
+
+### Publishing changes while on
+
+The detail response exposes `PUBLISH_CHANGES` and `allowedChangeScopes` when an automation is on and its draft differs from the live graph. Use `POST /:id/preflight` with `intent: "PUBLISH_CHANGES"` and the saved `expectedRevision`. It runs the usual email and workflow checks and includes `changeScopes` keyed by `NEW_ONLY` and `UNSENT_AND_NEW`. Each scope has `available`, `reason` and `impactedCount`. A ready confirmation records the choices with the actor, draft and live version. The count is a snapshot of readers inside. The command returns the count at the switch, which can change as readers enter, progress or send.
+
+`POST /:id/changes` takes `{ expectedRevision, confirmationId, scope }` and an `Idempotency-Key`. It requires `publication.update` and `posts.publish`, uses the same bounded lock wait as activation, and returns the live version, new revision, `impactedCount` and `undo`. Retry a lost response with the same key. A signup routing change checks the legacy welcome conflict and can require `welcomePolicy: "REPLACE" | "BOTH"`. Publishing does not backfill earlier signups. An edit that keeps the same signup routing carries its welcome policy forward without canceling queued welcomes.
+
+- **`NEW_ONLY`** sends future events to the new version. Existing runs and already captured signals, batches and form submissions keep their version. A later signal for the same reader waits for a pending signal from before the switch. Removing a step uses this scope. Past executions and deliveries still count under the removed step's ID.
+- **`UNSENT_AND_NEW`** applies the edited email steps to compatible earlier versions. The trigger, audience, re-entry, step IDs, waits and paths must match. A structural edit returns `409 scope_not_allowed` and can be published with `NEW_ONLY`. The count includes readers who can still reach a changed email, including both paths of an undecided check. The final gate chooses the latest applicable email revision. A stale render claim is given back and rendered again. Content holds on updated emails retry immediately. The handoff keeps its revision through any retry after a confirmed provider refusal. If the worker knows the first handoff never started, the next claim can pick up the change.
+- **Undo** uses the existing route within 30 seconds and requires the same actor and revision. It opens a new published version using the previous graph and removes only the overrides introduced by that publish. Readers and signals that entered during the window keep the version they received. Undo leaves send history and the legacy welcome setting intact.
 
 ### Segment and payment triggers
 

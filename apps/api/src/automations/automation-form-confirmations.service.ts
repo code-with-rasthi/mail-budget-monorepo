@@ -107,6 +107,7 @@ export class AutomationFormConfirmationsService {
               generationRef: {
                 select: {
                   closedAt: true,
+                  acceptsPinnedAdmissions: true,
                   canceled: true,
                   triggerType: true,
                   triggerResourceId: true,
@@ -171,9 +172,9 @@ export class AutomationFormConfirmationsService {
         if (target.automation.deletedAt) reason = 'automation_deleted';
         else if (target.generationRef.canceled) reason = 'generation_canceled';
         else if (
-          target.generationRef.closedAt ||
+          (target.generationRef.closedAt && !target.generationRef.acceptsPinnedAdmissions) ||
           target.automation.state !== 'ON' ||
-          target.automation.liveVersionId !== target.versionId ||
+          (!target.generationRef.acceptsPinnedAdmissions && target.automation.liveVersionId !== target.versionId) ||
           target.generationRef.versionId !== target.versionId
         ) {
           reason = 'generation_closed';
