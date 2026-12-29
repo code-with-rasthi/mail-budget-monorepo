@@ -10,6 +10,7 @@ import {
   type SubscriberStatus,
 } from '../generated/prisma/client.js';
 import { lockPublication } from '../members/members.service.js';
+import { isPaymentProblemUnresolved } from '../payments/payment-problem.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { blockedEmailsQuery } from '../subscribers/do-not-send.js';
 import { completeAutomationBatchIfDrained } from './automation-audience.js';
@@ -38,11 +39,25 @@ type Entry = {
   generationId: string;
   generation: number;
 };
-type Signal = Entry & { eventKey: string; subscriberId: string; consentEpoch: number; occurredAt: Date; attempts: number };
+type Signal = Entry & {
+  sourceKind: string;
+  eventKey: string;
+  subscriberId: string;
+  consentEpoch: number;
+  occurredAt: Date;
+  context: Prisma.JsonValue;
+  attempts: number;
+};
 type Batch = Entry & { kind: AutomationBatchKind; createdAt: Date };
 type Reader = { id: string; email: string; status: SubscriberStatus; currentEpoch: number };
 /** `consentEpoch` is the one captured with the event. */
-type Candidate = Reader & { consentEpoch: number; eventKey: string; occurredAt: Date };
+type Candidate = Reader & {
+  consentEpoch: number;
+  eventKey: string;
+  occurredAt: Date;
+  sourceKind?: string;
+  context?: Prisma.JsonValue;
+};
 type Member = Reader & { consentEpoch: number; createdAt: Date; attempts: number };
 type Admitted = { enrollmentId: string } | { skipReason: string };
 
@@ -139,8 +154,9 @@ export class AutomationAdmissionService implements OnModuleDestroy {
           leased_until = ${new Date(now.getTime() + LEASE_MS)},
           attempts = x.attempts + 1
       WHERE x.id = ANY(ARRAY(SELECT id FROM due ORDER BY turn, available_at, id LIMIT ${SIGNALS_PER_PASS}))
-      RETURNING ${ENTRY_COLUMNS}, x.event_key AS "eventKey", x.subscriber_id AS "subscriberId",
-        x.consent_epoch AS "consentEpoch", x.occurred_at AS "occurredAt", x.attempts`;
+      RETURNING ${ENTRY_COLUMNS}, x.source_kind AS "sourceKind", x.event_key AS "eventKey",
+        x.subscriber_id AS "subscriberId", x.consent_epoch AS "consentEpoch",
+        x.occurred_at AS "occurredAt", x.context, x.attempts`;
   }
 
   private async admitSignal(signal: Signal, leaseToken: string, now: Date) {
@@ -164,8 +180,14 @@ export class AutomationAdmissionService implements OnModuleDestroy {
         // Deleted with its reader, or another worker took it over.
         if (!reader || !locked) return;
 
-        const { consentEpoch, eventKey, occurredAt } = signal;
-        const admitted = await this.admit(tx, signal, 'SIGNAL', [{ ...reader, consentEpoch, eventKey, occurredAt }], now);
+        const { sourceKind, consentEpoch, eventKey, occurredAt, context } = signal;
+        const admitted = await this.admit(
+          tx,
+          signal,
+          'SIGNAL',
+          [{ ...reader, sourceKind, consentEpoch, eventKey, occurredAt, context }],
+          now,
+        );
         const result = admitted.get(reader.id)!;
         await tx.automationSignal.update({
           where: { id: signal.id },
@@ -377,6 +399,19 @@ export class AutomationAdmissionService implements OnModuleDestroy {
       (run.consentEpoch === reader.consentEpoch &&
         run.occurredAt <= reader.occurredAt &&
         (!run.endedAt || reader.occurredAt < run.endedAt));
+    const resolvedPaymentProblem = new Set<string>();
+    for (const reader of candidates) {
+      if (reader.sourceKind !== 'PAYMENT_PROBLEM') continue;
+      const paymentId =
+        reader.context && typeof reader.context === 'object' && !Array.isArray(reader.context)
+          ? (reader.context as { paymentId?: unknown }).paymentId
+          : null;
+      const stillOpen =
+        typeof paymentId === 'string' &&
+        (await isPaymentProblemUnresolved(tx, { publicationId, subscriberId: reader.id, paymentId }));
+      if (!stillOpen) resolvedPaymentProblem.add(reader.id);
+    }
+
     const skipReason = (reader: Candidate) => {
       const runs = history.get(reader.id) ?? [];
       if (closed) return closed;
@@ -384,6 +419,7 @@ export class AutomationAdmissionService implements OnModuleDestroy {
       if (reader.currentEpoch !== reader.consentEpoch) return 'consent_changed';
       if (blocked.has(reader.email)) return 'do_not_send';
       if (inAudience && !inAudience.has(reader.id)) return 'not_in_segment';
+      if (resolvedPaymentProblem.has(reader.id)) return 'payment_problem_resolved';
       if (runs.some((run) => run.eventKey === reader.eventKey)) return 'duplicate_event';
       if (once && runs.length) return 'already_enrolled';
       if (runs.some((run) => overlaps(run, reader))) return 'already_inside';

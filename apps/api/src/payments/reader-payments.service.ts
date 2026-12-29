@@ -1,9 +1,13 @@
 import { Injectable } from '@nestjs/common';
+import { lockAutomationRegistryShared } from '../automations/automation-registry-lock.js';
+import { recordSignals } from '../automations/automation-signals.js';
 import type { BillingPeriod, Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { isFailedCardInvoice, paymentProblemSignalEvent } from './payment-problem.js';
 import { historyQuery, overviewQuery, type HistoryItem, type OverviewRow } from './payment-reports.js';
 import type { PaymentHistoryQuery } from './payments.schemas.js';
 import type { PaymentState } from './reader-payment-state.js';
+import { lockSubscriberRow } from './reader-subscriptions.service.js';
 import { StripeGateway, type StripeWebhookEvent } from './stripe-gateway.js';
 
 /** Keeps our copy of readers' Stripe invoices equal to what Stripe says. Never touches subscriber tier. */
@@ -65,7 +69,7 @@ export class ReaderPaymentsService {
   async sync(stripeAccountId: string, stripeSubscriptionId: string) {
     const subscription = await this.prisma.readerSubscription.findUnique({
       where: { stripeSubscriptionId },
-      select: { id: true, publicationId: true, stripeAccountId: true, billingPeriod: true },
+      select: { id: true, publicationId: true, subscriberId: true, stripeAccountId: true, billingPeriod: true },
     });
     // Only subscriptions we sold, on the account we sold them on. An invoice event can arrive
     // before checkout.session.completed creates the row; that later message syncs payments.
@@ -77,34 +81,78 @@ export class ReaderPaymentsService {
   }
 
   private async save(
-    subscription: { id: string; publicationId: string; billingPeriod: BillingPeriod },
+    subscription: { id: string; publicationId: string; subscriberId: string | null; billingPeriod: BillingPeriod },
     payments: PaymentState[],
     askedAt: Date,
   ) {
     await this.prisma.$transaction(async (tx) => {
+      await lockAutomationRegistryShared(tx, subscription.publicationId);
+      const subscriber = subscription.subscriberId
+        ? await lockSubscriberRow(tx, subscription.subscriberId)
+        : null;
+
       // Serializes writes for this subscription and rejects answers older than one already saved.
-      const { count } = await tx.readerSubscription.updateMany({
+      const [lockedSub] = await tx.readerSubscription.updateManyAndReturn({
         where: { id: subscription.id, OR: [{ paymentsCheckedAt: null }, { paymentsCheckedAt: { lt: askedAt } }] },
         data: { paymentsCheckedAt: askedAt },
+        select: { id: true, status: true, subscriberId: true },
       });
-      if (count === 0) return;
+      if (!lockedSub) return;
 
+      const existingRows = await tx.readerPayment.findMany({
+        where: { subscriptionId: subscription.id },
+        select: { id: true, stripeInvoiceId: true, status: true, attemptCount: true },
+      });
+      const existingByStripeId = new Map(existingRows.map((row) => [row.stripeInvoiceId, row]));
+
+      const newlyFailedIds: string[] = [];
       const toInsert: Prisma.ReaderPaymentCreateManyInput[] = [];
       for (const { stripeInvoiceId, billingPeriod, ...rest } of payments) {
         const data = { ...rest, checkedAt: askedAt };
-        const { count: updated } = await tx.readerPayment.updateMany({
-          where: { stripeInvoiceId, subscriptionId: subscription.id },
-          data,
-        });
-        // Never insert a $0 or never-seen voided invoice; saved ones were updated above.
-        if (updated === 0 && rest.amountCents > 0 && rest.status !== 'VOID') {
+        const before = existingByStripeId.get(stripeInvoiceId);
+        if (before) {
+          const { count: updated } = await tx.readerPayment.updateMany({
+            where: { id: before.id },
+            data,
+          });
+          if (updated > 0 && !isFailedCardInvoice(before) && isFailedCardInvoice(rest)) {
+            newlyFailedIds.push(before.id);
+          }
+        } else if (rest.amountCents > 0 && rest.status !== 'VOID') {
+          // Never insert a $0 or never-seen voided invoice; saved ones were updated above.
           toInsert.push({
             ...data, publicationId: subscription.publicationId, subscriptionId: subscription.id,
             stripeInvoiceId, billingPeriod: billingPeriod ?? subscription.billingPeriod,
           });
         }
       }
-      if (toInsert.length) await tx.readerPayment.createMany({ data: toInsert, skipDuplicates: true });
+      if (toInsert.length) {
+        const created = await tx.readerPayment.createManyAndReturn({
+          data: toInsert,
+          skipDuplicates: true,
+          select: { id: true, status: true, attemptCount: true },
+        });
+        for (const row of created) {
+          if (isFailedCardInvoice(row)) newlyFailedIds.push(row.id);
+        }
+      }
+
+      if (
+        newlyFailedIds.length &&
+        lockedSub.status === 'PAST_DUE' &&
+        lockedSub.subscriberId &&
+        subscriber &&
+        subscriber.status === 'ACTIVE'
+      ) {
+        await recordSignals(tx, {
+          publicationId: subscription.publicationId,
+          triggerType: 'PAYMENT_PROBLEM',
+          triggerResourceId: null,
+          events: newlyFailedIds.map((paymentId) =>
+            paymentProblemSignalEvent(paymentId, subscriber, askedAt),
+          ),
+        });
+      }
     });
   }
 }
