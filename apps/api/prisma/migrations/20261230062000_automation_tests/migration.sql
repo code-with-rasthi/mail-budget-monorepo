@@ -28,8 +28,10 @@ CREATE TABLE "automation_test_messages" (
     "step_id" VARCHAR(64) NOT NULL,
     "email_revision_id" UUID NOT NULL,
     "email" TEXT NOT NULL,
+    "own_address_at_request" BOOLEAN NOT NULL DEFAULT false,
     "due_at" TIMESTAMPTZ(3) NOT NULL,
     "state" "AutomationDeliveryState" NOT NULL DEFAULT 'QUEUED',
+    "handover_token" UUID,
     "failure" VARCHAR(64),
     "sent_at" TIMESTAMPTZ(3),
 

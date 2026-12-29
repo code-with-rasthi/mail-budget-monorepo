@@ -47,10 +47,12 @@ const renderer = {
 };
 
 type Flow = { id: string; revision: number; graph: WorkflowGraph };
+type Job = { id: string; leaseToken: string };
 type Internals = {
-  claim: (now: Date) => Promise<{ id: string } | undefined>;
-  process: (job: object, clock: () => Date) => Promise<void>;
-  gate: (tx: unknown, job: object, message: object, clock: () => Date) => Promise<object | null>;
+  claim: (now: Date) => Promise<Job | undefined>;
+  process: (job: Job, clock: () => Date) => Promise<void>;
+  gate: (tx: unknown, job: Job, message: object, clock: () => Date) => Promise<object | null>;
+  settle: (job: Job, messageId: string, phase: string, result: object, clock: () => Date) => Promise<void>;
 };
 
 describe('Automation test emails (e2e)', () => {
@@ -346,6 +348,23 @@ describe('Automation test emails (e2e)', () => {
       expect(await prisma.automationTestRun.count({ where: { publicationId: pub } })).toBe(0);
     });
 
+    it.each(['start', 'replay'])('returns busy for a blocked %s and accepts the same key after the lock is released', async (operation) => {
+      const f = await oneEmail();
+      const key = randomUUID();
+      const send = () => start(f, undefined, 'NOW', { key });
+      const original = operation === 'replay' ? (await send().expect(202)).body : null;
+      const response = await prisma.$transaction(async (tx) => {
+        await lockPublication(tx, pub);
+        return await send().timeout(6_000);
+      }, { timeout: 8_000 });
+      expect(response.status).toBe(409);
+      expect(response.body.code).toBe('busy');
+      expect(await prisma.automationTestRun.count({ where: { publicationId: pub } })).toBe(original ? 1 : 0);
+      const retry = await send().expect(202);
+      if (original) expect(retry.body).toEqual(original);
+      expect(await prisma.automationTestRun.count({ where: { publicationId: pub } })).toBe(1);
+    });
+
     it('replays the stored answer after email sending is turned off', async () => {
       const f = await oneEmail();
       const key = randomUUID();
@@ -369,6 +388,26 @@ describe('Automation test emails (e2e)', () => {
 
   describe('limits', () => {
     const friends = Array.from({ length: 5 }, (_, i) => at(`friend${i}`));
+
+    it.each(['too_many_tests', 'address_blocked'])(
+      'keeps a formerly unverified recipient subject to %s after verification',
+      async (failure) => {
+        const f = await oneEmail();
+        const where = { id: owner.id };
+        const email = at('owner');
+        await prisma.user.update({ where, data: { emailVerifiedAt: null } });
+        const id = await started(f);
+        if (failure === 'too_many_tests') {
+          await used(20, email);
+        } else {
+          await prisma.subscriber.create({ data: { publicationId: pub, email, status: 'SUPPRESSED' } });
+        }
+        await prisma.user.update({ where, data: { emailVerifiedAt: T0 } });
+        await drain();
+        expect(await outcomes(id)).toEqual([`FAILED ${failure}`]);
+        expect(mailbox.mails).toHaveLength(0);
+      },
+    );
 
     it('counts all planned emails to other people before it starts', async () => {
       const f = await flow();
@@ -519,7 +558,7 @@ describe('Automation test emails (e2e)', () => {
       expect(await outcomes(id)).toEqual(['ACCEPTED', 'ACCEPTED', 'QUEUED']);
     });
 
-    it('does not hand over once the final gate is 30 seconds old', async () => {
+    it.each([30_000, 3 * MINUTE])('fails a known non-send after a %i ms handoff delay', async (delay) => {
       const f = await oneEmail();
       const id = await started(f);
       const service = worker();
@@ -527,12 +566,52 @@ describe('Automation test emails (e2e)', () => {
       const gate = internals.gate.bind(internals);
       vi.spyOn(internals, 'gate').mockImplementation(async (...args) => {
         const result = await gate(...args);
-        now = later(30_000);
+        now = later(delay);
         return result;
       });
       await service.work();
       expect(mailbox.mails).toHaveLength(0);
       expect(await outcomes(id)).toEqual(['FAILED not_prepared']);
+      await drain(now);
+      expect(await outcomes(id)).toEqual(['FAILED not_prepared']);
+      expect(mailbox.mails).toHaveLength(0);
+      expect((await progress(f, id)).finished).toBe(true);
+    });
+
+    it('settles a recovered non-send without advancing the replacement worker’s run', async () => {
+      const f = await flow();
+      const id = await started(f);
+      const stale = worker();
+      const internals = inside(stale);
+      const gate = internals.gate.bind(internals);
+      const settle = internals.settle.bind(internals);
+      const replacement = worker();
+      const run = () => prisma.automationTestRun.findUniqueOrThrow({ where: { id } });
+      let recovered: string[] | undefined;
+      let replacementJob: Job | undefined;
+      let replacementRun: Awaited<ReturnType<typeof run>> | undefined;
+      vi.spyOn(internals, 'gate').mockImplementation(async (...args) => {
+        const result = await gate(...args);
+        now = later(3 * MINUTE);
+        return result;
+      });
+      vi.spyOn(internals, 'settle').mockImplementation(async (...args) => {
+        await replacement.work();
+        recovered = await outcomes(id);
+        replacementJob = await inside(replacement).claim(now);
+        replacementRun = await run();
+        return settle(...args);
+      });
+      await stale.work();
+      expect(recovered).toEqual(['UNKNOWN send_unknown', 'ACCEPTED', 'QUEUED']);
+      expect(replacementJob).toMatchObject({ id, leaseToken: expect.any(String) });
+      expect(replacementRun?.leaseToken).toBe(replacementJob!.leaseToken);
+      expect(await run()).toEqual(replacementRun);
+      expect(await outcomes(id)).toEqual(['FAILED not_prepared', 'ACCEPTED', 'QUEUED']);
+      await inside(replacement).process(replacementJob!, () => now);
+      await drain(now);
+      expect(await outcomes(id)).toEqual(['FAILED not_prepared', 'ACCEPTED', 'ACCEPTED']);
+      expect(sent().map((m) => m.subject)).toEqual((await subjects(f)).slice(1));
     });
 
     it('cannot recover a SENDING message from a newer lease', async () => {
@@ -552,12 +631,17 @@ describe('Automation test emails (e2e)', () => {
     it('cannot fail a queued message when a render finishes after its lease', async () => {
       const f = await oneEmail();
       const id = await started(f);
+      let replacement: Job | undefined;
       duringRender = async () => {
         now = later(2 * MINUTE);
-        expect(await inside(worker()).claim(now)).toBeDefined();
+        replacement = await inside(worker()).claim(now);
         throw new RenderError('late');
       };
       await worker().work();
+      expect(replacement).toMatchObject({ id, leaseToken: expect.any(String) });
+      expect(await prisma.automationTestRun.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        leaseToken: replacement!.leaseToken, leasedUntil: later(4 * MINUTE),
+      });
       expect(await outcomes(id)).toEqual(['QUEUED']);
     });
 
@@ -626,7 +710,7 @@ describe('Automation test emails (e2e)', () => {
 
     it('never send again without a clear answer, and hide the provider’s words', async () => {
       const f = await flow();
-      const id = await started(f);
+      const id = await started(f, [at('ses')]);
       const service = worker();
       mailbox.failNext(new MailTimeoutError('request', 1000, 'secret'));
       await service.work(T0);
@@ -639,7 +723,13 @@ describe('Automation test emails (e2e)', () => {
       expect(await outcomes(id)).toEqual(['UNKNOWN send_unknown', 'UNKNOWN send_unknown', 'FAILED send_failed']);
       const view = await progress(f, id);
       expect(view).toMatchObject({ finished: true, sent: 0, notSent: 3 });
-      expect(JSON.stringify(view)).not.toMatch(/secret|ses/i);
+      const failures = view.messages.map(({ failure }: { failure: unknown }) => failure);
+      expect(failures).toEqual([
+        { code: 'send_unknown', message: expect.any(String) },
+        { code: 'send_unknown', message: expect.any(String) },
+        { code: 'send_failed', message: expect.any(String) },
+      ]);
+      expect(JSON.stringify(failures)).not.toMatch(/secret|ses/i);
     });
 
     it('try again when the web app is down, and give up in the end', async () => {

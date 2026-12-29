@@ -51,10 +51,9 @@ const TEST_FAILURES = {
 type TestFailure = keyof typeof TEST_FAILURES;
 type Result = { state: AutomationDeliveryState; failure: TestFailure | null };
 const UNKNOWN = { state: 'UNKNOWN', failure: 'send_unknown' } as const;
-const FROM: Record<'preparation' | 'handover' | 'provider', AutomationDeliveryState[]> = {
+const FROM: Record<'preparation' | 'handover', AutomationDeliveryState[]> = {
   preparation: ['QUEUED'],
-  handover: ['SENDING'],
-  provider: ['SENDING', 'UNKNOWN'],
+  handover: ['SENDING', 'UNKNOWN'],
 };
 const ACCOUNT_ADDRESS = { email: true, emailVerifiedAt: true } as const;
 
@@ -127,7 +126,7 @@ export class AutomationTestsService implements OnModuleDestroy {
       await this.requireReady(publicationId, automationId, expectedRevision);
     }
 
-    let others: string[];
+    let ownAddress: string | null;
     return runCommand(
       this.prisma,
       m,
@@ -135,12 +134,13 @@ export class AutomationTestsService implements OnModuleDestroy {
         operation: 'TEST',
         key,
         request: { automationId: automationId.toLowerCase(), ...input },
+        lockTimeoutMs: 3_000,
         authorize: async (tx) => {
           await lockPublication(tx, publicationId);
           const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: ACCOUNT_ADDRESS });
-          others = to.filter((address) => address !== verifiedAddress(user));
+          ownAddress = verifiedAddress(user);
           const member = await requireMembership(tx, publicationId, userId, 'publication.update');
-          if (others.length && !hasPermission(member.role, 'posts.publish'))
+          if (to.some((address) => address !== ownAddress) && !hasPermission(member.role, 'posts.publish'))
             throw apiError(403, 'forbidden', 'Your role in this publication does not allow this');
           return member;
         },
@@ -154,11 +154,12 @@ export class AutomationTestsService implements OnModuleDestroy {
         const { timezone } = await tx.publication.findUniqueOrThrow({ where: { id: publicationId }, select: { timezone: true } });
         const now = this.clock();
         const emails = testSchedule(graph, now, { skipWaits: timing === 'NOW', publicationTimezone: timezone });
+        const others = to.filter((address) => address !== ownAddress);
         const refusal = await refuseTests(tx, publicationId, emails.flatMap(({ dueAt }) => others.map((address) => ({ email: address, at: dueAt }))), now);
         if (refusal) throw apiError(refusal.status, refusal.code, refusal.message);
 
         const messages = emails.flatMap(({ stepId, emailRevisionId, dueAt }) =>
-          to.map((address) => ({ stepId, emailRevisionId: emailRevisionId!, dueAt, email: address })),
+          to.map((email) => ({ stepId, emailRevisionId: emailRevisionId!, dueAt, email, ownAddressAtRequest: email === ownAddress })),
         );
         const dueTimes = emails.map(({ dueAt }) => dueAt.getTime());
         const run = await tx.automationTestRun.create({
@@ -303,7 +304,7 @@ export class AutomationTestsService implements OnModuleDestroy {
       const next = await tx.automationTestMessage.findFirst({
         where: { runId: job.id, state: 'QUEUED' },
         orderBy: [{ dueAt: 'asc' }, { position: 'asc' }],
-        select: { id: true, email: true, dueAt: true, emailRevision: { select: { subject: true, design: true } } },
+        select: { id: true, email: true, ownAddressAtRequest: true, dueAt: true, emailRevision: { select: { subject: true, design: true } } },
       });
       const now = clock();
       if (!next || next.dueAt > now) return this.advance(tx, job, now);
@@ -342,11 +343,11 @@ export class AutomationTestsService implements OnModuleDestroy {
       if (err !== signal.reason) throw err;
       // Even a transport that stalls after aborting must give up its turn.
       void delivery
-        .then((late) => this.settle(job, message.id, 'provider', late, clock))
+        .then((late) => this.settle(job, message.id, 'handover', late, clock))
         .catch((error: unknown) => this.logger.warn(`Automation test ${job.id}: ${errorName(error)}`));
       result = UNKNOWN;
     }
-    await this.settle(job, message.id, 'provider', result, clock);
+    await this.settle(job, message.id, 'handover', result, clock);
   }
 
   private async handOver(job: Job, message: ReturnType<typeof testMessage>, signal: AbortSignal): Promise<Result> {
@@ -370,7 +371,7 @@ export class AutomationTestsService implements OnModuleDestroy {
   }
 
   /** Checks everything again, counts the email and marks it SENDING. Null when it doesn't go out. */
-  private async gate(tx: Tx, job: Job, message: { id: string; email: string }, clock: () => Date) {
+  private async gate(tx: Tx, job: Job, message: { id: string; email: string; ownAddressAtRequest: boolean }, clock: () => Date) {
     const { publicationId, requesterId } = job;
     await lockPublication(tx, publicationId); // the quota, the team and deleting an automation wait for it
     const lease = await this.lockLease(tx, job, clock);
@@ -380,7 +381,7 @@ export class AutomationTestsService implements OnModuleDestroy {
       select: { role: true, user: { select: { ...ACCOUNT_ADDRESS, name: true } } },
     });
     if (lease <= clock()) return null;
-    const own = member && verifiedAddress(member.user) === message.email;
+    const own = member && message.ownAddressAtRequest && verifiedAddress(member.user) === message.email;
     if (!member || !hasPermission(member.role, 'publication.update') || !(own || hasPermission(member.role, 'posts.publish'))) {
       await stopTests(tx, { id: job.id }, 'access_lost', clock());
       return null;
@@ -399,7 +400,7 @@ export class AutomationTestsService implements OnModuleDestroy {
     const claimedAt = clock();
     if (lease <= claimedAt) return null;
     if (!own) await tx.testEmail.create({ data: { publicationId, userId: requesterId, email: message.email, createdAt: claimedAt } });
-    await tx.automationTestMessage.update({ where: { id: message.id }, data: { state: 'SENDING' } });
+    await tx.automationTestMessage.update({ where: { id: message.id }, data: { state: 'SENDING', handoverToken: job.leaseToken } });
     await tx.automationTestRun.update({ where: { id: job.id }, data: { attempts: 0, leasedUntil: new Date(claimedAt.getTime() + LEASE_MS) } });
     return { sender, claimedAt, name: own ? member.user.name : null };
   }
@@ -413,10 +414,13 @@ export class AutomationTestsService implements OnModuleDestroy {
   ) {
     await this.prisma.$transaction(async (tx) => {
       const mine = await this.lockLease(tx, job, clock);
-      if (!mine && phase !== 'provider') return;
+      if (!mine && phase === 'preparation') return;
       const now = clock();
       const { count } = await tx.automationTestMessage.updateMany({
-        where: { runId: job.id, id: messageId, state: { in: FROM[phase] } },
+        where: {
+          runId: job.id, id: messageId, state: { in: FROM[phase] },
+          handoverToken: phase === 'handover' ? job.leaseToken : null,
+        },
         data: { ...result, sentAt: result.state === 'ACCEPTED' ? now : null },
       });
       if (mine && count) await this.advance(tx, job, now);

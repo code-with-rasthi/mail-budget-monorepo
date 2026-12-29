@@ -2033,8 +2033,10 @@ model AutomationTestMessage {
   stepId          String                  @map("step_id") @db.VarChar(64)
   emailRevisionId String                  @map("email_revision_id") @db.Uuid
   email           String
+  ownAddressAtRequest Boolean             @default(false) @map("own_address_at_request")
   dueAt           DateTime                @map("due_at") @db.Timestamptz(3)
   state           AutomationDeliveryState @default(QUEUED)
+  handoverToken   String?                 @map("handover_token") @db.Uuid
   failure         String?                 @db.VarChar(64) // a code, see TEST_FAILURES
   sentAt          DateTime?               @map("sent_at") @db.Timestamptz(3)
 
