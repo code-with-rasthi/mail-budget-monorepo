@@ -394,6 +394,7 @@ describe('Automation dashboard summary and results (e2e)', () => {
           opened: null,
           openedUnavailableReason: 'no_deliveries',
           openedPrevious: null,
+          openedPreviousUnavailableReason: 'no_deliveries',
           openedDeltaPp: null,
           newsletterOpened: null,
           newsletterOpenedUnavailableReason: 'no_deliveries',
@@ -424,9 +425,11 @@ describe('Automation dashboard summary and results (e2e)', () => {
         completedThisMonth: null,
         allEmailsFinished: null,
         opened: null,
-        openedUnavailableReason: 'draft',
+        openRate: null,
+        openRateUnavailableReason: 'draft',
         clicked: null,
-        clickedUnavailableReason: 'draft',
+        clickRate: null,
+        clickRateUnavailableReason: 'draft',
         newsletterBenchmark: {
           openRate: null,
           openRateUnavailableReason: 'draft',
@@ -473,10 +476,12 @@ describe('Automation dashboard summary and results (e2e)', () => {
         allEmailsFinished: 0,
         accepted: 0,
         delivered: 0,
-        opened: null,
-        openedUnavailableReason: 'no_deliveries',
-        clicked: null,
-        clickedUnavailableReason: 'no_deliveries',
+        opened: 0,
+        openRate: null,
+        openRateUnavailableReason: 'no_deliveries',
+        clicked: 0,
+        clickRate: null,
+        clickRateUnavailableReason: 'no_deliveries',
         newsletterBenchmark: {
           openRate: null,
           openRateUnavailableReason: 'no_deliveries',
@@ -536,6 +541,10 @@ describe('Automation dashboard summary and results (e2e)', () => {
     // Member can read list and results
     await api(pubA, 'get', '/automations', undefined, memberCookie).expect(200);
     await api(pubA, 'get', `/automations/${flowA.automationId}/results`, undefined, memberCookie).expect(200);
+
+    // Pub B has its own
+    const { body: listB } = await api(pubB, 'get', '/automations').expect(200);
+    expect(listB.summary.metrics).toMatchObject({ sent: 1, opened: 100, newsletterOpened: 100, insideNow: 0 });
 
     // Pub A sees zero of Pub B's sends/newsletters and 404 for Pub B's automation ID
     const { body: listA } = await api(pubA, 'get', '/automations').expect(200);
@@ -813,7 +822,7 @@ describe('Automation dashboard summary and results (e2e)', () => {
     // Detail, list, and results all agree on shared counts
     expect(detail.metrics.inside).toBe(results.summary.insideNow);
     expect(detail.metrics.completed).toBe(results.summary.completed);
-    expect(list.items[0].metrics.openRate).toBe(results.summary.opened);
+    expect(list.items[0].metrics.openRate).toBe(results.summary.openRate);
 
     expect(results.summary).toMatchObject({
       insideNow: 1,
@@ -823,10 +832,14 @@ describe('Automation dashboard summary and results (e2e)', () => {
       completedMonthDelta: 2,
       accepted: 9,
       delivered: 8,
-      opened: 50,
-      openedUnavailableReason: null,
-      clicked: 12.5,
-      clickedUnavailableReason: null,
+      opened: 4,
+      openEligibleDelivered: 8,
+      openRate: 50,
+      openRateUnavailableReason: null,
+      clicked: 1,
+      clickEligibleDelivered: 8,
+      clickRate: 12.5,
+      clickRateUnavailableReason: null,
     });
     expect(results.weakestStep).toEqual({
       stepId: 'email_2',
@@ -1010,8 +1023,12 @@ describe('Automation dashboard summary and results (e2e)', () => {
     expect(results.summary).toMatchObject({
       accepted: 6,
       delivered: 6,
-      opened: 50,
-      clicked: 75,
+      opened: 1,
+      openEligibleDelivered: 2,
+      openRate: 50,
+      clicked: 3,
+      clickEligibleDelivered: 4,
+      clickRate: 75,
     });
     // Only ONE editable step (email_3) has tracked open deliveries -> no weakestStep!
     expect(results.weakestStep).toBeNull();
@@ -1184,9 +1201,9 @@ describe('Automation dashboard summary and results (e2e)', () => {
       dispatchConfig,
       app.get(PublicationMailService),
       app.get(AutomationReadinessService),
-      () => new Date('2026-06-03T10:00:00Z'),
+      () => now,
     );
-    expect(await sender.work(new Date('2026-06-03T10:00:00Z'))).toBe(true);
+    while (await sender.work(now)); // it may find emails of other publications first
     const sentR2 = await prisma.automationDelivery.findUniqueOrThrow({ where: { id: queuedR2.id } });
     expect(sentR2.state).toBe('ACCEPTED');
     expect(sentR2.emailRevisionId).toBe(e1Rev2Id);
@@ -1196,16 +1213,16 @@ describe('Automation dashboard summary and results (e2e)', () => {
         type: 'DELIVERED',
         url: null,
         sentAt: sentR2.acceptedAt!,
-        occurredAt: new Date('2026-06-03T10:01:00Z'),
-        receivedAt: new Date('2026-06-03T10:01:01Z'),
+        occurredAt: new Date('2026-06-15T12:01:00Z'),
+        receivedAt: new Date('2026-06-15T12:01:01Z'),
       });
       await recordFeedback(tx, sentR2.id, {
         messageId: sentR2.messageId!,
         type: 'OPENED',
         url: null,
         sentAt: sentR2.acceptedAt!,
-        occurredAt: new Date('2026-06-03T10:05:00Z'),
-        receivedAt: new Date('2026-06-03T10:05:01Z'),
+        occurredAt: new Date('2026-06-15T12:05:00Z'),
+        receivedAt: new Date('2026-06-15T12:05:01Z'),
       });
     });
 
@@ -1644,13 +1661,14 @@ describe('Automation dashboard summary and results (e2e)', () => {
     expect((await api(pubId, 'get', `/automations/${flow.automationId}/results`).expect(200)).body.summary).toMatchObject({
       completed: 2,
       accepted: 2,
-      opened: 50,
+      opened: 1,
+      openRate: 50,
     });
 
     // Delete one reader: cascades their enrollment & delivery; remaining reader's metrics stay exact (1/1 = 100%)
     await prisma.subscriber.delete({ where: { id: gone.id } });
     const { body: afterOne } = await api(pubId, 'get', `/automations/${flow.automationId}/results`).expect(200);
-    expect(afterOne.summary).toMatchObject({ completed: 1, accepted: 1, delivered: 1, opened: 100 });
+    expect(afterOne.summary).toMatchObject({ completed: 1, accepted: 1, delivered: 1, opened: 1, openRate: 100 });
     expect((await api(pubId, 'get', '/automations').expect(200)).body.summary.metrics).toMatchObject({
       sent: 1,
       opened: 100,
@@ -1661,7 +1679,261 @@ describe('Automation dashboard summary and results (e2e)', () => {
     const { body: afterAll } = await api(pubId, 'get', `/automations/${flow.automationId}/results`).expect(200);
     expect(afterAll).toMatchObject({
       activityState: 'empty',
-      summary: { completed: 0, accepted: 0, delivered: 0, opened: null, openedUnavailableReason: 'no_deliveries' },
+      summary: { completed: 0, accepted: 0, delivered: 0, opened: 0, openRate: null, openRateUnavailableReason: 'no_deliveries' },
+    });
+  });
+
+  type Flow = Awaited<ReturnType<typeof mkPublishedFlow>>;
+  /** One run with the emails it was sent, all delivered at once. */
+  const addRun = async (
+    publicationId: string,
+    flow: Pick<Flow, 'automationId' | 'versionId' | 'generationId' | 'revByStep'>,
+    run: Partial<Parameters<typeof addEnrollment>[0]>,
+    emails: (Partial<Parameters<typeof addDelivery>[0]> & { stepId: string; at: string; opened?: boolean; clicked?: boolean })[] = [],
+  ) => {
+    const { automationId, versionId, generationId } = flow;
+    const subscriberId = run.subscriberId ?? (await mkSubscriber(publicationId)).id;
+    const enrollment = await addEnrollment({ publicationId, automationId, versionId, generationId, ...run, subscriberId });
+    for (const { stepId, at, opened, clicked, ...rest } of emails)
+      await addDelivery({
+        publicationId,
+        automationId,
+        versionId,
+        enrollmentId: enrollment.id,
+        subscriberId,
+        stepId,
+        emailRevisionId: flow.revByStep.get(stepId)!.id,
+        acceptedAt: new Date(at),
+        deliveredAt: new Date(at),
+        openedAt: opened ? new Date(at) : null,
+        clickedAt: clicked ? new Date(at) : null,
+        ...rest,
+      });
+    return { subscriberId, enrollmentId: enrollment.id };
+  };
+
+  it('shows the same counts in the list, the detail and the results, without runs that are over', async () => {
+    setNow('2026-06-15T12:00:00.000Z');
+    const pubId = await mkPub('same-counts');
+    const flow = await mkPublishedFlow(pubId, { firstActivatedAt: new Date('2026-05-01T00:00:00.000Z') });
+    const other = await mkPublishedFlow(pubId, { firstActivatedAt: new Date('2026-05-01T00:00:00.000Z') });
+    const generation = (number: number, data: { draining?: boolean; canceled?: boolean; pendingCancelUntil?: Date }) =>
+      prisma.automationActivationGeneration.create({
+        data: {
+          publicationId: pubId,
+          automationId: flow.automationId,
+          generation: number,
+          versionId: flow.versionId,
+          triggerType: 'SIGNUP',
+          openedAt: new Date('2026-05-01T00:00:00.000Z'),
+          closedAt: new Date('2026-05-02T00:00:00.000Z'),
+          ...data,
+        },
+      });
+    const draining = await generation(2, { draining: true });
+    const canceled = await generation(3, { canceled: true });
+    const pending = await generation(4, { pendingCancelUntil: new Date('2026-06-15T12:00:20.000Z') });
+    const running = { status: 'RUNNING' as const, currentStepId: 'email_1' };
+
+    // Inside: 2 plain, 1 draining, 2 held for one reason and 1 for another = 6.
+    await addRun(pubId, flow, running);
+    await addRun(pubId, flow, running);
+    await addRun(pubId, flow, { ...running, generationId: draining.id });
+    for (const holdReason of ['sender_missing', 'emails_paused', 'emails_paused'])
+      await addRun(pubId, flow, { ...running, holdReason, heldAt: now });
+    // Not inside: stopped, stopped but can be undone, unsubscribed, left and came back, taken out.
+    await addRun(pubId, flow, { ...running, generationId: canceled.id });
+    await addRun(pubId, flow, { ...running, generationId: pending.id });
+    const { subscriberId: gone } = await addRun(pubId, flow, running);
+    await prisma.subscriber.update({ where: { id: gone }, data: { status: 'UNSUBSCRIBED' } });
+    const { subscriberId: back } = await addRun(pubId, flow, running);
+    await prisma.subscriber.update({ where: { id: back }, data: { status: 'UNSUBSCRIBED' } });
+    await prisma.subscriber.update({ where: { id: back }, data: { status: 'ACTIVE' } });
+    await addRun(pubId, flow, { status: 'REMOVED', reason: 'taken_out' });
+    // Completed: one last month and one this month, by a reader who left since. Failed: 2 + 1.
+    await addRun(pubId, flow, { enteredAt: new Date('2026-05-10T00:00:00Z') });
+    const { subscriberId: left } = await addRun(pubId, flow, { enteredAt: new Date('2026-06-10T00:00:00Z') });
+    await prisma.subscriber.update({ where: { id: left }, data: { status: 'UNSUBSCRIBED' } });
+    for (const reason of ['send_unknown', 'cannot_render', 'cannot_render']) await addRun(pubId, flow, { status: 'FAILED', reason });
+    // Another automation of the same publication.
+    await addRun(pubId, other, running);
+
+    const { body: list } = await api(pubId, 'get', '/automations').expect(200);
+    const { body: detail } = await api(pubId, 'get', `/automations/${flow.automationId}`).expect(200);
+    const { body: results } = await api(pubId, 'get', `/automations/${flow.automationId}/results`).expect(200);
+    const failures = [
+      { reason: 'cannot_render', count: 2 },
+      { reason: 'send_unknown', count: 1 },
+    ];
+    expect(results).toMatchObject({
+      draining: true,
+      drainingCount: 1,
+      attentionReason: 'emails_paused',
+      hasConditionalPaths: false,
+      summary: {
+        insideNow: 6,
+        completed: 2,
+        completedThisMonth: 1,
+        completedPreviousMonth: 1,
+        completedMonthDelta: 0,
+        held: 3,
+        failed: 3,
+        failures,
+      },
+    });
+    expect(detail).toMatchObject({
+      drainingCount: 1,
+      attentionReason: 'emails_paused',
+      metrics: { inside: 6, completed: 2, held: 3, failed: 3, failures },
+    });
+    expect(list.items.find((item: { id: string }) => item.id === flow.automationId)).toMatchObject({
+      emailCount: 3,
+      metrics: { inside: 6, completed: 2, draining: true, drainingCount: 1, needsAttention: true },
+    });
+    expect(list.summary.metrics.insideNow).toBe(7);
+  });
+
+  it('keeps what a deleted automation sent in the month, but not its readers', async () => {
+    setNow('2026-06-15T12:00:00.000Z');
+    const pubId = await mkPub('deleted-automation');
+    const flow = await mkPublishedFlow(pubId, { firstActivatedAt: new Date('2026-06-01T00:00:00.000Z') });
+    await addRun(pubId, flow, { status: 'RUNNING', currentStepId: 'wait_1' }, [{ stepId: 'email_1', at: '2026-06-03T10:00:00Z', opened: true }]);
+    await addRun(pubId, flow, {}, [{ stepId: 'email_1', at: '2026-06-04T10:00:00Z' }]);
+    expect((await api(pubId, 'get', '/automations').expect(200)).body.summary.metrics).toMatchObject({ sent: 2, opened: 50, insideNow: 1 });
+
+    await prisma.automation.update({ where: { id: flow.automationId }, data: { deletedAt: now } });
+    const { body: list } = await api(pubId, 'get', '/automations').expect(200);
+    expect(list.items).toEqual([]);
+    expect(list.summary.metrics).toMatchObject({ sent: 2, opened: 50, insideNow: 0 });
+    expect((await api(pubId, 'get', `/automations/${flow.automationId}/results`).expect(404)).body.code).toBe('automation_not_found');
+  });
+
+  it('shows a copy that was never turned on with zeros and nothing to compare', async () => {
+    setNow('2026-06-15T12:00:00.000Z');
+    const pubId = await mkPub('copy');
+    const flow = await mkPublishedFlow(pubId, { firstActivatedAt: new Date('2026-06-01T00:00:00.000Z') });
+    await addRun(pubId, flow, {}, [{ stepId: 'email_1', at: '2026-06-03T10:00:00Z', opened: true }]);
+    const { body: original } = await api(pubId, 'get', `/automations/${flow.automationId}`).expect(200);
+    const { body: copy } = await api(pubId, 'post', `/automations/${flow.automationId}/copy`, { expectedRevision: original.revision }).expect(201);
+
+    const { body: results } = await api(pubId, 'get', `/automations/${copy.id}/results`).expect(200);
+    expect(results).toMatchObject({
+      state: 'OFF',
+      firstActivatedAt: null,
+      activityState: 'empty',
+      health: 'healthy',
+      summary: {
+        insideNow: 0,
+        completed: 0,
+        allEmailsFinished: 0,
+        accepted: 0,
+        openRate: null,
+        openRateUnavailableReason: 'no_deliveries',
+        newsletterBenchmark: { openRate: null, openRateUnavailableReason: 'never_activated', clickRate: null, period: null },
+      },
+    });
+    expect(results.emails).toHaveLength(3);
+    expect(results.emails.every((email: { accepted: number; subject: string }) => email.accepted === 0 && email.subject)).toBe(true);
+  });
+
+  it('counts every email per version, and conditional paths of old versions', async () => {
+    setNow('2026-06-15T12:00:00.000Z');
+    const pubId = await mkPub('finished');
+    const flow = await mkPublishedFlow(pubId, { firstActivatedAt: new Date('2026-06-01T00:00:00.000Z') });
+    // Version 2 checks whether the reader pays before its only two emails left.
+    const check = { id: 'check_1', type: 'CHECK' as const, rule: { type: 'PAID' as const }, yes: null, no: 'email_2' };
+    const graph: WorkflowGraph = {
+      ...flow.graph,
+      steps: [
+        ...flow.graph.steps.flatMap((step) => {
+          if (step.id === 'email_3') return [];
+          if (step.id === 'wait_1' && step.type === 'WAIT') return [{ ...step, next: 'check_1' }];
+          return step.id === 'email_2' && step.type === 'EMAIL' ? [{ ...step, next: null }] : [step];
+        }),
+        check,
+      ],
+    };
+    const { id: versionId } = await prisma.automationVersion.create({
+      data: {
+        publicationId: pubId,
+        automationId: flow.automationId,
+        number: 2,
+        schemaVersion: 1,
+        sourceRevision: 2,
+        graph: json(graph),
+        triggerType: 'SIGNUP',
+      },
+    });
+    const [one, two, three] = ['email_1', 'email_2', 'email_3'].map((stepId, i) => ({ stepId, at: `2026-06-0${i + 2}T10:00:00Z` }));
+    await addRun(pubId, flow, {}, [one, two, three]); // all of version 1
+    await addRun(pubId, flow, {}, [one, two]); // not all of version 1
+    await addRun(pubId, { ...flow, versionId }, {}, [one, two]); // all of version 2
+    await addRun(pubId, { ...flow, versionId }, {}, [one]); // pays, so it ended early
+    await addRun(pubId, { ...flow, versionId }, { status: 'RUNNING' }, [one, two]); // not finished
+
+    const { body } = await api(pubId, 'get', `/automations/${flow.automationId}/results`).expect(200);
+    expect(body).toMatchObject({
+      hasConditionalPaths: true, // though the live version has none
+      summary: { completed: 4, allEmailsFinished: 2, accepted: 10 },
+    });
+    expect(body.emails.map((email: { accepted: number }) => email.accepted)).toEqual([5, 4, 1]);
+  });
+
+  it('leaves out only the emails whose tracking was off or turned off later, and compares clicks', async () => {
+    setNow('2026-06-15T12:00:00.000Z');
+    const pubId = await mkPub('interrupted');
+    const flow = await mkPublishedFlow(pubId, { firstActivatedAt: new Date('2026-06-01T00:00:00.000Z') });
+    // Two tracked emails, one opened. Then open tracking goes off and on again: both can't be known.
+    await addRun(pubId, flow, {}, [{ stepId: 'email_1', at: '2026-06-02T10:00:00Z', opened: true, clicked: true }]);
+    await addRun(pubId, flow, {}, [{ stepId: 'email_1', at: '2026-06-02T10:00:00Z' }]);
+    for (const trackOpens of [false, true])
+      await prisma.emailSettings.upsert({
+        where: { publicationId: pubId },
+        create: { publicationId: pubId, fromName: 'Test', trackOpens },
+        update: { trackOpens },
+      });
+    // One sent while it was off, then four tracked ones: three opened, one clicked.
+    await addRun(pubId, flow, {}, [{ stepId: 'email_1', at: '2026-06-03T10:00:00Z', opened: true, trackOpens: false }]);
+    for (const [opened, clicked] of [[true, true], [true, false], [true, false], [false, false]])
+      await addRun(pubId, flow, {}, [{ stepId: 'email_1', at: '2026-06-04T10:00:00Z', opened, clicked }]);
+
+    // Newsletters: 4 clickable deliveries, 1 clicked. A click without a delivery and an interrupted send don't count.
+    const subs = await Promise.all(Array.from({ length: 5 }, () => mkSubscriber(pubId)));
+    const sentAt = new Date('2026-06-05T10:00:00Z');
+    await addNewsletter(pubId, {
+      subject: 'Clicks',
+      trackOpens: false,
+      deliveries: subs.map(({ id }, i) => ({
+        subscriberId: id,
+        sentAt,
+        deliveredAt: i < 4 ? sentAt : null,
+        clickedAt: i === 0 || i === 4 ? sentAt : null,
+      })),
+    });
+    await addNewsletter(pubId, {
+      subject: 'Interrupted clicks',
+      trackOpens: false,
+      clicksIncomplete: true,
+      deliveries: [{ subscriberId: subs[0].id, sentAt, deliveredAt: sentAt, clickedAt: sentAt }],
+    });
+
+    const { body } = await api(pubId, 'get', `/automations/${flow.automationId}/results`).expect(200);
+    expect(body.summary).toMatchObject({
+      accepted: 7,
+      delivered: 7,
+      opened: 3,
+      openEligibleDelivered: 4,
+      openRate: 75,
+      clicked: 2,
+      clickEligibleDelivered: 7,
+      clickRate: 28.6,
+      newsletterBenchmark: { openRate: null, openRateUnavailableReason: 'tracking_off', clickRate: 25, clickRateUnavailableReason: null },
+    });
+    expect((await api(pubId, 'get', '/automations').expect(200)).body.summary.metrics).toMatchObject({
+      sent: 7,
+      opened: 75,
+      newsletterOpened: null,
+      newsletterOpenedUnavailableReason: 'tracking_off',
     });
   });
 });

@@ -20,12 +20,14 @@ import { unavailableFormGraph } from './automation-form-repair.js';
 import { compareLiveDraft } from './automation-live-changes.js';
 import {
   attentionOffReason,
-  computeRateMetric,
-  loadAutomationLifetimeOpenStats,
-  loadNewsletterBenchmark,
-  loadPublicationMonthlyMetrics,
+  loadAutomationTotals,
+  loadMonthlyTotals,
+  loadNewsletterTotals,
   loadRunCounts,
   monthComparisonWindows,
+  monthPeriodView,
+  rateOf,
+  roundRate,
 } from './automation-metrics.js';
 import { AUTOMATIONS_CLOCK, beforeCursor } from './automations.service.js';
 import { WorkflowReferencesService } from './workflow-references.service.js';
@@ -79,13 +81,6 @@ const REVISION_SELECT = {
 type RevisionRow = Prisma.AutomationEmailRevisionGetPayload<{ select: typeof REVISION_SELECT }>;
 
 const DRAFT_METRIC_REASON = 'draft';
-const EMPTY_OPEN_STATS = computeRateMetric({
-  delivered: 0,
-  eligible: 0,
-  hit: 0,
-  untracked: 0,
-  incomplete: 0,
-});
 
 const BLANK_GRAPH: WorkflowGraph = {
   schemaVersion: WORKFLOW_SCHEMA_VERSION,
@@ -214,60 +209,36 @@ export class AutomationDraftsService {
   ) {}
 
   async list(publicationId: string, query: PageQuery, actorId?: string) {
-    const asOf = this.now();
+    const now = this.now();
     // One snapshot, so the summary and the rows agree.
-    const [rows, states, runs, monthly, newsletter, openRates, undos, windows] = await this.prisma.$transaction(
+    const { rows, states, runs, months, sent, newsletters, totals, undos } = await this.prisma.$transaction(
       async (tx) => {
-        const pub = await tx.publication.findUniqueOrThrow({
-          where: { id: publicationId },
-          select: { timezone: true },
-        });
-        const listRows = await tx.automation.findMany({
+        const { timezone } = await tx.publication.findUniqueOrThrow({ where: { id: publicationId }, select: { timezone: true } });
+        const rows = await tx.automation.findMany({
           where: { publicationId, deletedAt: null, ...beforeCursor(query.cursor, 'updatedAt') },
           select: SELECT,
           orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
           take: query.limit + 1,
         });
-        const stateGroups = await tx.automation.groupBy({
-          by: ['state'],
-          where: { publicationId, deletedAt: null },
-          _count: true,
-        });
-        const monthWindows = monthComparisonWindows(asOf, pub.timezone);
-        const pageRows = listRows.slice(0, query.limit);
-        const nonDraftIds = pageRows.filter((r) => r.state !== 'DRAFT').map((r) => r.id);
-        const runStats = await loadRunCounts(tx, publicationId);
-        const monthlyStats = await loadPublicationMonthlyMetrics(tx, publicationId, monthWindows);
-        const newsletterStats = await loadNewsletterBenchmark(tx, publicationId, {
-          from: monthWindows.currentStart,
-          to: monthWindows.currentEnd,
-        });
-        const lifetimeOpens = await loadAutomationLifetimeOpenStats(
-          tx,
-          publicationId,
-          nonDraftIds,
-          monthWindows.currentEnd,
-        );
-        const activeUndos = await activeUndosByAutomation(
-          tx,
-          publicationId,
-          actorId,
-          pageRows.map((r) => r.id),
-          asOf,
-        );
-        return [
-          listRows,
-          stateGroups,
-          runStats,
-          monthlyStats,
-          newsletterStats,
-          lifetimeOpens,
-          activeUndos,
-          monthWindows,
-        ] as const;
+        const ids = rows.slice(0, query.limit).map((r) => r.id);
+        const months = monthComparisonWindows(now, timezone);
+        return {
+          rows,
+          months,
+          states: await tx.automation.groupBy({ by: ['state'], where: { publicationId, deletedAt: null }, _count: true }),
+          runs: await loadRunCounts(tx, publicationId),
+          sent: await loadMonthlyTotals(tx, publicationId, months),
+          newsletters: await loadNewsletterTotals(tx, publicationId, months.current),
+          totals: await loadAutomationTotals(tx, publicationId, ids),
+          undos: await activeUndosByAutomation(tx, publicationId, actorId, ids, now),
+        };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
+    const opened = rateOf(sent.current, 'open');
+    const openedPrevious = rateOf(sent.previous, 'open');
+    const newsletterOpened = rateOf(newsletters, 'open');
+    const sentDelta = sent.current.accepted - sent.previous.accepted;
 
     const count = (state: AutomationState) => states.find((s) => s.state === state)?._count ?? 0;
     const page = toPage(
@@ -279,7 +250,7 @@ export class AutomationDraftsService {
         const live = row.liveVersion ? (row.liveVersion.graph as unknown as WorkflowGraph) : null;
         const activeGraph = row.state === 'ON' && live ? live : draft;
         const runCount = runs(row.id);
-        const openStats = openRates.get(row.id) ?? EMPTY_OPEN_STATS;
+        const opens = rateOf(totals(row.id), 'open');
         const undoEntry = undos.get(row.id);
         const undo = undoEntry && undoEntry.resultRevision === row.revision ? undoEntry.undo : null;
         const metrics =
@@ -296,11 +267,11 @@ export class AutomationDraftsService {
             : {
                 inside: runCount.inside,
                 completed: runCount.completed,
-                openRate: openStats.rate,
+                openRate: opens.rate,
                 needsAttention: attentionOffReason(row.offReason) !== null || runCount.holdReason !== null,
                 draining: runCount.drainingCount > 0,
                 drainingCount: runCount.drainingCount,
-                unavailableReason: openStats.unavailableReason,
+                unavailableReason: opens.reason,
               };
         return {
           id: row.id,
@@ -332,30 +303,28 @@ export class AutomationDraftsService {
         on: count('ON'),
         off: count('OFF'),
         metrics: {
-          sent: monthly.sent,
-          sentPrevious: monthly.sentPrevious,
-          sentDelta: monthly.sentDelta,
-          sentDeltaPercent: monthly.sentDeltaPercent,
-          opened: monthly.currentOpen.rate,
-          openedUnavailableReason: monthly.currentOpen.unavailableReason,
-          openedPrevious: monthly.previousOpen.rate,
-          openedDeltaPp: monthly.openedDeltaPp,
-          newsletterOpened: newsletter.open.rate,
-          newsletterOpenedUnavailableReason: newsletter.open.unavailableReason,
+          sent: sent.current.accepted,
+          sentPrevious: sent.previous.accepted,
+          sentDelta,
+          sentDeltaPercent: sent.previous.accepted ? roundRate((100 * sentDelta) / sent.previous.accepted) : null,
+          opened: opened.rate,
+          openedUnavailableReason: opened.reason,
+          openedPrevious: openedPrevious.rate,
+          openedPreviousUnavailableReason: openedPrevious.reason,
+          // In percentage points, from the unrounded rates.
+          openedDeltaPp:
+            opened.exact === null || openedPrevious.exact === null ? null : roundRate(opened.exact - openedPrevious.exact),
+          newsletterOpened: newsletterOpened.rate,
+          newsletterOpenedUnavailableReason: newsletterOpened.reason,
           insideNow: runs().inside,
-          period: {
-            timeZone: windows.timeZone,
-            from: windows.currentStart.toISOString(),
-            to: windows.currentEnd.toISOString(),
-            previousFrom: windows.previousStart.toISOString(),
-            previousTo: windows.previousEnd.toISOString(),
-          },
+          period: monthPeriodView(months),
         },
       },
     };
   }
 
   async get(publicationId: string, automationId: string, actorId?: string) {
+    // One snapshot, so the counts agree with each other.
     return this.prisma.$transaction(
       async (tx) => this.view(tx, publicationId, await this.find(tx, publicationId, automationId), actorId),
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
@@ -584,10 +553,8 @@ export class AutomationDraftsService {
       where: { publicationId, automationId: row.id, id: { in: revisionIds(graph) } },
       select: REVISION_SELECT,
     });
-    const { holdReason, drainingCount, inside, completed, held, failed, failures } = (
-      await loadRunCounts(db, publicationId, { automationId: row.id })
-    )(row.id);
-    const counts = { inside, completed, held, failed, failures };
+    const runs = (await loadRunCounts(db, publicationId, { automationId: row.id }))(row.id);
+    const { holdReason, drainingCount, inside, completed, held, failed, failures } = runs;
     const undos = await activeUndosByAutomation(db, publicationId, actorId, [row.id], this.now());
     const undoEntry = undos.get(row.id);
     const undo = undoEntry && undoEntry.resultRevision === row.revision ? undoEntry.undo : null;
@@ -610,7 +577,7 @@ export class AutomationDraftsService {
     const metrics =
       row.state === 'DRAFT'
         ? { inside: null, completed: null, held: null, failed: null, failures: null, unavailableReason: DRAFT_METRIC_REASON }
-        : { ...counts, unavailableReason: null };
+        : { inside, completed, held, failed, failures, unavailableReason: null };
     return {
       id: row.id,
       name: row.name,

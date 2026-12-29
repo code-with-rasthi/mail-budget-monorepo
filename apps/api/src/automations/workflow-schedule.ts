@@ -92,7 +92,7 @@ function parseLocalTime(value: string) {
   return { hour: Number(match[1]), minute: Number(match[2]) };
 }
 
-function getLocalParts(utcMs: number, timeZone: string): WallClock {
+export function getLocalParts(utcMs: number, timeZone: string): WallClock {
   const parts = Object.fromEntries(
     formatterFor(timeZone).formatToParts(new Date(utcMs)).map((p) => [p.type, p.value]),
   );
@@ -116,7 +116,7 @@ const wallMatches = (a: WallClock, b: WallClock) =>
   a.year === b.year && a.month === b.month && a.day === b.day && a.hour === b.hour && a.minute === b.minute && a.second === b.second;
 
 /** Valid UTC instants for `wall` ascending: normal [t], DST repeat [t1, t2], DST gap [firstValidAfterGap]. */
-function zonedWallTimeCandidates(wall: WallClock, timeZone: string) {
+export function zonedWallTimeCandidates(wall: WallClock, timeZone: string) {
   const targetAsUtc = Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute, wall.second, wall.millisecond);
   if (timeZone === 'UTC') return { candidates: [targetAsUtc], adjustedForDstGap: false };
 
