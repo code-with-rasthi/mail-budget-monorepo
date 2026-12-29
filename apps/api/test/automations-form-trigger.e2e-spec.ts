@@ -663,6 +663,87 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
     ).toBe(0);
   });
 
+  it('keeps pre-publish form submissions and verification proofs pinned to the original version', async () => {
+    const live = await activateFormAutomation(pubA, formA, tagA);
+    const event = await createActiveReader(readerEmail('event-before-publish'));
+    const proof = await createActiveReader(readerEmail('proof-before-publish'));
+    const later = await createActiveReader(readerEmail('submission-after-publish'));
+    const submit = (email: string) => submitForm(formA, { f_email: email, f_consent: true, f_note: 'Example' }).expect(201);
+    await submit(proof.email);
+    const { token } = await dispatchLatestNotice(proof.email);
+    await submit(event.email);
+
+    const { body } = await api('get', `/automations/${live.id}`).expect(200);
+    body.graph.steps.find((step: { id: string }) => step.id === 't1').tagId = tagA2;
+    const { body: draft } = await api('put', `/automations/${live.id}/draft`, {
+      expectedRevision: live.revision, graph: body.graph,
+    }).expect(200);
+    const { body: preview } = await api('post', `/automations/${live.id}/preflight`, {
+      expectedRevision: draft.revision, intent: 'PUBLISH_CHANGES',
+    }).expect(200);
+    await api('post', `/automations/${live.id}/changes`, {
+      expectedRevision: draft.revision, confirmationId: preview.confirmationId, scope: 'NEW_ONLY',
+    }, pubA, { 'Idempotency-Key': randomUUID() }).expect(200);
+
+    await confirmToken(token).expect(200);
+    await confirmToken((await dispatchLatestNotice(event.email)).token).expect(200);
+    await submit(later.email);
+    await confirmToken((await dispatchLatestNotice(later.email)).token).expect(200);
+    await admission.runPass(now);
+    await execution.runPass(now);
+    expect(await prisma.subscriberTag.findMany({
+      where: { publicationId: pubA, subscriberId: { in: [proof.id, event.id, later.id] } },
+      select: { subscriberId: true, tagId: true },
+    })).toEqual(expect.arrayContaining([
+      { subscriberId: proof.id, tagId: tagA },
+      { subscriberId: event.id, tagId: tagA },
+      { subscriberId: later.id, tagId: tagA2 },
+    ]));
+  });
+
+  it('invalidates pre-publish form proofs on turn-off FINISH and refuses undo when the prior form is no longer live', async () => {
+    const live = await activateFormAutomation(pubA, formA, tagA);
+    const reader = await createActiveReader(readerEmail('proof-before-finish'));
+    await submitForm(formA, { f_email: reader.email, f_consent: true, f_note: 'Example' }).expect(201);
+    const { token } = await dispatchLatestNotice(reader.email);
+
+    // Switch trigger to SIGNUP via PUBLISH_CHANGES, leaving gen 1 as a retired pinned FORM_SUBMITTED generation.
+    const { body: detail } = await api('get', `/automations/${live.id}`).expect(200);
+    const switchedGraph = { ...detail.graph, trigger: { type: 'SIGNUP' } };
+    const { body: draft } = await api('put', `/automations/${live.id}/draft`, {
+      expectedRevision: live.revision, graph: switchedGraph,
+    }).expect(200);
+    const { body: preview } = await api('post', `/automations/${live.id}/preflight`, {
+      expectedRevision: draft.revision, intent: 'PUBLISH_CHANGES',
+    }).expect(200);
+    const { body: published } = await api('post', `/automations/${live.id}/changes`, {
+      expectedRevision: draft.revision, confirmationId: preview.confirmationId, scope: 'NEW_ONLY',
+    }, pubA, { 'Idempotency-Key': randomUUID() }).expect(200);
+
+    // Remove the prior form, then try to undo back to FORM_SUBMITTED -> must refuse with 409 undo_conflict.
+    await prisma.form.update({ where: { id: formA }, data: { isLive: false } });
+    try {
+      const undoRes = await api('post', `/automations/${live.id}/undo`, {
+        token: published.undo.token, expectedRevision: published.revision,
+      }, pubA, { 'Idempotency-Key': randomUUID() }).expect(409);
+      expect(undoRes.body.code).toBe('undo_conflict');
+    } finally {
+      await prisma.form.update({ where: { id: formA }, data: { isLive: true } });
+    }
+
+    // Turn off with FINISH -> must immediately invalidate the retired pinned generation's form proof.
+    await api('post', `/automations/${live.id}/turn-off`, {
+      expectedRevision: published.revision, mode: 'FINISH',
+    }, pubA, { 'Idempotency-Key': randomUUID() }).expect(200);
+    const proofRow = await prisma.automationFormProof.findFirstOrThrow({
+      where: { publicationId: pubA, subscriberId: reader.id },
+      include: { targets: true },
+    });
+    expect(proofRow.status).toBe('INVALIDATED');
+    expect(proofRow.targets[0].invalidatedReason).toBe('generation_closed');
+    await confirmToken(token).expect(400);
+  });
+
   it('sends ONE verification notice when two automations share a form and confirms only still-valid targets (Finding 5)', async () => {
     const flow1 = await activateFormAutomation(pubA, formA, tagA);
     const flow2 = await activateFormAutomation(pubA, formA, tagA2);

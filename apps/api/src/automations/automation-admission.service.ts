@@ -139,12 +139,20 @@ export class AutomationAdmissionService implements OnModuleDestroy {
         SELECT d.id, row_number() OVER (PARTITION BY p.id ORDER BY d.available_at, d.id) AS turn, d.available_at
         FROM publications p
         CROSS JOIN LATERAL (
-          SELECT id, available_at FROM automation_signals
-          WHERE publication_id = p.id
-            AND status = 'PENDING'::"AutomationSignalStatus"
-            AND available_at <= ${now}
-            AND (leased_until IS NULL OR leased_until <= ${now})
-          ORDER BY available_at, id
+          SELECT s.id, s.available_at FROM automation_signals s
+          WHERE s.publication_id = p.id
+            AND s.status = 'PENDING'::"AutomationSignalStatus"
+            AND s.available_at <= ${now}
+            AND (s.leased_until IS NULL OR s.leased_until <= ${now})
+            AND NOT EXISTS (
+              SELECT 1 FROM automation_signals older
+              JOIN automation_activation_generations g ON g.id = older.generation_id
+              WHERE older.publication_id = s.publication_id AND older.automation_id = s.automation_id
+                AND older.subscriber_id = s.subscriber_id AND older.consent_epoch = s.consent_epoch
+                AND older.generation < s.generation AND older.status = 'PENDING'
+                AND g.accepts_pinned_admissions
+            )
+          ORDER BY s.available_at, s.id
           LIMIT ${SIGNALS_PER_PASS}
           FOR UPDATE SKIP LOCKED
         ) d
@@ -387,6 +395,7 @@ export class AutomationAdmissionService implements OnModuleDestroy {
       select: {
         openedAt: true,
         closedAt: true,
+        acceptsPinnedAdmissions: true,
         canceled: true,
         pendingCancelUntil: true,
         version: { select: { graph: true } },
@@ -429,7 +438,7 @@ export class AutomationAdmissionService implements OnModuleDestroy {
         ? 'automation_deleted'
         : source.canceled || source.pendingCancelUntil !== null
           ? 'generation_canceled'
-          : source.closedAt || source.automation.state !== 'ON'
+          : (source.closedAt && !source.acceptsPinnedAdmissions) || source.automation.state !== 'ON'
             ? 'generation_closed'
             : null;
     // An overlap is judged by when the event happened, so a late one gets the answer it would have

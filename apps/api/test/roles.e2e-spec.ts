@@ -168,6 +168,7 @@ const ROUTES: [Level, Method, string, object?][] = [
   ['members', 'get', `/automations/${NOWHERE}/tests/${NOWHERE}`],
   ['members', 'post', `/automations/${NOWHERE}/activate`, {}],
   ['members', 'post', `/automations/${NOWHERE}/repair-form`, {}],
+  ['members', 'post', `/automations/${NOWHERE}/changes`, {}],
   ['members', 'post', `/automations/${NOWHERE}/turn-off`, {}],
   ['members', 'delete', `/automations/${NOWHERE}`],
   ['members', 'post', `/automations/${NOWHERE}/undo`, {}],

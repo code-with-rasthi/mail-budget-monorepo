@@ -213,7 +213,7 @@ export class WelcomeEmailsService implements OnModuleDestroy {
           });
           if (!count) return null;
           const existingReplaces = await tx.automationActivationGeneration.findMany({
-            where: { publicationId: publication.id, welcomePolicy: 'REPLACE' },
+            where: { publicationId: publication.id, welcomePolicy: 'REPLACE', version: { inheritedWelcomePolicy: false } },
             select: { versionId: true },
             distinct: ['versionId'],
           });
@@ -336,6 +336,7 @@ export class WelcomeEmailsService implements OnModuleDestroy {
                     where: {
                       publicationId,
                       welcomePolicy: 'REPLACE',
+                      version: { inheritedWelcomePolicy: false },
                       ...(replacedBefore.length ? { versionId: { notIn: replacedBefore } } : {}),
                     },
                     select: { id: true },

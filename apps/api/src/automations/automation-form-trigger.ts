@@ -427,10 +427,29 @@ export async function disableAutomationsForUnavailableForms(
   if (!affectedGenerations.length) return [];
 
   const generationIds = affectedGenerations.map((g) => g.id);
+  const affectedAutomationIds = affectedGenerations.map((g) => g.automationId);
+  const pinnedGenerations = await tx.automationActivationGeneration.findMany({
+    where: { publicationId: input.publicationId, automationId: { in: affectedAutomationIds }, acceptsPinnedAdmissions: true },
+    select: { id: true },
+  });
+  const pinnedIds = pinnedGenerations.map((g) => g.id);
   await tx.automationActivationGeneration.updateMany({
     where: { publicationId: input.publicationId, id: { in: generationIds }, closedAt: null },
     data: { closedAt: now, draining: true },
   });
+  if (pinnedIds.length) {
+    await tx.$executeRaw`
+      UPDATE automation_activation_generations g
+      SET accepts_pinned_admissions = false,
+          draining = EXISTS (
+            SELECT 1 FROM automation_enrollments e
+            WHERE e.publication_id = g.publication_id
+              AND e.automation_id = g.automation_id
+              AND e.generation_id = g.id
+              AND e.status = 'RUNNING'::"AutomationEnrollmentStatus"
+          )
+      WHERE g.id = ANY(${pinnedIds}::uuid[])`;
+  }
 
   const turnedOff: string[] = [];
   for (const gen of affectedGenerations) {
@@ -457,7 +476,7 @@ export async function disableAutomationsForUnavailableForms(
 
   await invalidateFormProofs(tx, {
     publicationId: input.publicationId,
-    generationIds,
+    generationIds: [...generationIds, ...pinnedIds],
     reason: input.reason,
     now,
   });
@@ -804,7 +823,7 @@ export async function reconcileUnavailableForms(prisma: PrismaService, now = new
       AND a.id = t.automation_id
       AND t.invalidated_at IS NULL
       AND p.status IN ('QUEUED'::"AutomationFormProofStatus", 'SENT'::"AutomationFormProofStatus")
-      AND (a.deleted_at IS NOT NULL OR a.state <> 'ON'::"AutomationState" OR g.closed_at IS NOT NULL OR g.canceled)`;
+      AND (a.deleted_at IS NOT NULL OR a.state <> 'ON'::"AutomationState" OR (g.closed_at IS NOT NULL AND NOT g.accepts_pinned_admissions) OR g.canceled)`;
 
   // Sweep proofs that expired (30m after send or 1h before dispatch), lost consent, lost their form/page,
   // or have no remaining valid targets.

@@ -76,9 +76,8 @@ export async function audienceSnapshot(
  * locked, and after the committed-command lookup. Nobody else's confirmation can be used.
  *
  * The recent signups only matter when they are included, and the queued welcome emails
- * only when they would be canceled. `liveVersionId` is still always null; compare it here
- * once automations have live versions. What can change without the draft changing is not
- * part of a confirmation: call AutomationReadinessService.check again as well.
+ * only when they would be canceled. Call AutomationReadinessService.check again for
+ * mutable dependencies that aren't part of the confirmation.
  */
 export async function requireConfirmation(
   tx: Tx,

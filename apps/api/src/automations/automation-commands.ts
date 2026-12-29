@@ -44,14 +44,16 @@ export async function runCommand<T>(
     request,
     permissions = ['publication.update'],
     lockTimeoutMs,
+    busyOnContention = true,
     authorize,
   }: {
     operation: string;
     key: string | undefined;
     request: unknown;
     permissions?: readonly Permission[];
-    /** Bounds each lock wait and returns 409 busy on contention. */
+    /** Bounds each lock wait and (unless busyOnContention is false) returns 409 busy on contention. */
     lockTimeoutMs?: number;
+    busyOnContention?: boolean;
     /** Rechecks custom requirements, including any required locks, before work or replay. */
     authorize?: (tx: Prisma.TransactionClient) => Promise<Membership>;
   },
@@ -65,7 +67,7 @@ export async function runCommand<T>(
   return prisma.$transaction(
     async (tx) => {
       if (lockTimeoutMs !== undefined)
-        await tx.$queryRaw`SELECT set_config('lock_timeout', ${String(lockTimeoutMs)}, true)`;
+        await tx.$executeRaw`SELECT set_config('lock_timeout', ${`${lockTimeoutMs}ms`}, true)`;
       await reauthorize(tx, m, permissions);
       // A duplicate waits here until the first request commits or rolls back.
       const { count } = await tx.automationCommand.createMany({
@@ -88,7 +90,7 @@ export async function runCommand<T>(
     },
     { maxWait: 10_000, timeout: 15_000 },
   ).catch((err: unknown) => {
-    if (lockTimeoutMs !== undefined && contended(err))
+    if (lockTimeoutMs !== undefined && busyOnContention && contended(err))
       throw apiError(409, 'busy', 'Something else is changing right now. Try again.');
     throw err;
   });

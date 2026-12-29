@@ -61,6 +61,7 @@ type Ready = {
   kind: 'ready';
   key: string;
   revisionId: string;
+  priorHandoffRevisionId: string | null;
   versionId: string;
   next: string | null;
   reader: Reader;
@@ -299,7 +300,8 @@ export class AutomationSendingService implements OnModuleDestroy {
     });
     if (gate.kind !== 'ready') return this.stopAt(job, gate, clock());
     // Late, the reader may have left since, and a sweep may have closed the email.
-    if (clock().getTime() - claimedAt.getTime() >= MAIL_HANDOVER_MS) return this.save(job, () => this.takeBack(job, clock()));
+    if (clock().getTime() - claimedAt.getTime() >= MAIL_HANDOVER_MS)
+      return this.save(job, () => this.takeBack(job, clock(), gate.priorHandoffRevisionId));
     await this.handOver(job, gate, message, clock);
   }
 
@@ -312,8 +314,8 @@ export class AutomationSendingService implements OnModuleDestroy {
     const [run] = await tx.$queryRaw<{ waiting: boolean; versionId: string; eventKey: string }[]>`
       SELECT status = 'RUNNING'::"AutomationEnrollmentStatus" AND current_step_id = ${job.stepId} AS waiting, version_id AS "versionId", event_key AS "eventKey"
       FROM automation_enrollments WHERE id = ${job.runId}::uuid FOR UPDATE`;
-    const [mine] = await tx.$queryRaw<unknown[]>`
-      SELECT 1 FROM automation_deliveries
+    const [mine] = await tx.$queryRaw<{ emailRevisionId: string | null }[]>`
+      SELECT email_revision_id AS "emailRevisionId" FROM automation_deliveries
       WHERE id = ${job.id}::uuid AND state = 'QUEUED'::"AutomationDeliveryState" AND lease_token = ${job.leaseToken}::uuid
       FOR UPDATE`;
     if (!reader || !run || !mine) return { kind: 'done' };
@@ -347,12 +349,20 @@ export class AutomationSendingService implements OnModuleDestroy {
     const { graph } = await tx.automationVersion.findUniqueOrThrow({ where: { id: run.versionId }, select: { graph: true } });
     const step = (graph as unknown as WorkflowGraph).steps.find(({ id }) => id === job.stepId);
     if (step?.type !== 'EMAIL' || !step.emailRevisionId) return { kind: 'fail', reason: 'email_not_found' };
+    const override = mine.emailRevisionId ? null : await tx.automationEmailOverride.findFirst({
+      where: { publicationId: job.publicationId, automationId: job.automationId, versionId: run.versionId, stepId: job.stepId },
+      orderBy: { publishRevision: 'desc' },
+      select: { emailRevisionId: true },
+    });
+    // A confirmed refusal can put the delivery back in the queue after its first handoff.
+    const revisionId = mine.emailRevisionId ?? override?.emailRevisionId ?? step.emailRevisionId;
     const inputs = await renderInputs(tx, job.publicationId);
     const sender = await this.mail.senderFor(job.publicationId, tx);
     return {
       kind: 'ready',
-      key: JSON.stringify([step.emailRevisionId, inputs.digest, sender, reader.email, reader.name, reader.subscribedAt]),
-      revisionId: step.emailRevisionId,
+      key: JSON.stringify([revisionId, inputs.digest, sender, reader.email, reader.name, reader.subscribedAt]),
+      revisionId,
+      priorHandoffRevisionId: mine.emailRevisionId,
       versionId: run.versionId,
       next: step.next,
       reader,
@@ -433,9 +443,9 @@ export class AutomationSendingService implements OnModuleDestroy {
   }
 
   /** Past the gate, but the provider was never asked. */
-  private async takeBack(job: Job, now: Date) {
+  private async takeBack(job: Job, now: Date, priorHandoffRevisionId: string | null) {
     const { count } = await this.requeue(job, ['SENDING'], {
-      attempts: job.attempts - 1, claimedAt: null, emailRevisionId: null,
+      attempts: job.attempts - 1, claimedAt: null, emailRevisionId: priorHandoffRevisionId,
     });
     if (count) return;
     // Another worker called it unknown and ended its run. At least it is known now that it wasn't sent.
@@ -551,13 +561,21 @@ export class AutomationSendingService implements OnModuleDestroy {
    * held together and one of them is tried again after a while. An email that has been held for
    * 72 hours fails instead.
    */
-  private async hold(job: Job, reason: string, now: Date, content: { versionId: string } | null = null, error?: string): Promise<void> {
+  private async hold(job: Job, reason: string, now: Date, content: Ready | null = null, error?: string): Promise<void> {
     const expired = new Date(now.getTime() - HOLD_AT_MOST_MS);
     if (job.heldAt && job.heldAt <= expired) {
       const why = `Held for ${WORKFLOW_DEFAULTS.billingHoldExpiryHours} hours: ${reason}${error ? ` (${error})` : ''}`;
       return this.settle(job, ['QUEUED', 'SENDING'], { state: 'FAILED', reason: 'hold_expired', error: why }, now);
     }
     const recheckAt = new Date(now.getTime() + HOLD_RECHECK_MS);
+    const contentScope = !content ? Prisma.empty
+      : content.priorHandoffRevisionId ? Prisma.sql`AND id = ${job.runId}::uuid`
+      : Prisma.sql`
+        AND version_id = ${content.versionId}::uuid AND current_step_id = ${job.stepId}
+        AND NOT EXISTS (
+          SELECT 1 FROM automation_deliveries d
+          WHERE d.enrollment_id = e.id AND d.step_id = e.current_step_id AND d.email_revision_id <> ${content.revisionId}::uuid
+        )`;
     await this.prisma.$transaction(async (tx) => {
       await lockAutomationRegistryShared(tx, job.publicationId);
       await lockPublication(tx, job.publicationId);
@@ -570,11 +588,11 @@ export class AutomationSendingService implements OnModuleDestroy {
       if (!queued) return;
       // Only lock other runs that are free, since we already locked this delivery.
       const runs = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM automation_enrollments
+        SELECT id FROM automation_enrollments e
         WHERE publication_id = ${job.publicationId}::uuid
           AND status = 'RUNNING'::"AutomationEnrollmentStatus"
           AND next_run_at IS NULL
-          ${content ? Prisma.sql`AND version_id = ${content.versionId}::uuid AND current_step_id = ${job.stepId}` : Prisma.empty}
+          ${contentScope}
           AND (held_at IS NULL OR held_at > ${expired} OR hold_reason = ${DISPATCH_DISABLED})
         ORDER BY id
         FOR UPDATE SKIP LOCKED`;

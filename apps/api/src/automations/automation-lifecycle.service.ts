@@ -25,6 +25,8 @@ import {
   type TurnOffAutomationInput,
   type UndoAutomationInput,
 } from './automation-lifecycle.schemas.js';
+import { refreshQueuedContent } from './automation-live-changes.js';
+import { freezeVersion, openGeneration, retireGenerationForPublish } from './automation-publishing.js';
 import { cancelOpenSteps, endRunsWithoutConsent } from './automation-reconciliation.js';
 import { lockAutomationRegistryExclusive } from './automation-registry-lock.js';
 import { stopTests } from './automation-tests.service.js';
@@ -87,6 +89,42 @@ type UndoSnapshot = {
 };
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+
+export async function createAutomationUndo(
+  tx: Tx,
+  input: {
+    publicationId: string;
+    automationId: string;
+    actorId: string;
+    operation: AutomationUndoOperation;
+    requiredPermissions: Permission[];
+    beforeRevision: number;
+    resultRevision: number;
+    now: Date;
+    expiresAt?: Date;
+    snapshot: UndoSnapshot;
+  },
+) {
+  const token = randomBytes(32).toString('base64url');
+  const expiresAt = input.expiresAt ?? new Date(input.now.getTime() + UNDO_WINDOW_MS);
+  await tx.automationUndo.create({
+    data: {
+      publicationId: input.publicationId,
+      automationId: input.automationId,
+      actorId: input.actorId,
+      tokenHash: hashToken(token),
+      operation: input.operation,
+      requiredPermissions: input.requiredPermissions,
+      beforeRevision: input.beforeRevision,
+      resultRevision: input.resultRevision,
+      snapshot: input.snapshot as unknown as Prisma.InputJsonValue,
+      expiresAt,
+      createdAt: input.now,
+    },
+    select: { id: true },
+  });
+  return { token, operation: input.operation, expiresAt: expiresAt.toISOString() };
+}
 
 /**
  * Permanently finalizes any pending reversible STOP/DELETE cancel on `automationId` and
@@ -210,6 +248,24 @@ export class AutomationLifecycleService implements OnModuleDestroy {
           if (input.mode === 'FINISH') {
             if (row.state !== 'ON') throw apiError(409, 'already_off', 'This automation is already off');
             await finalizePendingCancelsInTx(tx, m.publicationId, row.id, now);
+            const pinnedGens = await tx.automationActivationGeneration.findMany({
+              where: { publicationId: m.publicationId, automationId: row.id, acceptsPinnedAdmissions: true },
+              select: { id: true, triggerType: true },
+            });
+            if (pinnedGens.length) {
+              const pinnedIds = pinnedGens.map((g) => g.id);
+              await tx.$executeRaw`
+                UPDATE automation_activation_generations g
+                SET accepts_pinned_admissions = false,
+                    draining = EXISTS (
+                      SELECT 1 FROM automation_enrollments e
+                      WHERE e.publication_id = g.publication_id
+                        AND e.automation_id = g.automation_id
+                        AND e.generation_id = g.id
+                        AND e.status = 'RUNNING'::"AutomationEnrollmentStatus"
+                    )
+                WHERE g.id = ANY(${pinnedIds}::uuid[])`;
+            }
 
             const openGen = await tx.automationActivationGeneration.findFirst({
               where: { publicationId: m.publicationId, automationId: row.id, closedAt: null, canceled: false },
@@ -230,9 +286,13 @@ export class AutomationLifecycleService implements OnModuleDestroy {
                 where: { id: openGen.id },
                 data: { closedAt: now, draining: openGenInside > 0 },
               });
-              if (openGen.triggerType === 'FORM_SUBMITTED')
-                await invalidateFormProofs(tx, { publicationId: m.publicationId, generationIds: [openGen.id], reason: 'generation_closed', now });
             }
+            const closedFormGenIds = [
+              ...(openGen?.triggerType === 'FORM_SUBMITTED' ? [openGen.id] : []),
+              ...pinnedGens.filter((g) => g.triggerType === 'FORM_SUBMITTED').map((g) => g.id),
+            ];
+            if (closedFormGenIds.length)
+              await invalidateFormProofs(tx, { publicationId: m.publicationId, generationIds: closedFormGenIds, reason: 'generation_closed', now });
 
             const updated = await tx.automation.update({
               where: { id: row.id },
@@ -246,7 +306,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
               select: AUTOMATION_SELECT,
             });
 
-            const undo = await this.createUndo(tx, {
+            const undo = await createAutomationUndo(tx, {
               publicationId: m.publicationId,
               automationId: row.id,
               actorId: liveMember.userId,
@@ -305,6 +365,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
               where: { id: gen.id },
               data: {
                 closedAt: gen.closedAt ?? now,
+                acceptsPinnedAdmissions: false,
                 draining: false,
                 canceledAt: now,
                 pendingCancelUntil: expiresAt,
@@ -327,13 +388,14 @@ export class AutomationLifecycleService implements OnModuleDestroy {
           });
 
           const openGen = toFence.find((g) => g.closedAt === null) ?? null;
-          if (openGen?.triggerType === 'FORM_SUBMITTED')
-            await invalidateFormProofs(tx, { publicationId: m.publicationId, generationIds: [openGen.id], reason: 'generation_canceled', now });
+          const fencedFormGenIds = toFence.filter((g) => g.triggerType === 'FORM_SUBMITTED').map((g) => g.id);
+          if (fencedFormGenIds.length)
+            await invalidateFormProofs(tx, { publicationId: m.publicationId, generationIds: fencedFormGenIds, reason: 'generation_canceled', now });
           const signupRouting =
             row.state === 'ON' && openGen?.triggerType === 'SIGNUP'
               ? await this.captureSignupRouting(tx, m.publicationId, row.id)
               : null;
-          const undo = await this.createUndo(tx, {
+          const undo = await createAutomationUndo(tx, {
             publicationId: m.publicationId,
             automationId: row.id,
             actorId: liveMember.userId,
@@ -437,6 +499,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
               where: { id: gen.id },
               data: {
                 closedAt: gen.closedAt ?? now,
+                acceptsPinnedAdmissions: false,
                 draining: false,
                 canceledAt: now,
                 pendingCancelUntil: expiresAt,
@@ -458,15 +521,16 @@ export class AutomationLifecycleService implements OnModuleDestroy {
           await stopTests(tx, { automationId: row.id }, 'automation_deleted', now);
 
           const openGen = toFence.find((g) => g.closedAt === null) ?? null;
-          if (openGen?.triggerType === 'FORM_SUBMITTED')
-            await invalidateFormProofs(tx, { publicationId: m.publicationId, generationIds: [openGen.id], reason: 'automation_deleted', now });
+          const deletedFormGenIds = toFence.filter((g) => g.triggerType === 'FORM_SUBMITTED').map((g) => g.id);
+          if (deletedFormGenIds.length)
+            await invalidateFormProofs(tx, { publicationId: m.publicationId, generationIds: deletedFormGenIds, reason: 'automation_deleted', now });
           const signupRouting =
             row.state === 'ON' && openGen?.triggerType === 'SIGNUP'
               ? await this.captureSignupRouting(tx, m.publicationId, row.id)
               : null;
           const undoPerms: Permission[] =
             row.state === 'ON' ? [...TURN_OFF_PERMISSIONS] : [...DELETE_BASE_PERMISSIONS];
-          const undo = await this.createUndo(tx, {
+          const undo = await createAutomationUndo(tx, {
             publicationId: m.publicationId,
             automationId: row.id,
             actorId: liveMember.userId,
@@ -515,7 +579,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
   }
 
   /**
-   * Undoes a recent TURN_OFF_FINISH, TURN_OFF_STOP or DELETE within its 30-second window.
+   * Undoes a recent lifecycle command or live publish within its 30-second window.
    * Bound to actor, publication, automation and revision. Never resends accepted emails,
    * never replays events from the off interval, and never undoes consent changes or edits.
    */
@@ -576,38 +640,11 @@ export class AutomationLifecycleService implements OnModuleDestroy {
 
           if (undoRow.operation === 'DELETE' && row.deletedAt === null)
             throw apiError(409, 'undo_conflict', 'This automation is no longer deleted');
-          if (undoRow.operation !== 'DELETE' && (row.deletedAt !== null || row.state !== 'OFF'))
-            throw apiError(409, 'undo_conflict', 'This automation changed after it was turned off');
+          const liveChanges = undoRow.operation === 'PUBLISH_CHANGES';
+          if (undoRow.operation !== 'DELETE' && (row.deletedAt !== null || row.state !== (liveChanges ? 'ON' : 'OFF')))
+            throw apiError(409, 'undo_conflict', 'This automation changed after that action, so it cannot be undone');
 
           const snapshot = undoRow.snapshot as unknown as UndoSnapshot;
-          if (snapshot.state === 'ON' && snapshot.liveVersionId) {
-            const version = await tx.automationVersion.findFirstOrThrow({
-              where: { id: snapshot.liveVersionId, publicationId: m.publicationId, automationId: row.id },
-              select: { graph: true },
-            });
-            const { trigger } = version.graph as unknown as WorkflowGraph;
-            if (trigger.type === 'FORM_SUBMITTED') {
-              if (!trigger.formId || !trigger.emailFieldId || !trigger.consentFieldId)
-                throw apiError(409, 'undo_conflict', 'This change cannot be undone. The form binding is incomplete.');
-              await tx.$queryRaw`
-                SELECT id FROM forms
-                WHERE publication_id = ${m.publicationId}::uuid AND id = ${trigger.formId}::uuid
-                FOR SHARE NOWAIT`;
-              const issues = [
-                ...(await formReferenceIssues(tx, m.publicationId, trigger)),
-                ...(isFormConfirmationReady(this.config)
-                  ? []
-                  : [{
-                      code: 'form_identity_unavailable',
-                      stepId: null,
-                      path: 'trigger',
-                      message: 'Form-triggered automations require reader verification, which is not enabled yet.',
-                    }]),
-              ];
-              if (issues.length)
-                throw apiError(409, 'undo_conflict', `This change cannot be undone. ${issues[0].message}`, undefined, { issues });
-            }
-          }
           if (snapshot.state === 'ON' && snapshot.openGeneration?.triggerType === 'SIGNUP') {
             await tx.$queryRaw`
               SELECT publication_id FROM email_settings
@@ -638,6 +675,42 @@ export class AutomationLifecycleService implements OnModuleDestroy {
                   'undo_conflict',
                   'Another signup automation was turned on or changed after this change, so it cannot be undone',
                 );
+            }
+          }
+
+          let restoredVersionGraph: WorkflowGraph | null = null;
+          let restoredForm: { id: string; name: string } | null = null;
+          if (snapshot.state === 'ON' && snapshot.liveVersionId) {
+            const version = await tx.automationVersion.findFirstOrThrow({
+              where: { id: snapshot.liveVersionId, publicationId: m.publicationId, automationId: row.id },
+              select: { graph: true },
+            });
+            restoredVersionGraph = version.graph as unknown as WorkflowGraph;
+            const { trigger } = restoredVersionGraph;
+            if (trigger.type === 'FORM_SUBMITTED') {
+              if (!trigger.formId || !trigger.emailFieldId || !trigger.consentFieldId)
+                throw apiError(409, 'undo_conflict', 'This change cannot be undone. The form binding is incomplete.');
+              await tx.$queryRaw`
+                SELECT id FROM forms
+                WHERE publication_id = ${m.publicationId}::uuid AND id = ${trigger.formId}::uuid
+                FOR SHARE NOWAIT`;
+              const issues = [
+                ...(await formReferenceIssues(tx, m.publicationId, trigger)),
+                ...(isFormConfirmationReady(this.config)
+                  ? []
+                  : [{
+                      code: 'form_identity_unavailable',
+                      stepId: null,
+                      path: 'trigger',
+                      message: 'Form-triggered automations require reader verification, which is not enabled yet.',
+                    }]),
+              ];
+              if (issues.length)
+                throw apiError(409, 'undo_conflict', `This change cannot be undone. ${issues[0].message}`, undefined, { issues });
+              restoredForm = await tx.form.findFirst({
+                where: { publicationId: m.publicationId, id: trigger.formId },
+                select: { id: true, name: true },
+              });
             }
           }
 
@@ -748,28 +821,26 @@ export class AutomationLifecycleService implements OnModuleDestroy {
             });
           }
 
-          // Open a new generation when restoring ON so future events enter cleanly without replaying
-          // old signals or duplicating runs still finishing in prior closed generations.
-          let newGen: { id: string; generation: number; openedAt: Date } | null = null;
-          if (snapshot.state === 'ON' && snapshot.openGeneration) {
-            const lastGen = await tx.automationActivationGeneration.aggregate({
-              where: { publicationId: m.publicationId, automationId: row.id },
-              _max: { generation: true },
-            });
-            newGen = await tx.automationActivationGeneration.create({
-              data: {
-                publicationId: m.publicationId,
-                automationId: row.id,
-                generation: (lastGen._max.generation ?? 0) + 1,
-                versionId: snapshot.openGeneration.versionId,
-                triggerType: snapshot.openGeneration.triggerType,
-                triggerResourceId: snapshot.openGeneration.triggerResourceId,
-                openedAt: now,
-                welcomePolicy: snapshot.openGeneration.welcomePolicy,
-              },
-              select: { id: true, generation: true, openedAt: true },
-            });
+          const automation = { publicationId: m.publicationId, automationId: row.id };
+          const restoredGraph = liveChanges ? restoredVersionGraph : null;
+          const welcomePolicy = snapshot.openGeneration?.welcomePolicy ?? null;
+          let nextVersion = snapshot.openGeneration && {
+            id: snapshot.openGeneration.versionId,
+            triggerType: snapshot.openGeneration.triggerType,
+            triggerResourceId: snapshot.openGeneration.triggerResourceId,
+          };
+          if (restoredGraph) {
+            const overrides = { ...automation, publishRevision: undoRow.resultRevision };
+            const removed = await tx.automationEmailOverride.findMany({ where: overrides });
+            await tx.automationEmailOverride.deleteMany({ where: overrides });
+            await refreshQueuedContent(tx, automation, removed, now);
+            await retireGenerationForPublish(tx, automation, now);
+            nextVersion = await freezeVersion(tx, automation, restoredGraph, row.revision + 1,
+              liveMember.userId, { audience: 'FUTURE', welcomePolicy, undoOf: undoRow.resultRevision }, welcomePolicy === 'REPLACE');
           }
+          const newGen = snapshot.state === 'ON' && nextVersion
+            ? await openGeneration(tx, automation, nextVersion, now, welcomePolicy)
+            : null;
 
           const updated = await tx.automation.update({
             where: { id: row.id },
@@ -778,6 +849,12 @@ export class AutomationLifecycleService implements OnModuleDestroy {
               state: snapshot.state,
               offReason: snapshot.offReason,
               drainMode: snapshot.drainMode,
+              ...(restoredGraph && {
+                draftGraph: restoredGraph as Prisma.InputJsonValue,
+                liveVersionId: nextVersion!.id,
+                lastFormId: restoredForm?.id ?? null,
+                lastFormName: restoredForm?.name ?? null,
+              }),
               revision: { increment: 1 },
               updatedById: liveMember.userId,
             },
@@ -1120,6 +1197,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
         OR: [
           { closedAt: null },
           { draining: true },
+          { acceptsPinnedAdmissions: true },
           { enrollments: { some: { status: 'RUNNING' } } },
         ],
       },
@@ -1139,42 +1217,6 @@ export class AutomationLifecycleService implements OnModuleDestroy {
         AND s.status = 'ACTIVE'::"SubscriberStatus"
         AND s.automation_consent_epoch = e.consent_epoch`;
     return row?.count ?? 0;
-  }
-
-  private async createUndo(
-    tx: Tx,
-    input: {
-      publicationId: string;
-      automationId: string;
-      actorId: string;
-      operation: AutomationUndoOperation;
-      requiredPermissions: Permission[];
-      beforeRevision: number;
-      resultRevision: number;
-      now: Date;
-      expiresAt?: Date;
-      snapshot: UndoSnapshot;
-    },
-  ) {
-    const token = randomBytes(32).toString('base64url');
-    const expiresAt = input.expiresAt ?? new Date(input.now.getTime() + UNDO_WINDOW_MS);
-    await tx.automationUndo.create({
-      data: {
-        publicationId: input.publicationId,
-        automationId: input.automationId,
-        actorId: input.actorId,
-        tokenHash: hashToken(token),
-        operation: input.operation,
-        requiredPermissions: input.requiredPermissions,
-        beforeRevision: input.beforeRevision,
-        resultRevision: input.resultRevision,
-        snapshot: input.snapshot as unknown as Prisma.InputJsonValue,
-        expiresAt,
-        createdAt: input.now,
-      },
-      select: { id: true },
-    });
-    return { token, operation: input.operation, expiresAt: expiresAt.toISOString() };
   }
 
   private async acquireLocks(
@@ -1237,6 +1279,7 @@ function formatUndoSummary(
   notRestored: { consentChangedRuns: number; endedDuringWindowRuns: number },
 ): string {
   const parts: string[] = [];
+  if (operation === 'PUBLISH_CHANGES') return 'Previous content restored for future events and eligible unsent emails.';
   if (operation === 'DELETE') {
     parts.push(
       restored.admissionReopened
