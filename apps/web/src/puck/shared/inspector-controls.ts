@@ -182,13 +182,15 @@ export function carouselFieldVisible(key: string, source: string) {
         : true;
 }
 export function carouselSettingVisible(key: string, source: string, settings: CarouselSettings) {
-  if (key === "articleCard") return source === "posts";
+  const arc = source === "posts" && settings.layout === "arc";
+  if (key === "articleCard") return source === "posts" && !arc;
   if (key === "interval") return settings.autoplay;
   const centeredCustom = source === "custom" && settings.layout === "center";
   if (key === "infinite") return centeredCustom;
   if (key === "loop") return !centeredCustom || !settings.infinite;
-  if (key === "startingSlide") return source === "custom";
-  if (key === "arrowPlacement") return settings.arrows;
+  if (key === "startingSlide") return source === "custom" || arc;
+  if (key === "arrowPlacement") return settings.arrows && !arc;
+  if (arc && ["visible", "mobileVisible", "gap", "slideAlignment"].includes(key)) return false;
   if (key === "cardRadius" && source === "custom") return false;
   if (settings.layout === "center" && key === "visible") return false;
   if (settings.layout === "center" && source === "custom" && key === "mobileVisible") return false;

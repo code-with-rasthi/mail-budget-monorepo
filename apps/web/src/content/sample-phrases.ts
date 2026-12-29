@@ -7,6 +7,45 @@
 
 /** Paragraphs, list items and image descriptions long enough to recognise on their own. */
 export const SAMPLE_PHRASES: string[] = [
+  "Veeera newsletter masthead",
+  "A steel globe above a fountain under a cloudy sky",
+  "A sunlit library with warm pendant lamps",
+  "Blue ocean waves beneath a pale sky",
+  "Hands writing in a notebook beside coffee and a croissant",
+  "Good morning. This week is about looking twice: at the news, at the sea, and at the first ten minutes of your day.",
+  "Stay curious, even when you think you know",
+  "What the ocean sounds like when ships slow down",
+  "The two-page morning",
+  "Most of us stop asking questions once we feel sure. The people who keep learning do one small thing differently: they treat a surprise as good news.",
+  "Try it with something ordinary. Take a new route home, or ask a friend why they do their job the way they do.",
+  "Engines hum below the surface all day, and whales have to call over the noise. So a few shipping routes tried something simple: go a little slower. The water became quieter almost at once.",
+  "Before you open your phone, open a notebook. Fill one page with whatever is on your mind, and one with the three things that would make today a good one.",
+  "Repair shops are busy. More people are fixing lamps, chairs and coats before buying new ones.",
+  "Libraries are staying open late. Friday evenings are now the busiest time in some towns.",
+  "Small gardens count. Even one flower box can help bees cross a busy street.",
+  "What did you believe a year ago that you no longer believe today?",
+  "Enjoyed this issue? Send it to a friend who asks good questions.",
+  "The Daily Edit",
+  "Good morning! Start with one useful thing readers will learn from this issue.",
+  "Summarize your lead story.",
+  "Give readers a reason to keep reading.",
+  "Point to one quick read.",
+  "Your first story headline",
+  "Introduce the first story with one short paragraph. Say what changed and why it matters.",
+  "A person reading on a phone",
+  "Your second story headline",
+  "Add one useful detail your readers can take into their day.",
+  "A laptop and notebook on a desk",
+  "Your example chart headline",
+  "Replace this example with your own data and explain the takeaway in plain English.",
+  "Sample chart showing values rising and then leveling off",
+  "Your next story headline",
+  "Tell readers what you learned and point them to a source for more detail.",
+  "A train and rail lines viewed from above",
+  "Your final story headline",
+  "Finish the issue with one idea worth taking into the day.",
+  "An airy interior with tall windows",
+  "Add a few short links readers can explore later.",
   // Ready-made email sections
   "Your story goes here",
   "Share an idea, a recent discovery, or something your readers can try.",
@@ -271,6 +310,13 @@ export const SAMPLE_PHRASES: string[] = [
 
 /** Texts of up to five words, as [block name, text]: they count only in the template's own block. */
 export const SAMPLE_LABELS: [string, string][] = [
+  ["Issue text", "In this issue"],
+  ["Issue text", "Perspectives"],
+  ["Issue text", "Culture"],
+  ["Issue text", "Lifestyle"],
+  ["Issue text", "In short"],
+  ["Issue text", "One good question"],
+  ["Quick notes", "Quick notes"],
   // Aera, versions up to December 2026
   ["AERA", "AERA"],
   ["Partner: Northline Studio", "(03) Partner: Northline Studio"],
@@ -373,6 +419,9 @@ export const SAMPLE_LABELS: [string, string][] = [
 
 /** Titles, email subjects and preview texts. */
 export const SAMPLE_TITLES: string[] = [
+  "A second look at the news, the sea and your morning. About six minutes.",
+  "Your Daily Edit subject",
+  "One short line about today’s issue.",
   "Untitled post",
   "Untitled newsletter",
   "Untitled article",
@@ -395,6 +444,17 @@ export const SAMPLE_TITLES: string[] = [
 ];
 
 export const SAMPLE_IMAGES: string[] = [
+  "/templates/veeera/email-masthead.png",
+  "/templates/veeera/issue-globe.jpg",
+  "/templates/veeera/library.jpg",
+  "/templates/veeera/ocean.jpg",
+  "/templates/veeera/notebook.jpg",
+  "/templates/daily-edit/masthead.png",
+  "/templates/daily-edit/chart.png",
+  "/templates/daily-edit/email-work.jpg",
+  "/templates/daily-edit/email-technology.jpg",
+  "/templates/daily-edit/email-transport.jpg",
+  "/templates/daily-edit/email-design.jpg",
   "/templates/aera/ocean-view-room.png",
   "/templates/aera/about-city.png",
   "/templates/aera/chrome-sculpture.png",

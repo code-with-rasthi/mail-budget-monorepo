@@ -13,6 +13,7 @@ export function WebsitePageFrame({
   contentWidth = 1120,
   gutter = 24,
   background = "#118DEE",
+  partOnly,
   fullHeight,
   showHeader,
   showFooter,
@@ -26,12 +27,14 @@ export function WebsitePageFrame({
       className={styles.page}
       {...pageSitePartAttributes({ showHeader, showFooter })}
       data-page-css-scope={css ? scope : undefined}
+      data-part-only={partOnly || undefined}
       data-full-height={fullHeight || undefined}
       style={
         {
           "--site-content-width": contentWidth + "px",
           "--site-gutter": gutter + "px",
           background: resolveSiteColor(background, appearance),
+          ...(partOnly ? { minHeight: 0, paddingTop: 0 } : {}),
           ...(appearance?.bodyFont ? { fontFamily: siteFontStack(appearance.bodyFont) } : {}),
           ...(fullHeight ? { minHeight: "100svh", display: "grid", paddingTop: 0 } : {}),
         } as CSSProperties
@@ -42,7 +45,7 @@ export function WebsitePageFrame({
   );
   if (!css) return page;
   return (
-    <div className={styles.pageCssBoundary}>
+    <div className={partOnly ? undefined : styles.pageCssBoundary}>
       <style>{css}</style>
       {page}
     </div>

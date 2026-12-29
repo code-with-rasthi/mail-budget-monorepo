@@ -35,6 +35,7 @@ export function TemplateVisual({
             : "")
       }
       data-large={large}
+      data-preview-path={template.preview?.href}
     >
       {template.preview ? (
         <Image

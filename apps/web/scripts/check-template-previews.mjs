@@ -14,10 +14,45 @@ for (const [path] of previewRoutes) {
   const html = readFileSync(join(build, "server/app", path + ".html"), "utf8");
   const markup = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
   assert.match(markup, /<main\b[\s\S]*<h[12]\b/i, `${path} should prerender its content`);
+  if (path === "/templates/avenue") {
+    assert.match(markup, /Beyond<\/em> the<br\s*\/?\s*>ordinary\./);
+    assert.match(markup, /data-carousel-layout="arc"/);
+    assert.match(markup, /href="\/templates\/avenue\/articles\/demo-art-of-seeing-differently"/);
+  }
+  if (path === "/templates/avenue" || path.startsWith("/templates/avenue/")) {
+    assert.match(markup, /Subscribe to our newsletter<br\s*\/?\s*>and stay up to date with<br\s*\/?\s*>what matters\./);
+    for (const corner of ["top-left", "top-right", "bottom-left", "bottom-right"]) {
+      assert.ok(markup.includes(`/template-images/avenue/signup/${corner}.webp`), `${path}: ${corner} signup photos`);
+    }
+  }
+  if (path === "/templates/avenue/articles/demo-art-of-seeing-differently") {
+    assert.match(markup, /<h1[^>]*>The art of seeing things differently<\/h1>/);
+    assert.match(markup, /\/demo-content\/articles\/gallery-interior\.webp/);
+    assert.match(markup, /Demo article\./);
+  }
+  if (path === "/templates/daily-edit") {
+    assert.match(markup, /<h1[^>]*>The sharper way to start your day<\/h1>/);
+    assert.match(markup, /data-layout="lead-list"/);
+    assert.match(markup, /href="\/templates\/daily-edit\/articles\/demo-art-of-seeing-differently"/);
+    assert.match(markup, /Good mornings start with a good read\./);
+  }
+  if (path === "/templates/daily-edit/newsletter") {
+    assert.match(markup, /Every issue, all in one place/);
+    assert.match(markup, /data-columns="2"/);
+    assert.match(markup, /data-columns="3"/);
+    assert.match(markup, /Search articles/);
+    assert.match(markup, /Load more/);
+  }
+  if (path === "/templates/daily-edit/articles/demo-art-of-seeing-differently") {
+    assert.match(markup, /<h1[^>]*>The art of seeing things differently<\/h1>/);
+    assert.match(markup, /\/demo-content\/articles\/gallery-interior\.webp/);
+    assert.match(markup, /Demo article\./);
+    assert.match(markup, /More from past issues/);
+  }
   verified.add(path);
 }
 
-for (const template of ["aera", "cloudline", "forma", "logoipsum"]) {
+for (const template of ["aera", "avenue", "cloudline", "daily-edit", "forma", "logoipsum", "veeera"]) {
   const home = `/templates/${template}`;
   assert.ok(verified.has(home), home);
   assert.ok(
@@ -26,4 +61,10 @@ for (const template of ["aera", "cloudline", "forma", "logoipsum"]) {
   );
 }
 assert.ok(verified.has("/templates/cloudline/articles/dummy-article-1"));
+const veeeraArticle = "/templates/veeera/articles/demo-small-ideas-big-difference";
+const previewMarkup = (path) => readFileSync(join(build, "server/app", path + ".html"), "utf8")
+  .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+assert.match(previewMarkup("/templates/veeera"), /Better Ideas\./);
+assert.ok(previewMarkup("/templates/veeera/newsletter").includes('href="' + veeeraArticle + '"'));
+assert.match(previewMarkup(veeeraArticle), /<h1\b[^>]*>Small ideas that make a big difference<\/h1>/);
 console.log(`Verified initial HTML for ${verified.size} template previews.`);

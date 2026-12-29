@@ -114,8 +114,10 @@ describe('Templates (e2e)', () => {
       expect(keys.filter((key: string) => key !== 'blank').sort()).toEqual([
         'aera-newsletter',
         'avenue-newsletter',
+        'daily-edit-newsletter',
         'forma-newsletter',
         'logoipsum-newsletter',
+        'veeera-newsletter',
       ]);
       expect(res.body.items[0]).not.toHaveProperty('design');
       expect(res.body.items[0].allowedBlockTypes.email).toContain(

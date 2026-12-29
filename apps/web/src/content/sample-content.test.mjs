@@ -20,10 +20,11 @@ const READY = new Set([
   "READER TIP OF THE WEEK", "Quick Hits", "Trending tools", "Everything else today",
   "Highlights from the week", "What to look for:", "What we saw:", "What caught our eye:",
   "In pictures", "Read, watch, listen", "Overheard", "IN BRIEF", "IN PICTURES",
-  "READ, WATCH, LISTEN", "READ", "WATCH", "LISTEN", "Read the full story", "Powered by", "Publinn",
+  "READ, WATCH, LISTEN", "READ", "WATCH", "LISTEN", "Read the full story", "Reply with your answer", "Powered by", "Publinn",
   "You get this email because you subscribed.", "You’re receiving this letter because you subscribed.",
   "You are receiving this email because you subscribed.",
   "You’re receiving this because you subscribed to this newsletter.",
+  "Work", "Technology", "By the numbers", "Transport", "Design", "Quick Reads",
 ]);
 
 const block = (type, props) => ({ type, props: { id: "mine", name: "Text", style: { ...defaultBodyStyle }, ...props } });
@@ -134,7 +135,7 @@ test("a writer's own words are never reported, even when they resemble a sample"
     block("BodyText", { html: "<p>Until next Sunday,</p><p>See you next Friday,</p>" }),
     block("BodyHeading", { name: "Heading", html: "A new way forward" }),
     block("BodyText", { html: '<p>Write to us@example.com or see <a href="https://notexample.com/story">this</a> and <a href="https://example.com.au">that</a>.</p>' }),
-    block("BodyButton", { label: "Read the full story", href: "" }),
+    block("BodyButton", { label: "Read the full story", "Reply with your answer", href: "" }),
     block("BodyImage", { src: "https://images.example.org/ocean.png", alt: "The ocean" }),
   ], { title: "An untitled post", excerpt: "Small teams, big gardens" })), []);
 });
@@ -220,4 +221,20 @@ test("the sender's email leaves the first name for each subscriber, with the wri
     "https://app.example.org", "2026-12-24", { publication: { name: "Garden Notes" }, firstName }).html;
   assert.match(send(FIRST_NAME_PLACEHOLDER), /Hi \{\{first_name\|kind reader &amp; friend\}\}!/);
   assert.match(send(undefined), /Hi kind \{\{reader\}\} &amp; friend!/);
+});
+
+
+test("Veeera renders the actual issue title once and includes its unsubscribe link", async () => {
+  const { veeeraNewsletterTemplate: template } = await import("./veeera-newsletter.ts");
+  const article = post(template.body.content, { title: "Our winter reading list", emailTemplate: template.email });
+  const unsubscribeUrl = "https://publication.example/leave/reader";
+  const { html } = prepareArticleEmail(article, template.email, "https://publication.example", "2026-12-24", {
+    publication: { name: "Veeera" }, unsubscribeUrl,
+  });
+  assert.equal((html.match(/<h1\b[^>]*>Our winter reading list<\/h1>/g) ?? []).length, 1);
+  const visible = html.replace(/<head\b[^>]*>[\s\S]*?<\/head>/i, "");
+  assert.equal((visible.match(/Our winter reading list/g) ?? []).length, 1);
+  assert.ok(html.includes('href="' + unsubscribeUrl + '"'));
+  assert.match(html, />Unsubscribe</);
+  assert.ok(sendWarning(article).items.some(({ text }) => text.includes("steel globe")));
 });
