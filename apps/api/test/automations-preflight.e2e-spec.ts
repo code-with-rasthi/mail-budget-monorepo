@@ -168,9 +168,11 @@ describe('Automation preflight (e2e)', () => {
     expect(JSON.stringify(saved)).not.toContain('@');
   });
 
-  it('is not ready with the triggers that production has', async () => {
-    const a = await create();
-    const { body } = await call('EDITOR', 'post', `/${a.id}/preflight`, { expectedRevision: 1, intent: 'ACTIVATE' }, { on: asShipped }).expect(200);
+  it('is only ready for a signup with the triggers that production has', async () => {
+    const shipped = (id: string) => call('EDITOR', 'post', `/${id}/preflight`, { expectedRevision: 1, intent: 'ACTIVATE' }, { on: asShipped }).expect(200);
+    expect((await shipped((await create()).id)).body).toMatchObject({ ready: true, issues: [] });
+    const a = await create('win-back-quiet-readers');
+    const { body } = await shipped(a.id);
     expect(body).toMatchObject({ ready: false, confirmationId: null, expiresAt: null, issues: [{ code: 'trigger_unavailable', path: 'trigger' }] });
     expect(await prisma.automationConfirmation.count({ where: { automationId: a.id } })).toBe(0);
     const gift = await create('send-free-gift');

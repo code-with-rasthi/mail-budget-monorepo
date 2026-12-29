@@ -123,7 +123,7 @@ describe('Automation emails (e2e)', () => {
       data: { publicationId: pub.id, email: at(`reader-${++people}`), name: 'Ada Lovelace', source: 'WEBSITE', ...data },
     });
 
-  /** The welcome starter, or a part of it, published straight to the database: SIGNUP isn't enabled yet. */
+  /** The welcome starter, or a part of it, published straight to the database, so that it can start at T0. */
   const flow = async (steps?: (own: WorkflowStep[]) => WorkflowStep[], publication = pub, change?: (design: NewsletterDesign) => void): Promise<Flow> => {
     let { body } = await call('post', '/automations', { name: 'Welcome', starterKey: 'welcome-new-readers' }, publication).expect(201);
     if (change) {

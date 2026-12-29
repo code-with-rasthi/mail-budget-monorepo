@@ -75,6 +75,7 @@ describe('Automation events (e2e)', () => {
       .set('Idempotency-Key', randomUUID())
       .send(body);
   const tracking = (input: { trackOpens?: boolean; trackClicks?: boolean }) => call('patch', '/email-settings', input).expect(200);
+  const mails = () => mailbox.mails.filter((m) => m.to[0].address.endsWith(`@${runId}.test`));
   const reader = () => prisma.subscriber.create({ data: { publicationId: pub.id, email: at(`reader-${++people}`), source: 'WEBSITE' } });
 
   /** What SES reports about an email, with the tag it was sent with. */
@@ -175,6 +176,7 @@ describe('Automation events (e2e)', () => {
     await prisma.subscriber.deleteMany({ where: { publicationId: pub.id } });
     await prisma.emailSettings.update({ where: { publicationId: pub.id }, data: { trackOpens: true, trackClicks: true } });
   });
+  afterEach(() => void vi.spyOn(mailbox, 'send').mockRestore());
   afterAll(async () => {
     if (!app) return;
     await prisma.publication.deleteMany({ where: { slug: { startsWith: runId } } });
@@ -185,7 +187,7 @@ describe('Automation events (e2e)', () => {
   describe('provider events', () => {
     it('sends every email with the tag that its events carry', async () => {
       const { email } = await sent();
-      expect(mailbox.mails[0].headers['X-SES-MESSAGE-TAGS']).toBe(`automation_delivery=${email.tag}`);
+      expect(mails()[0].headers['X-SES-MESSAGE-TAGS']).toBe(`automation_delivery=${email.tag}`);
     });
 
     it('keeps the first and last times, whatever the order and however often events come', async () => {
@@ -268,7 +270,7 @@ describe('Automation events (e2e)', () => {
       expect((await prisma.subscriber.findUniqueOrThrow({ where: { id: x.sub.id } })).status).toBe(status);
       for (const id of [x.id, second.id]) expect(await run(id)).toMatchObject({ status: 'EXITED', reason: status.toLowerCase() });
       await drain(later(3 * DAY));
-      expect(mailbox.mails).toHaveLength(1);
+      expect(mails()).toHaveLength(1);
     });
   });
 
@@ -286,6 +288,19 @@ describe('Automation events (e2e)', () => {
       expect(await delivery(queued.id)).toMatchObject({ state: 'ACCEPTED', trackOpens: true, opensIncomplete: false });
       await tracking({ trackClicks: false });
       expect(await delivery(queued.id)).toMatchObject({ opensIncomplete: false, clicksIncomplete: true });
+    });
+
+    it('forgets an interruption during an attempt that was refused', async () => {
+      const { id } = await entered();
+      vi.spyOn(mailbox, 'send').mockImplementationOnce(async () => {
+        await tracking({ trackOpens: false });
+        await tracking({ trackOpens: true });
+        throw new MailProviderError({ provider: 'ses', status: 429 });
+      });
+      await drain(T0);
+      expect(await delivery(id)).toMatchObject({ state: 'QUEUED', opensIncomplete: true });
+      await drain(later(MINUTE));
+      expect(await delivery(id)).toMatchObject({ state: 'ACCEPTED', opensIncomplete: false });
     });
 
     it('records nothing for an email that was sent untracked', async () => {
@@ -344,6 +359,28 @@ describe('Automation events (e2e)', () => {
       });
     });
 
+    it('loses none that come while the acceptance is being saved', async () => {
+      const runs = [];
+      for (let i = 0; i < 8; i += 1) runs.push(await entered());
+      while (await engine().runPass(T0));
+      const send = mailbox.send.bind(mailbox);
+      const reports: Promise<unknown>[] = [];
+      const spy = vi.spyOn(mailbox, 'send').mockImplementation(async (message) => {
+        const tag = message.headers['X-SES-MESSAGE-TAGS'].split('=')[1];
+        for (const type of ['Delivery', 'Open', 'Click'] as const) reports.push(report(type, { messageId: message.messageId, tag }, later(MINUTE)));
+        return send(message);
+      });
+      await Promise.all([sender(), sender()].map(async (worker) => {
+        while (await prisma.automationDelivery.count({ where: { publicationId: pub.id, state: 'QUEUED' } })) await worker.work(T0);
+      }));
+      await Promise.all(reports);
+      spy.mockRestore();
+      for (const { id } of runs)
+        expect(await delivery(id)).toMatchObject({
+          state: 'ACCEPTED', deliveredAt: later(MINUTE), openedAt: later(MINUTE), clicks: [{ url: LINK }], observations: [{}], unmatchedEvents: [],
+        });
+    });
+
     it('stops the reader’s emails at once when the early event is a bounce', async () => {
       const x = await entered();
       early(['Bounce'], async () => (await delivery(x.id)).id);
@@ -368,9 +405,9 @@ describe('Automation events (e2e)', () => {
       const saved = await delivery(x.id);
       expect(saved).toMatchObject({ state: 'ACCEPTED', acceptedAt: T0, error: null, unmatchedEvents: [], observations: [], emailRevisionId: expect.any(String) });
       if (when === 'after') expect(saved).toMatchObject({ messageId: 'ses-id', openedAt: later(HOUR), deliveredAt: later(2 * HOUR) });
-      const asked = mailbox.mails.length;
+      const asked = mails().length;
       await drain(later(3 * DAY));
-      expect(mailbox.mails).toHaveLength(asked);
+      expect(mails()).toHaveLength(asked);
       expect(await run(x.id)).toMatchObject({ status: 'FAILED', reason: 'send_unknown', currentStepId: null });
     });
 
@@ -390,7 +427,7 @@ describe('Automation events (e2e)', () => {
       const { id: tag } = await delivery(x.id);
       await report('Delivery', { messageId: 'ses-id', tag }, later(SECOND));
       await drain(later(MINUTE));
-      expect(mailbox.mails).toHaveLength(0);
+      expect(mails()).toHaveLength(0);
       expect(await delivery(x.id)).toMatchObject({ state: 'ACCEPTED', messageId: 'ses-id', deliveredAt: later(SECOND), unmatchedEvents: [] });
       expect(await run(x.id)).toMatchObject({ status: 'FAILED', reason: 'send_unknown' });
     });
@@ -447,7 +484,7 @@ describe('Automation events (e2e)', () => {
       await drain(later(3 * DAY));
       expect(await step(id)).toMatchObject({ state: 'COMPLETED', decision });
       expect(await delivery(id, decision === 'yes' ? 'email_2' : 'email_3')).toMatchObject({ state: 'ACCEPTED' });
-      expect(mailbox.mails).toHaveLength(2);
+      expect(mails()).toHaveLength(2);
     });
 
     it('counts an open between the acceptance and a worker that came late to the wait', async () => {
@@ -470,7 +507,7 @@ describe('Automation events (e2e)', () => {
       expect(await delivery(id)).toMatchObject({ openedAt: later(HOUR), observations: [] });
       expect((await run(id)).steps).toEqual(before.steps);
       expect(await step(id)).toMatchObject({ decision: 'no' });
-      expect(mailbox.mails).toHaveLength(2);
+      expect(mails()).toHaveLength(2);
     });
 
     it.each([
@@ -542,7 +579,7 @@ describe('Automation events (e2e)', () => {
       await drain(later(DAY));
       expect(await run(id)).toMatchObject({ status: 'RUNNING', currentStepId: 'check', holdReason: 'open_tracking_off', heldAt: later(DAY) });
       expect(await step(id)).toMatchObject({ state: 'HELD', decision: null });
-      expect(mailbox.mails).toHaveLength(1);
+      expect(mails()).toHaveLength(1);
     });
 
     it('is held when tracking was interrupted, until an open of that time shows up', async () => {
@@ -571,5 +608,41 @@ describe('Automation events (e2e)', () => {
       await drain(later(DAY));
       expect(await run(last.id)).toMatchObject({ holdReason: 'click_tracking_interrupted' });
     });
+  });
+
+  it.each([
+    [true, 'email_2'],
+    [false, 'email_3'],
+  ])('from a real signup to the right branch: opened %s, then %s', async (opened, branch) => {
+    const site = (await call('post', '/website', {})).body as { revision?: number };
+    if (site.revision) await call('post', '/website/publish', { revision: site.revision }).expect(200);
+    const { body: draft } = await call('post', '/automations', { name: 'Welcome', starterKey: 'welcome-new-readers' }).expect(201);
+    const path = `/automations/${draft.id}`;
+    const { revision } = (await call('put', `${path}/draft`, { expectedRevision: 1, graph: checked()(draft.graph) }).expect(200)).body;
+    const { confirmationId, ready } = (await call('post', `${path}/preflight`, { expectedRevision: revision, intent: 'ACTIVATE' }).expect(200)).body;
+    expect(ready).toBe(true);
+    await call('post', `${path}/activate`, { expectedRevision: revision, confirmationId, audience: 'FUTURE' }).expect(200);
+
+    const email = at(`signup-${++people}`);
+    await request(app.getHttpServer()).post(`/v1/public/sites/${pub.slug}/subscribe`).send({ email }).expect(204);
+    const now = new Date();
+    await new AutomationAdmissionService(prisma, config, () => now).runPass(now);
+    const enrollment = await prisma.automationEnrollment.findFirstOrThrow({ where: { automationId: draft.id, subscriber: { email } } });
+    expect(enrollment).toMatchObject({ entryKind: 'SIGNAL', currentStepId: 'email_1' });
+    await drain(now);
+    const first = mailbox.filter({ to: email });
+    expect(first).toHaveLength(1);
+
+    const { id: tag, messageId } = await delivery(enrollment.id);
+    expect(first[0].headers['X-SES-MESSAGE-TAGS']).toContain(tag);
+    await report('Delivery', { tag, messageId: messageId! }, later(MINUTE, now));
+    if (opened) await report('Open', { tag, messageId: messageId! }, later(HOUR, now));
+    expect(await delivery(enrollment.id)).toMatchObject({ deliveredAt: later(MINUTE, now), openedAt: opened ? later(HOUR, now) : null });
+
+    await drain(later(DAY - MINUTE, now));
+    expect(mailbox.filter({ to: email })).toHaveLength(1);
+    await drain(later(DAY + MINUTE, now));
+    expect(await run(enrollment.id)).toMatchObject({ status: 'COMPLETED', steps: [{ stepId: 'email_1' }, { stepId: 'wait' }, { stepId: 'check', decision: opened ? 'yes' : 'no' }, { stepId: branch }] });
+    expect(mailbox.filter({ to: email })).toHaveLength(2);
   });
 });

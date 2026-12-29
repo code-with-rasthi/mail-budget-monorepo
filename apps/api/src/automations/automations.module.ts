@@ -16,6 +16,7 @@ import { AutomationsController } from './automations.controller.js';
 import { AUTOMATIONS_CLOCK, AutomationsService, ENABLED_TRIGGERS } from './automations.service.js';
 import { WorkflowLinksService } from './workflow-links.service.js';
 import { WorkflowReferencesService } from './workflow-references.service.js';
+import type { TriggerType } from './workflow.schemas.js';
 
 @Module({
   imports: [AssetsModule, EmailModule, PublicSitesModule, PublinnPlansModule],
@@ -33,8 +34,8 @@ import { WorkflowReferencesService } from './workflow-references.service.js';
     AutomationReadinessService,
     WorkflowLinksService,
     WorkflowReferencesService,
-    // None works yet. Later slices add each trigger once it is built and tested.
-    { provide: ENABLED_TRIGGERS, useValue: new Set() },
+    // Later slices add each trigger once it is built and tested.
+    { provide: ENABLED_TRIGGERS, useValue: new Set<TriggerType>(['SIGNUP']) },
     { provide: AUTOMATIONS_CLOCK, useValue: () => new Date() },
   ],
   exports: [AutomationsService, WorkflowReferencesService],
