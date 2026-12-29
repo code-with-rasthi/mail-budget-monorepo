@@ -3,7 +3,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { z } from 'zod';
 import type { Env } from '../config/env.js';
-import { EmailConfig } from '../email/email.config.js';
+import { EmailConfig, receivesEmailEvents } from '../email/email.config.js';
 import { SenderDomainsService } from '../email/sender-domains.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PublinnPlansService } from '../publinn-plans/publinn-plans.service.js';
@@ -71,23 +71,35 @@ export class AutomationReadinessService {
     return { issues, linkChecks };
   }
 
-  /** SES reports opens and clicks through the queue. The other modes have no real emails to report on. */
   get recordsEvents() {
-    return this.mail.mode !== 'ses' || !!this.mail.eventsQueueUrl;
+    return receivesEmailEvents(this.config);
   }
 
-  /** A check for opens or clicks can't be answered when they aren't recorded. No settings: both are. */
+  /** Triggers and checks for opens or clicks can't work when those events aren't recorded. No settings: both are on. */
   private trackingIssues(graph: WorkflowGraph, settings: { trackOpens: boolean; trackClicks: boolean } | null) {
-    return graph.steps.flatMap((step, index) => {
-      if (step.type !== 'CHECK' || (step.rule.type !== 'OPENED' && step.rule.type !== 'CLICKED')) return [];
+    const issues: WorkflowIssue[] = [];
+    const trigger = graph.trigger.type;
+    if (trigger === 'LINK_CLICKED' || trigger === 'QUIET' || trigger === 'FREE_OPEN_THRESHOLD') {
+      if (!this.recordsEvents) {
+        issues.push(workflowIssue('tracking_unavailable', 'This server can’t record opens and clicks yet', null, 'trigger'));
+      } else if (trigger === 'LINK_CLICKED' && settings?.trackClicks === false) {
+        issues.push(workflowIssue('click_tracking_off', 'Turn on click tracking to start when a reader clicks a link', null, 'trigger'));
+      } else if (trigger === 'QUIET' && settings?.trackOpens === false) {
+        issues.push(workflowIssue('open_tracking_off', 'Turn on open tracking to find quiet readers', null, 'trigger'));
+      } else if (trigger === 'FREE_OPEN_THRESHOLD' && settings?.trackOpens === false) {
+        issues.push(workflowIssue('open_tracking_off', 'Turn on open tracking to count when free readers open emails', null, 'trigger'));
+      }
+    }
+    for (const [index, step] of graph.steps.entries()) {
+      if (step.type !== 'CHECK' || (step.rule.type !== 'OPENED' && step.rule.type !== 'CLICKED')) continue;
       const path = `steps.${index}.rule`;
-      if (!this.recordsEvents) return workflowIssue('tracking_unavailable', 'This server can’t record opens and clicks yet', step.id, path);
-      if (step.rule.type === 'OPENED' && settings?.trackOpens === false)
-        return workflowIssue('open_tracking_off', 'Turn on open tracking to check who opened an email', step.id, path);
-      if (step.rule.type === 'CLICKED' && settings?.trackClicks === false)
-        return workflowIssue('click_tracking_off', 'Turn on click tracking to check who clicked a link', step.id, path);
-      return [];
-    });
+      if (!this.recordsEvents) issues.push(workflowIssue('tracking_unavailable', 'This server can’t record opens and clicks yet', step.id, path));
+      else if (step.rule.type === 'OPENED' && settings?.trackOpens === false)
+        issues.push(workflowIssue('open_tracking_off', 'Turn on open tracking to check who opened an email', step.id, path));
+      else if (step.rule.type === 'CLICKED' && settings?.trackClicks === false)
+        issues.push(workflowIssue('click_tracking_off', 'Turn on click tracking to check who clicked a link', step.id, path));
+    }
+    return issues;
   }
 
   /** Why the publication can't send now. The codes are also the reasons emails are held for. */

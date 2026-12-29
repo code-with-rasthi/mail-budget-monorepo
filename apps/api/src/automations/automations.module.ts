@@ -14,6 +14,7 @@ import { AutomationFormConfirmationsService } from './automation-form-confirmati
 import { AutomationFormNoticeService } from './automation-form-notice.service.js';
 import { AutomationPreflightService } from './automation-preflight.service.js';
 import { AutomationReadinessService } from './automation-readiness.service.js';
+import { AutomationScanService } from './automation-scan.service.js';
 import { AutomationSendingService } from './automation-sending.service.js';
 import { AutomationsController } from './automations.controller.js';
 import { AUTOMATIONS_CLOCK, AutomationsService, ENABLED_TRIGGERS } from './automations.service.js';
@@ -36,6 +37,7 @@ import type { TriggerType } from './workflow.schemas.js';
     AutomationFormConfirmationsService,
     AutomationFormNoticeService,
     AutomationSendingService,
+    AutomationScanService,
     AutomationReadinessService,
     WorkflowLinksService,
     WorkflowReferencesService,

@@ -5,6 +5,7 @@ import {
   MAX_TRACKED_LINK_LENGTH,
   eligibleLink,
 } from '../email/email-events.service.js';
+import { triggerEligibleLink } from './automation-engagement-triggers.js';
 
 export const WORKFLOW_SCHEMA_VERSION = 1 as const;
 export const MAX_WORKFLOW_STEPS = 100;
@@ -43,7 +44,8 @@ export function isSelectableTrackedLink(value: string): boolean {
   return (
     link.length <= MAX_TRACKED_LINK_LENGTH &&
     isSafeUrl(link) &&
-    eligibleLink(link) === link
+    eligibleLink(link) === link &&
+    triggerEligibleLink(link) === link
   );
 }
 

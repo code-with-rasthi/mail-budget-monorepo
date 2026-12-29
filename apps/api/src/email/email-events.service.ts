@@ -10,12 +10,14 @@ import {
   SQSClient,
 } from '@aws-sdk/client-sqs';
 import { z } from 'zod';
-import { DELIVERY_TAG, FORM_PROOF_TAG, recordFeedback } from '../automations/automation-feedback.js';
+import { recordEngagement } from '../automations/automation-engagement-triggers.js';
+import { counts, DELIVERY_TAG, FORM_PROOF_TAG, recordFeedback } from '../automations/automation-feedback.js';
 import { endRunsWithoutConsent } from '../automations/automation-reconciliation.js';
 import { errorName } from '../automations/automation-send-errors.js';
 import type { EmailEventType, Prisma } from '../generated/prisma/client.js';
 import { isMissingTable } from '../prisma/missing-table.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { noteQueueRead } from './email-event-reading.js';
 import { EmailConfig } from './email.config.js';
 
 /** The parts of an SES event (configuration set -> SNS -> SQS, raw delivery) we read. */
@@ -40,6 +42,9 @@ function eventTime(value: unknown, receivedAt: Date) {
   const occurred = new Date(parsed.data);
   return occurred <= receivedAt ? occurred : receivedAt;
 }
+
+/** How long SQS keeps retrying an event that failed: five times, a minute apart. */
+const RETRIES_MS = 5 * 60_000;
 
 export const MAX_TRACKED_LINK_LENGTH = 2000;
 
@@ -69,6 +74,8 @@ export class EmailEventsService
   private readonly logger = new Logger(EmailEventsService.name);
   private readonly stop = new AbortController();
   private loop: Promise<void> | null = null;
+  private notedAt = 0;
+  private failedAt = 0;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -100,12 +107,14 @@ export class EmailEventsService
           }),
           { abortSignal: this.stop.signal },
         );
+        if (!Messages.length) await this.noteEmptyQueue(new Date());
         for (const message of Messages) {
           try {
             await this.record(JSON.parse(message.Body ?? '{}') as SesEvent);
           } catch (err) {
             // Not deleted: SQS retries it, then moves it to the dead-letter queue.
             // Its message can quote the event.
+            this.failedAt = Date.now();
             this.logger.warn(`Couldn't record an email event: ${errorName(err)}`);
             continue;
           }
@@ -124,6 +133,13 @@ export class EmailEventsService
     }
   }
 
+  /** At most once a minute, and not while the queue is only empty because an event waits to be retried. */
+  private async noteEmptyQueue(now: Date) {
+    if (now.getTime() - this.notedAt < 60_000 || now.getTime() - this.failedAt < RETRIES_MS) return;
+    await noteQueueRead(this.prisma, now);
+    this.notedAt = now.getTime();
+  }
+
   /** Applies one SES event. Safe to repeat: SQS may deliver a message twice. */
   async record(event: SesEvent, now = new Date()) {
     const messageId = event.mail?.messageId;
@@ -133,8 +149,10 @@ export class EmailEventsService
       select: {
         sendId: true,
         subscriberId: true,
+        sentAt: true,
         send: {
           select: {
+            publicationId: true,
             trackOpens: true,
             trackClicks: true,
             publication: {
@@ -179,6 +197,12 @@ export class EmailEventsService
       if (!subscriber) return;
       // Serialize events for one recipient so counts stay unique per person.
       await tx.$queryRaw`SELECT 1 FROM email_deliveries WHERE send_id = ${sendId}::uuid AND subscriber_id = ${subscriberId}::uuid FOR UPDATE`;
+      // Before a repeat is dropped: the first one may have been a bot, or before an automation was on.
+      if (delivery.sentAt && !byBot(event) && (type === 'OPENED' || type === 'CLICKED'))
+        await recordEngagement(tx, {
+          publicationId: delivery.send.publicationId, subscriberId, sourceKind: 'NEWSLETTER', sourceId: sendId,
+          messageId, kind: type, link: event.click?.link, occurredAt, receivedAt: now,
+        });
       const seen = await tx.emailEvent.findMany({
         where: { sendId, subscriberId, type },
         select: { id: true, url: true, occurredAt: true, lastOpenedAt: true },
@@ -241,17 +265,25 @@ export class EmailEventsService
       if (!reader) return;
       const known = await tx.automationDelivery.findUnique({
         where: { id: delivery.id },
-        select: { messageId: true, unmatchedEvents: { take: 1, select: { messageId: true } } },
+        select: { publicationId: true, trackOpens: true, trackClicks: true, messageId: true, unmatchedEvents: { take: 1, select: { messageId: true } } },
       });
       if (!known) return;
       const its = known.messageId ?? known.unmatchedEvents[0]?.messageId;
       if (its && its !== messageId) return; // about another email
       // First, because it locks the reader's runs, and runs are locked before emails.
       if (status) await suppress(tx, delivery.subscriberId, status, now);
+      const seen = observed(event, now);
+      const { type, occurredAt } = seen;
+      const engaged = !byBot(event) && (type === 'OPENED' || type === 'CLICKED') && (await counts(tx, known, type));
+      if (engaged)
+        await recordEngagement(tx, {
+          publicationId: known.publicationId, subscriberId: delivery.subscriberId, sourceKind: 'AUTOMATION', sourceId: delivery.id,
+          messageId, kind: type, link: event.click?.link, occurredAt, receivedAt: now,
+        });
       await recordFeedback(tx, delivery.id, {
-        ...observed(event, now),
-        // A mail scanner, not the reader. It still proves the acceptance.
-        ...([event.open, event.click].some((e) => e?.isBotEvent === 'Likely') && { type: null, url: null }),
+        ...seen,
+        // It still proves the acceptance.
+        ...(byBot(event) && { type: null, url: null }),
         messageId,
         sentAt: eventTime(event.mail?.timestamp, now),
         receivedAt: now,
@@ -330,6 +362,9 @@ const COUNTERS = {
 const ACCEPTED_EVENTS = new Set(['Send', 'Delivery', 'DeliveryDelay', 'Open', 'Click', 'Bounce', 'Complaint']);
 
 const tagged = (event: SesEvent, name: string) => z.uuid().safeParse(event.mail?.tags?.[name]?.[0]).data;
+
+/** A mail scanner, not the reader. */
+const byBot = (event: SesEvent) => [event.open, event.click].some((e) => e?.isBotEvent === 'Likely');
 
 /** What we keep of an event. No type: nothing to show yet, or a click on a link that doesn't count. */
 function observed(event: SesEvent, now: Date) {

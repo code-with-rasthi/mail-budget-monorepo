@@ -6,6 +6,7 @@ import { hasPermission } from '../access/permissions.js';
 import { apiError } from '../common/errors.js';
 import { decodeCursor, encodeCursor, literalContains, toPage } from '../common/pagination.js';
 import type { Env } from '../config/env.js';
+import { receivesEmailEvents } from '../email/email.config.js';
 import type { FormDefinition } from '../forms/form-rules.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { ownerOf } from '../payments/stripe-accounts.service.js';
@@ -104,7 +105,9 @@ export class AutomationsService {
         ? { available: false, unavailableReason: 'form_identity_unavailable' as const }
         : !this.enabledTriggers.has(type)
           ? { available: false, unavailableReason: 'trigger_not_yet_available' as const }
-          : { available: true, unavailableReason: null };
+          : (type === 'LINK_CLICKED' || type === 'QUIET' || type === 'FREE_OPEN_THRESHOLD') && !receivesEmailEvents(this.config)
+            ? { available: false, unavailableReason: 'tracking_unavailable' as const }
+            : { available: true, unavailableReason: null };
 
     return {
       schemaVersion: WORKFLOW_SCHEMA_VERSION,
@@ -116,6 +119,7 @@ export class AutomationsService {
       reEntryPolicies: ['ONCE', 'EVERY_TIME'] as const,
       checkRules: ['OPENED', 'CLICKED', 'PAID', 'IN_SEGMENT'] as const,
       waitUnits: ['HOUR', 'DAY', 'WEEK'] as const,
+      specialDateOccasions: ['SIGNUP_ANNIVERSARY'] as const,
       defaults: WORKFLOW_DEFAULTS,
       capabilities: {
         admissionEnabled,

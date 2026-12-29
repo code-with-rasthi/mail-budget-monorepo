@@ -567,6 +567,7 @@ model EmailSettings {
   defaultTemplateId String?  @map("default_template_id") @db.Uuid
   trackOpens        Boolean  @default(true) @map("track_opens")
   trackClicks       Boolean  @default(true) @map("track_clicks")
+  opensTrackedSince DateTime? @map("opens_tracked_since") @db.Timestamptz(3) // when it was last turned on again
   showReadOnline    Boolean  @default(true) @map("show_read_online")
   paywallPreview    Boolean  @default(false) @map("paywall_preview")
   welcomeEmailEnabled Boolean @default(false) @map("welcome_email_enabled")
@@ -1132,6 +1133,7 @@ model Subscriber {
   confirmedAt            DateTime?        @map("confirmed_at") @db.Timestamptz(3) // double opt-in
   unsubscribedAt         DateTime?        @map("unsubscribed_at") @db.Timestamptz(3)
   automationConsentEpoch Int              @default(0) @map("automation_consent_epoch")
+  automationConsentSince DateTime?        @map("automation_consent_since") @db.Timestamptz(3) // when they last became active again
   createdAt              DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -1152,6 +1154,7 @@ model Subscriber {
   automationEnrollments  AutomationEnrollment[]
   automationDeliveries   AutomationDelivery[]
   automationFormProofs   AutomationFormProof[]
+  automationEngagements  AutomationEngagement[]
 
   @@unique([publicationId, email])
   @@unique([publicationId, id])
@@ -1872,10 +1875,11 @@ model AutomationActivationGeneration {
 
   automation Automation         @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_generations_automation_fkey")
   version    AutomationVersion  @relation(fields: [publicationId, automationId, versionId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_generations_version_fkey")
-  signals     AutomationSignal[]
+  signals          AutomationSignal[]
   batches          AutomationBatch[]
   enrollments      AutomationEnrollment[]
   formProofTargets AutomationFormProofTarget[]
+  triggerScans     AutomationTriggerScan[] // at most one, see its PK generationId
 
   @@unique([publicationId, automationId, id])
   @@unique([automationId, generation])
@@ -2349,4 +2353,63 @@ model AutomationFormThrottleEvent {
   @@index([kind, keyHash, createdAt])
   @@index([createdAt])
   @@map("automation_form_throttle_events")
+}
+
+/// An email a reader opened or a link they clicked, for automations that start with that. Written with
+/// the provider event, turned into signals by AutomationScanService. Clicks are deleted after that,
+/// opens stay until the reader leaves.
+model AutomationEngagement {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  publicationId  String         @map("publication_id") @db.Uuid
+  subscriberId   String         @map("subscriber_id") @db.Uuid
+  sourceKind     String         @map("source_kind") @db.VarChar(16) // NEWSLETTER or AUTOMATION
+  sourceId       String         @map("source_id") @db.Uuid // email_sends or automation_deliveries
+  messageId      String         @map("message_id") // SES message id of the email
+  kind           EmailEventType // OPENED or CLICKED
+  linkKey        String         @map("link_key") @db.VarChar(64) // sha256 of the complete url, '' for an open
+  consentEpoch   Int            @map("consent_epoch")
+  readerFree     Boolean        @map("reader_free")
+  occurredAt     DateTime       @map("occurred_at") @db.Timestamptz(3) // the first time
+  lastOccurredAt DateTime       @map("last_occurred_at") @db.Timestamptz(3)
+  nextAttemptAt  DateTime?      @map("next_attempt_at") @db.Timestamptz(3) // null once it was turned into signals
+  attempts       Int            @default(0)
+
+  subscriber Subscriber @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_engagements_subscriber_fkey")
+
+  @@unique([subscriberId, kind, messageId, linkKey, consentEpoch])
+  @@index([nextAttemptAt, publicationId])
+  @@map("automation_engagements")
+}
+
+/// One row: how far the queue with the provider's email events has been read.
+model EmailEventReading {
+  id            Int      @id
+  emptyAt       DateTime @map("empty_at") @db.Timestamptz(3) // the last time it was empty
+  completeSince DateTime @map("complete_since") @db.Timestamptz(3) // no event since then can have been lost
+
+  @@map("email_event_reading")
+}
+
+/// Persisted watermark, chunk cursor and worker lease for time-based trigger scans (QUIET, SPECIAL_DATE).
+model AutomationTriggerScan {
+  generationId          String    @id @map("generation_id") @db.Uuid
+  publicationId         String    @map("publication_id") @db.Uuid
+  automationId          String    @map("automation_id") @db.Uuid
+  triggerType           String    @map("trigger_type") @db.VarChar(40)
+  watermarkDate         String?   @map("watermark_date") @db.VarChar(10)
+  activeDate            String?   @map("active_date") @db.VarChar(10)
+  cursorSubscriberId    String?   @map("cursor_subscriber_id") @db.Uuid
+  timeZone              String?   @map("time_zone") // of the day being scanned, whatever the publication's is now
+  leaseToken            String?   @map("lease_token") @db.Uuid
+  leasedUntil           DateTime? @map("leased_until") @db.Timestamptz(3)
+  nextRunAt             DateTime  @default(now()) @map("next_run_at") @db.Timestamptz(3)
+  attempts              Int       @default(0)
+  lastError             String?   @map("last_error")
+  updatedAt             DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  generationRef AutomationActivationGeneration @relation(fields: [publicationId, automationId, generationId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_trigger_scans_generation_fkey")
+
+  @@index([nextRunAt, leasedUntil])
+  @@index([publicationId, triggerType])
+  @@map("automation_trigger_scans")
 }

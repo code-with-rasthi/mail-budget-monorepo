@@ -8,12 +8,14 @@ import {
   type AutomationBatchKind,
   type AutomationEnrollmentEntryKind,
   type SubscriberStatus,
+  type SubscriberTier,
 } from '../generated/prisma/client.js';
 import { lockPublication } from '../members/members.service.js';
 import { isPaymentProblemUnresolved } from '../payments/payment-problem.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { blockedEmailsQuery } from '../subscribers/do-not-send.js';
 import { completeAutomationBatchIfDrained } from './automation-audience.js';
+import { refuted } from './automation-engagement-triggers.js';
 import { endRunsWithoutConsent } from './automation-reconciliation.js';
 import { lockAutomationRegistryShared } from './automation-registry-lock.js';
 import { AUTOMATIONS_CLOCK } from './automations.service.js';
@@ -49,14 +51,12 @@ type Signal = Entry & {
   attempts: number;
 };
 type Batch = Entry & { kind: AutomationBatchKind; createdAt: Date };
-type Reader = { id: string; email: string; status: SubscriberStatus; currentEpoch: number };
+type Reader = { id: string; email: string; status: SubscriberStatus; tier: SubscriberTier; currentEpoch: number };
 /** `consentEpoch` is the one captured with the event. */
 type Candidate = Reader & {
   consentEpoch: number;
   eventKey: string;
   occurredAt: Date;
-  sourceKind?: string;
-  context?: Prisma.JsonValue;
 };
 type Member = Reader & { consentEpoch: number; createdAt: Date; attempts: number };
 type Admitted = { enrollmentId: string } | { skipReason: string };
@@ -167,7 +167,7 @@ export class AutomationAdmissionService implements OnModuleDestroy {
       await this.prisma.$transaction(async (tx) => {
         await lockAutomationRegistryShared(tx, signal.publicationId);
         const [reader] = await tx.$queryRaw<Reader[]>`
-          SELECT id, email, status::text AS status, automation_consent_epoch AS "currentEpoch"
+          SELECT id, email, status::text AS status, tier::text AS tier, automation_consent_epoch AS "currentEpoch"
           FROM subscribers
           WHERE publication_id = ${signal.publicationId}::uuid AND id = ${signal.subscriberId}::uuid
           FOR NO KEY UPDATE`;
@@ -180,14 +180,8 @@ export class AutomationAdmissionService implements OnModuleDestroy {
         // Deleted with its reader, or another worker took it over.
         if (!reader || !locked) return;
 
-        const { sourceKind, consentEpoch, eventKey, occurredAt, context } = signal;
-        const admitted = await this.admit(
-          tx,
-          signal,
-          'SIGNAL',
-          [{ ...reader, sourceKind, consentEpoch, eventKey, occurredAt, context }],
-          now,
-        );
+        const { consentEpoch, eventKey, occurredAt } = signal;
+        const admitted = await this.admit(tx, signal, 'SIGNAL', [{ ...reader, consentEpoch, eventKey, occurredAt }], now);
         const result = admitted.get(reader.id)!;
         await tx.automationSignal.update({
           where: { id: signal.id },
@@ -253,7 +247,7 @@ export class AutomationAdmissionService implements OnModuleDestroy {
 
   private async lockMembers(tx: Tx, { publicationId, id: batchId }: Batch, due: Prisma.Sql, limit: number) {
     const members = await tx.$queryRaw<Member[]>`
-      SELECT s.id, s.email, s.status::text AS status, s.automation_consent_epoch AS "currentEpoch",
+      SELECT s.id, s.email, s.status::text AS status, s.tier::text AS tier, s.automation_consent_epoch AS "currentEpoch",
              s.created_at AS "createdAt", m.consent_epoch AS "consentEpoch", m.attempts
       FROM automation_batch_members m
       JOIN subscribers s ON s.id = m.subscriber_id
@@ -337,7 +331,13 @@ export class AutomationAdmissionService implements OnModuleDestroy {
    * Decides on readers whose rows the caller has locked, so the history check and the insert
    * can't race. The caller also holds the shared registry lock, so the generation can't close.
    */
-  private async admit(tx: Tx, entry: Entry, entryKind: AutomationEnrollmentEntryKind, candidates: Candidate[], now: Date) {
+  private async admit(
+    tx: Tx,
+    entry: Entry & Partial<Pick<Signal, 'sourceKind' | 'context'>>,
+    entryKind: AutomationEnrollmentEntryKind,
+    candidates: Candidate[],
+    now: Date,
+  ) {
     const results = new Map<string, Admitted>();
     if (!candidates.length) return results;
     const { publicationId, automationId, versionId, generationId, generation } = entry;
@@ -349,6 +349,7 @@ export class AutomationAdmissionService implements OnModuleDestroy {
     const source = await tx.automationActivationGeneration.findUniqueOrThrow({
       where: { id: generationId },
       select: {
+        openedAt: true,
         closedAt: true,
         canceled: true,
         version: { select: { graph: true } },
@@ -399,27 +400,28 @@ export class AutomationAdmissionService implements OnModuleDestroy {
       (run.consentEpoch === reader.consentEpoch &&
         run.occurredAt <= reader.occurredAt &&
         (!run.endedAt || reader.occurredAt < run.endedAt));
-    const resolvedPaymentProblem = new Set<string>();
-    for (const reader of candidates) {
-      if (reader.sourceKind !== 'PAYMENT_PROBLEM') continue;
-      const paymentId =
-        reader.context && typeof reader.context === 'object' && !Array.isArray(reader.context)
-          ? (reader.context as { paymentId?: unknown }).paymentId
-          : null;
-      const stillOpen =
-        typeof paymentId === 'string' &&
-        (await isPaymentProblemUnresolved(tx, { publicationId, subscriberId: reader.id, paymentId }));
-      if (!stillOpen) resolvedPaymentProblem.add(reader.id);
-    }
+    // A signal has one reader. Recheck facts that can change while it waits.
+    const [reader] = candidates;
+    const untrue = entry.sourceKind
+      ? await refuted(tx, { subscriberId: reader.id, consentEpoch: reader.consentEpoch, occurredAt: reader.occurredAt }, graph.trigger, source.openedAt)
+      : null;
+    const context = entry.context;
+    const paymentId = context && typeof context === 'object' && !Array.isArray(context) ? context.paymentId : null;
+    const resolvedPaymentProblem = entry.sourceKind === 'PAYMENT_PROBLEM' && (
+      typeof paymentId !== 'string' ||
+      !(await isPaymentProblemUnresolved(tx, { publicationId, subscriberId: reader.id, paymentId }))
+    );
 
     const skipReason = (reader: Candidate) => {
       const runs = history.get(reader.id) ?? [];
       if (closed) return closed;
       if (reader.status !== 'ACTIVE') return 'subscriber_not_active';
       if (reader.currentEpoch !== reader.consentEpoch) return 'consent_changed';
+      if (entry.sourceKind === 'FREE_OPEN_THRESHOLD' && reader.tier !== 'FREE') return 'subscriber_not_free';
+      if (untrue) return untrue;
       if (blocked.has(reader.email)) return 'do_not_send';
       if (inAudience && !inAudience.has(reader.id)) return 'not_in_segment';
-      if (resolvedPaymentProblem.has(reader.id)) return 'payment_problem_resolved';
+      if (resolvedPaymentProblem) return 'payment_problem_resolved';
       if (runs.some((run) => run.eventKey === reader.eventKey)) return 'duplicate_event';
       if (once && runs.length) return 'already_enrolled';
       if (runs.some((run) => overlaps(run, reader))) return 'already_inside';

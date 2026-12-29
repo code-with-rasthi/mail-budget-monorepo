@@ -74,7 +74,11 @@ async function keep(tx: Tx, delivery: AutomationDelivery, event: AutomationFeedb
 }
 
 /** Opens and clicks count as for newsletters: tracked when it was sent, and not turned off since. */
-async function counts(tx: Tx, { publicationId, trackOpens, trackClicks }: AutomationDelivery, type: EmailEventType | null) {
+export async function counts(
+  tx: Tx,
+  { publicationId, trackOpens, trackClicks }: Pick<AutomationDelivery, 'publicationId' | 'trackOpens' | 'trackClicks'>,
+  type: EmailEventType | null,
+) {
   if (type !== 'OPENED' && type !== 'CLICKED') return true;
   const now = await tx.emailSettings.findUnique({ where: { publicationId }, select: { trackOpens: true, trackClicks: true } });
   return type === 'OPENED' ? !!trackOpens && now?.trackOpens !== false : !!trackClicks && now?.trackClicks !== false;

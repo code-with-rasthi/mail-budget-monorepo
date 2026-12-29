@@ -39,15 +39,22 @@ export const registryBusyError = () =>
  *   7. websites (FOR SHARE)
  *   8. segments (FOR SHARE / FOR UPDATE, by id asc)
  *   9. tags, paid_plans, forms, posts, email_sends (FOR SHARE, by id asc)
+ *      A date scan takes its automation_trigger_scans lease row after #1, before any
+ *      subscriber key-share locks taken by the signal inserts. Claiming the lease locks only scan rows.
  *  10. subscribers (by id asc if multiple) -> reader_subscriptions -> reader_payments
  *  11. do_not_send
  *  12. welcome_emails
+ *      Engagement routing takes #1 -> #10 -> automation_engagements -> #13.
+ *      Skipping unused engagements takes #1 and locks only engagement rows.
+ *      Email event ingestion skips #1. It locks the reader before writing engagement rows
+ *      and takes the newsletter delivery lock first when projecting newsletter events.
  *  13. automation_signals / automation_batch_members -> automation_batches (ORDER BY publication_id, id)
  *      shared by the AFTER DELETE completion trigger and completeAutomationBatchIfDrained.
  *  14. automation_enrollments (ORDER BY id) -> automation_step_executions -> automation_deliveries
  *      A bulk delete goes the other way, so who locks runs without their readers and then waits
  *      for their steps or emails takes 2 first, as the bulk delete does.
  *  15. automation_form_proofs / automation_form_events (after subscribers #10 and forms #9)
+ *      Bulk deletion holds exclusive subscriber row locks before clearing form and engagement data.
  *      Form event -> proof worker takes: registry (#1) -> publication throttle -> distinct address
  *      locks sorted -> IP lock once -> form_submissions (FOR KEY SHARE) -> subscribers (FOR KEY SHARE)
  *      -> automation_form_events (FOR UPDATE).
@@ -55,7 +62,8 @@ export const registryBusyError = () =>
  *
  * Hold SHARED before website signup routing, before segment membership diffs/manual imports that
  * emit SEGMENT_JOINED signals, before reader subscription/payment syncs that emit payment signals,
- * before form proof event processing/dispatch/confirmation, before admitting signals and batch
+ * before form proof event processing/dispatch/confirmation and routing engagements or scanning dates,
+ * before admitting signals and batch
  * members, before the final QUEUED -> SENDING claim of the legacy welcome worker and of automation
  * emails, and before any worker retry transitioning back to QUEUED.
  * Hold EXCLUSIVE for automation activation, for website publish/page deletion/replacing imports/
