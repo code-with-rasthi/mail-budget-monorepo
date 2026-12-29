@@ -65,6 +65,22 @@ export async function endRunsWithoutConsent(tx: Tx, subscriberIds: readonly stri
       FOR UPDATE OF e`,
     now,
   );
+  await tx.$executeRaw`
+    UPDATE automation_form_proofs p
+    SET status = 'INVALIDATED'::"AutomationFormProofStatus",
+        token_hash = NULL,
+        invalidated_at = ${now},
+        invalidated_reason = CASE
+          WHEN s.status = 'ACTIVE'::"SubscriberStatus" THEN 'consent_changed'
+          ELSE lower(s.status::text)
+        END,
+        updated_at = ${now}
+    FROM subscribers s
+    WHERE p.publication_id = s.publication_id
+      AND p.subscriber_id = s.id
+      AND s.id = ANY(${subscriberIds}::uuid[])
+      AND p.status IN ('QUEUED'::"AutomationFormProofStatus", 'SENT'::"AutomationFormProofStatus")
+      AND (s.status <> 'ACTIVE'::"SubscriberStatus" OR s.automation_consent_epoch <> p.consent_epoch)`;
 }
 
 /** Ends every run of a publication that is being deleted. */
@@ -79,4 +95,13 @@ export async function endPublicationRuns(tx: Tx, publicationId: string, now: Dat
       FOR UPDATE`,
     now,
   );
+  await tx.$executeRaw`
+    UPDATE automation_form_proofs
+    SET status = 'INVALIDATED'::"AutomationFormProofStatus",
+        token_hash = NULL,
+        invalidated_at = ${now},
+        invalidated_reason = 'publication_deleted',
+        updated_at = ${now}
+    WHERE publication_id = ${publicationId}::uuid
+      AND status IN ('QUEUED'::"AutomationFormProofStatus", 'SENT'::"AutomationFormProofStatus")`;
 }

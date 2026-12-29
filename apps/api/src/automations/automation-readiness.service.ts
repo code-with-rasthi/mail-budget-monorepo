@@ -7,6 +7,7 @@ import { EmailConfig } from '../email/email.config.js';
 import { SenderDomainsService } from '../email/sender-domains.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PublinnPlansService } from '../publinn-plans/publinn-plans.service.js';
+import { isFormConfirmationReady } from './automation-form-trigger.js';
 import { ENABLED_TRIGGERS } from './automations.service.js';
 import { WorkflowLinksService, type StepLink } from './workflow-links.service.js';
 import { WorkflowReferencesService } from './workflow-references.service.js';
@@ -54,7 +55,7 @@ export class AutomationReadinessService {
     const issues = [
       ...(await this.references.validateTenantReferences(publicationId, graph, tx)),
       ...validateTriggerAvailability(graph.trigger, {
-        formConfirmationEnabled: this.config.get('AUTOMATIONS_FORM_CONFIRMATION_ENABLED', { infer: true }),
+        formConfirmationEnabled: isFormConfirmationReady(this.config),
         enabledTriggers: this.enabledTriggers,
       }),
       ...this.trackingIssues(graph, settings),

@@ -53,6 +53,8 @@ export const AUTOMATION_SELECT = {
   lastActivatedAt: true,
   offReason: true,
   drainMode: true,
+  lastFormId: true,
+  lastFormName: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.AutomationSelect;
@@ -252,6 +254,7 @@ export class AutomationDraftsService {
             : null,
           hasUnpublishedChanges: live ? canonical(draft) !== canonical(live) : true,
           offReason: row.offReason,
+          lastForm: row.lastFormId ? { id: row.lastFormId, name: row.lastFormName } : null,
           metrics,
           firstActivatedAt: row.firstActivatedAt?.toISOString() ?? null,
           lastActivatedAt: row.lastActivatedAt?.toISOString() ?? null,
@@ -528,6 +531,8 @@ export class AutomationDraftsService {
             }
           : null,
       hasUnpublishedChanges: live ? canonical(graph) !== canonical(live) : true,
+      offReason: row.offReason,
+      lastForm: row.lastFormId ? { id: row.lastFormId, name: row.lastFormName } : null,
       attentionReason: row.offReason ?? holdReason,
       allowedCommands,
       metrics,

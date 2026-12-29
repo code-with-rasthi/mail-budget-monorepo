@@ -1,6 +1,15 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import {
+  handleFormPublishedChanges,
+  isFormConfirmationReady,
+  queueFormVerificationNotices,
+} from '../automations/automation-form-trigger.js';
+import {
+  lockAutomationRegistryExclusive,
+  lockAutomationRegistryShared,
+} from '../automations/automation-registry-lock.js';
 import { apiError } from '../common/errors.js';
 import { decodeCursor, toPage } from '../common/pagination.js';
 import type { Env } from '../config/env.js';
@@ -92,7 +101,7 @@ export class FormsService {
 
   constructor(
     private readonly prisma: PrismaService,
-    config: ConfigService<Env, true>,
+    private readonly config: ConfigService<Env, true>,
   ) {
     this.ipSecret = config.get('JWT_SECRET', { infer: true });
   }
@@ -112,8 +121,16 @@ export class FormsService {
     },
     pages: { id: string; draft: unknown }[],
   ): Promise<PublishedForms> {
+    await lockAutomationRegistryExclusive(tx, website.publicationId);
     const published: PublishedForms = {};
     const seen: string[] = [];
+    const versionChanges: {
+      id: string;
+      name: string;
+      oldDefinition: FormDefinition | null;
+      newDefinition: FormDefinition;
+      newVersionId: string;
+    }[] = [];
     for (const page of pages) {
       for (const block of formBlocks(page.draft)) {
         const blockId = block.props.id;
@@ -143,6 +160,7 @@ export class FormsService {
           update: { isLive: true },
           select: {
             id: true,
+            name: true,
             currentVersion: { select: { version: true, definition: true } },
           },
         });
@@ -150,6 +168,8 @@ export class FormsService {
           !form.currentVersion ||
           canonical(form.currentVersion.definition) !== canonical(definition)
         ) {
+          const oldDefinition =
+            (form.currentVersion?.definition as unknown as FormDefinition) ?? null;
           const version = await tx.formVersion.create({
             data: {
               formId: form.id,
@@ -162,14 +182,32 @@ export class FormsService {
             where: { id: form.id },
             data: { currentVersionId: version.id },
           });
+          versionChanges.push({
+            id: form.id,
+            name: form.name,
+            oldDefinition,
+            newDefinition: definition,
+            newVersionId: version.id,
+          });
         }
         (published[page.id] ??= {})[blockId] = form.id;
         seen.push(form.id);
       }
     }
-    await tx.form.updateMany({
+    const removedForms = await tx.form.findMany({
       where: { websiteId: website.id, id: { notIn: seen }, isLive: true },
-      data: { isLive: false },
+      select: { id: true, name: true },
+    });
+    if (removedForms.length) {
+      await tx.form.updateMany({
+        where: { websiteId: website.id, id: { in: removedForms.map((f) => f.id) }, isLive: true },
+        data: { isLive: false },
+      });
+    }
+    await handleFormPublishedChanges(tx, {
+      publicationId: website.publicationId,
+      removedForms,
+      versionChanges,
     });
     return published;
   }
@@ -208,6 +246,12 @@ export class FormsService {
       data: input,
     });
     if (!count) throw formNotFound();
+    if (input.name !== undefined) {
+      await this.prisma.automation.updateMany({
+        where: { publicationId, lastFormId: formId, deletedAt: null },
+        data: { lastFormName: input.name },
+      });
+    }
     return this.get(publicationId, formId);
   }
 
@@ -339,22 +383,74 @@ export class FormsService {
       );
     }
 
+    const initialVersionId = form.currentVersion.id;
+    const ipHash = meta.ip
+      ? createHmac('sha256', this.ipSecret)
+          .update(`form-ip:${meta.ip}`)
+          .digest('hex')
+      : null;
+
     try {
-      const row = await this.prisma.formSubmission.create({
-        data: {
+      const row = await this.prisma.$transaction(async (tx) => {
+        await lockAutomationRegistryShared(tx, form.publicationId);
+        const liveForm = await tx.form.findFirst({
+          where: {
+            id: formId,
+            publicationId: form.publicationId,
+            isLive: true,
+            publication: { deletedAt: null },
+          },
+          select: {
+            id: true,
+            acceptingSubmissions: true,
+            currentVersion: { select: { id: true, definition: true } },
+          },
+        });
+        if (!liveForm?.currentVersion) throw formNotFound();
+        const liveDefinition = liveForm.currentVersion
+          .definition as unknown as FormDefinition;
+        if (!liveForm.acceptingSubmissions || liveDefinition.subscriberOnboarding)
+          throw apiError(
+            409,
+            'form_closed',
+            'This form is not accepting responses right now',
+          );
+        const checked =
+          liveForm.currentVersion.id === initialVersionId
+            ? result
+            : checkSubmission(liveDefinition, values);
+        if ('errors' in checked) {
+          throw apiError(
+            400,
+            'invalid_submission',
+            checked.errors[0].message,
+            checked.errors,
+          );
+        }
+        const created = await tx.formSubmission.create({
+          data: {
+            publicationId: form.publicationId,
+            formId,
+            formVersionId: liveForm.currentVersion.id,
+            data: checked.values,
+            idempotencyKey: meta.idempotencyKey ?? null,
+            ipHash,
+            userAgent: meta.userAgent?.slice(0, 300) ?? null,
+          },
+          select: { id: true, createdAt: true },
+        });
+        await queueFormVerificationNotices(tx, {
           publicationId: form.publicationId,
           formId,
-          formVersionId: form.currentVersion.id,
-          data: result.values,
-          idempotencyKey: meta.idempotencyKey ?? null,
-          ipHash: meta.ip
-            ? createHmac('sha256', this.ipSecret)
-                .update(`form-ip:${meta.ip}`)
-                .digest('hex')
-            : null,
-          userAgent: meta.userAgent?.slice(0, 300) ?? null,
-        },
-        select: { id: true, createdAt: true },
+          formVersionId: liveForm.currentVersion.id,
+          definition: liveDefinition,
+          submissionId: created.id,
+          values: checked.values,
+          ipHash,
+          enabled: isFormConfirmationReady(this.config),
+          now: created.createdAt,
+        });
+        return created;
       });
       return {
         submission: { id: row.id, receivedAt: row.createdAt },
