@@ -261,6 +261,9 @@ export const WEBSITE_SPEC: DocumentSpec = {
     Image: { check: block((p, r) => {
       text('src', 2048)(p, r);
       if (p.href !== undefined) text('href', 2048)(p, r);
+      if (p.loading !== undefined && p.loading !== 'eager' && p.loading !== 'lazy') {
+        r('loading', 'Choose eager or lazy image loading');
+      }
       checkImageCrop(p, r, false);
     }) },
     Logo: {

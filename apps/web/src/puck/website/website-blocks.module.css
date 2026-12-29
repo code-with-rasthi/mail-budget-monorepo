@@ -616,6 +616,13 @@
 .archive[data-editorial-archive] .archiveRow {
   display: contents;
 }
+.archive[data-grid-archive] .archiveRows {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.archive[data-grid-archive] .archiveRow {
+  display: contents;
+}
 .block:global(.forma-journal) .postImage,
 .archive[data-editorial-archive] .postImage {
   aspect-ratio: 1.53;
@@ -704,13 +711,15 @@
   .slot[data-direction="Grid"] {
     grid-template-columns: var(--column-tracks-tablet, repeat(var(--grid-columns-tablet, 2), minmax(0, 1fr)));
   }
-  .archiveRow[data-columns="3"] {
+  .archiveRow[data-columns="3"],
+  .archive[data-grid-archive] .archiveRows {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @container (max-width:620px) {
   .block:global(.forma-journal) .archiveRows,
   .archive[data-editorial-archive] .archiveRows,
+  .archive[data-grid-archive] .archiveRows,
   .archiveRow,
   .archiveRow[data-columns="3"] {
     grid-template-columns: minmax(0, 1fr);
@@ -762,6 +771,16 @@
   overflow: hidden;
   background: #24262a;
   color: #fff;
+}
+.postCard[data-overlay] > a {
+  aspect-ratio: 4 / 3;
+}
+.postCard[data-overlay] .revealDetails {
+  justify-content: flex-end;
+  background: linear-gradient(transparent 25%, #080c11eb);
+}
+.postCard[data-overlay] .revealStory {
+  margin-top: 0;
 }
 .postCard[data-variant="image-reveal"] .postImage {
   position: absolute;
@@ -832,13 +851,13 @@
   display: grid;
 }
 @media (hover: hover) and (pointer: fine) {
-  .postCard[data-variant="image-reveal"] .revealDetails {
+  .postCard[data-variant="image-reveal"]:not([data-overlay]) .revealDetails {
     opacity: 0;
   }
   .postCard[data-variant="image-reveal"] > a:is(:hover, :focus-visible) .revealDetails {
     opacity: 1;
   }
-  .postCard[data-variant="image-reveal"]:not([data-editor-card]) > a:hover {
+  .postCard[data-variant="image-reveal"]:not([data-editor-card], [data-overlay]) > a:hover {
     cursor: none;
   }
   .postCard[data-variant="image-reveal"] > a:hover .articlePointer {

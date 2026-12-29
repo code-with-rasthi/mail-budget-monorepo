@@ -138,6 +138,13 @@ export function emailHeaderBanner(data: NewsletterData): { banner: Banner; paren
   return candidates.find(({ banner }) => banner.props.masthead) ?? candidates[0];
 }
 
+/** Whether the selected block is the email's header, or the banner inside it. */
+export function selectsPostHeader(data: NewsletterData, selectedId?: string) {
+  // Without a banner there is no banner ID, so "nothing selected" must not count as a match.
+  return !!selectedId &&
+    (selectedId === postHeaderSection(data)?.props.id || selectedId === emailHeaderBanner(data)?.banner.props.id);
+}
+
 export function isPlainMasthead(settings: EmailMasthead) {
   return settings.mode === "photo" && settings.strength === 0 && settings.logoSource === "none";
 }

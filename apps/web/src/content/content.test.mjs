@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
+import { templateWebImage } from "../lib/template-images.ts";
 import { postAccessHint } from "./post-access.ts";
 import { postChanges, remotePostTarget, templateOps, toArticle } from "./remote-post.ts";
 import { MAX_POST_CATEGORIES, withPostCategory } from "./post-categories.ts";
 import { createDemoArticleDataset, DEMO_PUBLICATION_ID, isDemoArticle } from "./demo/articles.ts";
-import { articlesForSource, sectionArticles } from "../puck/website/article-source.ts";
+import { articlesForSource, publishedDemoArticles, sectionArticles } from "../puck/website/article-source.ts";
 import { cloudlinePreviewLibrary, localDraftLibrary, newArticleRecord } from "./fixtures.ts";
 import { queryArticles } from "../puck/website/queries.ts";
 import { upgradeContentBranding } from "../puck/website/templates/cloudline/branding.ts";
@@ -13,7 +14,9 @@ import { logoipsumNewsletterTemplate } from "./logoipsum-newsletter.ts";
 import { logoipsumSampleIssue } from "../puck/website/templates/logoipsum/article-preview.ts";
 import { insertNewsletterSection, newsletterSectionTemplates } from "./section-templates.ts";
 import { snapshotEmailSection, isSavedEmailSection, reusableEmailSection, savedSectionImages } from "./saved-email-section.ts";
-import { defaultEmailMasthead, emailHeaderBanner, postHeaderSection } from "../puck/newsletter/masthead.ts";
+import { defaultEmailMasthead, emailHeaderBanner, postHeaderSection, selectsPostHeader } from "../puck/newsletter/masthead.ts";
+import { pressesEmailLayout, showCanvasBlock } from "./canvas-blocks.ts";
+import postcss from "postcss";
 import { clonePageData } from "../components/editor/workspace-model.ts";
 import { withoutPostEnvelope } from "../puck/newsletter/email-envelope.ts";
 import {
@@ -394,7 +397,7 @@ test("local drafts preserve edited samples and skip untouched preview posts", ()
   assert.deepEqual(stored, before);
 });
 
-test("all shared demo covers and author avatars are bundled local SVG placeholders", () => {
+test("the demo dataset contains local fallback illustrations and author avatars", () => {
   const dataset = createDemoArticleDataset();
   for (const post of dataset.articles) {
     const svg = readFileSync(new URL(`../../public${post.image}`, import.meta.url), "utf8");
@@ -407,6 +410,18 @@ test("all shared demo covers and author avatars are bundled local SVG placeholde
     const svg = readFileSync(new URL(`../../public${author.avatarUrl}`, import.meta.url), "utf8");
     assert.ok(svg.includes(author.displayName));
     assert.match(svg, /fictional demo author/);
+  }
+});
+
+test("website previews share nine optimized local covers across their published demo articles", () => {
+  const covers = new Set(publishedDemoArticles.map(({ image }) => image));
+  assert.equal(covers.size, 9);
+  assert.equal(publishedDemoArticles.length, 18);
+  for (const cover of covers) {
+    assert.match(cover, /^\/demo-content\/articles\/[a-z-]+\.webp$/);
+    const file = readFileSync(new URL(`../../public${cover}`, import.meta.url));
+    assert.equal(file.toString("ascii", 8, 12), "WEBP");
+    assert.ok(file.length < 50_000, `${cover} should be under 50 KB`);
   }
 });
 import { contentUrl, normalizedBodyStyle, renderBody, renderRichText } from "./render.ts";
@@ -946,7 +961,7 @@ test("Logoipsum's sample issue applies email canvas styling around its shared ed
   const images = imagesIn(issue.body.content);
   assert.equal(images.length, 4);
   for (const { props } of images) {
-    assert.ok(web.html.includes(`src="${props.src}"`));
+    assert.ok(web.html.includes(`src="${templateWebImage(props.src)}"`));
     assert.ok(email.html.includes(`src="${origin}${props.src}"`));
   }
 
@@ -1046,10 +1061,9 @@ test("custom column widths preserve the row total and Aera renders its third slo
   assert.ok(web.html.includes("--column-tracks-mobile:minmax(0,100fr)"));
   assert.match(email.html, /width="20%" valign="top"/);
   assert.match(email.html, /width="33\.34%" valign="top"/);
-  for (const html of [web.html, email.html]) {
-    assert.ok(html.includes("chrome-sculpture.png"));
-    assert.ok(html.includes("cultural-portrait.png"));
-    assert.ok(html.includes("glass-tower.png"));
+  for (const photo of ["chrome-sculpture", "cultural-portrait", "glass-tower"]) {
+    assert.ok(web.html.includes(`/template-images/aera/${photo}.webp`));
+    assert.ok(email.html.includes(`/templates/aera/${photo}.png`));
   }
   assert.match(email.html, /Powered by<br \/>Publinn/);
   assert.match(email.html, /{{unsubscribe_url}}/);
@@ -2070,4 +2084,53 @@ test("the access hint matches where the post goes", () => {
   assert.match(postAccessHint("FREE", { web: false, email: true }), /only applies on your website/);
   assert.match(postAccessHint("PAID", { web: true, email: true }), /In the email, others get only the opening/);
   assert.doesNotMatch(postAccessHint("PAID", { web: true, email: false }), /email/);
+});
+
+test("an email without a banner shows its inbox settings until the header is selected", async () => {
+  const { aeraNewsletterTemplate: { email } } = await import("./aera-newsletter.ts");
+  const header = postHeaderSection(email);
+  assert.equal(emailHeaderBanner(email), undefined);
+  assert.equal(selectsPostHeader(email, undefined), false);
+  assert.equal(selectsPostHeader(email, header.props.id), true);
+  assert.equal(selectsPostHeader(email, header.props.content[0].props.id), false);
+});
+
+test("the article's block bar keeps the article selected; the rest of the layout selects the layout", () => {
+  const layout = {};
+  // Both bars are drawn inside the layout, whichever editor they belong to.
+  const target = (overlay) => ({ closest: (selector) => selector === "[data-puck-overlay]" ? overlay : layout });
+  assert.equal(pressesEmailLayout(target({}), layout, "content"), false);
+  assert.equal(pressesEmailLayout(target({}), layout, "layout"), true);
+  assert.equal(pressesEmailLayout(target(null), layout, "content"), true);
+  const article = { closest: (selector) => selector === "[data-puck-overlay]" ? null : {} };
+  assert.equal(pressesEmailLayout(article, layout, "layout"), false);
+});
+
+test("choosing a layer scrolls to article blocks as well as layout blocks", (t) => {
+  globalThis.CSS = { escape: (value) => value };
+  t.after(() => delete globalThis.CSS);
+  const scrolls = [];
+  const page = { querySelector: (selector) => selector === '[data-puck-component="article-button"]'
+    ? { scrollIntoView: (options) => scrolls.push(options) } : null };
+  showCanvasBlock(page, "article-button");
+  assert.deepEqual(scrolls, [{ block: "nearest", inline: "nearest" }]);
+  showCanvasBlock(page, "missing");
+  assert.equal(scrolls.length, 1);
+});
+
+test("email columns stack on the phone canvas and stay side by side in the desktop email", () => {
+  const limits = (file, columns) => {
+    const found = {};
+    postcss.parse(readFileSync(new URL(file, import.meta.url), "utf8")).walkAtRules("container", (container) =>
+      container.walkRules(columns, ({ selector }) => {
+        if (/:not\(\[data-channel="email"\]\)|\[data-channel="web"\]/.test(selector)) return;
+        found[selector.match(/^\.\w+/)[0]] = container.params;
+      }));
+    return found;
+  };
+  // The phone canvas is 375px wide. In a small window the desktop email can be about 400px.
+  assert.deepEqual(limits("./content.module.css", /^\.(columns|responsiveColumns)\b/),
+    { ".responsiveColumns": "(max-width: 380px)", ".columns": "(max-width: 380px)" });
+  assert.deepEqual(limits("../puck/newsletter/newsletter-blocks.module.css", /^\.columns\b/),
+    { ".columns": "(max-width: 380px)" });
 });

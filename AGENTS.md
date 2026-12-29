@@ -31,6 +31,18 @@ For everyone working on Publinn, and for every AI coding tool. Each app adds its
 - Sample data must never look real or trigger a real action, such as sending an email.
 - Text people see is short, plain English.
 
+## Template system
+
+Follow the [shared demo and template guide](docs/demo-content.md) when adding or changing a website or newsletter template.
+
+- Build designs from existing editable blocks and defaults. Keep the header, footer, and article layout as shared website parts. Include the existing Account widget in the header and preserve the shared rules for showing Subscribe. Use the Posts layout and card appearance controls for archive grids and image overlays. Keep template CSS independent of generated class names and accessibility labels.
+- Register websites in `apps/web/src/puck/website/templates/registry.ts` and use a lazy `standardPreview` entry in `preview-routes.tsx`. Keep the shared `/templates/{template}` and `/templates/{template}/articles/{slug}` routes. The initial HTML must contain the page or article content. Preserve existing preview URLs that saved content still uses.
+- Use `dataSource: "shared-demo"` for sample Posts. For article carousels, also set `source: "posts"`. Reuse each shared article's title, authors, cover URL, and body on its preview page. Set layout, order, typography, and cropping through the template. Published sites use publication-owned posts. Keep demo records out of publication storage.
+- Reuse shared cover URLs and existing email-compatible images where they fit. Size photos for where they render and give informative images descriptive alt text. Put optimized website photo copies in `apps/web/public/template-images` and map them in `apps/web/src/lib/template-images.ts`. Keep JPEG or PNG for email. Lazy-load below-the-fold photos and load the lead photo with the page.
+- Register newsletter starters in `apps/web/src/content/template-defaults.ts`. Use the shared newsletter blocks and renderer. The actual post title should appear once in the issue, and the footer should include the unsubscribe link. Register new sample text and image URLs in `apps/web/src/content/sample-phrases.ts` so the existing publish and send warnings can identify them.
+- Generate the API catalog from the editor defaults. Set `UPDATE_CATALOG=1` and run `pnpm --filter @mail-budget/api exec vitest run src/templates/catalog.spec.ts -t <template-key>`. Commit the affected JSON files under `apps/api/prisma/catalog`. Let the generator advance versions and keep existing template keys stable so saved copies stay usable.
+- In addition to the checks under **Done means**, run `pnpm --filter @mail-budget/web test:previews` after the production build. Add coverage for each new website's home and demo article preview, independent editable copies, and API catalog application. For newsletter starters, verify the rendered title, footer, and sample warnings. Check the relevant previews and editor flows at desktop and phone widths and include screenshots for visible changes.
+
 ## Database
 
 - Change `schema.prisma`, then run `pnpm --filter @mail-budget/api db:migrate`. Commit the migration with the code.

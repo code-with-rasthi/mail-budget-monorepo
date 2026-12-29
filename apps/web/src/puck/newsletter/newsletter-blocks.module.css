@@ -142,7 +142,8 @@
   box-sizing: border-box;
   vertical-align: top;
 }
-@container (max-width: 440px) {
+/* The same limit as the article columns in content.module.css. */
+@container (max-width: 380px) {
   .columns[data-stack="true"] .column {
     display: block;
     width: 100% !important;

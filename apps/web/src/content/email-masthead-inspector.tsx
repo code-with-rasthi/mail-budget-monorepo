@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
 import { useEffect, useRef, useState } from "react";
-import { ColorField, Disclosure, ImageCornersField, SelectField } from "../components/editor/style-inspector";
+import { ColorField, Disclosure, ImageCornersField, RangeField, SelectField } from "../components/editor/style-inspector";
 import { PaddingControl } from "../components/editor/padding-control";
 import { BorderWidthControl } from "../components/editor/border-width-control";
 import type { BlockStyle } from "../components/editor/mock-data";
@@ -72,7 +72,7 @@ export function EmailMastheadInspector({ value, photo, publicationLogo, disabled
           </Disclosure>
           {value.mode === "photo" && <Disclosure title="Color over the photo" initialOpen>
             <ColorField label="Overlay color" value={value.tintColor} opacity={value.strength} onOpacityChange={(strength) => onChange({ strength })} onChange={(tintColor) => onChange({ tintColor })} />
-            <Range label="Strength" value={value.strength} min={0} max={100} unit="%" onChange={(strength) => onChange({ strength })} />
+            <RangeField label="Strength" value={value.strength} min={0} max={100} unit="%" onChange={(strength) => onChange({ strength })} />
           </Disclosure>}
         </div>
         <div ref={(element) => { groups.current.logo = element; }}>
@@ -84,7 +84,7 @@ export function EmailMastheadInspector({ value, photo, publicationLogo, disabled
                 if (option === "Custom logo" && !value.logoSrc) setMedia("logo");
                 else onChange({ logoSource: option === "Custom logo" ? "custom" : option === "Publication logo" ? "publication" : "none" });
               }} />
-            <Range label="Logo size" value={value.logoSize} min={MASTHEAD_LOGO_SIZE.min} max={MASTHEAD_LOGO_SIZE.max} unit="px"
+            <RangeField label="Logo size" value={value.logoSize} min={MASTHEAD_LOGO_SIZE.min} max={MASTHEAD_LOGO_SIZE.max} unit="px"
               onChange={(logoSize) => onChange({ logoSize })} />
             <div className={styles.controlRow}>
               <span>Align</span>
@@ -130,19 +130,6 @@ export function EmailMastheadInspector({ value, photo, publicationLogo, disabled
           setMedia(undefined);
         }} />}
     </>
-  );
-}
-
-function Range({ label, value, min, max, unit, onChange }: {
-  label: string; value: number; min: number; max: number; unit: string; onChange: (value: number) => void;
-}) {
-  return (
-    <label className={styles.range}>
-      <span>{label}</span>
-      <input aria-label={label} type="range" value={value} min={min} max={max} aria-valuetext={`${value}${unit}`}
-        onChange={(event) => onChange(event.target.valueAsNumber)} />
-      <output>{value}{unit}</output>
-    </label>
   );
 }
 

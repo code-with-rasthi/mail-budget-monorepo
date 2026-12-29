@@ -42,6 +42,7 @@ export function TemplateVisual({
           height={800}
           src={template.preview.image}
           alt={template.name + " website preview"}
+          sizes={large ? "(max-width: 720px) 100vw, 720px" : "(max-width: 720px) 100vw, 400px"}
           unoptimized={template.preview.image.endsWith(".svg")}
         />
       ) : template.style === "letter" || template.kind === "Newsletter" ? (

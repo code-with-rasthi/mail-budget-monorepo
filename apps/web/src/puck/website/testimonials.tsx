@@ -13,6 +13,7 @@ import {
   type WebsiteRoot,
 } from "./model";
 import { safeBackgroundImage } from "./background";
+import { templateWebImage } from "../../lib/template-images";
 import {
   normalizeTestimonialTheme,
   defaultTestimonialTheme,
@@ -104,7 +105,7 @@ function TestimonialsWidget({
                       {safeBackgroundImage(item.image) && (
                         <img
                           className={styles.avatar}
-                          src={item.image}
+                          src={templateWebImage(item.image)}
                           alt=""
                           loading="lazy"
                           style={{

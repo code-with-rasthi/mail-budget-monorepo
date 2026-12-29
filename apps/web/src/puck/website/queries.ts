@@ -19,6 +19,12 @@ export type PostQuery = {
   category: string;
   ids: string[];
 };
+
+export function articleCardByline(post: Article, variant: string, date: string) {
+  if (variant === "archive") return `${date} · ${post.readingMinutes} min read · ${post.author}`;
+  if (variant === "compact") return post.author;
+  return `By: ${post.author}　 ${date}`;
+}
 // The API adapter can implement this same query contract once articles exist in Nest.
 export function queryArticles(
   articles: Article[],

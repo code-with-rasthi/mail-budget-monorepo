@@ -15,6 +15,7 @@ import {
 } from "react";
 import type { PuckContext } from "@puckeditor/core";
 import { API_URL } from "@/lib/api";
+import { templateWebImage } from "../../lib/template-images";
 import { rememberOnboardingSignup } from "@/lib/subscriber-onboarding";
 import { PLAN_PATH, rememberSignup } from "@/lib/reader-checkout";
 import { formCompletionResult, type FormCompletion } from "./form-completion";
@@ -34,8 +35,9 @@ import { hasPhoneMargin, marginStyles } from "../shared/margin";
 import { useHiddenLink, useSiteAppearance, useWebsiteEnvironment } from "./environment";
 import { SIGN_IN_MODAL_HREF } from "./modal-link";
 import { WebsiteLink } from "./website-link";
-import { boxStyle, websiteStyle, type CarouselSettings, type EmailFormStyle, type VideoItem } from "./model";
+import { boxStyle, websiteStyle, type CarouselSettings, type EmailFormStyle, type VideoItem, type WebsiteProps } from "./model";
 import {
+  articleCardByline,
   carouselCenteredOrder,
   carouselIndex,
   carouselMoveCount,
@@ -509,7 +511,7 @@ export function PostCard({
   showCategory,
 }: {
   post: Article;
-  variant?: "standard" | "compact" | "lead" | "archive" | "image-reveal" | "editorial";
+  variant?: "standard" | "compact" | "lead" | "archive" | "image-reveal" | "editorial" | "overlay";
   showMeta?: boolean;
   radius?: number;
   showCategory?: boolean;
@@ -519,12 +521,14 @@ export function PostCard({
   const demo = isDemoArticle(post);
   const articleHref = demo ? env.demoArticleHref?.(post) : env.articleHref?.(post);
   const [open, setOpen] = useState(false);
-  const reveal = variant === "image-reveal";
+  const overlay = variant === "overlay";
+  const reveal = variant === "image-reveal" || overlay;
   return (
     <>
       <article
         className={styles.postCard}
-        data-variant={variant}
+        data-variant={overlay ? "image-reveal" : variant}
+        data-overlay={overlay || undefined}
         data-editor-card={editing || undefined}
         style={{ "--card-radius": `${radius}px` } as CSSProperties}
       >
@@ -532,7 +536,7 @@ export function PostCard({
           href={safeWebsiteLink(articleHref ?? post.href)}
           aria-label={reveal ? `View article: ${post.title}` : undefined}
           onPointerMove={
-            reveal && !editing
+            reveal && !overlay && !editing
               ? (event) => {
                   if (event.pointerType === "touch") return;
                   const { currentTarget, clientX, clientY } = event;
@@ -543,7 +547,7 @@ export function PostCard({
               : undefined
           }
           onPointerLeave={
-            reveal && !editing
+            reveal && !overlay && !editing
               ? ({ currentTarget }) => {
                   currentTarget.style.removeProperty("--article-pointer-x");
                   currentTarget.style.removeProperty("--article-pointer-y");
@@ -561,21 +565,21 @@ export function PostCard({
           {reveal ? (
             <>
               {post.image && (
-                <img loading="lazy" src={post.image} alt="" className={styles.postImage} />
+                <img loading="lazy" src={templateWebImage(post.image)} alt="" className={styles.postImage} />
               )}
               <div className={styles.revealDetails}>
                 {showMeta && (
                   <div className={styles.revealMeta}>
-                    <span>{post.category}</span>
+                    {showCategory !== false && <span>{post.category}</span>}
                     {post.readingMinutes > 0 && <span>{post.readingMinutes} min</span>}
                   </div>
                 )}
                 <div className={styles.revealStory}>
                   <h3>{post.title}</h3>
-                  {post.excerpt && <p>{post.excerpt}</p>}
+                  {!overlay && post.excerpt && <p>{post.excerpt}</p>}
                 </div>
               </div>
-              {!editing && (
+              {!editing && !overlay && (
                 <span className={styles.articlePointer} aria-hidden="true">
                   View
                   <br />
@@ -586,7 +590,7 @@ export function PostCard({
           ) : variant === "editorial" ? (
             <>
               {post.image && (
-                <img loading="lazy" src={post.image} alt={demo ? post.imageAlt : ""} className={styles.postImage} />
+                <img loading="lazy" src={templateWebImage(post.image)} alt={demo ? post.imageAlt : ""} className={styles.postImage} />
               )}
               <div className={styles.postBody}>
                 {(showCategory ?? showMeta) && post.category && (
@@ -604,7 +608,7 @@ export function PostCard({
                   {post.image && (
                     <img
                       loading="lazy"
-                      src={post.image}
+                      src={templateWebImage(post.image)}
                       alt={demo ? post.imageAlt : post.title}
                       className={styles.postImage}
                     />
@@ -618,7 +622,7 @@ export function PostCard({
               ) : post.image ? (
                 <img
                   loading="lazy"
-                  src={post.image}
+                  src={templateWebImage(post.image)}
                   alt={demo ? post.imageAlt : post.title}
                   className={styles.postImage}
                 />
@@ -632,13 +636,7 @@ export function PostCard({
                 <h3>{post.title}</h3>
                 {showMeta && (
                   <p className={styles.postByline}>
-                    {variant === "archive"
-                      ? `${dateLabel(post.publishedAt)} · ${post.readingMinutes} min read · ${post.author}`
-                      : variant === "compact"
-                        ? demo
-                          ? post.author
-                          : "Parveen Jaffery +1"
-                        : `By: ${post.author}　 ${dateLabel(post.publishedAt)}`}
+                    {articleCardByline(post, variant, dateLabel(post.publishedAt))}
                   </p>
                 )}
               </div>
@@ -649,7 +647,7 @@ export function PostCard({
       {open && (
         <Modal title={post.title} onClose={() => setOpen(false)}>
           <div className={styles.articlePreview}>
-            <img src={post.image} alt={demo ? post.imageAlt : post.title} />
+            <img src={templateWebImage(post.image)} alt={demo ? post.imageAlt : post.title} />
             <p>
               {dateLabel(post.publishedAt)} · {post.readingMinutes} min read
             </p>
@@ -691,10 +689,10 @@ export function PostsWidget({
   radius: number;
   archive?: ArchiveSettings;
   placeholder?: boolean;
-  cardAppearance?: "standard" | "editorial";
+  cardAppearance?: WebsiteProps["Posts"]["cardAppearance"];
 }) {
   const { published } = useWebsiteEnvironment();
-  if (layout === "alternating")
+  if (layout === "alternating" || layout === "archive-grid")
     return (
       <ArchivePosts
         posts={posts}
@@ -703,6 +701,8 @@ export function PostsWidget({
         settings={archive}
         placeholder={placeholder}
         editorial={cardAppearance === "editorial"}
+        overlay={cardAppearance === "overlay"}
+        uniform={layout === "archive-grid"}
       />
     );
   if (!posts.length) return <p className={styles.empty}>{published ? "No posts yet." : "No articles match this query."}</p>;
@@ -722,7 +722,7 @@ export function PostsWidget({
     <div className={styles.posts} data-layout={layout}>
       {layout === "lead-list" ? (
         <>
-          <PostCard post={posts[0]} variant="lead" showMeta={showMeta} radius={radius} />
+          <PostCard post={posts[0]} variant={cardAppearance === "overlay" ? "overlay" : "lead"} showMeta={showMeta} radius={radius} />
           <div className={styles.postList}>
             {posts.slice(1).map((post) => (
               <PostCard
@@ -745,8 +745,8 @@ export function PostsWidget({
                 ? "image-reveal"
                 : layout === "list"
                   ? "compact"
-                  : layout === "grid" && cardAppearance === "editorial"
-                    ? "editorial"
+                  : layout === "grid" && cardAppearance !== "standard"
+                    ? cardAppearance
                     : "standard"
             }
             showMeta={showMeta}
@@ -765,6 +765,8 @@ function ArchivePosts({
   settings,
   placeholder,
   editorial,
+  overlay,
+  uniform,
 }: {
   posts: Article[];
   radius: number;
@@ -772,6 +774,8 @@ function ArchivePosts({
   settings: ArchiveSettings;
   placeholder: boolean;
   editorial: boolean;
+  overlay: boolean;
+  uniform: boolean;
 }) {
   const { editing } = useWebsiteEnvironment();
   const searchInput = useRef<HTMLInputElement>(null);
@@ -786,12 +790,14 @@ function ArchivePosts({
     settings.showCategoryFilter ? view.category : "",
     view.limit,
     showSearch ? view.search : "",
+    uniform,
   );
   return (
     <section
       className={styles.archive}
       aria-label="Article archive"
       data-editorial-archive={editorial || undefined}
+      data-grid-archive={uniform || undefined}
       style={{ "--archive-gap": `${settings.gap}px` } as CSSProperties}
     >
       <div className={styles.archiveToolbar}>
@@ -876,14 +882,14 @@ function ArchivePosts({
           {page.rows.map((row, index) => (
             <div
               className={styles.archiveRow}
-              data-columns={index % 2 === 0 ? 2 : 3}
+              data-columns={uniform || index % 2 !== 0 ? 3 : 2}
               key={row[0].id}
             >
               {row.map((post) => (
                 <PostCard
                   key={post.id}
                   post={post}
-                  variant={editorial ? "editorial" : "archive"}
+                  variant={overlay ? "overlay" : editorial ? "editorial" : "archive"}
                   radius={radius}
                   showMeta={showMeta}
                   showCategory={settings.showCategories}
@@ -947,7 +953,7 @@ export function VideoCard({
         }}
       >
         {video.thumbnail ? (
-          <img loading="lazy" src={video.thumbnail} alt="" />
+          <img loading="lazy" src={templateWebImage(video.thumbnail)} alt="" />
         ) : (
           <span className={styles.geminiThumb}>
             <small>✦ Gemini 4 Argon</small>

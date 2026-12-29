@@ -1,6 +1,6 @@
 import type { ComponentData, Data } from "@puckeditor/core";
-import { websiteConfig } from "@/puck/website/config";
-import { websiteStyle, type WebsiteBlockType } from "@/puck/website/model";
+import { websiteBlockDefaults } from "../../block-defaults";
+import { websiteStyle } from "@/puck/website/model";
 import {
   cloudlineWebsite,
   blankWebsite,
@@ -30,7 +30,7 @@ import { cloudlineAdvertise, cloudlineSponsor } from "@/puck/website/templates/c
 import { upgradeAdvertiseWorkspace } from "@/puck/website/templates/cloudline/advertise-upgrade";
 
 function block(
-  type: WebsiteBlockType,
+  type: keyof typeof websiteBlockDefaults,
   id: string,
   props: Record<string, unknown>,
   style = {},
@@ -38,7 +38,7 @@ function block(
   return {
     type,
     props: {
-      ...structuredClone(websiteConfig.components[type].defaultProps),
+      ...structuredClone(websiteBlockDefaults[type]),
       id,
       name: id,
       style: websiteStyle(type, { ...style, styleVersion: 1 }),

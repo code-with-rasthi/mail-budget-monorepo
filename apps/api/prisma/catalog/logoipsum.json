@@ -2101,7 +2101,7 @@
                                 }
                               }
                             },
-                            "dataSource": "demo",
+                            "dataSource": "shared-demo",
                             "query": {
                               "source": "latest",
                               "count": 6,
@@ -2987,7 +2987,7 @@
                                 }
                               }
                             },
-                            "dataSource": "demo",
+                            "dataSource": "shared-demo",
                             "query": {
                               "source": "featured",
                               "count": 4,
@@ -7278,7 +7278,7 @@
                         "columns": 2,
                         "styleVersion": 2
                       },
-                      "dataSource": "demo",
+                      "dataSource": "shared-demo",
                       "query": {
                         "source": "latest",
                         "count": 24,
@@ -18412,7 +18412,7 @@
                       "columns": 2,
                       "styleVersion": 2
                     },
-                    "dataSource": "publication",
+                    "dataSource": "shared-demo",
                     "query": {
                       "source": "related",
                       "count": 3,
@@ -18472,5 +18472,5 @@
       }
     }
   },
-  "version": 3
+  "version": 4
 }

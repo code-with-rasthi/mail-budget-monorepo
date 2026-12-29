@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import type { BlockStyle } from "@/components/editor/mock-data";
+import { templateWebImage } from "../../lib/template-images.ts";
 
 type Background = Pick<
   BlockStyle,
@@ -32,7 +33,7 @@ export const BACKGROUND_POSITIONS = [
 ];
 const image = (value: unknown) => {
   const url = safeBackgroundImage(value);
-  return url ? `url(${JSON.stringify(url)})` : "none";
+  return url ? `url(${JSON.stringify(templateWebImage(url))})` : "none";
 };
 const position = (value: string | undefined) =>
   BACKGROUND_POSITIONS.includes(value || "") ? value! : "center center";
