@@ -7,8 +7,9 @@
 import type { NewsletterDesign } from "@/content/model";
 import type { Names } from "./automation-words";
 import type { StarterKey } from "./automation-starters";
-import type { WorkflowGraph, WorkflowTrigger } from "./automation-workflow";
+import type { WorkflowGraph, WorkflowIssue, WorkflowTrigger } from "./automation-workflow";
 import * as demo from "./automation-demo";
+import * as runs from "./automation-demo-runs";
 
 export type AutomationState = "DRAFT" | "ON" | "OFF";
 /** What happens to the readers inside when it is turned off. */
@@ -53,6 +54,31 @@ export type OptionKind = "forms" | "plans" | "tags" | "segments" | "tracked_link
 export type AutomationOption = { id: string; name: string; count?: number };
 export type SentEmail = { id: string; subject: string; sentAt: string; openRate: number | null; image: string };
 export type EmailSource = { type: "SENT_EMAIL"; id: string } | { type: "TEMPLATE"; id: string } | { type: "STARTER"; id: string };
+export type Preflight = {
+  issues: WorkflowIssue[];
+  emails: number;
+  links: number;
+  affectedReaders: { future: number; last30Days: number };
+  welcomeEmailOn: boolean;
+  /** Names of other automations that start for the same new readers. */
+  otherSignupAutomations: string[];
+  confirmationId: string;
+};
+export type ActivateInput = {
+  expectedRevision: number;
+  confirmationId: string;
+  audience: "FUTURE" | "INCLUDE_LAST_30_DAYS";
+  welcomePolicy: "REPLACE" | "BOTH" | null;
+};
+export type AutomationResults = {
+  since: string;
+  finished: number;
+  finishedThisMonth: number;
+  openRate: number | null;
+  newsletterOpenRate: number;
+  inside: number;
+  emails: { stepId: string; got: number; opened: number | null; clicked: number | null }[];
+};
 export type AutomationReader = {
   id: string;
   name: string;
@@ -63,6 +89,8 @@ export type AutomationReader = {
   opened: number;
   next: { stepId: string; at: string } | null;
 };
+export type ReaderChoice = Pick<AutomationReader, "id" | "name" | "email">;
+export type AddReaders = { segmentId: string } | { readerId: string };
 
 /** GET / */
 export const listAutomations = async (publicationId: string): Promise<AutomationList> => demo.list(publicationId);
@@ -94,9 +122,39 @@ export const copyEmail = async (publicationId: string, publicationName: string, 
 export const restoreVersion = async (publicationId: string, id: string, expectedRevision: number, version: AutomationVersion) =>
   demo.restoreVersion(publicationId, id, expectedRevision, version);
 
+/** POST /:id/preflight */
+export const preflight = async (publicationId: string, id: string): Promise<Preflight> => runs.preflight(publicationId, id);
+/** POST /:id/activate */
+export const activate = async (publicationId: string, id: string, input: ActivateInput) => runs.activate(publicationId, id, input);
+/** No route yet: sends the emails to the team's own addresses. */
+export const sendTest = async (publicationId: string, id: string, input: { to: string[]; timing: "NOW" | "REAL_WAITS" }) =>
+  runs.sendTest(publicationId, id, input);
+/** No route yet. The API plans POST /:id/preflight with the intent PUBLISH_CHANGES. */
+export const publishChanges = async (publicationId: string, id: string, expectedRevision: number, readers: "EVERYONE" | "NEW_READERS") =>
+  runs.publishChanges(publicationId, id, expectedRevision, readers);
+/** No route yet. */
+export const undoPublish = async (publicationId: string, id: string) => runs.undoPublish(publicationId, id);
+/** No route yet. */
+export const turnOff = async (publicationId: string, id: string, readers: DrainMode) => runs.turnOff(publicationId, id, readers);
+
 /** POST /:id/copy */
 export const copyAutomation = async (publicationId: string, id: string) => demo.copy(publicationId, id);
 /** No route yet, with a way back for 30 seconds. */
 export const deleteAutomation = async (publicationId: string, id: string) => demo.setDeleted(publicationId, id, true);
 /** No route yet. */
 export const restoreAutomation = async (publicationId: string, id: string) => demo.setDeleted(publicationId, id, false);
+
+/** No route yet. */
+export const getResults = async (publicationId: string, id: string): Promise<AutomationResults | null> => runs.results(publicationId, id);
+/** No route yet. */
+export const listReaders = async (publicationId: string, id: string): Promise<AutomationReader[]> => runs.readers(publicationId, id);
+/** No route yet. Sends the next email now. Null when it was the last one. */
+export const sendNextNow = async (publicationId: string, id: string, readerId: string) => runs.sendNextNow(publicationId, id, readerId);
+/** No route yet. */
+export const takeOutReader = async (publicationId: string, id: string, readerId: string) => runs.takeOutReader(publicationId, id, readerId);
+/** GET /subscribers?q= */
+export const searchReaders = async (publicationId: string, query: string): Promise<ReaderChoice[]> => runs.searchReaders(publicationId, query);
+/** No route yet. How many would start, and how many already got these emails. */
+export const previewAddReaders = async (publicationId: string, id: string, choice: AddReaders) => runs.previewAddReaders(publicationId, id, choice);
+/** No route yet. */
+export const addReaders = async (publicationId: string, id: string, choice: AddReaders) => runs.addReaders(publicationId, id, choice);
