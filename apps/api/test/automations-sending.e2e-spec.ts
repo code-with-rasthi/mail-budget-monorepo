@@ -782,6 +782,24 @@ describe('Automation emails (e2e)', () => {
       expect((await run(x.id)).steps[0].resolvedEmailRevisionId).toBe(next.id);
     });
 
+    it('renders with the website’s address, and again when it gets its own domain', async () => {
+      const x = await queued();
+      const siteUrls: string[] = [];
+      duringRender = async (input) => siteUrls.push(input.siteUrl);
+      const hostname = `www.${runId}.test`;
+      const turn = vi.spyOn(mail, 'turn').mockImplementationOnce(async () => {
+        await prisma.domain.create({ data: { publicationId: pub.id, hostname, purpose: 'WEBSITE', status: 'VERIFIED', verifiedAt: new Date() } });
+      });
+      try {
+        await drain(T0);
+      } finally {
+        turn.mockRestore();
+        await prisma.domain.deleteMany({ where: { hostname } });
+      }
+      expect(siteUrls).toEqual([`https://${pub.slug}.${config.get('SITE_DOMAIN')}`, `https://${hostname}`]);
+      expect(sentTo(x.sub.email)).toHaveLength(1);
+    });
+
     it('cancels an email that was refused for now while its reader left', async () => {
       const x = await queued();
       const failing = vi.spyOn(mailbox, 'send').mockImplementationOnce(async () => {
