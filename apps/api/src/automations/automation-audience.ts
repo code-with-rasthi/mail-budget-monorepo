@@ -45,6 +45,8 @@ async function buildRecentEligibleCte(
   tx: Tx,
   input: {
     publicationId: string;
+    automationId?: string;
+    reEntry?: 'ONCE' | 'EVERY_TIME';
     segmentId: string | null;
     since: Date;
     cutoff: Date;
@@ -82,6 +84,39 @@ async function buildRecentEligibleCte(
     : Prisma.empty;
   const flagSelect = hasWelcomed ? Prisma.sql`(w.subscriber_id IS NOT NULL)` : Prisma.sql`false`;
   const queuedSelect = hasQueued ? Prisma.sql`(q.subscriber_id IS NOT NULL)` : Prisma.sql`false`;
+  const notAlreadyInAutomation = input.automationId
+    ? input.reEntry === 'EVERY_TIME'
+      ? Prisma.sql`AND NOT EXISTS (
+          SELECT 1 FROM automation_enrollments e
+          JOIN automation_activation_generations g ON g.id = e.generation_id
+          WHERE e.publication_id = s.publication_id
+            AND e.automation_id = ${input.automationId}::uuid
+            AND e.subscriber_id = s.id
+            AND (
+              e.event_key = 'signup:' || s.id::text
+              OR (
+                e.status = 'RUNNING'::"AutomationEnrollmentStatus"
+                AND NOT g.canceled
+                AND g.pending_cancel_until IS NULL
+                AND e.consent_epoch = s.automation_consent_epoch
+              )
+              OR (
+                e.consent_epoch = s.automation_consent_epoch
+                AND e.occurred_at <= s.created_at
+                AND (
+                  (NOT g.canceled AND g.pending_cancel_until IS NULL AND (e.ended_at IS NULL OR s.created_at < e.ended_at))
+                  OR ((g.canceled OR g.pending_cancel_until IS NOT NULL) AND s.created_at < COALESCE(e.ended_at, g.canceled_at, g.closed_at))
+                )
+              )
+            )
+        )`
+      : Prisma.sql`AND NOT EXISTS (
+          SELECT 1 FROM automation_enrollments e
+          WHERE e.publication_id = s.publication_id
+            AND e.automation_id = ${input.automationId}::uuid
+            AND e.subscriber_id = s.id
+        )`
+    : Prisma.empty;
 
   return Prisma.sql`
     eligible AS (
@@ -102,6 +137,7 @@ async function buildRecentEligibleCte(
         ${upperBound}
         ${notDoNotSend(hasDoNotSend)}
         ${inSegment(input.segmentId)}
+        ${notAlreadyInAutomation}
     )
   `;
 }
@@ -139,10 +175,12 @@ export async function recentSignups(
   segmentId: string | null,
   since: Date,
   cutoff: Date,
-  options: { checkAfterCutoff?: boolean } = {},
+  options: { checkAfterCutoff?: boolean; automationId?: string; reEntry?: 'ONCE' | 'EVERY_TIME' } = {},
 ) {
   const eligibleCte = await buildRecentEligibleCte(tx, {
     publicationId,
+    automationId: options.automationId,
+    reEntry: options.reEntry,
     segmentId,
     since,
     cutoff,
@@ -174,6 +212,8 @@ export async function insertRecentBackfillMembers(
   input: {
     batchId: string;
     publicationId: string;
+    automationId?: string;
+    reEntry?: 'ONCE' | 'EVERY_TIME';
     segmentId: string | null;
     since: Date;
     cutoff: Date;
@@ -182,6 +222,8 @@ export async function insertRecentBackfillMembers(
 ) {
   const eligibleCte = await buildRecentEligibleCte(tx, {
     publicationId: input.publicationId,
+    automationId: input.automationId,
+    reEntry: input.reEntry,
     segmentId: input.segmentId,
     since: input.since,
     cutoff: input.cutoff,

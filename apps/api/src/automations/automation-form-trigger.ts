@@ -35,6 +35,10 @@ export const FORM_OFF_REASONS = {
   UNAVAILABLE: 'form_unavailable',
 } as const;
 
+export function isFormOffReason(reason: string | null): boolean {
+  return Object.values<string>(FORM_OFF_REASONS).some((value) => value === reason);
+}
+
 export interface FormEventTarget {
   automationId: string;
   versionId: string;

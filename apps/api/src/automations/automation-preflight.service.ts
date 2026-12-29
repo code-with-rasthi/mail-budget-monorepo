@@ -147,7 +147,7 @@ export class AutomationPreflightService {
         const checkedAt = this.now();
         const since = lookbackStart(checkedAt);
         const { welcomeEnabled, welcomeRevision, queued, recent } = await audienceSnapshot(
-          tx, publicationId, graph, since, checkedAt, { queued: true, recent: true },
+          tx, publicationId, graph, since, checkedAt, { queued: true, recent: true, automationId },
         );
         const signup = graph.trigger.type === 'SIGNUP';
         const otherSignup = signup ? await activeSignupAutomations(tx, publicationId, automationId) : null;

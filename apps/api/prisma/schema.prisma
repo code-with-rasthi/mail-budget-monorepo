@@ -209,6 +209,19 @@ enum AutomationFormThrottleKind {
   ADDR_SENT // charged when a verification notice is handed to the mail provider
 }
 
+enum AutomationUndoOperation {
+  TURN_OFF_FINISH
+  TURN_OFF_STOP
+  DELETE
+}
+
+enum AutomationUndoStatus {
+  ACTIVE
+  USED
+  EXPIRED
+  INVALIDATED
+}
+
 enum EmailEventType {
   DELIVERED
   OPENED
@@ -1820,6 +1833,7 @@ model Automation {
   enrollments           AutomationEnrollment[]
   confirmations         AutomationConfirmation[]
   formProofTargets      AutomationFormProofTarget[]
+  undos                 AutomationUndo[]
 
   @@unique([publicationId, id])
   @@unique([publicationId, id, liveVersionId])
@@ -1868,10 +1882,14 @@ model AutomationActivationGeneration {
   triggerType       String    @map("trigger_type") @db.VarChar(40)
   triggerResourceId String?   @map("trigger_resource_id") @db.Uuid
   openedAt          DateTime  @default(now()) @map("opened_at") @db.Timestamptz(3)
-  closedAt          DateTime? @map("closed_at") @db.Timestamptz(3) // null = open for new signals
-  draining          Boolean   @default(false) // true when turned off with FINISH
-  canceled          Boolean   @default(false) // true when fenced by STOP or delete
-  welcomePolicy     String?   @map("welcome_policy") @db.VarChar(20) // REPLACE or BOTH when activated against legacy welcome
+  closedAt           DateTime? @map("closed_at") @db.Timestamptz(3) // null = open for new signals
+  draining           Boolean   @default(false) // true when turned off with FINISH
+  canceled           Boolean   @default(false) // true when fenced permanently by STOP or delete
+  pendingCancelUntil DateTime? @map("pending_cancel_until") @db.Timestamptz(3) // fenced reversibly during the 30s undo window
+  canceledAt         DateTime? @map("canceled_at") @db.Timestamptz(3) // when permanent cancellation took effect
+  cancelSweptAt      DateTime? @map("cancel_swept_at") @db.Timestamptz(3) // when all RUNNING runs were marked REMOVED
+  cancelReason       String?   @map("cancel_reason") @db.VarChar(64) // generation_canceled or automation_deleted
+  welcomePolicy      String?   @map("welcome_policy") @db.VarChar(20) // REPLACE or BOTH when activated against legacy welcome
 
   automation Automation         @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_generations_automation_fkey")
   version    AutomationVersion  @relation(fields: [publicationId, automationId, versionId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_generations_version_fkey")
@@ -1990,6 +2008,30 @@ model AutomationCommand {
 
   @@unique([publicationId, actorId, operation, key])
   @@map("automation_commands")
+}
+
+/// Short-lived undo token (30 s) bound to one actor, publication, automation and revision.
+model AutomationUndo {
+  id                  String                  @id @default(uuid(7)) @db.Uuid
+  publicationId       String                  @map("publication_id") @db.Uuid
+  automationId        String                  @map("automation_id") @db.Uuid
+  actorId             String                  @map("actor_id") @db.Uuid // no FK
+  tokenHash           String                  @unique @map("token_hash") @db.Char(64)
+  operation           AutomationUndoOperation
+  status              AutomationUndoStatus    @default(ACTIVE)
+  requiredPermissions String[]                @default([]) @map("required_permissions")
+  beforeRevision      Int                     @map("before_revision")
+  resultRevision      Int                     @map("result_revision")
+  snapshot            Json
+  expiresAt           DateTime                @map("expires_at") @db.Timestamptz(3)
+  usedAt              DateTime?               @map("used_at") @db.Timestamptz(3)
+  createdAt           DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  automation Automation @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_undos_automation_fkey")
+
+  @@index([publicationId, automationId, actorId, status, expiresAt])
+  @@index([status, expiresAt])
+  @@map("automation_undos")
 }
 
 /// A durable, frozen set of subscribers queued for chunked enrollment (e.g. 30-day

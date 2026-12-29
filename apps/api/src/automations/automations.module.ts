@@ -12,6 +12,7 @@ import { AutomationExecutionService } from './automation-execution.service.js';
 import { AutomationFormConfirmationsController } from './automation-form-confirmations.controller.js';
 import { AutomationFormConfirmationsService } from './automation-form-confirmations.service.js';
 import { AutomationFormNoticeService } from './automation-form-notice.service.js';
+import { AutomationLifecycleService } from './automation-lifecycle.service.js';
 import { AutomationPreflightService } from './automation-preflight.service.js';
 import { AutomationReadinessService } from './automation-readiness.service.js';
 import { AutomationScanService } from './automation-scan.service.js';
@@ -32,6 +33,7 @@ import type { TriggerType } from './workflow.schemas.js';
     AutomationEmailChecksService,
     AutomationPreflightService,
     AutomationActivationService,
+    AutomationLifecycleService,
     AutomationAdmissionService,
     AutomationExecutionService,
     AutomationFormConfirmationsService,

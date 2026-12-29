@@ -236,14 +236,17 @@ export class AutomationSendingService implements OnModuleDestroy {
           SELECT due.id
           FROM publications p
           CROSS JOIN LATERAL (
-            SELECT id FROM automation_deliveries
-            WHERE publication_id = p.id
-              AND state = 'QUEUED'::"AutomationDeliveryState"
-              AND next_attempt_at <= ${now}
-              AND (leased_until IS NULL OR leased_until <= ${now})
-            ORDER BY next_attempt_at, id
+            SELECT d.id FROM automation_deliveries d
+            JOIN automation_enrollments e ON e.id = d.enrollment_id
+            JOIN automation_activation_generations g ON g.id = e.generation_id
+            WHERE d.publication_id = p.id
+              AND d.state = 'QUEUED'::"AutomationDeliveryState"
+              AND d.next_attempt_at <= ${now}
+              AND (d.leased_until IS NULL OR d.leased_until <= ${now})
+              AND (g.pending_cancel_until IS NULL OR g.pending_cancel_until <= ${now})
+            ORDER BY d.next_attempt_at, d.id
             LIMIT 1
-            FOR UPDATE SKIP LOCKED
+            FOR UPDATE OF d SKIP LOCKED
           ) due
           ORDER BY p.id > ${this.lastPublication}::uuid DESC, p.id
           LIMIT 1
@@ -447,9 +450,26 @@ export class AutomationSendingService implements OnModuleDestroy {
     const accepted = result.state === 'ACCEPTED';
     await this.prisma.$transaction(async (tx) => {
       await lockReader(tx, job);
-      const [run] = await tx.$queryRaw<{ waiting: boolean }[]>`
-        SELECT status = 'RUNNING'::"AutomationEnrollmentStatus" AND current_step_id = ${job.stepId} AS waiting
-        FROM automation_enrollments WHERE id = ${job.runId}::uuid FOR UPDATE`;
+      const [run] = await tx.$queryRaw<{
+        waiting: boolean;
+        finallyCanceled: boolean;
+        cancelReason: string | null;
+        canceledAt: Date | null;
+        closedAt: Date | null;
+        deletedAt: Date | null;
+      }[]>`
+        SELECT
+          e.status = 'RUNNING'::"AutomationEnrollmentStatus" AND e.current_step_id = ${job.stepId} AS waiting,
+          (g.canceled OR (g.pending_cancel_until IS NOT NULL AND g.pending_cancel_until <= ${now})) AS "finallyCanceled",
+          g.cancel_reason AS "cancelReason",
+          g.canceled_at AS "canceledAt",
+          g.closed_at AS "closedAt",
+          a.deleted_at AS "deletedAt"
+        FROM automation_enrollments e
+        JOIN automation_activation_generations g ON g.id = e.generation_id
+        JOIN automations a ON a.id = e.automation_id
+        WHERE e.id = ${job.runId}::uuid
+        FOR UPDATE OF e`;
       const { count } = await tx.automationDelivery.updateMany({
         where: { id: job.id, leaseToken: job.leaseToken, state: { in: from } },
         data: {
@@ -471,7 +491,11 @@ export class AutomationSendingService implements OnModuleDestroy {
       });
       await applyUnmatched(tx, job.id);
       if (!run?.waiting) return;
-      if (accepted && result.next !== null)
+      if (run.finallyCanceled) {
+        const reason = run.deletedAt ? 'automation_deleted' : (run.cancelReason ?? 'generation_canceled');
+        const cancelAt = run.canceledAt ?? run.closedAt ?? run.deletedAt ?? now;
+        await endRun(tx, job.runId, { status: 'REMOVED', reason, endedAt: cancelAt < now ? cancelAt : now }, now);
+      } else if (accepted && result.next !== null)
         await tx.automationEnrollment.update({
           where: { id: job.runId },
           data: { currentStepId: result.next, nextRunAt: now, holdReason: null, heldAt: null, attempts: 0, revision: { increment: 1 } },

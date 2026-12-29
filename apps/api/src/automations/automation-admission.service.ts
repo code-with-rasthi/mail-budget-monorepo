@@ -16,7 +16,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { blockedEmailsQuery } from '../subscribers/do-not-send.js';
 import { completeAutomationBatchIfDrained } from './automation-audience.js';
 import { refuted } from './automation-engagement-triggers.js';
-import { endRunsWithoutConsent } from './automation-reconciliation.js';
+import { cancelOpenSteps, endRunsWithoutConsent } from './automation-reconciliation.js';
 import { lockAutomationRegistryShared } from './automation-registry-lock.js';
 import { AUTOMATIONS_CLOCK } from './automations.service.js';
 import type { WorkflowGraph } from './workflow.schemas.js';
@@ -343,8 +343,44 @@ export class AutomationAdmissionService implements OnModuleDestroy {
     const { publicationId, automationId, versionId, generationId, generation } = entry;
     const subscriberIds = candidates.map(({ id }) => id);
 
-    // A run that lost its consent must not count as an overlap.
+    // A run that lost its consent or belongs to a permanently canceled generation must not count as an overlap.
     await endRunsWithoutConsent(tx, subscriberIds, now);
+    const staleCanceled = await tx.$queryRaw<{ id: string; reason: string; endedAt: Date }[]>`
+      SELECT e.id,
+             COALESCE(g.cancel_reason, 'generation_canceled') AS reason,
+             LEAST(COALESCE(g.canceled_at, g.closed_at, ${now}), ${now}) AS "endedAt"
+      FROM automation_enrollments e
+      JOIN automation_activation_generations g ON g.id = e.generation_id
+      WHERE e.publication_id = ${publicationId}::uuid
+        AND e.automation_id = ${automationId}::uuid
+        AND e.subscriber_id = ANY(${subscriberIds}::uuid[])
+        AND e.status = 'RUNNING'::"AutomationEnrollmentStatus"
+        AND (g.canceled OR (g.pending_cancel_until IS NOT NULL AND g.pending_cancel_until <= ${now}))
+      ORDER BY e.id
+      FOR UPDATE OF e`;
+    if (staleCanceled.length) {
+      const ids = staleCanceled.map((r) => r.id);
+      await tx.$executeRaw`
+        UPDATE automation_enrollments e
+        SET status = 'REMOVED'::"AutomationEnrollmentStatus",
+            ended_at = t.ended_at,
+            reason = t.reason,
+            current_step_id = NULL,
+            next_run_at = NULL,
+            hold_reason = NULL,
+            held_at = NULL,
+            lease_token = NULL,
+            leased_until = NULL,
+            revision = e.revision + 1,
+            updated_at = ${now}
+        FROM unnest(
+          ${ids}::uuid[],
+          ${staleCanceled.map((r) => r.reason)}::text[],
+          ${staleCanceled.map((r) => r.endedAt)}::timestamptz[]
+        ) AS t(id, reason, ended_at)
+        WHERE e.id = t.id`;
+      await cancelOpenSteps(tx, ids, now);
+    }
 
     const source = await tx.automationActivationGeneration.findUniqueOrThrow({
       where: { id: generationId },
@@ -352,6 +388,7 @@ export class AutomationAdmissionService implements OnModuleDestroy {
         openedAt: true,
         closedAt: true,
         canceled: true,
+        pendingCancelUntil: true,
         version: { select: { graph: true } },
         automation: { select: { state: true, deletedAt: true, publication: { select: { deletedAt: true } } } },
       },
@@ -387,7 +424,7 @@ export class AutomationAdmissionService implements OnModuleDestroy {
       ? 'publication_deleted'
       : source.automation.deletedAt
         ? 'automation_deleted'
-        : source.canceled
+        : source.canceled || source.pendingCancelUntil !== null
           ? 'generation_canceled'
           : source.closedAt || source.automation.state !== 'ON'
             ? 'generation_closed'

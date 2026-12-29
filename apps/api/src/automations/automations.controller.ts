@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, Headers, HttpCode, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Headers, HttpCode, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import {
   CurrentMembership,
@@ -29,6 +29,13 @@ import {
 } from './automation-drafts.schemas.js';
 import { AutomationActivationService } from './automation-activation.service.js';
 import { AutomationDraftsService } from './automation-drafts.service.js';
+import {
+  turnOffAutomationSchema,
+  undoAutomationSchema,
+  type TurnOffAutomationInput,
+  type UndoAutomationInput,
+} from './automation-lifecycle.schemas.js';
+import { AutomationLifecycleService } from './automation-lifecycle.service.js';
 import { AutomationPreflightService } from './automation-preflight.service.js';
 import { AutomationsService } from './automations.service.js';
 import { optionsQuerySchema, stepIdSchema, type OptionsQuery } from './workflow.schemas.js';
@@ -41,13 +48,14 @@ export class AutomationsController {
     private readonly drafts: AutomationDraftsService,
     private readonly preflights: AutomationPreflightService,
     private readonly activation: AutomationActivationService,
+    private readonly lifecycle: AutomationLifecycleService,
   ) {}
 
   @Get()
   @RequirePermission('analytics.read')
   @Header('Cache-Control', 'private, no-store')
   list(@CurrentMembership() m: Membership, @Query({ schema: listAutomationsSchema }) query: PageQuery) {
-    return this.drafts.list(m.publicationId, query);
+    return this.drafts.list(m.publicationId, query, m.userId);
   }
 
   @Post()
@@ -77,7 +85,7 @@ export class AutomationsController {
   @Get(':automationId')
   @Header('Cache-Control', 'private, no-store')
   get(@CurrentMembership() m: Membership, @Param('automationId', { schema: uuidParam }) id: string) {
-    return this.drafts.get(m.publicationId, id);
+    return this.drafts.get(m.publicationId, id, m.userId);
   }
 
   @Patch(':automationId')
@@ -120,6 +128,38 @@ export class AutomationsController {
     const result = await this.activation.activate(m, id, key, body);
     res.status(result.batchId ? 202 : 200);
     return result;
+  }
+
+  @Post(':automationId/turn-off')
+  @HttpCode(200)
+  turnOff(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body({ schema: turnOffAutomationSchema }) body: TurnOffAutomationInput,
+  ) {
+    return this.lifecycle.turnOff(m, id, key, body);
+  }
+
+  @Delete(':automationId')
+  remove(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Headers('if-match') ifMatch: string | undefined,
+  ) {
+    return this.lifecycle.remove(m, id, key, ifMatch);
+  }
+
+  @Post(':automationId/undo')
+  @HttpCode(200)
+  undo(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body({ schema: undoAutomationSchema }) body: UndoAutomationInput,
+  ) {
+    return this.lifecycle.undo(m, id, key, body);
   }
 
   @Get(':automationId/operations/:operationId')

@@ -13,6 +13,7 @@ import { requireConfirmation, stale } from './automation-confirmations.js';
 import type { ActivateAutomationInput } from './automation-drafts.schemas.js';
 import { AUTOMATION_SELECT, AutomationDraftsService, requireRevision } from './automation-drafts.service.js';
 import { linksFromDesign } from './automation-email-checks.service.js';
+import { finalizePendingCancelsInTx } from './automation-lifecycle.service.js';
 import { AutomationReadinessService } from './automation-readiness.service.js';
 import {
   lockAutomationRegistryExclusive,
@@ -297,6 +298,9 @@ export class AutomationActivationService {
         const lastGen = await tx.automationActivationGeneration.aggregate({ where: { automationId: row.id }, _max: { generation: true } });
         const triggerResourceId = triggerResourceIdOf(graph.trigger);
 
+        // Permanently finalize any prior STOP undo window so turning on again never releases old stopped work.
+        await finalizePendingCancelsInTx(tx, publicationId, row.id, now);
+
         const version = await tx.automationVersion.create({
           data: {
             publicationId,
@@ -365,6 +369,8 @@ export class AutomationActivationService {
           const frozen = await insertRecentBackfillMembers(tx, {
             batchId: batch.id,
             publicationId,
+            automationId: row.id,
+            reEntry: graph.reEntry,
             segmentId,
             since: confirmation.lookbackStart,
             cutoff: confirmation.checkedAt,
@@ -433,7 +439,7 @@ export class AutomationActivationService {
         const { count: deletedConf } = await tx.automationConfirmation.deleteMany({ where: { id: confirmation.id } });
         if (!deletedConf) throw stale('This check is no longer available. Check the automation again.');
 
-        const view = await this.drafts.view(tx, publicationId, updated);
+        const view = await this.drafts.view(tx, publicationId, updated, liveMember.userId);
         return {
           ...view,
           generation: {
