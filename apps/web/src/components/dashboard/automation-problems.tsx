@@ -1,0 +1,120 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { findIssues, issueText } from "@/dashboard/automation-words";
+import type { WorkflowGraph, WorkflowIssue } from "@/dashboard/automation-workflow";
+import { activate, preflight, saveDraft, type AutomationDetail } from "@/dashboard/automations-api";
+import { useDashboard } from "@/dashboard/store";
+import { AutomationDialog, Choices, count } from "./automation-shared";
+import { useOptions, type ChangeAutomation } from "./automation-state";
+import { afterTurningOff } from "./automation-turn-off";
+import { Icon } from "./icon";
+import { errorMessage, SegmentProblem } from "./segment-shared";
+import { Button } from "./ui";
+import css from "./automations.module.css";
+
+/** Its form was deleted, and nobody has picked another start since. */
+export function lostForm({ offReason, graph, live }: AutomationDetail) {
+  const { trigger } = graph;
+  const before = live?.graph.trigger;
+  return offReason === "form_deleted" && trigger.type === "FORM_SUBMITTED" && before?.type === "FORM_SUBMITTED" && trigger.formId === before.formId;
+}
+
+/** What the last try to turn it on found, without what is fixed since. */
+export function openIssues(found: { issues: WorkflowIssue[]; emails: AutomationDetail["emails"] } | null, { graph, emails }: AutomationDetail) {
+  if (!found) return [];
+  const now = findIssues(graph, emails);
+  const elsewhere = found.issues.filter(({ code, stepId }) =>
+    code === "mailing_address_required" || (code === "invalid_link" && stepId && emails[stepId]?.emailRevisionId === found.emails[stepId]?.emailRevisionId));
+  return [...now, ...elsewhere];
+}
+
+export function Problems({ graph, issues, open }: { graph: WorkflowGraph; issues: WorkflowIssue[]; open: (stepId: string) => void }) {
+  return (
+    <section className={css.banner} data-tone="red" role="alert">
+      <Icon name="info" size={17} />
+      <div>
+        <strong>{issues.length === 1 ? "Fix this before you turn it on" : `Fix these ${issues.length} things before you turn it on`}</strong>
+        <ul className={css.problems}>
+          {issues.map((issue) => (
+            <li key={issue.code + issue.stepId + issue.path}>
+              {issueText(graph, issue)}{" "}
+              {issue.code === "mailing_address_required" ? <Link href="/dashboard/email">Add your address</Link>
+                : issue.code !== "no_action_steps" && <button type="button" onClick={() => open(issue.stepId ?? "start")}>Show me</button>}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+export function OffBanner({ automation, pickForm }: { automation: AutomationDetail; pickForm: () => void }) {
+  if (!lostForm(automation))
+    return (
+      <section className={css.banner} data-tone="yellow">
+        <Icon name="pause" size={17} />
+        <p>This is off. {afterTurningOff(automation, automation.metrics.inside)}</p>
+      </section>
+    );
+  const { trigger } = automation.graph;
+  const form = trigger.type === "FORM_SUBMITTED" && trigger.formId ? automation.names[trigger.formId] : undefined;
+  return (
+    <section className={css.banner} data-tone="red">
+      <Icon name="info" size={17} />
+      <div>
+        <strong>We turned this off for you</strong>
+        <p>It starts with {form ? `the form “${form}”` : "a form"}, but that form was deleted.</p>
+      </div>
+      <Button variant="primary" onClick={pickForm}>Pick another form</Button>
+    </section>
+  );
+}
+
+export function PickFormDialog({ change, close, done, problems }: {
+  change: ChangeAutomation;
+  close: () => void;
+  done: (automation: AutomationDetail) => void;
+  problems: (issues: WorkflowIssue[]) => void;
+}) {
+  const { publication } = useDashboard();
+  const { data: forms, error: loadError, refresh } = useOptions("forms");
+  const [picked, setPicked] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const formId = picked || forms?.[0]?.id;
+
+  async function use() {
+    if (!formId) return;
+    setBusy(true);
+    try {
+      const saved = await change((current) =>
+        saveDraft(publication.id, current.id, current.revision, { ...current.graph, trigger: { type: "FORM_SUBMITTED", formId } }), true);
+      const { issues, confirmationId } = await preflight(publication.id, saved.id);
+      if (issues.length) return problems(issues);
+      done(await change((current) => activate(publication.id, current.id, {
+        expectedRevision: current.revision, confirmationId, audience: "FUTURE", welcomePolicy: null,
+      }), true));
+    } catch (problem) {
+      setError(errorMessage(problem));
+      setBusy(false);
+    }
+  }
+  return (
+    <AutomationDialog title="Pick another form" detail="It starts when someone fills in this form." close={close}>
+      {!forms && !loadError && <p role="status">Getting your forms…</p>}
+      {forms && !forms.length && <p>You have no other form yet. Add one to your website first.</p>}
+      {!!forms?.length && formId && (
+        <Choices label="Your forms" value={formId} onChange={setPicked} options={forms.map((form) => ({
+          value: form.id, title: form.name, detail: form.count === undefined ? undefined : `${count(form.count)} people filled it in this month.`,
+        }))} />
+      )}
+      <SegmentProblem error={error || loadError} retry={loadError ? refresh : undefined} />
+      <div className={css.dialogActions}>
+        <Button onClick={close}>Cancel</Button>
+        <Button variant="primary" disabled={busy || !formId} onClick={() => void use()}>{busy ? "Turning on…" : "Use it and turn on"}</Button>
+      </div>
+    </AutomationDialog>
+  );
+}

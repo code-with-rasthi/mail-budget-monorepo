@@ -16,7 +16,8 @@ export function useAutomationEdits(initial: AutomationDetail) {
   const latest = useRef(initial);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
-  const change = useCallback((save: (current: AutomationDetail) => Promise<AutomationDetail>) => {
+  /** `quiet` is for a dialog that shows the problem itself. */
+  const change = useCallback((save: (current: AutomationDetail) => Promise<AutomationDetail>, quiet = false) => {
     setSaving(true);
     const task = queue.current.then(() => save(latest.current)).then((next) => {
       latest.current = next;
@@ -24,7 +25,7 @@ export function useAutomationEdits(initial: AutomationDetail) {
       setError("");
       return next;
     });
-    const done = task.then(() => {}, (problem) => setError(errorMessage(problem))).then(() => {
+    const done = task.then(() => {}, (problem) => { if (!quiet) setError(errorMessage(problem)); }).then(() => {
       if (queue.current === done) setSaving(false);
     });
     queue.current = done;

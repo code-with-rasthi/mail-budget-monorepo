@@ -9,7 +9,7 @@ import {
   type InsertPoint, type WorkflowGraph, type WorkflowIssue, type WorkflowStep,
 } from "@/dashboard/automation-workflow";
 import {
-  copyEmail, getAutomation, renameAutomation, restoreVersion, saveDraft, saveEmail, type AutomationDetail, type EmailSource,
+  activate, copyEmail, getAutomation, renameAutomation, restoreVersion, saveDraft, saveEmail, type AutomationDetail, type EmailSource,
 } from "@/dashboard/automations-api";
 import { useDashboard } from "@/dashboard/store";
 import { automationEmailHref } from "@/lib/editor-routes";
@@ -17,8 +17,12 @@ import { AutomationCanvas, type StepType } from "./automation-canvas";
 import { EmailPanel, FirstStepHint, SidePanel } from "./automation-email-panel";
 import { EmailPicker } from "./automation-email-picker";
 import { AutomationDialog, automationsPath, useToast, type AutomationView } from "./automation-shared";
-import { useAutomationEdits } from "./automation-state";
+import { lostForm, OffBanner, openIssues, PickFormDialog, Problems } from "./automation-problems";
+import { useAutomationEdits, type ChangeAutomation } from "./automation-state";
 import { CheckPanel, StartPanel, TagPanel, WaitPanel } from "./automation-step-panels";
+import { TryDialog } from "./automation-try";
+import { afterTurningOff, TurnOffDialog } from "./automation-turn-off";
+import { IsOnDialog, TurnOnFlow } from "./automation-turn-on";
 import { Icon } from "./icon";
 import { errorMessage, SegmentProblem, useLoad } from "./segment-shared";
 import { Badge, Button, Empty, Field, Panel } from "./ui";
@@ -52,7 +56,20 @@ function AutomationEditor({ initial, step }: { initial: AutomationDetail; view: 
   const { publication } = useDashboard();
   const { automation, change, saving, error } = useAutomationEdits(initial);
   const { show, toast } = useToast();
-  const [renaming, setRenaming] = useState(false);
+  const [dialog, setDialog] = useState<"rename" | "try" | "turn on" | "turn off" | "form" | "is on" | null>(null);
+  const close = () => setDialog(null);
+  /** What the last try to turn it on found, and the step to open for it. */
+  const [found, setFound] = useState<Parameters<typeof openIssues>[0]>(null);
+  const [opening, setOpening] = useState({ step, opened: false, times: 0 });
+  const open = (stepId: string | undefined, opened: boolean) => setOpening(({ times }) => ({ step: stepId, opened, times: times + 1 }));
+  const issues = openIssues(found, automation);
+  function showProblems(next: WorkflowIssue[]) {
+    setFound({ issues: next, emails: automation.emails });
+    close();
+    const first = next.find((issue) => issue.stepId) ?? next.find((issue) => /^(trigger|audience)/.test(issue.path));
+    if (first) open(first.stepId ?? "start", false);
+  }
+  const { state: power, graph } = automation;
   const [badge, state] = states[automation.state];
 
   return (
@@ -60,16 +77,42 @@ function AutomationEditor({ initial, step }: { initial: AutomationDetail; view: 
       <header className={css.editorHeader}>
         <Link className={css.back} href={automationsPath} aria-label="Back to your automations"><Icon name="arrow" size={18} /></Link>
         <h2>{automation.name}</h2>
-        <Button variant="ghost" aria-label="Rename" onClick={() => setRenaming(true)}><Icon name="edit" size={15} /></Button>
+        <Button variant="ghost" aria-label="Rename" onClick={() => setDialog("rename")}><Icon name="edit" size={15} /></Button>
         <Badge status={badge}>{state}</Badge>
         <span className={css.saved} role="status">{error ? "Not saved" : saving ? "Saving…" : <><Icon name="check" size={14} /> Saved</>}</span>
+        <span className={css.sampleTag}>Sample data</span>
+        <div className={css.headerActions}>
+          {emailSteps(graph).length > 0 && <Button onClick={() => setDialog("try")}>Try it on me</Button>}
+          {power === "ON" ? <Button onClick={() => setDialog("turn off")}>Turn off</Button>
+            : <Button variant="primary" disabled={!graph.first} onClick={() => setDialog(lostForm(automation) ? "form" : "turn on")}>Turn on</Button>}
+        </div>
       </header>
       <SegmentProblem error={error} />
-      <StepsEditor automation={automation} change={change} issues={[]} show={show} firstStep={step} />
-      {renaming && (
-        <RenameDialog name={automation.name} close={() => setRenaming(false)} save={async (name) => {
-          await change((current) => renameAutomation(publication.id, current.id, current.revision, name));
-          setRenaming(false);
+      {power === "OFF" && <OffBanner automation={automation} pickForm={() => setDialog("form")} />}
+      {power !== "ON" && issues.length > 0 && <Problems graph={graph} issues={issues} open={(stepId) => open(stepId, true)} />}
+      <StepsEditor key={opening.times} automation={automation} change={change} issues={issues} show={show} firstStep={opening.step} opened={opening.opened} />
+      {dialog === "try" && <TryDialog automation={automation} close={close} sent={(message) => { close(); show(message); }} />}
+      {dialog === "turn on" && (
+        <TurnOnFlow close={close} problems={showProblems} done={() => setFound(null)}
+          // After the changes that are still being saved.
+          load={() => change(async (current) => current, true)}
+          activate={(input) => change((current) => activate(publication.id, current.id, input), true)} />
+      )}
+      {dialog === "form" && (
+        <PickFormDialog change={change} close={close} problems={showProblems} done={() => { setFound(null); setDialog("is on"); }} />
+      )}
+      {dialog === "is on" && <IsOnDialog automation={automation} close={close} />}
+      {dialog === "turn off" && (
+        <TurnOffDialog id={automation.id} close={close} done={(next) => {
+          void change(async () => next);
+          close();
+          show({ title: next.name + " is off", detail: afterTurningOff(next, automation.metrics.inside) });
+        }} />
+      )}
+      {dialog === "rename" && (
+        <RenameDialog name={automation.name} close={close} save={async (name) => {
+          await change((current) => renameAutomation(publication.id, current.id, current.revision, name), true);
+          close();
         }} />
       )}
       {toast}
@@ -79,19 +122,22 @@ function AutomationEditor({ initial, step }: { initial: AutomationDetail; view: 
 
 type Picking = { at: InsertPoint } | { stepId: string };
 
-export function StepsEditor({ automation, change, issues, show, firstStep }: {
+function StepsEditor({ automation, change, issues, show, firstStep, opened = false }: {
   automation: AutomationDetail;
-  change: ReturnType<typeof useAutomationEdits>["change"];
+  change: ChangeAutomation;
   issues: WorkflowIssue[];
   show: ReturnType<typeof useToast>["show"];
-  /** The step to open with, after changing its email. */
+  /** The step to open with: the one whose email was changed, or that has a problem. */
   firstStep?: string;
+  opened?: boolean;
 }) {
   const { publication } = useDashboard();
   const router = useRouter();
   const { graph, emails } = automation;
   // `opened` is false for the step shown first, so that on a phone its panel does not cover the steps.
-  const [selection, setSelection] = useState<{ id: string | null; opened: boolean }>({ id: findStep(graph, firstStep)?.id ?? emailSteps(graph)[0]?.id ?? null, opened: false });
+  const [selection, setSelection] = useState<{ id: string | null; opened: boolean }>({
+    id: firstStep === "start" ? firstStep : findStep(graph, firstStep)?.id ?? emailSteps(graph)[0]?.id ?? null, opened,
+  });
   const [picking, setPicking] = useState<Picking | null>(null);
   const step = findStep(graph, selection.id);
   const select = (id: string | null) => setSelection({ id, opened: id !== null });

@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { openSamples } from "@/dashboard/automation-demo";
 import { plural } from "@/dashboard/automation-workflow";
 import { triggerIcon } from "@/dashboard/automation-starters";
 import {
-  copyAutomation, deleteAutomation, listAutomations, restoreAutomation, type AutomationList, type AutomationRow,
+  activate, copyAutomation, deleteAutomation, getAutomation, listAutomations, restoreAutomation, type AutomationList, type AutomationRow,
 } from "@/dashboard/automations-api";
 import { useDashboard } from "@/dashboard/store";
 import {
@@ -14,6 +15,7 @@ import {
 } from "./automation-shared";
 import { Goals } from "./automation-start";
 import { afterTurningOff, TurnOffDialog } from "./automation-turn-off";
+import { TurnOnFlow } from "./automation-turn-on";
 import { Icon } from "./icon";
 import { ActionPopover } from "./segment-actions";
 import { errorMessage, SegmentProblem, useLoad } from "./segment-shared";
@@ -34,6 +36,10 @@ export function AutomationsScreen() {
   const { show, toast } = useToast();
   const [deleting, setDeleting] = useState<AutomationRow | null>(null);
   const [turningOff, setTurningOff] = useState<AutomationRow | null>(null);
+  const [turningOn, setTurningOn] = useState<AutomationRow | null>(null);
+  const router = useRouter();
+  /** One that Publinn turned off needs another form first, which its own page asks for. */
+  const turnOn = (row: AutomationRow) => (row.offReason ? router.push(automationPath(row.id, "results")) : setTurningOn(row));
 
   const run = (action: () => Promise<void>) =>
     void action().then(refresh, (problem) => show({ title: "That did not work", detail: errorMessage(problem), tone: "error" }));
@@ -74,7 +80,7 @@ export function AutomationsScreen() {
                   </thead>
                   <tbody>
                     {data.items.map((row) => (
-                      <Row key={row.id} row={row} copy={() => copy(row)} remove={() => setDeleting(row)} turnOff={() => setTurningOff(row)} />
+                      <Row key={row.id} row={row} copy={() => copy(row)} remove={() => setDeleting(row)} turn={() => (row.state === "ON" ? setTurningOff(row) : turnOn(row))} />
                     ))}
                   </tbody>
                 </table>
@@ -94,12 +100,16 @@ export function AutomationsScreen() {
           show({ title: automation.name + " is off", detail: afterTurningOff(automation, turningOff.metrics.inside) });
         }} />
       )}
+      {turningOn && (
+        <TurnOnFlow close={() => setTurningOn(null)} done={refresh} load={() => getAutomation(publicationId, turningOn.id)}
+          activate={(input) => activate(publicationId, turningOn.id, input)} />
+      )}
       {toast}
     </div>
   );
 }
 
-function Row({ row, copy, remove, turnOff }: { row: AutomationRow; copy: () => void; remove: () => void; turnOff: () => void }) {
+function Row({ row, copy, remove, turn }: { row: AutomationRow; copy: () => void; remove: () => void; turn: () => void }) {
   const draft = row.state === "DRAFT";
   return (
     <tr>
@@ -120,7 +130,7 @@ function Row({ row, copy, remove, turnOff }: { row: AutomationRow; copy: () => v
         {draft ? <Badge status="Draft">Not finished</Badge> : (
           <span className={css.switchCell}>
             <SettingsSwitch checked={row.state === "ON"} aria-label={`${row.name} is ${row.state === "ON" ? "on" : "off"}`}
-              onChange={() => { if (row.state === "ON") turnOff(); }} />
+              onChange={turn} />
             {row.state === "ON" ? "On" : "Off"}
           </span>
         )}
