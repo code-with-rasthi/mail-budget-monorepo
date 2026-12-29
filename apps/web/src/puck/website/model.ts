@@ -155,7 +155,7 @@ export type VideoItem = {
   duration: string;
 };
 export type CarouselSettings = {
-  layout: "center" | "equal";
+  layout: "center" | "equal" | "arc";
   articleCard?: "standard" | "image-reveal" | "editorial";
   autoplay: boolean;
   interval: number;

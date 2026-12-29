@@ -62,6 +62,10 @@ function standardPreview(
 
 // Browse one design without importing the editor's complete template registry.
 const previews: Record<string, () => Promise<Preview>> = {
+  async avenue() {
+    const { avenueTemplate } = await import("./avenue/template");
+    return standardPreview(avenueTemplate);
+  },
   async aera() {
     const { aeraTemplate } = await import("./aera/template");
     return standardPreview(aeraTemplate);

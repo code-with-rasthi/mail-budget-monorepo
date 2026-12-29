@@ -17,6 +17,7 @@ const palettes: Record<string, string[]> = {
   cloudline: ["#2370D5", "#071C4D", "#DDF0FF", "#FFFFFF", "#6D788F"],
   logoipsum: ["#7B3030", "#102A3A", "#EBD7D3", "#FFFFFF", "#283640"],
   aera: ["#171717", "#515151", "#E4E4E4", "#FFFFFF", "#D5D5D5"],
+  avenue: ["#35251E", "#624434", "#F8F3EE", "#FFFFFF", "#CCBBB0"],
   forma: ["#58645E", "#111211", "#E4EEE8", "#F5F5EA", "#7D8781"],
 };
 

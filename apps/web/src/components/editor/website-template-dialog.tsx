@@ -46,7 +46,7 @@ export function WebsiteTemplateDialog({
           }
         }}
       >
-        <h2 id="website-template-title">Create a {template.name} website</h2>
+        <h2 id="website-template-title">Create a website from {template.name}</h2>
         <p>
           Your current website will be kept in Your websites. This starts an independent copy of the
           template’s default pages, header, footer and article layout.

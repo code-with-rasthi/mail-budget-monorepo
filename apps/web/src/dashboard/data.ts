@@ -97,6 +97,17 @@ const templates: DashboardTemplate[] = [
     tags: ["Newsletter", "Blog"],
   },
   {
+    id: "avenue",
+    publicationId: null,
+    name: "Avenue",
+    kind: "Web",
+    style: "editorial",
+    description: "A warm editorial website with curved story cards and a magazine-style article archive.",
+    preview: { image: "/demo-content/articles/gallery-interior.webp", href: "/templates/avenue" },
+    collection: "Editorial",
+    tags: ["Newsletter", "Blog"],
+  },
+  {
     id: DEFAULT_EMAIL_TEMPLATE_ID,
     publicationId: null,
     name: "Aera Newsletter",

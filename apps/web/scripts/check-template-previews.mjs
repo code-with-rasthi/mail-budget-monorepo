@@ -14,10 +14,26 @@ for (const [path] of previewRoutes) {
   const html = readFileSync(join(build, "server/app", path + ".html"), "utf8");
   const markup = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
   assert.match(markup, /<main\b[\s\S]*<h[12]\b/i, `${path} should prerender its content`);
+  if (path === "/templates/avenue") {
+    assert.match(markup, /Beyond<\/em> the<br\s*\/?\s*>ordinary\./);
+    assert.match(markup, /data-carousel-layout="arc"/);
+    assert.match(markup, /href="\/templates\/avenue\/articles\/demo-art-of-seeing-differently"/);
+  }
+  if (path === "/templates/avenue" || path.startsWith("/templates/avenue/")) {
+    assert.match(markup, /Subscribe to our newsletter<br\s*\/?\s*>and stay up to date with<br\s*\/?\s*>what matters\./);
+    for (const corner of ["top-left", "top-right", "bottom-left", "bottom-right"]) {
+      assert.ok(markup.includes(`/template-images/avenue/signup/${corner}.webp`), `${path}: ${corner} signup photos`);
+    }
+  }
+  if (path === "/templates/avenue/articles/demo-art-of-seeing-differently") {
+    assert.match(markup, /<h1[^>]*>The art of seeing things differently<\/h1>/);
+    assert.match(markup, /\/demo-content\/articles\/gallery-interior\.webp/);
+    assert.match(markup, /Demo article\./);
+  }
   verified.add(path);
 }
 
-for (const template of ["aera", "cloudline", "forma", "logoipsum"]) {
+for (const template of ["aera", "avenue", "cloudline", "forma", "logoipsum"]) {
   const home = `/templates/${template}`;
   assert.ok(verified.has(home), home);
   assert.ok(
