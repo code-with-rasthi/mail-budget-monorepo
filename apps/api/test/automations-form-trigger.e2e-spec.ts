@@ -1376,6 +1376,36 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
     });
   });
 
+  it('invalidates form proofs on manual turn-off and preserves the form reason when stopping a drain', async () => {
+    const form = await createLiveGiftForm(pubA, 'Lifecycle Gift');
+    const flow = await activateFormAutomation(pubA, form.formId, tagA, { waitAfterTag: true });
+    const reader = await createActiveReader(readerEmail('lifecycle-form'));
+    const pending = await createActiveReader(readerEmail('lifecycle-proof'));
+    const path = `/automations/${flow.id}`;
+    await submitForm(form.formId, { f_email: reader.email, f_consent: true }).expect(201);
+    const { token } = await dispatchLatestNotice(reader.email);
+    await confirmToken(token).expect(200);
+    expect(await admission.runPass(now)).toBe(1);
+    expect(await execution.runPass(now)).toBe(1);
+    await submitForm(form.formId, { f_email: pending.email, f_consent: true }).expect(201);
+    const pendingNotice = await dispatchLatestNotice(pending.email);
+
+    const off = (await api('post', `${path}/turn-off`, { expectedRevision: flow.revision, mode: 'FINISH' },
+      pubA, { 'Idempotency-Key': randomUUID() }).expect(200)).body;
+    expect(await prisma.automationFormProof.findFirst({
+      where: { publicationId: pubA, formId: form.formId, subscriberId: pending.id },
+    })).toMatchObject({ status: 'INVALIDATED', invalidatedReason: 'generation_closed', tokenHash: null });
+    await confirmToken(pendingNotice.token).expect(400);
+    await api('post', `${path}/undo`, { expectedRevision: off.revision, token: off.undo.token },
+      pubA, { 'Idempotency-Key': randomUUID() }).expect(200);
+
+    await api('delete', `/website/pages/${form.pageId}`).expect(204);
+    const broken = (await api('get', path).expect(200)).body;
+    const stopped = (await api('post', `${path}/turn-off`, { expectedRevision: broken.revision, mode: 'STOP' },
+      pubA, { 'Idempotency-Key': randomUUID() }).expect(200)).body;
+    expect(stopped).toMatchObject({ offReason: 'form_page_deleted', drainMode: 'STOP', insideCount: 1 });
+  });
+
   it('maintains canonical lock order without deadlocks across overlapping submit, event processing, publish, confirm and consent transactions', async () => {
     const f = await createLiveGiftForm(pubA, 'Race Page', 'Race Form');
     const flow = await activateFormAutomation(pubA, f.formId, tagA);

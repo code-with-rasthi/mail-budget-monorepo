@@ -450,7 +450,8 @@ export class FormsService {
               }
               return created;
             },
-            { timeout: SUBMIT_TX_TIMEOUT_MS },
+            // Match generations as of the submission insert, even if activation commits during capture.
+            { timeout: SUBMIT_TX_TIMEOUT_MS, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
           );
       return {
         submission: { id: row.id, receivedAt: row.createdAt },

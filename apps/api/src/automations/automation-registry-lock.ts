@@ -33,7 +33,7 @@ export const registryBusyError = () =>
  *   1. Automation registry lock (this advisory lock, per publication) — ALWAYS FIRST
  *   2. publications (FOR NO KEY UPDATE, matching MembersService.lockPublication)
  *   3. publication_members (FOR SHARE)
- *   4. automations (FOR NO KEY UPDATE, by id asc if multiple)
+ *   4. automations (by id asc if multiple) -> activation generations (by generation) -> undo rows
  *   5. domains (FOR SHARE, by id asc — before email_settings to match SenderDomainsService)
  *   6. email_settings (FOR UPDATE)
  *   7. websites (FOR SHARE)
@@ -58,9 +58,10 @@ export const registryBusyError = () =>
  * before form proof event processing/dispatch/confirmation, before admitting signals and batch
  * members, before the final QUEUED -> SENDING claim of the legacy welcome worker and of automation
  * emails, and before any worker retry transitioning back to QUEUED.
- * Hold EXCLUSIVE for automation activation, for website publish/page deletion/replacing imports/
- * form unavailability reconciliation, and for legacy welcome settings changes.
- * Activation, website changes, replacing imports and welcome settings writes bound the wait for the
+ * Hold EXCLUSIVE for activation and lifecycle commands, for website publish/page deletion/replacing
+ * imports/form reconciliation, and for legacy welcome settings changes. Website changes may reach
+ * the affected automations after changing forms; exclusive ownership serializes them with commands.
+ * These commands, website changes, replacing imports and welcome settings writes bound the wait for the
  * registry lock (~3 s within the 3.5 s retry budget) and return 409 `busy` on contention, so behind a
  * slow shared holder (such as a 50k segment refresh) signups and Stripe updates never queue for long.
  * The periodic form reconciliation doesn't wait at all: it skips a busy publication until next time.
