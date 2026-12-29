@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Puck, createUsePuck, type ComponentData, type Config, type Data, type PuckApi } from "@puckeditor/core";
 import { createPortal } from "react-dom";
 import {
@@ -76,7 +76,7 @@ import { ARTICLE_HEADER_FIELDS, emailArticleHeader, emailArticleSections, emailH
 import { api, ApiError, type Me } from "@/lib/api";
 import { siteUrl, type ApiPublication } from "@/lib/publication";
 import type { EmailFooterPublication } from "../puck/newsletter/footer";
-import { openWelcomeDesign, type WelcomeDesign, type WelcomeSettings } from "./welcome-email";
+import { openWelcomeDesign, type WelcomeSettings } from "./welcome-email";
 import { initialNewsletter } from "../puck/newsletter/document";
 import { banner, bindPostHeader, postHeaderLayout, postSections, setPostHeaderVisible } from "../puck/newsletter/post-sections";
 import { EMAIL_SECTION_TYPES, hasUnsubscribe, postWidgets } from "../puck/newsletter/widgets";
@@ -828,7 +828,18 @@ type PostEditorProps = {
   goTo: SampleTarget | null;
   onWent: () => void;
 };
+/** What the email-only builder is called, for the welcome email or an email of an automation. */
+type WelcomeLabels = {
+  back: string;
+  trail: [string, string];
+  start: string;
+  save: string;
+  name: string;
+};
 type WelcomeMode = {
+  labels: WelcomeLabels;
+  /** Shown in place of the document list, to go to another email. */
+  picker?: ReactNode;
   publicationId: string;
   siteOrigin: string;
   publication: EmailFooterPublication;
@@ -863,6 +874,7 @@ export function WelcomeEmailEditor({ publicationId, starter }: { publicationId: 
   const href = welcomeEmailSettingsHref(publicationId);
   const [loaded, setLoaded] = useState<{ publication: ApiPublication; settings: WelcomeSettings }>();
   const [error, setError] = useState("");
+  const revision = useRef<number>(undefined);
   useEffect(() => {
     let active = true;
     Promise.all([api<ApiPublication>(path), api<WelcomeSettings>(path + "/welcome-email/design")])
@@ -892,17 +904,30 @@ export function WelcomeEmailEditor({ publicationId, starter }: { publicationId: 
       <Link href={href}>View welcome email templates</Link>
     </main>
   );
-  return <WelcomeWorkspace path={path + "/welcome-email/design"} href={href} design={design} {...loaded} />;
+  return (
+    <WelcomeWorkspace href={href} design={design} publication={loaded.publication} labels={welcomeLabels}
+      save={async (value) => {
+        const result = await api<WelcomeSettings>(path + "/welcome-email/design", {
+          method: "PUT",
+          body: { revision: revision.current ?? loaded.settings.revision, design: { ...value, starter: design.starter } },
+        });
+        revision.current = result.revision;
+      }} />
+  );
 }
+const welcomeLabels: WelcomeLabels = {
+  back: "Back to welcome email settings", trail: ["Settings", "Welcome email"], start: "Start your welcome email",
+  save: "Save welcome email", name: "Welcome email",
+};
 
-function WelcomeWorkspace({ path, href, publication, settings, design }: {
-  path: string;
+export function WelcomeWorkspace({ href, publication, design, labels, picker, save: saveDesign }: {
   href: string;
   publication: ApiPublication;
-  settings: WelcomeSettings;
-  design: WelcomeDesign;
+  design: NewsletterDesign;
+  labels: WelcomeLabels;
+  picker?: (canLeave: () => boolean) => ReactNode;
+  save: (design: NewsletterDesign) => Promise<void>;
 }) {
-  const [revision, setRevision] = useState(settings.revision);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -933,11 +958,7 @@ function WelcomeWorkspace({ path, href, publication, settings, design }: {
     setSaving(true);
     setError("");
     try {
-      const result = await api<WelcomeSettings>(path, {
-        method: "PUT",
-        body: { revision, design: { ...value, starter: design.starter } },
-      });
-      setRevision(result.revision);
+      await saveDesign(value);
       if (savingEdit === edits.current) {
         setDirty(false);
         setSaved(true);
@@ -945,12 +966,13 @@ function WelcomeWorkspace({ path, href, publication, settings, design }: {
     } catch (problem) {
       setError(problem instanceof ApiError
         ? problem.fieldErrors[0]?.message ?? problem.message
-        : problem instanceof Error ? problem.message : "Couldn’t save the welcome email.");
+        : problem instanceof Error ? problem.message : "Couldn’t save the email.");
     } finally {
       setSaving(false);
     }
   }
 
+  const canLeave = () => !saving && (!dirty || window.confirm("Leave without saving changes to this email?"));
   return (
     <>
       <NewsletterDocument scope="layout" config={emailEditorConfig as Config}
@@ -962,16 +984,18 @@ function WelcomeWorkspace({ path, href, publication, settings, design }: {
             publication: emailPublication,
             href,
             saving,
-            canLeave: () => !saving && (!dirty || window.confirm("Leave without saving changes to the welcome email?")),
+            canLeave,
+            labels,
+            picker: picker?.(canLeave),
           }}
           contentSession={{ data: design.body, ui: {} }}
           onBodyChange={markEdited}
           view="email"
           design={design}
           article={article}
-          saveLabel={saving ? "Saving…" : saved ? "Welcome email saved" : dirty ? "Unsaved changes" : "Welcome email"}
+          saveLabel={saving ? "Saving…" : saved ? labels.name + " saved" : dirty ? "Unsaved changes" : labels.name}
           error={error}
-          message={saved ? "Welcome email saved." : ""}
+          message={saved ? labels.name + " saved." : ""}
           writable
           onPreview={(_, value, actions) => setPreview({ ...value, onFixHeader: actions?.onFixHeader })}
           onPrimary={(value) => void save(value)}
@@ -1833,7 +1857,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
         </>
       ) : (
         <>
-          <h2>{props.welcome ? "Start your welcome email" : "Start your newsletter"}</h2>
+          <h2>{props.welcome?.labels.start ?? "Start your newsletter"}</h2>
           <p>Add a text block, image or columns.</p>
           <button type="button" onClick={() => insert("BodyText")}>＋ Add text</button>
         </>
@@ -1863,7 +1887,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
             href={props.welcome?.href ?? (props.remote ? backHref(props.remote) : "/")}
             className={shell.homeButton}
             aria-label={
-              props.welcome ? "Back to welcome email settings" : props.remote
+              props.welcome ? props.welcome.labels.back : props.remote
                 ? props.remote.postId
                   ? "Back to your posts"
                   : "Back to your email templates"
@@ -1883,6 +1907,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
             <EditorIcon name="home" size={18} />
           </Link>
           <header className={shell.header}>
+            {props.welcome?.picker && <div className={shell.templatePicker}>{props.welcome.picker}</div>}
             {!props.welcome && <div className={shell.templatePicker}>
               <select
                 aria-label="Newsletter document"
@@ -1920,9 +1945,9 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
               <EditorIcon name="panel" size={18} />
             </button>
             <div className={shell.headerBreadcrumb}>
-              <span>{props.welcome ? "Settings" : "Newsletter"}</span>
+              <span>{props.welcome?.labels.trail[0] ?? "Newsletter"}</span>
               <span>/</span>
-              <span>{props.welcome ? "Welcome email" : props.template ? "Template" : "Post"}</span>
+              <span>{props.welcome ? props.welcome.labels.trail[1] : props.template ? "Template" : "Post"}</span>
               <span>/</span>
               <span>{title}</span>
             </div>
@@ -1953,7 +1978,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
               }
               onClick={() => props.onPrimary(current)}
             >
-              {props.welcome ? props.welcome.saving ? "Saving…" : "Save welcome email" : props.template
+              {props.welcome ? props.welcome.saving ? "Saving…" : props.welcome.labels.save : props.template
                 ? "Save template"
                 : props.remote
                   ? props.remote.viewOnly

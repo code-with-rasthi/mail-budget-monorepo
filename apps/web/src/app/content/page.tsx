@@ -1,7 +1,8 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { isEditorId, publicationPostsHref } from "@/lib/editor-routes";
-import { ContentEditor, WelcomeEmailEditor } from "@/content/editor";
+import { AutomationEmailEditor, ContentEditor, WelcomeEmailEditor } from "@/content/editor";
+import { automationsAvailable } from "@/dashboard/automation-source";
 export const metadata = {
   title: "Write articles · Publinn",
   robots: { index: false, follow: false },
@@ -17,6 +18,9 @@ async function ContentEntry({ searchParams }: Props) {
     const starter = typeof params.starter === "string" ? params.starter : undefined;
     return <WelcomeEmailEditor key={publication + ":" + (starter ?? "")} publicationId={publication} starter={starter} />;
   }
+  const { automation, step } = params;
+  if (automationsAvailable && isEditorId(publication) && typeof automation === "string" && typeof step === "string")
+    return <AutomationEmailEditor key={automation + ":" + step} publicationId={publication} automationId={automation} stepId={step} />;
   const hasPostOrTemplate = isEditorId(publication) && (isEditorId(post) || isEditorId(template));
   if (!hasPostOrTemplate && params.local !== "1") {
     redirect(publicationPostsHref(isEditorId(publication) ? publication : undefined));
