@@ -117,11 +117,21 @@ const OWN_TRACKING = Prisma.raw('d');
 const SEND_TRACKING = Prisma.raw('s');
 
 /**
- * Readers inside, draining, held and finished per automation, over all its versions. A run whose
- * reader left, or left and came back, or whose generation is canceled/reversibly fenced is out
- * at once, even before the worker ends it. The subscriber is joined by id alone (the foreign key
- * ties the publication): with both, PostgreSQL may scan every subscriber per run while new rows
- * have no statistics.
+ * The one definition of "inside now", of run `e` with its generation `g` and subscriber `s`. A run
+ * whose reader left, or left and came back, or whose generation is canceled or reversibly fenced is
+ * out at once, even before the worker ends it.
+ */
+export const INSIDE_NOW = Prisma.sql`(
+  e.status = 'RUNNING'
+  AND NOT g.canceled
+  AND g.pending_cancel_until IS NULL
+  AND s.status = 'ACTIVE'
+  AND s.automation_consent_epoch = e.consent_epoch)`;
+
+/**
+ * Readers inside, draining, held and finished per automation, over all its versions. The
+ * subscriber is joined by id alone (the foreign key ties the publication): with both, PostgreSQL
+ * may scan every subscriber per run while new rows have no statistics.
  */
 export async function loadRunCounts(
   db: Tx,
@@ -151,11 +161,7 @@ export async function loadRunCounts(
     JOIN automation_activation_generations g ON g.id = e.generation_id
     JOIN subscribers s ON s.id = e.subscriber_id
     WHERE e.publication_id = ${publicationId}::uuid ${own}
-      AND e.status = 'RUNNING'
-      AND NOT g.canceled
-      AND g.pending_cancel_until IS NULL
-      AND s.status = 'ACTIVE'
-      AND s.automation_consent_epoch = e.consent_epoch
+      AND ${INSIDE_NOW}
     GROUP BY 1, 3, 4
     UNION ALL
     SELECT e.automation_id, e.status::text, CASE WHEN e.status = 'FAILED' THEN e.reason END, false,
@@ -219,6 +225,19 @@ export async function loadAutomationTotals(db: Tx, publicationId: string, automa
         GROUP BY 1`
     : [];
   const byId = new Map(rows.map((row) => [row.automationId, row]));
+  return (id: string): DeliveryTotals => byId.get(id) ?? NO_DELIVERIES;
+}
+
+/** Totals of single runs, for the readers list. */
+export async function loadRunTotals(db: Tx, publicationId: string, enrollmentIds: string[]) {
+  const rows = await db.$queryRaw<(DeliveryTotals & { enrollmentId: string })[]>`
+    SELECT d.enrollment_id AS "enrollmentId", ${totalsSql(OWN_TRACKING)}
+    FROM automation_deliveries d
+    WHERE d.publication_id = ${publicationId}::uuid
+      AND d.enrollment_id = ANY(${enrollmentIds}::uuid[])
+      AND d.state = 'ACCEPTED'
+    GROUP BY 1`;
+  const byId = new Map(rows.map((row) => [row.enrollmentId, row]));
   return (id: string): DeliveryTotals => byId.get(id) ?? NO_DELIVERIES;
 }
 

@@ -1,6 +1,7 @@
 import { apiError } from '../common/errors.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { canonical } from '../templates/template-design.js';
+import { INSIDE_NOW } from './automation-metrics.js';
 import type { WorkflowGraph, WorkflowStep } from './workflow.schemas.js';
 
 type Tx = Prisma.TransactionClient;
@@ -126,8 +127,7 @@ export async function planContentChanges(
     JOIN subscribers s ON s.id = e.subscriber_id
     LEFT JOIN automation_deliveries d ON d.enrollment_id = e.id AND d.step_id = e.current_step_id
     WHERE e.publication_id = ${where.publicationId}::uuid AND e.automation_id = ${where.automationId}::uuid
-      AND e.status = 'RUNNING' AND NOT g.canceled AND g.pending_cancel_until IS NULL
-      AND s.status = 'ACTIVE' AND s.automation_consent_epoch = e.consent_epoch
+      AND ${INSIDE_NOW}
       AND (c.later OR d.id IS NULL OR (d.state = 'QUEUED' AND d.email_revision_id IS NULL AND
            NOT EXISTS (SELECT 1 FROM automation_unmatched_events u WHERE u.delivery_id = d.id)))`;
   return { overrides, impactedCount };
@@ -138,22 +138,11 @@ export async function resolveEmailRevisionId(
   tx: Tx,
   key: AutomationKey & { versionId: string; stepId: string; fallbackRevisionId: string | null },
 ): Promise<string | null> {
-  const override = await tx.automationEmailOverride.findFirst({
-    where: {
-      publicationId: key.publicationId,
-      automationId: key.automationId,
-      versionId: key.versionId,
-      stepId: key.stepId,
-    },
-    orderBy: { publishRevision: 'desc' },
-    select: { emailRevisionId: true },
-  });
-  return override?.emailRevisionId ?? key.fallbackRevisionId;
+  return (await resolveEmailRevisionIds(tx, key, [key])).get(pair(key)) ?? null;
 }
 
 /**
- * Batch version of `resolveEmailRevisionId`: resolves the effective email revision for a whole
- * page of `(versionId, stepId)` pairs in one query, keyed by `${versionId}:${stepId}`.
+ * The same for many `(versionId, stepId)` pairs in one query, keyed by `${versionId}:${stepId}`.
  */
 export async function resolveEmailRevisionIds(
   tx: Tx,

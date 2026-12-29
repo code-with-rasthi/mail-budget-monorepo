@@ -1,4 +1,5 @@
 import type { Prisma } from '../generated/prisma/client.js';
+import { INSIDE_NOW } from './automation-metrics.js';
 import { computeWaitDueAt } from './workflow-schedule.js';
 import type { WorkflowGraph, WorkflowStep } from './workflow.schemas.js';
 
@@ -145,11 +146,7 @@ export async function estimateDrainLastDueAt(
     ) prev ON true
     WHERE e.publication_id = ${publicationId}::uuid
       AND e.automation_id = ${automationId}::uuid
-      AND e.status = 'RUNNING'::"AutomationEnrollmentStatus"
-      AND NOT g.canceled
-      AND g.pending_cancel_until IS NULL
-      AND s.status = 'ACTIVE'::"SubscriberStatus"
-      AND s.automation_consent_epoch = e.consent_epoch
+      AND ${INSIDE_NOW}
     GROUP BY 1, 2, 3`;
 
   const insideCount = groups.reduce((sum, g) => sum + g.count, 0);
@@ -213,11 +210,7 @@ export async function estimateDrainLastDueAt(
           AND e.version_id = ${group.versionId}::uuid
           AND e.current_step_id IS NOT DISTINCT FROM ${group.currentStepId}
           AND (x.step_type = 'WAIT' AND x.due_at IS NOT NULL) = ${group.waitStarted}
-          AND e.status = 'RUNNING'::"AutomationEnrollmentStatus"
-          AND NOT g.canceled
-          AND g.pending_cancel_until IS NULL
-          AND s.status = 'ACTIVE'::"SubscriberStatus"
-          AND s.automation_consent_epoch = e.consent_epoch`;
+          AND ${INSIDE_NOW}`;
       for (const row of rows) {
         const origin = isUnstartedWait ? row.waitOrigin : row.anchor;
         const sim = simulateRemainingFinish(graph, startStepId, origin, publicationTimezone, now);

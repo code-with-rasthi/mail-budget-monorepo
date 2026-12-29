@@ -1712,12 +1712,15 @@ describe('Automation dashboard summary and results (e2e)', () => {
     return { subscriberId, enrollmentId: enrollment.id };
   };
 
-  it('shows the same counts in the list, the detail and the results, without runs that are over', async () => {
+  it('shows the same counts in the list, the detail, the results and the readers list, without runs that are over', async () => {
     setNow('2026-06-15T12:00:00.000Z');
     const pubId = await mkPub('same-counts');
     const flow = await mkPublishedFlow(pubId, { firstActivatedAt: new Date('2026-05-01T00:00:00.000Z') });
     const other = await mkPublishedFlow(pubId, { firstActivatedAt: new Date('2026-05-01T00:00:00.000Z') });
-    const generation = (number: number, data: { draining?: boolean; canceled?: boolean; pendingCancelUntil?: Date }) =>
+    const generation = (
+      number: number,
+      data: { draining?: boolean; canceled?: boolean; pendingCancelUntil?: Date; acceptsPinnedAdmissions?: boolean },
+    ) =>
       prisma.automationActivationGeneration.create({
         data: {
           publicationId: pubId,
@@ -1733,14 +1736,27 @@ describe('Automation dashboard summary and results (e2e)', () => {
     const draining = await generation(2, { draining: true });
     const canceled = await generation(3, { canceled: true });
     const pending = await generation(4, { pendingCancelUntil: new Date('2026-06-15T12:00:20.000Z') });
+    const retired = await generation(5, { acceptsPinnedAdmissions: true }); // replaced by a live change
     const running = { status: 'RUNNING' as const, currentStepId: 'email_1' };
 
-    // Inside: 2 plain, 1 draining, 2 held for one reason and 1 for another = 6.
-    await addRun(pubId, flow, running);
-    await addRun(pubId, flow, running);
-    await addRun(pubId, flow, { ...running, generationId: draining.id });
-    for (const holdReason of ['sender_missing', 'emails_paused', 'emails_paused'])
-      await addRun(pubId, flow, { ...running, holdReason, heldAt: now });
+    // Inside: 2 plain, 1 draining, 1 retired, 2 held for one reason and 1 for another = 7.
+    const inside: string[] = [];
+    const add = async (...run: Parameters<typeof addRun>) => {
+      const { enrollmentId } = await addRun(...run);
+      inside.push(enrollmentId);
+      return enrollmentId;
+    };
+    await add(pubId, flow, running);
+    const opener = await add(pubId, flow, { ...running, currentStepId: 'wait_2' }, [
+      { stepId: 'email_1', at: '2026-06-03T10:00:00Z', opened: true },
+      { stepId: 'email_2', at: '2026-06-05T10:00:00Z' },
+    ]);
+    await add(pubId, flow, { ...running, generationId: draining.id });
+    const onOldVersion = await add(pubId, flow, { ...running, currentStepId: 'wait_1', generationId: retired.id }, [
+      { stepId: 'email_1', at: '2026-06-03T10:00:00Z', opened: true },
+    ]);
+    for (const holdReason of ['sender_required', 'emails_paused', 'emails_paused'])
+      await add(pubId, flow, { ...running, holdReason, heldAt: now });
     // Not inside: stopped, stopped but can be undone, unsubscribed, left and came back, taken out.
     await addRun(pubId, flow, { ...running, generationId: canceled.id });
     await addRun(pubId, flow, { ...running, generationId: pending.id });
@@ -1755,6 +1771,8 @@ describe('Automation dashboard summary and results (e2e)', () => {
     const { subscriberId: left } = await addRun(pubId, flow, { enteredAt: new Date('2026-06-10T00:00:00Z') });
     await prisma.subscriber.update({ where: { id: left }, data: { status: 'UNSUBSCRIBED' } });
     for (const reason of ['send_unknown', 'cannot_render', 'cannot_render']) await addRun(pubId, flow, { status: 'FAILED', reason });
+    // Failed too long ago to ask for attention, but still one of the totals.
+    await addRun(pubId, flow, { status: 'FAILED', reason: 'send_failed', endedAt: new Date('2026-05-10T00:00:00Z') });
     // Another automation of the same publication.
     await addRun(pubId, other, running);
 
@@ -1764,33 +1782,73 @@ describe('Automation dashboard summary and results (e2e)', () => {
     const failures = [
       { reason: 'cannot_render', count: 2 },
       { reason: 'send_unknown', count: 1 },
+      { reason: 'send_failed', count: 1 },
     ];
+    const { body: readers } = await api(pubId, 'get', `/automations/${flow.automationId}/readers`).expect(200);
     expect(results).toMatchObject({
       draining: true,
       drainingCount: 1,
       attentionReason: 'emails_paused',
       hasConditionalPaths: false,
       summary: {
-        insideNow: 6,
+        insideNow: 7,
         completed: 2,
         completedThisMonth: 1,
         completedPreviousMonth: 1,
         completedMonthDelta: 0,
         held: 3,
-        failed: 3,
-        failures,
+        failed: 4,
+        failures: expect.arrayContaining(failures),
+        accepted: 3,
+        opened: 2,
+        openEligibleDelivered: 3,
+        openRate: 66.7,
       },
     });
     expect(detail).toMatchObject({
       drainingCount: 1,
       attentionReason: 'emails_paused',
-      metrics: { inside: 6, completed: 2, held: 3, failed: 3, failures },
+      metrics: { inside: 7, completed: 2, held: 3, failed: 4, failures: results.summary.failures },
     });
     expect(list.items.find((item: { id: string }) => item.id === flow.automationId)).toMatchObject({
       emailCount: 3,
-      metrics: { inside: 6, completed: 2, draining: true, drainingCount: 1, needsAttention: true },
+      metrics: { inside: 7, completed: 2, openRate: 66.7, draining: true, drainingCount: 1, needsAttention: true },
     });
-    expect(list.summary.metrics.insideNow).toBe(7);
+    expect(list.summary.metrics.insideNow).toBe(8);
+
+    // The same readers, one by one.
+    type Reader = { enrollmentId: string; draining: boolean; opened: number; delivered: number; hold: { reason: string } | null };
+    const listed: Reader[] = readers.items;
+    expect(listed.map((reader) => reader.enrollmentId).toSorted()).toEqual(inside.toSorted());
+    expect(listed.filter((reader) => reader.draining)).toHaveLength(1);
+    expect(listed.filter((reader) => reader.hold).map((reader) => reader.hold!.reason).toSorted()).toEqual(['emails_paused', 'emails_paused', 'sender_required']);
+    expect(listed.find((reader) => reader.enrollmentId === opener)).toMatchObject({ opened: 1, delivered: 2 });
+    expect(listed.find((reader) => reader.enrollmentId === onOldVersion)).toMatchObject({ opened: 1, delivered: 1 });
+
+    // One explanation, with the failures of the last 30 days only.
+    expect(results).toMatchObject({ health: 'needs_attention', attention: detail.attention });
+    expect(detail.attention.items.map(({ kind, code, count }: { kind: string; code: string; count: number }) => [kind, code, count])).toEqual([
+      ['HOLD', 'emails_paused', 2],
+      ['HOLD', 'sender_required', 1],
+      ['FAILURE', 'cannot_render', 2],
+      ['FAILURE', 'send_unknown', 1],
+    ]);
+  });
+
+  it('asks for attention everywhere when readers failed lately, and nowhere 30 days later', async () => {
+    setNow('2026-06-15T12:00:00.000Z');
+    const pubId = await mkPub('failed-lately');
+    const flow = await mkPublishedFlow(pubId, { firstActivatedAt: new Date('2026-05-01T00:00:00.000Z') });
+    await addRun(pubId, flow, { status: 'FAILED', reason: 'send_unknown' });
+    const look = async () => {
+      const { body: list } = await api(pubId, 'get', '/automations').expect(200);
+      const { body: detail } = await api(pubId, 'get', `/automations/${flow.automationId}`).expect(200);
+      const { body: results } = await api(pubId, 'get', `/automations/${flow.automationId}/results`).expect(200);
+      return [list.items[0].metrics.needsAttention, detail.attentionReason, results.attentionReason, results.health, results.summary.failed];
+    };
+    expect(await look()).toEqual([true, 'send_unknown', 'send_unknown', 'needs_attention', 1]);
+    setNow('2026-07-15T12:00:00.000Z');
+    expect(await look()).toEqual([false, null, null, 'healthy', 1]);
   });
 
   it('keeps what a deleted automation sent in the month, but not its readers', async () => {

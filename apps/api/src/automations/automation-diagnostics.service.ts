@@ -6,6 +6,7 @@ import { receivesEmailEvents } from '../email/email.config.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { isFormConfirmationReady } from './automation-form-trigger.js';
+import { INSIDE_NOW } from './automation-metrics.js';
 import { DISPATCH_DISABLED } from './automation-runs.js';
 import { AUTOMATIONS_CLOCK } from './automations.service.js';
 
@@ -323,12 +324,8 @@ export class AutomationDiagnosticsService implements OnModuleDestroy {
         JOIN automations a ON a.publication_id = e.publication_id AND a.id = e.automation_id AND a.deleted_at IS NULL
         JOIN automation_activation_generations g ON g.id = e.generation_id
         JOIN subscribers s ON s.id = e.subscriber_id
-        WHERE e.status = 'RUNNING'::"AutomationEnrollmentStatus"
+        WHERE ${INSIDE_NOW}
           AND e.hold_reason IS NOT NULL
-          AND NOT g.canceled
-          AND g.pending_cancel_until IS NULL
-          AND s.status = 'ACTIVE'::"SubscriberStatus"
-          AND s.automation_consent_epoch = e.consent_epoch
         GROUP BY e.hold_reason
         ORDER BY count DESC, e.hold_reason ASC
       `,

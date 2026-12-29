@@ -8,6 +8,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { describeAttentionReason } from './automation-attention.js';
 import { resolveEmailRevisionIds } from './automation-live-changes.js';
+import { INSIDE_NOW, loadRunTotals } from './automation-metrics.js';
 import { computeWaitChainDueAt, inspectNextStep } from './automation-next-step.js';
 import type { ListReadersQuery } from './automation-readers.schemas.js';
 import { resolveScheduleTimezone } from './workflow-schedule.js';
@@ -49,10 +50,6 @@ type DeliveryRow = {
   state: string;
   nextAttemptAt: Date;
   attempts: number;
-  trackOpens: boolean;
-  opensIncomplete: boolean;
-  deliveredAt: Date | null;
-  openedAt: Date | null;
 };
 
 export type ReaderAction = 'SEND_NEXT' | 'TAKE_OUT';
@@ -138,11 +135,7 @@ export class AutomationReadersListService {
           JOIN subscribers s ON s.id = e.subscriber_id
           WHERE e.publication_id = ${publicationId}::uuid
             AND e.automation_id = ${automationId}::uuid
-            AND e.status = 'RUNNING'::"AutomationEnrollmentStatus"
-            AND NOT g.canceled
-            AND g.pending_cancel_until IS NULL
-            AND s.status = 'ACTIVE'::"SubscriberStatus"
-            AND s.automation_consent_epoch = e.consent_epoch
+            AND ${INSIDE_NOW}
             ${cursorFilter}
             ${searchFilter}
           ORDER BY e.entered_at DESC, e.id DESC
@@ -150,57 +143,40 @@ export class AutomationReadersListService {
         `;
 
         const pageRows = rows.slice(0, query.limit);
-        if (!pageRows.length) {
-          return {
-            rows,
-            timezone: automation.publication.timezone,
-            graphs: new Map<string, WorkflowGraph>(),
-            stepsByEnrollment: new Map<string, StepExecutionRow[]>(),
-            deliveriesByEnrollment: new Map<string, DeliveryRow[]>(),
-            overrides: new Map<string, string | null>(),
-            subjects: new Map<string, string>(),
-          };
-        }
-
         const enrollmentIds = pageRows.map((row) => row.enrollmentId);
         const versionIds = [...new Set(pageRows.map((row) => row.versionId))];
 
-        const [versions, stepRows, deliveryRows] = await Promise.all([
-          tx.automationVersion.findMany({
-            where: { publicationId, automationId, id: { in: versionIds } },
-            select: { id: true, graph: true },
-          }),
-          tx.$queryRaw<StepExecutionRow[]>`
-            SELECT
-              x.enrollment_id AS "enrollmentId",
-              x.step_id AS "stepId",
-              x.state::text AS state,
-              x.due_at AS "dueAt",
-              x.started_at AS "startedAt",
-              x.completed_at AS "completedAt",
-              x.metadata
-            FROM automation_step_executions x
-            WHERE x.publication_id = ${publicationId}::uuid
-              AND x.enrollment_id = ANY(${enrollmentIds}::uuid[])
-          `,
-          tx.$queryRaw<DeliveryRow[]>`
-            SELECT
-              d.enrollment_id AS "enrollmentId",
-              d.step_id AS "stepId",
-              d.email_revision_id AS "emailRevisionId",
-              d.state::text AS state,
-              d.next_attempt_at AS "nextAttemptAt",
-              -- A worker that has the email counted this attempt already.
-              d.attempts - CASE WHEN d.lease_token IS NULL THEN 0 ELSE 1 END AS attempts,
-              d.track_opens AS "trackOpens",
-              d.opens_incomplete AS "opensIncomplete",
-              d.delivered_at AS "deliveredAt",
-              d.opened_at AS "openedAt"
-            FROM automation_deliveries d
-            WHERE d.publication_id = ${publicationId}::uuid
-              AND d.enrollment_id = ANY(${enrollmentIds}::uuid[])
-          `,
-        ]);
+        const versions = await tx.automationVersion.findMany({
+          where: { publicationId, automationId, id: { in: versionIds } },
+          select: { id: true, graph: true },
+        });
+        const stepRows = await tx.$queryRaw<StepExecutionRow[]>`
+          SELECT
+            x.enrollment_id AS "enrollmentId",
+            x.step_id AS "stepId",
+            x.state::text AS state,
+            x.due_at AS "dueAt",
+            x.started_at AS "startedAt",
+            x.completed_at AS "completedAt",
+            x.metadata
+          FROM automation_step_executions x
+          WHERE x.publication_id = ${publicationId}::uuid
+            AND x.enrollment_id = ANY(${enrollmentIds}::uuid[])
+        `;
+        const deliveryRows = await tx.$queryRaw<DeliveryRow[]>`
+          SELECT
+            d.enrollment_id AS "enrollmentId",
+            d.step_id AS "stepId",
+            d.email_revision_id AS "emailRevisionId",
+            d.state::text AS state,
+            d.next_attempt_at AS "nextAttemptAt",
+            -- A worker that has the email counted this attempt already.
+            d.attempts - CASE WHEN d.lease_token IS NULL THEN 0 ELSE 1 END AS attempts
+          FROM automation_deliveries d
+          WHERE d.publication_id = ${publicationId}::uuid
+            AND d.enrollment_id = ANY(${enrollmentIds}::uuid[])
+        `;
+        const totals = await loadRunTotals(tx, publicationId, enrollmentIds);
 
         const graphs = new Map(versions.map((v) => [v.id, v.graph as unknown as WorkflowGraph]));
         const stepsByEnrollment = Map.groupBy(stepRows, (row) => row.enrollmentId);
@@ -248,6 +224,7 @@ export class AutomationReadersListService {
           deliveriesByEnrollment,
           overrides,
           subjects,
+          totals,
         };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
@@ -265,14 +242,7 @@ export class AutomationReadersListService {
         const steps = snapshot.stepsByEnrollment.get(row.enrollmentId) ?? [];
         const deliveries = snapshot.deliveriesByEnrollment.get(row.enrollmentId) ?? [];
 
-        let delivered = 0;
-        let opened = 0;
-        for (const d of deliveries) {
-          if (d.state === 'ACCEPTED' && d.deliveredAt !== null && d.trackOpens && !d.opensIncomplete) {
-            delivered += 1;
-            if (d.openedAt !== null) opened += 1;
-          }
-        }
+        const totals = snapshot.totals(row.enrollmentId);
 
         const currentStepExec = row.currentStepId ? steps.find((s) => s.stepId === row.currentStepId) ?? null : null;
         let lastCompletedAt: Date | null = null;
@@ -363,8 +333,8 @@ export class AutomationReadersListService {
           nextStep,
           timeZone,
           timeZoneSource,
-          opened,
-          delivered,
+          opened: totals.opened,
+          delivered: totals.openEligible,
           status,
           waitingReason,
           waitingMessage: waitingReason ? WAITING_MESSAGES[waitingReason] : null,
