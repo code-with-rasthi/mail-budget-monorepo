@@ -3,35 +3,35 @@ import { Prisma } from '../generated/prisma/client.js';
 type Tx = Prisma.TransactionClient;
 
 /**
- * Ends the RUNNING enrollments that `targets` selects as (id, reason) and cancels their open
- * step. Clearing the lease and raising the revision stops a worker that holds one of them.
+ * Ends the RUNNING enrollments that `targets` locks and returns as (id, reason), and cancels
+ * their open step. Clearing the lease and raising the revision stops a worker that holds one.
+ * The steps are cancelled in a statement of their own, which sees what a worker saved while
+ * `targets` waited for its lock.
  */
 async function exitRuns(tx: Tx, targets: Prisma.Sql, now: Date) {
+  const runs = await tx.$queryRaw<{ id: string; reason: string }[]>(targets);
+  if (!runs.length) return;
+  const ids = runs.map(({ id }) => id);
   await tx.$executeRaw`
-    WITH targets AS (${targets}),
-    ended AS (
-      UPDATE automation_enrollments e
-      SET status = 'EXITED'::"AutomationEnrollmentStatus",
-          ended_at = ${now},
-          reason = t.reason,
-          current_step_id = NULL,
-          next_run_at = NULL,
-          hold_reason = NULL,
-          held_at = NULL,
-          lease_token = NULL,
-          leased_until = NULL,
-          revision = e.revision + 1,
-          updated_at = ${now}
-      FROM targets t
-      WHERE e.id = t.id
-      RETURNING e.id
-    )
-    UPDATE automation_step_executions x
+    UPDATE automation_enrollments e
+    SET status = 'EXITED'::"AutomationEnrollmentStatus",
+        ended_at = ${now},
+        reason = t.reason,
+        current_step_id = NULL,
+        next_run_at = NULL,
+        hold_reason = NULL,
+        held_at = NULL,
+        lease_token = NULL,
+        leased_until = NULL,
+        revision = e.revision + 1,
+        updated_at = ${now}
+    FROM unnest(${ids}::uuid[], ${runs.map(({ reason }) => reason)}::text[]) AS t(id, reason)
+    WHERE e.id = t.id`;
+  await tx.$executeRaw`
+    UPDATE automation_step_executions
     SET state = 'CANCELED'::"AutomationStepExecutionState", completed_at = ${now}, updated_at = ${now}
-    FROM ended
-    WHERE x.enrollment_id = ended.id
-      AND x.state IN ('WAITING'::"AutomationStepExecutionState", 'HELD'::"AutomationStepExecutionState")
-  `;
+    WHERE enrollment_id = ANY(${ids}::uuid[])
+      AND state IN ('WAITING'::"AutomationStepExecutionState", 'HELD'::"AutomationStepExecutionState")`;
 }
 
 /**

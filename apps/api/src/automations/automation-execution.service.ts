@@ -275,15 +275,16 @@ export class AutomationExecutionService implements OnModuleDestroy {
     if (!step) return this.end(tx, claim, 'FAILED', 'step_not_found', now);
 
     const outcome = await this.perform(tx, claim, step, reader, publication.timezone, now);
-    await this.record(tx, claim, step, outcome, now);
+    const done = clock(); // a tag may have waited for a lock
+    await this.record(tx, claim, step, outcome, now, done);
     switch (outcome.state) {
       case 'FAILED':
-        return this.end(tx, claim, 'FAILED', outcome.reason, now);
+        return this.end(tx, claim, 'FAILED', outcome.reason, done);
       case 'COMPLETED':
-        if (outcome.next === null) return this.end(tx, claim, 'COMPLETED', 'completed', now);
+        if (outcome.next === null) return this.end(tx, claim, 'COMPLETED', 'completed', done);
         await this.save(tx, claim, {
           currentStepId: outcome.next,
-          nextRunAt: now,
+          nextRunAt: done,
           holdReason: null,
           heldAt: null,
           attempts: keepLease ? 1 : 0,
@@ -394,10 +395,10 @@ export class AutomationExecutionService implements OnModuleDestroy {
     return { state: 'HELD', reason: this.dispatchEnabled() ? 'email_step_unavailable' : DISPATCH_DISABLED };
   }
 
-  private async record(tx: Tx, claim: Claim, step: WorkflowStep, outcome: Outcome, now: Date) {
+  private async record(tx: Tx, claim: Claim, step: WorkflowStep, outcome: Outcome, startedAt: Date, done: Date) {
     const result = {
       state: outcome.state,
-      completedAt: outcome.state === 'COMPLETED' || outcome.state === 'FAILED' ? now : null,
+      completedAt: outcome.state === 'COMPLETED' || outcome.state === 'FAILED' ? done : null,
       failureCode: 'reason' in outcome ? outcome.reason : null,
       ...('decision' in outcome && { decision: outcome.decision }),
       ...('dueAt' in outcome && { dueAt: outcome.dueAt }),
@@ -413,7 +414,7 @@ export class AutomationExecutionService implements OnModuleDestroy {
         stepType: step.type,
         resolvedVersionId: claim.versionId,
         resolvedEmailRevisionId: step.type === 'EMAIL' ? step.emailRevisionId : null,
-        startedAt: now,
+        startedAt,
         ...result,
       },
       update: { ...result, attempts: { increment: 1 } },

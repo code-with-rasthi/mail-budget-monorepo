@@ -9,6 +9,7 @@ import {
   type AutomationEnrollmentEntryKind,
   type SubscriberStatus,
 } from '../generated/prisma/client.js';
+import { lockPublication } from '../members/members.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { blockedEmailsQuery } from '../subscribers/do-not-send.js';
 import { completeAutomationBatchIfDrained } from './automation-audience.js';
@@ -285,6 +286,8 @@ export class AutomationAdmissionService implements OnModuleDestroy {
     const delay = RETRY_DELAYS[attempts];
     const subscriberId = { in: members.map(({ id }) => id) };
     await this.prisma.$transaction(async (tx) => {
+      // Imports lock readers in the order of their file, but always the publication first.
+      await lockPublication(tx, publicationId);
       await tx.$queryRaw`
         SELECT id FROM subscribers
         WHERE publication_id = ${publicationId}::uuid AND id = ANY(${subscriberId.in}::uuid[])

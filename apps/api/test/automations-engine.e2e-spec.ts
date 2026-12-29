@@ -552,6 +552,34 @@ describe('Automation admission and engine (e2e)', () => {
       expect(await run((await signalOf(s.id)).enrollmentId!)).toMatchObject({ status: 'EXITED', reason: 'publication_deleted' });
     });
 
+    it('records a failed chunk without a deadlock while a suppression import runs', async () => {
+      const f = await flow([wait('w', null)]);
+      const pair = (await Promise.all([reader(), reader()])).toSorted((a, b) => (a.id < b.id ? -1 : 1));
+      const b = await batch(f, pair);
+      const worker = admission();
+      vi.spyOn(worker as unknown as { admit: () => Promise<never> }, 'admit').mockRejectedValue(new Error('broken'));
+      let passes!: Promise<PromiseSettledResult<number>[]>;
+      // What an import does: the publication first, then readers in the order of the file.
+      const importing = prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM publications WHERE id = ${pub.id}::uuid FOR NO KEY UPDATE`;
+        const failed = Promise.withResolvers<void>();
+        const target = worker as unknown as { failMembers: (...args: unknown[]) => Promise<void> };
+        const real = target.failMembers.bind(worker);
+        vi.spyOn(target, 'failMembers').mockImplementation(async (...args) => {
+          await tx.subscriber.update({ where: { id: pair[1].id }, data: { status: 'SUPPRESSED' } });
+          failed.resolve();
+          await real(...args);
+        });
+        passes = Promise.allSettled([worker.runPass(T0)]);
+        await failed.promise;
+        await pause();
+        await tx.subscriber.update({ where: { id: pair[0].id }, data: { status: 'SUPPRESSED' } });
+      });
+      await importing;
+      expect(await passes).toEqual([{ status: 'fulfilled', value: 2 }]);
+      expect(await prisma.automationBatchMember.count({ where: { batchId: b, attempts: 1 } })).toBe(2);
+    });
+
     it('works past signals and batch members whose rows are locked', async () => {
       const f = await flow([wait('w', null)]);
       const [locked, free] = [await signal(f, (await reader()).id), await signal(f, (await reader()).id)];
@@ -734,6 +762,26 @@ describe('Automation admission and engine (e2e)', () => {
       const times = [passStart];
       await new AutomationExecutionService(prisma, config, () => times.shift() ?? stepStart).runPass();
       expect(await run(id)).toMatchObject({ steps: [{ startedAt: stepStart, dueAt: new Date('2026-05-06T10:00:00Z') }] });
+    });
+
+    it('ends a run when its last step is done, so an event during that step is an overlap', async () => {
+      const t = await tag();
+      const f = await flow([tagStep('t', t.id, null)], { reEntry: 'EVERY_TIME' });
+      const { id: subscriberId } = await reader();
+      const id = await enter(f, subscriberId);
+      let now = T0;
+      let pass!: Promise<number>;
+      await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM tags WHERE id = ${t.id}::uuid FOR UPDATE`;
+        pass = new AutomationExecutionService(prisma, config, () => now).runPass();
+        await pause();
+        now = later(2 * MINUTE);
+      });
+      await pass;
+      expect(await run(id)).toMatchObject({ status: 'COMPLETED', endedAt: now, steps: [{ startedAt: T0, completedAt: now }] });
+      const s = await signal(f, subscriberId, { occurredAt: later(MINUTE) });
+      await admission().runPass(now);
+      expect(await signalOf(s.id)).toMatchObject({ status: 'SKIPPED', skipReason: 'already_inside' });
     });
 
     it('fails a run whose tag is gone', async () => {
@@ -1186,6 +1234,24 @@ describe('Automation admission and engine (e2e)', () => {
       expect(await run(deleted.id)).toMatchObject({ ...ended('automation_deleted'), status: 'REMOVED' });
       // Closed to new readers only: who is inside finishes.
       expect((await run(closed.id)).status).toBe('COMPLETED');
+    });
+
+    it('cancels a step that was saved just before its publication was deleted', async () => {
+      const doomed = await mkPub(`stepping-${++people}`);
+      const f = await flow([wait('w', null)], {}, doomed.id);
+      const s = await signal(f, (await reader({ publicationId: doomed.id })).id, { publicationId: doomed.id });
+      await admission().runPass(T0);
+      const worker = inside(engine());
+      const [claimed] = await worker.claim(T0);
+      const commit = pauseBeforeCommit();
+      const stepping = worker.run(claimed, clock);
+      await commit.ready;
+      const deleting = call('delete', '', undefined, doomed).then((res) => res.status);
+      await pause();
+      commit.release();
+      await stepping;
+      expect(await deleting).toBe(204);
+      expect(await run((await signalOf(s.id)).enrollmentId!)).toMatchObject(ended('publication_deleted'));
     });
 
     it('leaves nothing behind after deleting one reader, a segment of readers, or a publication', async () => {
