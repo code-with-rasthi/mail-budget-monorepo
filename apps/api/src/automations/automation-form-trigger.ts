@@ -6,7 +6,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { emailHashSql } from '../subscribers/do-not-send.js';
 import { canonical } from '../templates/template-design.js';
-import { lockAutomationRegistryExclusive } from './automation-registry-lock.js';
+import { tryLockAutomationRegistryExclusive } from './automation-registry-lock.js';
 import type { WorkflowGraph } from './workflow.schemas.js';
 
 type Tx = Prisma.TransactionClient;
@@ -398,7 +398,7 @@ export async function disableAutomationsForUnavailableForms(
     WHERE publication_id = ${input.publicationId}::uuid
       AND id = ANY(${targetAutomationIds}::uuid[])
     ORDER BY id
-    FOR UPDATE`;
+    FOR NO KEY UPDATE`;
 
   const existingAutomations = await tx.automation.findMany({
     where: { publicationId: input.publicationId, id: { in: targetAutomationIds }, deletedAt: null, state: 'ON' },
@@ -614,7 +614,7 @@ export async function reconcileUnavailableForms(prisma: PrismaService, now = new
 
   for (const { publicationId } of pubRows) {
     turnedOffCount += await prisma.$transaction(async (tx) => {
-      await lockAutomationRegistryExclusive(tx, publicationId);
+      if (!(await tryLockAutomationRegistryExclusive(tx, publicationId))) return 0; // busy: next time
       const openGenerations = await tx.automationActivationGeneration.findMany({
         where: {
           publicationId,

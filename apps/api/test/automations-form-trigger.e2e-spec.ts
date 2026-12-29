@@ -25,7 +25,10 @@ import {
   MAX_FORM_PROOFS_PER_PUBLICATION_HOUR,
 } from '../src/automations/automation-form-trigger.js';
 import { endRunsWithoutConsent } from '../src/automations/automation-reconciliation.js';
-import { lockAutomationRegistryExclusive } from '../src/automations/automation-registry-lock.js';
+import {
+  lockAutomationRegistryExclusive,
+  lockAutomationRegistryShared,
+} from '../src/automations/automation-registry-lock.js';
 import {
   AUTOMATIONS_CLOCK,
   ENABLED_TRIGGERS,
@@ -1855,5 +1858,35 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
         where: { submissionId: { in: subs.map((s) => s.body.id) } },
       }),
     ).toBe(4);
+  });
+
+  it('answers 409 busy to a website change behind a slow segment refresh, and reconciles that publication later', async () => {
+    const { pageId } = await createLiveGiftForm(pubA, 'Busy page', 'Busy form');
+    const lost = await createLiveGiftForm(pubA, 'Lost page', 'Lost form');
+    const flow = await activateFormAutomation(pubA, lost.formId, tagA);
+    await prisma.form.update({ where: { id: lost.formId }, data: { isLive: false } });
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const holding = new Promise<void>((resolve) => (locked = resolve));
+    const refresh = prisma.$transaction(
+      async (tx) => {
+        await lockAutomationRegistryShared(tx, pubA);
+        locked();
+        await released;
+      },
+      { timeout: 20_000 },
+    );
+    await holding;
+    try {
+      expect(await noticeWorker.reconcileForms(now)).toBe(0);
+      expect((await api('delete', `/website/pages/${pageId}`).expect(409)).body.code).toBe('busy');
+    } finally {
+      release();
+      await refresh;
+    }
+    expect(await noticeWorker.reconcileForms(now)).toBe(1);
+    expect((await api('get', `/automations/${flow.id}`).expect(200)).body.state).toBe('OFF');
+    await api('delete', `/website/pages/${pageId}`).expect(204);
   });
 });

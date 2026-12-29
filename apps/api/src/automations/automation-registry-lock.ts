@@ -60,10 +60,11 @@ export const registryBusyError = () =>
  * emails, and before any worker retry transitioning back to QUEUED.
  * Hold EXCLUSIVE for automation activation, for website publish/page deletion/replacing imports/
  * form unavailability reconciliation, and for legacy welcome settings changes.
- * Activation, replacing imports and welcome settings writes bound the wait for the registry lock
- * (~3 s within the 3.5 s retry budget) and return 409 `busy` on contention so slow shared holders
- * (such as a 50k segment refresh) never queue an exclusive waiter that starves signups or Stripe
- * updates. Activation also sets a short lock_timeout (250 ms) plus NOWAIT on explicit row locks
+ * Activation, website changes, replacing imports and welcome settings writes bound the wait for the
+ * registry lock (~3 s within the 3.5 s retry budget) and return 409 `busy` on contention, so behind a
+ * slow shared holder (such as a 50k segment refresh) signups and Stripe updates never queue for long.
+ * The periodic form reconciliation doesn't wait at all: it skips a busy publication until next time.
+ * Activation also sets a short lock_timeout (250 ms) plus NOWAIT on explicit row locks
  * and retries outside the transaction on 55P03/40P01/P2034. Never hold across mail, render or
  * other I/O.
  */
@@ -73,6 +74,13 @@ export async function lockAutomationRegistryShared(tx: Tx, publicationId: string
 
 export async function lockAutomationRegistryExclusive(tx: Tx, publicationId: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`automation-registry:${publicationId}`}, 0))`;
+}
+
+/** False when anyone else holds the lock, shared or not. */
+export async function tryLockAutomationRegistryExclusive(tx: Tx, publicationId: string): Promise<boolean> {
+  const [{ locked }] = await tx.$queryRaw<{ locked: boolean }[]>`
+    SELECT pg_try_advisory_xact_lock(hashtextextended(${`automation-registry:${publicationId}`}, 0)) AS locked`;
+  return locked;
 }
 
 /**
@@ -96,7 +104,7 @@ export async function withBoundedExclusiveRegistryLock<T>(
         await lockAutomationRegistryExclusive(tx, publicationId);
         await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '0'`);
         return work(tx);
-      });
+      }, { timeout: REGISTRY_LOCK_TIMEOUT_MS + 5_000 }); // waiting doesn't use up the time for the work
     } catch (err) {
       if (!isRegistryContended(err)) throw err;
       const delay = REGISTRY_LOCK_RETRY_DELAYS[attempt];

@@ -4,7 +4,7 @@ import {
   disableAutomationsForUnavailableForms,
   FORM_OFF_REASONS,
 } from '../automations/automation-form-trigger.js';
-import { lockAutomationRegistryExclusive } from '../automations/automation-registry-lock.js';
+import { withBoundedExclusiveRegistryLock } from '../automations/automation-registry-lock.js';
 import { apiError } from '../common/errors.js';
 import { documentIssues, type PuckDocument } from '../documents/puck-document.js';
 import { WEBSITE_SPEC } from '../documents/website-documents.js';
@@ -216,8 +216,7 @@ export class WebsiteService {
   }
 
   async createBlank(actor: Membership) {
-    await this.prisma.$transaction(async (tx) => {
-      await lockAutomationRegistryExclusive(tx, actor.publicationId);
+    await withBoundedExclusiveRegistryLock(this.prisma, actor.publicationId, async (tx) => {
       await this.replaceDrafts(tx, actor, {
         templateId: null,
         templateVersionId: null,
@@ -260,8 +259,7 @@ export class WebsiteService {
     const versionId =
       template.versions.find((v) => v.version === template.version)?.id ?? null;
 
-    await this.prisma.$transaction(async (tx) => {
-      await lockAutomationRegistryExclusive(tx, actor.publicationId);
+    await withBoundedExclusiveRegistryLock(this.prisma, actor.publicationId, async (tx) => {
       await this.replaceDrafts(tx, actor, {
         templateId: template.id,
         templateVersionId: versionId,
@@ -380,8 +378,7 @@ export class WebsiteService {
   }
 
   async setSubscriberOnboarding(actor: Membership, enabled: boolean) {
-    return this.prisma.$transaction(async (tx) => {
-      await lockAutomationRegistryExclusive(tx, actor.publicationId);
+    return withBoundedExclusiveRegistryLock(this.prisma, actor.publicationId, async (tx) => {
       let websiteId = await this.lockWebsiteForSettings(
         tx,
         actor.publicationId,
@@ -579,8 +576,7 @@ export class WebsiteService {
 
   /** Deletes a page draft. It stays live until the next publish. */
   async deletePage(actor: Membership, pageId: string) {
-    await this.prisma.$transaction(async (tx) => {
-      await lockAutomationRegistryExclusive(tx, actor.publicationId);
+    await withBoundedExclusiveRegistryLock(this.prisma, actor.publicationId, async (tx) => {
       const websiteId = await this.lockWebsite(tx, actor.publicationId);
       const page = await this.findPage(tx, websiteId, pageId);
       if (page.type === 'HOME')
@@ -684,8 +680,7 @@ export class WebsiteService {
    * so a change made meanwhile is never published unseen.
    */
   async publish(actor: Membership, revision: number) {
-    await this.prisma.$transaction(async (tx) => {
-      await lockAutomationRegistryExclusive(tx, actor.publicationId);
+    await withBoundedExclusiveRegistryLock(this.prisma, actor.publicationId, async (tx) => {
       const websiteId = await this.websiteId(tx, actor.publicationId);
       await tx.$queryRaw`SELECT id FROM websites WHERE id = ${websiteId}::uuid FOR UPDATE`;
       const website = await tx.website.findUniqueOrThrow({

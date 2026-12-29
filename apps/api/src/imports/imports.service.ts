@@ -1,6 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import type { Membership } from '../access/access.decorators.js';
-import { lockAutomationRegistryExclusive } from '../automations/automation-registry-lock.js';
+import {
+  lockAutomationRegistryExclusive,
+  MAX_REGISTRY_LOCK_WAIT_MS,
+  REGISTRY_LOCK_RETRY_DELAYS,
+  REGISTRY_LOCK_TIMEOUT_MS,
+  registryBusyError,
+} from '../automations/automation-registry-lock.js';
 import { apiError, type FieldError } from '../common/errors.js';
 import { nextFreeSlug, slugFrom, URL_SLUG } from '../common/slugs.js';
 import {
@@ -202,11 +208,6 @@ class Run {
   }
 }
 
-/** Matches AutomationActivationService bounded wait before returning 409 `busy`. */
-const IMPORT_LOCK_RETRY_DELAYS = [25, 50, 100];
-const IMPORT_REGISTRY_LOCK_TIMEOUT_MS = 3_000;
-const IMPORT_MAX_LOCK_WAIT_MS = 3_500;
-
 interface PreparedWebsite {
   pages: WebsiteContent['pages'];
   parts: WebsiteContent['parts'];
@@ -250,23 +251,19 @@ export class ImportsService {
       return this.runOnce(actor, request, preparedWebsite, null);
     }
 
-    const deadline = Date.now() + IMPORT_MAX_LOCK_WAIT_MS;
+    const deadline = Date.now() + MAX_REGISTRY_LOCK_WAIT_MS;
     for (let attempt = 0; ; attempt += 1) {
       const remainingMs = Math.max(
         100,
-        Math.min(IMPORT_REGISTRY_LOCK_TIMEOUT_MS, deadline - Date.now()),
+        Math.min(REGISTRY_LOCK_TIMEOUT_MS, deadline - Date.now()),
       );
       try {
         return await this.runOnce(actor, request, preparedWebsite, remainingMs);
       } catch (err) {
         if (!contended(err)) throw err;
-        const delay = IMPORT_LOCK_RETRY_DELAYS[attempt];
+        const delay = REGISTRY_LOCK_RETRY_DELAYS[attempt];
         if (delay === undefined || Date.now() + delay >= deadline) {
-          throw apiError(
-            409,
-            'busy',
-            'Something else is changing right now. Try again.',
-          );
+          throw registryBusyError();
         }
         await new Promise((r) => setTimeout(r, delay));
       }
