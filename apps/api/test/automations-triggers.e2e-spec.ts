@@ -10,11 +10,15 @@ import { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
 import { AutomationAdmissionService } from '../src/automations/automation-admission.service.js';
 import { AutomationExecutionService } from '../src/automations/automation-execution.service.js';
+import { FORM_PROOF_TAG } from '../src/automations/automation-feedback.js';
 import { AutomationFormNoticeService } from '../src/automations/automation-form-notice.service.js';
+import { AutomationScanService } from '../src/automations/automation-scan.service.js';
 import { AutomationSendingService } from '../src/automations/automation-sending.service.js';
+import { AUTOMATIONS_CLOCK } from '../src/automations/automations.service.js';
 import type { WorkflowGraph } from '../src/automations/workflow.schemas.js';
 import type { Env } from '../src/config/env.js';
 import { editorModule } from '../src/documents/editor-source.js';
+import { EmailEventsService } from '../src/email/email-events.service.js';
 import { NewsletterRenderer, type WelcomeRenderInput } from '../src/email/newsletter-renderer.js';
 import { PublicationMailService } from '../src/email/publication-mail.service.js';
 import { paymentStates, type InvoiceFacts } from '../src/payments/reader-payment-state.js';
@@ -28,6 +32,7 @@ const origin = process.env.WEB_ORIGIN ?? 'http://localhost:3000';
 const account = `acct_${runId}`;
 const WEBHOOK_SECRET = 'whsec_only_for_tests';
 const signer = new Stripe('sk_test_only_for_tests').webhooks;
+const DAY = 86_400_000;
 const at = (name: string) => `${name}@${runId}.test`;
 
 const { renderWelcomeEmail } = await editorModule<{
@@ -69,6 +74,8 @@ describe('Automation triggers, from event to email (e2e)', () => {
   let cookie = '';
   let pub = '';
   let people = 0;
+  let fixedNow: Date | undefined;
+  const clock = () => fixedNow ?? new Date();
   const switches: Partial<Env> = {
     AUTOMATIONS_ADMISSION_ENABLED: true,
     AUTOMATIONS_DISPATCH_ENABLED: true,
@@ -83,8 +90,36 @@ describe('Automation triggers, from event to email (e2e)', () => {
       .set('Origin', origin)
       .set('Idempotency-Key', randomUUID())
       .send(body);
-  const reader = (tier: 'FREE' | 'PAID' = 'FREE') =>
-    prisma.subscriber.create({ data: { publicationId: pub, email: at(`reader-${++people}`), source: 'WEBSITE', tier } });
+  const reader = (tier: 'FREE' | 'PAID' = 'FREE', since?: Date) =>
+    prisma.subscriber.create({
+      data: { publicationId: pub, email: at(`reader-${++people}`), source: 'WEBSITE', tier, subscribedAt: since, createdAt: since },
+    });
+  const newsletter = async (subscriberId: string, sentAt = clock()) => {
+    const messageId = `test-newsletter-${randomUUID()}`;
+    await prisma.emailSend.create({
+      data: {
+        publicationId: pub,
+        subject: 'Test issue',
+        audience: 'EVERYONE',
+        status: 'SENT',
+        trackOpens: true,
+        trackClicks: true,
+        sentCount: 1,
+        deliveries: { create: { subscriberId, messageId, sentAt } },
+      },
+    });
+    return messageId;
+  };
+  const feedback = (messageId: string, eventType: 'Click' | 'Open' | 'Delivery', atTime = clock(), link?: string, formProofId?: string) => {
+    const timestamp = atTime.toISOString();
+    return app.get(EmailEventsService).record({
+      eventType,
+      mail: { messageId, tags: formProofId ? { [FORM_PROOF_TAG]: [formProofId] } : undefined },
+      click: { timestamp, link },
+      open: { timestamp },
+      delivery: { timestamp },
+    }, atTime);
+  };
   const mailsTo = (email: string) => mailbox.mails.filter((m) => m.to[0].address === email);
   const runs = (subscriberId: string) =>
     prisma.automationEnrollment.findMany({ where: { subscriberId }, select: { status: true, reason: true } });
@@ -108,6 +143,13 @@ describe('Automation triggers, from event to email (e2e)', () => {
   };
   const send = async () => {
     while (await app.get(AutomationSendingService).work());
+  };
+
+  const route = async () => {
+    while (await app.get(AutomationScanService).routePass());
+  };
+  const scan = async () => {
+    while (await app.get(AutomationScanService).runPass());
   };
 
   const webhook = async (type: string, object: object) => {
@@ -171,6 +213,8 @@ describe('Automation triggers, from event to email (e2e)', () => {
       .useValue({ canActivate: () => true })
       .overrideProvider(NewsletterRenderer)
       .useValue(renderer)
+      .overrideProvider(AUTOMATIONS_CLOCK)
+      .useValue(clock)
       .overrideProvider(StripeGateway)
       .useValue(stripe)
       .compile();
@@ -197,6 +241,7 @@ describe('Automation triggers, from event to email (e2e)', () => {
     const address = { street: '18 Test Lane', city: 'Melbourne', region: 'VIC', postalCode: '3175', country: 'Australia' };
     await call('put', '/mailing-address', { address }).expect(200);
   });
+  afterEach(() => { fixedNow = undefined; });
   afterAll(async () => {
     if (!app) return;
     await prisma.automationFormThrottleEvent.deleteMany({ where: { publicationId: pub } });
@@ -290,11 +335,81 @@ describe('Automation triggers, from event to email (e2e)', () => {
         .send({ values: { f_email: email, f_consent: true } })
         .expect(201);
     while (await app.get(AutomationFormNoticeService).runPass());
+    const notice = await prisma.automationFormProof.findFirstOrThrow({ where: { subscriberId: ignores.id } });
+    expect(notice.messageId).toBeTruthy();
+    await feedback(notice.messageId!, 'Open', clock(), undefined, notice.id);
+    await feedback(notice.messageId!, 'Click', clock(), 'https://app.example.test/automations/confirm', notice.id);
+    expect(await prisma.automationEngagement.count({ where: { subscriberId: ignores.id } })).toBe(0);
+
     const token = /#token=([\w-]+)/.exec(mailsTo(confirms.email)[0].text!)![1];
     await request(app.getHttpServer()).post('/v1/public/automation-confirmations').send({ token }).expect(200);
     await letIn();
     await send();
     expect(mailsTo(confirms.email).map((m) => m.subject)).toEqual(['Confirm your form request', 'Your free guide']);
     expect(mailsTo(ignores.email).map((m) => m.subject)).toEqual(['Confirm your form request']);
+  });
+
+  it('emails a reader after a tracked newsletter link click', async () => {
+    const { id, email } = await reader();
+    const link = 'https://example.test/reading-list';
+    const messageId = await newsletter(id);
+    await turnOn({ type: 'LINK_CLICKED', url: link }, 'More to read');
+
+    await feedback(messageId, 'Click', clock(), link);
+    await route();
+    await letIn();
+    await send();
+
+    expect(mailsTo(email).map((mail) => mail.subject)).toEqual(['More to read']);
+    expect(await runs(id)).toEqual([{ status: 'COMPLETED', reason: 'completed' }]);
+  });
+
+  it('emails a free reader after the fifth distinct newsletter open', async () => {
+    const { id, email } = await reader();
+    await turnOn({ type: 'FREE_OPEN_THRESHOLD', count: 5 }, 'Thanks for reading');
+    const messages = await Promise.all(Array.from({ length: 5 }, () => newsletter(id)));
+    for (const message of messages.slice(0, 4)) await feedback(message, 'Open');
+    await feedback(messages[0], 'Open');
+    await route();
+    await letIn();
+    await send();
+    expect(mailsTo(email)).toEqual([]);
+
+    await feedback(messages[4], 'Open');
+    await route();
+    await letIn();
+    await send();
+
+    expect(mailsTo(email).map((mail) => mail.subject)).toEqual(['Thanks for reading']);
+    expect(await runs(id)).toEqual([{ status: 'COMPLETED', reason: 'completed' }]);
+  });
+
+  it('emails a reader on their first signup anniversary', async () => {
+    fixedNow = new Date('2026-06-14T12:00:00Z');
+    const { id, email } = await reader('FREE', new Date('2025-06-14T12:00:00Z'));
+    await turnOn({ type: 'SPECIAL_DATE', occasion: 'SIGNUP_ANNIVERSARY' }, 'Happy anniversary');
+
+    await scan();
+    await letIn();
+    await send();
+
+    expect(mailsTo(email).map((mail) => mail.subject)).toEqual(['Happy anniversary']);
+    expect(await runs(id)).toEqual([{ status: 'COMPLETED', reason: 'completed' }]);
+  });
+
+  it('emails a quiet reader after 30 observable days with a delivered newsletter and no opens', async () => {
+    fixedNow = new Date('2026-06-15T12:00:00Z');
+    const { id, email } = await reader('FREE', new Date(clock().getTime() - 45 * DAY));
+    const sentAt = new Date(clock().getTime() - 10 * DAY);
+    const messageId = await newsletter(id, sentAt);
+    await feedback(messageId, 'Delivery', sentAt);
+    await turnOn({ type: 'QUIET', days: 30 }, 'We miss you');
+
+    await scan();
+    await letIn();
+    await send();
+
+    expect(mailsTo(email).map((mail) => mail.subject)).toEqual(['We miss you']);
+    expect(await runs(id)).toEqual([{ status: 'COMPLETED', reason: 'completed' }]);
   });
 });

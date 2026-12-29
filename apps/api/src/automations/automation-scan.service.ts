@@ -80,6 +80,7 @@ export class AutomationScanService implements OnModuleDestroy {
   private readonly logger = new Logger(AutomationScanService.name);
   private running: Promise<void> | null = null;
   private stopping = false;
+  private nextScanAt = 0;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -87,7 +88,7 @@ export class AutomationScanService implements OnModuleDestroy {
     @Inject(AUTOMATIONS_CLOCK) private readonly clock: () => Date,
   ) {}
 
-  @Interval(MINUTE)
+  @Interval(2 * SECOND)
   async tick() {
     if (this.running || this.stopping || this.config.get('NODE_ENV', { infer: true }) === 'test') return;
     this.running = this.drain();
@@ -102,9 +103,14 @@ export class AutomationScanService implements OnModuleDestroy {
 
   private async drain() {
     try {
+      let scanDue = this.clock().getTime() >= this.nextScanAt;
       for (let busy = true; busy && !this.stopping; ) {
         busy = (await this.routePass()) > 0;
-        busy = (await this.runPass()) > 0 || busy;
+        if (scanDue) {
+          scanDue = (await this.runPass()) > 0;
+          busy ||= scanDue;
+          if (!scanDue) this.nextScanAt = this.clock().getTime() + MINUTE;
+        }
       }
     } catch (err) {
       this.logger.error(`Automation scan worker: ${String(err)}`);

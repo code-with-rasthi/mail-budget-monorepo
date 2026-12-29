@@ -301,7 +301,10 @@ describe('Automations milestone 1: catalog, options & tenant references (e2e)', 
     ).toMatchObject({ available: false, unavailableReason: 'form_identity_unavailable' });
     expect(
       member.body.triggers.filter((t: { available: boolean }) => t.available).map((t: { type: string }) => t.type),
-    ).toEqual(['SIGNUP', 'SEGMENT_JOINED', 'STARTS_PAYING', 'STOPS_PAYING', 'PAYMENT_PROBLEM']);
+    ).toEqual([
+      'SIGNUP', 'SEGMENT_JOINED', 'LINK_CLICKED', 'QUIET', 'SPECIAL_DATE',
+      'STARTS_PAYING', 'STOPS_PAYING', 'PAYMENT_PROBLEM', 'FREE_OPEN_THRESHOLD',
+    ]);
 
     const admin = await get('ADMIN', '/catalog').expect(200);
     expect(typeof admin.body.capabilities.paymentsAvailable).toBe('boolean');

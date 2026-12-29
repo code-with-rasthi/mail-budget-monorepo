@@ -48,9 +48,13 @@ import type { TriggerType } from './workflow.schemas.js';
         'SIGNUP',
         'FORM_SUBMITTED', // also needs its switch and confirmation page
         'SEGMENT_JOINED',
+        'LINK_CLICKED',
+        'QUIET',
+        'SPECIAL_DATE',
         'STARTS_PAYING',
         'STOPS_PAYING',
         'PAYMENT_PROBLEM',
+        'FREE_OPEN_THRESHOLD',
       ]),
     },
     { provide: AUTOMATIONS_CLOCK, useValue: () => new Date() },
