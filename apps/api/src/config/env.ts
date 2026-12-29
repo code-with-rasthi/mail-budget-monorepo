@@ -104,6 +104,18 @@ export const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((value) => value === 'true'),
+  // Base URL of the public confirmation page linked from form verification notices.
+  // Empty means not configured (open dependency until the web page exists).
+  AUTOMATIONS_FORM_CONFIRMATION_URL: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z
+      .url()
+      .refine(
+        (value) => /^https?:\/\//i.test(value),
+        'AUTOMATIONS_FORM_CONFIRMATION_URL must be an http(s) URL',
+      )
+      .optional(),
+  ),
 
   // Publinn's own plans (src/publinn-plans/plans.ts). Off: no limits, and the plan screen is hidden.
   PUBLINN_PLANS_ENABLED: z
