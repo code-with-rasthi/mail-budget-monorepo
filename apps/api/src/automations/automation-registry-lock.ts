@@ -25,7 +25,8 @@ type Tx = Prisma.TransactionClient;
  *      for their steps or emails takes 2 first, as the bulk delete does.
  *
  * Hold SHARED before website signup routing, before admitting signals and batch members, before the final QUEUED -> SENDING claim of
- * the legacy welcome worker and of automation emails, and before any worker retry transitioning back to QUEUED.
+ * the legacy welcome worker and of automation emails, before adding readers by hand, sending their next email or
+ * taking them out, and before any worker retry transitioning back to QUEUED.
  * Hold EXCLUSIVE for automation activation and for legacy welcome settings changes.
  * Activation bounds the wait for the registry lock (~3 s within the total retry budget),
  * then sets a short lock_timeout (250 ms) plus NOWAIT on explicit row locks and retries
