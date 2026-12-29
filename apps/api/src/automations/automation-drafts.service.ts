@@ -5,7 +5,7 @@ import { apiError } from '../common/errors.js';
 import { toPage, type PageQuery } from '../common/pagination.js';
 import { Prisma, type AutomationState } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import type { NewsletterDesign } from '../templates/template-design.js';
+import { canonical, type NewsletterDesign } from '../templates/template-design.js';
 import { runCommand } from './automation-commands.js';
 import type {
   CopyAutomationInput,
@@ -32,17 +32,33 @@ type Tx = Prisma.TransactionClient;
 type EmailContent = { design: NewsletterDesign; source: Provenance | null };
 type StepEmail = EmailContent & { stepId: string };
 
-const SELECT = {
+export const AUTOMATION_SELECT = {
   id: true,
   name: true,
   state: true,
   revision: true,
   draftGraph: true,
+  liveVersionId: true,
+  liveVersion: {
+    select: {
+      id: true,
+      number: true,
+      sourceRevision: true,
+      graph: true,
+      triggerType: true,
+      createdAt: true,
+    },
+  },
   firstActivatedAt: true,
+  lastActivatedAt: true,
+  offReason: true,
+  drainMode: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.AutomationSelect;
-type Row = Prisma.AutomationGetPayload<{ select: typeof SELECT }>;
+export type AutomationRow = Prisma.AutomationGetPayload<{ select: typeof AUTOMATION_SELECT }>;
+type Row = AutomationRow;
+const SELECT = AUTOMATION_SELECT;
 
 const REVISION_SELECT = {
   id: true, stepId: true, revision: true, subject: true, preheader: true, source: true, createdAt: true,
@@ -159,18 +175,29 @@ export class AutomationDraftsService {
       rows,
       query.limit,
       (row) => ({ updatedAt: row.updatedAt.toISOString(), id: row.id }),
-      (row) => ({
-        id: row.id,
-        name: row.name,
-        state: row.state,
-        revision: row.revision,
-        trigger: graphOf(row).trigger,
-        emailCount: emailSteps(graphOf(row)).length,
-        metrics: { inside: null, completed: null, openRate: null, needsAttention: null, draining: null, unavailableReason: NOT_MEASURED },
-        firstActivatedAt: row.firstActivatedAt?.toISOString() ?? null,
-        createdAt: row.createdAt.toISOString(),
-        updatedAt: row.updatedAt.toISOString(),
-      }),
+      (row) => {
+        const draft = graphOf(row);
+        const live = row.liveVersion ? (row.liveVersion.graph as unknown as WorkflowGraph) : null;
+        const activeGraph = row.state === 'ON' && live ? live : draft;
+        return {
+          id: row.id,
+          name: row.name,
+          state: row.state,
+          revision: row.revision,
+          trigger: activeGraph.trigger,
+          emailCount: emailSteps(activeGraph).length,
+          liveVersion: row.liveVersion
+            ? { id: row.liveVersion.id, number: row.liveVersion.number, publishedAt: row.liveVersion.createdAt.toISOString() }
+            : null,
+          hasUnpublishedChanges: live ? canonical(draft) !== canonical(live) : true,
+          offReason: row.offReason,
+          metrics: { inside: null, completed: null, openRate: null, needsAttention: null, draining: null, unavailableReason: NOT_MEASURED },
+          firstActivatedAt: row.firstActivatedAt?.toISOString() ?? null,
+          lastActivatedAt: row.lastActivatedAt?.toISOString() ?? null,
+          createdAt: row.createdAt.toISOString(),
+          updatedAt: row.updatedAt.toISOString(),
+        };
+      },
     );
     return {
       ...page,
@@ -396,8 +423,9 @@ export class AutomationDraftsService {
     return row;
   }
 
-  private async view(db: Tx, publicationId: string, row: Row) {
+  async view(db: Tx, publicationId: string, row: Row) {
     const graph = graphOf(row);
+    const live = row.liveVersion ? (row.liveVersion.graph as unknown as WorkflowGraph) : null;
     const { timezone } = await db.publication.findUniqueOrThrow({
       where: { id: publicationId },
       select: { timezone: true },
@@ -406,6 +434,10 @@ export class AutomationDraftsService {
       where: { publicationId, automationId: row.id, id: { in: revisionIds(graph) } },
       select: REVISION_SELECT,
     });
+    const allowedCommands =
+      row.state === 'ON'
+        ? ['RENAME', 'SAVE_DRAFT', 'SAVE_EMAIL', 'COPY_EMAIL', 'COPY']
+        : ['RENAME', 'SAVE_DRAFT', 'SAVE_EMAIL', 'COPY_EMAIL', 'COPY', 'PREFLIGHT', 'ACTIVATE'];
     return {
       id: row.id,
       name: row.name,
@@ -418,12 +450,23 @@ export class AutomationDraftsService {
         ...validatePublishWorkflow(graph).issues,
         ...(await this.references.validateTenantReferences(publicationId, graph, db)),
       ],
-      liveVersion: null, // publishing isn't built yet, so all of the draft is unpublished
-      hasUnpublishedChanges: true,
-      attentionReason: null,
-      allowedCommands: ['RENAME', 'SAVE_DRAFT', 'SAVE_EMAIL', 'COPY_EMAIL', 'COPY'],
+      liveVersion:
+        row.liveVersion && live
+          ? {
+              id: row.liveVersion.id,
+              number: row.liveVersion.number,
+              sourceRevision: row.liveVersion.sourceRevision,
+              trigger: live.trigger,
+              emailCount: emailSteps(live).length,
+              publishedAt: row.liveVersion.createdAt.toISOString(),
+            }
+          : null,
+      hasUnpublishedChanges: live ? canonical(graph) !== canonical(live) : true,
+      attentionReason: row.offReason,
+      allowedCommands,
       metrics: { inside: null, completed: null, unavailableReason: NOT_MEASURED },
       firstActivatedAt: row.firstActivatedAt?.toISOString() ?? null,
+      lastActivatedAt: row.lastActivatedAt?.toISOString() ?? null,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };

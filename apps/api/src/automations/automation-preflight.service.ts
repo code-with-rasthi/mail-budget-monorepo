@@ -1,21 +1,31 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import type { Membership } from '../access/access.decorators.js';
 import { apiError } from '../common/errors.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { estimatedMonthlySignups, lookbackStart } from './automation-audience.js';
-import { audienceSnapshot, CONFIRMATION_MINUTES, stale } from './automation-confirmations.js';
+import { activeSignupAutomations, audienceSnapshot, CONFIRMATION_MINUTES, stale } from './automation-confirmations.js';
 import type { PreflightInput } from './automation-drafts.schemas.js';
 import { AutomationDraftsService, requireRevision } from './automation-drafts.service.js';
 import { AutomationEmailChecksService } from './automation-email-checks.service.js';
 import type { Provenance } from './automation-email-sources.service.js';
 import { AutomationReadinessService, renderInputs } from './automation-readiness.service.js';
+import { AUTOMATIONS_CLOCK } from './automations.service.js';
 import type { StepLink } from './workflow-links.service.js';
 import { deriveWorkflowSchedule } from './workflow-schedule.js';
 import { validatePublishWorkflow, workflowIssue, type WorkflowIssue } from './workflow-validation.js';
 import type { WorkflowGraph } from './workflow.schemas.js';
 
 const MINUTE_MS = 60_000;
+const MAX_CONFIRM_ATTEMPTS = 3;
+
+function isSerializationFailure(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = (err as { code?: unknown }).code;
+  if (code === 'P2034' || code === '40001') return true;
+  const cause = (err as { cause?: unknown }).cause;
+  return cause ? isSerializationFailure(cause) : false;
+}
 
 /**
  * Email steps that a reader who isn't known to pay can reach. Someone is known to pay when
@@ -53,6 +63,7 @@ export class AutomationPreflightService {
     private readonly drafts: AutomationDraftsService,
     private readonly emails: AutomationEmailChecksService,
     private readonly readiness: AutomationReadinessService,
+    @Inject(AUTOMATIONS_CLOCK) private readonly now: () => Date,
   ) {}
 
   async preflight(m: Membership, automationId: string, input: PreflightInput) {
@@ -75,13 +86,41 @@ export class AutomationPreflightService {
         workflowIssue('paid_content_for_free_readers', 'This email was copied from a paid post and can reach readers who don’t pay', stepId),
       );
 
-    await this.prisma.automationConfirmation.deleteMany({ where: { publicationId, automationId, expiresAt: { lte: new Date() } } });
+    // Skip locked confirmations so cleanup never deletes one an activation is validating.
+    await this.prisma.$executeRaw`
+      DELETE FROM automation_confirmations
+      WHERE id IN (
+        SELECT id FROM automation_confirmations
+        WHERE publication_id = ${publicationId}::uuid
+          AND automation_id = ${automationId}::uuid
+          AND expires_at <= ${this.now()}
+        FOR UPDATE SKIP LOCKED
+      )
+    `;
     const { issues, ...result } = await this.confirm(m, automationId, input, graph, content, rendered.digest);
     return { revision: row.revision, intent: input.intent, ready: issues.length === 0, issues, warnings, ...result };
   }
 
   /** All that can change, and the confirmation of exactly that, from one view of the database. */
-  private confirm(
+  private async confirm(
+    m: Membership,
+    automationId: string,
+    input: PreflightInput,
+    graph: WorkflowGraph,
+    content: { issues: WorkflowIssue[]; links: StepLink[] },
+    renderDigest: string,
+  ) {
+    for (let attempt = 0; attempt < MAX_CONFIRM_ATTEMPTS; attempt += 1) {
+      try {
+        return await this.confirmOnce(m, automationId, input, graph, content, renderDigest);
+      } catch (err) {
+        if (!isSerializationFailure(err)) throw err;
+      }
+    }
+    throw stale('This automation changed during the check. Check it again.');
+  }
+
+  private confirmOnce(
     m: Membership,
     automationId: string,
     { expectedRevision, intent }: PreflightInput,
@@ -94,22 +133,24 @@ export class AutomationPreflightService {
       async (tx) => {
         const row = await tx.automation.findFirst({
           where: { id: automationId, publicationId, deletedAt: null },
-          select: { revision: true },
+          select: { revision: true, state: true, liveVersionId: true },
         });
         if (!row) throw apiError(404, 'automation_not_found', 'Automation not found');
         requireRevision(row, expectedRevision, 'Load it again to check it.'); // changed during the checks
+        if (row.state === 'ON') throw apiError(409, 'already_on', 'This automation is already on');
 
         if ((await renderInputs(tx, publicationId)).digest !== renderDigest)
           throw stale('Your publication’s name, logo or address changed during the check. Check the automation again.');
         const live = await this.readiness.check(tx, publicationId, graph, content.links);
         const issues = [...validatePublishWorkflow(graph).issues, ...live.issues, ...content.issues];
 
-        const checkedAt = new Date();
+        const checkedAt = this.now();
         const since = lookbackStart(checkedAt);
         const { welcomeEnabled, welcomeRevision, queued, recent } = await audienceSnapshot(
-          tx, publicationId, graph, since, { queued: true, recent: true },
+          tx, publicationId, graph, since, checkedAt, { queued: true, recent: true },
         );
         const signup = graph.trigger.type === 'SIGNUP';
+        const otherSignup = signup ? await activeSignupAutomations(tx, publicationId, automationId) : null;
         const estimate = recent
           ? await estimatedMonthlySignups(tx, publicationId, graph.audience.type === 'SEGMENT' ? graph.audience.segmentId : null, checkedAt)
           : { value: null, unavailableReason: signup ? ('audience_incomplete' as const) : ('not_a_signup_automation' as const) };
@@ -118,8 +159,11 @@ export class AutomationPreflightService {
           ? await tx.automationConfirmation.create({
               data: {
                 publicationId, automationId, actorId: m.userId, intent, revision: expectedRevision,
+                liveVersionId: row.liveVersionId,
                 welcomeEnabled, welcomeRevision,
-                queuedCount: queued?.count, queuedDigest: queued?.digest, renderDigest,
+                queuedCount: queued?.count, queuedDigest: queued?.digest,
+                otherSignupDigest: otherSignup?.digest ?? null,
+                renderDigest,
                 eligibleCount: recent?.eligible, alreadyWelcomedCount: recent?.alreadyWelcomed, eligibleDigest: recent?.digest,
                 lookbackStart: since, checkedAt,
                 expiresAt: new Date(checkedAt.getTime() + CONFIRMATION_MINUTES * MINUTE_MS),
@@ -149,14 +193,7 @@ export class AutomationPreflightService {
                     sending: await tx.welcomeEmail.count({ where: { publicationId, status: 'SENDING' } }),
                   }
                 : null,
-            // Until automations have live versions, the draft is the only graph to look at.
-            otherSignupAutomations: signup
-              ? await tx.automation.findMany({
-                  where: { publicationId, deletedAt: null, state: 'ON', id: { not: automationId }, draftGraph: { path: ['trigger', 'type'], equals: 'SIGNUP' } },
-                  select: { id: true, name: true },
-                  orderBy: { id: 'asc' },
-                })
-              : [],
+            otherSignupAutomations: otherSignup?.items ?? [],
           },
           checkedAt: checkedAt.toISOString(),
           confirmationId: confirmation?.id ?? null,

@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Membership } from '../access/access.decorators.js';
+import { hasPermission, type Permission } from '../access/permissions.js';
+import { requireMembership } from '../access/publication-access.guard.js';
 import { apiError } from '../common/errors.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
@@ -7,18 +9,40 @@ import { canonical } from '../templates/template-design.js';
 
 const KEY = /^[\x21-\x7e]{1,200}$/;
 
+async function reauthorize(
+  tx: Prisma.TransactionClient,
+  m: Membership,
+  permissions: readonly Permission[],
+): Promise<Membership> {
+  const live = await requireMembership(tx, m.publicationId, m.userId, permissions[0]);
+  for (const perm of permissions.slice(1)) {
+    if (!hasPermission(live.role, perm))
+      throw apiError(403, 'forbidden', 'Your role in this publication does not allow this');
+  }
+  return live;
+}
+
 /**
- * Runs `work` once per Idempotency-Key and saves its result in the same transaction. The
- * same request again gets that result, before `work` can look at revisions or expiry; the
- * same key with another request gets 409. When `work` throws, nothing is saved and the key
- * can be used again. `request` holds everything that identifies the request, the target's
- * id included. The result must not contain reader data. Callers check permissions first.
+ * Runs `work` once per Idempotency-Key and saves its result in the same transaction.
+ * Active membership and all required permissions are rechecked inside the transaction
+ * before returning any stored result or mismatch, and again after waiting on a concurrent
+ * first request. When `work` throws, nothing is saved and the key stays free.
  */
 export async function runCommand<T>(
   prisma: PrismaService,
   m: Membership,
-  { operation, key = '', request }: { operation: string; key: string | undefined; request: unknown },
-  work: (tx: Prisma.TransactionClient) => Promise<T>,
+  {
+    operation,
+    key = '',
+    request,
+    permissions = ['publication.update'],
+  }: {
+    operation: string;
+    key: string | undefined;
+    request: unknown;
+    permissions?: readonly Permission[];
+  },
+  work: (tx: Prisma.TransactionClient, liveMember: Membership) => Promise<T>,
 ): Promise<T> {
   if (!KEY.test(key))
     throw apiError(400, 'idempotency_key_required', 'Send an Idempotency-Key header of 1 to 200 characters without spaces');
@@ -27,11 +51,15 @@ export async function runCommand<T>(
 
   return prisma.$transaction(
     async (tx) => {
+      await reauthorize(tx, m, permissions);
       // A duplicate waits here until the first request commits or rolls back.
       const { count } = await tx.automationCommand.createMany({
         data: [{ ...id, fingerprint }],
         skipDuplicates: true,
       });
+      // Re-check after createMany in BOTH branches: a duplicate may have waited while the
+      // member was demoted and the first request either committed or rolled back.
+      const liveMember = await reauthorize(tx, m, permissions);
       const where = { publicationId_actorId_operation_key: id };
       if (!count) {
         const saved = await tx.automationCommand.findUniqueOrThrow({ where });
@@ -39,7 +67,7 @@ export async function runCommand<T>(
           throw apiError(409, 'idempotency_mismatch', 'This Idempotency-Key was already used for a different request');
         return saved.result as T;
       }
-      const result = await work(tx);
+      const result = await work(tx, liveMember);
       await tx.automationCommand.update({ where, data: { result: result as Prisma.InputJsonValue }, select: { id: true } });
       return result;
     },

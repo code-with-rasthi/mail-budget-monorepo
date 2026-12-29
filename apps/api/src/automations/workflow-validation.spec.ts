@@ -642,4 +642,12 @@ describe('the words that readers get', () => {
       expect([visiblePlainText(`{{first_name|${nothing}}} {{company}}`), visibleRichText(`<p>${nothing}</p>`)]).toEqual([nothing.trim() ? '' : 'there', '']);
     expect(visiblePlainText('1 Ma\u200bin\u00a0\n St')).toBe('1 Main St');
   });
+
+  it('scans unclosed angle brackets in linear time', () => {
+    const brackets = '<'.repeat(100_000);
+    const start = performance.now();
+    expect(visibleRichText(brackets)).toBe(brackets);
+    expect(visibleRichText(`<p>hi</p>${brackets}`)).toBe(`hi ${brackets}`);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
 });

@@ -9,27 +9,6 @@ const ESTIMATE_DAYS = 90;
 
 export const lookbackStart = (now: Date) => new Date(now.getTime() - 30 * DAY_MS);
 
-/** Rows per hash, so no value in PostgreSQL grows with the audience. */
-const DIGEST_BATCH = 1000;
-
-/**
- * The number of rows and one hash of them all, so they can be compared later without keeping
- * anyone's data. `rows` selects an `id` and a `flag`. In the order of the ids, every
- * thousand rows get a hash, and those hashes get one.
- */
-const digestOf = (rows: Prisma.Sql) => Prisma.sql`
-  SELECT coalesce(sum(size), 0)::int AS count,
-         coalesce(sum(flagged), 0)::int AS flagged,
-         encode(sha256(convert_to(coalesce(string_agg(hash, ',' ORDER BY batch), ''), 'UTF8')), 'hex') AS digest
-  FROM (
-    SELECT batch, count(*) AS size, count(*) FILTER (WHERE flag) AS flagged,
-           encode(sha256(convert_to(string_agg(id::text || CASE WHEN flag THEN '+' ELSE '-' END, ',' ORDER BY id), 'UTF8')), 'hex') AS hash
-    FROM (SELECT id, flag, (row_number() OVER (ORDER BY id) - 1) / ${DIGEST_BATCH}::int AS batch FROM (${rows}) listed) numbered
-    GROUP BY batch
-  ) batches`;
-
-type Digest = { count: number; flagged: number; digest: string };
-
 const inSegment = (segmentId: string | null) =>
   segmentId
     ? Prisma.sql`AND EXISTS (
@@ -38,40 +17,287 @@ const inSegment = (segmentId: string | null) =>
       )`
     : Prisma.empty;
 
+const notDoNotSend = (hasDoNotSend: boolean) =>
+  hasDoNotSend
+    ? Prisma.sql`AND NOT EXISTS (
+        SELECT 1 FROM do_not_send d
+        WHERE d.publication_id = s.publication_id
+          AND d.email_hash = ${emailHashSql(Prisma.sql`s.publication_id`, Prisma.sql`s.email`)}
+      )`
+    : Prisma.empty;
+
 /**
- * Website signups since `since` who could enter now: active, not on the do-not-send list
- * and in the audience's segment. There is no upper limit, so a later signup changes the
- * digest. `alreadyWelcomed` may have got the old welcome email: a failed one counts too,
- * because it isn't always known whether it went out.
+ * Exact, sort-free, parallel-safe multiset digest expression over `(id, epoch, flag)`.
+ * Each row produces two independent 64-bit keyed binary UUID hashes (`seed >= 1`, never 0)
+ * folded into XOR + exact numeric sums + row count and finalized with SHA-256 so any
+ * added, removed, or modified `(id, epoch, flag)` changes the digest in O(N) / O(1) memory.
  */
-export async function recentSignups(tx: Tx, publicationId: string, segmentId: string | null, since: Date) {
-  const [{ count, flagged, digest }] = await tx.$queryRaw<Digest[]>(
-    digestOf(Prisma.sql`
-      SELECT s.id, EXISTS (
-        SELECT 1 FROM welcome_emails w
-        WHERE w.subscriber_id = s.id AND w.status IN ('SENT', 'SENDING', 'FAILED')
-      ) AS flag
+const hashExpr = (idCol: Prisma.Sql, epochCol: Prisma.Sql, flagCol: Prisma.Sql) => Prisma.sql`
+  uuid_hash_extended(${idCol}, ((${epochCol}::bigint << 1) | CASE WHEN ${flagCol} THEN 1 ELSE 0 END) + 1) AS h1,
+  uuid_hash_extended(${idCol}, (((${epochCol}::bigint << 1) | CASE WHEN ${flagCol} THEN 1 ELSE 0 END) + 1) # 7046029254386353131) AS h2
+`;
+
+/**
+ * Shared eligibility CTE builder for both preview (`recentSignups`) and freeze
+ * (`insertRecentBackfillMembers`), ensuring identical eligibility, scoping and hashing.
+ */
+async function buildRecentEligibleCte(
+  tx: Tx,
+  input: {
+    publicationId: string;
+    segmentId: string | null;
+    since: Date;
+    cutoff: Date;
+    upperBounded: boolean;
+    includeQueued: boolean;
+  },
+) {
+  const hasDoNotSend =
+    (await tx.doNotSend.findFirst({ where: { publicationId: input.publicationId }, select: { publicationId: true } })) !== null;
+  const hasWelcomed =
+    (await tx.welcomeEmail.findFirst({
+      where: { publicationId: input.publicationId, status: { in: ['SENT', 'SENDING', 'FAILED'] } },
+      select: { subscriberId: true },
+    })) !== null;
+  const hasQueued =
+    input.includeQueued &&
+    (await tx.welcomeEmail.findFirst({
+      where: { publicationId: input.publicationId, status: 'QUEUED' },
+      select: { subscriberId: true },
+    })) !== null;
+
+  const upperBound = input.upperBounded ? Prisma.sql`AND s.created_at <= ${input.cutoff}` : Prisma.empty;
+  const afterCutoffSelect = input.upperBounded ? Prisma.sql`false` : Prisma.sql`(s.created_at > ${input.cutoff})`;
+  const welcomeJoin = hasWelcomed
+    ? Prisma.sql`LEFT JOIN welcome_emails w
+        ON w.publication_id = s.publication_id
+       AND w.subscriber_id = s.id
+       AND w.status IN ('SENT', 'SENDING', 'FAILED')`
+    : Prisma.empty;
+  const queuedJoin = hasQueued
+    ? Prisma.sql`LEFT JOIN welcome_emails q
+        ON q.publication_id = s.publication_id
+       AND q.subscriber_id = s.id
+       AND q.status = 'QUEUED'::"WelcomeEmailStatus"`
+    : Prisma.empty;
+  const flagSelect = hasWelcomed ? Prisma.sql`(w.subscriber_id IS NOT NULL)` : Prisma.sql`false`;
+  const queuedSelect = hasQueued ? Prisma.sql`(q.subscriber_id IS NOT NULL)` : Prisma.sql`false`;
+
+  return Prisma.sql`
+    eligible AS (
+      SELECT
+        s.id AS subscriber_id,
+        s.automation_consent_epoch AS consent_epoch,
+        ${afterCutoffSelect} AS after_cutoff,
+        ${flagSelect} AS already_welcomed,
+        ${queuedSelect} AS had_queued_welcome,
+        ${hashExpr(Prisma.sql`s.id`, Prisma.sql`s.automation_consent_epoch`, flagSelect)}
       FROM subscribers s
-      WHERE s.publication_id = ${publicationId}::uuid
-        AND s.source = 'WEBSITE' AND s.status = 'ACTIVE' AND s.created_at >= ${since}
-        AND NOT EXISTS (
-          SELECT 1 FROM do_not_send d
-          WHERE d.publication_id = s.publication_id
-            AND d.email_hash = ${emailHashSql(Prisma.sql`s.publication_id`, Prisma.sql`s.email`)}
-        )
-        ${inSegment(segmentId)}`),
-  );
-  return { eligible: count, alreadyWelcomed: flagged, digest };
+      ${welcomeJoin}
+      ${queuedJoin}
+      WHERE s.publication_id = ${input.publicationId}::uuid
+        AND s.source = 'WEBSITE'::"SubscriberSource"
+        AND s.status = 'ACTIVE'::"SubscriberStatus"
+        AND s.created_at >= ${input.since}
+        ${upperBound}
+        ${notDoNotSend(hasDoNotSend)}
+        ${inSegment(input.segmentId)}
+    )
+  `;
 }
 
-/** The old welcome emails that switching it off would cancel. */
+/** Shared summary + exact SHA-256 multiset digest columns over the `eligible` CTE. */
+const RECENT_DIGEST_COLUMNS = Prisma.sql`
+  count(*) FILTER (WHERE NOT after_cutoff)::int AS "eligible",
+  count(*) FILTER (WHERE NOT after_cutoff AND already_welcomed)::int AS "alreadyWelcomed",
+  count(*) FILTER (WHERE after_cutoff)::int AS "afterCutoff",
+  count(*) FILTER (WHERE after_cutoff AND already_welcomed)::int AS "afterCutoffWelcomed",
+  encode(
+    sha256(
+      convert_to(
+        count(*) FILTER (WHERE NOT after_cutoff)::text || ':' ||
+        coalesce(bit_xor(h1) FILTER (WHERE NOT after_cutoff), 0)::text || ':' ||
+        coalesce(bit_xor(h2) FILTER (WHERE NOT after_cutoff), 0)::text || ':' ||
+        coalesce(sum(h1::numeric) FILTER (WHERE NOT after_cutoff), 0)::text || ':' ||
+        coalesce(sum(h2::numeric) FILTER (WHERE NOT after_cutoff), 0)::text,
+        'UTF8'
+      )
+    ),
+    'hex'
+  ) AS "digest"
+`;
+
+/**
+ * Website signups in `[since, cutoff]` who could enter now: active, not on the do-not-send
+ * list and in the audience's segment. When `checkAfterCutoff` is true, scans `created_at >= since`
+ * in one pass and also reports any eligible signups with `created_at > cutoff` so activation
+ * detects post-preflight signups without moving the cutoff.
+ */
+export async function recentSignups(
+  tx: Tx,
+  publicationId: string,
+  segmentId: string | null,
+  since: Date,
+  cutoff: Date,
+  options: { checkAfterCutoff?: boolean } = {},
+) {
+  const eligibleCte = await buildRecentEligibleCte(tx, {
+    publicationId,
+    segmentId,
+    since,
+    cutoff,
+    upperBounded: !options.checkAfterCutoff,
+    includeQueued: false,
+  });
+  const [row] = await tx.$queryRaw<{
+    eligible: number;
+    alreadyWelcomed: number;
+    afterCutoff: number;
+    afterCutoffWelcomed: number;
+    digest: string;
+  }[]>(Prisma.sql`
+    WITH ${eligibleCte}
+    SELECT ${RECENT_DIGEST_COLUMNS}
+    FROM eligible
+  `);
+  return row;
+}
+
+/**
+ * Single-pass set-based insert of the confirmed 30-day website signup set (`[since, cutoff]`)
+ * into `automation_batch_members`, computing the exact digest, post-cutoff count, and
+ * `replacedQueuedCount` from the same PostgreSQL statement snapshot. Call under the exclusive
+ * registry lock and BEFORE `disableLegacyWelcomeEmail` cancels QUEUED rows.
+ */
+export async function insertRecentBackfillMembers(
+  tx: Tx,
+  input: {
+    batchId: string;
+    publicationId: string;
+    segmentId: string | null;
+    since: Date;
+    cutoff: Date;
+    excludeAlreadyWelcomed: boolean;
+  },
+) {
+  const eligibleCte = await buildRecentEligibleCte(tx, {
+    publicationId: input.publicationId,
+    segmentId: input.segmentId,
+    since: input.since,
+    cutoff: input.cutoff,
+    upperBounded: false,
+    includeQueued: true,
+  });
+  const [counts] = await tx.$queryRaw<{
+    eligible: number;
+    alreadyWelcomed: number;
+    afterCutoff: number;
+    afterCutoffWelcomed: number;
+    digest: string;
+    insertedCount: number;
+    replacedQueuedCount: number;
+  }[]>(Prisma.sql`
+    WITH ${eligibleCte},
+    inserted AS (
+      INSERT INTO automation_batch_members (batch_id, publication_id, subscriber_id, consent_epoch, status)
+      SELECT ${input.batchId}::uuid, ${input.publicationId}::uuid, subscriber_id, consent_epoch, 'PENDING'::"AutomationBatchMemberStatus"
+      FROM eligible
+      WHERE NOT after_cutoff
+        AND NOT (${input.excludeAlreadyWelcomed} AND already_welcomed)
+      RETURNING subscriber_id
+    )
+    SELECT
+      ${RECENT_DIGEST_COLUMNS},
+      (SELECT count(*)::int FROM inserted) AS "insertedCount",
+      count(*) FILTER (
+        WHERE NOT after_cutoff
+          AND had_queued_welcome
+          AND NOT (${input.excludeAlreadyWelcomed} AND already_welcomed)
+      )::int AS "replacedQueuedCount"
+    FROM eligible
+  `);
+  return {
+    eligibleCount: counts.eligible,
+    alreadyWelcomedCount: counts.alreadyWelcomed,
+    afterCutoff: counts.afterCutoff,
+    afterCutoffWelcomed: counts.afterCutoffWelcomed,
+    digest: counts.digest,
+    insertedCount: counts.insertedCount,
+    replacedQueuedCount: counts.replacedQueuedCount,
+  };
+}
+
+/**
+ * Completes a PENDING/PROCESSING automation batch once no PENDING members remain.
+ * Shared by milestone 4's chunked admission worker and mirrors the `AFTER DELETE` trigger
+ * on `automation_batch_members`.
+ *
+ * Canonical lock order:
+ *   `subscribers` -> `automation_batch_members` -> `automation_batches` (ordered by `(publication_id, id)`).
+ *
+ * Must run under READ COMMITTED after the caller's member status updates/deletes in the
+ * same transaction: locks the batch row `FOR UPDATE` in statement 1, then checks for
+ * remaining `PENDING` members in statement 2 so a fresh snapshot observes every concurrent
+ * deletion or worker chunk that committed before the lock was granted.
+ */
+export async function completeAutomationBatchIfDrained(
+  tx: Tx,
+  publicationId: string,
+  batchId: string,
+  now = new Date(),
+): Promise<boolean> {
+  const [locked] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM automation_batches
+    WHERE publication_id = ${publicationId}::uuid
+      AND id = ${batchId}::uuid
+      AND status IN ('PENDING'::"AutomationBatchStatus", 'PROCESSING'::"AutomationBatchStatus")
+    FOR UPDATE
+  `;
+  if (!locked) return false;
+  const [remaining] = await tx.$queryRaw<{ hasPending: boolean }[]>`
+    SELECT EXISTS (
+      SELECT 1 FROM automation_batch_members
+      WHERE publication_id = ${publicationId}::uuid
+        AND batch_id = ${batchId}::uuid
+        AND status = 'PENDING'::"AutomationBatchMemberStatus"
+    ) AS "hasPending"
+  `;
+  if (remaining?.hasPending) return false;
+  await tx.automationBatch.update({
+    where: { publicationId_id: { publicationId, id: batchId } },
+    data: { status: 'COMPLETED', completedAt: now },
+  });
+  return true;
+}
+
+/** The old welcome emails that switching it off would cancel (publication-scoped, sort-free). */
 export async function queuedWelcomes(tx: Tx, publicationId: string) {
-  const [{ count, digest }] = await tx.$queryRaw<Digest[]>(
-    digestOf(Prisma.sql`
-      SELECT subscriber_id AS id, false AS flag FROM welcome_emails
-      WHERE publication_id = ${publicationId}::uuid AND status = 'QUEUED'`),
-  );
-  return { count, digest };
+  const [row] = await tx.$queryRaw<{ count: number; digest: string }[]>(Prisma.sql`
+    WITH hashed AS (
+      SELECT
+        uuid_hash_extended(subscriber_id, 1000003) AS h1,
+        uuid_hash_extended(subscriber_id, 2000003) AS h2
+      FROM welcome_emails
+      WHERE publication_id = ${publicationId}::uuid AND status = 'QUEUED'::"WelcomeEmailStatus"
+    )
+    SELECT
+      count(*)::int AS count,
+      encode(
+        sha256(
+          convert_to(
+            count(*)::text || ':' ||
+            coalesce(bit_xor(h1), 0)::text || ':' ||
+            coalesce(bit_xor(h2), 0)::text || ':' ||
+            coalesce(sum(h1::numeric), 0)::text || ':' ||
+            coalesce(sum(h2::numeric), 0)::text,
+            'UTF8'
+          )
+        ),
+        'hex'
+      ) AS digest
+    FROM hashed
+  `);
+  return row;
 }
 
 /**

@@ -3,6 +3,8 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
 import { z } from 'zod';
+import { lockAutomationRegistryShared } from '../automations/automation-registry-lock.js';
+import { recordSignupSignals } from '../automations/automation-signals.js';
 import { apiError } from '../common/errors.js';
 import type { SubscriberStatus } from '../generated/prisma/client.js';
 import { ReaderCheckoutService } from '../payments/reader-checkout.service.js';
@@ -122,11 +124,15 @@ export class SubscribersService {
   addFromWebsite(publicationId: string, email: string) {
     return this.prisma.$transaction(
       async (tx) => {
+        // Shared registry lock before signup routing (§5 cutover invariant): serializes
+        // with activation and welcome settings changes while allowing parallel signups.
+        await lockAutomationRegistryShared(tx, publicationId);
+
         const tryInsert = async () => {
           const [row] = await tx.subscriber.createManyAndReturn({
             data: { publicationId, email, source: 'WEBSITE' },
             skipDuplicates: true,
-            select: { id: true },
+            select: { id: true, automationConsentEpoch: true, createdAt: true },
           });
           return row;
         };
@@ -193,9 +199,15 @@ export class SubscribersService {
           await tx.welcomeEmail.create({
             data: { subscriberId: created!.id, publicationId },
           });
-        return created!;
+        await recordSignupSignals(tx, {
+          publicationId,
+          subscriberId: created!.id,
+          consentEpoch: created!.automationConsentEpoch,
+          occurredAt: created!.createdAt,
+        });
+        return { id: created!.id };
       },
-      { timeout: 35_000 },
+      { maxWait: 10_000, timeout: 35_000 },
     );
   }
 

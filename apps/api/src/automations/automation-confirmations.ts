@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Membership } from '../access/access.decorators.js';
 import { apiError } from '../common/errors.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -10,6 +11,28 @@ type Tx = Prisma.TransactionClient;
 
 export const CONFIRMATION_MINUTES = 15;
 
+/** Active SIGNUP automations (besides `excludeAutomationId`) and a digest of their ids + live versions. */
+export async function activeSignupAutomations(tx: Tx, publicationId: string, excludeAutomationId: string) {
+  const rows = await tx.automation.findMany({
+    where: {
+      publicationId,
+      deletedAt: null,
+      state: 'ON',
+      id: { not: excludeAutomationId },
+      liveVersion: { is: { triggerType: 'SIGNUP' } },
+    },
+    select: { id: true, name: true, liveVersionId: true },
+    orderBy: { id: 'asc' },
+  });
+  const digest = createHash('sha256')
+    .update(rows.map((a) => `${a.id}:${a.liveVersionId ?? ''}`).join(','))
+    .digest('hex');
+  return {
+    items: rows.map(({ id, name }) => ({ id, name })),
+    digest,
+  };
+}
+
 /**
  * Everything about readers and the old welcome email that a confirmation holds on to.
  * Going through the readers takes time, so only the lists named in `needed` are read.
@@ -19,7 +42,8 @@ export async function audienceSnapshot(
   publicationId: string,
   graph: WorkflowGraph,
   since: Date,
-  needed: { queued: boolean; recent: boolean },
+  cutoff: Date,
+  needed: { queued: boolean; recent: boolean; checkAfterCutoff?: boolean },
 ) {
   const settings = await tx.emailSettings.findUnique({
     where: { publicationId },
@@ -36,7 +60,9 @@ export async function audienceSnapshot(
     /** Only a signup automation can take in the signups of the last 30 days. */
     recent:
       needed.recent && signup && (graph.audience.type === 'EVERYONE' || segmentId)
-        ? await recentSignups(tx, publicationId, segmentId, since)
+        ? await recentSignups(tx, publicationId, segmentId, since, cutoff, {
+            checkAfterCutoff: needed.checkAfterCutoff,
+          })
         : null,
   };
 }
@@ -60,45 +86,93 @@ export async function requireConfirmation(
     intent: PreflightIntent;
     audience: 'FUTURE' | 'INCLUDE_LAST_30_DAYS';
     welcomePolicy: 'REPLACE' | 'BOTH' | null;
+    /** Skip scanning recent signups when the caller immediately verifies the same digest during the set-based insert. */
+    skipRecentCheck?: boolean;
   },
   now = new Date(),
 ) {
   const { publicationId } = m;
-  const confirmation = await tx.automationConfirmation.findFirst({
-    where: { id: choice.confirmationId, publicationId, automationId, actorId: m.userId, intent: choice.intent },
-  });
-  if (!confirmation) throw apiError(404, 'confirmation_not_found', 'Check the automation again before you turn it on');
+  // Lock the confirmation with NOWAIT so concurrent expired-confirmation cleanup skips it
+  // (SKIP LOCKED) and cannot delete it while activation is using it.
+  const [locked] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM automation_confirmations
+    WHERE id = ${choice.confirmationId}::uuid
+      AND publication_id = ${publicationId}::uuid
+      AND automation_id = ${automationId}::uuid
+      AND actor_id = ${m.userId}::uuid
+      AND intent = ${choice.intent}
+    FOR UPDATE NOWAIT
+  `;
+  if (!locked) throw apiError(404, 'confirmation_not_found', 'Check the automation again before you turn it on');
+  const confirmation = await tx.automationConfirmation.findUnique({ where: { id: locked.id } });
+  if (!confirmation) throw stale('This check is no longer available. Check the automation again.');
   if (confirmation.expiresAt <= now) throw stale('This check has expired. Check the automation again.');
 
   const automation = await tx.automation.findFirst({
     where: { id: automationId, publicationId, deletedAt: null },
-    select: { revision: true, draftGraph: true },
+    select: { revision: true, liveVersionId: true, draftGraph: true },
   });
   if (!automation) throw apiError(404, 'automation_not_found', 'Automation not found');
   if (automation.revision !== confirmation.revision)
     throw apiError(409, 'version_conflict', 'This automation changed since you checked it. Check it again.', undefined, {
       currentRevision: automation.revision,
     });
+  if (automation.liveVersionId !== confirmation.liveVersionId)
+    throw stale('This automation’s live version changed since you checked it. Check it again.');
 
   const { digest: renderDigest } = await renderInputs(tx, publicationId);
   if (renderDigest !== confirmation.renderDigest)
     throw stale('Your publication’s name, logo or address changed since you checked. Check the automation again.');
-  const recent = choice.audience === 'INCLUDE_LAST_30_DAYS';
+  const recent = choice.audience === 'INCLUDE_LAST_30_DAYS' && !choice.skipRecentCheck;
   const queued = choice.welcomePolicy === 'REPLACE';
   const graph = automation.draftGraph as unknown as WorkflowGraph;
-  const current = await audienceSnapshot(tx, publicationId, graph, confirmation.lookbackStart, { queued, recent });
+  const current = await audienceSnapshot(
+    tx,
+    publicationId,
+    graph,
+    confirmation.lookbackStart,
+    confirmation.checkedAt,
+    { queued, recent, checkAfterCutoff: true },
+  );
   if (
     current.welcomeEnabled !== confirmation.welcomeEnabled ||
     current.welcomeRevision !== confirmation.welcomeRevision ||
-    (queued && (current.queued?.digest ?? null) !== confirmation.queuedDigest) ||
-    (recent && (!current.recent || current.recent.digest !== confirmation.eligibleDigest))
-  )
+    (queued &&
+      ((current.queued?.digest ?? null) !== confirmation.queuedDigest ||
+        (current.queued?.count ?? null) !== confirmation.queuedCount)) ||
+    (recent &&
+      (!current.recent ||
+        current.recent.afterCutoff > 0 ||
+        current.recent.digest !== confirmation.eligibleDigest ||
+        current.recent.eligible !== confirmation.eligibleCount ||
+        current.recent.alreadyWelcomed !== confirmation.alreadyWelcomedCount))
+  ) {
+    const staleRecent =
+      current.recent ??
+      (choice.audience === 'INCLUDE_LAST_30_DAYS' && graph.trigger.type === 'SIGNUP'
+        ? await recentSignups(
+            tx,
+            publicationId,
+            graph.audience.type === 'SEGMENT' ? graph.audience.segmentId : null,
+            confirmation.lookbackStart,
+            confirmation.checkedAt,
+            { checkAfterCutoff: true },
+          )
+        : null);
     throw stale('Your readers or your welcome email changed since you checked. Check the automation again.', {
       welcomeEnabled: current.welcomeEnabled,
       queuedWelcomes: current.queued?.count ?? null,
-      eligibleRecent: current.recent?.eligible ?? null,
-      alreadyWelcomed: current.recent?.alreadyWelcomed ?? null,
+      eligibleRecent: staleRecent ? staleRecent.eligible + staleRecent.afterCutoff : null,
+      alreadyWelcomed: staleRecent ? staleRecent.alreadyWelcomed + staleRecent.afterCutoffWelcomed : null,
     });
+  }
+  if (graph.trigger.type === 'SIGNUP' && confirmation.otherSignupDigest !== null) {
+    const otherSignup = await activeSignupAutomations(tx, publicationId, automationId);
+    if (otherSignup.digest !== confirmation.otherSignupDigest)
+      throw stale('Other active signup automations changed since you checked. Check the automation again.', {
+        otherSignupAutomations: otherSignup.items,
+      });
+  }
   return confirmation;
 }
 

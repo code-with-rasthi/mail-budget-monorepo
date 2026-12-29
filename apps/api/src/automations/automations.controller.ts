@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Header, Headers, HttpCode, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, Headers, HttpCode, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import {
   CurrentMembership,
   RequirePermission,
@@ -8,6 +9,7 @@ import { LimitPerUser } from '../common/limit-per-user.js';
 import type { PageQuery } from '../common/pagination.js';
 import { uuidParam } from '../members/members.schemas.js';
 import {
+  activateAutomationSchema,
   copyAutomationSchema,
   copyEmailSchema,
   createAutomationSchema,
@@ -16,6 +18,7 @@ import {
   renameAutomationSchema,
   saveDraftSchema,
   saveEmailSchema,
+  type ActivateAutomationInput,
   type CopyAutomationInput,
   type CopyEmailInput,
   type CreateAutomationInput,
@@ -24,6 +27,7 @@ import {
   type SaveDraftInput,
   type SaveEmailInput,
 } from './automation-drafts.schemas.js';
+import { AutomationActivationService } from './automation-activation.service.js';
 import { AutomationDraftsService } from './automation-drafts.service.js';
 import { AutomationPreflightService } from './automation-preflight.service.js';
 import { AutomationsService } from './automations.service.js';
@@ -36,6 +40,7 @@ export class AutomationsController {
     private readonly automations: AutomationsService,
     private readonly drafts: AutomationDraftsService,
     private readonly preflights: AutomationPreflightService,
+    private readonly activation: AutomationActivationService,
   ) {}
 
   @Get()
@@ -102,6 +107,30 @@ export class AutomationsController {
     @Body({ schema: preflightSchema }) body: PreflightInput,
   ) {
     return this.preflights.preflight(m, id, body);
+  }
+
+  @Post(':automationId/activate')
+  async activate(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body({ schema: activateAutomationSchema }) body: ActivateAutomationInput,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.activation.activate(m, id, key, body);
+    res.status(result.batchId ? 202 : 200);
+    return result;
+  }
+
+  @Get(':automationId/operations/:operationId')
+  @RequirePermission('publication.read')
+  @Header('Cache-Control', 'private, no-store')
+  getOperation(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Param('operationId', { schema: uuidParam }) operationId: string,
+  ) {
+    return this.activation.getOperation(m, id, operationId);
   }
 
   @Post(':automationId/copy')

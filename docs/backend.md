@@ -277,26 +277,28 @@ Treat authored HTML/CSS as untrusted stored content. Retain the empty iframe san
 
 ## Automations
 
-Email workflows. What exists so far: the catalog, drafts, their emails, copies, and the check before turning one on. Nothing here turns an automation on, queues or sends an email. Values that need runs or deliveries are `null` with `unavailableReason`, never zero.
+Email workflows. What exists so far: the catalog, drafts, their emails, copies, preflight, activation (`FUTURE` and `INCLUDE_LAST_30_DAYS` backfill batches with operation status), durable `SIGNUP` signal capture, and consent epochs. Enrollment execution, chunked batch admission, and email sending come in milestone 4; `ENABLED_TRIGGERS` remains empty in production until execution is ready. Values that need runs or deliveries are `null` with `unavailableReason`, never zero.
 
-| Route (under `/v1/publications/:publicationId/automations`) | Permission           | What it does                                                                 |
-| ----------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------- |
-| `GET /`                                                     | `analytics.read`     | Automations, last changed first, with a cursor; counts by state              |
-| `GET /catalog`, `GET /options`                              | `publication.update` | Goals, triggers, limits and capabilities; choices for the editor             |
-| `POST /`                                                    | `publication.update` | New draft: `name`, optional `starterKey`. Needs `Idempotency-Key`            |
-| `GET /:id`, `PATCH /:id`                                    | `publication.update` | Graph, schedule, problems and email summaries; rename                        |
-| `PUT /:id/draft`                                            | `publication.update` | Save the graph                                                               |
-| `GET` and `PUT /:id/emails/:stepId`                         | `publication.update` | One email: save a `design`, or only `subject` and `preheader`                |
-| `POST /:id/emails/:stepId/copy`                             | `publication.update` | Fill the step from `source: { type, id }`. Needs `Idempotency-Key`           |
-| `POST /:id/preflight`                                       | `publication.update` | Check a draft before turning it on: `expectedRevision`, `intent`             |
-| `POST /:id/copy`                                            | `publication.update` | A separate automation with its own emails. Needs `Idempotency-Key`           |
+| Route (under `/v1/publications/:publicationId/automations`) | Permission                        | What it does                                                                 |
+| ----------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------- |
+| `GET /`                                                     | `analytics.read`                  | Automations, last changed first, with a cursor; counts by state              |
+| `GET /catalog`, `GET /options`                              | `publication.update`              | Goals, triggers, limits and capabilities; choices for the editor             |
+| `POST /`                                                    | `publication.update`              | New draft: `name`, optional `starterKey`. Needs `Idempotency-Key`            |
+| `GET /:id`, `PATCH /:id`                                    | `publication.update`              | Graph, schedule, problems, live version and email summaries; rename          |
+| `PUT /:id/draft`                                            | `publication.update`              | Save the graph                                                               |
+| `GET` and `PUT /:id/emails/:stepId`                         | `publication.update`              | One email: save a `design`, or only `subject` and `preheader`                |
+| `POST /:id/emails/:stepId/copy`                             | `publication.update`              | Fill the step from `source: { type, id }`. Needs `Idempotency-Key`           |
+| `POST /:id/preflight`                                       | `publication.update`              | Check a draft before turning it on: `expectedRevision`, `intent`             |
+| `POST /:id/activate`                                        | `publication.update` + `posts.publish` | Turn a ready automation on (`FUTURE` → 200, `INCLUDE_LAST_30_DAYS` → 202). Needs `Idempotency-Key` |
+| `GET /:id/operations/:operationId`                          | Original op permission (requester only) | Batch status, counts, skipped by reason and failure summary              |
+| `POST /:id/copy`                                            | `publication.update`              | A separate automation with its own emails. Needs `Idempotency-Key`           |
 
 - **Revisions.** Every edit sends `expectedRevision`, the automation's `revision` it was based on, and gets the new one back. A stale edit gets 409 `version_conflict` with `details.currentRevision`, and nothing is saved.
 - **Emails.** A save adds a row to `automation_email_revisions` and points the step at it. Rows are never changed: a database trigger refuses it. `source` says where the content came from and stays when the email is edited. The subject and preview text live in `design.email.root.props`. A graph may only use an `emailRevisionId` saved for the same step of the same automation; otherwise 422 `invalid_email_revision`.
 - **Drafts** may be unfinished: `issues` lists what is still missing, with `stepId` and `path`. An unknown step type, a duplicate step ID or an unsafe link is refused with 400 (`invalid_workflow`, `invalid_email`).
 - **Copy sources.** `SENT_EMAIL` (an ID from `/options?kind=sent_emails`), `TEMPLATE`, `STARTER` and `AUTOMATION_EMAIL` (an `emailRevisionId`). The copy is detached. `notices` in the answer says in plain words what was changed, such as preview text cut at 300 characters. A sent email must have reached at least one reader. It is rebuilt from the snapshot and layout that were sent, with the post's title, byline, date and pictures written in as normal blocks and without the "Read online" link. The first-name field becomes `{{first_name|fallback}}`, which `personalize` in `src/email/subscriber-mailer.ts` fills in. Buttons that led to the post lead to its current address: it is the same post, and the old domain may be gone. When the layout was not kept, the answer is 422 `source_unavailable`. The sent HTML is never returned.
 - **Paid posts.** A paid post is sent in two versions: `FULL` for paid readers and `OPENING` for free readers. Copying one needs `source.variant` to choose a version; without it the answer is 422 `variant_required`. The send's audience is not used to guess, because it doesn't record who got which version. Every other email, and a paid post sent before openings existed, has one version: `FULL` is the default and `OPENING` gets 422 `variant_unavailable`. Any other value gets 400 `validation_failed`. The email's `source` keeps `variant` and `paidPost`, also through edits and further copies, so a later check can warn before full paid content goes to free readers.
-- **`Idempotency-Key`** (1 to 200 characters, no spaces) belongs to one person and one operation. The same request again gets the first answer, even if the automation changed since. The same key with another request gets 409 `idempotency_mismatch`. A refused request leaves the key free. `runCommand` in `src/automations/automation-commands.ts` does this for any command.
+- **`Idempotency-Key`** (1 to 200 characters, no spaces) belongs to one person and one operation. The same request again gets the first answer, even if the automation changed since. The same key with another request gets 409 `idempotency_mismatch`. A refused request leaves the key free. `runCommand` in `src/automations/automation-commands.ts` reauthorizes active membership and the operation's permissions inside its transaction before returning a stored result or mismatch.
 - **An automation's copy** is off when the original was ever turned on, otherwise a draft. It has no history.
 
 ### Preflight
@@ -333,7 +335,84 @@ Errors look like `{"code":"version_conflict","message":"This automation changed 
 - **Links.** `syntax` is `valid`, `blank` or `unsafe`. `internal` is only for links to this publication's website: `valid`, `missing` (an issue, `internal_link_not_found`), or `unknown` when the database can't tell, such as a file. Under `/subscribe` only the pages the web app has are valid; addresses that only take a form, such as `/subscribe/unsubscribe`, are `missing`. The lists are in `workflow-links.service.ts`, and a test compares them with the web app. `reachability` is `unverified` for every web address: the API never opens one, so this must not be shown as "works". A link without a host, such as `/about` or `#top`, is an issue (`relative_link`), because in an email it would lead to the dashboard's address. A placeholder in the website or email address of a link, such as `https://{{company}}`, is an issue (`invalid_link`, `syntax` is `unsafe`), because the sent link would lead nowhere; in the rest of the address it is fine.
 - **Numbers** are for `SIGNUP` automations and `null` otherwise. `eligibleRecent` is the website signups of the last 30 days who are active, not on the do-not-send list and in the audience's segment. `alreadyWelcomed` of them have a welcome email that was sent, is being sent or failed. `estimatedMonthly` is website signups per 30 days over at most 90 days, whatever happened to them since; with a segment, those in it now. It is `null` with a reason (`no_signup_history`, `not_enough_history` for less than 30 days, `audience_incomplete`, `not_a_signup_automation`).
 - **Paid content.** `paid_content_for_free_readers` warns about an email copied from the full version of a paid post, unless only paying readers can reach it: right after `STARTS_PAYING` or the "yes" side of a paid check, with no wait in between.
-- **The confirmation** (`automation_confirmations`) belongs to one person, automation, revision and intent. It keeps the welcome email's switch and revision, a digest of the name, logo and address the emails were rendered with, and counts with SHA-256 digests of the recent signups and, when the welcome email is on, of the queued welcome emails: no names, addresses or IDs of readers. Activation must load it with `requireConfirmation` in `src/automations/automation-confirmations.ts`, inside its transaction and under its locks. That gives 404 `confirmation_not_found`, 409 `version_conflict`, or 409 `preflight_stale` with the new counts.
+- **The confirmation** (`automation_confirmations`) belongs to one person, automation, revision, live version and intent. It keeps the welcome email's switch and revision, a digest of the name, logo and address the emails were rendered with, a digest of the displayed active `SIGNUP` automations and their live versions (`otherSignupDigest`), and counts with SHA-256 digests of the recent signups and, when the welcome email is on, of the queued welcome emails: no names, addresses or IDs of readers. Preflight retries `RepeatableRead` serialization conflicts (`P2034` / `40001`) up to 3 times before returning 409 `preflight_stale`. Activation loads the confirmation with `requireConfirmation` in `src/automations/automation-confirmations.ts`, inside its transaction and under its locks. That gives 404 `confirmation_not_found`, 409 `version_conflict`, or 409 `preflight_stale` with the new counts or `otherSignupAutomations`.
+
+### Activation, signals and consent epochs
+
+`POST /:id/activate` requires both `publication.update` and `posts.publish` (rechecked inside `runCommand` before any replay/mismatch and again under lock), plus an `Idempotency-Key` header. Email designs are preloaded and validated in bounded batches (5 per batch) outside the exclusive lock; if preloaded revisions do not match the locked automation, activation returns `409 version_conflict` without loading designs under the lock. Inside the transaction, activation takes the blocking per-publication registry lock first and every subsequent row lock (`publications`, `publication_members`, `automations`, `domains`, `email_settings`, `websites`, `segments`, `tags`, `paid_plans`, `forms`, `posts`, `email_sends`, `automation_confirmations`, and queued `welcome_emails` under `REPLACE`) with `NOWAIT`. On lock contention (`55P03`) or deadlock/serialization (`40P01`/`P2034`), activation rolls back immediately (releasing the registry lock for signups and worker retries), retries briefly outside the transaction, and then returns `409 busy` (`"Something else is changing right now. Try again."`) with the `Idempotency-Key` still free. Account billing and subscriber limits (`emailsPaused`) are checked by readiness without an owner-level lock because they can change at any moment after activation and the milestone 4 sender rechecks them before every send. Expired confirmation cleanup uses `FOR UPDATE SKIP LOCKED` so it never deletes a confirmation currently locked by activation.
+
+Request (`welcomePolicy` is required when `SIGNUP` conflicts with an enabled legacy welcome email, and omitted otherwise):
+
+```json
+{
+  "expectedRevision": 12,
+  "confirmationId": "00000000-0000-4000-8000-000000000001",
+  "audience": "FUTURE",
+  "welcomePolicy": "REPLACE"
+}
+```
+
+Response (`200 OK` for `FUTURE`, `202 Accepted` for `INCLUDE_LAST_30_DAYS`): returns the updated automation view (`state: "ON"`, bumped `revision`, `liveVersion`, `hasUnpublishedChanges: false`, `firstActivatedAt`, `lastActivatedAt`, `allowedCommands`) together with the activation metadata (`batchId` is `null` for `FUTURE`, and the frozen batch UUID for `INCLUDE_LAST_30_DAYS`, preserved identically on replay):
+
+```json
+{
+  "id": "01900000-0000-7000-8000-000000000010",
+  "state": "ON",
+  "revision": 13,
+  "liveVersion": { "id": "01900000-0000-7000-8000-000000000020", "number": 1, "sourceRevision": 12, "trigger": { "type": "SIGNUP" }, "emailCount": 3, "publishedAt": "2026-12-28T20:00:00.000Z" },
+  "hasUnpublishedChanges": false,
+  "generation": { "id": "01900000-0000-7000-8000-000000000030", "number": 1, "openedAt": "2026-12-28T20:00:00.000Z" },
+  "audience": "INCLUDE_LAST_30_DAYS",
+  "welcomePolicy": "REPLACE",
+  "canceledWelcomes": 2,
+  "replacedQueuedIncluded": 1,
+  "batchId": "01900000-0000-7000-8000-000000000040"
+}
+```
+
+`GET /:id/operations/:operationId` returns requester-scoped batch progress and enforces the original operation's permissions (404 for another requester or publication, 403 if the requester lost permission):
+
+```json
+{
+  "id": "01900000-0000-7000-8000-000000000040",
+  "automationId": "01900000-0000-7000-8000-000000000010",
+  "versionId": "01900000-0000-7000-8000-000000000020",
+  "generationId": "01900000-0000-7000-8000-000000000030",
+  "generation": 1,
+  "kind": "BACKFILL_30D",
+  "status": "PENDING",
+  "total": 12,
+  "pending": 12,
+  "processed": 0,
+  "enrolled": 0,
+  "failed": 0,
+  "skipped": 0,
+  "skippedByReason": {},
+  "excludedAtActivation": { "already_welcomed": 28 },
+  "replacedQueuedIncluded": 1,
+  "failureSummary": null,
+  "lookbackStart": "2026-11-28T20:00:00.000Z",
+  "cutoffAt": "2026-12-28T20:00:00.000Z",
+  "createdAt": "2026-12-28T20:00:00.000Z",
+  "completedAt": null
+}
+```
+
+Errors:
+- `400 validation_failed` / `400 idempotency_key_required`
+- `403 forbidden` (role lacks `publication.update` or `posts.publish`, including demotion while waiting)
+- `404 publication_not_found` / `404 automation_not_found` / `404 confirmation_not_found` / `404 operation_not_found`
+- `409 version_conflict` (`details.currentRevision`), `409 already_on`, `409 busy` (`"Something else is changing right now. Try again."`), `409 preflight_stale` (expired/missing confirmation, changed live version, changed publication render inputs, changed active signup automations, or changed eligible 30-day IDs/epochs/welcome/queued snapshot or post-cutoff signups with updated `details`), `409 idempotency_mismatch`
+- `422 audience_not_allowed` (`INCLUDE_LAST_30_DAYS` is only for `SIGNUP` automations), `422 welcome_policy_required`, `422 welcome_conflict_absent`, `422 automation_not_ready` (`details.issues` from re-running `AutomationReadinessService.check` under lock)
+
+- **30-day backfill batches (`automation_batches` / `automation_batch_members`).** `INCLUDE_LAST_30_DAYS` is allowed for `SIGNUP` automations only. Preview and activation both use `confirmation.checkedAt` as the fixed cutoff (`[lookbackStart, checkedAt]`), while any eligible signup after `checkedAt` still returns `409 preflight_stale`. Under the exclusive registry lock (with a short `lock_timeout` so locked subscriber or welcome rows retry cleanly and return `409 busy` instead of timing out), activation runs one single-pass set-based insert into `automation_batch_members` that also computes and verifies the exact sort-free multiset digest (rolling back on any drift). Under `REPLACE`, `SENT`, `SENDING` and `FAILED` legacy welcomes are reported separately in `excludedAtActivation.already_welcomed` while eligible canceled `QUEUED` welcomes are included and counted in `replacedQueuedIncluded`. `total = pending + enrolled + skipped + failed` and `processed + pending = total` always hold; deleting the last `PENDING` member (single, bulk, or cascade) automatically transitions the batch to `COMPLETED`. Batches stay `PENDING` until milestone 4 adds the chunked admission worker.
+- **Before launch:** Backfill member insertion runs under the exclusive registry lock (measured for ~50,000 readers); for 200,000+ readers or live-traffic deployments, stage member inserts outside the lock and deploy the `automation_batch_members` foreign-key migration to `subscribers` at a quiet time.
+
+- **Immutable versions & generations.** Activation publishes an immutable `automation_versions` row (enforced by a database trigger; only `published_by_id` may be cleared) and opens a monotonic `automation_activation_generations` row (at most one open per automation, recording `welcome_policy`). No external or renderer calls run inside the activation transaction.
+- **Registry lock & cutover invariant.** `src/automations/automation-registry-lock.ts` takes a per-publication PostgreSQL transactional advisory lock (`automation-registry:<publicationId>`): **shared** before website signup routing (`SubscribersService.addFromWebsite`), before the legacy welcome worker's final `QUEUED -> SENDING` claim, and before any worker retry transitioning back to `QUEUED` (`WelcomeEmailsService`); and **exclusive** for activation (with a ~3 s `lock_timeout` bounded across retries before `409 busy`, then a 250 ms `lock_timeout` + `NOWAIT` row locks after acquiring it) and for all legacy welcome-setting writes (`PublicationsService`). The lock is never held during mail or renderer I/O. Canonical lock order: registry lock → `publications` (`FOR NO KEY UPDATE`) → `publication_members` → `automations` → `domains` → `email_settings` → `websites` → `segments` → `tags`/`paid_plans`/`forms`/`posts`/`email_sends` → `subscribers` → `do_not_send` → `welcome_emails` → `automation_batch_members` → `automation_batches` (`ORDER BY publication_id, id`).
+- **Legacy welcome cutover & web contract.** `REPLACE` uses shared transaction-aware logic (`disableLegacyWelcomeEmail` in `src/publications/publications.service.ts`) to disable `welcomeEmailEnabled`, bump `welcomeEmailRevision` (invalidating stale editors), keep saved content, and cancel only the exact confirmed `QUEUED` `welcome_emails` set (`SENT`, `SENDING`, `FAILED` stay untouched; a count mismatch rolls back with 409 `preflight_stale`). `BOTH` leaves the legacy welcome enabled. **Note for the web team:** while an open `SIGNUP` automation activated with `REPLACE` is live, turning the legacy welcome email back on via `PUT /welcome-email` or `PATCH /welcome-email` requires the caller's current `revision` (optional field in both schemas, from `GET /welcome-email/design`), otherwise the API returns `409 version_conflict` with `details.currentRevision`. Content-only edits (`enabled: false` or `PUT /welcome-email/design`) stay allowed, and when no open `REPLACE` signup automation exists, omitting `revision` behaves unchanged.
+- **`SIGNUP` signals.** `SubscribersService.addFromWebsite` calls `recordSignupSignals` in the same transaction only for genuinely new eligible website readers (not existing addresses, reactivations, imports, manual creates or suppressed attempts). Signals are written only for currently open `SIGNUP` generations, capture `generationId`, `generation`, `versionId` and `Subscriber.automationConsentEpoch`, and are unique per `(publicationId, eventKey, automationId)`. Nothing consumes them yet.
+- **Consent epoch.** `subscribers.automation_consent_epoch` defaults to `0` and is incremented by a database trigger on every transition away from `ACTIVE` (unsubscribe links, reader routes, bounces/complaints, suppression imports, segment bulk unsubscribe, raw SQL). Reactivation never decrements or restores it.
 
 ## External sharing references
 
