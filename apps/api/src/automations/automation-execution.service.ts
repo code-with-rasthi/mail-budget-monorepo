@@ -13,7 +13,8 @@ import { tierFor } from '../payments/reader-subscription-state.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { cancelOpenSteps, endRunsWithoutConsent } from './automation-reconciliation.js';
 import { forgetObservations, linkKey } from './automation-feedback.js';
-import { checkRun, DISPATCH_DISABLED, lockReader, type Reader } from './automation-runs.js';
+import { lockAutomationRegistryShared } from './automation-registry-lock.js';
+import { checkRun, DISPATCH_DISABLED, FENCED_FOR_UNDO, lockReader, type Reader } from './automation-runs.js';
 import { AUTOMATIONS_CLOCK } from './automations.service.js';
 import { computeWaitDueAt } from './workflow-schedule.js';
 import { validatePublishWorkflow } from './workflow-validation.js';
@@ -151,14 +152,16 @@ export class AutomationExecutionService implements OnModuleDestroy {
         SELECT d.id, row_number() OVER (PARTITION BY p.id ORDER BY d.next_run_at, d.id) AS turn, d.next_run_at
         FROM publications p
         CROSS JOIN LATERAL (
-          SELECT id, next_run_at FROM automation_enrollments
-          WHERE publication_id = p.id
-            AND status = 'RUNNING'::"AutomationEnrollmentStatus"
-            AND next_run_at <= ${now}
-            AND (leased_until IS NULL OR leased_until <= ${now})
-          ORDER BY next_run_at, id
+          SELECT e.id, e.next_run_at FROM automation_enrollments e
+          JOIN automation_activation_generations g ON g.id = e.generation_id
+          WHERE e.publication_id = p.id
+            AND e.status = 'RUNNING'::"AutomationEnrollmentStatus"
+            AND e.next_run_at <= ${now}
+            AND (e.leased_until IS NULL OR e.leased_until <= ${now})
+            AND (g.pending_cancel_until IS NULL OR g.pending_cancel_until <= ${now})
+          ORDER BY e.next_run_at, e.id
           LIMIT ${RUNS_PER_PASS}
-          FOR UPDATE SKIP LOCKED
+          FOR UPDATE OF e SKIP LOCKED
         ) d
       )
       UPDATE automation_enrollments e
@@ -210,6 +213,7 @@ export class AutomationExecutionService implements OnModuleDestroy {
 
   /** Runs one step. Returns the claim for the next one, or null when this run stops here for now. */
   private async step(tx: Tx, claim: Claim, keepLease: boolean, clock: () => Date): Promise<Claim | null> {
+    await lockAutomationRegistryShared(tx, claim.publicationId);
     const reader = await lockReader(tx, claim);
     const [locked] = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM automation_enrollments
@@ -223,7 +227,31 @@ export class AutomationExecutionService implements OnModuleDestroy {
     const now = clock(); // after any wait for the locks
 
     const { ended, timezone } = await checkRun(tx, claim, reader);
-    if (ended) return this.end(tx, claim, ended.status, ended.reason, now);
+    if (ended) {
+      const endedAt = ended.endedAt && ended.endedAt < now ? ended.endedAt : now;
+      if (ended.reason === FENCED_FOR_UNDO) {
+        const gen = await tx.automationActivationGeneration.findUnique({
+          where: { id: claim.generationId },
+          select: {
+            pendingCancelUntil: true,
+            canceledAt: true,
+            closedAt: true,
+            cancelReason: true,
+            automation: { select: { deletedAt: true } },
+          },
+        });
+        if (gen?.pendingCancelUntil && now < gen.pendingCancelUntil) {
+          await this.save(tx, claim, { leaseToken: null, leasedUntil: null, attempts: claim.attempts - 1 });
+          return null;
+        }
+        const finalReason = gen?.automation.deletedAt
+          ? 'automation_deleted'
+          : (gen?.cancelReason ?? 'generation_canceled');
+        const cancelAt = gen?.canceledAt ?? gen?.closedAt ?? gen?.automation.deletedAt ?? now;
+        return this.end(tx, claim, 'REMOVED', finalReason, now, cancelAt < now ? cancelAt : now);
+      }
+      return this.end(tx, claim, ended.status, ended.reason, now, endedAt);
+    }
     if (claim.currentStepId === null) return this.end(tx, claim, 'COMPLETED', 'completed', now);
     const version = await tx.automationVersion.findUniqueOrThrow({ where: { id: claim.versionId }, select: { graph: true } });
     const graph = version.graph as unknown as WorkflowGraph;
@@ -450,11 +478,12 @@ export class AutomationExecutionService implements OnModuleDestroy {
     status: Exclude<AutomationEnrollmentStatus, 'RUNNING'>,
     reason: string,
     now: Date,
+    endedAt = now,
   ): Promise<null> {
     const mine = await this.save(tx, claim, {
       status,
       reason,
-      endedAt: now,
+      endedAt,
       currentStepId: null,
       nextRunAt: null,
       holdReason: null,
