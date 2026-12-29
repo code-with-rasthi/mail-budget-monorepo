@@ -97,7 +97,7 @@ export function BodyImageInspector({
         </Disclosure>
       )}
       <Disclosure title="Layout" summary={style.padding + " px padding"}>
-        <SegmentedField label="Align" value={style.align}
+        <SegmentedField label="Alignment" value={style.align}
           options={[
             { value: "left", label: "Left", icon: "align-left" },
             { value: "center", label: "Center", icon: "align-center" },

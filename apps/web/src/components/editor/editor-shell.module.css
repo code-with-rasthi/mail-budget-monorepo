@@ -2049,9 +2049,28 @@ body:has(.shell) {
   margin-top: 15px;
 }
 .widgetFields {
+  --puck-field-font-size: var(--inspector-label-size);
+  --puck-field-radius: 6px;
+  --puck-field-color-text: var(--inspector-ink);
+  --puck-field-color-border: #e6e6e8;
+  --puck-field-color-border-focus: #f46b42;
+  --puck-field-color-bg-hover: #f7f7f9;
+  --puck-field-color-bg-active: #fdf0e9;
+  --puck-field-color-text-active: #dd542a;
+  --puck-field-array-add-color-icon: #dd542a;
+  --puck-field-space-surface-x: 8px;
+  --puck-field-space-surface-y: 8px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   font-size: var(--inspector-label-size);
+}
+.widgetFields * {
+  box-sizing: border-box;
+}
+.widgetFields > div,
+.plainFieldset {
+  min-width: 0;
 }
 .widgetFields input,
 .widgetFields select {
@@ -2060,6 +2079,26 @@ body:has(.shell) {
 }
 .widgetFields label {
   font-size: var(--inspector-label-size);
+}
+.plainFieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.fieldGroup {
+  --puck-field-border-width: 0px;
+  --puck-field-space-surface-x: 0px;
+  --puck-field-space-surface-y: 0px;
+}
+.fieldHeading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.fieldHeading > span {
+  color: var(--inspector-ink);
+  font-size: var(--inspector-label-size);
+  font-weight: 500;
 }
 .pageSettingsField {
   display: flex;

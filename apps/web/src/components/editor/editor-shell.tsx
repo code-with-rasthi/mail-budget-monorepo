@@ -43,6 +43,7 @@ import {
   SectionInsertionControl,
   sectionEditorOverrides,
 } from "./section-inserter";
+import { puckFields } from "./puck-fields";
 import { SectionLibrary } from "./section-library";
 import {
   WebsiteEnvironmentContext,
@@ -139,6 +140,7 @@ import { EmailArticleContext } from "@/content/email-context";
 import { localDraftsHref, publicationWebsiteHref, type PublicationEditorTarget } from "@/lib/editor-routes";
 
 const useEditorPuck = createUsePuck();
+const websiteEditorOverrides = { ...sectionEditorOverrides, ...puckFields };
 const websiteBlocks: EditorBlockOption[] = WEBSITE_BLOCKS.map((block) => ({
   ...block,
   slots: block.slots ?? [],
@@ -325,7 +327,7 @@ function DocumentEditor({
         }
         iframe={{ enabled: false }}
         dnd={{ enableDragHandle: false, behavior: "static" }}
-        overrides={sectionEditorOverrides}
+        overrides={websiteEditorOverrides}
         height="100dvh"
       >
         <EditorDragProvider>
@@ -1368,7 +1370,7 @@ function EditorInterface({
                         <EmailFormSettings props={signInForm} onChange={replaceProps} />
                       ) : selectedItem?.type === "Form" || selectedItem?.type === "SubscribeForm" ? (
                         <WebsiteFormInspector />
-                      ) : selectedItem?.type !== "Divider" && <Puck.Fields />}
+                      ) : selectedItem?.type !== "Divider" && <Puck.Fields wrapFields={false} />}
                     </>
                   ) : undefined
                 }

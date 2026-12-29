@@ -49,21 +49,6 @@
   grid-column: 1 / -1;
   min-height: 34px;
 }
-.toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--inspector-ink, #102b50);
-  font-size: var(--inspector-label-size, 12px);
-  line-height: 1.4;
-}
-.toggle input {
-  width: 15px;
-  height: 15px;
-  margin: 0;
-  flex-shrink: 0;
-  accent-color: #ef765b;
-}
 .override {
   display: grid;
   gap: 10px;
@@ -82,8 +67,7 @@
   cursor: pointer;
 }
 .iconChoice:focus-visible,
-.reset:focus-visible,
-.toggle input:focus-visible {
+.reset:focus-visible {
   outline: 2px solid #2674d2;
   outline-offset: 2px;
 }

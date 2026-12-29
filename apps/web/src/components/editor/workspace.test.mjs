@@ -8,7 +8,10 @@ import {
   defaultSignInModal, normalizeSignInModal, restoreBrowserSignInModal, saveSignInModal,
   signInModalFromHeader, signInModalWorkspaceKey, SIGN_IN_FORM,
 } from "./sign-in-modal-model.ts";
-import { readFileSync as readLogoipsumAsset } from "node:fs";
+import { readFileSync, readFileSync as readLogoipsumAsset } from "node:fs";
+import ts from "typescript";
+import { FIELDS_SHOWN_ELSEWHERE, isOnOff, switchedOn } from "./puck-field-values.ts";
+import { articleSourceOptions } from "../../puck/website/article-source.ts";
 import { logoipsumTemplate } from "../../puck/website/templates/logoipsum/template.ts";
 import { legacyLogoipsumArticle } from "../../puck/website/templates/logoipsum/article.ts";
 import {
@@ -2900,4 +2903,59 @@ test("a phone starts on the canvas and opens at most one panel over it", () => {
 test("wider screens keep the settings beside the canvas and their own side panel choice", () => {
   assert.deepEqual(openPanels(false, "none", true), { side: true, settings: true });
   assert.deepEqual(openPanels(false, "settings", false), { side: false, settings: true });
+});
+
+/** The settings a widget lists in the panel, read from its source because tests can't load .tsx. */
+function widgetFields(file) {
+  const source = ts.createSourceFile(file, readFileSync(new URL(file, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const found = [];
+  const text = (node) => (ts.isStringLiteral(node) ? node.text : undefined);
+  (function visit(node, inList) {
+    if (ts.isPropertyAssignment(node) && ts.isObjectLiteralExpression(node.initializer)) {
+      const name = node.name.getText(source);
+      const own = Object.fromEntries(node.initializer.properties.filter(ts.isPropertyAssignment)
+        .map((property) => [property.name.getText(source), text(property.initializer)]));
+      if (["text", "textarea", "number", "select", "radio", "array", "object"].includes(own.type))
+        if (inList || !FIELDS_SHOWN_ELSEWHERE.includes(name)) found.push({ name: `${file} ${name}`, label: own.label });
+      if (name === "arrayFields" || name === "objectFields") inList = true;
+    }
+    ts.forEachChild(node, (child) => visit(child, inList));
+  })(source, false);
+  return found;
+}
+
+test("every widget setting has a plain label", () => {
+  const files = ["config", "builder-config", "testimonials", "team-carousel"].map((file) => `../../puck/website/${file}.tsx`);
+  for (const file of files)
+    assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), "utf8"), /<(input|select|textarea)\s+aria-label/,
+      `${file} has a setting whose label can't be seen`);
+  const fields = files.flatMap(widgetFields);
+  assert.ok(fields.length > 80, `only ${fields.length} settings found`);
+  for (const { name, label } of fields) {
+    assert.match(label ?? "", /^[A-Z]/, `${name} shows its code name`);
+    assert.doesNotMatch(label, /colour|radius|demo|dummy|\(px\)|\(ms\)/i, name);
+  }
+});
+
+test("on/off settings are switches that show what the widget does", () => {
+  assert.equal(isOnOff([{ value: true }, { value: false }]), true);
+  assert.equal(isOnOff([{ value: 400 }, { value: 700 }]), false);
+  const defaults = { showDate: true, archive: { showSearch: true }, settings: { infinite: false } };
+  // Older pages have no value for a newer setting.
+  assert.equal(switchedOn(undefined, defaults, "showDate"), true);
+  assert.equal(switchedOn(undefined, defaults, "archive.showSearch"), true);
+  assert.equal(switchedOn(undefined, defaults, "settings.infinite"), false);
+  assert.equal(switchedOn(false, defaults, "archive.showSearch"), false);
+  assert.equal(switchedOn(undefined, undefined, "missing.setting"), false);
+  const panel = readFileSync(new URL("./style-inspector.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(panel, /"(Enabled|Disabled|Shown|Hidden)", "(Enabled|Disabled|Shown|Hidden)"/);
+});
+
+test("sample articles are offered only where a page already uses them", () => {
+  assert.deepEqual(articleSourceOptions().map(({ label }) => label), ["Your articles"]);
+  assert.deepEqual(articleSourceOptions("publication").map(({ label }) => label), ["Your articles"]);
+  for (const source of ["shared-demo", "demo", "placeholder"])
+    assert.deepEqual(articleSourceOptions(source), [
+      { label: "Your articles", value: "publication" }, { label: "Sample articles", value: source },
+    ]);
 });

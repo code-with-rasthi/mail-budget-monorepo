@@ -103,21 +103,23 @@ export function Disclosure({
 type NumberInputProps = {
   id?: string;
   label: string;
-  value: number;
+  value?: number;
   min: number;
   max: number;
   step?: number;
+  placeholder?: string;
   onChange: (value: number) => void;
 };
 
-export function NumberInput({ id, label, value, min, max, step = 1, onChange }: NumberInputProps) {
+export function NumberInput({ id, label, value, min, max, step = 1, placeholder, onChange }: NumberInputProps) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
     <input
       id={id}
       type="number"
       aria-label={label}
-      value={draft ?? value}
+      value={draft ?? value ?? ""}
+      placeholder={placeholder}
       min={min}
       max={max}
       step={step}
@@ -157,14 +159,16 @@ export function Numeric({
   min = 0,
   max = 4000,
   step = 1,
+  placeholder,
 }: {
   label: string;
-  value: number;
+  value?: number;
   onChange: (value: number) => void;
   unit?: string;
   min?: number;
   max?: number;
   step?: number;
+  placeholder?: string;
 }) {
   return (
     <label className={styles.fieldRow}>
@@ -176,6 +180,7 @@ export function Numeric({
           min={min}
           max={max}
           step={step}
+          placeholder={placeholder}
           onChange={onChange}
         />
         {unit && <span>{unit}</span>}
@@ -211,6 +216,22 @@ export function SelectField({
           )}
         </select>
       </span>
+    </label>
+  );
+}
+
+export function SwitchField({ label, checked, onChange }: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className={styles.fieldRow}>
+      <span>{label}</span>
+      {/* Puck holds a focused field at what was typed. A switch has no draft, so Undo shows at once. */}
+      <input type="checkbox" role="switch" aria-label={label} className={styles.inspectorSwitch}
+        checked={checked} onFocus={(event) => event.stopPropagation()}
+        onChange={(event) => onChange(event.target.checked)} />
     </label>
   );
 }
@@ -330,6 +351,13 @@ export function DividerLabelControls({ value, onChange }: { value: string; onCha
   );
 }
 
+const cornerLabels = {
+  TopLeft: "Top left corner",
+  TopRight: "Top right corner",
+  BottomLeft: "Bottom left corner",
+  BottomRight: "Bottom right corner",
+} as const;
+
 const imageShapes = [
   { label: "Wide, 16:9", ratio: 16 / 9 },
   { label: "Landscape, 4:3", ratio: 4 / 3 },
@@ -439,7 +467,7 @@ function PrimaryLayoutAlignment({
   const { alignItems, justifyItems } = layoutAlignment(value);
   return (
     <SegmentedField
-      label="Align"
+      label="Alignment"
       value={(grid ? justifyItems : alignItems).replace("flex-", "")}
       options={
         row
@@ -469,17 +497,20 @@ export function TextField({
   label,
   value,
   placeholder,
+  multiline,
   onChange,
 }: {
   label: string;
   value: string;
   placeholder?: string;
+  multiline?: boolean;
   onChange: (value: string) => void;
 }) {
+  const Input = multiline ? "textarea" : "input";
   return (
     <label className={styles.stackedField}>
       <span>{label}</span>
-      <input
+      <Input
         value={value}
         placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
@@ -658,7 +689,7 @@ function InspectorPanel({
     <>
       {has("horizontalAlign") && (
         <SegmentedField
-          label="Align"
+          label="Alignment"
           value={value.align}
           options={[
             { value: "left", label: "Left", icon: "align-left" },
@@ -670,7 +701,7 @@ function InspectorPanel({
       )}
       {has("verticalAlign") && (
         <SegmentedField
-          label="Vertical align"
+          label="Vertical alignment"
           value={value.verticalAlign}
           options={[
             { value: "top", label: "Top", icon: "align-top" },
@@ -775,18 +806,9 @@ function InspectorPanel({
           value={buttonDestination?.value ?? { href: value.url ?? "" }}
           onSave={buttonDestination?.onSave ?? (({ href }) => onChange({ url: href }))} />
         {!email && content?.icon !== undefined && onContentChange && (
-          <label className={styles.fieldRow}>
-            <span>Show arrow</span>
-            <input
-              type="checkbox"
-              role="switch"
-              className={styles.inspectorSwitch}
-              checked={content.icon.startsWith("arrow-") || content.icon === "chevron-right"}
-              onChange={(event) =>
-                onContentChange({ icon: event.target.checked ? "arrow-right" : "none" })
-              }
-            />
-          </label>
+          <SwitchField label="Show arrow"
+            checked={content.icon.startsWith("arrow-") || content.icon === "chevron-right"}
+            onChange={(arrow) => onContentChange({ icon: arrow ? "arrow-right" : "none" })} />
         )}
       </Disclosure>
     ),
@@ -903,8 +925,8 @@ function InspectorPanel({
               disabled={email}
               onChange={(event) => onChange({ fontUnit: event.target.value })}
             >
-              <option>Px</option>
-              {!email && <option>Rem</option>}
+              <option value="Px">px</option>
+              {!email && <option value="Rem">rem</option>}
             </select>
           </div>
         </div>
@@ -939,7 +961,7 @@ function InspectorPanel({
           min={email ? -2 : -10}
           max={email ? 8 : 30}
           step={0.1}
-          unit="Px"
+          unit="px"
           onChange={(letterSpacing) => onChange({ letterSpacing })}
         />
       </Disclosure>
@@ -954,19 +976,15 @@ function InspectorPanel({
       >
         {has("fluidText") && (
           <>
-            <SelectField
-              label="Fluid text"
-              value={value.fluidText ? "Enabled" : "Disabled"}
-              options={["Enabled", "Disabled"]}
-              onChange={(next) => onChange({ fluidText: next === "Enabled" })}
-            />
+            <SwitchField label="Fluid text" checked={!!value.fluidText}
+              onChange={(fluidText) => onChange({ fluidText })} />
             {value.fluidText && (
               <Numeric
                 label="Minimum font size"
                 value={value.minFontSize || 24}
                 min={8}
                 max={160}
-                unit="Px"
+                unit="px"
                 onChange={(minFontSize) => onChange({ minFontSize })}
               />
             )}
@@ -975,12 +993,8 @@ function InspectorPanel({
         {!email &&
           ["Heading", "Text", "RichText", "ArticleTitle", "ArticleExcerpt"].includes(blockType) && (
             <>
-              <SelectField
-                label="Text gradient"
-                value={value.textGradient ? "Enabled" : "Disabled"}
-                options={["Disabled", "Enabled"]}
-                onChange={(next) => onChange({ textGradient: next === "Enabled" })}
-              />
+              <SwitchField label="Text gradient" checked={!!value.textGradient}
+                onChange={(textGradient) => onChange({ textGradient })} />
               {value.textGradient && (
                 <>
                   <ColorField
@@ -1049,7 +1063,7 @@ function InspectorPanel({
           <RangeField
             label="Gap"
             value={value.gap}
-            unit="Px"
+            unit="px"
             max={email ? 60 : 120}
             onChange={(gap) => onChange({ gap })}
           />
@@ -1164,10 +1178,10 @@ function InspectorPanel({
             <ColorField
               label={
                 getBackgroundType(value) === "image"
-                  ? "Fallback colour"
+                  ? "Fallback color"
                   : gradient
                     ? "From"
-                    : "Background colour"
+                    : "Background color"
               }
               value={value.background}
               allowTransparent
@@ -1288,7 +1302,7 @@ function InspectorPanel({
           <Numeric
             label="Max width"
             value={value.maxWidth || 0}
-            unit="Px"
+            unit="px"
             onChange={(maxWidth) => onChange({ maxWidth })}
           />
         )}
@@ -1296,17 +1310,12 @@ function InspectorPanel({
           <Numeric
             label="Minimum height"
             value={value.minHeight || 0}
-            unit="Px"
+            unit="px"
             onChange={(minHeight) => onChange({ minHeight })}
           />
         )}
         {has("clip") && (
-          <SelectField
-            label="Clip overflow"
-            value={value.clip ? "Enabled" : "Disabled"}
-            options={["Enabled", "Disabled"]}
-            onChange={(next) => onChange({ clip: next === "Enabled" })}
-          />
+          <SwitchField label="Clip overflow" checked={!!value.clip} onChange={(clip) => onChange({ clip })} />
         )}
       </Disclosure>
     ),
@@ -1320,9 +1329,9 @@ function InspectorPanel({
         <BorderWidthControl value={value} onChange={onChange} />
         {has("radius") && !has("imageFit") && !emailImageCorners && !has("button") && (
           <Numeric
-            label="Radius"
+            label="Corners"
             value={value.radius}
-            unit="Px"
+            unit="px"
             max={email ? 40 : 120}
             onChange={(radius) => onChange({ radius })}
           />
@@ -1339,13 +1348,8 @@ function InspectorPanel({
                 ? "hideTablet"
                 : "hideMobile";
           return (
-            <SelectField
-              key={device}
-              label={`Hide on ${device}`}
-              value={responsive.raw?.[key] ? "Enabled" : "Disabled"}
-              options={["Enabled", "Disabled"]}
-              onChange={(next) => responsive.write?.({ [key]: next === "Enabled" })}
-            />
+            <SwitchField key={device} label={`Hide on ${device}`} checked={!!responsive.raw?.[key]}
+              onChange={(hidden) => responsive.write?.({ [key]: hidden })} />
           );
         })}
         <p className={styles.fieldHint}>
@@ -1395,20 +1399,12 @@ function InspectorPanel({
     websiteLayout: !email && (has("sharedWidth") || has("outerGutter")) && (
       <Disclosure title="Website layout">
         {has("sharedWidth") && (
-          <SelectField
-            label="Shared content width"
-            value={value.contentWidth ? "Enabled" : "Disabled"}
-            options={["Enabled", "Disabled"]}
-            onChange={(next) => onChange({ contentWidth: next === "Enabled" })}
-          />
+          <SwitchField label="Shared content width" checked={!!value.contentWidth}
+            onChange={(contentWidth) => onChange({ contentWidth })} />
         )}
         {has("outerGutter") && !value.contentWidth && (
-          <SelectField
-            label="Outer gutter"
-            value={value.outerGutter ? "Enabled" : "Disabled"}
-            options={["Enabled", "Disabled"]}
-            onChange={(next) => onChange({ outerGutter: next === "Enabled" })}
-          />
+          <SwitchField label="Outer gutter" checked={!!value.outerGutter}
+            onChange={(outerGutter) => onChange({ outerGutter })} />
         )}
       </Disclosure>
     ),
@@ -1483,7 +1479,7 @@ function InspectorPanel({
           label="Backdrop blur"
           value={value.blur || 0}
           max={40}
-          unit="Px"
+          unit="px"
           onChange={(blur) => onChange({ blur })}
         />
         {(["TopLeft", "TopRight", "BottomLeft", "BottomRight"] as const).map((corner) => {
@@ -1492,10 +1488,10 @@ function InspectorPanel({
           return (
             <Numeric
               key={corner}
-              label={`Radius ${corner}`}
+              label={cornerLabels[corner]}
               value={value[key] ?? value.radius}
               max={120}
-              unit="Px"
+              unit="px"
               onChange={(next) => onChange({ [key]: next })}
             />
           );
@@ -1504,12 +1500,8 @@ function InspectorPanel({
     ),
     logo: has("footerLogoWidth") && (
       <Disclosure title="Publication logo" initialOpen>
-        <SelectField
-          label="Publication logo"
-          value={value.footerLogoHidden ? "Hidden" : "Shown"}
-          options={["Shown", "Hidden"]}
-          onChange={(next) => onChange({ footerLogoHidden: next === "Hidden" })}
-        />
+        <SwitchField label="Show logo" checked={!value.footerLogoHidden}
+          onChange={(shown) => onChange({ footerLogoHidden: !shown })} />
         {!value.footerLogoHidden && (
           <Numeric
             label="Logo width"

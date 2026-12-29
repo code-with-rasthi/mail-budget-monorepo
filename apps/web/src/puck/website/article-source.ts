@@ -44,6 +44,12 @@ export function articlesForSource(
 const isSampleSource = (source: ArticleDataSource | undefined) =>
   source !== undefined && source !== "publication";
 
+/** Sample articles are for building templates, so a section offers them only while it uses them. */
+export const articleSourceOptions = (source?: ArticleDataSource) => [
+  { label: "Your articles", value: "publication" },
+  ...(source && isSampleSource(source) ? [{ label: "Sample articles", value: source }] : []),
+];
+
 /**
  * The posts a section shows. Templates point their sections at sample articles so previews look
  * full. With `ownPosts` (a published site, or a publication's editor once it has posts) those
