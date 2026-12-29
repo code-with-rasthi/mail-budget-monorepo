@@ -5,8 +5,12 @@ import {
   isPaymentProblemUnresolved,
   paymentProblemSignalEvent,
   paymentTierTransitions,
+  samePaymentStates,
   sameSubscriptionState,
+  withSameMillisecondRetry,
+  type StoredPaymentSnapshot,
 } from './payment-problem.js';
+import type { PaymentState } from './reader-payment-state.js';
 import type { SubscriptionState } from './reader-subscription-state.js';
 
 const PLAN_A = '01900000-0000-7000-8000-00000000000a';
@@ -135,6 +139,38 @@ describe('paymentTierTransitions', () => {
       ),
     ).toEqual([{ triggerType: 'STOPS_PAYING', planId: null }]);
   });
+
+  it('uses only the accepted non-null planId for selected-plan signals when provided', () => {
+    // Plan deleted between snapshot and update on INCOMPLETE -> ACTIVE: any-plan fires, selected-plan does not.
+    expect(
+      paymentTierTransitions(
+        [{ planId: PLAN_A, status: 'INCOMPLETE' }],
+        [{ planId: null, status: 'ACTIVE' }],
+        null,
+      ),
+    ).toEqual([{ triggerType: 'STARTS_PAYING', planId: null }]);
+
+    // Plan deleted between snapshot and update on ACTIVE -> ACTIVE: neither any-plan nor selected-plan fires.
+    expect(
+      paymentTierTransitions(
+        [{ planId: PLAN_A, status: 'ACTIVE' }],
+        [{ planId: null, status: 'ACTIVE' }],
+        null,
+      ),
+    ).toEqual([]);
+
+    // Accepted non-null planId still emits both any-plan and selected-plan transitions.
+    expect(
+      paymentTierTransitions(
+        [{ planId: PLAN_A, status: 'ACTIVE' }],
+        [{ planId: PLAN_A, status: 'CANCELED' }],
+        PLAN_A,
+      ),
+    ).toEqual([
+      { triggerType: 'STOPS_PAYING', planId: null },
+      { triggerType: 'STOPS_PAYING', planId: PLAN_A },
+    ]);
+  });
 });
 
 describe('payment problem helpers', () => {
@@ -198,5 +234,52 @@ describe('payment problem helpers', () => {
     expect(sameSubscriptionState(base, { ...base, status: 'CANCELED' })).toBe(false);
     expect(sameSubscriptionState(base, { ...base, cancelAtPeriodEnd: true })).toBe(false);
     expect(sameSubscriptionState(base, { ...base, endedAt: new Date('2026-06-15T00:00:00Z') })).toBe(false);
+  });
+
+  it('compares stored and incoming invoice snapshots for same-millisecond tie detection', () => {
+    const baseStored: StoredPaymentSnapshot = {
+      stripeInvoiceId: 'in_1',
+      status: 'OPEN',
+      amountCents: 1200,
+      refundedCents: 0,
+      currency: 'USD',
+      periodStart: new Date('2026-06-01T00:00:00Z'),
+      periodEnd: new Date('2026-07-01T00:00:00Z'),
+      attemptCount: 1,
+      nextAttemptAt: new Date('2026-06-03T00:00:00Z'),
+      invoicedAt: new Date('2026-06-01T00:00:00Z'),
+      paidAt: null,
+    };
+    const baseIncoming: PaymentState = { ...baseStored, billingPeriod: 'MONTHLY' };
+
+    expect(samePaymentStates([baseStored], [baseIncoming])).toBe(true);
+    expect(samePaymentStates([baseStored], [{ ...baseIncoming, attemptCount: 2 }])).toBe(false);
+    expect(samePaymentStates([baseStored], [{ ...baseIncoming, status: 'PAID' }])).toBe(false);
+    expect(samePaymentStates([baseStored], [])).toBe(false);
+    expect(samePaymentStates([], [baseIncoming])).toBe(false);
+    // $0 or never-seen VOID invoices are never inserted, so they do not differ from empty state.
+    expect(samePaymentStates([], [{ ...baseIncoming, amountCents: 0 }])).toBe(true);
+    expect(samePaymentStates([], [{ ...baseIncoming, status: 'VOID' }])).toBe(true);
+  });
+
+  it('retries same-millisecond ties up to 3 times and throws a retryable 503 when retries run out', async () => {
+    let calls = 0;
+    await withSameMillisecondRetry(async () => {
+      calls += 1;
+      return calls < 4 ? 'retry' : 'done';
+    });
+    expect(calls).toBe(4);
+
+    let failCalls = 0;
+    await expect(
+      withSameMillisecondRetry(async () => {
+        failCalls += 1;
+        return 'retry';
+      }),
+    ).rejects.toMatchObject({
+      status: 503,
+      response: { code: 'stripe_sync_conflict' },
+    });
+    expect(failCalls).toBe(4);
   });
 });

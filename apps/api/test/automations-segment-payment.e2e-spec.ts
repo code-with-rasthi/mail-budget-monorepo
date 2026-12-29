@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { INestApplication } from '@nestjs/common';
+import { readFileSync } from 'node:fs';
+import { HttpException, INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { ThrottlerGuard } from '@nestjs/throttler';
@@ -71,6 +72,8 @@ class FakeStripe extends StripeGateway {
   charges = new Map<string, ChargeFacts[]>();
   whileReading: (() => Promise<void>) | null = null;
   whileReadingPayments: (() => Promise<void>) | null = null;
+  readSubscriptionCalls = 0;
+  readPaymentsCalls = 0;
 
   constructor() {
     super({
@@ -122,6 +125,7 @@ class FakeStripe extends StripeGateway {
     }
   }
   override async readSubscription(account: string, id: string) {
+    this.readSubscriptionCalls += 1;
     const found = this.subscriptions.get(id);
     const answer = found?.account === account ? { ...found, state: { ...found.state } } : null;
     const hook = this.whileReading;
@@ -130,6 +134,7 @@ class FakeStripe extends StripeGateway {
     return answer;
   }
   override async readPayments(account: string, id: string) {
+    this.readPaymentsCalls += 1;
     const found = this.subscriptions.get(id);
     const answer =
       found?.account === account
@@ -244,6 +249,13 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
       } as unknown as ConfigService<Env, true>,
       () => new Date(),
     );
+
+  const drainAdmission = async () => {
+    const worker = admissionWorker();
+    for (let i = 0; i < 10; i += 1) {
+      if ((await worker.runPass()) === 0) break;
+    }
+  };
 
   const executionWorker = () =>
     new AutomationExecutionService(
@@ -745,7 +757,7 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
           stripeAccountId,
         },
       });
-      const subId = `sub_trial_${++seq}`;
+      const subId = `sub_${runId}_trial_${++seq}`;
       const state = subState({ status: 'TRIALING', trialEndsAt: FUTURE_END });
       stripe.subscriptions.set(subId, { account: stripeAccountId, checkoutId: checkout.id, state });
 
@@ -848,7 +860,7 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
             stripeAccountId,
           },
         });
-        const id = `sub_ov_${++seq}`;
+        const id = `sub_${runId}_ov_${++seq}`;
         const st = subState({ status });
         stripe.subscriptions.set(id, { account: stripeAccountId, checkoutId: checkout.id, state: st });
         await readerSubs.sync(stripeAccountId, id);
@@ -934,7 +946,7 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
           stripeAccountId,
         },
       });
-      const subId = `sub_rb_${++seq}`;
+      const subId = `sub_${runId}_rb_${++seq}`;
       stripe.subscriptions.set(subId, {
         account: stripeAccountId,
         checkoutId: subCheckout.id,
@@ -1031,14 +1043,14 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
           stripeAccountId,
         },
       });
-      const paySubId = `sub_rbpay_${++seq}`;
+      const paySubId = `sub_${runId}_rbpay_${++seq}`;
       stripe.subscriptions.set(paySubId, {
         account: stripeAccountId,
         checkoutId: payCheckout.id,
         state: subState({ status: 'PAST_DUE' }),
       });
       await readerSubs.sync(stripeAccountId, paySubId);
-      const invId = `in_rbpay_${++seq}`;
+      const invId = `in_${runId}_rbpay_${++seq}`;
       stripe.setInvoice(paySubId, { id: invId, status: 'open', attempt_count: 1 });
 
       const trigPay = `rb_pay_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
@@ -1095,7 +1107,7 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
           stripeAccountId,
         },
       });
-      const subId = `sub_tie_${++seq}`;
+      const subId = `sub_${runId}_tie_${++seq}`;
       const st = subState({ status: 'ACTIVE' });
       stripe.subscriptions.set(subId, { account: stripeAccountId, checkoutId: checkout.id, state: st });
 
@@ -1112,11 +1124,13 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
       });
       expect(startSig.occurredAt.getTime()).toBeGreaterThan(createdSub.checkedAt.getTime());
 
-      // 2. Same-millisecond tie: Call 1 reads ACTIVE at T, pauses; Call 2 reads CANCELED at identical T and commits first.
-      // Call 1 must NOT overwrite CANCELED with ACTIVE; it re-reads Stripe and sees CANCELED.
+      // 2a. Same-millisecond tie (newer commits first): Call 1 reads ACTIVE at T, pauses;
+      // Call 2 reads CANCELED at identical T and commits first. Call 1 must NOT overwrite
+      // CANCELED with ACTIVE; it re-reads Stripe and advances checkedAt.
       const tiedAt = new Date(createdSub.checkedAt.getTime() + 100);
       const afterTie = new Date(tiedAt.getTime() + 1);
       const timestamps = [tiedAt, tiedAt, afterTie];
+      const readsBeforeNewerFirst = stripe.readSubscriptionCalls;
       const nowSpy = vi
         .spyOn(readerSubs as unknown as { now(): Date }, 'now')
         .mockImplementation(() => timestamps.shift() ?? new Date(afterTie.getTime() + 10));
@@ -1135,6 +1149,8 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
       const afterTieSub = await prisma.readerSubscription.findUniqueOrThrow({
         where: { stripeSubscriptionId: subId },
       });
+      expect(stripe.readSubscriptionCalls - readsBeforeNewerFirst).toBe(3);
+      expect(afterTieSub.checkedAt.getTime()).toBe(afterTie.getTime());
       expect(afterTieSub.status).toBe('CANCELED');
       expect((await prisma.subscriber.findUniqueOrThrow({ where: { id: r.id } })).tier).toBe('FREE');
       // Still only 1 STARTS_PAYING signal (the stale same-ms ACTIVE read did NOT overwrite or re-fire).
@@ -1149,7 +1165,190 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
         }),
       ).toBe(1);
 
-      // 3. Single entitlement snapshot: deleting a PaidPlan mid-sync (setting reader_subscriptions.plan_id = NULL)
+      // 2b. Same-millisecond tie (older commits first): Call 1 reads newer CANCELED at T,
+      // pauses; an older ACTIVE read commits first at identical T. Call 1 must re-read Stripe,
+      // advance checkedAt, save CANCELED and fire STOPS_PAYING.
+      const rOlder = await mkSubscriber(pubA);
+      const olderCheckout = await prisma.readerCheckout.create({
+        data: {
+          publicationId: pubA,
+          subscriberId: rOlder.id,
+          planId: plan.id,
+          planName: plan.name,
+          billingPeriod: 'MONTHLY',
+          priceCents: 1200,
+          currency: 'USD',
+          trialDays: 0,
+          stripeAccountId,
+        },
+      });
+      const olderSubId = `sub_${runId}_tie_old_${++seq}`;
+      const olderState = subState({ status: 'TRIALING' });
+      stripe.subscriptions.set(olderSubId, {
+        account: stripeAccountId,
+        checkoutId: olderCheckout.id,
+        state: olderState,
+      });
+      await readerSubs.sync(stripeAccountId, olderSubId);
+      const initialOlderSub = await prisma.readerSubscription.findUniqueOrThrow({
+        where: { stripeSubscriptionId: olderSubId },
+      });
+
+      const tiedOlderAt = new Date(initialOlderSub.checkedAt.getTime() + 100);
+      const afterOlderTie = new Date(tiedOlderAt.getTime() + 1);
+      const olderTimestamps = [tiedOlderAt, tiedOlderAt, afterOlderTie];
+      const readsBeforeOlderFirst = stripe.readSubscriptionCalls;
+      const olderNowSpy = vi
+        .spyOn(readerSubs as unknown as { now(): Date }, 'now')
+        .mockImplementation(() => olderTimestamps.shift() ?? new Date(afterOlderTie.getTime() + 10));
+
+      try {
+        olderState.status = 'CANCELED';
+        olderState.endedAt = tiedOlderAt;
+        stripe.whileReading = async () => {
+          // Simulate an older ACTIVE snapshot committing at the exact same millisecond first.
+          olderState.status = 'ACTIVE';
+          olderState.endedAt = null;
+          await readerSubs.sync(stripeAccountId, olderSubId);
+          // Restore Stripe's real current state so the re-read sees CANCELED.
+          olderState.status = 'CANCELED';
+          olderState.endedAt = tiedOlderAt;
+        };
+        await readerSubs.sync(stripeAccountId, olderSubId);
+      } finally {
+        olderNowSpy.mockRestore();
+      }
+
+      const subAfterOlderTie = await prisma.readerSubscription.findUniqueOrThrow({
+        where: { stripeSubscriptionId: olderSubId },
+      });
+      expect(stripe.readSubscriptionCalls - readsBeforeOlderFirst).toBe(3);
+      expect(subAfterOlderTie.checkedAt.getTime()).toBe(afterOlderTie.getTime());
+      expect(subAfterOlderTie.status).toBe('CANCELED');
+      expect((await prisma.subscriber.findUniqueOrThrow({ where: { id: rOlder.id } })).tier).toBe('FREE');
+      expect(
+        await prisma.automationSignal.count({
+          where: { automationId: stopsPlan.automationId, subscriberId: rOlder.id },
+        }),
+      ).toBe(1);
+
+      // 2c. Exhausted subscription same-ms tie retries throw a retryable 503 stripe_sync_conflict.
+      const readsBeforeSubExhaust = stripe.readSubscriptionCalls;
+      const pinnedSubSpy = vi
+        .spyOn(readerSubs as unknown as { now(): Date }, 'now')
+        .mockReturnValue(subAfterOlderTie.checkedAt);
+      try {
+        olderState.status = 'ACTIVE';
+        olderState.endedAt = null;
+        let subErr: unknown;
+        try {
+          await readerSubs.sync(stripeAccountId, olderSubId);
+        } catch (err) {
+          subErr = err;
+        }
+        expect(subErr).toBeInstanceOf(HttpException);
+        expect((subErr as HttpException).getStatus()).toBe(503);
+        expect((subErr as HttpException).getResponse()).toMatchObject({
+          code: 'stripe_sync_conflict',
+        });
+      } finally {
+        pinnedSubSpy.mockRestore();
+      }
+      expect(stripe.readSubscriptionCalls - readsBeforeSubExhaust).toBe(4);
+      expect(
+        (await prisma.readerSubscription.findUniqueOrThrow({
+          where: { stripeSubscriptionId: olderSubId },
+        })).status,
+      ).toBe('CANCELED');
+
+      // 3a. Mid-sync plan deletion on INCOMPLETE -> ACTIVE: any-plan STARTS_PAYING fires,
+      // selected-plan STARTS_PAYING for the deleted plan does NOT fire.
+      const planDelStart = await mkPlan(pubA, `DelStartPlan ${++seq}`);
+      const startsDelPlan = await activateDirect(pubA, {
+        type: 'STARTS_PAYING',
+        planId: planDelStart.id,
+      });
+      const rDelStart = await mkSubscriber(pubA);
+      const delStartCheckout = await prisma.readerCheckout.create({
+        data: {
+          publicationId: pubA,
+          subscriberId: rDelStart.id,
+          planId: planDelStart.id,
+          planName: planDelStart.name,
+          billingPeriod: 'MONTHLY',
+          priceCents: 1200,
+          currency: 'USD',
+          trialDays: 0,
+          stripeAccountId,
+        },
+      });
+      const delStartSubId = `sub_${runId}_pdel_start_${++seq}`;
+      const delStartState = subState({ status: 'INCOMPLETE' });
+      stripe.subscriptions.set(delStartSubId, {
+        account: stripeAccountId,
+        checkoutId: delStartCheckout.id,
+        state: delStartState,
+      });
+      await readerSubs.sync(stripeAccountId, delStartSubId);
+      await sleep(5);
+
+      // Delete the plan on a separate connection right after beforeSubs snapshot, before the update.
+      const realTransaction = prisma.$transaction.bind(prisma);
+      let deletedDuringStart = false;
+      const startTxSpy = vi
+        .spyOn(prisma, '$transaction')
+        .mockImplementation(((fn: unknown, opts?: unknown) => {
+          if (typeof fn !== 'function' || deletedDuringStart) {
+            return (realTransaction as (...args: unknown[]) => unknown)(fn, opts);
+          }
+          return (realTransaction as (...args: unknown[]) => unknown)(async (tx: Prisma.TransactionClient) => {
+            const origFindMany = tx.readerSubscription.findMany.bind(tx.readerSubscription);
+            const wrappedTx = new Proxy(tx, {
+              get(target, prop, receiver) {
+                if (prop !== 'readerSubscription') return Reflect.get(target, prop, receiver);
+                return new Proxy(target.readerSubscription, {
+                  get(subTarget, subProp, subReceiver) {
+                    if (subProp !== 'findMany') return Reflect.get(subTarget, subProp, subReceiver);
+                    return async (...args: Parameters<typeof origFindMany>) => {
+                      const rows = await origFindMany(...args);
+                      if (!deletedDuringStart) {
+                        deletedDuringStart = true;
+                        await prisma.paidPlan.delete({ where: { id: planDelStart.id } });
+                      }
+                      return rows;
+                    };
+                  },
+                });
+              },
+            });
+            return (fn as (client: Prisma.TransactionClient) => Promise<unknown>)(wrappedTx);
+          }, opts);
+        }) as typeof prisma.$transaction);
+      try {
+        delStartState.status = 'ACTIVE';
+        await readerSubs.sync(stripeAccountId, delStartSubId);
+      } finally {
+        startTxSpy.mockRestore();
+      }
+
+      const subAfterDelStart = await prisma.readerSubscription.findUniqueOrThrow({
+        where: { stripeSubscriptionId: delStartSubId },
+      });
+      expect(deletedDuringStart).toBe(true);
+      expect(subAfterDelStart.status).toBe('ACTIVE');
+      expect(subAfterDelStart.planId).toBeNull();
+      expect(
+        await prisma.automationSignal.count({
+          where: { automationId: startsAny.automationId, subscriberId: rDelStart.id },
+        }),
+      ).toBe(1);
+      expect(
+        await prisma.automationSignal.count({
+          where: { automationId: startsDelPlan.automationId, subscriberId: rDelStart.id },
+        }),
+      ).toBe(0);
+
+      // 3b. Single entitlement snapshot: deleting a PaidPlan mid-sync (setting reader_subscriptions.plan_id = NULL)
       // must NOT emit a false STOPS_PAYING while the subscription remains ACTIVE.
       const planDel = await mkPlan(pubA, `DelPlan ${++seq}`);
       const stopsDel = await activateDirect(pubA, { type: 'STOPS_PAYING', planId: planDel.id });
@@ -1167,7 +1366,7 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
           stripeAccountId,
         },
       });
-      const delSubId = `sub_pdel_${++seq}`;
+      const delSubId = `sub_${runId}_pdel_${++seq}`;
       const delState = subState({ status: 'ACTIVE' });
       stripe.subscriptions.set(delSubId, {
         account: stripeAccountId,
@@ -1177,31 +1376,47 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
       await readerSubs.sync(stripeAccountId, delSubId);
       await sleep(5);
 
-      const trigDel = `del_plan_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
-      await prisma.$executeRawUnsafe(`
-        CREATE OR REPLACE FUNCTION ${trigDel}() RETURNS trigger LANGUAGE plpgsql AS $$
-        BEGIN
-          IF NEW.stripe_subscription_id = '${delSubId}' AND OLD.plan_id IS NOT NULL THEN
-            DELETE FROM paid_plans WHERE id = OLD.plan_id;
-          END IF;
-          RETURN NEW;
-        END;
-        $$;
-        CREATE TRIGGER ${trigDel}
-        AFTER UPDATE ON reader_subscriptions
-        FOR EACH ROW EXECUTE FUNCTION ${trigDel}();
-      `);
+      let deletedDuringActive = false;
+      const activeTxSpy = vi
+        .spyOn(prisma, '$transaction')
+        .mockImplementation(((fn: unknown, opts?: unknown) => {
+          if (typeof fn !== 'function' || deletedDuringActive) {
+            return (realTransaction as (...args: unknown[]) => unknown)(fn, opts);
+          }
+          return (realTransaction as (...args: unknown[]) => unknown)(async (tx: Prisma.TransactionClient) => {
+            const origFindMany = tx.readerSubscription.findMany.bind(tx.readerSubscription);
+            const wrappedTx = new Proxy(tx, {
+              get(target, prop, receiver) {
+                if (prop !== 'readerSubscription') return Reflect.get(target, prop, receiver);
+                return new Proxy(target.readerSubscription, {
+                  get(subTarget, subProp, subReceiver) {
+                    if (subProp !== 'findMany') return Reflect.get(subTarget, subProp, subReceiver);
+                    return async (...args: Parameters<typeof origFindMany>) => {
+                      const rows = await origFindMany(...args);
+                      if (!deletedDuringActive) {
+                        deletedDuringActive = true;
+                        await prisma.paidPlan.delete({ where: { id: planDel.id } });
+                      }
+                      return rows;
+                    };
+                  },
+                });
+              },
+            });
+            return (fn as (client: Prisma.TransactionClient) => Promise<unknown>)(wrappedTx);
+          }, opts);
+        }) as typeof prisma.$transaction);
       try {
         delState.cancelAtPeriodEnd = true;
         await readerSubs.sync(stripeAccountId, delSubId);
       } finally {
-        await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${trigDel} ON reader_subscriptions`);
-        await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS ${trigDel}()`);
+        activeTxSpy.mockRestore();
       }
 
       const subAfterPlanDelete = await prisma.readerSubscription.findUniqueOrThrow({
         where: { stripeSubscriptionId: delSubId },
       });
+      expect(deletedDuringActive).toBe(true);
       expect(subAfterPlanDelete.status).toBe('ACTIVE');
       expect(subAfterPlanDelete.planId).toBeNull();
       expect(
@@ -1209,6 +1424,235 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
           where: { automationId: stopsDel.automationId, subscriberId: rDel.id },
         }),
       ).toBe(0);
+    });
+
+    it('breaks same-millisecond invoice read ties in both commit orders, throws 503 when retries run out, and migration marks all open attempted invoices', async () => {
+      const plan = await mkPlan(pubA, `InvTiePlan ${++seq}`);
+      const ppFlow = await activateDirect(pubA, { type: 'PAYMENT_PROBLEM' });
+
+      // 1a. Newer invoice read commits first at T, older read arrives second at T -> re-reads,
+      // advances paymentsCheckedAt, keeps attemptCount = 1 and single PAYMENT_PROBLEM signal.
+      const rA = await mkSubscriber(pubA);
+      const coA = await prisma.readerCheckout.create({
+        data: {
+          publicationId: pubA,
+          subscriberId: rA.id,
+          planId: plan.id,
+          planName: plan.name,
+          billingPeriod: 'MONTHLY',
+          priceCents: 1200,
+          currency: 'USD',
+          trialDays: 0,
+          stripeAccountId,
+        },
+      });
+      const subIdA = `sub_${runId}_inv_tie_a_${++seq}`;
+      stripe.subscriptions.set(subIdA, {
+        account: stripeAccountId,
+        checkoutId: coA.id,
+        state: subState({ status: 'PAST_DUE' }),
+      });
+      await readerSubs.sync(stripeAccountId, subIdA);
+      const invIdA = `in_${runId}_tie_a_${++seq}`;
+      stripe.setInvoice(subIdA, { id: invIdA, status: 'open', attempt_count: 0 });
+
+      const baseTime = new Date(Date.now() + 500);
+      const afterTimeA = new Date(baseTime.getTime() + 1);
+      const payTsA = [baseTime, baseTime, afterTimeA];
+      const readsBeforeA = stripe.readPaymentsCalls;
+      const paySpyA = vi
+        .spyOn(readerPayments as unknown as { now(): Date }, 'now')
+        .mockImplementation(() => payTsA.shift() ?? new Date(afterTimeA.getTime() + 10));
+
+      try {
+        stripe.whileReadingPayments = async () => {
+          stripe.setInvoice(subIdA, { id: invIdA, status: 'open', attempt_count: 1 });
+          await readerPayments.sync(stripeAccountId, subIdA);
+        };
+        await readerPayments.sync(stripeAccountId, subIdA);
+      } finally {
+        paySpyA.mockRestore();
+      }
+
+      const subRowA = await prisma.readerSubscription.findUniqueOrThrow({
+        where: { stripeSubscriptionId: subIdA },
+      });
+      const payRowA = await prisma.readerPayment.findUniqueOrThrow({
+        where: { stripeInvoiceId: invIdA },
+      });
+      expect(stripe.readPaymentsCalls - readsBeforeA).toBe(3);
+      expect(subRowA.paymentsCheckedAt?.getTime()).toBe(afterTimeA.getTime());
+      expect(payRowA.attemptCount).toBe(1);
+      expect(
+        await prisma.automationSignal.count({
+          where: { automationId: ppFlow.automationId, subscriberId: rA.id },
+        }),
+      ).toBe(1);
+
+      // 1b. Older invoice read (attempt_count: 0) commits first at T, newer read (attempt_count: 1)
+      // arrives second at identical T -> re-reads, advances paymentsCheckedAt, saves attemptCount = 1
+      // and fires PAYMENT_PROBLEM.
+      const rB = await mkSubscriber(pubA);
+      const coB = await prisma.readerCheckout.create({
+        data: {
+          publicationId: pubA,
+          subscriberId: rB.id,
+          planId: plan.id,
+          planName: plan.name,
+          billingPeriod: 'MONTHLY',
+          priceCents: 1200,
+          currency: 'USD',
+          trialDays: 0,
+          stripeAccountId,
+        },
+      });
+      const subIdB = `sub_${runId}_inv_tie_b_${++seq}`;
+      stripe.subscriptions.set(subIdB, {
+        account: stripeAccountId,
+        checkoutId: coB.id,
+        state: subState({ status: 'PAST_DUE' }),
+      });
+      await readerSubs.sync(stripeAccountId, subIdB);
+      const invIdB = `in_${runId}_tie_b_${++seq}`;
+      stripe.setInvoice(subIdB, { id: invIdB, status: 'open', attempt_count: 1 });
+
+      const tiedTimeB = new Date(afterTimeA.getTime() + 100);
+      const afterTimeB = new Date(tiedTimeB.getTime() + 1);
+      const payTsB = [tiedTimeB, tiedTimeB, afterTimeB];
+      const readsBeforeB = stripe.readPaymentsCalls;
+      const paySpyB = vi
+        .spyOn(readerPayments as unknown as { now(): Date }, 'now')
+        .mockImplementation(() => payTsB.shift() ?? new Date(afterTimeB.getTime() + 10));
+
+      try {
+        stripe.whileReadingPayments = async () => {
+          stripe.setInvoice(subIdB, { id: invIdB, status: 'open', attempt_count: 0 });
+          await readerPayments.sync(stripeAccountId, subIdB);
+          stripe.setInvoice(subIdB, { id: invIdB, status: 'open', attempt_count: 1 });
+        };
+        await readerPayments.sync(stripeAccountId, subIdB);
+      } finally {
+        paySpyB.mockRestore();
+      }
+
+      const subRowB = await prisma.readerSubscription.findUniqueOrThrow({
+        where: { stripeSubscriptionId: subIdB },
+      });
+      const payRowB = await prisma.readerPayment.findUniqueOrThrow({
+        where: { stripeInvoiceId: invIdB },
+      });
+      expect(stripe.readPaymentsCalls - readsBeforeB).toBe(3);
+      expect(subRowB.paymentsCheckedAt?.getTime()).toBe(afterTimeB.getTime());
+      expect(payRowB.attemptCount).toBe(1);
+      expect(
+        await prisma.automationSignal.count({
+          where: { automationId: ppFlow.automationId, subscriberId: rB.id },
+        }),
+      ).toBe(1);
+
+      // 1c. Exhausted invoice same-ms tie retries throw a retryable 503 stripe_sync_conflict.
+      const readsBeforePayExhaust = stripe.readPaymentsCalls;
+      const pinnedPaySpy = vi
+        .spyOn(readerPayments as unknown as { now(): Date }, 'now')
+        .mockReturnValue(subRowB.paymentsCheckedAt!);
+      try {
+        stripe.setInvoice(subIdB, { id: invIdB, status: 'open', attempt_count: 2 });
+        let payErr: unknown;
+        try {
+          await readerPayments.sync(stripeAccountId, subIdB);
+        } catch (err) {
+          payErr = err;
+        }
+        expect(payErr).toBeInstanceOf(HttpException);
+        expect((payErr as HttpException).getStatus()).toBe(503);
+        expect((payErr as HttpException).getResponse()).toMatchObject({
+          code: 'stripe_sync_conflict',
+        });
+      } finally {
+        pinnedPaySpy.mockRestore();
+      }
+      expect(stripe.readPaymentsCalls - readsBeforePayExhaust).toBe(4);
+      expect(
+        (await prisma.readerPayment.findUniqueOrThrow({ where: { stripeInvoiceId: invIdB } }))
+          .attemptCount,
+      ).toBe(1);
+
+      // 2. Migration backfill marks every existing OPEN invoice with attempt_count > 0 regardless
+      // of subscription status (e.g. ACTIVE), so it never fires when the subscription later goes PAST_DUE,
+      // while later syncs still apply the full PAST_DUE + OPEN + attempt_count > 0 check.
+      const rMig = await mkSubscriber(pubA);
+      const coMig = await prisma.readerCheckout.create({
+        data: {
+          publicationId: pubA,
+          subscriberId: rMig.id,
+          planId: plan.id,
+          planName: plan.name,
+          billingPeriod: 'MONTHLY',
+          priceCents: 1200,
+          currency: 'USD',
+          trialDays: 0,
+          stripeAccountId,
+        },
+      });
+      const subIdMig = `sub_${runId}_mig_${++seq}`;
+      const migState = subState({ status: 'ACTIVE' });
+      stripe.subscriptions.set(subIdMig, {
+        account: stripeAccountId,
+        checkoutId: coMig.id,
+        state: migState,
+      });
+      await readerSubs.sync(stripeAccountId, subIdMig);
+      const oldInvId = `in_${runId}_mig_old_${++seq}`;
+      const unattemptedInvId = `in_${runId}_mig_zero_${++seq}`;
+      stripe.setInvoice(subIdMig, { id: oldInvId, status: 'open', attempt_count: 1 });
+      stripe.setInvoice(subIdMig, { id: unattemptedInvId, status: 'open', attempt_count: 0 });
+      await readerPayments.sync(stripeAccountId, subIdMig);
+
+      // Before migration backfill, subscription was ACTIVE so neither invoice was marked yet.
+      expect(
+        (await prisma.readerPayment.findUniqueOrThrow({ where: { stripeInvoiceId: oldInvId } }))
+          .paymentProblemAt,
+      ).toBeNull();
+
+      // Run the exact UPDATE statement from migration 20261230051100_reader_payment_problem_at.
+      const migrationSql = readFileSync(
+        new URL(
+          '../prisma/migrations/20261230051100_reader_payment_problem_at/migration.sql',
+          import.meta.url,
+        ),
+        'utf8',
+      );
+      const backfillUpdate = migrationSql.slice(migrationSql.indexOf('UPDATE '));
+      await prisma.$executeRawUnsafe(backfillUpdate);
+
+      const oldInvAfterMig = await prisma.readerPayment.findUniqueOrThrow({
+        where: { stripeInvoiceId: oldInvId },
+      });
+      const zeroInvAfterMig = await prisma.readerPayment.findUniqueOrThrow({
+        where: { stripeInvoiceId: unattemptedInvId },
+      });
+      expect(oldInvAfterMig.paymentProblemAt?.getTime()).toBe(oldInvAfterMig.checkedAt.getTime());
+      expect(zeroInvAfterMig.paymentProblemAt).toBeNull();
+
+      // Later sync moves subscription to PAST_DUE: old pre-migration invoice must NOT fire.
+      await sleep(5);
+      migState.status = 'PAST_DUE';
+      await readerSubs.sync(stripeAccountId, subIdMig);
+      expect(
+        await prisma.automationSignal.count({
+          where: { automationId: ppFlow.automationId, subscriberId: rMig.id },
+        }),
+      ).toBe(0);
+
+      // When the previously unattempted invoice fails after migration, later sync DOES mark and fire it.
+      await sleep(5);
+      stripe.setInvoice(subIdMig, { id: unattemptedInvId, status: 'open', attempt_count: 1 });
+      await readerPayments.sync(stripeAccountId, subIdMig);
+      expect(
+        await prisma.automationSignal.count({
+          where: { automationId: ppFlow.automationId, subscriberId: rMig.id },
+        }),
+      ).toBe(1);
     });
 
     it('never fires for pre-activation subscriptions on repeated webhooks or daily reconciliation', async () => {
@@ -1227,7 +1671,7 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
           stripeAccountId,
         },
       });
-      const subId = `sub_pre_${++seq}`;
+      const subId = `sub_${runId}_pre_${++seq}`;
       stripe.subscriptions.set(subId, { account: stripeAccountId, checkoutId: checkout.id, state: subState({ status: 'ACTIVE' }) });
       await readerSubs.sync(stripeAccountId, subId);
 
@@ -1260,7 +1704,7 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
       const checkout = await prisma.readerCheckout.findFirstOrThrow({
         where: { publicationId: pubA, subscriberId: r.id },
       });
-      const subId = `sub_reuse_${++seq}`;
+      const subId = `sub_${runId}_reuse_${++seq}`;
       stripe.subscriptions.set(subId, {
         account: stripeAccountId,
         checkoutId: checkout.id,
@@ -1321,7 +1765,7 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
             stripeAccountId,
           },
         });
-        const subId = `sub_pp_${++seq}`;
+        const subId = `sub_${runId}_pp_${++seq}`;
         const st = subState({ status: 'ACTIVE' });
         stripe.subscriptions.set(subId, { account: stripeAccountId, checkoutId: checkout.id, state: st });
         await readerSubs.sync(stripeAccountId, subId);
@@ -1330,7 +1774,7 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
 
       // --- Arrival order 1: invoice (OPEN, attemptCount=1) first, then subscription PAST_DUE ---
       const order1 = await createActiveSub();
-      stripe.setInvoice(order1.subId, { id: `in_ord1_${++seq}`, status: 'open', attempt_count: 1 });
+      stripe.setInvoice(order1.subId, { id: `in_${runId}_ord1_${++seq}`, status: 'open', attempt_count: 1 });
       await readerPayments.sync(stripeAccountId, order1.subId);
       // Subscription is still ACTIVE -> no signal yet.
       expect(await prisma.automationSignal.count({ where: { automationId: flow.automationId, subscriberId: order1.r.id } })).toBe(0);
@@ -1364,7 +1808,7 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
       ).toBe(false);
 
       // Admission enrolls because problem is still unresolved.
-      await admissionWorker().runPass();
+      await drainAdmission();
       expect((await prisma.automationSignal.findUniqueOrThrow({ where: { id: sigs1[0].id } })).status).toBe('ADMITTED');
 
       // --- Arrival order 2: subscription PAST_DUE first, open invoice with 0 attempts (no fire), then attemptCount=1 (fires once), then retries (no duplicate) ---
@@ -1373,7 +1817,7 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
       await readerSubs.sync(stripeAccountId, order2.subId);
       expect(await prisma.automationSignal.count({ where: { automationId: flow.automationId, subscriberId: order2.r.id } })).toBe(0);
 
-      const inv2Id = `in_ord2_${++seq}`;
+      const inv2Id = `in_${runId}_ord2_${++seq}`;
       stripe.setInvoice(order2.subId, { id: inv2Id, status: 'open', attempt_count: 0 });
       await readerPayments.sync(stripeAccountId, order2.subId);
       // attemptCount === 0 must NOT fire.
@@ -1407,7 +1851,7 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
         }),
       ).toBe(false);
 
-      await admissionWorker().runPass();
+      await drainAdmission();
       const [sig2] = await prisma.automationSignal.findMany({
         where: { automationId: flow.automationId, subscriberId: order2.r.id },
       });
@@ -1421,7 +1865,7 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
 
       // --- Pre-activation failed invoice must NOT fire when retried OR when returning to PAST_DUE after activation ---
       const pre = await createActiveSub();
-      const preInvId = `in_pre_${++seq}`;
+      const preInvId = `in_${runId}_pre_${++seq}`;
       pre.state.status = 'PAST_DUE';
       await readerSubs.sync(stripeAccountId, pre.subId);
       stripe.setInvoice(pre.subId, { id: preInvId, status: 'open', attempt_count: 1 });
@@ -1446,7 +1890,7 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
       // --- Inactive reader's failed invoice is still stamped with paymentProblemAt so resubscribe + retry never fires ---
       const inactive = await createActiveSub();
       await prisma.subscriber.update({ where: { id: inactive.r.id }, data: { status: 'UNSUBSCRIBED' } });
-      const inactiveInvId = `in_inact_${++seq}`;
+      const inactiveInvId = `in_${runId}_inact_${++seq}`;
       inactive.state.status = 'PAST_DUE';
       await readerSubs.sync(stripeAccountId, inactive.subId);
       stripe.setInvoice(inactive.subId, { id: inactiveInvId, status: 'open', attempt_count: 1 });
@@ -1468,7 +1912,7 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
 
       // --- PAYMENT_PROBLEM signal occurredAt is lock-acceptance time, not askedAt, with exact key/context ---
       const timing = await createActiveSub();
-      const timingInvId = `in_time_${++seq}`;
+      const timingInvId = `in_${runId}_time_${++seq}`;
       timing.state.status = 'PAST_DUE';
       await readerSubs.sync(stripeAccountId, timing.subId);
       stripe.setInvoice(timing.subId, { id: timingInvId, status: 'open', attempt_count: 1 });
@@ -1601,7 +2045,7 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
             stripeAccountId,
           },
         });
-        const subId = `sub_hold_${++seq}`;
+        const subId = `sub_${runId}_hold_${++seq}`;
         stripe.subscriptions.set(subId, {
           account: stripeAccountId,
           checkoutId: checkout.id,
@@ -1673,14 +2117,14 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
           stripeAccountId,
         },
       });
-      const subId = `sub_race_${++seq}`;
+      const subId = `sub_${runId}_race_${++seq}`;
       const st = subState({ status: 'ACTIVE' });
       stripe.subscriptions.set(subId, { account: stripeAccountId, checkoutId: checkout.id, state: st });
       await readerSubs.sync(stripeAccountId, subId);
 
       // Prepare both PAST_DUE and OPEN attemptCount=1, then fire all five paths concurrently!
       st.status = 'PAST_DUE';
-      stripe.setInvoice(subId, { id: `in_race_${++seq}`, status: 'open', attempt_count: 1 });
+      stripe.setInvoice(subId, { id: `in_${runId}_race_${++seq}`, status: 'open', attempt_count: 1 });
 
       const results = await Promise.allSettled([
         readerSubs.sync(stripeAccountId, subId),
