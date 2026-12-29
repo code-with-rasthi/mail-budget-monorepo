@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AutomationActivationService, triggerResourceIdOf } from './automation-activation.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import type { AutomationDraftsService } from './automation-drafts.service.js';
+import type { AutomationEmailChecksService } from './automation-email-checks.service.js';
 import type { AutomationReadinessService } from './automation-readiness.service.js';
 
 describe('AutomationActivationService (unit)', () => {
@@ -12,6 +13,7 @@ describe('AutomationActivationService (unit)', () => {
       prisma,
       {} as AutomationDraftsService,
       {} as AutomationReadinessService,
+      {} as AutomationEmailChecksService,
       () => new Date('2026-01-01T00:00:00Z'),
     );
 

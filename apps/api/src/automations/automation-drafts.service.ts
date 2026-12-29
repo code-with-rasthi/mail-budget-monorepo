@@ -16,6 +16,7 @@ import type {
   SaveEmailInput,
 } from './automation-drafts.schemas.js';
 import { AutomationEmailSourcesService, copiedFrom, type Provenance } from './automation-email-sources.service.js';
+import { unavailableFormGraph } from './automation-form-repair.js';
 import { AUTOMATIONS_CLOCK, beforeCursor } from './automations.service.js';
 import { WorkflowReferencesService } from './workflow-references.service.js';
 import { deriveWorkflowSchedule } from './workflow-schedule.js';
@@ -565,6 +566,7 @@ export class AutomationDraftsService {
   async view(db: Tx, publicationId: string, row: Row, actorId?: string) {
     const graph = graphOf(row);
     const live = row.liveVersion ? (row.liveVersion.graph as unknown as WorkflowGraph) : null;
+    const hasUnpublishedChanges = !live || canonical(graph) !== canonical(live);
     const { timezone } = await db.publication.findUniqueOrThrow({
       where: { id: publicationId },
       select: { timezone: true },
@@ -587,6 +589,7 @@ export class AutomationDraftsService {
       ...(row.state === 'ON'
         ? ['TURN_OFF_FINISH', 'TURN_OFF_STOP']
         : ['PREFLIGHT', 'ACTIVATE', ...(row.state === 'OFF' && drainingCount > 0 ? ['TURN_OFF_STOP'] : [])]),
+      ...(!hasUnpublishedChanges && unavailableFormGraph(row) ? ['REPAIR_FORM'] : []),
       ...(undo ? ['UNDO'] : []),
     ];
     const metrics =
@@ -616,7 +619,7 @@ export class AutomationDraftsService {
               publishedAt: row.liveVersion.createdAt.toISOString(),
             }
           : null,
-      hasUnpublishedChanges: live ? canonical(graph) !== canonical(live) : true,
+      hasUnpublishedChanges,
       offReason: row.offReason,
       lastForm: row.lastFormId ? { id: row.lastFormId, name: row.lastFormName } : null,
       drainMode: row.drainMode,

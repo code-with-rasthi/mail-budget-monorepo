@@ -29,6 +29,7 @@ import {
 } from './automation-drafts.schemas.js';
 import { AutomationActivationService } from './automation-activation.service.js';
 import { AutomationDraftsService } from './automation-drafts.service.js';
+import { repairFormSchema, type RepairFormInput } from './automation-form-repair.js';
 import {
   turnOffAutomationSchema,
   undoAutomationSchema,
@@ -139,6 +140,18 @@ export class AutomationsController {
     @Body({ schema: turnOffAutomationSchema }) body: TurnOffAutomationInput,
   ) {
     return this.lifecycle.turnOff(m, id, key, body);
+  }
+
+  @Post(':automationId/repair-form')
+  @RequirePermission('publication.update')
+  @HttpCode(200)
+  repairForm(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body({ schema: repairFormSchema }) body: RepairFormInput,
+  ) {
+    return this.activation.repairForm(m, id, key, body);
   }
 
   @Delete(':automationId')

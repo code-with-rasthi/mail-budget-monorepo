@@ -293,6 +293,7 @@ Email workflows. What exists so far: the catalog, drafts, their emails, copies, 
 | `POST /:id/turn-off`                                        | `publication.update` + `posts.publish` | Turn off (`FINISH` or `STOP`). Returns inside count, estimate (if predictable) and 30 s undo token. Needs `Idempotency-Key` |
 | `DELETE /:id`                                               | `publication.update` (`+ posts.publish` when `ON`) | Soft-delete with `If-Match` revision, fence active runs like `STOP`, return 30 s undo token. Needs `Idempotency-Key` |
 | `POST /:id/undo`                                            | Original op permissions (actor only) | Undo a recent `FINISH`, `STOP` or `DELETE` within 30 s. Needs `Idempotency-Key` |
+| `POST /:id/repair-form`                                     | `publication.update` + `posts.publish` | Replace an unavailable form binding and turn the automation on. Needs `Idempotency-Key` |
 | `GET /:id/operations/:operationId`                          | Original op permission (requester only) | Batch status, counts, skipped by reason and failure summary              |
 | `POST /:id/copy`                                            | `publication.update`              | A separate automation with its own emails. Needs `Idempotency-Key`           |
 
@@ -553,6 +554,25 @@ Ordinary website forms do not carry a signed reader identity, so an address matc
 - **Bounces and complaints of the notice.** `EmailEventsService` stops all email to the reader, as for a welcome email. It finds the notice by its message id, and by the SES tag `automation_form_proof` (the proof's id) while there is none, so also while it is being sent and when the answer was lost. Nothing else about a notice is recorded: no opens or clicks.
 - **Public confirmation (`POST /v1/public/automation-confirmations`).** `@Public()`, `Cache-Control: no-store`, rate-limited (`30/min`), strict Zod body `{ "token": "..." }`. `GET` is not supported and never consumes proofs. Every invalid or malformed body gets `400 {"code":"confirmation_invalid","message":"This confirmation link is invalid or has expired."}` with `Cache-Control: no-store`. Under canonical lock order (`registry shared -> subscriber -> proof`), it reads the clock after final locks, rechecks switch/URL, purpose, 30-minute expiry, live non-orphan form, subscriber `ACTIVE` status, matching `automation_consent_epoch`, `do_not_send` and every target's open generation and bound fields; consumes the proof and inserts one unique `AutomationSignal` (`sourceKind: "FORM_SUBMITTED"`, `eventKey: "form:<submissionId>"`) per still-valid target in one transaction, or rejects with the generic error if none is valid. No tokens, emails or reader details appear in responses or logs.
 - **Proof invalidation & form unavailability (`src/automations/automation-form-trigger.ts`).** Outstanding targets/proofs are invalidated when the form is removed or replaced, its live version changes a bound field, a generation closes, or subscriber consent changes (`endRunsWithoutConsent` / `endPublicationRuns`); a proof is invalidated once no valid targets remain. When a form becomes unavailable (`FormsService.syncPublished`, `WebsiteService.deletePage`, `WebsiteService.replaceDrafts` including non-dry-run website-replacing imports which validate outside the lock, or cascade/orphan deletion detected by periodic reconciliation), `disableAutomationsForUnavailableForms` turns dependent automations `OFF` (`drainMode: "FINISH"`, preserving `lastForm: { id, name }` and `offReason`), stops new admissions, invalidates outstanding proofs, and lets current runs finish without resetting historical counts. A closed form (`acceptingSubmissions: false`) is not treated as unavailable. Every website change that can take a form away (publish, page deletion, choosing a template, a replacing import, subscriber onboarding) waits at most about 3 s for the registry lock and then answers `409 busy`; the reconciliation skips a busy publication until the next minute.
+
+### Repairing a form trigger
+
+`POST /v1/publications/:publicationId/automations/:automationId/repair-form` requires `publication.update`, `posts.publish` and an `Idempotency-Key`. It is available when the automation is off because its published form binding became unavailable. The detail view exposes the cause in `attentionReason` and includes `REPAIR_FORM` in `allowedCommands` when the draft still matches the published workflow.
+
+```json
+{
+  "expectedRevision": 12,
+  "formId": "00000000-0000-4000-8000-000000000001",
+  "emailFieldId": "f_email",
+  "consentFieldId": "f_consent"
+}
+```
+
+Choose a live form in this publication or remap fields on the original form after publishing its updated definition. Repair checks the live email field, opt-in checkbox and reader verification configuration. It rechecks workflow and sending readiness through activation and serializes with website changes using the same bounded registry lock. It publishes a new version with the repaired trigger and opens a fresh generation in one transaction. The `200 OK` response has the activation shape with `audience: "FUTURE"` and `batchId: null`. The name, history and totals carry forward, and draining readers finish on their original version. Submissions made while the automation was off stay out of the new generation.
+
+Repair returns `409 unpublished_changes` if the draft differs from the published workflow, `409 form_repair_not_available` for an ineligible state, and `404 form_not_found` for an unknown form or one outside the publication. Invalid live fields, identity settings and other readiness problems return `422 automation_not_ready` with `details.issues`. Changes to the publication name, logo or mailing address during rendering return `409 preflight_stale`. The normal `409 version_conflict`, `409 idempotency_mismatch` and `409 busy` rules apply.
+
+Undo of turn-off or delete checks the published form and its current field mapping under the same registry lock. If the form or fields are unusable, undo returns `409 undo_conflict` with the reason and leaves the undo token available until it expires.
 
 ## External sharing references
 

@@ -17,6 +17,7 @@ import { AppModule } from '../src/app.module.js';
 import { AutomationAdmissionService } from '../src/automations/automation-admission.service.js';
 import { AutomationExecutionService } from '../src/automations/automation-execution.service.js';
 import { AutomationFormNoticeService } from '../src/automations/automation-form-notice.service.js';
+import { AutomationSendingService } from '../src/automations/automation-sending.service.js';
 import {
   FORM_EVENT_RETENTION_MS,
   FORM_NOTICE_MAX_AGE_MS,
@@ -34,6 +35,7 @@ import {
   AUTOMATIONS_CLOCK,
   ENABLED_TRIGGERS,
 } from '../src/automations/automations.service.js';
+import type { WorkflowGraph } from '../src/automations/workflow.schemas.js';
 import type { Env } from '../src/config/env.js';
 import { editorModule } from '../src/documents/editor-source.js';
 import { EmailConfig } from '../src/email/email.config.js';
@@ -206,7 +208,7 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
   }
 
   /** Creates a published page with a Form block having f_email, f_consent (checkbox), and f_note (text). */
-  async function createLiveGiftForm(pubId: string, title: string, formName = 'Free Gift Form') {
+  async function createLiveGiftForm(pubId: string, title: string, formName = 'Free Gift Form', fieldPrefix = 'f') {
     const created = (
       await api('post', '/website/pages', { title }, pubId).expect(201)
     ).body;
@@ -225,7 +227,7 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
             theme: {},
             fields: [
               {
-                id: 'f_email',
+                id: `${fieldPrefix}_email`,
                 type: 'email',
                 label: 'Email address',
                 placeholder: 'you@example.com',
@@ -234,7 +236,7 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
                 options: [],
               },
               {
-                id: 'f_consent',
+                id: `${fieldPrefix}_consent`,
                 type: 'checkbox',
                 label: 'Yes, email me this guide',
                 placeholder: '',
@@ -243,7 +245,7 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
                 options: [],
               },
               {
-                id: 'f_note',
+                id: `${fieldPrefix}_note`,
                 type: 'text',
                 label: 'Secret note',
                 placeholder: '',
@@ -273,19 +275,19 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
     pubId: string,
     formId: string,
     tagId: string,
-    opts: { reEntry?: 'ONCE' | 'EVERY_TIME'; waitAfterTag?: boolean } = {},
+    opts: { reEntry?: 'ONCE' | 'EVERY_TIME'; waitAfterTag?: boolean; gift?: boolean } = {},
   ) {
     const created = (
       await api(
         'post',
         '/automations',
-        { name: `Gift flow ${++people}` },
+        { name: `Gift flow ${++people}`, ...(opts.gift ? { starterKey: 'welcome-new-readers' } : {}) },
         pubId,
         { 'Idempotency-Key': `create-${randomUUID()}` },
       ).expect(201)
     ).body;
 
-    const steps = opts.waitAfterTag
+    const steps: WorkflowGraph['steps'] = opts.waitAfterTag
       ? [
           { id: 't1', type: 'ADD_TAG', tagId, next: 'w1' },
           { id: 'w1', type: 'WAIT', amount: 1, unit: 'DAY', next: 'end' },
@@ -295,6 +297,17 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
           { id: 't1', type: 'ADD_TAG', tagId, next: 'end' },
           { id: 'end', type: 'END' },
         ];
+    if (opts.gift) {
+      const email = (created.graph as WorkflowGraph).steps.find((step) => step.type === 'EMAIL')!;
+      steps.splice(0, steps.length,
+        { ...email, next: 'paid' },
+        { id: 'paid', type: 'CHECK', rule: { type: 'PAID' }, yes: 'wait', no: null },
+        { id: 'wait', type: 'WAIT', amount: 1, unit: 'DAY', next: null },
+      );
+      await api('put', '/mailing-address', {
+        address: { street: '18 Test Lane', city: 'Melbourne', region: 'VIC', postalCode: '3175', country: 'Australia' },
+      }, pubId).expect(200);
+    }
 
     const saved = (
       await api(
@@ -312,19 +325,24 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
             },
             audience: { type: 'EVERYONE' },
             reEntry: opts.reEntry ?? 'EVERY_TIME',
-            first: 't1',
+            first: steps[0].id,
             steps,
           },
         },
         pubId,
       ).expect(200)
     ).body;
+    const expectedRevision = opts.gift
+      ? (await api('put', `/automations/${created.id}/emails/${steps[0].id}`, {
+          expectedRevision: saved.revision, subject: 'Your free guide',
+        }, pubId).expect(200)).body.revision
+      : saved.revision;
 
     const pre = (
       await api(
         'post',
         `/automations/${created.id}/preflight`,
-        { expectedRevision: saved.revision, intent: 'ACTIVATE' },
+        { expectedRevision, intent: 'ACTIVATE' },
         pubId,
       ).expect(200)
     ).body;
@@ -336,7 +354,7 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
         'post',
         `/automations/${created.id}/activate`,
         {
-          expectedRevision: saved.revision,
+          expectedRevision,
           confirmationId: pre.confirmationId,
           audience: 'FUTURE',
         },
@@ -1404,6 +1422,394 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
     const stopped = (await api('post', `${path}/turn-off`, { expectedRevision: broken.revision, mode: 'STOP' },
       pubA, { 'Idempotency-Key': randomUUID() }).expect(200)).body;
     expect(stopped).toMatchObject({ offReason: 'form_page_deleted', drainMode: 'STOP', insideCount: 1 });
+  });
+
+  describe('form repair', () => {
+    const getFlow = async (id: string) => (await api('get', `/automations/${id}`).expect(200)).body;
+    const repair = (id: string, revision: number, formId: string, fields = {}, key = randomUUID() as string) =>
+      api('post', `/automations/${id}/repair-form`, {
+        expectedRevision: revision, formId, emailFieldId: 'f_email', consentFieldId: 'f_consent', ...fields,
+      }, pubA, key ? { 'Idempotency-Key': key } : {});
+    const lifecycleCommand = (path: string, body: object) =>
+      api('post', path, body, pubA, { 'Idempotency-Key': randomUUID() });
+    const repairableFlow = async (title: string) => {
+      const original = await createLiveGiftForm(pubA, title);
+      const flow = await activateFormAutomation(pubA, original.formId, tagA);
+      await api('delete', `/website/pages/${original.pageId}`).expect(204);
+      return getFlow(flow.id);
+    };
+    const prepareWithoutConsent = async (pageId: string) => {
+      const page = (await api('get', `/website/pages/${pageId}`).expect(200)).body;
+      const block = findFormBlock(page.data)!;
+      block.props.fields = (block.props.fields as { id: string }[]).filter(({ id }) => id !== 'f_consent');
+      await api('patch', `/website/pages/${pageId}`, { version: page.version, data: page.data }).expect(200);
+      return (await api('get', '/website').expect(200)).body.revision as number;
+    };
+    const runAndSend = async () => {
+      while (await admission.runPass(now)) { /* Drain admissions. */ }
+      while (await execution.runPass(now)) { /* Queue the emails. */ }
+      while (await app.get(AutomationSendingService).work(now)) { /* Send to the test transport. */ }
+      while (await execution.runPass(now)) { /* Continue after each accepted email. */ }
+    };
+    const registryKey = () => `automation-registry:${pubA}`;
+    async function waitForAdvisoryWaiters(key: string, count: number) {
+      await vi.waitFor(async () => {
+        const [row] = await prisma.$queryRaw<{ count: number }[]>`
+          SELECT count(*)::int AS count
+          FROM pg_locks, hashtextextended(${key}, 0) AS h
+          WHERE locktype = 'advisory' AND NOT granted
+            AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+            AND classid = ((h >> 32) & x'ffffffff'::bigint)::oid
+            AND objid = (h & x'ffffffff'::bigint)::oid`;
+        expect(row.count).toBe(count);
+      }, { timeout: 2_000, interval: 10 });
+    }
+    async function whileLocked<T>(key: string, work: (release: () => Promise<void>) => Promise<T>): Promise<T> {
+      const ready = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const blocker = prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+        ready.resolve();
+        await release.promise;
+      }, { timeout: 15_000 });
+      const unlock = async () => {
+        release.resolve();
+        await blocker;
+      };
+      try {
+        await Promise.race([ready.promise, blocker]);
+        return await work(unlock);
+      } finally {
+        await unlock();
+      }
+    }
+    function queueCommands(first: () => ReturnType<typeof api>, second: () => ReturnType<typeof api>, duplicate = false) {
+      return whileLocked(registryKey(), async (unlock) => {
+        const responses: Array<Promise<Awaited<ReturnType<typeof api>>>> = [];
+        try {
+          responses.push(Promise.resolve(first()));
+          await waitForAdvisoryWaiters(registryKey(), 1);
+          responses.push(Promise.resolve(second()));
+          if (duplicate) {
+            await vi.waitFor(async () => {
+              const [row] = await prisma.$queryRaw<{ blocked: boolean }[]>`
+                SELECT EXISTS (
+                  SELECT 1 FROM pg_stat_activity
+                  WHERE datname = current_database()
+                    AND query LIKE 'INSERT INTO %"automation_commands"%'
+                    AND cardinality(pg_blocking_pids(pid)) > 0
+                ) AS blocked`;
+              expect(row.blocked).toBe(true);
+            }, { timeout: 2_000, interval: 10 });
+          } else {
+            await waitForAdvisoryWaiters(registryKey(), 2);
+          }
+          await unlock();
+          return await Promise.all(responses);
+        } finally {
+          await unlock();
+          await Promise.allSettled(responses);
+        }
+      });
+    }
+
+    it('replaces a deleted form, preserves completed and waiting runs, and sends only for new eligible submissions', async () => {
+      const original = await createLiveGiftForm(pubA, 'Original guide', 'Original form');
+      const replacement = await createLiveGiftForm(pubA, 'Replacement guide', 'Replacement form', 'new');
+      const flow = await activateFormAutomation(pubA, original.formId, tagA, { gift: true, reEntry: 'ONCE' });
+      const [completed, inside, pending, duringOff, optsOut, ignores, confirms] = await Promise.all(
+        ['completed', 'inside', 'pending', 'during-off', 'opts-out', 'ignores', 'confirms']
+          .map((label) => createActiveReader(readerEmail(label))),
+      );
+      await prisma.subscriber.update({ where: { id: inside.id }, data: { tier: 'PAID' } });
+      for (const reader of [completed, inside, pending]) {
+        await submitForm(original.formId, { f_email: reader.email, f_consent: true }).expect(201);
+      }
+      await confirmToken((await dispatchLatestNotice(completed.email)).token).expect(200);
+      const getToken = (email: string) => extractToken(mailbox.filter({ to: email }).at(-1)!.text!);
+      await confirmToken(getToken(inside.email)).expect(200);
+      const oldToken = getToken(pending.email);
+      await runAndSend();
+      const runs = () => prisma.automationEnrollment.findMany({ where: { automationId: flow.id }, orderBy: { id: 'asc' } });
+      const deliveries = () => prisma.automationDelivery.findMany({ where: { automationId: flow.id }, orderBy: { id: 'asc' } });
+      const pastRuns = await runs();
+      const pastDeliveries = await deliveries();
+      const originalView = await getFlow(flow.id);
+      const subject = originalView.emails[0].subject;
+      expect(pastDeliveries).toHaveLength(2);
+      expect(pastDeliveries.every(({ state }) => state === 'ACCEPTED')).toBe(true);
+      expect(originalView.metrics).toMatchObject({ completed: 1, inside: 1 });
+
+      await api('delete', `/website/pages/${original.pageId}`).expect(204);
+      const broken = await getFlow(flow.id);
+      expect(broken).toMatchObject({
+        state: 'OFF', revision: flow.revision + 1, attentionReason: 'form_page_deleted', offReason: 'form_page_deleted',
+        lastForm: { id: original.formId, name: 'Original form' }, metrics: { completed: 1, inside: 1 },
+        allowedCommands: expect.arrayContaining(['REPAIR_FORM']),
+      });
+      await api('put', '/mailing-address', { address: null }).expect(200);
+      const notReady = await repair(flow.id, broken.revision, replacement.formId, {
+        emailFieldId: 'new_email', consentFieldId: 'new_consent',
+      }).expect(422);
+      expect(notReady.body.details.issues).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'mailing_address_required' })]));
+      await api('put', '/mailing-address', {
+        address: { street: '18 Test Lane', city: 'Melbourne', region: 'VIC', postalCode: '3175', country: 'Australia' },
+      }).expect(200);
+      const sendReplacement = (email: string, consent = true) =>
+        submitForm(replacement.formId, { new_email: email, new_consent: consent }).expect(201);
+      await sendReplacement(duringOff.email);
+      now = new Date(now.getTime() + MINUTE);
+      const trigger = { type: 'FORM_SUBMITTED', formId: replacement.formId, emailFieldId: 'new_email', consentFieldId: 'new_consent' };
+      const repaired = (await repair(flow.id, broken.revision, replacement.formId, {
+        emailFieldId: trigger.emailFieldId, consentFieldId: trigger.consentFieldId,
+      }).expect(200)).body;
+      expect(repaired).toMatchObject({
+        state: 'ON', revision: broken.revision + 1, name: originalView.name, firstActivatedAt: originalView.firstActivatedAt,
+        lastActivatedAt: now.toISOString(), hasUnpublishedChanges: false, attentionReason: null, offReason: null,
+        graph: { ...originalView.graph, trigger }, lastForm: { id: replacement.formId, name: 'Replacement form' },
+        liveVersion: { number: 2, sourceRevision: broken.revision + 1, trigger }, generation: { number: 2 },
+        audience: 'FUTURE', batchId: null, metrics: { completed: 1, inside: 1 }, draining: true,
+      });
+      expect(repaired.allowedCommands).not.toContain('REPAIR_FORM');
+      expect(await runs()).toEqual(pastRuns);
+      expect(await deliveries()).toEqual(pastDeliveries);
+      await confirmToken(oldToken).expect(400);
+      await sendReplacement(optsOut.email, false);
+      await sendReplacement(ignores.email);
+      await sendReplacement(confirms.email);
+      await sendReplacement(completed.email);
+      await confirmToken((await dispatchLatestNotice(confirms.email)).token).expect(200);
+      await confirmToken(getToken(completed.email)).expect(200);
+      await runAndSend();
+
+      expect(mailbox.filter({ to: confirms.email }).map((mail) => mail.subject)).toEqual(['Confirm your form request', subject]);
+      expect(mailbox.filter({ to: ignores.email }).map((mail) => mail.subject)).toEqual(['Confirm your form request']);
+      expect(mailbox.filter({ to: duringOff.email })).toEqual([]);
+      expect(mailbox.filter({ to: optsOut.email })).toEqual([]);
+      expect(mailbox.filter({ to: completed.email, subject })).toHaveLength(1);
+      expect(mailbox.filter({ to: inside.email, subject })).toHaveLength(1);
+      expect(await runs()).toEqual(expect.arrayContaining([
+        ...pastRuns,
+        expect.objectContaining({ subscriberId: confirms.id, versionId: repaired.liveVersion.id, status: 'COMPLETED' }),
+      ]));
+      expect(await runs()).toHaveLength(3);
+    });
+
+    it('requires a valid live replacement in this publication and the normal reader identity checks', async () => {
+      const broken = await repairableFlow('Validate replacement');
+      const replacement = await createLiveGiftForm(pubA, 'Valid replacement');
+      const foreign = await createLiveGiftForm(pubB, 'Foreign replacement');
+      const bothWrong = await repair(broken.id, broken.revision, replacement.formId, {
+        emailFieldId: 'f_consent', consentFieldId: 'f_note',
+      }).expect(422);
+      expect(bothWrong.body).toMatchObject({
+        code: 'automation_not_ready',
+        details: { issues: expect.arrayContaining([
+          expect.objectContaining({ code: 'form_email_field_invalid' }),
+          expect.objectContaining({ code: 'form_consent_field_invalid' }),
+        ]) },
+      });
+      await repair(broken.id, broken.revision, replacement.formId, {}, '').expect(400);
+      await repair(broken.id, broken.revision, replacement.formId, { extra: true }).expect(400);
+      await repair(broken.id, broken.revision, foreign.formId).expect(404);
+      const valid = await prisma.form.findUniqueOrThrow({
+        where: { id: replacement.formId }, include: { currentVersion: true },
+      });
+      await prisma.form.update({ where: { id: valid.id }, data: { currentVersionId: null } });
+      const missing = await repair(broken.id, broken.revision, valid.id).expect(422);
+      expect(missing.body.details.issues).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'form_not_live' })]));
+      const onboarding = await prisma.formVersion.create({
+        data: { formId: valid.id, version: 2, definition: { ...valid.currentVersion!.definition as object, subscriberOnboarding: true } },
+      });
+      await prisma.form.update({ where: { id: valid.id }, data: { currentVersionId: onboarding.id } });
+      const badIdentity = await repair(broken.id, broken.revision, valid.id).expect(422);
+      expect(badIdentity.body.details.issues).toEqual([expect.objectContaining({ code: 'form_onboarding_not_allowed' })]);
+      await prisma.form.update({
+        where: { id: valid.id }, data: { currentVersionId: valid.currentVersionId, acceptingSubmissions: false },
+      });
+      const key = randomUUID();
+      switches.AUTOMATIONS_FORM_CONFIRMATION_ENABLED = false;
+      const disabled = await repair(broken.id, broken.revision, valid.id, {}, key).expect(422);
+      expect(disabled.body.details.issues).toEqual([expect.objectContaining({ code: 'form_identity_unavailable' })]);
+      switches.AUTOMATIONS_FORM_CONFIRMATION_ENABLED = true;
+      expect(await getFlow(broken.id)).toEqual(broken);
+      const result = await repair(broken.id, broken.revision, valid.id, {}, key).expect(200);
+      expect(result.body.state).toBe('ON');
+      expect(await prisma.automationVersion.count({ where: { automationId: broken.id } })).toBe(2);
+    });
+
+    it('refuses draft, on and manual-off states, stale revisions and unpublished edits', async () => {
+      const replacement = await createLiveGiftForm(pubA, 'State replacement');
+      const draft = (await api('post', '/automations', { name: 'Draft gift' }, pubA, { 'Idempotency-Key': randomUUID() }).expect(201)).body;
+      expect((await repair(draft.id, draft.revision, replacement.formId).expect(409)).body.code).toBe('form_repair_not_available');
+      const form = await createLiveGiftForm(pubA, 'Manual gift');
+      const on = await activateFormAutomation(pubA, form.formId, tagA);
+      expect((await repair(on.id, on.revision, replacement.formId).expect(409)).body.code).toBe('form_repair_not_available');
+      const off = (await lifecycleCommand(`/automations/${on.id}/turn-off`, { expectedRevision: on.revision, mode: 'FINISH' }).expect(200)).body;
+      expect((await repair(on.id, off.revision, replacement.formId).expect(409)).body.code).toBe('form_repair_not_available');
+
+      const broken = await repairableFlow('Unpublished gift');
+      const stale = await repair(broken.id, broken.revision - 1, replacement.formId).expect(409);
+      expect(stale.body).toMatchObject({ code: 'version_conflict', details: { currentRevision: broken.revision } });
+      const graph = { ...broken.graph, reEntry: 'ONCE' };
+      const saved = (await api('put', `/automations/${broken.id}/draft`, { expectedRevision: broken.revision, graph }).expect(200)).body;
+      expect(saved.allowedCommands).not.toContain('REPAIR_FORM');
+      expect(saved.attentionReason).toBe('form_page_deleted');
+      expect((await repair(broken.id, saved.revision, replacement.formId).expect(409)).body.code).toBe('unpublished_changes');
+      expect(await getFlow(broken.id)).toEqual(saved);
+      expect(await prisma.automationVersion.count({ where: { automationId: broken.id } })).toBe(1);
+    });
+
+    it.each(['FINISH', 'STOP', 'DELETE'] as const)('rechecks the published form on %s undo', async (operation) => {
+      const form = await createLiveGiftForm(pubA, `Undo ${operation} form`);
+      const flow = await activateFormAutomation(pubA, form.formId, tagA);
+      const path = `/automations/${flow.id}`;
+      const changed = operation === 'DELETE'
+        ? await api('delete', path, undefined, pubA, { 'If-Match': String(flow.revision), 'Idempotency-Key': randomUUID() }).expect(200)
+        : await lifecycleCommand(`${path}/turn-off`, { expectedRevision: flow.revision, mode: operation }).expect(200);
+      const { revision, undo } = changed.body;
+      if (operation === 'DELETE') {
+        await api('delete', `/website/pages/${form.pageId}`).expect(204);
+      } else {
+        await prepareWithoutConsent(form.pageId);
+        await publishWebsite();
+      }
+      const result = await lifecycleCommand(`${path}/undo`, { expectedRevision: revision, token: undo.token }).expect(409);
+      expect(result.body).toMatchObject({
+        code: 'undo_conflict', details: { issues: [expect.objectContaining({
+          code: operation === 'DELETE' ? 'form_not_live' : 'form_consent_field_invalid',
+        })] },
+      });
+      expect(await prisma.automationUndo.findFirst({ where: { automationId: flow.id } })).toMatchObject({ status: 'ACTIVE' });
+      expect(await prisma.automationActivationGeneration.count({ where: { automationId: flow.id, closedAt: null } })).toBe(0);
+    });
+
+    it('repairs the mapping on the same form after a bound field is replaced', async () => {
+      const form = await createLiveGiftForm(pubA, 'Mapping repair');
+      const flow = await activateFormAutomation(pubA, form.formId, tagA);
+      const page = (await api('get', `/website/pages/${form.pageId}`).expect(200)).body;
+      const fields = findFormBlock(page.data)!.props.fields as { id: string }[];
+      fields.find(({ id }) => id === 'f_consent')!.id = 'f_replacement';
+      await api('patch', `/website/pages/${form.pageId}`, { version: page.version, data: page.data }).expect(200);
+      await publishWebsite();
+      const broken = await getFlow(flow.id);
+      expect(broken).toMatchObject({
+        attentionReason: 'form_fields_changed', allowedCommands: expect.arrayContaining(['REPAIR_FORM']),
+      });
+      const result = await repair(flow.id, broken.revision, form.formId, { consentFieldId: 'f_replacement' }).expect(200);
+      expect(result.body).toMatchObject({ state: 'ON', graph: { trigger: { formId: form.formId, consentFieldId: 'f_replacement' } } });
+    });
+
+    it('bounds repair contention and lets the same key retry after busy', async () => {
+      const broken = await repairableFlow('Busy form');
+      const replacement = await createLiveGiftForm(pubA, 'After busy');
+      const key = randomUUID();
+      await whileLocked(registryKey(), async () => {
+        const blocked = await repair(broken.id, broken.revision, replacement.formId, {}, key).expect(409);
+        expect(blocked.body.code).toBe('busy');
+        expect(await getFlow(broken.id)).toEqual(broken);
+      });
+      await repair(broken.id, broken.revision, replacement.formId, {}, key).expect(200);
+    });
+
+    it('returns the same committed result for a concurrent double click and rejects changed input for that key', async () => {
+      const broken = await repairableFlow('Double click gift');
+      const replacement = await createLiveGiftForm(pubA, 'Double click replacement');
+      const key = randomUUID();
+      const call = () => repair(broken.id, broken.revision, replacement.formId, {}, key);
+      const [first, second] = await queueCommands(call, call, true);
+      expect([first.status, second.status]).toEqual([200, 200]);
+      expect(second.body).toEqual(first.body);
+      const reuse = await repair(broken.id, broken.revision, replacement.formId, { consentFieldId: 'f_note' }, key).expect(409);
+      expect(reuse.body.code).toBe('idempotency_mismatch');
+      expect(await prisma.automationVersion.count({ where: { automationId: broken.id } })).toBe(2);
+      expect(await prisma.automationActivationGeneration.count({ where: { automationId: broken.id } })).toBe(2);
+    });
+
+    it('allows only one repair from a revision when concurrent commands choose different forms', async () => {
+      const broken = await repairableFlow('Competing replacement');
+      const firstForm = await createLiveGiftForm(pubA, 'First choice');
+      const secondForm = await createLiveGiftForm(pubA, 'Second choice');
+      const [first, second] = await queueCommands(
+        () => repair(broken.id, broken.revision, firstForm.formId),
+        () => repair(broken.id, broken.revision, secondForm.formId),
+      );
+      expect(first.status).toBe(200);
+      expect(second.status).toBe(409);
+      expect(second.body).toMatchObject({ code: 'version_conflict', details: { currentRevision: first.body.revision } });
+      expect((await getFlow(broken.id)).graph.trigger.formId).toBe(firstForm.formId);
+      expect(await prisma.automationVersion.count({ where: { automationId: broken.id } })).toBe(2);
+    });
+
+    it.each([
+      ['publish', 'website'],
+      ['publish', 'repair'],
+      ['delete', 'website'],
+      ['delete', 'repair'],
+    ])('serializes repair with a form %s when %s has the lock first', async (mutation, first) => {
+      const broken = await repairableFlow(`Race ${mutation} ${first}`);
+      const replacement = await createLiveGiftForm(pubA, `Replacement ${mutation} ${first}`);
+      const revision = mutation === 'publish' ? await prepareWithoutConsent(replacement.pageId) : null;
+      const website = () => revision !== null
+        ? api('post', '/website/publish', { revision })
+        : api('delete', `/website/pages/${replacement.pageId}`);
+      const command = () => repair(broken.id, broken.revision, replacement.formId);
+      const outcome = first === 'website' ? await queueCommands(website, command) : await queueCommands(command, website);
+      const [siteResponse, repairResponse] = first === 'website' ? outcome : outcome.toReversed();
+      expect(siteResponse.status).toBe(mutation === 'publish' ? 200 : 204);
+      const current = await getFlow(broken.id);
+      if (first === 'website') {
+        expect(repairResponse.status).toBe(422);
+        expect(repairResponse.body.details.issues).toEqual([expect.objectContaining({
+          code: mutation === 'publish' ? 'form_consent_field_invalid' : 'form_not_live',
+        })]);
+        expect(current).toEqual(broken);
+      } else {
+        expect(repairResponse.status).toBe(200);
+        expect(current).toMatchObject({
+          state: 'OFF', revision: repairResponse.body.revision + 1, lastForm: { id: replacement.formId },
+          offReason: mutation === 'publish' ? 'form_fields_changed' : 'form_page_deleted',
+        });
+      }
+      expect(await prisma.automationActivationGeneration.count({ where: { automationId: broken.id, closedAt: null } })).toBe(0);
+    });
+
+    it('does not capture a submission inserted while off when repair commits during that submission', async () => {
+      const broken = await repairableFlow('In-flight submission');
+      const replacement = await createLiveGiftForm(pubA, 'In-flight replacement');
+      const reader = await createActiveReader(readerEmail('in-flight'));
+      await prisma.$executeRawUnsafe(`
+        CREATE FUNCTION wait_for_repair_submission() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN
+            PERFORM pg_advisory_xact_lock(hashtextextended('test:repair-submission:' || NEW.form_id::text, 0));
+            RETURN NEW;
+          END;
+        $$`);
+      try {
+        await prisma.$executeRawUnsafe(`
+          CREATE TRIGGER wait_for_repair_submission AFTER INSERT ON form_submissions
+          FOR EACH ROW EXECUTE FUNCTION wait_for_repair_submission()`);
+        const key = `test:repair-submission:${replacement.formId}`;
+        await whileLocked(key, async (unlock) => {
+          const submitting = Promise.resolve(submitForm(replacement.formId, { f_email: reader.email, f_consent: true }).expect(201));
+          try {
+            await waitForAdvisoryWaiters(key, 1);
+            await repair(broken.id, broken.revision, replacement.formId).expect(200);
+          } finally {
+            await unlock();
+            await submitting;
+          }
+        });
+      } finally {
+        await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS wait_for_repair_submission ON form_submissions');
+        await prisma.$executeRawUnsafe('DROP FUNCTION wait_for_repair_submission()');
+      }
+      expect(await prisma.automationFormEvent.count({ where: { formId: replacement.formId } })).toBe(0);
+      await submitForm(replacement.formId, { f_email: reader.email, f_consent: true }).expect(201);
+      await confirmToken((await dispatchLatestNotice(reader.email)).token).expect(200);
+      await runAndSend();
+      expect(await prisma.automationEnrollment.count({ where: { automationId: broken.id, subscriberId: reader.id } })).toBe(1);
+    });
   });
 
   it('maintains canonical lock order without deadlocks across overlapping submit, event processing, publish, confirm and consent transactions', async () => {

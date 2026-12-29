@@ -56,7 +56,7 @@ const safeTrackedUrlSchema = z
     'Use a valid http(s) URL that is not an unsubscribe link',
   );
 
-const formFieldIdSchema = z.string().trim().min(1).max(100);
+export const formFieldIdSchema = z.string().trim().min(1).max(100);
 
 export const triggerSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('SIGNUP') }),
