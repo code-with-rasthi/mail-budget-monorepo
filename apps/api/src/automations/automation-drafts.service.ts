@@ -149,21 +149,33 @@ function revisionData(m: Membership, automationId: string, revision: number, { s
 }
 
 /**
- * Automation drafts and their emails. Every edit names the revision it was based on and
- * takes the row's lock, so of two edits of one revision only the first is saved. Nothing
- * here queues or sends an email.
+ * Readers inside, held and finished per automation, over all its versions. A run whose reader
+ * left, or left and came back, is out at once, even before the worker ends it. The subscriber
+ * is joined by id alone (the foreign key ties the publication): with both, PostgreSQL may scan
+ * every subscriber per run while new rows have no statistics.
  */
-/** Readers inside, held and finished per automation, over all its versions. */
-async function runCounts(db: Tx, publicationId: string, automationIds: string[]) {
-  const groups = await db.automationEnrollment.groupBy({
-    by: ['automationId', 'status', 'holdReason'],
-    where: { publicationId, automationId: { in: automationIds }, status: { in: ['RUNNING', 'COMPLETED'] } },
-    _count: true,
-  });
-  return (automationId: string) => {
-    const own = groups.filter((g) => g.automationId === automationId);
-    const total = (some: typeof own) => some.reduce((sum, g) => sum + g._count, 0);
-    const held = own.filter((g) => g.holdReason).toSorted((a, b) => b._count - a._count);
+async function runCounts(db: Tx, publicationId: string, automationId?: string) {
+  const groups = await db.$queryRaw<{ automationId: string; status: string; holdReason: string | null; count: number }[]>`
+    SELECT e.automation_id AS "automationId", e.status::text AS status, e.hold_reason AS "holdReason", count(*)::int AS count
+    FROM automation_enrollments e
+    JOIN automations a ON a.publication_id = e.publication_id AND a.id = e.automation_id AND a.deleted_at IS NULL
+    JOIN subscribers s ON s.id = e.subscriber_id
+    WHERE e.publication_id = ${publicationId}::uuid
+      ${automationId ? Prisma.sql`AND e.automation_id = ${automationId}::uuid` : Prisma.empty}
+      AND (
+        e.status = 'COMPLETED'::"AutomationEnrollmentStatus"
+        OR (
+          e.status = 'RUNNING'::"AutomationEnrollmentStatus"
+          AND s.status = 'ACTIVE'::"SubscriberStatus"
+          AND s.automation_consent_epoch = e.consent_epoch
+        )
+      )
+    GROUP BY 1, 2, 3`;
+  /** Of one automation, or of all. */
+  return (id?: string) => {
+    const own = groups.filter((g) => !id || g.automationId === id);
+    const total = (some: typeof own) => some.reduce((sum, g) => sum + g.count, 0);
+    const held = own.filter((g) => g.holdReason).toSorted((a, b) => b.count - a.count);
     return {
       inside: total(own.filter((g) => g.status === 'RUNNING')),
       completed: total(own.filter((g) => g.status === 'COMPLETED')),
@@ -173,6 +185,11 @@ async function runCounts(db: Tx, publicationId: string, automationIds: string[])
   };
 }
 
+/**
+ * Automation drafts and their emails. Every edit names the revision it was based on and
+ * takes the row's lock, so of two edits of one revision only the first is saved. Nothing
+ * here queues or sends an email.
+ */
 @Injectable()
 export class AutomationDraftsService {
   constructor(
@@ -182,21 +199,20 @@ export class AutomationDraftsService {
   ) {}
 
   async list(publicationId: string, query: PageQuery) {
-    const [rows, states, insideNow] = await Promise.all([
-      this.prisma.automation.findMany({
-        where: { publicationId, deletedAt: null, ...beforeCursor(query.cursor, 'updatedAt') },
-        select: SELECT,
-        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
-        take: query.limit + 1,
-      }),
-      this.prisma.automation.groupBy({ by: ['state'], where: { publicationId, deletedAt: null }, _count: true }),
-      this.prisma.automationEnrollment.count({
-        where: { publicationId, status: 'RUNNING', automation: { deletedAt: null } },
-      }),
-    ]);
-    const pageRows = rows.slice(0, query.limit);
-    const nonDraftIds = pageRows.filter((r) => r.state !== 'DRAFT').map((r) => r.id);
-    const runs = await runCounts(this.prisma, publicationId, nonDraftIds);
+    // One snapshot, so the summary and the rows agree.
+    const [rows, states, runs] = await this.prisma.$transaction(
+      async (tx) => [
+        await tx.automation.findMany({
+          where: { publicationId, deletedAt: null, ...beforeCursor(query.cursor, 'updatedAt') },
+          select: SELECT,
+          orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+          take: query.limit + 1,
+        }),
+        await tx.automation.groupBy({ by: ['state'], where: { publicationId, deletedAt: null }, _count: true }),
+        await runCounts(tx, publicationId),
+      ] as const,
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
 
     const count = (state: AutomationState) => states.find((s) => s.state === state)?._count ?? 0;
     const page = toPage(
@@ -245,7 +261,7 @@ export class AutomationDraftsService {
         draft: count('DRAFT'),
         on: count('ON'),
         off: count('OFF'),
-        metrics: { sent: null, opened: null, newsletterOpened: null, insideNow, unavailableReason: NOT_MEASURED },
+        metrics: { sent: null, opened: null, newsletterOpened: null, insideNow: runs().inside, unavailableReason: NOT_MEASURED },
       },
     };
   }
@@ -478,7 +494,7 @@ export class AutomationDraftsService {
       row.state === 'ON'
         ? ['RENAME', 'SAVE_DRAFT', 'SAVE_EMAIL', 'COPY_EMAIL', 'COPY']
         : ['RENAME', 'SAVE_DRAFT', 'SAVE_EMAIL', 'COPY_EMAIL', 'COPY', 'PREFLIGHT', 'ACTIVATE'];
-    const { holdReason, ...counts } = (await runCounts(db, publicationId, [row.id]))(row.id);
+    const { holdReason, ...counts } = (await runCounts(db, publicationId, row.id))();
     const metrics =
       row.state === 'DRAFT'
         ? { inside: null, completed: null, held: null, unavailableReason: DRAFT_METRIC_REASON }
