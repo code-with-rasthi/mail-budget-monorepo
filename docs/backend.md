@@ -293,6 +293,10 @@ Email workflows. What exists so far: the catalog, drafts, their emails, copies, 
 | `POST /:id/turn-off`                                        | `publication.update` + `posts.publish` | Turn off (`FINISH` or `STOP`). Returns inside count, estimate (if predictable) and 30 s undo token. Needs `Idempotency-Key` |
 | `DELETE /:id`                                               | `publication.update` (`+ posts.publish` when `ON`) | Soft-delete with `If-Match` revision, fence active runs like `STOP`, return 30 s undo token. Needs `Idempotency-Key` |
 | `POST /:id/undo`                                            | Original op permissions (actor only) | Undo a recent `FINISH`, `STOP` or `DELETE` within 30 s. Needs `Idempotency-Key` |
+| `POST /:id/readers/preview`                                 | `subscribers.manage`              | Who of one reader or one segment would enter: `subscriberId` or `segmentId`  |
+| `POST /:id/readers`                                         | `subscribers.manage` + `posts.publish` | Add those readers: `selectionId`, `expectedRevision` → 202. Needs `Idempotency-Key` |
+| `POST /:id/readers/:enrollmentId/send-next`                 | `subscribers.manage` + `posts.publish` | Send the reader's next email now. Needs `Idempotency-Key`                 |
+| `DELETE /:id/readers/:enrollmentId`                         | `subscribers.manage`              | Take one reader out, with `If-Match`. Needs `Idempotency-Key`                |
 | `GET /:id/operations/:operationId`                          | Original op permission (requester only) | Batch status, counts, skipped by reason and failure summary              |
 | `POST /:id/copy`                                            | `publication.update`              | A separate automation with its own emails. Needs `Idempotency-Key`           |
 
@@ -453,7 +457,7 @@ The audience decides who may enter. It isn't checked again during a run: to stop
 | `RUNNING` | None. A held run has `hold_reason` and `held_at`. |
 | `COMPLETED` | `completed`: reached an End step or the end of a path. |
 | `EXITED` (can't go on) | `unsubscribed`, `bounced`, `complained`, `suppressed`, `consent_changed`, `do_not_send`, `publication_deleted` |
-| `REMOVED` (taken out on purpose) | `generation_canceled`, `automation_deleted` |
+| `REMOVED` (taken out on purpose) | `generation_canceled`, `automation_deleted`, `taken_out` (one reader, by hand) |
 | `FAILED` (something broke) | `tag_not_found`, `step_not_found`, `execution_error`, and for emails `send_unknown`, `send_failed`, `send_rejected`, `cannot_render`, `email_not_found`, `hold_expired` |
 
 All of this is checked again before every step. Unsubscribing, a hard bounce, a complaint, a suppression import, a bulk unsubscribe and deleting the publication also end runs at once, in the same transaction, through `automation-reconciliation.ts`. New code that takes a reader out of `ACTIVE` must call `endRunsWithoutConsent`. For changes made straight in the database, the worker looks once a minute, 500 readers at a time; the counts leave such runs out at once. A run that ended never comes back. Deleting a reader deletes their signals, runs and steps.
@@ -464,7 +468,7 @@ All of this is checked again before every step. Unsubscribing, a hard bounce, a 
 - **Check:** paid (the reader's tier, or a paid subscription to the chosen plan) and segment membership are read at the step. What is missing never counts as "no": the run is held with `plan_not_found`, `segment_not_found` or `segment_not_ready` (rules not calculated yet) and looked at again every hour.
 - **Add tag:** adds the tag in the step's transaction, once. If the publisher takes it off later, it stays off.
 - **Email:** the step is `WAITING` until `AutomationSendingService` has sent its email. The step ends when the provider accepted it.
-- **Checks for opens and clicks:** yes if the reader opened the email, or clicked it (any link, or the chosen one), while the check's wait lasted: from its start up to, but not including, its due time, however late the worker comes. The wait is the `waitStepId` of the rule, or the one right before the check. Without a wait, it is the time from the acceptance until the check is first looked at. The answer comes from what has arrived when the check is decided, and is final: a later event is recorded but moves nobody. Nothing seen is only a "no" if it would have been seen. Otherwise the run is held: `open_tracking_off` or `click_tracking_off` (the email was sent untracked), `open_tracking_interrupted` or `click_tracking_interrupted` (tracking was turned off after it was sent, an early event had to be dropped, or this server can't receive events now: SES without `EMAIL_EVENTS_QUEUE_URL`, or production without SES). A held check is looked at again every hour, and goes on if an open or click from the right time still arrives. Nothing else ends such a hold yet; it shows in `metrics.held` and `attentionReason`.
+- **Checks for opens and clicks:** yes if the reader opened the email, or clicked it (any link, or the chosen one), while the check's wait lasted: from its start up to, but not including, its due time, however late the worker comes. The wait is the `waitStepId` of the rule, or the one right before the check. Without a wait, it is the time from the acceptance until the check is first looked at. The answer comes from what has arrived when the check is decided, and is final: a later event is recorded but moves nobody. Nothing seen is only a "no" if it would have been seen. Otherwise the run is held: `open_tracking_off` or `click_tracking_off` (the email was sent untracked), `open_tracking_interrupted` or `click_tracking_interrupted` (tracking was turned off after it was sent, an early event had to be dropped, or this server can't receive events now: SES without `EMAIL_EVENTS_QUEUE_URL`, or production without SES). A held check is looked at again every hour, and goes on if an open or click from the right time still arrives. Otherwise only taking the reader out ends such a hold; it shows in `metrics.held` and `attentionReason`.
 
 **Emails** (`automation_deliveries`, one per email step of a run). The engine queues the row in the step's transaction. The sender takes one email at a time, taking turns between publications, and shares `SendPacer`, the transport, the mail modes, the sender address and the unsubscribe links with newsletters through `PublicationMailService`. It renders the design (kept in memory, as it is the same for every reader), checks that the finished email still has the publication's mailing address (not only as what stands in for a missing name) and an unsubscribe link, fills in what is the reader's own, and waits for its turn, all without holding locks. Then one short transaction, the final gate, checks everything again: its claim, the run, the generation, the reader's consent and status, do-not-send, the switch, the plan, the address, the content, the publication's details, the sender, and the reader's address and name. It takes the registry lock first, shared, so an automation can't be turned off halfway, then the email settings, so tracking can't either. If the run is over, nothing is sent. If the content, sender or reader changed, it starts over. Otherwise the row turns `SENDING`, and only the transport call is left. That must start within 30 seconds and may take 60, less than the 2 minutes of the claim. A worker that is later than that sends nothing and puts the email back; if it was called `UNKNOWN` in the meantime, the row becomes `FAILED` (`not_handed_over`), as nothing was sent.
 
@@ -533,6 +537,43 @@ All three commands use `runCommand` (idempotent per actor, publication, operatio
 - **Reactivating after `OFF`** uses the normal preflight and activation flow. Any prior pending `STOP` undo window is finalized immediately under lock so old stopped runs can never resume. `INCLUDE_LAST_30_DAYS` preflight and backfill freeze exclude readers who already entered the automation under the same history and overlap rules as admission. Draining runs from an earlier `FINISH` continue unaffected, and `ONCE` / overlap rules still apply across generations.
 
 Errors: `400 validation_failed` / `idempotency_key_required`, `403 forbidden`, `404 automation_not_found` / `undo_not_found`, `409 not_on` / `already_off` / `version_conflict` / `busy` / `idempotency_mismatch` / `undo_expired` / `undo_already_used` / `undo_conflict`.
+
+### Adding readers, sending the next email, taking out
+
+`AutomationReadersService`. The commands use `runCommand`, recheck the role in their transaction once they have their locks, and try again for a few seconds before `409 busy`, like turning off. They hold the registry lock shared, as the workers do, so an automation can't be turned off, deleted or restored halfway.
+
+**`POST /:id/readers/preview`** with `{ "segmentId": "…" }` or `{ "subscriberId": "…" }` changes nothing for readers and answers:
+
+```json
+{
+  "revision": 13, "chosen": 320, "skipped": 48, "entering": 272,
+  "skippedByReason": { "already_enrolled": 48 },
+  "selectionId": "01900000-0000-7000-8000-000000000050", "expiresAt": "2026-12-28T20:15:00.000Z"
+}
+```
+
+The reasons are those of admission (see Who enters): `subscriber_not_active`, `do_not_send`, `not_in_segment` (the automation's own audience) and `already_enrolled`. Someone who was ever inside is never added again, also when the automation allows repeated entry. If nobody can enter, `selectionId` and `expiresAt` are `null`. A selection lasts 15 minutes and belongs to one person, automation and live version. It keeps the chosen reader or segment and a digest of the IDs and consent epochs of those who would enter, so it is deleted with that reader or segment.
+
+**`POST /:id/readers`** with `{ "expectedRevision": 13, "selectionId": "…" }` looks at the readers again. If the same ones would enter, they become a `MANUAL_ADD` batch, the selection is used up, and the answer is 202 with `operationId` and the counts. `GET /:id/operations/:operationId` shows the progress; those skipped in the preview are in `excludedAtActivation`, not in `total`. If others would enter, the answer is 409 `preflight_stale` with the new counts in `details`, and nothing is saved. The batch works like the one for the last 30 days: readers start at the first step on the day they enter, everyone is checked again at that moment, and turning off or deleting skips the rest. The starting event and its date don't matter.
+
+**`POST /:id/readers/:enrollmentId/send-next`** with `{ "expectedEnrollmentRevision": 4, "expectedStepId": "email_2" }`, where the step is the email to send, ends the waits in front of that email now. The run goes to the email, and the engine and the sender do the rest, so it is still one email per step, with every check, hold and switch that applies to other emails. The answer is 200 with the new `revision`. Later waits count from when the email is really accepted. An ended wait has `endedByHand` and `plannedDueAt` in its `metadata`, and its `due_at` is the moment it was ended: a later check about that wait looks at the time the reader really waited. It also works while an automation that is off finishes.
+
+**`DELETE /:id/readers/:enrollmentId`** with the run's revision in `If-Match` ends that run as `REMOVED` with `taken_out`. A queued email is canceled, also when a worker is preparing it. One that is being handed to the provider can't be called back: `emailBeingSent` is `true`, its result is still recorded, and nothing follows. The subscription, tags, sent emails and other automations stay as they are. This is the way out for held runs, such as those with a missing plan or segment or with tracking off. It works while the automation is on, finishing, or paused for undo; undoing doesn't bring the reader back.
+
+| Error | When |
+| --- | --- |
+| 404 `automation_not_found`, `enrollment_not_found`, `subscriber_not_found`, `segment_not_found`, `selection_not_found` | Not in this publication or automation, or deleted. A selection also when it was used or is someone else's. |
+| 409 `not_on` | Adding readers to an automation that is off. |
+| 409 `segment_not_ready` | The segment has never been calculated. |
+| 409 `version_conflict` | The automation, or the reader's run, has another revision (`details.currentRevision`). A run's revision goes up with everything that happens to it. |
+| 409 `preflight_stale` | The selection expired, or its readers or the live version changed. |
+| 409 `reader_not_inside` | The run has ended. |
+| 409 `automation_paused` | Send next, within the 30 seconds in which stopping can be undone. |
+| 409 `next_email_unclear`, `no_next_email` | A check or tag comes first (`details.stepId`), or no email follows. |
+| 409 `email_already_due`, `next_email_changed` | The email is already on its way, waiting to be sent or held, or another one is next (`details.nextEmailStepId`). |
+| 409 `busy` | A worker is moving this reader, or something else holds what is needed. Try again. |
+
+Measured on a laptop with 50,000 readers in one segment: 0.4 s for the preview, 1.4 s for the confirmation, and 34 s until everyone was inside, in chunks of 100.
 
 ## External sharing references
 
