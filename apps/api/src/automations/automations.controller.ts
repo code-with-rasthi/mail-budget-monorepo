@@ -37,6 +37,15 @@ import {
 } from './automation-lifecycle.schemas.js';
 import { AutomationLifecycleService } from './automation-lifecycle.service.js';
 import { AutomationPreflightService } from './automation-preflight.service.js';
+import {
+  addReadersSchema,
+  previewReadersSchema,
+  sendNextSchema,
+  type AddReadersInput,
+  type PreviewReadersInput,
+  type SendNextInput,
+} from './automation-readers.schemas.js';
+import { AutomationReadersService } from './automation-readers.service.js';
 import { AutomationsService } from './automations.service.js';
 import { optionsQuerySchema, stepIdSchema, type OptionsQuery } from './workflow.schemas.js';
 
@@ -49,6 +58,7 @@ export class AutomationsController {
     private readonly preflights: AutomationPreflightService,
     private readonly activation: AutomationActivationService,
     private readonly lifecycle: AutomationLifecycleService,
+    private readonly readers: AutomationReadersService,
   ) {}
 
   @Get()
@@ -160,6 +170,54 @@ export class AutomationsController {
     @Body({ schema: undoAutomationSchema }) body: UndoAutomationInput,
   ) {
     return this.lifecycle.undo(m, id, key, body);
+  }
+
+  @Post(':automationId/readers/preview')
+  @RequirePermission('subscribers.manage')
+  @HttpCode(200)
+  previewReaders(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Body({ schema: previewReadersSchema }) body: PreviewReadersInput,
+  ) {
+    return this.readers.preview(m, id, body);
+  }
+
+  @Post(':automationId/readers')
+  @RequirePermission('subscribers.manage')
+  @HttpCode(202)
+  addReaders(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body({ schema: addReadersSchema }) body: AddReadersInput,
+  ) {
+    return this.readers.add(m, id, key, body);
+  }
+
+  @Post(':automationId/readers/:enrollmentId/send-next')
+  @RequirePermission('subscribers.manage')
+  @HttpCode(200)
+  sendNext(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Param('enrollmentId', { schema: uuidParam }) enrollmentId: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body({ schema: sendNextSchema }) body: SendNextInput,
+  ) {
+    return this.readers.sendNext(m, id, enrollmentId, key, body);
+  }
+
+  @Delete(':automationId/readers/:enrollmentId')
+  @RequirePermission('subscribers.manage')
+  takeOut(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Param('enrollmentId', { schema: uuidParam }) enrollmentId: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Headers('if-match') ifMatch: string | undefined,
+  ) {
+    return this.readers.takeOut(m, id, enrollmentId, key, ifMatch);
   }
 
   @Get(':automationId/operations/:operationId')
