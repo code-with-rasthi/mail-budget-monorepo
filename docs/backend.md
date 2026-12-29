@@ -277,7 +277,7 @@ Treat authored HTML/CSS as untrusted stored content. Retain the empty iframe san
 
 ## Automations
 
-Email workflows. What exists so far: the catalog, drafts, their emails, copies, preflight, activation (`FUTURE` and `INCLUDE_LAST_30_DAYS`), signup signals, consent epochs, and the engine that lets readers in and moves them through waits, checks and tags. Sending the emails, and the checks for opens and clicks, come in slice 4b, so `ENABLED_TRIGGERS` stays empty in production until then. Values that need deliveries are `null` with `unavailableReason`, never zero.
+Email workflows. What exists so far: the catalog, drafts, their emails, copies, preflight, activation (`FUTURE` and `INCLUDE_LAST_30_DAYS`), signup signals, consent epochs, and the engine that lets readers in, moves them through waits, checks and tags, and sends their emails. Provider events and the checks for opens and clicks come in slice 4c, so `ENABLED_TRIGGERS` stays empty in production until then. Values that need deliveries are `null` with `unavailableReason`, never zero.
 
 | Route (under `/v1/publications/:publicationId/automations`) | Permission                        | What it does                                                                 |
 | ----------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------- |
@@ -421,9 +421,9 @@ Two switches, both off by default and independent of each other (`GET /catalog` 
 | Switch | On | Off |
 | --- | --- | --- |
 | `AUTOMATIONS_ADMISSION_ENABLED` | Signals and batches become enrollments. | They stay pending and enter when it is turned on. Runs already inside go on. |
-| `AUTOMATIONS_DISPATCH_ENABLED` | Email steps may send (from slice 4b). | Waits, checks and tags go on. A run that reaches an email parks there with `dispatch_disabled` and is due again as soon as the switch is on. |
+| `AUTOMATIONS_DISPATCH_ENABLED` | Email steps send. | Nothing is handed to the provider. Waits, checks and tags go on. A run at an email is held with `dispatch_disabled` and goes on when the switch is on again. |
 
-**Workers.** `AutomationAdmissionService` and `AutomationExecutionService` run every 2 seconds and keep going while there is work; not in test mode, where tests call `runPass(now)`. They claim with `FOR UPDATE SKIP LOCKED`, take turns between publications, and hold a claim for 2 minutes. Each signal, each chunk of 100 batch members and each step is one transaction, so a crash loses nothing and repeats nothing. A write needs the same lease token, revision, step and status, so a worker that lost its claim changes nothing. An error is tried again after 15 s, 1 min, 5 min and 30 min; the fifth makes the signal, batch member or run `FAILED`. Members of a chunk that failed are tried again one by one, and later batches don't wait for them; a member that keeps failing gets `admission_error`, and the batch still completes, with a `failureSummary`. When the server stops, it finishes the step it is in and gives the rest back.
+**Workers.** `AutomationAdmissionService`, `AutomationExecutionService` and `AutomationSendingService` (see Emails) run every 2 seconds and keep going while there is work; not in test mode, where tests call `runPass(now)` or `work(now)`. The first two claim with `FOR UPDATE SKIP LOCKED`, take turns between publications, and hold a claim for 2 minutes. Each signal, each chunk of 100 batch members and each step is one transaction, so a crash loses nothing and repeats nothing. A write needs the same lease token, revision, step and status, so a worker that lost its claim changes nothing. An error is tried again after 15 s, 1 min, 5 min and 30 min; the fifth makes the signal, batch member or run `FAILED`. Members of a chunk that failed are tried again one by one, and later batches don't wait for them; a member that keeps failing gets `admission_error`, and the batch still completes, with a `failureSummary`. When the server stops, it finishes the step it is in and gives the rest back.
 
 **Who enters.** Admission locks the reader, ends runs that lost their consent, and then checks in this order. A signal keeps the answer in `status` and `skip_reason`, a batch member too, and `GET /:id/operations/:operationId` counts them.
 
@@ -449,7 +449,7 @@ The audience decides who may enter. It isn't checked again during a run: to stop
 | `COMPLETED` | `completed`: reached an End step or the end of a path. |
 | `EXITED` (can't go on) | `unsubscribed`, `bounced`, `complained`, `suppressed`, `consent_changed`, `do_not_send`, `publication_deleted` |
 | `REMOVED` (taken out on purpose) | `generation_canceled`, `automation_deleted` |
-| `FAILED` (something broke) | `tag_not_found`, `step_not_found`, `execution_error` |
+| `FAILED` (something broke) | `tag_not_found`, `step_not_found`, `execution_error`, and for emails `send_unknown`, `send_failed`, `send_rejected`, `cannot_render`, `email_not_found`, `hold_expired` |
 
 All of this is checked again before every step. Unsubscribing, a hard bounce, a complaint, a suppression import, a bulk unsubscribe and deleting the publication also end runs at once, in the same transaction, through `automation-reconciliation.ts`. New code that takes a reader out of `ACTIVE` must call `endRunsWithoutConsent`. For changes made straight in the database, the worker looks once a minute, 500 readers at a time; the counts leave such runs out at once. A run that ended never comes back. Deleting a reader deletes their signals, runs and steps.
 
@@ -458,9 +458,43 @@ All of this is checked again before every step. Unsubscribing, a hard bounce, a 
 - **Wait:** the due time is calculated once, from the moment the wait's step starts, by `computeWaitDueAt` in `workflow-schedule.ts`, the function the schedule preview uses. Hours are elapsed time; days and weeks keep the local time of day. A local time that doesn't exist moves forward, one that happens twice uses the first, and `skipWeekends` moves Saturday and Sunday to Monday. The zone is the publication's, or UTC. The row's `metadata` says which was used. Changing the publication's timezone doesn't move a wait that has started.
 - **Check:** paid (the reader's tier, or a paid subscription to the chosen plan) and segment membership are read at the step. What is missing never counts as "no": the run is held with `plan_not_found`, `segment_not_found` or `segment_not_ready` (rules not calculated yet) and looked at again every hour.
 - **Add tag:** adds the tag in the step's transaction, once. If the publisher takes it off later, it stays off.
-- **Email, and checks for opens and clicks:** held with `email_step_unavailable` or `engagement_check_unavailable` until slice 4b. `mailStep` in `automation-execution.service.ts` is the place to add them.
+- **Email:** the step is `WAITING` until `AutomationSendingService` has sent its email. The next step starts when the provider accepted it, so a wait counts from the real sending time.
+- **Checks for opens and clicks:** held with `engagement_check_unavailable` until slice 4c.
 
-**Counts.** `metrics.inside` (running, held ones included) and `metrics.completed` cover all versions. `GET /:id` also has `metrics.held`, and `attentionReason` is the most common hold reason when the automation isn't off for a reason of its own. In the list, held runs set `needsAttention`. Drafts have `null` with `unavailableReason: "draft"`.
+**Emails** (`automation_deliveries`, one per email step of a run). The engine queues the row in the step's transaction. The sender takes one email at a time, taking turns between publications, and shares `SendPacer`, the transport, the mail modes, the sender address and the unsubscribe links with newsletters through `PublicationMailService`. It renders the design (kept in memory, as it is the same for every reader) and waits for its turn without holding locks. Then one short transaction, the final gate, checks everything again: its claim, the run, the generation, the reader's consent and status, do-not-send, the switch, the plan, the address, the content, the publication's details and the sender. If the run is over, nothing is sent. If the content or sender changed, the email is rendered again. Otherwise the row turns `SENDING` and the email is handed over.
+
+| `state` | Meaning |
+| --- | --- |
+| `QUEUED` | Not sent. Waiting for its turn, for another attempt or for a hold to end. |
+| `SENDING` | Handed to the provider, or about to be. Never sent again from here unless the provider certainly refused it. |
+| `ACCEPTED` | The provider took it. `message_id`, `accepted_at` and the run's next position are saved together. |
+| `FAILED` | Certainly not sent. The run is `FAILED` with the same reason; `error` has the details. |
+| `CANCELED` | The run ended first. |
+| `UNKNOWN` | It may have been sent. The run is `FAILED` with `send_unknown`. |
+
+A refusal that may pass (throttling, a provider error, no connection) is tried again after 15 s, 1 min, 5 min and 30 min; the fifth is `send_failed`. A permanent refusal of the message is `send_rejected`. `email_revision_id`, `track_opens` and `track_clicks` are what applied when it was sent. The columns for delivery, opens, clicks, bounces and complaints are filled from slice 4c.
+
+*Holds.* What stops one email stops its whole publication, so its runs at an email are held together, and one is tried again every 5 minutes. Holds don't use up attempts. `hold_reason` is one of:
+
+| `hold_reason` | Ends when |
+| --- | --- |
+| `emails_paused` | The owner's plan allows emails again. |
+| `sender_required`, `mailing_address_required` | The publisher completes the email settings. |
+| `email_unavailable` | The server can send email (mode `off` has no SES). |
+| `render_unavailable` | The web app answers. |
+| `provider_unavailable` | SES accepts our account or credentials again. |
+| `dispatch_disabled` | An operator turns `AUTOMATIONS_DISPATCH_ENABLED` on. |
+
+An email that is still blocked 72 hours after it was first due and blocked makes its run `FAILED` with `hold_expired`; the delivery's `error` names the hold. Time with dispatch off doesn't count, and the 72 hours start again after it: the limit is there for what a publisher can fix, the switch is ours and off until rollout, and counting it would fail every waiting reader when it is turned on. Before turning dispatch on after a long time, turn off automations whose emails are out of date.
+
+*Unknown sends.* A timeout, a lost connection or a server that stopped between the handover and saving the answer leaves no way to tell whether the reader got the email. A row that stays `SENDING` for 2 minutes becomes `UNKNOWN`. It is never sent again automatically, and its run doesn't go on. What an operator does:
+
+1. Find them: `GET /:id` shows `metrics.failures` with `send_unknown`, and the log has a warning per email. `SELECT id, subscriber_id, step_id, claimed_at, error FROM automation_deliveries WHERE state = 'UNKNOWN'`.
+2. Look for the reader's address around `claimed_at` in SES message insights, if those are turned on. Otherwise only the reader can tell.
+3. Many at once mean a provider or network problem, or a server that was killed: turn dispatch off, solve that first, then turn it on again.
+4. Leave the rows as they are. Don't set one back to `QUEUED`: if it did go out, the reader gets it twice. There is no command yet to continue such a run.
+
+**Counts.** `metrics.inside` (running, held ones included) and `metrics.completed` cover all versions. `GET /:id` also has `metrics.held`, `metrics.failed` with `metrics.failures` (`reason` and `count`), and `attentionReason` is the most common hold reason when the automation isn't off for a reason of its own. In the list, held runs set `needsAttention`. Drafts have `null` with `unavailableReason: "draft"`.
 
 ## External sharing references
 
