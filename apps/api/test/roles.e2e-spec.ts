@@ -160,6 +160,7 @@ const ROUTES: [Level, Method, string, object?][] = [
   ['members', 'get', '/automations'],
   ['members', 'post', '/automations', {}],
   ['members', 'get', `/automations/${NOWHERE}`],
+  ['members', 'get', `/automations/${NOWHERE}/results`],
   ['members', 'patch', `/automations/${NOWHERE}`, { expectedRevision: 1, name: 'x' }],
   ['members', 'put', `/automations/${NOWHERE}/draft`, {}],
   ['members', 'post', `/automations/${NOWHERE}/copy`, {}],

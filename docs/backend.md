@@ -277,11 +277,12 @@ Treat authored HTML/CSS as untrusted stored content. Retain the empty iframe san
 
 ## Automations
 
-Email workflows. Includes the catalog, drafts, their emails, copies, preflight (`ACTIVATE` and `PUBLISH_CHANGES`), test sends, activation (`FUTURE` and `INCLUDE_LAST_30_DAYS`), live changes (`NEW_ONLY` and `UNSENT_AND_NEW`), turn off (`FINISH` and `STOP`), delete, 30-second undo, form repair, manual reader management (add, send next, take out), consent epochs, and the engine that lets readers in, moves them through waits, checks and tags, sends their emails and records what the provider reports about them. All ten triggers are implemented. `FORM_SUBMITTED` requires form confirmation, and `LINK_CLICKED`, `QUIET` and `FREE_OPEN_THRESHOLD` require email event tracking. Values that need deliveries are `null` with `unavailableReason`, never zero.
+Email workflows. Includes the catalog, drafts, their emails, copies, preflight (`ACTIVATE` and `PUBLISH_CHANGES`), test sends, activation (`FUTURE` and `INCLUDE_LAST_30_DAYS`), live changes (`NEW_ONLY` and `UNSENT_AND_NEW`), turn off (`FINISH` and `STOP`), delete, 30-second undo, form repair, manual reader management (add, send next, take out), dashboard and per-automation results, consent epochs, and the engine that lets readers in, moves them through waits, checks and tags, sends their emails and records what the provider reports about them. All ten triggers are implemented. `FORM_SUBMITTED` requires form confirmation, and `LINK_CLICKED`, `QUIET` and `FREE_OPEN_THRESHOLD` require email event tracking. Unmeasured or denominator-free rates are `null` with a reason, never a fabricated zero.
 
 | Route (under `/v1/publications/:publicationId/automations`) | Permission                        | What it does                                                                 |
 | ----------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------- |
-| `GET /`                                                     | `analytics.read`                  | Automations, last changed first, with a cursor; counts by state              |
+| `GET /`                                                     | `analytics.read`                  | Automations, last changed first, with a cursor; publication monthly summary and per-automation totals |
+| `GET /:id/results`                                          | `analytics.read`                  | Lifetime and monthly results, newsletter benchmark, health, per-email breakdown and weakest step |
 | `GET /catalog`, `GET /options`                              | `publication.update`              | Goals, triggers, limits and capabilities; choices for the editor             |
 | `POST /`                                                    | `publication.update`              | New draft: `name`, optional `starterKey`. Needs `Idempotency-Key`            |
 | `GET /:id`, `PATCH /:id`                                    | `publication.update`              | Graph, schedule, problems, live version and email summaries; rename          |
@@ -683,6 +684,145 @@ Undo of a turn-off or delete that would restore a form-triggered automation to `
 | `CANCELED`          | `automation_deleted`, `access_lost`                                                            |
 
 A test is deleted seven days after it finished, even with email off. An authorized retry with the original `Idempotency-Key` returns the stored result after email is turned off. New tests return 503 `email_unavailable` in that mode. Starting or replaying a test returns retryable 409 `busy` if a transaction lock stays held for three seconds. Other errors include `400 validation_failed` / `idempotency_key_required`, `404 automation_not_found`, and `409 version_conflict` / `idempotency_mismatch`.
+
+### Dashboard metrics and results
+
+`GET /` (list summary and rows), `GET /:id` (detail counts) and `GET /:id/results` all read from one `RepeatableRead` transaction snapshot and share the same queries (`src/automations/automation-metrics.ts`). `GET /` and `GET /:id/results` require `analytics.read` (Owner, Admin, Member; Contributors receive `403 forbidden`). Cross-publication or soft-deleted automations return `404 automation_not_found`.
+
+**Metric definitions.**
+- **Production deliveries only:** only `automation_deliveries` rows with `state = 'ACCEPTED'` and `accepted_at IS NOT NULL` count as sent/accepted. Test runs (`automation_test_runs` / `automation_test_messages`), queued/failed/canceled/unknown rows and other publications never enter any figure. Soft-deleted automations are excluded from `GET /` totals.
+- **Delivered denominator and distinct deliveries:** open and click rates are `100 × distinct delivered messages with signal / eligible delivered messages`, rounded once to one decimal place. An open or click without `delivered_at` is excluded from both numerator and denominator. Five opens by one reader contribute `1`; clicking two links in one email contributes `1`. Repeated runs (`EVERY_TIME`) create separate enrollments and deliveries and count separately.
+- **Per-metric tracking eligibility:** a delivery is eligible for open rate only when `track_opens = true` and `opens_incomplete = false` (and correspondingly `track_clicks = true` and `clicks_incomplete = false` for click rate). When eligible delivered count is `0`, the rate is `null` with `no_deliveries` (if `delivered = 0`), `tracking_interrupted` (if any tracked delivery was interrupted), `tracking_off` (if all confirmed deliveries had tracking off) or `tracking_unavailable`. When `delivered > 0` and tracking was off or interrupted for all deliveries, the per-email `opened`/`clicked` count is also `null` rather than a false zero.
+- **Publication-local month windows:** current month is `[currentMonthStart, asOf + 1ms)` in the publication's IANA time zone (fallback `UTC`). The comparison window is `[prevMonthStart, prevEnd)` using the same local wall-clock instant in the previous month (DST gaps move forward; repeated DST times choose the first occurrence), clamped to `currentMonthStart` (the full previous month) when `asOf`'s day exceeds the previous month's length (e.g. March 31 vs February 28/29). Cohorts filter by acceptance time (`accepted_at` / `sent_at`), never open/click event time. Percentage-point deltas (`openedDeltaPp`) subtract unrounded rates before rounding once to one decimal.
+- **Newsletter benchmark:** computed by a delivery-level query joining `email_deliveries` to `email_sends` filtered by `send.publication_id` and `delivery.sent_at` over the exact same half-open period as the automation cohort — current publication-local month for `GET /` (`summary.metrics.newsletterOpened`), and `[firstActivatedAt, asOf + 1ms)` for `GET /:id/results` (`summary.newsletterBenchmark`). Never substitutes lifetime rolled-up counters on `email_sends`.
+- **Completed vs all-emails-finished:** `completed` counts all `COMPLETED` enrollments (including intentional early `END` branches). `allEmailsFinished` counts the subset of `COMPLETED` enrollments that received an accepted delivery for every reachable `EMAIL` step in their pinned version's graph.
+- **Per-email table and weakest step:** current steps follow the live version's schedule (`ordinal`, nominal `offset`, current revision and subject); removed steps that sent at least one accepted delivery remain identifiable with `removed: true`, `editable: false`, `ordinal: null`, `offset: null` and their latest sent revision/subject and totals. Each row also carries a per-revision `revisions[]` breakdown so content edits and `UNSENT_AND_NEW` overrides stay traceable by revision. `weakestStep` selects the lowest unrounded open rate among editable steps only when at least two editable tracked steps have confirmed deliveries and their rates differ; otherwise it is `null` with `weakestStepUnavailableReason` (`draft`, `not_enough_comparable_steps`, or `no_difference`).
+- **Drafts and deleted readers:** draft automations return `null` metrics with `unavailableReason: "draft"` and `activityState: "draft"`. Activated automations with no enrollments or accepted deliveries return `activityState: "empty"`. Deleting a reader cascades their enrollments and deliveries cleanly with no orphaned counts.
+
+Example `GET /v1/publications/:publicationId/automations` summary:
+
+```json
+{
+  "items": [
+    {
+      "id": "01900000-0000-7000-8000-000000000010",
+      "name": "Welcome new readers",
+      "state": "ON",
+      "emailCount": 3,
+      "metrics": {
+        "inside": 12, "completed": 48, "openRate": 62.5,
+        "needsAttention": false, "draining": false, "drainingCount": 0,
+        "unavailableReason": null
+      }
+    }
+  ],
+  "nextCursor": null,
+  "summary": {
+    "draft": 1, "on": 2, "off": 0,
+    "metrics": {
+      "sent": 120, "sentPrevious": 100, "sentDelta": 20, "sentDeltaPercent": 20,
+      "opened": 66.7, "openedUnavailableReason": null,
+      "openedPrevious": 33.3, "openedDeltaPp": 33.3,
+      "newsletterOpened": 42.5, "newsletterOpenedUnavailableReason": null,
+      "insideNow": 12,
+      "period": {
+        "timeZone": "America/New_York",
+        "from": "2026-06-01T04:00:00.000Z",
+        "to": "2026-06-15T12:00:00.001Z",
+        "previousFrom": "2026-05-01T04:00:00.000Z",
+        "previousTo": "2026-05-15T12:00:00.001Z"
+      }
+    }
+  }
+}
+```
+
+Example `GET /v1/publications/:publicationId/automations/:automationId/results`:
+
+```json
+{
+  "automationId": "01900000-0000-7000-8000-000000000010",
+  "name": "Welcome new readers",
+  "state": "ON",
+  "revision": 4,
+  "firstActivatedAt": "2026-05-01T04:00:00.000Z",
+  "lastActivatedAt": "2026-05-01T04:00:00.000Z",
+  "activityState": "has_activity",
+  "health": "healthy",
+  "attentionReason": null,
+  "offReason": null,
+  "drainMode": null,
+  "draining": false,
+  "drainingCount": 0,
+  "hasConditionalPaths": false,
+  "summary": {
+    "insideNow": 12,
+    "completed": 48,
+    "completedThisMonth": 20,
+    "completedPreviousMonth": 15,
+    "completedMonthDelta": 5,
+    "allEmailsFinished": 48,
+    "held": 0,
+    "failed": 0,
+    "failures": [],
+    "accepted": 144,
+    "delivered": 140,
+    "opened": 62.5,
+    "openedUnavailableReason": null,
+    "clicked": 18.6,
+    "clickedUnavailableReason": null,
+    "newsletterBenchmark": {
+      "openRate": 45.2,
+      "openRateUnavailableReason": null,
+      "clickRate": 9.4,
+      "clickRateUnavailableReason": null,
+      "period": { "from": "2026-05-01T04:00:00.000Z", "to": "2026-06-15T12:00:00.001Z" }
+    },
+    "monthPeriod": {
+      "timeZone": "America/New_York",
+      "from": "2026-06-01T04:00:00.000Z",
+      "to": "2026-06-15T12:00:00.001Z",
+      "previousFrom": "2026-05-01T04:00:00.000Z",
+      "previousTo": "2026-05-15T12:00:00.001Z"
+    },
+    "unavailableReason": null
+  },
+  "weakestStep": { "stepId": "email_3", "ordinal": 2, "subject": "Best stories", "openRate": 50 },
+  "weakestStepUnavailableReason": null,
+  "emails": [
+    {
+      "stepId": "email_1",
+      "ordinal": 1,
+      "removed": false,
+      "editable": true,
+      "emailRevisionId": "01900000-0000-7000-8000-000000000021",
+      "emailRevision": 2,
+      "subject": "Updated Welcome v2",
+      "preheader": "Fresh preview",
+      "offset": { "days": 0, "hours": 0, "hasCalendarRules": false, "ambiguous": false, "conditional": false },
+      "accepted": 60,
+      "delivered": 58,
+      "opened": 40,
+      "openEligibleDelivered": 58,
+      "openRate": 69,
+      "openRateUnavailableReason": null,
+      "clicked": 12,
+      "clickEligibleDelivered": 58,
+      "clickRate": 20.7,
+      "clickRateUnavailableReason": null,
+      "revisions": [
+        {
+          "emailRevisionId": "01900000-0000-7000-8000-000000000020",
+          "emailRevision": 1,
+          "subject": "Welcome!",
+          "accepted": 20, "delivered": 20, "opened": 12, "openEligibleDelivered": 20, "openRate": 60, "openRateUnavailableReason": null,
+          "clicked": 4, "clickEligibleDelivered": 20, "clickRate": 20, "clickRateUnavailableReason": null
+        }
+      ]
+    }
+  ]
+}
+```
 
 ## External sharing references
 
