@@ -76,8 +76,75 @@
 .switchCell { display: inline-flex; align-items: center; gap: 9px; }
 .page td.menuCell { text-align: right; }
 
-.empty { display: grid; justify-items: center; gap: 12px; padding: 56px 24px; text-align: center; }
-.empty p { max-width: 46ch; color: var(--dashboard-muted); }
+.empty, .startHeader { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.empty { padding: 22px 24px; }
+.empty h2, .startHeader h2 { font-size: 18px; }
+.empty p, .startHeader p { margin-top: 4px; color: var(--dashboard-muted); }
+.footnote { display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--dashboard-muted); font-size: 13px; }
+
+.goals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.goal {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 18px;
+  border: 1px solid var(--dashboard-line);
+  border-radius: 14px;
+  color: inherit;
+  background: var(--dashboard-card);
+  box-shadow: var(--dashboard-card-shadow);
+  text-align: left;
+  cursor: pointer;
+}
+.goal[data-first="true"], .goal:hover { border-color: var(--dashboard-active-border); }
+.goal[data-first="true"] { background: #fffaf7; }
+.goal:disabled { cursor: default; opacity: 0.7; }
+.goal strong { font-size: 15px; font-weight: 600; }
+.goalTop { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.goalBadge { padding: 4px 9px; border-radius: 99px; color: var(--dashboard-accent-ink); background: var(--dashboard-accent-soft); font-size: 12px; font-weight: 600; }
+.goalLength { color: var(--dashboard-muted); font-size: 13px; font-weight: 500; }
+.chain { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-block: 10px 6px; }
+.chain > :not(:last-child)::after { content: ""; position: absolute; left: 100%; width: 6px; border-top: 1px solid #d8d8df; }
+.chain i, .chain b { position: relative; display: inline-flex; align-items: center; height: 26px; border-radius: 7px; font-size: 12px; font-weight: 500; }
+.chain i { justify-content: center; width: 26px; color: var(--dashboard-accent); background: var(--dashboard-accent-soft); }
+.chain i[data-tone="green"] { color: var(--dashboard-success); background: var(--dashboard-success-soft); }
+.chain b { padding-inline: 8px; color: var(--dashboard-muted); background: var(--dashboard-canvas); }
+.scratch { display: flex; align-items: center; gap: 13px; padding: 14px 18px; border: 1px dashed #cfcfd7; border-radius: 14px; }
+.scratch > span:nth-child(2) { margin-inline-end: auto; }
+.scratch strong, .startChoice strong { display: block; font-size: 14px; font-weight: 600; }
+.scratch small, .startChoice small { display: block; margin-top: 2px; color: var(--dashboard-muted); font-size: 13px; }
+
+.startGroups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.startGroups fieldset { position: relative; display: grid; align-content: start; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.startGroups legend { margin-bottom: 10px; padding: 0; color: var(--dashboard-muted); font-size: 13px; font-weight: 500; }
+.startChoice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--dashboard-line);
+  border-radius: 12px;
+  background: var(--dashboard-card);
+  cursor: pointer;
+}
+.startChoice:hover, .startChoice:has(input:checked) { border-color: var(--dashboard-active-border); }
+.startChoice:has(input:checked) { background: #fffaf7; }
+.startChoice:has(input:focus-visible) { outline: 2px solid var(--dashboard-active-border); outline-offset: 2px; }
+.startBar {
+  position: sticky;
+  bottom: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  padding: 12px 16px;
+  border: 1px solid var(--dashboard-line);
+  border-radius: 12px;
+  background: var(--dashboard-card);
+  box-shadow: 0 4px 16px rgb(30 33 40 / 8%);
+}
+.startBar p { display: flex; align-items: center; gap: 8px; margin-inline-end: auto; font-weight: 500; }
+.startBar p svg { flex: none; color: var(--dashboard-accent); }
 
 .dialog {
   --accent: var(--dashboard-accent);
@@ -114,7 +181,8 @@
 .choice small { display: block; margin-top: 3px; color: var(--dashboard-muted); font-size: 13px; line-height: 1.45; }
 
 @media (max-width: 760px) {
-  .totals { grid-template-columns: 1fr; }
+  .totals, .goals, .startGroups { grid-template-columns: 1fr; }
+  .empty { flex-direction: column; align-items: flex-start; }
   .total { padding: 14px 16px; }
 }
 @media (max-width: 560px) {

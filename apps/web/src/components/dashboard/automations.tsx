@@ -12,6 +12,7 @@ import { useDashboard } from "@/dashboard/store";
 import {
   AutomationDialog, AutomationIcon, AutomationNote, automationPath, count, newAutomationPath, rate, readersInside, SampleBar, useToast,
 } from "./automation-shared";
+import { Goals } from "./automation-start";
 import { afterTurningOff, TurnOffDialog } from "./automation-turn-off";
 import { Icon } from "./icon";
 import { ActionPopover } from "./segment-actions";
@@ -180,12 +181,17 @@ function DeleteDialog({ row, close, remove, turnOff }: { row: AutomationRow; clo
 
 function NoAutomations() {
   return (
-    <Panel className={css.empty}>
-      <AutomationIcon name="bolt" size={24} />
-      <h2>Let your emails send themselves</h2>
-      <p>Pick a goal. The steps and emails are already written, so you only change what you like.</p>
-      <Link className={`${s.button} ${s.primary} ${css.linkButton}`} href={newAutomationPath}>Pick a goal</Link>
-    </Panel>
+    <>
+      <Panel className={css.empty}>
+        <div>
+          <h2>Let your emails send themselves</h2>
+          <p>Pick a goal. The steps and emails are already written, so you only change what you like.</p>
+        </div>
+        <Link className={`${s.button} ${s.secondary}`} href={newAutomationPath + "?from=scratch"}>Start from scratch</Link>
+      </Panel>
+      <Goals />
+      <p className={css.footnote}><Icon name="info" size={15} /> Nothing is sent until you turn it on.</p>
+    </>
   );
 }
 

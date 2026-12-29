@@ -80,8 +80,9 @@ export function useToast() {
 
 /** Says that nothing is real, and lets you see the states that are hard to reach. Goes away with the sample data. */
 export function SampleBar({ publicationId, changed }: { publicationId: string; changed: () => void }) {
-  const [scenario, pick] = useState<DemoScenario>(() => read(publicationId).scenario);
-  const act = (run: () => void) => { run(); pick(read(publicationId).scenario); changed(); };
+  // Read every time, because "fails once" goes back to normal by itself.
+  const { scenario } = read(publicationId);
+  const act = (run: () => void) => { run(); changed(); };
   return (
     <div className={css.sampleBar}>
       <span><Icon name="eye" size={15} /> <strong>Sample data.</strong> Nothing here is real, and no email is sent.</span>
