@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import postcss from "postcss";
 import { BUTTON_ICONS, normalizeButtonIcon } from "./button-icons.ts";
 import { HEADING_LEVEL_OPTIONS, isHeadingLevel } from "../shared/heading-levels.ts";
 import { adjustCrop, cropPixels, FULL_CROP, isFullCrop, readImageCrop, replaceImageSource } from "../shared/image-crop.ts";
@@ -26,6 +28,7 @@ import {
   normalizeButtonIconStyle,
   buttonIconVariables,
   normalizeButtonHover,
+  buttonEdgeVariables,
   buttonHoverPresentation,
   subscribeButtonPresentation,
 } from "./button-style.ts";
@@ -105,6 +108,32 @@ test("inspector button presets update existing authored style properties without
   assert.equal(buttonVariant({ ...sized, ...buttonVariantPatch(sized, "Text") }), "Text");
   assert.equal(buttonHoverPresentation({ enabled: true, motion: "lift" }).attributes["data-button-hover"], "lift");
   assert.equal(buttonHoverPresentation({ enabled: true, motion: "invalid" }).attributes["data-button-hover"], "");
+});
+
+test("a website button's link covers the whole button, border included, on every device", () => {
+  const style = { ...websiteStyle("Button"), borderWidth: 1, borderBottomWidth: 6, borderLeftWidth: 4 };
+  assert.deepEqual(buttonEdgeVariables({ ...style, responsive: { mobile: { borderBottomWidth: 2 } } }), {
+    "--button-edge-desktop": "-1px -1px -6px -4px",
+    "--button-edge-tablet": "-1px -1px -6px -4px",
+    "--button-edge-mobile": "-1px -1px -2px -4px",
+  });
+  assert.deepEqual(buttonEdgeVariables(websiteStyle("Button")), {});
+
+  const rules = {};
+  postcss.parse(readFileSync(new URL("./website-blocks.module.css", import.meta.url), "utf8")).walkRules((rule) => {
+    const device = rule.parent.type === "atrule" ? rule.parent.params : "all";
+    rule.walkDecls(({ prop, value }) => { ((rules[rule.selector] ??= {})[device] ??= {})[prop] = value; });
+  });
+  const cover = rules[".buttonFrame > .button::after"];
+  assert.equal(cover?.all.position, "absolute");
+  assert.deepEqual(Object.values(cover).map(({ inset }) => inset),
+    ["desktop", "tablet", "mobile"].map((device) => `var(--button-edge-${device}, 0)`));
+  // These would make the link, not the button, the box that the click area fills.
+  for (const [selector, devices] of Object.entries(rules)) {
+    if (!/\.button(?::hover|:focus-visible)?$/.test(selector)) continue;
+    for (const declarations of Object.values(devices))
+      for (const prop of ["position", "filter", "transform", "translate"]) assert.equal(declarations[prop], undefined, selector);
+  }
 });
 
 test("site palette edits follow saved swatch sources across surfaces without changing authored paint", () => {

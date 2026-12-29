@@ -1208,7 +1208,7 @@ function LinkButton({ icon, iconStyle, hover, ...props }: Parameters<Config<Webs
   const hidden = useHiddenLink();
   if (hidden({ label: props.style.label, href: props.style.url })) return <></>;
   return (
-    <BlockFrame {...props} buttonHover={hover} className={styles.buttonFrame}>
+    <BlockFrame {...props} button buttonHover={hover}>
       <WebsiteLink
         className={styles.button}
         href={props.style.url}
@@ -1234,7 +1234,7 @@ function AccountButton({
   const label = accountTier ? accountLabel?.trim() || "My account" : signInLabel?.trim() || "Sign in";
   const glyph = iconOnly && normalizeButtonIcon(icon) === "none" ? "person" : icon;
   return (
-    <BlockFrame {...props} buttonHover={hover} className={styles.buttonFrame}>
+    <BlockFrame {...props} button buttonHover={hover}>
       <WebsiteLink className={styles.button} editing={props.puck.isEditing}
         href={accountTier ? MY_ACCOUNT_PATH : SIGN_IN_MODAL_HREF} ariaLabel={iconOnly ? label : undefined}>
         <ButtonContent label={iconOnly ? "" : label} icon={glyph} iconStyle={iconStyle} />
