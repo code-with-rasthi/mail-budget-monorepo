@@ -30,7 +30,6 @@ import {
   insertSendRecipientsQuery,
   lockCampaignSegments,
 } from '../segments/campaign-audience.js';
-import { blockedEmailsQuery } from '../subscribers/do-not-send.js';
 import { EmailConfig } from './email.config.js';
 import type { ScheduleInput } from './email.schemas.js';
 import {
@@ -51,13 +50,12 @@ import {
 } from './send-state.js';
 import { SenderDomainsService, type Sender } from './sender-domains.service.js';
 import {
-  escapeHtml,
   mailErrorMessage,
   maybeSent,
-  personalize,
   SubscriberMailer,
   type Recipient,
 } from './subscriber-mailer.js';
+import { refuseTests, testMessage } from './test-emails.js';
 
 const BATCH = 50;
 const LEASE_MS = 2 * 60_000;
@@ -65,10 +63,6 @@ const LEASE_MS = 2 * 60_000;
 const FAILURE_STREAK = 20;
 /** Sends worked on at once, so a long one doesn't hold up another that is due. */
 const MAX_PARALLEL = 5;
-/** Test emails to other people, so they can't be used to email strangers. */
-const TESTS_PER_HOUR = 30;
-const TESTS_PER_ADDRESS_PER_DAY = 20;
-const HOUR_MS = 60 * 60_000;
 
 type Tx = Prisma.TransactionClient;
 /** Paid readers get a paid post whole; the others get its opening. */
@@ -490,57 +484,17 @@ export class NewslettersService {
   private async allowTests(m: Membership, emails: string[]) {
     if (!emails.length) return;
     const { publicationId } = m;
-    const ago = (ms: number) => new Date(Date.now() - ms);
     await publishLockTransaction(this.prisma, async (tx) => {
       await lockPublication(tx, publicationId);
-      const blocked = await tx.subscriber.findFirst({
-        where: {
-          publicationId,
-          email: { in: emails },
-          status: { in: ['BOUNCED', 'COMPLAINED', 'SUPPRESSED'] },
-        },
-        select: { email: true },
-      });
-      const blockedEmail =
-        blocked?.email ??
-        (
-          await tx.$queryRaw<{ email: string }[]>(
-            blockedEmailsQuery(publicationId, emails),
-          )
-        )[0]?.email;
-      if (blockedEmail)
-        throw apiError(
-          409,
-          'address_blocked',
-          `${blockedEmail} can’t be emailed: it bounced, reported spam or is on your do-not-send list.`,
-        );
-      await tx.testEmail.deleteMany({
-        where: { createdAt: { lt: ago(24 * HOUR_MS) } },
-      });
-      const [recent, perAddress] = await Promise.all([
-        tx.testEmail.count({
-          where: { publicationId, createdAt: { gt: ago(HOUR_MS) } },
-        }),
-        tx.testEmail.groupBy({
-          by: ['email'],
-          where: { email: { in: emails } },
-          _count: true,
-        }),
-      ]);
-      if (
-        recent + emails.length > TESTS_PER_HOUR ||
-        perAddress.some((a) => a._count >= TESTS_PER_ADDRESS_PER_DAY)
-      )
-        throw apiError(
-          429,
-          'too_many_tests',
-          'You’ve sent a lot of test emails to other people. Try again later, or send the test to yourself.',
-        );
+      const now = new Date();
+      const refusal = await refuseTests(tx, publicationId, emails.map((email) => ({ email, at: now })), now);
+      if (refusal) throw apiError(refusal.status, refusal.code, refusal.message);
       await tx.testEmail.createMany({
         data: emails.map((email) => ({
           publicationId,
           userId: m.userId,
           email,
+          createdAt: now,
         })),
       });
     });
@@ -558,19 +512,9 @@ export class NewslettersService {
     const sender = await this.senders.senderFor(m.publicationId);
     const sent: string[] = [];
     for (const { email, name } of people) {
-      const firstName = name?.trim().split(/\s+/)[0] ?? null;
       try {
         await this.mailer.send({
-          from: { name: sender.name, address: sender.address },
-          ...(sender.replyTo ? { replyTo: sender.replyTo } : {}),
-          to: email,
-          subject: `[Test] ${personalize(rendered.subject, firstName, false)}`,
-          html: personalize(rendered.html, firstName, true).replaceAll(
-            '{{unsubscribe_url}}',
-            escapeHtml(
-              new URL('/unsubscribe?test=1', this.config.webOrigin).href,
-            ),
-          ),
+          ...testMessage(rendered, sender, { email, name }, this.config.webOrigin),
           retry: false,
         });
         sent.push(email);
