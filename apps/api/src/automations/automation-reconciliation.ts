@@ -30,7 +30,7 @@ async function exitRuns(tx: Tx, targets: Prisma.Sql, now: Date) {
   await cancelOpenSteps(tx, ids, now);
 }
 
-/** Of runs the caller locked. An email that is already being sent can't be called back. */
+/** Of runs the caller locked. An email that is already being sent can't be called back. No check asks about opens any more. */
 export async function cancelOpenSteps(tx: Tx, enrollmentIds: readonly string[], now: Date) {
   await tx.$executeRaw`
     UPDATE automation_step_executions
@@ -42,6 +42,10 @@ export async function cancelOpenSteps(tx: Tx, enrollmentIds: readonly string[], 
     SET state = 'CANCELED'::"AutomationDeliveryState", lease_token = NULL, leased_until = NULL, updated_at = ${now}
     WHERE d.enrollment_id = ANY(${enrollmentIds}::uuid[])
       AND d.state = 'QUEUED'::"AutomationDeliveryState"`;
+  await tx.$executeRaw`
+    DELETE FROM automation_observations o
+    USING automation_deliveries d
+    WHERE d.enrollment_id = ANY(${enrollmentIds}::uuid[]) AND o.delivery_id = d.id`;
 }
 
 /**

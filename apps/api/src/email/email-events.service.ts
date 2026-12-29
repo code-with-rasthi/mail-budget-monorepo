@@ -10,16 +10,23 @@ import {
   SQSClient,
 } from '@aws-sdk/client-sqs';
 import { z } from 'zod';
+import { DELIVERY_TAG, recordFeedback } from '../automations/automation-feedback.js';
 import { endRunsWithoutConsent } from '../automations/automation-reconciliation.js';
 import type { EmailEventType, Prisma } from '../generated/prisma/client.js';
 import { isMissingTable } from '../prisma/missing-table.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { EmailConfig } from './email.config.js';
+import { TAGS_HEADER } from './subscriber-mailer.js';
 
 /** The parts of an SES event (configuration set -> SNS -> SQS, raw delivery) we read. */
 export interface SesEvent {
   eventType?: string;
-  mail?: { messageId?: string };
+  mail?: {
+    messageId?: string;
+    timestamp?: string;
+    tags?: Record<string, string[]>;
+    headers?: { name?: string; value?: string }[];
+  };
   delivery?: { timestamp?: string };
   open?: { timestamp?: string };
   complaint?: { timestamp?: string };
@@ -51,6 +58,7 @@ export function eligibleLink(value: unknown): string | null {
  * records them against the newsletter send and subscriber, matched by SES message id.
  * A hard bounce or a spam complaint stops all further email to that subscriber, also
  * when it comes from their welcome email; nothing else is kept for welcome emails.
+ * Events of automation emails go to their own delivery (see automation-feedback.ts).
  * The same goes for addresses that receive a publication's form answers.
  * Events for other email (sign-in links, test emails) have no delivery row and are dropped.
  */
@@ -139,7 +147,11 @@ export class EmailEventsService
         },
       },
     });
-    if (!delivery) return this.recordWelcome(event, messageId, now);
+    if (!delivery) {
+      if (!(await this.recordAutomation(event, messageId, now)))
+        await this.recordWelcome(event, messageId, now);
+      return;
+    }
     // Respect a current opt-out as well as a send originally prepared without tracking.
     const tracking = delivery.send.publication.emailSettings;
     if (
@@ -153,46 +165,10 @@ export class EmailEventsService
     )
       return;
     const { sendId, subscriberId } = delivery;
-
-    let type: EmailEventType;
-    let counter: keyof Prisma.EmailSendUpdateInput;
-    let url: string | null = null;
+    const { type, url, occurredAt } = observed(event, now);
+    if (!type) return;
+    const counter = COUNTERS[type];
     const subscriberStatus = suppression(event);
-    let timestamp: string | undefined;
-    switch (event.eventType) {
-      case 'Delivery':
-        timestamp = event.delivery?.timestamp;
-        type = 'DELIVERED';
-        counter = 'deliveredCount';
-        break;
-      case 'Open':
-        timestamp = event.open?.timestamp;
-        type = 'OPENED';
-        counter = 'openCount';
-        break;
-      case 'Click':
-        timestamp = event.click?.timestamp;
-        type = 'CLICKED';
-        counter = 'clickCount';
-        url = eligibleLink(event.click?.link);
-        if (!url) return;
-        break;
-      case 'Bounce':
-        if (!subscriberStatus) return;
-        timestamp = event.bounce?.timestamp;
-        type = 'BOUNCED';
-        counter = 'bounceCount';
-        break;
-      case 'Complaint':
-        timestamp = event.complaint?.timestamp;
-        type = 'COMPLAINED';
-        counter = 'complaintCount';
-        break;
-      default:
-        return; // Send, Reject, DeliveryDelay, RenderingFailure: nothing to show yet
-    }
-
-    const occurredAt = eventTime(timestamp, now);
     await this.prisma.$transaction(async (tx) => {
       // Lock the subscriber before the delivery (matching bulk delete) so a
       // concurrent delete waits instead of deadlocking with the event insert.
@@ -248,6 +224,34 @@ export class EmailEventsService
     });
   }
 
+  /** False when it isn't an automation's email. Its tag is needed until its message id is saved. */
+  private async recordAutomation(event: SesEvent, messageId: string, now: Date) {
+    if (!ACCEPTED_EVENTS.has(event.eventType ?? '')) return false;
+    const { tags, headers } = event.mail ?? {};
+    const header = headers?.find(({ name }) => name?.toLowerCase() === TAGS_HEADER.toLowerCase());
+    const tag = z.uuid().safeParse(tags?.[DELIVERY_TAG]?.[0] ?? header?.value?.split('=')[1]).data;
+    const select = { id: true, subscriberId: true };
+    const delivery =
+      (await this.prisma.automationDelivery.findUnique({ where: { messageId }, select })) ??
+      (tag && (await this.prisma.automationDelivery.findUnique({ where: { id: tag }, select })));
+    if (!delivery) return false;
+    const status = suppression(event);
+    await this.prisma.$transaction(async (tx) => {
+      const [reader] = await tx.$queryRaw<unknown[]>`
+        SELECT 1 FROM subscribers WHERE id = ${delivery.subscriberId}::uuid FOR NO KEY UPDATE`;
+      if (!reader) return;
+      // First, because it locks the reader's runs, and runs are locked before emails.
+      if (status) await suppress(tx, delivery.subscriberId, status, now);
+      await recordFeedback(tx, delivery.id, {
+        ...observed(event, now),
+        messageId,
+        sentAt: eventTime(event.mail?.timestamp, now),
+        receivedAt: now,
+      });
+    });
+    return true;
+  }
+
   private async recordWelcome(event: SesEvent, messageId: string, now: Date) {
     const status = suppression(event);
     if (!status) return;
@@ -290,6 +294,43 @@ export class EmailEventsService
       create: { ...sent, ...blocked },
       update: blocked,
     });
+  }
+}
+
+/** The people counted per newsletter. */
+const COUNTERS = {
+  DELIVERED: 'deliveredCount',
+  OPENED: 'openCount',
+  CLICKED: 'clickCount',
+  BOUNCED: 'bounceCount',
+  COMPLAINED: 'complaintCount',
+} as const satisfies Partial<Record<EmailEventType, keyof Prisma.EmailSendUpdateInput>>;
+
+/** SES only sends these for an email that it accepted. */
+const ACCEPTED_EVENTS = new Set(['Send', 'Delivery', 'DeliveryDelay', 'Open', 'Click', 'Bounce', 'Complaint']);
+
+/** What we keep of an event. No type: nothing to show yet, or a click on a link that doesn't count. */
+function observed(event: SesEvent, now: Date) {
+  const of = (type: keyof typeof COUNTERS | null, timestamp?: string, url: string | null = null) => ({
+    type,
+    url,
+    occurredAt: eventTime(timestamp, now),
+  });
+  switch (event.eventType) {
+    case 'Delivery':
+      return of('DELIVERED', event.delivery?.timestamp);
+    case 'Open':
+      return of('OPENED', event.open?.timestamp);
+    case 'Click': {
+      const url = eligibleLink(event.click?.link);
+      return url ? of('CLICKED', event.click?.timestamp, url) : of(null);
+    }
+    case 'Bounce':
+      return suppression(event) ? of('BOUNCED', event.bounce?.timestamp) : of(null);
+    case 'Complaint':
+      return of('COMPLAINED', event.complaint?.timestamp);
+    default:
+      return of(null); // Send, Reject, DeliveryDelay, RenderingFailure
   }
 }
 

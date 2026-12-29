@@ -2105,7 +2105,7 @@ model AutomationDelivery {
   // The publication's settings when it was sent. Events of an untracked email don't count.
   trackOpens       Boolean                 @default(false) @map("track_opens")
   trackClicks      Boolean                 @default(false) @map("track_clicks")
-  // From provider events, as in email_deliveries. Written from slice 4c.
+  // From provider events, as in email_deliveries.
   deliveredAt      DateTime?               @map("delivered_at") @db.Timestamptz(3)
   openedAt         DateTime?               @map("opened_at") @db.Timestamptz(3)
   lastOpenedAt     DateTime?               @map("last_opened_at") @db.Timestamptz(3)
@@ -2123,8 +2123,65 @@ model AutomationDelivery {
   enrollment AutomationEnrollment    @relation(fields: [publicationId, automationId, enrollmentId, subscriberId], references: [publicationId, automationId, id, subscriberId], onDelete: Cascade, onUpdate: NoAction, map: "automation_deliveries_enrollment_fkey")
   subscriber Subscriber              @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_deliveries_subscriber_fkey")
 
+  clicks          AutomationClick[]
+  observations    AutomationObservation[]
+  unmatchedEvents AutomationUnmatchedEvent[]
+
+  @@unique([publicationId, id])
   @@unique([enrollmentId, stepId])
   @@index([publicationId, automationId, stepId, acceptedAt])
   @@index([publicationId, subscriberId, acceptedAt])
   @@map("automation_deliveries")
+}
+
+/// The links a reader clicked in one automation email, each once.
+model AutomationClick {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  publicationId String   @map("publication_id") @db.Uuid
+  deliveryId    String   @map("delivery_id") @db.Uuid
+  url           String
+  linkKey       String   @map("link_key") @db.VarChar(64) // sha256 of url, which can be too long for an index
+  clickedAt     DateTime @map("clicked_at") @db.Timestamptz(3) // the first time
+
+  delivery AutomationDelivery @relation(fields: [publicationId, deliveryId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_clicks_delivery_fkey")
+
+  @@unique([deliveryId, linkKey])
+  @@index([publicationId, deliveryId])
+  @@map("automation_clicks")
+}
+
+/// Every open and click that a check of a running run may still ask about. Deleted once none can.
+model AutomationObservation {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  publicationId String         @map("publication_id") @db.Uuid
+  deliveryId    String         @map("delivery_id") @db.Uuid
+  kind          EmailEventType // OPENED or CLICKED
+  linkKey       String         @default("") @map("link_key") @db.VarChar(64) // as in automation_clicks
+  occurredAt    DateTime       @map("occurred_at") @db.Timestamptz(3)
+  receivedAt    DateTime       @map("received_at") @db.Timestamptz(3)
+
+  delivery AutomationDelivery @relation(fields: [publicationId, deliveryId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_observations_delivery_fkey")
+
+  @@unique([deliveryId, kind, occurredAt, linkKey])
+  @@index([publicationId, deliveryId])
+  @@map("automation_observations")
+}
+
+/// Provider events that came before their email's message id was saved. Applied when it is.
+model AutomationUnmatchedEvent {
+  id            String          @id @default(uuid(7)) @db.Uuid
+  publicationId String          @map("publication_id") @db.Uuid
+  deliveryId    String          @map("delivery_id") @db.Uuid
+  messageId     String          @map("message_id")
+  type          EmailEventType? // null when it only proves that the email was accepted
+  url           String?
+  sentAt        DateTime        @map("sent_at") @db.Timestamptz(3)
+  occurredAt    DateTime        @map("occurred_at") @db.Timestamptz(3)
+  receivedAt    DateTime        @map("received_at") @db.Timestamptz(3)
+
+  delivery AutomationDelivery @relation(fields: [publicationId, deliveryId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_unmatched_events_delivery_fkey")
+
+  @@index([publicationId, deliveryId])
+  @@index([receivedAt])
+  @@map("automation_unmatched_events")
 }

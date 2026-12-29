@@ -70,14 +70,17 @@ export class AutomationReadinessService {
     return { issues, linkChecks };
   }
 
+  /** SES reports opens and clicks through the queue. The other modes have no real emails to report on. */
+  get recordsEvents() {
+    return this.mail.mode !== 'ses' || !!this.mail.eventsQueueUrl;
+  }
+
   /** A check for opens or clicks can't be answered when they aren't recorded. No settings: both are. */
   private trackingIssues(graph: WorkflowGraph, settings: { trackOpens: boolean; trackClicks: boolean } | null) {
-    // SES reports them through the queue. The other modes have no real emails to report on.
-    const recorded = this.mail.mode !== 'ses' || !!this.mail.eventsQueueUrl;
     return graph.steps.flatMap((step, index) => {
       if (step.type !== 'CHECK' || (step.rule.type !== 'OPENED' && step.rule.type !== 'CLICKED')) return [];
       const path = `steps.${index}.rule`;
-      if (!recorded) return workflowIssue('tracking_unavailable', 'This server can’t record opens and clicks yet', step.id, path);
+      if (!this.recordsEvents) return workflowIssue('tracking_unavailable', 'This server can’t record opens and clicks yet', step.id, path);
       if (step.rule.type === 'OPENED' && settings?.trackOpens === false)
         return workflowIssue('open_tracking_off', 'Turn on open tracking to check who opened an email', step.id, path);
       if (step.rule.type === 'CLICKED' && settings?.trackClicks === false)

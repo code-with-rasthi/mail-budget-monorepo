@@ -12,6 +12,7 @@ import { lockPublication } from '../members/members.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { legalIssues } from './automation-email-checks.service.js';
 import { AutomationReadinessService, renderInputs } from './automation-readiness.service.js';
+import { applyUnmatched, DELIVERY_TAG } from './automation-feedback.js';
 import { checkRun, DISPATCH_DISABLED, endRun, lockReader, type Reader } from './automation-runs.js';
 import { lockAutomationRegistryShared } from './automation-registry-lock.js';
 import { errorName, sendFailure } from './automation-send-errors.js';
@@ -32,6 +33,8 @@ const TRANSPORT_MS = MINUTE;
 const RETRY_DELAYS = [15 * SECOND, MINUTE, 5 * MINUTE, 30 * MINUTE];
 const HOLD_RECHECK_MS = 5 * MINUTE;
 const HOLD_AT_MOST_MS = WORKFLOW_DEFAULTS.billingHoldExpiryHours * 60 * MINUTE;
+/** Longer than an email can be held, and as long as SES tries to deliver it. */
+const UNMATCHED_KEPT_MS = 7 * 24 * 60 * MINUTE;
 const CHUNK = 500;
 /** Finished emails kept in memory. They are the same for every reader. */
 const KEPT_RENDERS = 20;
@@ -70,6 +73,7 @@ type Check =
   | { kind: 'done' } // the run ended, or the email isn't ours any more
   | { kind: 'again' }
   | { kind: 'hold'; reason: string }
+  | { kind: 'sent' }
   | { kind: 'fail'; reason: string };
 type Result =
   | { state: 'ACCEPTED'; messageId: string; next: string | null; revisionId: string }
@@ -170,6 +174,8 @@ export class AutomationSendingService implements OnModuleDestroy {
         WHERE status = 'RUNNING'::"AutomationEnrollmentStatus" AND next_run_at IS NULL AND ${change.from}
         FOR UPDATE SKIP LOCKED
       ))`;
+    // An early event waits for minutes at most. Left over: a refused email, whose run then ended.
+    await this.prisma.automationUnmatchedEvent.deleteMany({ where: { receivedAt: { lt: new Date(now.getTime() - UNMATCHED_KEPT_MS) } } });
     this.keptUp = { at: now.getTime(), dispatch };
   }
 
@@ -238,7 +244,7 @@ export class AutomationSendingService implements OnModuleDestroy {
       const reason = err instanceof HeldContent ? err.message : 'render_unavailable';
       return this.hold(job, reason, clock(), before);
     }
-    const message = await this.mail.prepare(job.publicationId, before.sender, email, before.reader);
+    const message = await this.mail.prepare(job.publicationId, before.sender, email, before.reader, `${DELIVERY_TAG}=${job.id}`);
     await this.mail.turn();
     if (this.stopping) return this.release(job);
 
@@ -256,6 +262,8 @@ export class AutomationSendingService implements OnModuleDestroy {
           leasedUntil: new Date(claimedAt.getTime() + LEASE_MS),
           emailRevisionId: now.revisionId,
           ...now.tracking,
+          opensIncomplete: false,
+          clicksIncomplete: false,
         },
       });
       return now;
@@ -285,6 +293,8 @@ export class AutomationSendingService implements OnModuleDestroy {
       await tx.automationDelivery.update({ where: { id: job.id }, data: { state: 'CANCELED', leaseToken: null, leasedUntil: null } });
       return { kind: 'done' };
     }
+    // SES says it accepted this email after all.
+    if (await tx.automationUnmatchedEvent.count({ where: { deliveryId: job.id } })) return { kind: 'sent' };
     const { ended } = await checkRun(tx, job, reader);
     if (ended) {
       await endRun(tx, job.runId, ended, clock());
@@ -313,7 +323,10 @@ export class AutomationSendingService implements OnModuleDestroy {
       reader,
       inputs,
       sender,
-      tracking: { trackOpens: settings?.trackOpens ?? true, trackClicks: settings?.trackClicks ?? true },
+      tracking: {
+        trackOpens: this.readiness.recordsEvents && (settings?.trackOpens ?? true),
+        trackClicks: this.readiness.recordsEvents && (settings?.trackClicks ?? true),
+      },
     };
   }
 
@@ -325,6 +338,8 @@ export class AutomationSendingService implements OnModuleDestroy {
         return this.release(job);
       case 'hold':
         return this.hold(job, check.reason, now);
+      case 'sent':
+        return this.settle(job, ['QUEUED'], { state: 'UNKNOWN', reason: 'send_unknown', error: 'An event came while it was queued.' }, now);
       case 'fail':
         return this.settle(job, ['QUEUED'], { state: 'FAILED', reason: check.reason, error: check.reason }, now);
     }
@@ -421,6 +436,7 @@ export class AutomationSendingService implements OnModuleDestroy {
           ...(accepted && { resolvedEmailRevisionId: result.revisionId }),
         },
       });
+      await applyUnmatched(tx, job.id);
       if (!run?.waiting) return;
       if (accepted && result.next !== null)
         await tx.automationEnrollment.update({

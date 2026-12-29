@@ -45,11 +45,11 @@ export class PublicationMailService {
   }
 
   /** Fills in everything about the reader. */
-  prepare(publicationId: string, sender: Sender, email: { subject: string; html: string }, reader: Recipient) {
+  prepare(publicationId: string, sender: Sender, email: { subject: string; html: string }, reader: Recipient, tag: string) {
     return this.mailer.prepare(
       { publicationId, from: { name: sender.name, address: sender.address }, replyTo: sender.replyTo, ...email },
       reader,
-      { wholeLinksOnly: true },
+      { wholeLinksOnly: true, tag },
     );
   }
 

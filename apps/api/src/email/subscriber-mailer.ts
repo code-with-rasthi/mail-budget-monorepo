@@ -26,6 +26,8 @@ export interface Recipient {
   subscribedAt: Date;
 }
 
+export const TAGS_HEADER = 'X-SES-MESSAGE-TAGS';
+
 /** A message with everything about its reader filled in. */
 export type ReaderMessage = Awaited<ReturnType<SubscriberMailer['prepare']>>;
 
@@ -66,11 +68,12 @@ export class SubscriberMailer {
   /**
    * Everything about the message that depends on the reader. With `wholeLinksOnly`, the unsubscribe
    * address is only filled in where it is all of a link, and before the name, which can hold anything.
+   * SES repeats the `tag`, `name=value`, in every event of the email.
    */
   async prepare(
     email: SubscriberEmail,
     subscriber: Recipient,
-    { wholeLinksOnly = false } = {},
+    { wholeLinksOnly = false, tag }: { wholeLinksOnly?: boolean; tag?: string } = {},
   ) {
     const token = await this.tokens.sign({
       subscriberId: subscriber.id,
@@ -107,6 +110,7 @@ export class SubscriberMailer {
       headers: {
         'List-Unsubscribe': `<${oneClick.href}>`,
         'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+        ...(tag && { [TAGS_HEADER]: tag }),
       },
     };
   }
