@@ -866,7 +866,7 @@ describe('Automation admission and engine (e2e)', () => {
       });
     });
 
-    it.each([false, true])('holds a check for opens or clicks (dispatch %s)', async (dispatch) => {
+    it.each([false, true])('holds a check about an email that was not accepted (dispatch %s)', async (dispatch) => {
       switches.AUTOMATIONS_DISPATCH_ENABLED = dispatch;
       const f = await flow([{ id: 'c', type: 'CHECK', rule: { type: 'OPENED', emailStepId: 'e' }, yes: null, no: null }]);
       const id = await enter(f, (await reader()).id);

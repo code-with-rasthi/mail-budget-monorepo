@@ -11,9 +11,11 @@ import {
 import { tierFor } from '../payments/reader-subscription-state.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { cancelOpenSteps, endRunsWithoutConsent } from './automation-reconciliation.js';
+import { forgetObservations, linkKey } from './automation-feedback.js';
 import { checkRun, DISPATCH_DISABLED, lockReader, type Reader } from './automation-runs.js';
 import { AUTOMATIONS_CLOCK } from './automations.service.js';
 import { computeWaitDueAt } from './workflow-schedule.js';
+import { validatePublishWorkflow } from './workflow-validation.js';
 import type { WorkflowGraph, WorkflowStep } from './workflow.schemas.js';
 
 type Tx = Prisma.TransactionClient;
@@ -48,6 +50,8 @@ type Claim = {
   attempts: number;
   leaseToken: string;
 };
+
+type EngagementRule = Extract<Extract<WorkflowStep, { type: 'CHECK' }>['rule'], { type: 'OPENED' | 'CLICKED' }>;
 
 /** What a step did. It is saved in the transaction that did it. */
 type Outcome =
@@ -221,12 +225,15 @@ export class AutomationExecutionService implements OnModuleDestroy {
     if (ended) return this.end(tx, claim, ended.status, ended.reason, now);
     if (claim.currentStepId === null) return this.end(tx, claim, 'COMPLETED', 'completed', now);
     const version = await tx.automationVersion.findUniqueOrThrow({ where: { id: claim.versionId }, select: { graph: true } });
-    const step = (version.graph as unknown as WorkflowGraph).steps.find(({ id }) => id === claim.currentStepId);
+    const graph = version.graph as unknown as WorkflowGraph;
+    const step = graph.steps.find(({ id }) => id === claim.currentStepId);
     if (!step) return this.end(tx, claim, 'FAILED', 'step_not_found', now);
 
-    const outcome = await this.perform(tx, claim, step, reader, timezone, now);
+    const outcome = await this.perform(tx, claim, graph, step, reader, timezone, now);
     const done = clock(); // a tag may have waited for a lock
     await this.record(tx, claim, step, outcome, now, done);
+    if (outcome.state === 'COMPLETED' && step.type === 'CHECK' && 'emailStepId' in step.rule && step.rule.emailStepId)
+      await forgetObservations(tx, claim.id, step.rule.emailStepId);
     switch (outcome.state) {
       case 'FAILED':
         return this.end(tx, claim, 'FAILED', outcome.reason, done);
@@ -274,6 +281,7 @@ export class AutomationExecutionService implements OnModuleDestroy {
   private async perform(
     tx: Tx,
     { id: enrollmentId, publicationId, subscriberId, enteredAt }: Claim,
+    graph: WorkflowGraph,
     step: WorkflowStep,
     reader: Reader,
     publicationTimezone: string,
@@ -348,13 +356,49 @@ export class AutomationExecutionService implements OnModuleDestroy {
           if (!segment.ready) return { state: 'HELD', reason: 'segment_not_ready' };
           return decide(segment.member);
         }
-        // Slice 4c answers checks for opens and clicks.
-        return { state: 'HELD', reason: 'engagement_check_unavailable' };
+        const answer = await this.engaged(tx, enrollmentId, graph, step.id, rule, now);
+        return typeof answer === 'boolean' ? decide(answer) : answer;
       }
 
       case 'EMAIL':
         return { state: 'QUEUED' };
     }
+  }
+
+  /**
+   * Whether the reader opened or clicked while the check's wait lasted, however late the worker is.
+   * Without a wait, from the acceptance until the check was first looked at. Nothing seen is only a
+   * "no" if we would have seen it.
+   */
+  private async engaged(
+    tx: Tx,
+    enrollmentId: string,
+    graph: WorkflowGraph,
+    stepId: string,
+    rule: EngagementRule,
+    now: Date,
+  ): Promise<boolean | Extract<Outcome, { state: 'HELD' }>> {
+    const waitStepId = rule.waitStepId ?? validatePublishWorkflow(graph).waitBindings.get(stepId);
+    const [email, steps] = [
+      await tx.automationDelivery.findFirst({ where: { enrollmentId, stepId: rule.emailStepId ?? '', state: 'ACCEPTED' } }),
+      await tx.automationStepExecution.findMany({
+        where: { enrollmentId, stepId: { in: [stepId, ...(waitStepId ? [waitStepId] : [])] } },
+        select: { stepId: true, startedAt: true, dueAt: true },
+      }),
+    ];
+    const wait = steps.find((s) => s.stepId === waitStepId);
+    if (!email?.acceptedAt || (waitStepId && !wait?.dueAt)) return { state: 'HELD', reason: 'engagement_check_unavailable' };
+    const looked = steps.find((s) => s.stepId === stepId)?.startedAt ?? now;
+    const occurredAt = wait?.dueAt ? { gte: wait.startedAt, lt: wait.dueAt } : { gte: email.acceptedAt, lte: looked };
+    const seen = await tx.automationObservation.findFirst({
+      where: { deliveryId: email.id, kind: rule.type, occurredAt, ...(rule.type === 'CLICKED' && rule.linkUrl && { linkKey: linkKey(rule.linkUrl) }) },
+      select: { id: true },
+    });
+    if (seen) return true;
+    const [what, tracked, incomplete] =
+      rule.type === 'OPENED' ? ['open', email.trackOpens, email.opensIncomplete] : ['click', email.trackClicks, email.clicksIncomplete];
+    if (!tracked) return { state: 'HELD', reason: `${what}_tracking_off` };
+    return incomplete ? { state: 'HELD', reason: `${what}_tracking_interrupted` } : false;
   }
 
   private async record(tx: Tx, claim: Claim, step: WorkflowStep, outcome: Outcome, startedAt: Date, done: Date) {

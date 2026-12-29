@@ -419,4 +419,157 @@ describe('Automation events (e2e)', () => {
       expect(lines.join()).not.toMatch(new RegExp(`site\\.test|${runId}\\.test`));
     });
   });
+
+  describe('checks for opens and clicks', () => {
+    /** The check asks about the second of two waits: its window is [1 day, 2 days). */
+    const second = checked({ waitStepId: 'wait_b' } as Partial<Rule>, (steps) => [
+      { ...steps[0], next: 'wait' } as WorkflowStep,
+      { ...steps[1], next: 'wait_b' } as WorkflowStep,
+      { ...steps[1], id: 'wait_b' } as WorkflowStep,
+      ...steps.slice(2),
+    ]);
+
+    it.each([
+      ['before the wait', [12 * HOUR], 'no'],
+      ['just before the wait', [DAY - 1], 'no'],
+      ['as the wait starts', [DAY], 'yes'],
+      ['during the wait', [DAY + 12 * HOUR], 'yes'],
+      ['just before the wait ends', [2 * DAY - 1], 'yes'],
+      ['as the wait ends', [2 * DAY], 'no'],
+      ['after the wait', [2 * DAY + HOUR], 'no'],
+      ['before, during and after', [12 * HOUR, DAY + HOUR, 2 * DAY + HOUR], 'yes'],
+      ['before and after, not during', [12 * HOUR, 2 * DAY + HOUR], 'no'],
+      ['never', [], 'no'],
+    ])('open %s, looked at late', async (_, opens, decision) => {
+      const { id, email } = await sent(second);
+      await drain(later(DAY));
+      for (const ms of opens) await report('Open', email, later(ms), { received: later(3 * DAY) });
+      await drain(later(3 * DAY));
+      expect(await step(id)).toMatchObject({ state: 'COMPLETED', decision });
+      expect(await delivery(id, decision === 'yes' ? 'email_2' : 'email_3')).toMatchObject({ state: 'ACCEPTED' });
+      expect(mailbox.mails).toHaveLength(2);
+    });
+
+    it('counts an open between the acceptance and a worker that came late to the wait', async () => {
+      const x = await entered();
+      await engine().runPass(T0);
+      await sender().work(T0);
+      const { id: tag, messageId } = await delivery(x.id);
+      await report('Open', { tag, messageId: messageId! }, later(MINUTE));
+      await drain(later(5 * HOUR));
+      await drain(later(DAY));
+      expect(await step(x.id)).toMatchObject({ decision: 'yes' });
+    });
+
+    it('records an event that arrives after the decision, without changing it', async () => {
+      const { id, email } = await sent();
+      await drain(later(DAY));
+      const before = await run(id);
+      await report('Open', email, later(HOUR), { received: later(2 * DAY) });
+      await drain(later(3 * DAY));
+      expect(await delivery(id)).toMatchObject({ openedAt: later(HOUR), observations: [] });
+      expect((await run(id)).steps).toEqual(before.steps);
+      expect(await step(id)).toMatchObject({ decision: 'no' });
+      expect(mailbox.mails).toHaveLength(2);
+    });
+
+    it.each([
+      ['any link', null, 'https://site.test/b', 'yes'],
+      ['the chosen link', LINK, LINK, 'yes'],
+      ['another link', LINK, 'https://site.test/b', 'no'],
+    ])('click on %s', async (_, linkUrl, link, decision) => {
+      const { id, email } = await sent(checked({ type: 'CLICKED', linkUrl } as Partial<Rule>));
+      await report('Open', email, later(HOUR));
+      await report('Click', email, later(HOUR), { link });
+      expect((await delivery(id)).observations).toHaveLength(decision === 'yes' ? 1 : 0);
+      await drain(later(DAY));
+      expect(await step(id)).toMatchObject({ decision });
+    });
+
+    it('without a wait, looks from the acceptance until it is first looked at', async () => {
+      const direct = checked({}, ([one, , ...rest]) => [{ ...one, next: 'check' } as WorkflowStep, ...rest]);
+      for (const [at, decision] of [[SECOND, 'yes'], [-SECOND, 'no'], [HOUR, 'no']] as const) {
+        const x = await entered(direct);
+        await engine().runPass(T0);
+        await sender().work(T0);
+        const { id: tag, messageId } = await delivery(x.id);
+        await report('Open', { tag, messageId: messageId! }, later(at), { received: later(DAY) });
+        await engine().runPass(later(MINUTE));
+        expect([at, (await step(x.id))?.decision]).toEqual([at, decision]);
+      }
+    });
+
+    it('is decided for the reader’s own email, not for another run', async () => {
+      const [x, y] = [await sent(), await sent()];
+      await report('Open', x.email, later(HOUR));
+      await drain(later(DAY));
+      expect([(await step(x.id))?.decision, (await step(y.id))?.decision]).toEqual(['yes', 'no']);
+    });
+
+    it('keeps opens for a later check, and nothing once none can ask', async () => {
+      const twice = checked({}, (steps) =>
+        steps.flatMap((s) =>
+          s.id === 'check'
+            ? [{ ...s, yes: 'again', no: 'again' } as WorkflowStep, { ...s, id: 'again', rule: { type: 'OPENED', emailStepId: 'email_1', waitStepId: 'wait' } } as WorkflowStep]
+            : s,
+        ),
+      );
+      const { id, email } = await sent(twice);
+      await report('Open', email, later(HOUR));
+      const worker = engine() as unknown as { claim: (now: Date) => Promise<object[]>; step: (...args: unknown[]) => Promise<object> };
+      const [claim] = await worker.claim(later(DAY));
+      const clock = () => later(DAY);
+      const next = await prisma.$transaction((tx) => worker.step(tx, claim, true, clock)); // the wait
+      const last = await prisma.$transaction((tx) => worker.step(tx, next, true, clock)); // the first check
+      expect((await delivery(id)).observations).toHaveLength(1);
+      await prisma.$transaction((tx) => worker.step(tx, last, true, clock));
+      expect(await step(id, 'again')).toMatchObject({ decision: 'yes' });
+      expect((await delivery(id)).observations).toHaveLength(0);
+    });
+
+    it('forgets opens when the run ends', async () => {
+      const { id, sub, email } = await sent();
+      await report('Open', email, later(HOUR));
+      expect((await delivery(id)).observations).toHaveLength(1);
+      await report('Complaint', email, later(2 * HOUR));
+      expect(await delivery(id)).toMatchObject({ observations: [], openedAt: later(HOUR) });
+      expect((await prisma.subscriber.findUniqueOrThrow({ where: { id: sub.id } })).status).toBe('COMPLAINED');
+    });
+
+    it('is held, not "no", when the email was sent without tracking', async () => {
+      await tracking({ trackOpens: false });
+      const { id } = await sent();
+      await drain(later(DAY));
+      expect(await run(id)).toMatchObject({ status: 'RUNNING', currentStepId: 'check', holdReason: 'open_tracking_off', heldAt: later(DAY) });
+      expect(await step(id)).toMatchObject({ state: 'HELD', decision: null });
+      expect(mailbox.mails).toHaveLength(1);
+    });
+
+    it('is held when tracking was interrupted, until an open of that time shows up', async () => {
+      const { id, email } = await sent();
+      await tracking({ trackOpens: false });
+      await tracking({ trackOpens: true });
+      await drain(later(DAY));
+      expect(await run(id)).toMatchObject({ holdReason: 'open_tracking_interrupted' });
+      await report('Open', email, later(DAY + HOUR));
+      await drain(later(DAY + 2 * HOUR));
+      expect(await run(id)).toMatchObject({ holdReason: 'open_tracking_interrupted' }); // after the wait
+      await report('Open', email, later(HOUR), { received: later(DAY + 2 * HOUR) });
+      await drain(later(DAY + 4 * HOUR));
+      expect(await step(id)).toMatchObject({ state: 'COMPLETED', decision: 'yes', failureCode: null });
+    });
+
+    it('is "yes" for an open before the interruption, and doesn’t mix up opens and clicks', async () => {
+      const [opened, clicks] = [await sent(), await sent(checked({ type: 'CLICKED' }))];
+      await report('Open', opened.email, later(HOUR));
+      await tracking({ trackOpens: false });
+      await drain(later(DAY));
+      expect(await step(opened.id)).toMatchObject({ decision: 'yes' });
+      expect(await step(clicks.id)).toMatchObject({ decision: 'no' });
+      const last = await sent(checked({ type: 'CLICKED' }));
+      await tracking({ trackClicks: false });
+      await drain(later(DAY));
+      expect(await run(last.id)).toMatchObject({ holdReason: 'click_tracking_interrupted' });
+    });
+  });
 });
