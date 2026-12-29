@@ -30,10 +30,29 @@ for (const [path] of previewRoutes) {
     assert.match(markup, /\/demo-content\/articles\/gallery-interior\.webp/);
     assert.match(markup, /Demo article\./);
   }
+  if (path === "/templates/daily-edit") {
+    assert.match(markup, /<h1[^>]*>The sharper way to start your day<\/h1>/);
+    assert.match(markup, /data-layout="lead-list"/);
+    assert.match(markup, /href="\/templates\/daily-edit\/articles\/demo-art-of-seeing-differently"/);
+    assert.match(markup, /Good mornings start with a good read\./);
+  }
+  if (path === "/templates/daily-edit/newsletter") {
+    assert.match(markup, /Every issue, all in one place/);
+    assert.match(markup, /data-columns="2"/);
+    assert.match(markup, /data-columns="3"/);
+    assert.match(markup, /Search articles/);
+    assert.match(markup, /Load more/);
+  }
+  if (path === "/templates/daily-edit/articles/demo-art-of-seeing-differently") {
+    assert.match(markup, /<h1[^>]*>The art of seeing things differently<\/h1>/);
+    assert.match(markup, /\/demo-content\/articles\/gallery-interior\.webp/);
+    assert.match(markup, /Demo article\./);
+    assert.match(markup, /More from past issues/);
+  }
   verified.add(path);
 }
 
-for (const template of ["aera", "avenue", "cloudline", "forma", "logoipsum"]) {
+for (const template of ["aera", "avenue", "cloudline", "daily-edit", "forma", "logoipsum"]) {
   const home = `/templates/${template}`;
   assert.ok(verified.has(home), home);
   assert.ok(

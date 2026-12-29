@@ -11,6 +11,7 @@ import {
 import { readFileSync as readLogoipsumAsset } from "node:fs";
 import { logoipsumTemplate } from "../../puck/website/templates/logoipsum/template.ts";
 import { avenueTemplate } from "../../puck/website/templates/avenue/template.ts";
+import { dailyEditTemplate } from "../../puck/website/templates/daily-edit/template.ts";
 import { legacyLogoipsumArticle } from "../../puck/website/templates/logoipsum/article.ts";
 import {
   findLogoipsumDemoArticle, logoipsumDemoArticleHref, logoipsumDemoArticles,
@@ -180,7 +181,7 @@ function registryFixture(id = "cloudline") {
 }
 
 test("all starter website catalogs include one editable Account widget in the shared header", () => {
-  for (const key of ["cloudline", "logoipsum", "aera", "forma", "avenue"]) {
+  for (const key of ["cloudline", "logoipsum", "aera", "forma", "avenue", "daily-edit"]) {
     const source = new URL(`../../../../api/prisma/catalog/${key}.json`, import.meta.url);
     const { website } = JSON.parse(readLogoipsumAsset(source, "utf8"));
     const blocks = logoipsumNodes(website.parts.header).filter(({ type }) => type === "Account");
@@ -192,7 +193,7 @@ test("all starter website catalogs include one editable Account widget in the sh
 });
 
 test("built-in website article lists and carousels use the shared demo source", () => {
-  for (const key of ["cloudline", "logoipsum", "aera", "forma", "avenue"]) {
+  for (const key of ["cloudline", "logoipsum", "aera", "forma", "avenue", "daily-edit"]) {
     const source = new URL(`../../../../api/prisma/catalog/${key}.json`, import.meta.url);
     const { website } = JSON.parse(readLogoipsumAsset(source, "utf8"));
     const blocks = [...website.pages.map(({ data }) => data), website.parts.articleLayout]
@@ -235,6 +236,27 @@ test("Avenue's shared signup keeps the reference heading and four editable photo
       `/templates/avenue/signup/${corner}.png`));
   assert.ok(photos.every(({ props }) => props.loading === "lazy" && props.style.alt === ""));
   assert.equal(blocks.filter(({ type }) => type === "SubscribeForm").length, 1);
+});
+
+test("Daily Edit copies keep independent shared parts, archive and service controls", () => {
+  const emptyNewsletter = { root: { props: {} }, content: [] };
+  const first = createWebsiteCopy(dailyEditTemplate, emptyNewsletter, "daily-first");
+  const second = createWebsiteCopy(dailyEditTemplate, emptyNewsletter, "daily-second");
+  const archive = (copy) => logoipsumNodes(copy.pages.find(({ path }) => path === "/newsletter").data)
+    .find(({ type }) => type === "Posts");
+  assert.equal(archive(first).props.layout, "alternating");
+  assert.ok(archive(first).props.archive.showSearch && archive(first).props.archive.showLoadMore);
+  archive(first).props.archive.initialCount = 5;
+  assert.equal(archive(second).props.archive.initialCount, 10);
+  assert.notEqual(archive(first).props.id, archive(second).props.id);
+
+  const firstForm = logoipsumNodes(first.pages.find(({ path }) => path === "/services").data)
+    .find(({ type }) => type === "Form");
+  assert.deepEqual(firstForm.props.fields.map(({ type }) => type), ["text", "email", "select", "textarea"]);
+  const footer = logoipsumNodes(second.parts.footer);
+  assert.ok(footer.some(({ type, props }) => type === "Heading" && props.text === "Good mornings start with a good read."));
+  assert.ok(footer.some(({ type }) => type === "SubscribeForm"));
+  assert.ok(logoipsumNodes(second.articleTemplate).some(({ type }) => type === "ArticleBody"));
 });
 
 test("Website registry isolates template masters, scopes presets/assets and resolves legacy aliases", () => {

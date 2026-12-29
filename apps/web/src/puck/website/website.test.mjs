@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { BUTTON_ICONS, normalizeButtonIcon } from "./button-icons.ts";
 import { HEADING_LEVEL_OPTIONS, isHeadingLevel } from "../shared/heading-levels.ts";
 import { adjustCrop, cropPixels, FULL_CROP, isFullCrop, readImageCrop, replaceImageSource } from "../shared/image-crop.ts";
@@ -32,6 +33,18 @@ import {
 
 test("compact cards show a publication post's author", () => {
   assert.equal(articleCardByline({ author: "Alex Rivera" }, "compact", "Dec 3, 2026"), "Alex Rivera");
+});
+
+test("Daily Edit Services wave crosses all three desktop step icon centers", () => {
+  const svg = readFileSync(new URL("../../../public/templates/daily-edit/services-wave.svg", import.meta.url), "utf8");
+  const path = svg.match(/<path d="([^"]+)"/)?.[1];
+  assert.ok(path);
+  const curveEnds = path.match(/[CSQ][^a-z]*/gi).map((segment) =>
+    segment.trim().split(/\s+/).slice(-2).join(" "),
+  );
+  for (const center of ["26 20", "437 125", "847 20"]) {
+    assert.ok(curveEnds.includes(center), `The connector should cross the icon center at ${center}`);
+  }
 });
 
 test("website templates use compressed photos and keep lead images eager", () => {

@@ -108,6 +108,17 @@ const templates: DashboardTemplate[] = [
     tags: ["Newsletter", "Blog"],
   },
   {
+    id: "daily-edit",
+    publicationId: null,
+    name: "The Daily Edit",
+    kind: "Web",
+    style: "editorial",
+    description: "A clean editorial website for daily stories, with teal gradients and a searchable newsletter archive.",
+    preview: { image: "/template-images/daily-edit/preview.webp", href: "/templates/daily-edit" },
+    collection: "Editorial",
+    tags: ["Newsletter", "Blog"],
+  },
+  {
     id: DEFAULT_EMAIL_TEMPLATE_ID,
     publicationId: null,
     name: "Aera Newsletter",

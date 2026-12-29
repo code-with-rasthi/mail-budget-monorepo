@@ -1,0 +1,1106 @@
+{
+  "key": "daily-edit-newsletter",
+  "kind": "EMAIL",
+  "name": "The Daily Edit Newsletter",
+  "description": "A short daily briefing with a teal masthead and editable story cards.",
+  "design": {
+    "name": "The Daily Edit Newsletter",
+    "body": {
+      "root": {
+        "props": {}
+      },
+      "content": [
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "daily-email-intro",
+            "name": "In this issue",
+            "content": [
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "daily-email-intro-copy",
+                  "name": "Opening note",
+                  "html": "<p><strong>Good morning!</strong> Start with one useful thing readers will learn from this issue.</p>",
+                  "style": {
+                    "color": "#1C2425",
+                    "background": "transparent",
+                    "lineHeight": 1.7,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              },
+              {
+                "type": "BodyList",
+                "props": {
+                  "id": "daily-email-contents",
+                  "name": "In this issue",
+                  "style": {
+                    "color": "#1C2425",
+                    "background": "transparent",
+                    "lineHeight": 1.7,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 15
+                  },
+                  "html": "<ul><li>Summarize your lead story.</li><li>Give readers a reason to keep reading.</li><li>Point to one quick read.</li></ul>"
+                }
+              }
+            ],
+            "style": {
+              "color": "#1C2425",
+              "background": "#FFFFFF",
+              "lineHeight": 1.7,
+              "padding": 22,
+              "gap": 18,
+              "radius": 12,
+              "align": "left",
+              "fontSize": 15,
+              "borderColor": "#D5DCDD",
+              "borderWidth": 1
+            }
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "daily-email-story-0",
+            "name": "Work",
+            "content": [
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "daily-email-topic-0",
+                  "name": "Story category",
+                  "html": "<p><strong>Work</strong></p>",
+                  "style": {
+                    "color": "#1C2425",
+                    "background": "transparent",
+                    "lineHeight": 1.7,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              },
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "daily-email-story-title-0",
+                  "name": "Your first story headline",
+                  "html": "Your first story headline",
+                  "level": "h2",
+                  "style": {
+                    "color": "#1C2425",
+                    "background": "transparent",
+                    "lineHeight": 1.7,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 22,
+                    "fontWeight": 700
+                  }
+                }
+              },
+              {
+                "type": "BodyImage",
+                "props": {
+                  "id": "daily-email-story-image-0",
+                  "name": "A person reading on a phone",
+                  "src": "/templates/daily-edit/email-work.jpg",
+                  "alt": "A person reading on a phone",
+                  "style": {
+                    "color": "#1C2425",
+                    "background": "transparent",
+                    "lineHeight": 1.7,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 10,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "daily-email-story-copy-0",
+                  "name": "Story copy",
+                  "html": "<p>Introduce the first story with one short paragraph. Say what changed and why it matters.</p>",
+                  "style": {
+                    "color": "#1C2425",
+                    "background": "transparent",
+                    "lineHeight": 1.7,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              }
+            ],
+            "style": {
+              "color": "#1C2425",
+              "background": "#FFFFFF",
+              "lineHeight": 1.7,
+              "padding": 22,
+              "gap": 18,
+              "radius": 12,
+              "align": "left",
+              "fontSize": 15,
+              "borderColor": "#D5DCDD",
+              "borderWidth": 1
+            }
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "daily-email-story-1",
+            "name": "Technology",
+            "content": [
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "daily-email-topic-1",
+                  "name": "Story category",
+                  "html": "<p><strong>Technology</strong></p>",
+                  "style": {
+                    "color": "#1C2425",
+                    "background": "transparent",
+                    "lineHeight": 1.7,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              },
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "daily-email-story-title-1",
+                  "name": "Your second story headline",
+                  "html": "Your second story headline",
+                  "level": "h2",
+                  "style": {
+                    "color": "#1C2425",
+                    "background": "transparent",
+                    "lineHeight": 1.7,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 22,
+                    "fontWeight": 700
+                  }
+                }
+              },
+              {
+                "type": "BodyImage",
+                "props": {
+                  "id": "daily-email-story-image-1",
+                  "name": "A laptop and notebook on a desk",
+                  "src": "/templates/daily-edit/email-technology.jpg",
+                  "alt": "A laptop and notebook on a desk",
+                  "style": {
+                    "color": "#1C2425",
+                    "background": "transparent",
+                    "lineHeight": 1.7,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 10,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "daily-email-story-copy-1",
+                  "name": "Story copy",
+                  "html": "<p>Add one useful detail your readers can take into their day.</p>",
+                  "style": {
+                    "color": "#1C2425",
+                    "background": "transparent",
+                    "lineHeight": 1.7,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              }
+            ],
+            "style": {
+              "color": "#1C2425",
+              "background": "#FFFFFF",
+              "lineHeight": 1.7,
+              "padding": 22,
+              "gap": 18,
+              "radius": 12,
+              "align": "left",
+              "fontSize": 15,
+              "borderColor": "#D5DCDD",
+              "borderWidth": 1
+            }
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "daily-email-story-2",
+            "name": "By the numbers",
+            "content": [
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "daily-email-topic-2",
+                  "name": "Story category",
+                  "html": "<p><strong>By the numbers</strong></p>",
+                  "style": {
+                    "color": "#1C2425",
+                    "background": "transparent",
+                    "lineHeight": 1.7,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              },
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "daily-email-story-title-2",
+                  "name": "Your example chart headline",
+                  "html": "Your example chart headline",
+                  "level": "h2",
+                  "style": {
+                    "color": "#1C2425",
+                    "background": "transparent",
+                    "lineHeight": 1.7,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 22,
+                    "fontWeight": 700
+                  }
+                }
+              },
+              {
+                "type": "BodyImage",
+                "props": {
+                  "id": "daily-email-story-image-2",
+                  "name": "Sample chart showing values rising and then leveling off",
+                  "src": "/templates/daily-edit/chart.png",
+                  "alt": "Sample chart showing values rising and then leveling off",
+                  "style": {
+                    "color": "#1C2425",
+                    "background": "transparent",
+                    "lineHeight": 1.7,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 10,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "daily-email-story-copy-2",
+                  "name": "Story copy",
+                  "html": "<p>Replace this example with your own data and explain the takeaway in plain English.</p>",
+                  "style": {
+                    "color": "#1C2425",
+                    "background": "transparent",
+                    "lineHeight": 1.7,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              }
+            ],
+            "style": {
+              "color": "#1C2425",
+              "background": "#FFFFFF",
+              "lineHeight": 1.7,
+              "padding": 22,
+              "gap": 18,
+              "radius": 12,
+              "align": "left",
+              "fontSize": 15,
+              "borderColor": "#D5DCDD",
+              "borderWidth": 1
+            }
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "daily-email-story-3",
+            "name": "Transport",
+            "content": [
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "daily-email-topic-3",
+                  "name": "Story category",
+                  "html": "<p><strong>Transport</strong></p>",
+                  "style": {
+                    "color": "#1C2425",
+                    "background": "transparent",
+                    "lineHeight": 1.7,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              },
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "daily-email-story-title-3",
+                  "name": "Your next story headline",
+                  "html": "Your next story headline",
+                  "level": "h2",
+                  "style": {
+                    "color": "#1C2425",
+                    "background": "transparent",
+                    "lineHeight": 1.7,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 22,
+                    "fontWeight": 700
+                  }
+                }
+              },
+              {
+                "type": "BodyImage",
+                "props": {
+                  "id": "daily-email-story-image-3",
+                  "name": "A train and rail lines viewed from above",
+                  "src": "/templates/daily-edit/email-transport.jpg",
+                  "alt": "A train and rail lines viewed from above",
+                  "style": {
+                    "color": "#1C2425",
+                    "background": "transparent",
+                    "lineHeight": 1.7,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 10,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "daily-email-story-copy-3",
+                  "name": "Story copy",
+                  "html": "<p>Tell readers what you learned and point them to a source for more detail.</p>",
+                  "style": {
+                    "color": "#1C2425",
+                    "background": "transparent",
+                    "lineHeight": 1.7,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              }
+            ],
+            "style": {
+              "color": "#1C2425",
+              "background": "#FFFFFF",
+              "lineHeight": 1.7,
+              "padding": 22,
+              "gap": 18,
+              "radius": 12,
+              "align": "left",
+              "fontSize": 15,
+              "borderColor": "#D5DCDD",
+              "borderWidth": 1
+            }
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "daily-email-story-4",
+            "name": "Design",
+            "content": [
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "daily-email-topic-4",
+                  "name": "Story category",
+                  "html": "<p><strong>Design</strong></p>",
+                  "style": {
+                    "color": "#1C2425",
+                    "background": "transparent",
+                    "lineHeight": 1.7,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              },
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "daily-email-story-title-4",
+                  "name": "Your final story headline",
+                  "html": "Your final story headline",
+                  "level": "h2",
+                  "style": {
+                    "color": "#1C2425",
+                    "background": "transparent",
+                    "lineHeight": 1.7,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 22,
+                    "fontWeight": 700
+                  }
+                }
+              },
+              {
+                "type": "BodyImage",
+                "props": {
+                  "id": "daily-email-story-image-4",
+                  "name": "An airy interior with tall windows",
+                  "src": "/templates/daily-edit/email-design.jpg",
+                  "alt": "An airy interior with tall windows",
+                  "style": {
+                    "color": "#1C2425",
+                    "background": "transparent",
+                    "lineHeight": 1.7,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 10,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "daily-email-story-copy-4",
+                  "name": "Story copy",
+                  "html": "<p>Finish the issue with one idea worth taking into the day.</p>",
+                  "style": {
+                    "color": "#1C2425",
+                    "background": "transparent",
+                    "lineHeight": 1.7,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              }
+            ],
+            "style": {
+              "color": "#1C2425",
+              "background": "#FFFFFF",
+              "lineHeight": 1.7,
+              "padding": 22,
+              "gap": 18,
+              "radius": 12,
+              "align": "left",
+              "fontSize": 15,
+              "borderColor": "#D5DCDD",
+              "borderWidth": 1
+            }
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "daily-email-quick-reads",
+            "name": "Quick Reads",
+            "content": [
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "daily-email-quick-reads-title",
+                  "name": "Quick Reads",
+                  "html": "Quick Reads",
+                  "level": "h2",
+                  "style": {
+                    "color": "#1C2425",
+                    "background": "transparent",
+                    "lineHeight": 1.7,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 22,
+                    "fontWeight": 700
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "daily-email-quick-reads-copy",
+                  "name": "Quick reads copy",
+                  "html": "<p>Add a few short links readers can explore later.</p>",
+                  "style": {
+                    "color": "#1C2425",
+                    "background": "transparent",
+                    "lineHeight": 1.7,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 0,
+                    "align": "left",
+                    "fontSize": 15
+                  }
+                }
+              }
+            ],
+            "style": {
+              "color": "#1C2425",
+              "background": "#FFFFFF",
+              "lineHeight": 1.7,
+              "padding": 22,
+              "gap": 18,
+              "radius": 12,
+              "align": "left",
+              "fontSize": 15,
+              "borderColor": "#D5DCDD",
+              "borderWidth": 1
+            }
+          }
+        }
+      ]
+    },
+    "email": {
+      "root": {
+        "props": {
+          "subject": "Your Daily Edit subject",
+          "preheader": "One short line about today’s issue.",
+          "layoutVersion": 2
+        }
+      },
+      "content": [
+        {
+          "type": "EmailSection",
+          "props": {
+            "id": "daily-email-read-online",
+            "name": "Open in browser",
+            "content": [
+              {
+                "type": "EmailReadOnline",
+                "props": {
+                  "id": "daily-email-read-online-link",
+                  "name": "Read online",
+                  "label": "Open in browser",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "right",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#1C2425",
+                    "fontSize": 14,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.4,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2
+                  }
+                }
+              }
+            ],
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "left",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 0,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#29334A",
+              "fontSize": 16,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "transparent",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2,
+              "paddingBottom": 14
+            }
+          }
+        },
+        {
+          "type": "EmailSection",
+          "props": {
+            "id": "daily-email-header",
+            "name": "Masthead",
+            "content": [
+              {
+                "type": "EmailImage",
+                "props": {
+                  "id": "daily-email-banner",
+                  "name": "Banner",
+                  "src": "/templates/daily-edit/masthead.png",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#29334A",
+                    "fontSize": 16,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 12,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "The Daily Edit",
+                    "columns": 2
+                  }
+                }
+              }
+            ],
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "left",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 0,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#29334A",
+              "fontSize": 16,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "transparent",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2,
+              "paddingBottom": 16
+            }
+          }
+        },
+        {
+          "type": "EmailArticleBody",
+          "props": {
+            "id": "daily-email-body",
+            "name": "Article Content",
+            "showTitle": true,
+            "showMeta": false,
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "left",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 0,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#1C2425",
+              "fontSize": 16,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "#FFFFFF",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2
+            }
+          }
+        },
+        {
+          "type": "EmailSection",
+          "props": {
+            "id": "daily-email-footer",
+            "name": "Publication details",
+            "content": [
+              {
+                "type": "EmailPublicationLogo",
+                "props": {
+                  "id": "daily-email-footer-logo",
+                  "name": "Publication logo",
+                  "style": {
+                    "width": 120,
+                    "height": 220,
+                    "widthMode": "Fixed",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#1C2425",
+                    "fontSize": 12,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingBottom": 8
+                  }
+                }
+              },
+              {
+                "type": "EmailSocialLinks",
+                "props": {
+                  "id": "daily-email-social",
+                  "name": "Social Links",
+                  "display": "Icons only",
+                  "iconTone": "Dark",
+                  "iconSize": 15,
+                  "profiles": {
+                    "instagram": "https://www.instagram.com/",
+                    "linkedin": "https://www.linkedin.com/",
+                    "facebook": "https://www.facebook.com/"
+                  },
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 7,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#577274",
+                    "fontSize": 16,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "#FFFFFF",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2
+                  }
+                }
+              },
+              {
+                "type": "EmailAddress",
+                "props": {
+                  "id": "daily-email-footer-address",
+                  "name": "Mailing address",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#1C2425",
+                    "fontSize": 12,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingBottom": 8
+                  }
+                }
+              },
+              {
+                "type": "EmailText",
+                "props": {
+                  "id": "daily-email-footer-note",
+                  "name": "Subscription note",
+                  "text": "You are receiving this email because you subscribed.",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#1C2425",
+                    "fontSize": 12,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2
+                  }
+                }
+              },
+              {
+                "type": "EmailUnsubscribe",
+                "props": {
+                  "id": "daily-email-footer-unsubscribe",
+                  "name": "Unsubscribe",
+                  "label": "Unsubscribe",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#1C2425",
+                    "fontSize": 12,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingTop": 12
+                  }
+                }
+              },
+              {
+                "type": "EmailBrand",
+                "props": {
+                  "id": "daily-email-footer-brand",
+                  "name": "Powered by",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#1C2425",
+                    "fontSize": 12,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingTop": 10
+                  }
+                }
+              }
+            ],
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "center",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 26,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#1C2425",
+              "fontSize": 12,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "#F5F7F7",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 12,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2
+            }
+          }
+        }
+      ]
+    }
+  },
+  "version": 1
+}

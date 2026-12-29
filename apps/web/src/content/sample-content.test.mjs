@@ -24,6 +24,7 @@ const READY = new Set([
   "You get this email because you subscribed.", "You’re receiving this letter because you subscribed.",
   "You are receiving this email because you subscribed.",
   "You’re receiving this because you subscribed to this newsletter.",
+  "Work", "Technology", "By the numbers", "Transport", "Design", "Quick Reads",
 ]);
 
 const block = (type, props) => ({ type, props: { id: "mine", name: "Text", style: { ...defaultBodyStyle }, ...props } });

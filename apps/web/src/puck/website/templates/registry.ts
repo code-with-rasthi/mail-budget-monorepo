@@ -4,6 +4,7 @@ import { logoipsumTemplate } from "./logoipsum/template";
 import { aeraTemplate } from "./aera/template";
 import { formaTemplate } from "./forma/template";
 import { avenueTemplate } from "./avenue/template";
+import { dailyEditTemplate } from "./daily-edit/template";
 
 // Register each future website design here. The editor never imports its files.
 export const websiteTemplates = createTemplateRegistry([
@@ -12,5 +13,6 @@ export const websiteTemplates = createTemplateRegistry([
   aeraTemplate,
   formaTemplate,
   avenueTemplate,
+  dailyEditTemplate,
 ]);
 export const DEFAULT_WEBSITE_TEMPLATE = "cloudline";
