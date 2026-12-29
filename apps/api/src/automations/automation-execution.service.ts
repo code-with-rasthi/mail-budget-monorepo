@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common
 import { ConfigService } from '@nestjs/config';
 import { Interval } from '@nestjs/schedule';
 import type { Env } from '../config/env.js';
+import { receivesEmailEvents } from '../email/email.config.js';
 import {
   Prisma,
   type AutomationEnrollmentStatus,
@@ -398,7 +399,8 @@ export class AutomationExecutionService implements OnModuleDestroy {
     const [what, tracked, incomplete] =
       rule.type === 'OPENED' ? ['open', email.trackOpens, email.opensIncomplete] : ['click', email.trackClicks, email.clicksIncomplete];
     if (!tracked) return { state: 'HELD', reason: `${what}_tracking_off` };
-    return incomplete ? { state: 'HELD', reason: `${what}_tracking_interrupted` } : false;
+    // The missing events may still be waiting for a server that can read them.
+    return incomplete || !receivesEmailEvents(this.config) ? { state: 'HELD', reason: `${what}_tracking_interrupted` } : false;
   }
 
   private async record(tx: Tx, claim: Claim, step: WorkflowStep, outcome: Outcome, startedAt: Date, done: Date) {

@@ -27,6 +27,11 @@ export const linkKey = (url: string) => createHash('sha256').update(url).digest(
  * the email or runs its checks does. Safe to repeat, and in any order.
  */
 export async function recordFeedback(tx: Tx, deliveryId: string, event: AutomationFeedback) {
+  // Whoever ends the run may not have the reader. Waiting for them here keeps a late observation out.
+  await tx.$queryRaw`
+    SELECT 1 FROM automation_enrollments
+    WHERE id = (SELECT enrollment_id FROM automation_deliveries WHERE id = ${deliveryId}::uuid)
+    FOR NO KEY UPDATE`;
   await tx.$queryRaw`SELECT 1 FROM automation_deliveries WHERE id = ${deliveryId}::uuid FOR UPDATE`;
   const delivery = await tx.automationDelivery.findUnique({ where: { id: deliveryId } });
   if (!delivery) return;
@@ -43,22 +48,34 @@ export async function applyUnmatched(tx: Tx, deliveryId: string) {
   const where = { deliveryId };
   const events = await tx.automationUnmatchedEvent.findMany({ where, orderBy: { id: 'asc' } });
   if (!events.length) return;
-  let delivery = await tx.automationDelivery.findUniqueOrThrow({ where: { id: deliveryId } });
   for (const event of events) {
+    let delivery = await tx.automationDelivery.findUniqueOrThrow({ where: { id: deliveryId } }); // as the last one left it
     if (!delivery.messageId) delivery = await proveAccepted(tx, delivery, event);
     if (delivery.messageId === event.messageId) await apply(tx, delivery, event);
   }
   await tx.automationUnmatchedEvent.deleteMany({ where });
 }
 
-async function keep(tx: Tx, { id: deliveryId, publicationId }: AutomationDelivery, event: AutomationFeedback) {
-  const { messageId, type, url, occurredAt } = event;
+async function keep(tx: Tx, delivery: AutomationDelivery, event: AutomationFeedback) {
+  const { id: deliveryId, publicationId } = delivery;
+  const { messageId, occurredAt } = event;
+  const { type, url } = (await counts(tx, delivery, event.type)) ? event : { type: null, url: null };
   const kept = await tx.automationUnmatchedEvent.findMany({ where: { deliveryId }, take: MOST_UNMATCHED });
   const same = kept.some(
     (k) => k.messageId === messageId && k.type === type && k.url === url && k.occurredAt.getTime() === occurredAt.getTime(),
   );
-  if (!same && kept.length < MOST_UNMATCHED)
-    await tx.automationUnmatchedEvent.create({ data: { ...event, deliveryId, publicationId } });
+  if (same) return;
+  if (kept.length < MOST_UNMATCHED)
+    await tx.automationUnmatchedEvent.create({ data: { ...event, type, url, deliveryId, publicationId } });
+  // Lost, so a check can't take what it doesn't see for a "no".
+  else await tx.automationDelivery.update({ where: { id: deliveryId }, data: { opensIncomplete: true, clicksIncomplete: true } });
+}
+
+/** Opens and clicks count as for newsletters: tracked when it was sent, and not turned off since. */
+async function counts(tx: Tx, { publicationId, trackOpens, trackClicks }: AutomationDelivery, type: EmailEventType | null) {
+  if (type !== 'OPENED' && type !== 'CLICKED') return true;
+  const now = await tx.emailSettings.findUnique({ where: { publicationId }, select: { trackOpens: true, trackClicks: true } });
+  return type === 'OPENED' ? !!trackOpens && now?.trackOpens !== false : !!trackClicks && now?.trackClicks !== false;
 }
 
 /** We didn't know, or thought it wasn't sent. Its run ended with that and stays so. */
@@ -83,9 +100,7 @@ async function apply(tx: Tx, delivery: AutomationDelivery, { type, url, occurred
     case 'OPENED':
     case 'CLICKED': {
       const opened = type === 'OPENED';
-      // As for newsletters: tracked when it was sent, and not turned off since.
-      const now = await tx.emailSettings.findUnique({ where: { publicationId }, select: { trackOpens: true, trackClicks: true } });
-      if (opened ? !delivery.trackOpens || now?.trackOpens === false : !delivery.trackClicks || now?.trackClicks === false) return;
+      if (!(await counts(tx, delivery, type))) return;
       const last = delivery.lastOpenedAt;
       await save(
         opened
