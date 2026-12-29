@@ -277,7 +277,7 @@ Treat authored HTML/CSS as untrusted stored content. Retain the empty iframe san
 
 ## Automations
 
-Email workflows. Includes the catalog, drafts, their emails, copies, preflight (`ACTIVATE` and `PUBLISH_CHANGES`), test sends, activation (`FUTURE` and `INCLUDE_LAST_30_DAYS`), live changes (`NEW_ONLY` and `UNSENT_AND_NEW`), turn off (`FINISH` and `STOP`), delete, 30-second undo, form repair, manual reader management (add, send next, take out), consent epochs, and the engine that lets readers in, moves them through waits, checks and tags, sends their emails and records what the provider reports about them. All ten triggers are implemented. `FORM_SUBMITTED` requires form confirmation, and `LINK_CLICKED`, `QUIET` and `FREE_OPEN_THRESHOLD` require email event tracking. Values that need deliveries are `null` with `unavailableReason`, never zero.
+Email workflows. Includes the catalog, drafts, their emails, copies, preflight (`ACTIVATE` and `PUBLISH_CHANGES`), test sends, activation (`FUTURE` and `INCLUDE_LAST_30_DAYS`), live changes (`NEW_ONLY` and `UNSENT_AND_NEW`), turn off (`FINISH` and `STOP`), delete, 30-second undo, form repair, the list of readers inside, manual reader management (add, send next, take out), consent epochs, and the engine that lets readers in, moves them through waits, checks and tags, sends their emails and records what the provider reports about them. All ten triggers are implemented. `FORM_SUBMITTED` requires form confirmation, and `LINK_CLICKED`, `QUIET` and `FREE_OPEN_THRESHOLD` require email event tracking. Values that need deliveries are `null` with `unavailableReason`, never zero.
 
 | Route (under `/v1/publications/:publicationId/automations`) | Permission                        | What it does                                                                 |
 | ----------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------- |
@@ -297,6 +297,7 @@ Email workflows. Includes the catalog, drafts, their emails, copies, preflight (
 | `DELETE /:id`                                               | `publication.update` (`+ posts.publish` when `ON`) | Soft-delete with `If-Match` revision, fence active runs like `STOP`, return 30 s undo token. Needs `Idempotency-Key` |
 | `POST /:id/undo`                                            | Original op permissions (actor only) | Undo a recent `FINISH`, `STOP`, `DELETE` or `PUBLISH_CHANGES` within 30 s. Needs `Idempotency-Key` |
 | `POST /:id/repair-form`                                     | `publication.update` + `posts.publish` | Replace an unavailable form binding and turn the automation on. Needs `Idempotency-Key` |
+| `GET /:id/readers`                                          | `subscribers.manage`              | Readers inside now: `search`, `limit`, `cursor`; next email, holds, actions  |
 | `POST /:id/readers/preview`                                 | `subscribers.manage`              | Who of one reader or one segment would enter: `subscriberId` or `segmentId`  |
 | `POST /:id/readers`                                         | `subscribers.manage` + `posts.publish` | Add those readers: `selectionId`, `expectedRevision` → 202. Needs `Idempotency-Key` |
 | `POST /:id/readers/:enrollmentId/send-next`                 | `subscribers.manage` + `posts.publish` | Send the reader's next email now. Needs `Idempotency-Key`                 |
@@ -527,7 +528,7 @@ An email that is still blocked 72 hours after it was first due and blocked makes
 3. Many at once mean a provider or network problem, or a server that was killed: turn dispatch off, solve that first, then turn it on again.
 4. Leave the rows as they are. Don't set one back to `QUEUED`: if it did go out, the reader gets it twice. There is no command yet to continue such a run.
 
-**Counts.** `metrics.inside` (running, held ones included) and `metrics.completed` cover all versions, excluding canceled or reversibly fenced generations immediately; the list also exposes `metrics.draining`, `metrics.drainingCount`, `drainMode` and `undo`. `GET /:id` exposes `offReason`, `drainMode`, `draining`, `drainingCount`, `undo` (actor-scoped availability while the 30 s window is open and the revision is unchanged), `metrics.held`, `metrics.failed` with `metrics.failures` (`reason` and `count`), and `attentionReason` (non-manual off reason or the most common hold reason). In the list, held runs and non-manual off reasons set `needsAttention`. Drafts have `null` with `unavailableReason: "draft"`.
+**Counts.** `metrics.inside` (running, held ones included) and `metrics.completed` cover all versions, excluding canceled or reversibly fenced generations immediately; the list also exposes `metrics.draining`, `metrics.drainingCount`, `drainMode` and `undo`. `GET /:id` exposes `offReason`, `drainMode`, `draining`, `drainingCount`, `undo` (actor-scoped availability while the 30 s window is open and the revision is unchanged), `metrics.held`, `metrics.failed` with `metrics.failures` (`reason` and `count`), and `attentionReason` with `attention` (see What needs attention). In the list, anything in `attention` sets `needsAttention`. Drafts have `null` with `unavailableReason: "draft"`.
 
 ### Turning off, deleting and undo
 
@@ -545,6 +546,99 @@ All three commands use `runCommand` (idempotent per actor, publication, operatio
 - **Reactivating after `OFF`** uses the normal preflight and activation flow. Any prior pending `STOP` undo window is finalized immediately under lock so old stopped runs can never resume. `INCLUDE_LAST_30_DAYS` preflight and backfill freeze exclude readers who already entered the automation under the same history and overlap rules as admission. Draining runs from an earlier `FINISH` continue unaffected, and `ONCE` / overlap rules still apply across generations.
 
 Errors: `400 validation_failed` / `idempotency_key_required`, `403 forbidden`, `404 automation_not_found` / `undo_not_found`, `409 not_on` / `already_off` / `version_conflict` / `busy` / `idempotency_mismatch` / `undo_expired` / `undo_already_used` / `undo_conflict`.
+
+### Readers inside
+
+`GET /:id/readers?search=ann&limit=50&cursor=…` (`AutomationReadersListService`, `Cache-Control: private, no-store`) lists the runs that `metrics.inside` counts: running, of a reader who is subscribed and didn't leave in between. Older versions and an automation that is finishing (`FINISH`) are included. A run is left out once the automation was stopped or deleted, also while that can be undone.
+
+- **Order:** last entered first, then by run ID. The cursor is the last row's place in that order, so someone who enters or leaves in the meantime causes no gaps or repeats. New readers appear on a fresh first page.
+- **Search:** part of the name or email, at most 254 characters, any case. `%`, `_` and `\` are ordinary characters.
+
+```json
+{
+  "items": [
+    {
+      "enrollmentId": "01900000-0000-7000-8000-000000000060",
+      "revision": 6,
+      "versionId": "01900000-0000-7000-8000-000000000020", "versionNumber": 1,
+      "draining": false,
+      "enteredAt": "2026-05-04T10:00:00.000Z",
+      "subscriber": { "id": "01900000-0000-7000-8000-000000000070", "name": "Ann", "email": "ann@example.com", "subscribedAt": "2026-04-24T10:00:00.000Z" },
+      "currentStep": { "stepId": "wait_1", "type": "WAIT" },
+      "nextEmail": { "stepId": "email_2", "emailRevisionId": "01900000-0000-7000-8000-000000000080", "subject": "A few good places to start", "dueAt": "2026-05-06T10:00:00.000Z" },
+      "nextStep": { "type": "EMAIL", "stepId": "email_2", "dueAt": "2026-05-06T10:00:00.000Z" },
+      "timeZone": "Australia/Melbourne", "timeZoneSource": "publication",
+      "opened": 1, "delivered": 1,
+      "status": "WAITING", "waitingReason": "waiting_for_email", "waitingMessage": "Waiting for the next email.",
+      "hold": null,
+      "allowedActions": ["SEND_NEXT", "TAKE_OUT"]
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+- **`nextEmail`** is what the reader will get: from the graph of their own version, with the changes published for unsent emails. The subject still has its placeholders, such as `{{first_name}}`. It is `null` when a check comes first, because nobody knows yet which way it goes, and when no email follows. `nextStep` then has the check (`CHECK`) or the end (`END`, or `null` at the end of a path). Both come from `inspectNextStep`, which send next uses too.
+- **`dueAt`:** a wait that has started keeps its saved time. Waits after it are calculated with the engine's `computeWaitDueAt` and can still move a little. For an email or check that is due already, it is when it became due, or the next attempt after an error. `timeZone` is the one the wait was calculated in, and `timeZoneSource` is `publication` or `utc`; readers have no time zone yet.
+- **`opened` and `delivered`** are emails of this run. `delivered` only counts emails that arrived and whose opens could be seen: sent with tracking on, and not interrupted since.
+- **Send next** takes `revision` as `expectedEnrollmentRevision` and `nextEmail.stepId` as `expectedStepId`. `SEND_NEXT` is in `allowedActions` when only waits come before the email and the person also has `posts.publish`. **Take out** takes `revision` in `If-Match`.
+
+| `status` | `waitingReason` |
+| --- | --- |
+| `WAITING`: a wait goes on | `waiting_for_email`, `check_comes_first`, `tag_comes_first` (the email comes after a tag, so it can't be sent early), `finishing` (no more emails) |
+| `DUE`: it goes on as soon as it can | `email_due`, `email_retrying`, and `check_comes_first`, `tag_comes_first`, `finishing` |
+| `SENDING` | `email_sending` |
+| `HELD` | `null`. `hold` has `reason`, `heldAt`, and `summary` and `action` in plain English |
+
+Errors: 400 `validation_failed` or `invalid_cursor`, 403 `forbidden`, 404 `automation_not_found`. Measured with 50,000 readers inside, 100,000 runs and 80,000 subscribers: about 15 ms for a page of 100, first or deep, and 40 to 75 ms for a search. No index was added.
+
+### What needs attention
+
+`GET /:id` has `attention`, or `null` when all is well. `attentionReason` is the code of its first item.
+
+```json
+{
+  "reason": "plan_not_found",
+  "summary": "Some readers are held at a check because its paid plan was deleted.",
+  "action": "Take these readers out. For new readers, choose another plan in the check and publish the change.",
+  "items": [
+    { "kind": "HOLD", "code": "plan_not_found", "count": 3, "summary": "…", "action": "…" },
+    { "kind": "FAILURE", "code": "send_unknown", "count": 1, "summary": "…", "action": "…" }
+  ]
+}
+```
+
+Items come in this order: `OFF` (the automation turned itself off, `count` is `null`), `HOLD` (readers held now) and `FAILURE` (readers whose run failed in the last 30 days, such as `send_unknown`, a last email that may or may not have arrived). Within a kind, the most readers come first. A failed run never goes on, so after 30 days it only counts in `metrics.failures`. The words for every code are in `automation-attention.ts`; a new hold or failure reason needs its text there.
+
+### Watching automations (operators)
+
+Every API server logs one line every five minutes, from `AutomationDiagnosticsService`: JSON with `"event":"automations.diagnostics"`, over all publications. It has only numbers and reason codes: no readers, no publications, no test emails. On demand, `snapshot()` gives the same numbers.
+
+```json
+{
+  "event": "automations.diagnostics", "measuredAt": "2026-06-15T12:00:00.000Z",
+  "switches": { "admissionEnabled": true, "dispatchEnabled": true, "formConfirmationEnabled": false },
+  "oldestDueAgeSeconds": { "overall": 4, "signals": 2, "enrollments": 4, "deliveries": 1, "batches": null },
+  "queueDepth": { "total": 12, "pendingSignals": 3, "dueSignals": 3, "pendingBatchMembers": 0, "dueEnrollments": 5, "queuedDeliveries": 3, "sendingDeliveries": 1, "pendingEngagements": 0, "pendingFormEvents": 0, "queuedFormProofs": 0 },
+  "unknownSends": { "deliveries": 0, "failedRuns": 0 },
+  "suppressedSends": { "canceledDeliveries": 0, "exitedRuns": 7, "skippedSignals": 1, "skippedBatchMembers": 0, "bouncedDeliveries": 2, "complainedDeliveries": 0 },
+  "eventMatchingLag": { "eventsConfigured": true, "queueEmptyAgeSeconds": 40, "unmatchedEventCount": 0, "oldestUnmatchedAgeSeconds": null, "pendingEngagementCount": 0, "oldestPendingEngagementAgeSeconds": null },
+  "batchFailures": { "batchesWithFailures": 0, "failedMembers": 0, "failedSignals": 0, "failedRuns": 0, "failedFormProofs": 0, "failedRunsByReason": {} },
+  "holds": { "total": 0, "byReason": {}, "oldestHeldAgeSeconds": null, "oldestNonDispatchHeldAgeSeconds": null }
+}
+```
+
+| Measurement | Look closer when |
+| --- | --- |
+| `oldestDueAgeSeconds` | It keeps growing while its switch is on: a worker is behind or stuck. Held runs aren't in it. With a switch off, its own queue grows, and that is expected. |
+| `queueDepth` | It keeps growing. `queuedDeliveries` includes held emails. |
+| `unknownSends` | It goes up. See Unknown sends above. `deliveries` goes down again when an event settles one, `failedRuns` doesn't. |
+| `suppressedSends` | It jumps: many readers left or bounced at once. |
+| `eventMatchingLag` | `queueEmptyAgeSeconds` is above 300 with SES, or an oldest age keeps growing: opens, clicks and bounces arrive late, and checks may answer "no". |
+| `batchFailures` | Any number goes up. |
+| `holds` | `oldestNonDispatchHeldAgeSeconds` gets near 259200: after 72 hours a held email fails. |
+
+Queues, ages and holds are the situation now. `suppressedSends`, `batchFailures` and `unknownSends.failedRuns` are totals so far, so compare two lines. With 100,000 runs and 150,000 emails, one line takes about 65 ms on one database connection.
 
 ### Adding readers, sending the next email, taking out
 

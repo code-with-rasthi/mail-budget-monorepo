@@ -6,7 +6,7 @@ import { toPage, type PageQuery } from '../common/pagination.js';
 import { Prisma, type AutomationState } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { canonical, type NewsletterDesign } from '../templates/template-design.js';
-import { buildAutomationAttention, hasAutomationAttention } from './automation-attention.js';
+import { buildAutomationAttention, recentFailures } from './automation-attention.js';
 import { runCommand } from './automation-commands.js';
 import type {
   CopyAutomationInput,
@@ -194,7 +194,7 @@ async function runCounts(db: Tx, publicationId: string, automationId?: string) {
     for (const g of running) {
       if (g.reason) heldByReason.set(g.reason, (heldByReason.get(g.reason) ?? 0) + g.count);
     }
-    const held = [...heldByReason.entries()].toSorted((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    const held = [...heldByReason.entries()].toSorted((a, b) => b[1] - a[1]);
     const failed = own.filter((g) => g.status === 'FAILED').toSorted((a, b) => b.count - a.count);
     return {
       inside: total(running),
@@ -204,7 +204,6 @@ async function runCounts(db: Tx, publicationId: string, automationId?: string) {
       holds: held.map(([reason, count]) => ({ reason, count })),
       failed: total(failed),
       failures: failed.map(({ reason, count }) => ({ reason, count })),
-      holdReason: held[0]?.[0] ?? null, // the most common one
     };
   };
 }
@@ -258,7 +257,7 @@ export class AutomationDraftsService {
 
   async list(publicationId: string, query: PageQuery, actorId?: string) {
     // One snapshot, so the summary and the rows agree.
-    const [rows, states, runs, undos] = await this.prisma.$transaction(
+    const [rows, states, runs, undos, failures] = await this.prisma.$transaction(
       async (tx) => {
         const listRows = await tx.automation.findMany({
           where: { publicationId, deletedAt: null, ...beforeCursor(query.cursor, 'updatedAt') },
@@ -277,6 +276,7 @@ export class AutomationDraftsService {
             listRows.slice(0, query.limit).map((r) => r.id),
             this.now(),
           ),
+          await recentFailures(tx, publicationId, listRows.slice(0, query.limit).map((r) => r.id), this.now()),
         ] as const;
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
@@ -309,11 +309,8 @@ export class AutomationDraftsService {
                 inside: runCount.inside,
                 completed: runCount.completed,
                 openRate: null,
-                needsAttention: hasAutomationAttention({
-                  offReason: row.offReason,
-                  holdCount: runCount.held,
-                  failedCount: runCount.failed,
-                }),
+                needsAttention:
+                  buildAutomationAttention({ ...row, holds: runCount.holds, failures: failures(row.id) }).attention !== null,
                 draining: runCount.drainingCount > 0,
                 drainingCount: runCount.drainingCount,
                 unavailableReason: NOT_MEASURED,
@@ -578,35 +575,9 @@ export class AutomationDraftsService {
       where: { publicationId, automationId: row.id, id: { in: revisionIds(graph) } },
       select: REVISION_SELECT,
     });
-    const { holdReason: _holdReason, holds, drainingCount, ...counts } = (await runCounts(db, publicationId, row.id))();
-    const extraUnknownDeliveries =
-      row.state === 'DRAFT'
-        ? 0
-        : await db.automationDelivery.count({
-            where: {
-              publicationId,
-              automationId: row.id,
-              state: 'UNKNOWN',
-              enrollment: { NOT: { status: 'FAILED', reason: 'send_unknown' } },
-            },
-          });
-    const attentionFailures = extraUnknownDeliveries
-      ? [
-          ...counts.failures.filter((f) => f.reason !== 'send_unknown'),
-          {
-            reason: 'send_unknown',
-            count:
-              (counts.failures.find((f) => f.reason === 'send_unknown')?.count ?? 0) +
-              extraUnknownDeliveries,
-          },
-        ]
-      : counts.failures;
-    const { attentionReason, attention } = buildAutomationAttention({
-      state: row.state,
-      offReason: row.offReason,
-      holds,
-      failures: attentionFailures,
-    });
+    const { holds, drainingCount, ...counts } = (await runCounts(db, publicationId, row.id))();
+    const failures = (await recentFailures(db, publicationId, [row.id], this.now()))(row.id);
+    const { attentionReason, attention } = buildAutomationAttention({ ...row, holds, failures });
     const undos = await activeUndosByAutomation(db, publicationId, actorId, [row.id], this.now());
     const undoEntry = undos.get(row.id);
     const undo = undoEntry && undoEntry.resultRevision === row.revision ? undoEntry.undo : null;

@@ -348,12 +348,13 @@ export class AutomationReadersService {
 /** The email that only waits stand in front of. Refuses when something else has to happen first, or nothing has to. */
 function nextEmail(graph: WorkflowGraph, from: string | null) {
   const next = inspectNextStep(graph, from);
-  if (next.kind === 'check' || next.kind === 'tag')
+  const first = next.tags[0] ?? (next.kind === 'check' ? next.step : null);
+  if (first)
     throw conflict('next_email_unclear', 'A check or a tag comes before the next email, so it can’t be sent early', {
-      stepId: next.step.id,
+      stepId: first.id,
     });
   if (next.kind !== 'email') throw conflict('no_next_email', 'No more emails are planned for this reader');
-  if (next.alreadyDue)
+  if (!next.waits.length)
     throw conflict('email_already_due', 'This email is already due, so it goes out as soon as it can');
-  return { waits: next.waits, email: next.email };
+  return { waits: next.waits, email: next.step };
 }

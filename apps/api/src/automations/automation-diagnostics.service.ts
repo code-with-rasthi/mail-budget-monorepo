@@ -3,12 +3,13 @@ import { ConfigService } from '@nestjs/config';
 import { Interval } from '@nestjs/schedule';
 import type { Env } from '../config/env.js';
 import { receivesEmailEvents } from '../email/email.config.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { isFormConfirmationReady } from './automation-form-trigger.js';
 import { DISPATCH_DISABLED } from './automation-runs.js';
 import { AUTOMATIONS_CLOCK } from './automations.service.js';
 
-const MINUTE = 60_000;
+const EVERY_MS = 5 * 60_000;
 const SUPPRESSION_EXIT_REASONS = [
   'unsubscribed',
   'bounced',
@@ -95,9 +96,9 @@ function maxNullable(values: (number | null)[]): number | null {
 }
 
 /**
- * Operator diagnostics for automations (§10): emits one periodic structured JSON log line
- * with oldest due age, queue depth, unknown sends, suppressed sends, event matching lag,
- * batch failures and holds. Never includes reader PII or test-run data.
+ * What an operator watches before and after turning automations on, over all publications, as one line of
+ * JSON in the log every five minutes. Only numbers and reason codes: no readers, publications or
+ * test emails. The numbers of finished work (unknown, suppressed and failed) are totals so far.
  */
 @Injectable()
 export class AutomationDiagnosticsService implements OnModuleDestroy {
@@ -111,7 +112,7 @@ export class AutomationDiagnosticsService implements OnModuleDestroy {
     @Inject(AUTOMATIONS_CLOCK) private readonly clock: () => Date,
   ) {}
 
-  @Interval(MINUTE)
+  @Interval(EVERY_MS)
   async tick() {
     if (this.running || this.stopping || this.config.get('NODE_ENV', { infer: true }) === 'test') return;
     this.running = this.logSnapshot().then(() => undefined).catch((err) => {
@@ -126,14 +127,13 @@ export class AutomationDiagnosticsService implements OnModuleDestroy {
     await this.running;
   }
 
-  /** Collects the snapshot and emits a single structured JSON log line for log aggregation / alerts. */
   async logSnapshot(now = this.clock()): Promise<AutomationDiagnosticsSnapshot> {
     const snap = await this.snapshot(now);
     this.logger.log(JSON.stringify({ event: 'automations.diagnostics', ...snap }));
     return snap;
   }
 
-  /** Computes all §10 operator measurements from production automation tables (excludes tests, zero PII). */
+  /** One transaction, so it is one moment and takes one connection. */
   async snapshot(now = this.clock()): Promise<AutomationDiagnosticsSnapshot> {
     const [
       [signals],
@@ -145,7 +145,7 @@ export class AutomationDiagnosticsService implements OnModuleDestroy {
       [forms],
       holdRows,
       failedRunRows,
-    ] = await Promise.all([
+    ] = await this.prisma.$transaction([
       this.prisma.$queryRaw<
         {
           pending: number;
@@ -295,7 +295,8 @@ export class AutomationDiagnosticsService implements OnModuleDestroy {
           (SELECT count(*)::int FROM automation_unmatched_events) AS "unmatchedEventCount",
           (SELECT min(received_at) FROM automation_unmatched_events) AS "oldestUnmatchedAt",
           (SELECT count(*)::int FROM automation_engagements WHERE next_attempt_at IS NOT NULL) AS "pendingEngagementCount",
-          (SELECT min(next_attempt_at) FROM automation_engagements WHERE next_attempt_at IS NOT NULL) AS "oldestPendingEngagementAt"
+          -- When it happened: an attempt that fails moves next_attempt_at.
+          (SELECT min(last_occurred_at) FROM automation_engagements WHERE next_attempt_at IS NOT NULL) AS "oldestPendingEngagementAt"
       `,
       this.prisma.$queryRaw<
         {
@@ -338,7 +339,7 @@ export class AutomationDiagnosticsService implements OnModuleDestroy {
         GROUP BY reason
         ORDER BY count DESC, reason ASC
       `,
-    ]);
+    ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 
     const signalsAge = ageSeconds(now, signals?.oldestDue ?? null);
     const enrollmentsAge = ageSeconds(now, enrollmentsDue?.oldestDueEnrollment ?? null);

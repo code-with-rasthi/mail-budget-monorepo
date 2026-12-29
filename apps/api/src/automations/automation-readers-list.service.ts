@@ -37,6 +37,7 @@ type StepExecutionRow = {
   stepId: string;
   state: string;
   dueAt: Date | null;
+  startedAt: Date;
   completedAt: Date | null;
   metadata: Prisma.JsonValue;
 };
@@ -47,7 +48,6 @@ type DeliveryRow = {
   emailRevisionId: string | null;
   state: string;
   nextAttemptAt: Date;
-  claimedAt: Date | null;
   attempts: number;
   trackOpens: boolean;
   opensIncomplete: boolean;
@@ -68,11 +68,11 @@ export type ReaderWaitingReason =
 
 const WAITING_MESSAGES: Record<ReaderWaitingReason, string> = {
   waiting_for_email: 'Waiting for the next email.',
-  check_comes_first: 'A check comes before the next email.',
-  tag_comes_first: 'A tag step comes before the next email.',
-  email_due: 'The next email is due and queued to send.',
+  check_comes_first: 'A check comes first. It decides what happens next.',
+  tag_comes_first: 'A tag is added before the next email, so it can’t be sent early.',
+  email_due: 'The next email is due and goes out as soon as it can.',
   email_sending: 'The next email is being sent now.',
-  email_retrying: 'The next email is waiting to retry after a temporary delivery error.',
+  email_retrying: 'The next email couldn’t be sent yet. It will be tried again.',
   finishing: 'No more emails are planned for this reader.',
 };
 
@@ -176,6 +176,7 @@ export class AutomationReadersListService {
               x.step_id AS "stepId",
               x.state::text AS state,
               x.due_at AS "dueAt",
+              x.started_at AS "startedAt",
               x.completed_at AS "completedAt",
               x.metadata
             FROM automation_step_executions x
@@ -189,8 +190,8 @@ export class AutomationReadersListService {
               d.email_revision_id AS "emailRevisionId",
               d.state::text AS state,
               d.next_attempt_at AS "nextAttemptAt",
-              d.claimed_at AS "claimedAt",
-              d.attempts,
+              -- A worker that has the email counted this attempt already.
+              d.attempts - CASE WHEN d.lease_token IS NULL THEN 0 ELSE 1 END AS attempts,
               d.track_opens AS "trackOpens",
               d.opens_incomplete AS "opensIncomplete",
               d.delivered_at AS "deliveredAt",
@@ -213,16 +214,14 @@ export class AutomationReadersListService {
           if (!graph) continue;
           const next = inspectNextStep(graph, row.currentStepId);
           if (next.kind !== 'email') continue;
-          const currentDelivery = next.alreadyDue
-            ? deliveriesByEnrollment.get(row.enrollmentId)?.find((d) => d.stepId === next.email.id)
-            : undefined;
+          const currentDelivery = deliveriesByEnrollment.get(row.enrollmentId)?.find((d) => d.stepId === next.step.id);
           if (currentDelivery?.emailRevisionId) {
             pinnedRevisionIds.add(currentDelivery.emailRevisionId);
           } else {
             overrideKeys.push({
               versionId: row.versionId,
-              stepId: next.email.id,
-              fallbackRevisionId: next.email.emailRevisionId,
+              stepId: next.step.id,
+              fallbackRevisionId: next.step.emailRevisionId,
             });
           }
         }
@@ -283,7 +282,7 @@ export class AutomationReadersListService {
           }
         }
 
-        const next = graph ? inspectNextStep(graph, row.currentStepId) : { kind: 'end' as const, waits: [], step: null };
+        const next = graph ? inspectNextStep(graph, row.currentStepId) : { kind: 'end' as const, waits: [], tags: [], step: null };
         const waitTiming = computeWaitChainDueAt({
           waits: next.waits,
           firstWaitExecution: currentStepExec,
@@ -295,41 +294,30 @@ export class AutomationReadersListService {
         const timeZone = waitTiming?.timeZone ?? defaultZone.timeZone;
         const timeZoneSource = waitTiming?.timeZoneSource ?? defaultZone.source;
 
-        const currentDelivery =
-          next.kind === 'email' && next.alreadyDue
-            ? deliveries.find((d) => d.stepId === next.email.id) ?? null
-            : null;
+        const delivery = next.kind === 'email' ? deliveries.find((d) => d.stepId === next.step.id) : undefined;
+        const sending = delivery?.state === 'SENDING';
+        const retrying = delivery?.state === 'QUEUED' && delivery.attempts > 0;
+        // Without a wait it is due already: since the step began, or at its next attempt.
+        const dueAt = (
+          waitTiming?.dueAt ??
+          (retrying && !row.holdReason ? delivery.nextAttemptAt : currentStepExec?.startedAt) ??
+          row.nextRunAt ??
+          row.enteredAt
+        ).toISOString();
 
+        const nextStep = { type: next.step?.type ?? null, stepId: next.step?.id ?? null, dueAt };
         let nextEmail: { stepId: string; emailRevisionId: string | null; subject: string; dueAt: string } | null = null;
-        let nextStep: { type: 'EMAIL' | 'CHECK' | 'ADD_TAG' | 'END' | null; stepId: string | null; dueAt: string | null };
-
         if (next.kind === 'email') {
           const emailRevisionId =
-            currentDelivery?.emailRevisionId ??
-            snapshot.overrides.get(`${row.versionId}:${next.email.id}`) ??
-            next.email.emailRevisionId;
-          const dueAtDate = next.alreadyDue
-            ? currentDelivery?.state === 'SENDING'
-              ? (currentDelivery.claimedAt ?? currentStepExec?.dueAt ?? row.nextRunAt ?? row.enteredAt)
-              : (currentDelivery?.nextAttemptAt ?? currentStepExec?.dueAt ?? row.nextRunAt ?? row.enteredAt)
-            : waitTiming!.dueAt;
-          const dueAt = dueAtDate.toISOString();
+            delivery?.emailRevisionId ??
+            snapshot.overrides.get(`${row.versionId}:${next.step.id}`) ??
+            next.step.emailRevisionId;
           nextEmail = {
-            stepId: next.email.id,
+            stepId: next.step.id,
             emailRevisionId,
             subject: (emailRevisionId && snapshot.subjects.get(emailRevisionId)) || '',
             dueAt,
           };
-          nextStep = { type: 'EMAIL', stepId: next.email.id, dueAt };
-        } else if (next.kind === 'check') {
-          const dueAt = (waitTiming?.dueAt ?? row.nextRunAt)?.toISOString() ?? null;
-          nextStep = { type: 'CHECK', stepId: next.step.id, dueAt };
-        } else if (next.kind === 'tag') {
-          const dueAt = (waitTiming?.dueAt ?? row.nextRunAt)?.toISOString() ?? null;
-          nextStep = { type: 'ADD_TAG', stepId: next.step.id, dueAt };
-        } else {
-          const dueAt = (waitTiming?.dueAt ?? row.nextRunAt)?.toISOString() ?? null;
-          nextStep = { type: next.step ? 'END' : null, stepId: next.step?.id ?? null, dueAt };
         }
 
         const hold = row.holdReason
@@ -340,40 +328,19 @@ export class AutomationReadersListService {
             }
           : null;
 
-        let status: ReaderStatus;
-        let waitingReason: ReaderWaitingReason | null;
-        if (hold) {
-          status = 'HELD';
-          waitingReason = null;
-        } else if (next.kind === 'email' && next.alreadyDue) {
-          if (currentDelivery?.state === 'SENDING') {
-            status = 'SENDING';
-            waitingReason = 'email_sending';
-          } else if (currentDelivery && currentDelivery.attempts > 0) {
-            status = 'DUE';
-            waitingReason = 'email_retrying';
-          } else {
-            status = 'DUE';
-            waitingReason = 'email_due';
-          }
-        } else if (next.kind === 'email') {
-          status = 'WAITING';
-          waitingReason = 'waiting_for_email';
-        } else if (next.kind === 'check') {
-          status = next.waits.length ? 'WAITING' : 'DUE';
-          waitingReason = 'check_comes_first';
-        } else if (next.kind === 'tag') {
-          status = next.waits.length ? 'WAITING' : 'DUE';
-          waitingReason = 'tag_comes_first';
-        } else {
-          status = next.waits.length ? 'WAITING' : 'DUE';
-          waitingReason = 'finishing';
+        const status: ReaderStatus = hold ? 'HELD' : next.waits.length ? 'WAITING' : sending ? 'SENDING' : 'DUE';
+        let waitingReason: ReaderWaitingReason | null = null;
+        if (!hold) {
+          if (next.kind === 'check') waitingReason = 'check_comes_first';
+          else if (next.kind === 'end') waitingReason = 'finishing';
+          else if (next.tags.length) waitingReason = 'tag_comes_first';
+          else if (next.waits.length) waitingReason = 'waiting_for_email';
+          else waitingReason = sending ? 'email_sending' : retrying ? 'email_retrying' : 'email_due';
         }
 
-        const allowedActions: ReaderAction[] = [
-          ...(next.kind === 'email' && !next.alreadyDue && canSendNext ? (['SEND_NEXT'] as const) : []),
-          'TAKE_OUT',
-        ];
+        // What send next accepts: only waits stand in front of the email.
+        const canExpedite = canSendNext && next.kind === 'email' && next.waits.length > 0 && !next.tags.length;
+        const allowedActions: ReaderAction[] = [...(canExpedite ? (['SEND_NEXT'] as const) : []), 'TAKE_OUT'];
 
         return {
           enrollmentId: row.enrollmentId,

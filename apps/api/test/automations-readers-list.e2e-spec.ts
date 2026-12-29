@@ -8,7 +8,7 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
 import { AutomationAdmissionService } from '../src/automations/automation-admission.service.js';
-import { describeAttentionReason } from '../src/automations/automation-attention.js';
+import { ATTENTION_REASONS, describeAttentionReason } from '../src/automations/automation-attention.js';
 import { AutomationDiagnosticsService } from '../src/automations/automation-diagnostics.service.js';
 import { AutomationExecutionService } from '../src/automations/automation-execution.service.js';
 import { AutomationSendingService } from '../src/automations/automation-sending.service.js';
@@ -433,7 +433,7 @@ describe('Automations slice 7b: readers list, diagnostics and operations (e2e)',
         nextStep: { type: 'CHECK', stepId: 'check_paid', dueAt: later(2 * DAY).toISOString() },
         status: 'WAITING',
         waitingReason: 'check_comes_first',
-        waitingMessage: 'A check comes before the next email.',
+        waitingMessage: 'A check comes first. It decides what happens next.',
         hold: null,
         allowedActions: ['TAKE_OUT'],
       });
@@ -635,6 +635,99 @@ describe('Automations slice 7b: readers list, diagnostics and operations (e2e)',
 
       await drain();
       expect(mailbox.filter({ to: readerOld.email }).map((m) => m.subject)).toContain('Subject V3 Override');
+    });
+
+    it('promises the email behind a tag, but not to send it early', async () => {
+      const tag = await prisma.tag.create({ data: { publicationId: pub, name: 'Reached day 2' } });
+      const f = await createWelcomeFlow({
+        modifySteps: ([e1, w1, e2]) => [
+          { ...e1, next: w1.id } as WorkflowStep,
+          { ...w1, next: 'tag' } as WorkflowStep,
+          { id: 'tag', type: 'ADD_TAG', tagId: tag.id, next: e2.id },
+          { ...e2, next: null } as WorkflowStep,
+        ],
+      });
+      await enter(f, await reader());
+      await drain();
+      const [item] = (await listReaders(f.automationId).expect(200)).body.items;
+      expect(item).toMatchObject({
+        nextEmail: { stepId: 'email_2', dueAt: later(2 * DAY).toISOString() },
+        nextStep: { type: 'EMAIL', stepId: 'email_2' },
+        status: 'WAITING',
+        waitingReason: 'tag_comes_first',
+        allowedActions: ['TAKE_OUT'],
+      });
+      const { body } = await call('post', `/automations/${f.automationId}/readers/${item.enrollmentId}/send-next`, {
+        expectedEnrollmentRevision: item.revision,
+        expectedStepId: item.nextEmail.stepId,
+      }).expect(409);
+      expect(body.code).toBe('next_email_unclear');
+
+      now = later(2 * DAY);
+      await drain();
+      expect(mailbox.filter({}).map((sent) => sent.subject)).toContain(item.nextEmail.subject);
+    });
+
+    it('tells a held email, an email being sent and one that is tried again apart', async () => {
+      const f = await createWelcomeFlow();
+      const { id } = await enter(f, await reader());
+      const only = async () => (await listReaders(f.automationId).expect(200)).body.items[0];
+
+      dispatch = false;
+      await drain();
+      now = later(HOUR);
+      expect(await only()).toMatchObject({
+        status: 'HELD',
+        waitingReason: null,
+        hold: { reason: 'dispatch_disabled', heldAt: T0.toISOString() },
+        nextEmail: { stepId: 'email_1', dueAt: T0.toISOString() }, // when it was due, not the next look
+        allowedActions: ['TAKE_OUT'],
+      });
+
+      dispatch = true;
+      let during: unknown;
+      const spy = vi.spyOn(mail, 'send').mockImplementationOnce(async () => {
+        during = await only();
+        throw new MailProviderError({ provider: 'ses', status: 429 });
+      });
+      const prepare = vi.spyOn(mail, 'prepare');
+      let preparing: unknown;
+      const real = PublicationMailService.prototype.prepare.bind(mail);
+      prepare.mockImplementationOnce(async (...args) => {
+        preparing = await only();
+        return real(...args);
+      });
+      await sender.work(now);
+      spy.mockRestore();
+      prepare.mockRestore();
+      expect(preparing).toMatchObject({ status: 'DUE', waitingReason: 'email_due' }); // the first attempt is no retry
+      expect(during).toMatchObject({ status: 'SENDING', waitingReason: 'email_sending' });
+      expect(await prisma.automationDelivery.findFirstOrThrow({ where: { enrollmentId: id } })).toMatchObject({ state: 'QUEUED', attempts: 1 });
+      expect(await only()).toMatchObject({
+        status: 'DUE',
+        waitingReason: 'email_retrying',
+        hold: null,
+        nextEmail: { stepId: 'email_1', dueAt: new Date(now.getTime() + 15 * SECOND).toISOString() },
+      });
+    });
+
+    it('pages through a search, also when many entered at the same moment', async () => {
+      const f = await createWelcomeFlow();
+      const wanted: string[] = [];
+      for (let i = 0; i < 9; i += 1) {
+        const s = await reader({ name: i % 3 ? `Match ${i}` : `Other ${i}` });
+        if (i % 3) wanted.push(s.id);
+        await enter(f, s);
+      }
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      do {
+        const { body }: { body: { items: { subscriber: { id: string } }[]; nextCursor: string | null } } = await listReaders(f.automationId, `limit=2&search=match${cursor ? `&cursor=${cursor}` : ''}`).expect(200);
+        seen.push(...body.items.map((i) => i.subscriber.id));
+        cursor = body.nextCursor;
+      } while (cursor);
+      expect(seen).toHaveLength(6);
+      expect(seen.toSorted()).toEqual(wanted.toSorted());
     });
 
     it('batch-resolves content overrides once for a whole page instead of per row', async () => {
@@ -864,7 +957,7 @@ describe('Automations slice 7b: readers list, diagnostics and operations (e2e)',
       await enter(unknownFlow, sUnknown);
       const sendSpy = vi
         .spyOn(mail, 'send')
-        .mockRejectedValueOnce(new MailProviderError('Temporary 5xx', { status: 503 }));
+        .mockRejectedValueOnce(new MailProviderError({ provider: 'ses', status: 503 }));
       await drain();
       sendSpy.mockRestore();
 
@@ -910,49 +1003,33 @@ describe('Automations slice 7b: readers list, diagnostics and operations (e2e)',
       const draftRes = (await call('post', '/automations', { name: 'Clean Draft' }).expect(201)).body;
       expect(draftRes.attentionReason).toBeNull();
       expect(draftRes.attention).toBeNull();
+    });
 
-      // 6. Unsettled UNKNOWN delivery on a REMOVED run still surfaces send_unknown in attention
-      const removedUnknownFlow = await createWelcomeFlow({ name: 'Removed Unknown Delivery Flow' });
-      const sRemovedUnknown = await reader();
-      const removedRun = await enter(removedUnknownFlow, sRemovedUnknown, {
-        status: 'REMOVED',
-        reason: 'taken_out',
-        currentStepId: null,
-        nextRunAt: null,
-        endedAt: now,
-      });
-      const execUnknown = await prisma.automationStepExecution.create({
-        data: {
-          publicationId: pub,
-          automationId: removedUnknownFlow.automationId,
-          enrollmentId: removedRun.id,
-          stepId: 'email_1',
-          stepType: 'EMAIL',
-          resolvedVersionId: removedUnknownFlow.versionId,
-          state: 'FAILED',
-          startedAt: now,
-          completedAt: now,
-          failureCode: 'send_unknown',
-        },
-      });
-      await prisma.automationDelivery.create({
-        data: {
-          publicationId: pub,
-          automationId: removedUnknownFlow.automationId,
-          stepId: 'email_1',
-          enrollmentId: removedRun.id,
-          executionId: execUnknown.id,
-          subscriberId: sRemovedUnknown.id,
-          state: 'UNKNOWN',
-          nextAttemptAt: now,
-          claimedAt: now,
-        },
-      });
-      const removedUnknownDetail = (await call('get', `/automations/${removedUnknownFlow.automationId}`).expect(200)).body;
-      expect(removedUnknownDetail.attentionReason).toBe('send_unknown');
-      expect(removedUnknownDetail.attention.items).toEqual([
-        { kind: 'FAILURE', code: 'send_unknown', count: 1, ...describeAttentionReason('send_unknown') },
-      ]);
+    it('explains every hold and failure reason, and forgets failures after 30 days', async () => {
+      const f = await createWelcomeFlow({ name: 'Every reason' });
+      const reasons = Object.keys(ATTENTION_REASONS).filter((code) => !code.startsWith('form_'));
+      const failures = new Set(['send_unknown', 'send_failed', 'send_rejected', 'cannot_render', 'email_not_found', 'hold_expired', 'tag_not_found', 'step_not_found', 'execution_error']);
+      for (const code of reasons)
+        await enter(f, await reader(), failures.has(code)
+          ? { status: 'FAILED', reason: code, currentStepId: null, nextRunAt: null, endedAt: now }
+          : { holdReason: code, heldAt: now, nextRunAt: null });
+      const detail = async () => (await call('get', `/automations/${f.automationId}`).expect(200)).body;
+      const { attention } = await detail();
+      expect(attention.items).toHaveLength(reasons.length);
+      for (const code of reasons)
+        expect(attention.items).toContainEqual({ kind: failures.has(code) ? 'FAILURE' : 'HOLD', code, count: 1, ...ATTENTION_REASONS[code] });
+
+      const { body: held } = await listReaders(f.automationId, 'limit=100').expect(200);
+      expect(held.items.map((i: { hold: { reason: string } }) => i.hold.reason).toSorted()).toEqual(reasons.filter((code) => !failures.has(code)).toSorted());
+
+      await prisma.automationEnrollment.deleteMany({ where: { automationId: f.automationId, status: 'RUNNING' } });
+      const flagged = async () =>
+        (await call('get', '/automations').expect(200)).body.items.find((a: { id: string }) => a.id === f.automationId).metrics.needsAttention;
+      now = later(30 * DAY - 1);
+      expect(await flagged()).toBe(true);
+      now = later(30 * DAY);
+      expect(await flagged()).toBe(false);
+      expect(await detail()).toMatchObject({ attention: null, attentionReason: null, metrics: { failed: failures.size } });
     });
   });
 
@@ -1239,7 +1316,7 @@ describe('Automations slice 7b: readers list, diagnostics and operations (e2e)',
           readerFree: true,
           occurredAt: new Date(now.getTime() - 75 * SECOND),
           lastOccurredAt: new Date(now.getTime() - 75 * SECOND),
-          nextAttemptAt: new Date(now.getTime() - 75 * SECOND),
+          nextAttemptAt: later(HOUR, now), // failed before: the lag still counts from the event
         },
       });
 

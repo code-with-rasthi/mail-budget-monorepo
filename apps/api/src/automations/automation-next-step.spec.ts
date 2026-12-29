@@ -12,28 +12,14 @@ const baseGraph = (steps: WorkflowGraph['steps'], first: string | null = steps[0
 });
 
 describe('automation-next-step', () => {
-  it('walks consecutive waits to the next email and distinguishes alreadyDue', () => {
+  it('walks through waits to the next email', () => {
     const graph = baseGraph([
       { id: 'w1', type: 'WAIT', amount: 2, unit: 'DAY', next: 'w2' },
       { id: 'w2', type: 'WAIT', amount: 3, unit: 'DAY', next: 'e2' },
       { id: 'e2', type: 'EMAIL', emailRevisionId: '01900000-0000-7000-8000-000000000001', next: null },
     ]);
-
-    const fromWait = inspectNextStep(graph, 'w1');
-    expect(fromWait.kind).toBe('email');
-    if (fromWait.kind === 'email') {
-      expect(fromWait.alreadyDue).toBe(false);
-      expect(fromWait.waits.map((w) => w.id)).toEqual(['w1', 'w2']);
-      expect(fromWait.email.id).toBe('e2');
-    }
-
-    const fromEmail = inspectNextStep(graph, 'e2');
-    expect(fromEmail.kind).toBe('email');
-    if (fromEmail.kind === 'email') {
-      expect(fromEmail.alreadyDue).toBe(true);
-      expect(fromEmail.waits).toEqual([]);
-      expect(fromEmail.email.id).toBe('e2');
-    }
+    expect(inspectNextStep(graph, 'w1')).toMatchObject({ kind: 'email', step: { id: 'e2' }, waits: [{ id: 'w1' }, { id: 'w2' }], tags: [] });
+    expect(inspectNextStep(graph, 'e2')).toMatchObject({ kind: 'email', step: { id: 'e2' }, waits: [], tags: [] });
   });
 
   it('stops at an undecided CHECK even if both branches lead to an email', () => {
@@ -52,17 +38,16 @@ describe('automation-next-step', () => {
     }
   });
 
-  it('stops at ADD_TAG and END', () => {
+  it('passes tags, which are no choice, and stops at the end', () => {
     const graph = baseGraph([
       { id: 'w1', type: 'WAIT', amount: 1, unit: 'DAY', next: 't1' },
       { id: 't1', type: 'ADD_TAG', tagId: '01900000-0000-7000-8000-000000000002', next: 'e1' },
       { id: 'e1', type: 'EMAIL', emailRevisionId: null, next: 'end' },
       { id: 'end', type: 'END' },
     ]);
-
-    expect(inspectNextStep(graph, 'w1')).toMatchObject({ kind: 'tag', step: { id: 't1' } });
+    expect(inspectNextStep(graph, 'w1')).toMatchObject({ kind: 'email', step: { id: 'e1' }, waits: [{ id: 'w1' }], tags: [{ id: 't1' }] });
     expect(inspectNextStep(graph, 'end')).toMatchObject({ kind: 'end', step: { id: 'end' } });
-    expect(inspectNextStep(graph, null)).toEqual({ kind: 'end', waits: [], step: null });
+    expect(inspectNextStep(graph, null)).toEqual({ kind: 'end', waits: [], tags: [], step: null });
   });
 
   it('computes chained waits across DST spring-forward and respects stored first-wait metadata', () => {

@@ -1,18 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  attentionOffReason,
-  buildAutomationAttention,
-  describeAttentionReason,
-  hasAutomationAttention,
-} from './automation-attention.js';
-
-const ALL_OFF_REASONS = [
-  'form_removed',
-  'form_page_deleted',
-  'form_fields_changed',
-  'form_onboarding_not_allowed',
-  'form_unavailable',
-] as const;
+import { ATTENTION_REASONS, attentionOffReason, buildAutomationAttention, describeAttentionReason } from './automation-attention.js';
+import { FORM_OFF_REASONS } from './automation-form-trigger.js';
 
 const ALL_HOLD_REASONS = [
   'plan_not_found',
@@ -44,7 +32,6 @@ const ALL_FAILURE_REASONS = [
   'tag_not_found',
   'step_not_found',
   'execution_error',
-  'not_handed_over',
 ] as const;
 
 describe('automation-attention', () => {
@@ -52,7 +39,6 @@ describe('automation-attention', () => {
     expect(attentionOffReason('manual_finish')).toBeNull();
     expect(attentionOffReason('manual_stop')).toBeNull();
     expect(attentionOffReason(null)).toBeNull();
-    expect(hasAutomationAttention({ offReason: 'manual_stop', holdCount: 0, failedCount: 0 })).toBe(false);
     expect(
       buildAutomationAttention({ state: 'OFF', offReason: 'manual_finish', holds: [], failures: [] }),
     ).toEqual({ attentionReason: null, attention: null });
@@ -69,13 +55,16 @@ describe('automation-attention', () => {
     ).toEqual({ attentionReason: null, attention: null });
   });
 
-  it('provides distinct plain-English summary and action for every off, hold and failure reason', () => {
-    const fallback = describeAttentionReason('unrecognized_future_code');
-    for (const code of [...ALL_OFF_REASONS, ...ALL_HOLD_REASONS, ...ALL_FAILURE_REASONS]) {
-      const guidance = describeAttentionReason(code);
-      expect(guidance.summary.length).toBeGreaterThan(15);
-      expect(guidance.action.length).toBeGreaterThan(15);
-      expect(guidance).not.toEqual(fallback);
+  it('explains exactly the reasons the engine, the sender and the form trigger use, each in its own words', () => {
+    expect(Object.keys(ATTENTION_REASONS).toSorted()).toEqual(
+      [...Object.values(FORM_OFF_REASONS), ...ALL_HOLD_REASONS, ...ALL_FAILURE_REASONS].toSorted(),
+    );
+    const summaries = Object.values(ATTENTION_REASONS).map(({ summary }) => summary);
+    expect(new Set(summaries).size).toBe(summaries.length);
+    for (const { summary, action } of Object.values(ATTENTION_REASONS)) {
+      expect(summary).toMatch(/^[A-Z].+\.$/);
+      expect(action).toMatch(/^[A-Z].+\.$/);
+      expect(summary + action).not.toMatch(/[a-z]_[a-z]/); // no codes
     }
   });
 
@@ -118,6 +107,5 @@ describe('automation-attention', () => {
       action: describeAttentionReason('send_unknown').action,
       items: [{ kind: 'FAILURE', code: 'send_unknown', count: 2 }],
     });
-    expect(hasAutomationAttention({ offReason: null, holdCount: 0, failedCount: 2 })).toBe(true);
   });
 });

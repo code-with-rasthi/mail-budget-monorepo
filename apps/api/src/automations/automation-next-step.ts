@@ -1,39 +1,37 @@
 import { computeWaitDueAt, resolveScheduleTimezone } from './workflow-schedule.js';
 import type { WaitStep, WorkflowGraph, WorkflowStep } from './workflow.schemas.js';
 
-export type EmailStep = Extract<WorkflowStep, { type: 'EMAIL' }>;
-export type CheckStep = Extract<WorkflowStep, { type: 'CHECK' }>;
-export type AddTagStep = Extract<WorkflowStep, { type: 'ADD_TAG' }>;
-export type EndStep = Extract<WorkflowStep, { type: 'END' }>;
+type EmailStep = Extract<WorkflowStep, { type: 'EMAIL' }>;
+type CheckStep = Extract<WorkflowStep, { type: 'CHECK' }>;
+type AddTagStep = Extract<WorkflowStep, { type: 'ADD_TAG' }>;
+type EndStep = Extract<WorkflowStep, { type: 'END' }>;
 
-export type NextStepInspection =
-  | { kind: 'email'; waits: WaitStep[]; email: EmailStep; alreadyDue: boolean }
-  | { kind: 'check'; waits: WaitStep[]; step: CheckStep }
-  | { kind: 'tag'; waits: WaitStep[]; step: AddTagStep }
-  | { kind: 'end'; waits: WaitStep[]; step: EndStep | null };
+/** `waits` and `tags` are what the reader passes on the way, in order, the current step included. */
+export type NextStep = { waits: WaitStep[]; tags: AddTagStep[] } & (
+  | { kind: 'email'; step: EmailStep }
+  | { kind: 'check'; step: CheckStep }
+  | { kind: 'end'; step: EndStep | null }
+);
 
 /**
- * Walks forward from `from` through any consecutive WAIT steps to the next actionable step.
- * Shared by both `send-next` and `GET /readers` so they never disagree about which email is next
- * or whether a check/tag comes before it. Never looks past an undecided CHECK.
+ * The email, check or end that a reader at `from` reaches next. Never looks past a check, because
+ * nobody knows yet which way it goes. Send next and the readers list both use it, so they agree.
  */
-export function inspectNextStep(graph: WorkflowGraph, from: string | null): NextStepInspection {
-  const byId = new Map(graph.steps.map((step) => [step.id, step]));
+export function inspectNextStep(graph: WorkflowGraph, from: string | null): NextStep {
   const waits: WaitStep[] = [];
-  const seen = new Set<string>();
-
+  const tags: AddTagStep[] = [];
+  // A published graph has no cycles, so this ends.
   for (let id = from; id !== null; ) {
-    if (seen.has(id)) return { kind: 'end', waits, step: null };
-    seen.add(id);
-    const step = byId.get(id);
-    if (!step || step.type === 'END') return { kind: 'end', waits, step: step?.type === 'END' ? step : null };
-    if (step.type === 'EMAIL') return { kind: 'email', waits, email: step, alreadyDue: waits.length === 0 };
-    if (step.type === 'CHECK') return { kind: 'check', waits, step };
-    if (step.type === 'ADD_TAG') return { kind: 'tag', waits, step };
-    waits.push(step);
+    const step = graph.steps.find((s) => s.id === id);
+    if (!step) break;
+    if (step.type === 'END') return { waits, tags, kind: 'end', step };
+    if (step.type === 'EMAIL') return { waits, tags, kind: 'email', step };
+    if (step.type === 'CHECK') return { waits, tags, kind: 'check', step };
+    if (step.type === 'ADD_TAG') tags.push(step);
+    else waits.push(step);
     id = step.next;
   }
-  return { kind: 'end', waits, step: null };
+  return { waits, tags, kind: 'end', step: null };
 }
 
 type StoredWaitZone = { timeZone: string; timeZoneSource: 'reader' | 'publication' | 'utc' };
@@ -49,9 +47,9 @@ function zoneFromMetadata(metadata: unknown): StoredWaitZone | null {
 }
 
 /**
- * Computes the absolute due time and effective timezone across one or more consecutive WAIT steps,
- * reusing `computeWaitDueAt` and honoring an already-persisted first wait `dueAt` and timezone
- * metadata just as `AutomationExecutionService` and `AutomationReadersService.endWait` do.
+ * When the last of these waits ends, and in which time zone it was calculated. A wait that has
+ * started keeps its saved time, as in AutomationExecutionService. The others are calculated with the
+ * engine's function, each from the end of the one before it.
  */
 export function computeWaitChainDueAt(input: {
   waits: readonly WaitStep[];
