@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useState } from "react";
-import { nameSamples } from "@/dashboard/automation-demo";
+import { openSamples } from "@/dashboard/automation-demo";
 import { plural } from "@/dashboard/automation-workflow";
 import { triggerIcon } from "@/dashboard/automation-starters";
 import {
@@ -27,7 +27,7 @@ export function AutomationsScreen() {
   const { publication } = useDashboard();
   const publicationId = publication.id;
   const load = useCallback(() => {
-    nameSamples(publicationId, publication.name);
+    openSamples(publicationId, publication.name);
     return listAutomations(publicationId);
   }, [publicationId, publication.name]);
   const { data, error, refresh } = useLoad(load);

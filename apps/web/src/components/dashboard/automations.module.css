@@ -180,6 +180,30 @@
 .choice strong { display: block; font-size: 14px; font-weight: 600; }
 .choice small { display: block; margin-top: 3px; color: var(--dashboard-muted); font-size: 13px; line-height: 1.45; }
 
+.choice[data-email] { align-items: center; padding: 9px 12px; }
+.choice[data-email] img { width: 62px; height: 44px; border-radius: 6px; object-fit: cover; }
+
+.side { display: grid; gap: 14px; max-height: calc(100dvh - 32px); padding: 18px; overflow-y: auto; border: 1px solid var(--dashboard-line); border-radius: 16px; background: var(--dashboard-card); }
+.side > * { min-width: 0; }
+.side > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 9px; }
+.side header p { margin-top: 3px; }
+.page :is(.side, .dialogContent) label, .dialog label { font-size: 13px; }
+.page .side label small, .dialog label small { font-size: 13px; }
+.page .side label :is(input, select), .dialog label :is(input:not([type="radio"], [type="checkbox"]), select) { font-size: 14px; }
+.sideActions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.sideActions button { min-height: 40px; }
+.side .remove { justify-self: start; color: var(--dashboard-danger); }
+.picture { overflow: hidden; border: 1px solid var(--dashboard-line); border-radius: 10px; background: #fff; }
+.picture img { display: block; width: 100%; aspect-ratio: 2; object-fit: cover; }
+.picture > div { display: grid; justify-items: start; gap: 6px; padding: 14px; }
+.picture strong { font-size: 15px; }
+.picture p { color: var(--dashboard-muted); font-size: 13px; }
+.picture span { padding: 7px 12px; border-radius: 6px; color: #fff; background: var(--dashboard-success); font-size: 12px; font-weight: 600; }
+.tips { padding: 14px; border-radius: 10px; background: var(--dashboard-canvas); }
+.tips ul { display: grid; gap: 9px; margin: 11px 0 0; padding: 0; list-style: none; }
+.tips li { display: flex; gap: 8px; line-height: 1.4; }
+.tips li svg { flex: none; color: var(--dashboard-success); }
+
 @media (max-width: 760px) {
   .totals, .goals, .startGroups { grid-template-columns: 1fr; }
   .empty { flex-direction: column; align-items: flex-start; }

@@ -24,8 +24,8 @@ The screens are in `apps/web/src/components/dashboard`, in the files that start 
 
 ## Connecting the API
 
-1. Replace the function bodies in `automations-api.ts` with calls to the routes named above them. The screens import nothing else, apart from the sample bar and `nameSamples` in the list.
-2. Delete the three sample files, `SampleBar` and `nameSamples`.
+1. Replace the function bodies in `automations-api.ts` with calls to the routes named above them. The screens import nothing else, apart from the sample bar and `openSamples` in the list, the steps and the email builder.
+2. Delete the three sample files, `SampleBar` and `openSamples`.
 3. Change `automation-source.ts` so that the API decides whether the pages are shown.
 
 What the API still needs is listed in `automations-api.ts` as "No route yet". Two things on the screens are not in the API's workflow: "Stop emailing them" at the end of "Win back quiet readers" (`stopsEmails` on an `END` step), and a reader's own time zone, which the API accepts but reports as not available.

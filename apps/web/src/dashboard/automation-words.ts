@@ -1,5 +1,5 @@
 import {
-  delayBefore, emailName, emailSteps, findStep, hoursBefore, orderedSteps, plural, stepsBefore, waitLength,
+  delayBefore, emailName, emailSteps, findStep, hoursBefore, MAX_NESTED_CHECKS, orderedSteps, plural, stepsBefore, waitLength,
   type CheckRule, type EmailWords, type WorkflowGraph, type WorkflowIssue, type WorkflowStep, type WorkflowTrigger,
 } from "./automation-workflow.ts";
 
@@ -135,6 +135,8 @@ export function findIssues(graph: WorkflowGraph, emails: Record<string, EmailWor
     if (step.type === "ADD_TAG" && !step.tagId) issues.push(issue("tag_required", step.id, "tagId", "Pick a tag."));
     if (step.type !== "CHECK") continue;
     const { rule } = step;
+    if (before.filter(({ type }) => type === "CHECK").length >= MAX_NESTED_CHECKS)
+      issues.push(issue("too_many_nested_checks", step.id, "", `One path can have up to ${MAX_NESTED_CHECKS} checks.`));
     if (rule.type === "IN_SEGMENT" && !rule.segmentId)
       issues.push(issue("segment_required", step.id, "rule.segmentId", "Pick a segment to check."));
     if ("emailStepId" in rule && !before.some(({ id }) => id === rule.emailStepId))
