@@ -10,6 +10,7 @@ import {
 } from "./sign-in-modal-model.ts";
 import { readFileSync as readLogoipsumAsset } from "node:fs";
 import { logoipsumTemplate } from "../../puck/website/templates/logoipsum/template.ts";
+import { avenueTemplate } from "../../puck/website/templates/avenue/template.ts";
 import { legacyLogoipsumArticle } from "../../puck/website/templates/logoipsum/article.ts";
 import {
   findLogoipsumDemoArticle, logoipsumDemoArticleHref, logoipsumDemoArticles,
@@ -179,7 +180,7 @@ function registryFixture(id = "cloudline") {
 }
 
 test("all starter website catalogs include one editable Account widget in the shared header", () => {
-  for (const key of ["cloudline", "logoipsum", "aera", "forma"]) {
+  for (const key of ["cloudline", "logoipsum", "aera", "forma", "avenue"]) {
     const source = new URL(`../../../../api/prisma/catalog/${key}.json`, import.meta.url);
     const { website } = JSON.parse(readLogoipsumAsset(source, "utf8"));
     const blocks = logoipsumNodes(website.parts.header).filter(({ type }) => type === "Account");
@@ -191,7 +192,7 @@ test("all starter website catalogs include one editable Account widget in the sh
 });
 
 test("built-in website article lists and carousels use the shared demo source", () => {
-  for (const key of ["cloudline", "logoipsum", "aera", "forma"]) {
+  for (const key of ["cloudline", "logoipsum", "aera", "forma", "avenue"]) {
     const source = new URL(`../../../../api/prisma/catalog/${key}.json`, import.meta.url);
     const { website } = JSON.parse(readLogoipsumAsset(source, "utf8"));
     const blocks = [...website.pages.map(({ data }) => data), website.parts.articleLayout]
@@ -202,6 +203,23 @@ test("built-in website article lists and carousels use the shared demo source", 
       assert.equal(props.dataSource, "shared-demo", `${key}: ${props.name}`);
     }
   }
+});
+
+test("Avenue copies keep editable hero settings and independent page links", () => {
+  const newsletter = { root: { props: {} }, content: [] };
+  const first = createWebsiteCopy(avenueTemplate, newsletter, "avenue-first");
+  const second = createWebsiteCopy(avenueTemplate, newsletter, "avenue-second");
+  const carousels = first.pages.flatMap(({ data }) => logoipsumNodes(data))
+    .filter(({ type }) => type === "Carousel");
+  assert.equal(carousels.length, 1);
+  assert.equal(carousels[0].props.settings.layout, "arc");
+  carousels[0].props.settings.startingSlide = 4;
+  const untouched = logoipsumNodes(second.pages[0].data).find(({ type }) => type === "Carousel");
+  assert.equal(untouched.props.settings.startingSlide, 2);
+  assert.notEqual(carousels[0].props.id, untouched.props.id);
+  const menu = logoipsumNodes(first.parts.header).find(({ type }) => type === "Menu");
+  assert.equal(menu.props.items.find(({ href }) => href === "/newsletter").pageId,
+    first.pages.find(({ path }) => path === "/newsletter").id);
 });
 
 test("Website registry isolates template masters, scopes presets/assets and resolves legacy aliases", () => {
