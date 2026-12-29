@@ -10,6 +10,8 @@ export const cloudlinePreviewPages = [
   },
   { id: "sponsor", name: "Sponsor", path: "/templates/cloudline/sponsor", sitePath: "/sponsor" },
   { id: "about", name: "About", path: "/templates/cloudline/about", sitePath: "/about" },
+  { id: "contact", name: "Contact", path: "/templates/cloudline/contact", sitePath: "/contact" },
+  { id: "privacy", name: "Privacy Policy", path: "/templates/cloudline/privacy", sitePath: "/privacy" },
   {
     id: "services",
     name: "Services",

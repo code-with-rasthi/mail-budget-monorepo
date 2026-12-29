@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
+import { templateWebImage } from "../lib/template-images.ts";
 import { postAccessHint } from "./post-access.ts";
 import { postChanges, remotePostTarget, templateOps, toArticle } from "./remote-post.ts";
 import { MAX_POST_CATEGORIES, withPostCategory } from "./post-categories.ts";
 import { createDemoArticleDataset, DEMO_PUBLICATION_ID, isDemoArticle } from "./demo/articles.ts";
-import { articlesForSource, sectionArticles } from "../puck/website/article-source.ts";
+import { articlesForSource, publishedDemoArticles, sectionArticles } from "../puck/website/article-source.ts";
 import { cloudlinePreviewLibrary, localDraftLibrary, newArticleRecord } from "./fixtures.ts";
 import { queryArticles } from "../puck/website/queries.ts";
 import { upgradeContentBranding } from "../puck/website/templates/cloudline/branding.ts";
@@ -394,7 +395,7 @@ test("local drafts preserve edited samples and skip untouched preview posts", ()
   assert.deepEqual(stored, before);
 });
 
-test("all shared demo covers and author avatars are bundled local SVG placeholders", () => {
+test("the demo dataset contains local fallback illustrations and author avatars", () => {
   const dataset = createDemoArticleDataset();
   for (const post of dataset.articles) {
     const svg = readFileSync(new URL(`../../public${post.image}`, import.meta.url), "utf8");
@@ -407,6 +408,18 @@ test("all shared demo covers and author avatars are bundled local SVG placeholde
     const svg = readFileSync(new URL(`../../public${author.avatarUrl}`, import.meta.url), "utf8");
     assert.ok(svg.includes(author.displayName));
     assert.match(svg, /fictional demo author/);
+  }
+});
+
+test("website previews share nine optimized local covers across their published demo articles", () => {
+  const covers = new Set(publishedDemoArticles.map(({ image }) => image));
+  assert.equal(covers.size, 9);
+  assert.equal(publishedDemoArticles.length, 18);
+  for (const cover of covers) {
+    assert.match(cover, /^\/demo-content\/articles\/[a-z-]+\.webp$/);
+    const file = readFileSync(new URL(`../../public${cover}`, import.meta.url));
+    assert.equal(file.toString("ascii", 8, 12), "WEBP");
+    assert.ok(file.length < 50_000, `${cover} should be under 50 KB`);
   }
 });
 import { contentUrl, normalizedBodyStyle, renderBody, renderRichText } from "./render.ts";
@@ -946,7 +959,7 @@ test("Logoipsum's sample issue applies email canvas styling around its shared ed
   const images = imagesIn(issue.body.content);
   assert.equal(images.length, 4);
   for (const { props } of images) {
-    assert.ok(web.html.includes(`src="${props.src}"`));
+    assert.ok(web.html.includes(`src="${templateWebImage(props.src)}"`));
     assert.ok(email.html.includes(`src="${origin}${props.src}"`));
   }
 
@@ -1046,10 +1059,9 @@ test("custom column widths preserve the row total and Aera renders its third slo
   assert.ok(web.html.includes("--column-tracks-mobile:minmax(0,100fr)"));
   assert.match(email.html, /width="20%" valign="top"/);
   assert.match(email.html, /width="33\.34%" valign="top"/);
-  for (const html of [web.html, email.html]) {
-    assert.ok(html.includes("chrome-sculpture.png"));
-    assert.ok(html.includes("cultural-portrait.png"));
-    assert.ok(html.includes("glass-tower.png"));
+  for (const photo of ["chrome-sculpture", "cultural-portrait", "glass-tower"]) {
+    assert.ok(web.html.includes(`/template-images/aera/${photo}.webp`));
+    assert.ok(email.html.includes(`/templates/aera/${photo}.png`));
   }
   assert.match(email.html, /Powered by<br \/>Publinn/);
   assert.match(email.html, /{{unsubscribe_url}}/);

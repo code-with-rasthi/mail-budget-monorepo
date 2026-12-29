@@ -1,12 +1,12 @@
-import { createDemoArticleDataset, type DemoArticle } from "../../../../content/demo/articles.ts";
+import { DEMO_PUBLICATION_ID, type DemoArticle } from "../../../../content/demo/articles.ts";
 import { logoipsumNewsletterTemplate } from "../../../../content/logoipsum-newsletter.ts";
+import { publishedDemoArticles } from "../../article-source.ts";
 import { logoipsumAssets } from "./assets.ts";
 
-export const logoipsumPreviewPublicationId = "logoipsum-preview";
+export const logoipsumPreviewPublicationId = DEMO_PUBLICATION_ID;
 export const logoipsumArticlePreviewPath = "/templates/logoipsum/articles/";
 const sampleSlug = "demo-art-of-seeing-differently";
-export const logoipsumDemoArticles = createDemoArticleDataset(logoipsumPreviewPublicationId)
-  .articles.filter((article) => article.status === "published")
+export const logoipsumDemoArticles = publishedDemoArticles
   .map((article) => article.slug !== sampleSlug ? article : {
     ...article,
     body: logoipsumNewsletterTemplate.body,

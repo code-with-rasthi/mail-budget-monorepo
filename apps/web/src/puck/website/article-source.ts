@@ -1,25 +1,25 @@
-import { createDemoArticleDataset, DEMO_PUBLICATION_ID } from "../../content/demo/articles.ts";
-import { aeraAssets } from "./templates/aera/assets.ts";
+import { createDemoArticleDataset, DEMO_ASSET_ROOT, DEMO_PUBLICATION_ID } from "../../content/demo/articles.ts";
 import { queryArticles, type Article, type PostQuery } from "./queries.ts";
 
 export type ArticleDataSource = "publication" | "placeholder" | "demo" | "shared-demo";
 
 const editorialCovers = [
-  [aeraAssets.glassTower, "Glass towers viewed from below"],
-  [aeraAssets.gallery, "A visitor in a modern gallery"],
-  [aeraAssets.magazine, "An open magazine"],
-  [aeraAssets.portrait, "A person wearing patterned clothing"],
-  [aeraAssets.oceanRoom, "A room overlooking the sea"],
-  [aeraAssets.sculpture, "A chrome sculpture"],
-  [aeraAssets.cityTowers, "Contemporary city towers"],
-  [aeraAssets.quarry, "Walkers in an open landscape"],
-  [aeraAssets.glasses, "Glasses resting on a book"],
+  ["glass-tower", "Glass towers viewed from below", 433, 595],
+  ["gallery-interior", "A visitor in a modern gallery", 433, 595],
+  ["open-magazine", "An open magazine", 433, 595],
+  ["cultural-portrait", "A person wearing patterned clothing", 530, 370],
+  ["ocean-view-room", "A room overlooking the sea", 530, 370],
+  ["chrome-sculpture", "A chrome sculpture", 530, 370],
+  ["city-towers", "Contemporary city towers", 530, 370],
+  ["quarry-landscape", "Walkers in an open landscape", 651, 428],
+  ["reading-glasses", "Glasses resting on a book", 651, 428],
 ] as const;
 
 export const sharedDemoArticles = createDemoArticleDataset().articles.map((article, index) => {
-  const cover = editorialCovers[index % editorialCovers.length];
-  return { ...article, image: cover[0], imageAlt: cover[1] };
+  const [name, imageAlt, imageWidth, imageHeight] = editorialCovers[index % editorialCovers.length];
+  return { ...article, image: `${DEMO_ASSET_ROOT}/articles/${name}.webp`, imageAlt, imageWidth, imageHeight };
 });
+export const publishedDemoArticles = sharedDemoArticles.filter((article) => article.status === "published");
 
 export function sourcePublicationId(source: ArticleDataSource | undefined, publicationId: string) {
   return source === "shared-demo" ? DEMO_PUBLICATION_ID : publicationId;

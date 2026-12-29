@@ -9,6 +9,9 @@ import { deviceOverrides } from "../shared/responsive-style.ts";
 import { renderBody, renderDivider } from "../../content/render.ts";
 import { dividerPaint } from "../shared/divider.ts";
 import { WEBSITE_BLOCKS, websiteStyle } from "./model.ts";
+import { articleCardByline } from "./queries.ts";
+import { templateWebImage, websitePhotoLoading } from "../../lib/template-images.ts";
+import { archivePage as gridArchivePage } from "./archive.ts";
 import { customPaletteColor, resolvePalettePaint } from "../shared/palette.ts";
 import { contrastRatio, hexToHsv, hsvToHex } from "../../components/editor/color-picker-model.ts";
 import {
@@ -26,6 +29,35 @@ import {
   buttonHoverPresentation,
   subscribeButtonPresentation,
 } from "./button-style.ts";
+
+test("compact cards show a publication post's author", () => {
+  assert.equal(articleCardByline({ author: "Alex Rivera" }, "compact", "Dec 3, 2026"), "Alex Rivera");
+});
+
+test("website templates use compressed photos and keep lead images eager", () => {
+  const hero = "/templates/forma/hero.png";
+  const teamPhoto = "/templates/forma/alexander-morgan.png";
+  assert.equal(templateWebImage(hero), "/template-images/forma/hero.webp");
+  assert.equal(websitePhotoLoading(hero), "eager");
+  assert.equal(websitePhotoLoading(teamPhoto), "lazy");
+  assert.equal(websitePhotoLoading(teamPhoto, "eager"), "eager");
+  assert.equal(templateWebImage("https://example.test/hero.png"), "https://example.test/hero.png");
+});
+
+test("the archive grid keeps three articles per row and honors search and pagination", () => {
+  const posts = Array.from({ length: 8 }, (_, index) => ({
+    id: String(index),
+    title: index === 7 ? "A different subject" : `Garden story ${index}`,
+    category: "Ideas",
+  }));
+  const initial = gridArchivePage(posts, "Ideas", 5, "garden", true);
+  assert.deepEqual(initial.rows.map((row) => row.map(({ id }) => id)), [["0", "1", "2"], ["3", "4"]]);
+  assert.equal(initial.hasMore, true);
+  const expanded = gridArchivePage(posts, "Ideas", 8, "garden", true);
+  assert.deepEqual(expanded.rows.map((row) => row.length), [3, 3, 1]);
+  assert.equal(expanded.total, 7);
+  assert.equal(expanded.hasMore, false);
+});
 
 test("image crop movement and resizing stay inside the original at all edges", () => {
   const cropped = adjustCrop(FULL_CROP, "nw", 0.25, 0.375);

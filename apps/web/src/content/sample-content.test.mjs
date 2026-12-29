@@ -1,9 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { aeraNewsletterTemplate } from "./aera-newsletter.ts";
 import { avenueNewsletterTemplate } from "./avenue-newsletter.ts";
-import { formaNewsletterTemplate } from "./forma-newsletter.ts";
-import { logoipsumNewsletterTemplate } from "./logoipsum-newsletter.ts";
+import { defaultNewsletterTemplates } from "./template-defaults.ts";
 import { newArticleRecord } from "./fixtures.ts";
 import { defaultBodyStyle } from "./model.ts";
 import { documentBlocks, findSampleContent, normalizePhrase, publishWarning, sendWarning } from "./sample-content.ts";
@@ -13,8 +11,6 @@ import { defaultEmailMasthead } from "../puck/newsletter/masthead.ts";
 import { setPostHeaderVisible } from "../puck/newsletter/post-sections.ts";
 import { prepareArticleEmail } from "./email-template.ts";
 import { FIRST_NAME_PLACEHOLDER } from "../puck/shared/first-name.ts";
-
-const templates = [aeraNewsletterTemplate, avenueNewsletterTemplate, formaNewsletterTemplate, logoipsumNewsletterTemplate];
 
 // Section labels and lines that are fine to send exactly as the template has them.
 const READY = new Set([
@@ -40,13 +36,13 @@ const post = (content, patch = {}) => ({
 const both = { web: true, email: true };
 const texts = (article, channels = both) => findSampleContent(article, channels).map(({ label, text }) => [label, text]);
 
-for (const template of templates) {
+for (const template of defaultNewsletterTemplates) {
   test(`${template.name}: every text and image it comes with is known`, () => {
     const phrases = new Set(SAMPLE_PHRASES);
     const labels = new Set(SAMPLE_LABELS.map((pair) => pair.join("\n")));
     const known = (name, text) => READY.has(text) || phrases.has(text) || labels.has(name + "\n" + text);
     const { subject, preheader, articleHeaderImage } = template.email.root.props;
-    const missing = [subject, preheader].filter((text) => !SAMPLE_TITLES.includes(text));
+    const missing = [subject, preheader].filter((text) => text && !SAMPLE_TITLES.includes(text));
     if (articleHeaderImage) {
       if (!SAMPLE_IMAGES.includes(articleHeaderImage.src)) missing.push(articleHeaderImage.src);
       if (!phrases.has(articleHeaderImage.alt)) missing.push(articleHeaderImage.alt);
@@ -64,8 +60,7 @@ for (const template of templates) {
   test(`${template.name}: an untouched post warns about its body, footer and brand`, () => {
     const article = post(template.body.content, { emailTemplate: template.email });
     const items = findSampleContent(article, both);
-    const areas = new Set(items.map(({ area }) => area));
-    assert.deepEqual([...areas], ["Email header", "Post body", "Email footer"]);
+    assert.deepEqual([...new Set(items.map(({ area }) => area))], ["Email header", "Post body", "Email footer"]);
     assert.ok(items.some(({ target }) => /^layout:.*-(banner|wordmark)$/.test(target)));
     assert.ok(items.some(({ label, text }) => label.startsWith("Social links") && text === "Instagram, LinkedIn, Facebook"));
     // Every item leads to something that exists in the post.

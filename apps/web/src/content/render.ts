@@ -7,6 +7,7 @@ import { isPaintHex, resolvePaletteColor, resolvePalettePaint, type ColorPalette
 import { inlineTypographyAttribute, inlineTypographyStyle } from "../puck/shared/inline-typography.ts";
 import { columnDeviceWidths, columnTrackStyles } from "../puck/shared/columns.ts";
 import { localRasterImage } from "../puck/shared/image-crop.ts";
+import { templateWebImage } from "../lib/template-images.ts";
 import { dividerLabel, dividerLine, dividerPaint, type DividerPaint } from "../puck/shared/divider.ts";
 import { emailPadding, paddingDeclaration, paddingLimit, paddingNumber, PADDING_SIDES, safePaddingUnit } from "../puck/shared/padding.ts";
 import { emailColumnsTable, newsletterColumnSlots, newsletterColumnWidths } from "./columns.ts";
@@ -332,7 +333,7 @@ export function renderBody(
             .map(([key, value]) => `${key.replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase())}:${value};`).join("");
           const frameClass = !email && p.webFrame ? ' class="post-image-frame"' : "";
           html = src
-            ? `<img src="${escapeContent(src)}" alt="${escapeContent(p.alt)}"${frameClass}${email ? ` width="${width}"` : ""} style="${pictureStyle}" />`
+            ? `<img src="${escapeContent(email ? src : templateWebImage(src))}" alt="${escapeContent(p.alt)}"${frameClass}${email ? ` width="${width}"` : ' loading="lazy"'} style="${pictureStyle}" />`
             : "<p>Choose an image URL</p>";
           if (src && p.href) {
             const source = contentUrl(p.href, { web: !email || preview, baseUrl });

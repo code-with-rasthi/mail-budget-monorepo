@@ -1,0 +1,29 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const build = join(process.cwd(), ".next");
+const manifest = JSON.parse(readFileSync(join(build, "prerender-manifest.json"), "utf8"));
+const previewRoutes = Object.entries(manifest.routes).filter(
+  ([path, route]) => route.srcRoute === "/templates/[template]/[[...path]]" && !path.includes("["),
+);
+assert.ok(previewRoutes.length, "Run a production build before checking the template previews.");
+
+const verified = new Set();
+for (const [path] of previewRoutes) {
+  const html = readFileSync(join(build, "server/app", path + ".html"), "utf8");
+  const markup = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+  assert.match(markup, /<main\b[\s\S]*<h[12]\b/i, `${path} should prerender its content`);
+  verified.add(path);
+}
+
+for (const template of ["aera", "cloudline", "forma", "logoipsum"]) {
+  const home = `/templates/${template}`;
+  assert.ok(verified.has(home), home);
+  assert.ok(
+    [...verified].some((path) => path.startsWith(home + "/articles/demo-")),
+    home,
+  );
+}
+assert.ok(verified.has("/templates/cloudline/articles/dummy-article-1"));
+console.log(`Verified initial HTML for ${verified.size} template previews.`);

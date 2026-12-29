@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useContext, type ReactElement, type ReactNode } from "react";
 import type { ArticleDocument } from "./model";
-import { articlePreviewRecord } from "./fixtures";
+import { articlePreviewRecord } from "./article-record";
 import { AuthorAvatar } from "./author-avatar";
 import { WebArticleBody } from "./web-body";
 import { contentUrl } from "./render";

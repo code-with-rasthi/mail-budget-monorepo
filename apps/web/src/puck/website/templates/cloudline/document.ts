@@ -1,13 +1,12 @@
 import type { ComponentData, Data } from "@puckeditor/core";
 import type { BlockStyle } from "@/components/editor/mock-data";
-import { websiteConfig } from "../../config";
+import { websiteBlockDefaults } from "../../block-defaults";
 import { cloudlineBlockDefaults } from "./block-defaults";
 import {
   accountWidgetProps,
   websiteStyle,
   defaultCarousel,
   defaultQuery,
-  type WebsiteBlockType,
   type WebsiteRoot,
 } from "../../model";
 import { demoVideos } from "./data";
@@ -33,7 +32,7 @@ import {
 } from "./advertise";
 
 function b(
-  type: WebsiteBlockType,
+  type: keyof typeof websiteBlockDefaults,
   id: string,
   name: string,
   style: Partial<BlockStyle> = {},
@@ -42,7 +41,7 @@ function b(
   return {
     type,
     props: {
-      ...structuredClone(websiteConfig.components[type].defaultProps),
+      ...structuredClone(websiteBlockDefaults[type]),
       ...structuredClone(cloudlineBlockDefaults[type] ?? {}),
       id,
       name,
@@ -291,6 +290,7 @@ export const cloudlineLatest = container(
       "Latest article collection",
       {},
       {
+        dataSource: "shared-demo",
         query: { ...defaultQuery, count: 4 },
         layout: "lead-list",
         showMeta: true,
@@ -327,6 +327,7 @@ export const cloudlineFeatured = container(
       {},
       {
         source: "posts",
+        dataSource: "shared-demo",
         query: { ...defaultQuery, source: "featured", count: 6 },
         settings: { ...defaultCarousel, layout: "center", gap: 24 },
       },
@@ -719,7 +720,7 @@ export const cloudlineArchive: TemplateData = {
               {},
               {
                 layout: "alternating",
-                dataSource: "placeholder",
+                dataSource: "shared-demo",
                 showMeta: true,
                 cardRadius: 12,
                 query: { ...defaultQuery, count: 24 },
