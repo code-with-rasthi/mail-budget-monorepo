@@ -71,7 +71,7 @@ export function EmailPanel({ automation, email, issues, close, save, edit, repla
     waiting.current = window.setTimeout(saveNow, savePause);
   }
   const problem = (code: string, empty: boolean) => (empty ? issues.find((issue) => issue.code === code)?.message : undefined);
-  const subjectProblem = words.subject.trim() ? undefined : "Write a subject before you turn this on.";
+  const subjectProblem = words.subject.trim() ? undefined : `Write a subject before you ${automation.state === "ON" ? "save your change" : "turn this on"}.`;
 
   return (
     <SidePanel title={emailName(graph, email.stepId)} detail={emailTiming(graph, email.stepId, names)} close={close}>

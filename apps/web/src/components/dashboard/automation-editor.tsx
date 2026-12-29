@@ -16,7 +16,9 @@ import { automationEmailHref } from "@/lib/editor-routes";
 import { AutomationCanvas, type StepType } from "./automation-canvas";
 import { EmailPanel, FirstStepHint, SidePanel } from "./automation-email-panel";
 import { EmailPicker } from "./automation-email-picker";
-import { AutomationDialog, automationsPath, useToast, type AutomationView } from "./automation-shared";
+import { Results } from "./automation-results";
+import { SaveChangesDialog } from "./automation-save-changes";
+import { AutomationDialog, automationPath, automationsPath, useToast, type AutomationView } from "./automation-shared";
 import { lostForm, OffBanner, openIssues, PickFormDialog, Problems } from "./automation-problems";
 import { useAutomationEdits, type ChangeAutomation } from "./automation-state";
 import { CheckPanel, StartPanel, TagPanel, WaitPanel } from "./automation-step-panels";
@@ -25,7 +27,7 @@ import { afterTurningOff, TurnOffDialog } from "./automation-turn-off";
 import { IsOnDialog, TurnOnFlow } from "./automation-turn-on";
 import { Icon } from "./icon";
 import { errorMessage, SegmentProblem, useLoad } from "./segment-shared";
-import { Badge, Button, Empty, Field, Panel } from "./ui";
+import { Badge, Button, Empty, Field, Panel, Tabs } from "./ui";
 import css from "./automations.module.css";
 import s from "./dashboard.module.css";
 
@@ -52,11 +54,15 @@ export function AutomationScreen({ id, view, step }: { id: string; view: Automat
 
 const states = { DRAFT: ["Draft", "Not on yet"], ON: ["Active", "On"], OFF: ["Draft", "Off"] } as const;
 
-function AutomationEditor({ initial, step }: { initial: AutomationDetail; view: AutomationView; step?: string }) {
+const tabs: { label: string; value: AutomationView }[] = [
+  { label: "Results", value: "results" }, { label: "Steps", value: "steps" },
+];
+
+function AutomationEditor({ initial, view: asked, step }: { initial: AutomationDetail; view: AutomationView; step?: string }) {
   const { publication } = useDashboard();
   const { automation, change, saving, error } = useAutomationEdits(initial);
   const { show, toast } = useToast();
-  const [dialog, setDialog] = useState<"rename" | "try" | "turn on" | "turn off" | "form" | "is on" | null>(null);
+  const [dialog, setDialog] = useState<"rename" | "try" | "turn on" | "turn off" | "form" | "is on" | "save" | null>(null);
   const close = () => setDialog(null);
   /** What the last try to turn it on found, and the step to open for it. */
   const [found, setFound] = useState<Parameters<typeof openIssues>[0]>(null);
@@ -68,8 +74,14 @@ function AutomationEditor({ initial, step }: { initial: AutomationDetail; view: 
     close();
     const first = next.find((issue) => issue.stepId) ?? next.find((issue) => /^(trigger|audience)/.test(issue.path));
     if (first) open(first.stepId ?? "start", false);
+    if (view !== "steps") go("steps");
   }
   const { state: power, graph } = automation;
+  const router = useRouter();
+  const ran = !!automation.firstActivatedAt;
+  const view = ran ? asked : "steps";
+  const go = (next: AutomationView) => router.push(automationPath(automation.id, next));
+  const unpublished = power === "ON" && automation.hasUnpublishedChanges;
   const [badge, state] = states[automation.state];
 
   return (
@@ -79,24 +91,32 @@ function AutomationEditor({ initial, step }: { initial: AutomationDetail; view: 
         <h2>{automation.name}</h2>
         <Button variant="ghost" aria-label="Rename" onClick={() => setDialog("rename")}><Icon name="edit" size={15} /></Button>
         <Badge status={badge}>{state}</Badge>
-        <span className={css.saved} role="status">{error ? "Not saved" : saving ? "Saving…" : <><Icon name="check" size={14} /> Saved</>}</span>
+        <span className={css.saved} role="status">{error ? "Not saved" : saving ? "Saving…" : unpublished ? "Readers do not get your change yet" : <><Icon name="check" size={14} /> Saved</>}</span>
         <span className={css.sampleTag}>Sample data</span>
         <div className={css.headerActions}>
-          {emailSteps(graph).length > 0 && <Button onClick={() => setDialog("try")}>Try it on me</Button>}
-          {power === "ON" ? <Button onClick={() => setDialog("turn off")}>Turn off</Button>
+          {view === "steps" && emailSteps(graph).length > 0 && <Button onClick={() => setDialog("try")}>Try it on me</Button>}
+          {unpublished && <Button variant="primary" onClick={() => setDialog("save")}>Save changes</Button>}
+          {power === "ON" ? (!unpublished || view !== "steps") && <Button onClick={() => setDialog("turn off")}>Turn off</Button>
             : <Button variant="primary" disabled={!graph.first} onClick={() => setDialog(lostForm(automation) ? "form" : "turn on")}>Turn on</Button>}
         </div>
       </header>
       <SegmentProblem error={error} />
       {power === "OFF" && <OffBanner automation={automation} pickForm={() => setDialog("form")} />}
-      {power !== "ON" && issues.length > 0 && <Problems graph={graph} issues={issues} open={(stepId) => open(stepId, true)} />}
-      <StepsEditor key={opening.times} automation={automation} change={change} issues={issues} show={show} firstStep={opening.step} opened={opening.opened} />
+      {ran && <Tabs label="Parts of this automation" items={tabs} value={view} onChange={(next) => go(next as AutomationView)} />}
+      {view === "steps" && (power !== "ON" || unpublished) && issues.length > 0 && <Problems graph={graph} on={power === "ON"} issues={issues} open={(stepId) => open(stepId, true)} />}
+      {view === "results" && <Results automation={automation} changeEmail={(stepId) => { open(stepId, true); go("steps"); }} />}
+      {view === "steps" && <StepsEditor key={opening.times} automation={automation} change={change} issues={issues} show={show} firstStep={opening.step} opened={opening.opened} />}
       {dialog === "try" && <TryDialog automation={automation} close={close} sent={(message) => { close(); show(message); }} />}
       {dialog === "turn on" && (
         <TurnOnFlow close={close} problems={showProblems} done={() => setFound(null)}
           // After the changes that are still being saved.
           load={() => change(async (current) => current, true)}
           activate={(input) => change((current) => activate(publication.id, current.id, input), true)} />
+      )}
+      {dialog === "save" && (
+        <SaveChangesDialog automation={automation} change={change} close={close} show={show} problems={showProblems}
+          // The fields start again, from the older words.
+          undone={() => open(opening.step, false)} />
       )}
       {dialog === "form" && (
         <PickFormDialog change={change} close={close} problems={showProblems} done={() => { setFound(null); setDialog("is on"); }} />
