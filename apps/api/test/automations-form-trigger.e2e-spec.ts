@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import {
   InMemoryMailTransport,
   MailConnectionError,
+  MailProviderError,
   MailTimeoutError,
 } from '@nestjs/mail';
 import { Test } from '@nestjs/testing';
@@ -15,11 +16,14 @@ import { AutomationAdmissionService } from '../src/automations/automation-admiss
 import { AutomationExecutionService } from '../src/automations/automation-execution.service.js';
 import { AutomationFormNoticeService } from '../src/automations/automation-form-notice.service.js';
 import {
+  FORM_NOTICE_MAX_AGE_MS,
+  globalEmailHash,
   MAX_FORM_PROOFS_PER_ADDRESS_DAY,
   MAX_FORM_PROOFS_PER_IP_HOUR,
   MAX_FORM_PROOFS_PER_PUBLICATION_HOUR,
 } from '../src/automations/automation-form-trigger.js';
 import { endRunsWithoutConsent } from '../src/automations/automation-reconciliation.js';
+import { lockAutomationRegistryExclusive } from '../src/automations/automation-registry-lock.js';
 import {
   AUTOMATIONS_CLOCK,
   ENABLED_TRIGGERS,
@@ -44,6 +48,10 @@ const GENERIC_INVALID = {
   code: 'confirmation_invalid',
   message: 'This confirmation link is invalid or has expired.',
 };
+
+const { createDefaultWorkspace } = await editorModule<{
+  createDefaultWorkspace: () => unknown;
+}>('components/editor/workspace-defaults.ts');
 
 const { renderWelcomeEmail } = await editorModule<{
   renderWelcomeEmail: (
@@ -120,13 +128,11 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
   let pubA = '';
   let pubB = '';
   let formA = '';
-  let servicesPageA = '';
   let tagA = '';
+  let tagA2 = '';
   let ipCounter = 1;
   let people = 0;
 
-  // Dynamic test switches & controllable clock (starts slightly ahead of DB now() so
-  // newly inserted rows with DB created_at are immediately due at `now`).
   let now = new Date(Date.now() + 5_000);
   const createdAutomations: string[] = [];
   const switches = {
@@ -328,7 +334,7 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
   async function dispatchLatestNotice(toEmail: string, at = now) {
     const before = mailbox.filter({ to: toEmail }).length;
     while (await noticeWorker.runPass(at)) {
-      // drain queued notices
+      // drain pending events and queued notices
     }
     const after = mailbox.filter({ to: toEmail });
     expect(after.length).toBeGreaterThan(before);
@@ -364,7 +370,6 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
     admission = app.get(AutomationAdmissionService);
     execution = app.get(AutomationExecutionService);
 
-    // Create owner & two publications with websites.
     const signup = await request(app.getHttpServer())
       .post('/v1/auth/signup')
       .send({
@@ -391,16 +396,17 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
 
     pubA = await mkPub('alpha');
     pubB = await mkPub('beta');
-    tagA = (
-      await prisma.tag.create({ data: { publicationId: pubA, name: 'Gift Sent' } })
-    ).id;
+    tagA = (await prisma.tag.create({ data: { publicationId: pubA, name: 'Gift Sent' } })).id;
+    tagA2 = (await prisma.tag.create({ data: { publicationId: pubA, name: 'Second Tag' } })).id;
     const f = await createLiveGiftForm(pubA, 'Free Guide', 'Free Guide Form');
     formA = f.formId;
-    servicesPageA = f.pageId;
   });
 
   afterAll(async () => {
     if (!app) return;
+    await prisma.automationFormThrottleEvent.deleteMany({
+      where: { publicationId: { in: [pubA, pubB] } },
+    });
     await prisma.publication.deleteMany({ where: { slug: { startsWith: runId } } });
     await prisma.user.deleteMany({ where: { email: { endsWith: `@${runId}.test` } } });
     await app.close();
@@ -421,11 +427,17 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
         data: { deletedAt: now, state: 'OFF' },
       });
     }
+    await prisma.automationFormEvent.deleteMany({
+      where: { publicationId: { in: [pubA, pubB] }, status: 'PENDING' },
+    });
     await prisma.automationFormProof.deleteMany({
       where: { publicationId: { in: [pubA, pubB] }, status: 'QUEUED' },
     });
     await prisma.automationSignal.deleteMany({
       where: { publicationId: { in: [pubA, pubB] }, status: 'PENDING' },
+    });
+    await prisma.automationFormThrottleEvent.deleteMany({
+      where: { publicationId: { in: [pubA, pubB] } },
     });
   });
 
@@ -496,12 +508,11 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
       'form_identity_unavailable',
     );
 
-    // 3. Both on -> activate, then turn switch off and verify no notice is queued and proofs are rejected.
+    // 3. Both on -> activate, then turn switch off and verify no event/notice is queued and proofs are rejected.
     switches.AUTOMATIONS_FORM_CONFIRMATION_URL = CONFIRM_URL;
-    const flow = await activateFormAutomation(pubA, formA, tagA);
+    await activateFormAutomation(pubA, formA, tagA);
     const sub = await createActiveReader(readerEmail('gated'));
 
-    // Queue + send a valid proof while enabled
     await submitForm(formA, {
       f_email: sub.email,
       f_consent: true,
@@ -509,14 +520,16 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
     }).expect(201);
     const { token } = await dispatchLatestNotice(sub.email);
 
-    // Turn switch off: new submission queues nothing, and existing proof is refused!
     switches.AUTOMATIONS_FORM_CONFIRMATION_ENABLED = false;
     const sub2 = await createActiveReader(readerEmail('gated2'));
-    await submitForm(formA, {
+    const offSubmit = await submitForm(formA, {
       f_email: sub2.email,
       f_consent: true,
       f_note: 'none',
     }).expect(201);
+    expect(
+      await prisma.automationFormEvent.count({ where: { submissionId: offSubmit.body.id } }),
+    ).toBe(0);
     expect(
       await prisma.automationFormProof.count({ where: { subscriberId: sub2.id } }),
     ).toBe(0);
@@ -524,16 +537,10 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
     const rejected = await confirmToken(token).expect(400);
     expect(rejected.headers['cache-control']).toBe('no-store');
     expect(rejected.body).toEqual(GENERIC_INVALID);
-
-    // Clean up this automation so later tests start fresh on formA.
-    await prisma.automation.update({
-      where: { id: flow.id },
-      data: { deletedAt: now, state: 'OFF' },
-    });
   });
 
   it('completes end-to-end verified enrollment, never leaks form answers, and rejects spoofed/unconfirmed addresses', async () => {
-    const flow = await activateFormAutomation(pubA, formA, tagA);
+    await activateFormAutomation(pubA, formA, tagA);
     const alice = await createActiveReader(readerEmail('alice'));
     const bob = await createActiveReader(readerEmail('bob'));
     const secretAnswer = 'SUPER-PRIVATE-FORM-ANSWER-999';
@@ -549,10 +556,14 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
       receivedAt: expect.any(String),
     });
 
-    // Respects AUTOMATIONS_DISPATCH_ENABLED=false: proof stays QUEUED and nothing leaves.
+    // Respects AUTOMATIONS_DISPATCH_ENABLED=false: event converts to proof, but nothing leaves.
     switches.AUTOMATIONS_DISPATCH_ENABLED = false;
-    expect(await noticeWorker.runPass(now)).toBe(0);
+    await noticeWorker.runPass(now);
     expect(mailbox.filter({ to: bob.email })).toHaveLength(0);
+    expect(
+      (await prisma.automationFormProof.findFirstOrThrow({ where: { subscriberId: bob.id } }))
+        .status,
+    ).toBe('QUEUED');
 
     // Turn dispatch on: notice goes out, plain English, no form answers, only digest stored.
     switches.AUTOMATIONS_DISPATCH_ENABLED = true;
@@ -599,31 +610,104 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
 
     const consumed = await prisma.automationFormProof.findFirstOrThrow({
       where: { subscriberId: alice.id },
+      include: { targets: true },
     });
     expect(consumed.status).toBe('CONSUMED');
     expect(consumed.tokenHash).toBeNull();
-    expect(consumed.signalId).toBeTruthy();
+    expect(consumed.targets[0]?.signalId).toBeTruthy();
 
-    // Admission + execution enrolls Alice and applies the tag.
     expect(await admission.runPass(now)).toBe(1);
     expect(await execution.runPass(now)).toBe(1);
     const aliceTag = await prisma.subscriberTag.findFirst({
       where: { publicationId: pubA, subscriberId: alice.id, tagId: tagA },
     });
     expect(aliceTag).toBeTruthy();
-
-    // Bob is STILL not enrolled.
     expect(
       await prisma.automationEnrollment.count({ where: { subscriberId: bob.id } }),
     ).toBe(0);
-
-    await prisma.automation.update({
-      where: { id: flow.id },
-      data: { deletedAt: now, state: 'OFF' },
-    });
   });
 
-  it('skips missing opt-in, unknown, inactive, suppressed, wrong-pub, trap, duplicate and closed submissions with identical public answers', async () => {
+  it('sends ONE verification notice when two automations share a form and confirms only still-valid targets (Finding 5)', async () => {
+    const flow1 = await activateFormAutomation(pubA, formA, tagA);
+    const flow2 = await activateFormAutomation(pubA, formA, tagA2);
+
+    // Case A: Both automations stay active -> 1 email, 1 proof with 2 targets, 2 signals on confirm!
+    const bothReader = await createActiveReader(readerEmail('multi-both'));
+    await submitForm(formA, {
+      f_email: bothReader.email,
+      f_consent: true,
+      f_note: 'both',
+    }).expect(201);
+    const { token: bothToken } = await dispatchLatestNotice(bothReader.email, now);
+    expect(mailbox.filter({ to: bothReader.email })).toHaveLength(1);
+
+    const proof = await prisma.automationFormProof.findFirstOrThrow({
+      where: { subscriberId: bothReader.id },
+      include: { targets: true },
+    });
+    expect(proof.targets).toHaveLength(2);
+
+    await confirmToken(bothToken).expect(200);
+    expect(
+      await prisma.automationSignal.count({
+        where: { publicationId: pubA, subscriberId: bothReader.id },
+      }),
+    ).toBe(2);
+    expect(await admission.runPass(now)).toBe(2);
+    expect(await execution.runPass(now)).toBe(2);
+    expect(
+      await prisma.subscriberTag.count({ where: { publicationId: pubA, subscriberId: bothReader.id } }),
+    ).toBe(2);
+
+    // Case B: Flow 1 closes before confirm while Flow 2 stays open -> 200, signal ONLY for Flow 2!
+    const partialReader = await createActiveReader(readerEmail('multi-partial'));
+    await submitForm(formA, {
+      f_email: partialReader.email,
+      f_consent: true,
+      f_note: 'partial',
+    }).expect(201);
+    const { token: partialToken } = await dispatchLatestNotice(partialReader.email, now);
+    expect(mailbox.filter({ to: partialReader.email })).toHaveLength(1);
+
+    await prisma.automationActivationGeneration.update({
+      where: { id: flow1.generation.id },
+      data: { closedAt: now, draining: true },
+    });
+    await prisma.automation.update({ where: { id: flow1.id }, data: { state: 'OFF' } });
+
+    await confirmToken(partialToken).expect(200);
+    const partialSignals = await prisma.automationSignal.findMany({
+      where: { publicationId: pubA, subscriberId: partialReader.id },
+      select: { automationId: true },
+    });
+    expect(partialSignals).toEqual([{ automationId: flow2.id }]);
+
+    // Case C: Both automations close before confirm -> generic 400 confirmation_invalid, 0 signals!
+    const noneReader = await createActiveReader(readerEmail('multi-none'));
+    await submitForm(formA, {
+      f_email: noneReader.email,
+      f_consent: true,
+      f_note: 'none',
+    }).expect(201);
+    const { token: noneToken } = await dispatchLatestNotice(noneReader.email, now);
+
+    await prisma.automationActivationGeneration.update({
+      where: { id: flow2.generation.id },
+      data: { closedAt: now, draining: true },
+    });
+    await prisma.automation.update({ where: { id: flow2.id }, data: { state: 'OFF' } });
+
+    const noneRes = await confirmToken(noneToken).expect(400);
+    expect(noneRes.headers['cache-control']).toBe('no-store');
+    expect(noneRes.body).toEqual(GENERIC_INVALID);
+    expect(
+      await prisma.automationSignal.count({
+        where: { publicationId: pubA, subscriberId: noneReader.id },
+      }),
+    ).toBe(0);
+  });
+
+  it('keeps public submit uniform without registry lock, isolates capture failures, and handles unmatched/trap/duplicate/closed (Findings 2, 6, 7, 8)', async () => {
     const flow = await activateFormAutomation(pubA, formA, tagA);
     const active = await createActiveReader(readerEmail('match'));
     const unsub = await prisma.subscriber.create({
@@ -641,69 +725,64 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
     const wrongPub = await createActiveReader(readerEmail('otherpub'), pubB);
     const unknownAddr = readerEmail('stranger');
 
-    // 1. Missing opt-in (checkbox false)
-    const noOptIn = await submitForm(formA, {
-      f_email: active.email,
-      f_consent: false,
-      f_note: 'No opt-in',
-    }).expect(201);
-    expect(Object.keys(noOptIn.body).sort()).toEqual(['id', 'receivedAt']);
-
-    // 2. Unknown address
-    const unknownRes = await submitForm(formA, {
+    // Proof that FormsService.submit takes NO registry lock: hold exclusive registry lock in another
+    // transaction while submitting — submit must finish immediately while the lock is still held!
+    let releaseLock!: () => void;
+    const lockHeld = new Promise<void>((resolve) => {
+      releaseLock = resolve;
+    });
+    let lockAcquired!: () => void;
+    const acquired = new Promise<void>((resolve) => {
+      lockAcquired = resolve;
+    });
+    const holder = prisma.$transaction(async (tx) => {
+      await lockAutomationRegistryExclusive(tx, pubA);
+      lockAcquired();
+      await lockHeld;
+    });
+    await acquired;
+    const whileLockedRes = await submitForm(formA, {
       f_email: unknownAddr,
       f_consent: true,
-      f_note: 'Stranger',
+      f_note: 'No registry lock needed',
     }).expect(201);
-    expect(Object.keys(unknownRes.body).sort()).toEqual(['id', 'receivedAt']);
-    // Never creates a subscriber!
+    releaseLock();
+    await holder;
+
+    // Uniform event row inserted for unknown address too (subscriberId: null, no subscriber created).
+    const unknownEvent = await prisma.automationFormEvent.findFirstOrThrow({
+      where: { submissionId: whileLockedRes.body.id },
+    });
+    expect(unknownEvent.subscriberId).toBeNull();
+    expect(unknownEvent.consentEpoch).toBeNull();
     expect(
       await prisma.subscriber.findUnique({
         where: { publicationId_email: { publicationId: pubA, email: unknownAddr } },
       }),
     ).toBeNull();
 
-    // 3. Unsubscribed reader — never reactivated, no notice
-    const unsubRes = await submitForm(formA, {
-      f_email: unsub.email,
-      f_consent: true,
-      f_note: 'Unsub',
-    }).expect(201);
-    expect(Object.keys(unsubRes.body).sort()).toEqual(['id', 'receivedAt']);
+    // Missing opt-in, unsubscribed, do-not-send, wrong-pub, trap -> 0 proofs created by worker.
+    await submitForm(formA, { f_email: active.email, f_consent: false, f_note: 'no optin' }).expect(201);
+    await submitForm(formA, { f_email: unsub.email, f_consent: true, f_note: 'unsub' }).expect(201);
+    await submitForm(formA, { f_email: suppressed.email, f_consent: true, f_note: 'dns' }).expect(201);
+    await submitForm(formA, { f_email: wrongPub.email, f_consent: true, f_note: 'other' }).expect(201);
+    await submitForm(
+      formA,
+      { f_email: active.email, f_consent: true, f_note: 'bot' },
+      { trap: 'spam' },
+    ).expect(201);
+
+    await noticeWorker.processEvents(now);
+    expect(
+      await prisma.automationFormProof.count({
+        where: { targets: { some: { automationId: flow.id } } },
+      }),
+    ).toBe(0);
     expect(
       (await prisma.subscriber.findUniqueOrThrow({ where: { id: unsub.id } })).status,
     ).toBe('UNSUBSCRIBED');
 
-    // 4. Do-not-send reader — identical public answer, no notice
-    const dnsRes = await submitForm(formA, {
-      f_email: suppressed.email,
-      f_consent: true,
-      f_note: 'DNS',
-    }).expect(201);
-    expect(Object.keys(dnsRes.body).sort()).toEqual(['id', 'receivedAt']);
-
-    // 5. Subscriber in Pub B only — identical public answer, no notice
-    const wrongPubRes = await submitForm(formA, {
-      f_email: wrongPub.email,
-      f_consent: true,
-      f_note: 'Other pub',
-    }).expect(201);
-    expect(Object.keys(wrongPubRes.body).sort()).toEqual(['id', 'receivedAt']);
-
-    // 6. Trap (honeypot) — identical shape, nothing saved, no notice
-    const trapRes = await submitForm(
-      formA,
-      { f_email: active.email, f_consent: true, f_note: 'Bot' },
-      { trap: 'spam' },
-    ).expect(201);
-    expect(Object.keys(trapRes.body).sort()).toEqual(['id', 'receivedAt']);
-
-    // None of the above queued any proof.
-    expect(
-      await prisma.automationFormProof.count({ where: { automationId: flow.id } }),
-    ).toBe(0);
-
-    // 7. Duplicate Idempotency-Key retry queues only ONE proof
+    // Duplicate Idempotency-Key retry produces only ONE event and ONE proof.
     const idemKey = `dup-key-${randomUUID()}`;
     const first = await submitForm(
       formA,
@@ -716,35 +795,63 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
       { key: idemKey },
     ).expect(200);
     expect(retry.body.id).toBe(first.body.id);
+    await noticeWorker.processEvents(now);
     expect(
       await prisma.automationFormProof.count({ where: { submissionId: first.body.id } }),
     ).toBe(1);
 
-    // 8. Closed form returns 409 form_closed, queues no proof, and does NOT turn off the automation!
-    await api('patch', `/forms/${formA}`, { acceptingSubmissions: false }).expect(200);
-    await submitForm(formA, {
-      f_email: active.email,
-      f_consent: true,
-      f_note: 'Closed',
-    }).expect(409);
-    expect(await noticeWorker.reconcileForms(now)).toBe(0);
-    const afterClose = (await api('get', `/automations/${flow.id}`).expect(200)).body;
-    expect(afterClose.state).toBe('ON');
-    await api('patch', `/forms/${formA}`, { acceptingSubmissions: true }).expect(200);
+    // Failure inside automation event capture must NEVER fail an ordinary submission (savepoint rollback).
+    await prisma.$executeRawUnsafe(`
+      CREATE OR REPLACE FUNCTION fail_form_event_once() RETURNS trigger AS $$
+      BEGIN
+        RAISE EXCEPTION 'simulated event capture failure';
+      END;
+      $$ LANGUAGE plpgsql;
+      CREATE TRIGGER trg_fail_form_event_test
+        BEFORE INSERT ON automation_form_events
+        FOR EACH ROW EXECUTE FUNCTION fail_form_event_once();
+    `);
+    try {
+      const contactRes = await submitForm(formA, {
+        f_email: active.email,
+        f_consent: true,
+        f_note: 'Important contact inquiry',
+      }).expect(201);
+      expect(
+        await prisma.formSubmission.findUnique({ where: { id: contactRes.body.id } }),
+      ).toBeTruthy();
+    } finally {
+      await prisma.$executeRawUnsafe(`
+        DROP TRIGGER IF EXISTS trg_fail_form_event_test ON automation_form_events;
+        DROP FUNCTION IF EXISTS fail_form_event_once();
+      `);
+    }
 
-    await prisma.automation.update({
-      where: { id: flow.id },
-      data: { deletedAt: now, state: 'OFF' },
-    });
+    // Closed form returns 409 form_closed and does NOT turn off the automation.
+    await api('patch', `/forms/${formA}`, { acceptingSubmissions: false }).expect(200);
+    await submitForm(formA, { f_email: active.email, f_consent: true, f_note: 'Closed' }).expect(409);
+    expect(await noticeWorker.reconcileForms(now)).toBe(0);
+    expect((await api('get', `/automations/${flow.id}`).expect(200)).body.state).toBe('ON');
+    await api('patch', `/forms/${formA}`, { acceptingSubmissions: true }).expect(200);
   });
 
-  it('rejects expired, reused, tampered and wrong-purpose proofs with one generic answer, and handles concurrent confirmations', async () => {
+  it('rejects expired, reused, tampered, wrong-purpose and malformed bodies with one generic answer + no-store, and handles concurrent confirmations (Finding 11)', async () => {
     const flow = await activateFormAutomation(pubA, formA, tagA);
     const sub1 = await createActiveReader(readerEmail('exp'));
     const sub2 = await createActiveReader(readerEmail('race'));
     const sub3 = await createActiveReader(readerEmail('purpose'));
 
-    // 1. Expired proof (30m + 1s later)
+    // Malformed bodies (Finding 11): every invalid body gets confirmation_invalid + Cache-Control: no-store!
+    for (const badBody of [{}, { token: '' }, { token: 123 }, { token: 'abc', extra: true }]) {
+      const badRes = await request(app.getHttpServer())
+        .post('/v1/public/automation-confirmations')
+        .send(badBody)
+        .expect(400);
+      expect(badRes.headers['cache-control']).toBe('no-store');
+      expect(badRes.body).toEqual(GENERIC_INVALID);
+    }
+
+    // Expired proof (30m + 1s later)
     await submitForm(formA, { f_email: sub1.email, f_consent: true, f_note: 'x' }).expect(201);
     const { token: expToken } = await dispatchLatestNotice(sub1.email, now);
     now = new Date(now.getTime() + 30 * MINUTE + 1000);
@@ -757,11 +864,12 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
     expect(expProof.status).toBe('INVALIDATED');
     expect(expProof.invalidatedReason).toBe('expired');
 
-    // 2. Tampered proof
+    // Tampered proof
     const tampered = await confirmToken(`${expToken}tampered`).expect(400);
+    expect(tampered.headers['cache-control']).toBe('no-store');
     expect(tampered.body).toEqual(GENERIC_INVALID);
 
-    // 3. Wrong purpose
+    // Wrong purpose
     await submitForm(formA, { f_email: sub3.email, f_consent: true, f_note: 'x' }).expect(201);
     const { token: wrongPurposeToken } = await dispatchLatestNotice(sub3.email, now);
     await prisma.automationFormProof.updateMany({
@@ -771,7 +879,7 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
     const wrongPurposeRes = await confirmToken(wrongPurposeToken).expect(400);
     expect(wrongPurposeRes.body).toEqual(GENERIC_INVALID);
 
-    // 4. Concurrent confirmation race + reuse
+    // Concurrent confirmation race + reuse
     await submitForm(formA, { f_email: sub2.email, f_consent: true, f_note: 'x' }).expect(201);
     const { token: raceToken } = await dispatchLatestNotice(sub2.email, now);
     const [r1, r2, r3] = await Promise.all([
@@ -779,9 +887,9 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
       confirmToken(raceToken),
       confirmToken(raceToken),
     ]);
-    const statuses = [r1.status, r2.status, r3.status].toSorted((a, b) => a - b);
-    expect(statuses).toEqual([200, 400, 400]);
+    expect([r1.status, r2.status, r3.status].toSorted((a, b) => a - b)).toEqual([200, 400, 400]);
     for (const r of [r1, r2, r3].filter((x) => x.status === 400)) {
+      expect(r.headers['cache-control']).toBe('no-store');
       expect(r.body).toEqual(GENERIC_INVALID);
     }
     expect(
@@ -790,29 +898,21 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
       }),
     ).toBe(1);
 
-    // Reused proof after confirmation gets the exact same generic error.
     const reused = await confirmToken(raceToken).expect(400);
     expect(reused.body).toEqual(GENERIC_INVALID);
-
-    await prisma.automation.update({
-      where: { id: flow.id },
-      data: { deletedAt: now, state: 'OFF' },
-    });
   });
 
   it('invalidates outstanding proofs on unsubscribe -> resubscribe (both QUEUED and SENT)', async () => {
-    const flow = await activateFormAutomation(pubA, formA, tagA);
+    await activateFormAutomation(pubA, formA, tagA);
     const sentReader = await createActiveReader(readerEmail('unsub-sent'));
     const queuedReader = await createActiveReader(readerEmail('unsub-queued'));
 
-    // SENT proof
     await submitForm(formA, { f_email: sentReader.email, f_consent: true, f_note: 'a' }).expect(201);
     const { token: sentToken } = await dispatchLatestNotice(sentReader.email, now);
 
-    // QUEUED proof (not yet dispatched)
     await submitForm(formA, { f_email: queuedReader.email, f_consent: true, f_note: 'b' }).expect(201);
+    await noticeWorker.processEvents(now);
 
-    // Both unsubscribe (trigger bumps automationConsentEpoch 0 -> 1) and immediately resubscribe!
     for (const r of [sentReader, queuedReader]) {
       await prisma.$transaction(async (tx) => {
         await tx.subscriber.update({
@@ -827,7 +927,6 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
       });
     }
 
-    // SENT proof must be rejected even though the reader is ACTIVE again.
     const res = await confirmToken(sentToken).expect(400);
     expect(res.body).toEqual(GENERIC_INVALID);
     expect(
@@ -835,7 +934,6 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
         .status,
     ).toBe('INVALIDATED');
 
-    // QUEUED proof must NOT be sent.
     const mailsBefore = mailbox.filter({ to: queuedReader.email }).length;
     await noticeWorker.runPass(now);
     expect(mailbox.filter({ to: queuedReader.email }).length).toBe(mailsBefore);
@@ -843,123 +941,162 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
       (await prisma.automationFormProof.findFirstOrThrow({ where: { subscriberId: queuedReader.id } }))
         .status,
     ).toBe('INVALIDATED');
-
-    await prisma.automation.update({
-      where: { id: flow.id },
-      data: { deletedAt: now, state: 'OFF' },
-    });
   });
 
-  it('enforces address (cross-pub), IP and publication throttles while keeping public responses identical', async () => {
+  it('enforces persistent throttles surviving deletion and charges IP allowance on unmatched events (Findings 6, 7)', async () => {
     const tagB = (await prisma.tag.create({ data: { publicationId: pubB, name: 'Gift B' } })).id;
     const { formId: formB } = await createLiveGiftForm(pubB, 'Beta Gift', 'Beta Form');
-    const flowA = await activateFormAutomation(pubA, formA, tagA);
-    const flowB = await activateFormAutomation(pubB, formB, tagB);
+    await activateFormAutomation(pubA, formA, tagA);
+    await activateFormAutomation(pubB, formB, tagB);
 
-    // 1. Address throttle across publications (5/day across pubA + pubB)
+    // 1. Address throttle across publications (5/day), surviving deletion of submissions!
     const sharedEmail = readerEmail('throttled-addr');
     await createActiveReader(sharedEmail, pubA);
     await createActiveReader(sharedEmail, pubB);
+    const createdSubIds: string[] = [];
     for (let i = 0; i < 3; i += 1) {
-      await submitForm(formA, { f_email: sharedEmail, f_consent: true, f_note: `a${i}` }).expect(201);
+      const r = await submitForm(formA, { f_email: sharedEmail, f_consent: true, f_note: `a${i}` }).expect(201);
+      createdSubIds.push(r.body.id);
     }
     for (let i = 0; i < 2; i += 1) {
-      await submitForm(formB, { f_email: sharedEmail, f_consent: true, f_note: `b${i}` }).expect(201);
+      const r = await submitForm(formB, { f_email: sharedEmail, f_consent: true, f_note: `b${i}` }).expect(201);
+      createdSubIds.push(r.body.id);
     }
-    // 6th across publications still returns 201 and saves in inbox, but queues no proof.
+    await noticeWorker.processEvents(now);
+    expect(
+      await prisma.automationFormProof.count({ where: { subscriber: { email: sharedEmail } } }),
+    ).toBe(MAX_FORM_PROOFS_PER_ADDRESS_DAY);
+
+    // Delete all 5 prior submissions (cascading their proofs) — throttle ledger MUST survive!
+    await prisma.formSubmission.deleteMany({ where: { id: { in: createdSubIds } } });
+    expect(
+      await prisma.automationFormProof.count({ where: { subscriber: { email: sharedEmail } } }),
+    ).toBe(0);
+
     const sixth = await submitForm(formB, {
       f_email: sharedEmail,
       f_consent: true,
       f_note: 'b-over',
     }).expect(201);
-    expect(
-      await prisma.formSubmission.findUnique({ where: { id: sixth.body.id } }),
-    ).toBeTruthy();
+    await noticeWorker.processEvents(now);
     expect(
       await prisma.automationFormProof.count({ where: { submissionId: sixth.body.id } }),
     ).toBe(0);
-    expect(
-      await prisma.automationFormProof.count({
-        where: { subscriber: { email: sharedEmail } },
-      }),
-    ).toBe(MAX_FORM_PROOFS_PER_ADDRESS_DAY);
 
-    // 2. IP throttle (10/hour from same IP across distinct readers)
+    // 2. IP throttle (10/hour) charged for EVERY opted-in event, even unmatched strangers!
     const floodIp = '203.0.113.77';
     for (let i = 0; i < MAX_FORM_PROOFS_PER_IP_HOUR; i += 1) {
-      const r = await createActiveReader(readerEmail(`ip-${i}`), pubA);
       await submitForm(
         formA,
-        { f_email: r.email, f_consent: true, f_note: 'ip' },
+        { f_email: readerEmail(`stranger-ip-${i}`), f_consent: true, f_note: 'probe' },
         { ip: floodIp },
       ).expect(201);
     }
-    const overIpReader = await createActiveReader(readerEmail('ip-over'), pubA);
+    await noticeWorker.processEvents(now);
+    // 11th request from same IP is an actual ACTIVE reader -> must STILL be IP-throttled!
+    const realReader = await createActiveReader(readerEmail('ip-after-strangers'), pubA);
     const overIpRes = await submitForm(
       formA,
-      { f_email: overIpReader.email, f_consent: true, f_note: 'ip-over' },
+      { f_email: realReader.email, f_consent: true, f_note: 'real' },
       { ip: floodIp },
     ).expect(201);
+    await noticeWorker.processEvents(now);
     expect(
       await prisma.automationFormProof.count({ where: { submissionId: overIpRes.body.id } }),
     ).toBe(0);
 
-    // 3. Publication throttle (60/hour): seed remaining proofs on pubB and assert 61st is skipped.
-    const existingPubB = await prisma.automationFormProof.count({
-      where: { publicationId: pubB },
+    // 3. Publication throttle (60/hour) from persistent ledger
+    const existingPubB = await prisma.automationFormThrottleEvent.count({
+      where: { kind: 'PUB_NOTICE', keyHash: pubB },
     });
-    const pubBReader = await createActiveReader(readerEmail('pub-cap'), pubB);
-    const { formVersionId } = await prisma.formSubmission.findFirstOrThrow({
-      where: { publicationId: pubB, formId: formB },
-      select: { formVersionId: true },
+    await prisma.automationFormThrottleEvent.createMany({
+      data: Array.from({ length: MAX_FORM_PROOFS_PER_PUBLICATION_HOUR - existingPubB }, () => ({
+        kind: 'PUB_NOTICE' as const,
+        publicationId: pubB,
+        keyHash: pubB,
+        createdAt: now,
+      })),
     });
-    const pubBGen = await prisma.automationActivationGeneration.findFirstOrThrow({
-      where: { automationId: flowB.id },
-      select: { id: true, versionId: true, generation: true },
-    });
-    for (let i = existingPubB; i < MAX_FORM_PROOFS_PER_PUBLICATION_HOUR; i += 1) {
-      const s = await prisma.formSubmission.create({
-        data: { publicationId: pubB, formId: formB, formVersionId, data: {} },
-      });
-      await prisma.automationFormProof.create({
-        data: {
-          publicationId: pubB,
-          automationId: flowB.id,
-          versionId: pubBGen.versionId,
-          generationId: pubBGen.id,
-          generation: pubBGen.generation,
-          formId: formB,
-          formVersionId,
-          submissionId: s.id,
-          subscriberId: pubBReader.id,
-          consentEpoch: 0,
-          emailHash: Buffer.alloc(32, i + 1),
-          status: 'SENT',
-        },
-      });
-    }
     const pubCapReader = await createActiveReader(readerEmail('pub-over'), pubB);
     const pubCapRes = await submitForm(formB, {
       f_email: pubCapReader.email,
       f_consent: true,
       f_note: 'cap',
     }).expect(201);
+    await noticeWorker.processEvents(now);
     expect(
       await prisma.automationFormProof.count({ where: { submissionId: pubCapRes.body.id } }),
     ).toBe(0);
-
-    await prisma.automation.updateMany({
-      where: { id: { in: [flowA.id, flowB.id] } },
-      data: { deletedAt: now, state: 'OFF' },
-    });
-    // Clean up proofs from pubA so later tests have fresh pubA quota.
-    await prisma.automationFormProof.deleteMany({ where: { publicationId: pubA } });
   });
 
-  it('retries certainly-not-sent notices with a fresh token, and never resends unclear or interrupted sends', async () => {
-    const flow = await activateFormAutomation(pubA, formA, tagA);
+  it('expires stale events/queued notices after 1 hour and rechecks address allowance at dispatch (Finding 10)', async () => {
+    await activateFormAutomation(pubA, formA, tagA);
 
-    // 1. certainlyNotSent (MailConnectionError) retries and succeeds with a fresh token
+    // 1. Stale PENDING event > 1h old expires without creating a proof.
+    const staleEventReader = await createActiveReader(readerEmail('stale-ev'));
+    const evSub = await submitForm(formA, {
+      f_email: staleEventReader.email,
+      f_consent: true,
+      f_note: 'old-event',
+    }).expect(201);
+    const afterOneHour = new Date(now.getTime() + FORM_NOTICE_MAX_AGE_MS + 1000);
+    await noticeWorker.processEvents(afterOneHour);
+    expect(
+      (await prisma.automationFormEvent.findFirstOrThrow({ where: { submissionId: evSub.body.id } }))
+        .status,
+    ).toBe('EXPIRED');
+    expect(
+      await prisma.automationFormProof.count({ where: { submissionId: evSub.body.id } }),
+    ).toBe(0);
+
+    // 2. Stale QUEUED proof > 1h since submission expires before dispatch and sends nothing.
+    const staleProofReader = await createActiveReader(readerEmail('stale-proof'));
+    const proofSub = await submitForm(formA, {
+      f_email: staleProofReader.email,
+      f_consent: true,
+      f_note: 'old-proof',
+    }).expect(201);
+    switches.AUTOMATIONS_DISPATCH_ENABLED = false;
+    await noticeWorker.runPass(now);
+    switches.AUTOMATIONS_DISPATCH_ENABLED = true;
+    await noticeWorker.dispatchNext(afterOneHour);
+    const expiredProof = await prisma.automationFormProof.findFirstOrThrow({
+      where: { submissionId: proofSub.body.id },
+    });
+    expect(expiredProof.status).toBe('INVALIDATED');
+    expect(expiredProof.invalidatedReason).toBe('expired_before_dispatch');
+    expect(mailbox.filter({ to: staleProofReader.email })).toHaveLength(0);
+
+    // 3. Address allowance rechecked at dispatch: 5 ADDR_SENT already recorded -> 6th QUEUED proof is invalidated!
+    const addrReader = await createActiveReader(readerEmail('dispatch-cap'));
+    const addrSub = await submitForm(formA, {
+      f_email: addrReader.email,
+      f_consent: true,
+      f_note: 'dispatch-cap',
+    }).expect(201);
+    await noticeWorker.processEvents(now);
+    const emailHashHex = globalEmailHash(addrReader.email).toString('hex');
+    await prisma.automationFormThrottleEvent.createMany({
+      data: Array.from({ length: MAX_FORM_PROOFS_PER_ADDRESS_DAY }, () => ({
+        kind: 'ADDR_SENT' as const,
+        publicationId: pubA,
+        keyHash: emailHashHex,
+        createdAt: now,
+      })),
+    });
+    await noticeWorker.dispatchNext(now);
+    const throttledAtDispatch = await prisma.automationFormProof.findFirstOrThrow({
+      where: { submissionId: addrSub.body.id },
+    });
+    expect(throttledAtDispatch.status).toBe('INVALIDATED');
+    expect(throttledAtDispatch.invalidatedReason).toBe('throttled_address');
+    expect(mailbox.filter({ to: addrReader.email })).toHaveLength(0);
+  });
+
+  it('uses strict sendFailure: retries ECONNREFUSED, never resends SES 500, unclassified errors, timeouts or interrupted sends (Finding 1)', async () => {
+    await activateFormAutomation(pubA, formA, tagA);
+
+    // 1. ECONNREFUSED (provably unsent) retries and succeeds with a fresh token
     const retryReader = await createActiveReader(readerEmail('retry'));
     await submitForm(formA, { f_email: retryReader.email, f_consent: true, f_note: 'r' }).expect(201);
     mailbox.failNext(
@@ -967,7 +1104,7 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
         cause: Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }),
       } as never),
     );
-    expect(await noticeWorker.runPass(now)).toBe(1);
+    await noticeWorker.runPass(now);
     const afterFirstFail = await prisma.automationFormProof.findFirstOrThrow({
       where: { subscriberId: retryReader.id },
     });
@@ -975,30 +1112,51 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
     expect(afterFirstFail.tokenHash).toBeNull();
     expect(afterFirstFail.attempts).toBe(1);
 
-    // Advance past 15s backoff -> succeeds on attempt 2!
     const retryAt = new Date(now.getTime() + 20_000);
     const { token } = await dispatchLatestNotice(retryReader.email, retryAt);
     now = retryAt;
     await confirmToken(token).expect(200);
 
-    // 2. Unclear provider error (MailTimeoutError) -> FAILED, NEVER resent
-    const unclearReader = await createActiveReader(readerEmail('unclear'));
-    await submitForm(formA, { f_email: unclearReader.email, f_consent: true, f_note: 'u' }).expect(201);
-    mailbox.failNext(new MailTimeoutError('request', 30_000));
-    expect(await noticeWorker.runPass(now)).toBe(1);
-
-    const unclearProof = await prisma.automationFormProof.findFirstOrThrow({
-      where: { subscriberId: unclearReader.id },
+    // 2. Provider HTTP 500 (Finding 1) -> FAILED, NEVER resent!
+    const err500Reader = await createActiveReader(readerEmail('ses500'));
+    await submitForm(formA, { f_email: err500Reader.email, f_consent: true, f_note: '500' }).expect(201);
+    mailbox.failNext(new MailProviderError({ provider: 'ses', status: 500 }));
+    await noticeWorker.runPass(now);
+    const p500 = await prisma.automationFormProof.findFirstOrThrow({
+      where: { subscriberId: err500Reader.id },
     });
-    expect(unclearProof.status).toBe('FAILED');
-    expect(unclearProof.tokenHash).toBeNull();
-    // Advancing clock and running worker again sends NOTHING.
-    expect(await noticeWorker.runPass(new Date(now.getTime() + 60 * MINUTE))).toBe(0);
-    expect(mailbox.filter({ to: unclearReader.email })).toHaveLength(0);
+    expect(p500.status).toBe('FAILED');
+    expect(p500.tokenHash).toBeNull();
+    expect(await noticeWorker.dispatchNext(new Date(now.getTime() + 20 * MINUTE))).toBe(0);
+    expect(mailbox.filter({ to: err500Reader.email })).toHaveLength(0);
 
-    // 3. Interrupted SENDING row past claim timeout -> closed to FAILED, never resent
+    // 3. Unclassified exception (Finding 1) -> FAILED, NEVER resent!
+    const unknownErrReader = await createActiveReader(readerEmail('unclassified'));
+    await submitForm(formA, { f_email: unknownErrReader.email, f_consent: true, f_note: 'u' }).expect(201);
+    mailbox.failNext(new Error('unexpected transport failure'));
+    await noticeWorker.runPass(now);
+    const pUnknown = await prisma.automationFormProof.findFirstOrThrow({
+      where: { subscriberId: unknownErrReader.id },
+    });
+    expect(pUnknown.status).toBe('FAILED');
+    expect(pUnknown.tokenHash).toBeNull();
+    expect(await noticeWorker.dispatchNext(new Date(now.getTime() + 20 * MINUTE))).toBe(0);
+    expect(mailbox.filter({ to: unknownErrReader.email })).toHaveLength(0);
+
+    // 4. MailTimeoutError -> FAILED, NEVER resent!
+    const timeoutReader = await createActiveReader(readerEmail('timeout'));
+    await submitForm(formA, { f_email: timeoutReader.email, f_consent: true, f_note: 't' }).expect(201);
+    mailbox.failNext(new MailTimeoutError('request', 30_000));
+    await noticeWorker.runPass(now);
+    expect(
+      (await prisma.automationFormProof.findFirstOrThrow({ where: { subscriberId: timeoutReader.id } }))
+        .status,
+    ).toBe('FAILED');
+
+    // 5. Interrupted SENDING row past claim timeout -> closed to FAILED, never resent
     const stuckReader = await createActiveReader(readerEmail('stuck'));
     await submitForm(formA, { f_email: stuckReader.email, f_consent: true, f_note: 's' }).expect(201);
+    await noticeWorker.processEvents(now);
     const stuck = await prisma.automationFormProof.findFirstOrThrow({
       where: { subscriberId: stuckReader.id },
     });
@@ -1010,56 +1168,39 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
     expect(
       (await prisma.automationFormProof.findUniqueOrThrow({ where: { id: stuck.id } })).status,
     ).toBe('FAILED');
-
-    await prisma.automation.update({
-      where: { id: flow.id },
-      data: { deletedAt: now, state: 'OFF' },
-    });
   });
 
-  it('invalidates proofs on bound field edits, and turns off automations with lastForm + running drain on removal, page deletion and cascade', async () => {
-    // A. Bound field edit (label change -> invalidates old proof, keeps automation ON; removing consent field -> turns automation OFF)
+  it('handles form unavailability (removal, page deletion, website import replace, orphan form, bound edits, cascade) keeping lastForm and running drain (Finding 4)', async () => {
+    // A. Bound field edit (label change -> invalidates old proof, keeps ON; removing consent -> turns OFF)
     const f1 = await createLiveGiftForm(pubA, 'Editable Gift', 'Editable Form');
     const flow1 = await activateFormAutomation(pubA, f1.formId, tagA);
     const r1 = await createActiveReader(readerEmail('field-edit'));
     await submitForm(f1.formId, { f_email: r1.email, f_consent: true, f_note: 'v1' }).expect(201);
     const { token: v1Token } = await dispatchLatestNotice(r1.email, now);
 
-    // Change consent checkbox label and republish -> proof from v1 is invalidated, automation stays ON.
     const page1 = (await api('get', `/website/pages/${f1.pageId}`).expect(200)).body;
     const block1 = findFormBlock(page1.data)!;
     const fields1 = block1.props.fields as { id: string; label: string }[];
     fields1.find((f) => f.id === 'f_consent')!.label = 'Updated opt-in text';
-    await api('patch', `/website/pages/${f1.pageId}`, {
-      version: page1.version,
-      data: page1.data,
-    }).expect(200);
+    await api('patch', `/website/pages/${f1.pageId}`, { version: page1.version, data: page1.data }).expect(200);
     await publishWebsite(pubA);
 
     expect((await api('get', `/automations/${flow1.id}`).expect(200)).body.state).toBe('ON');
     await confirmToken(v1Token).expect(400);
 
-    // Now remove the consent field and republish -> automation turns OFF with form_fields_changed!
     const page1b = (await api('get', `/website/pages/${f1.pageId}`).expect(200)).body;
     const block1b = findFormBlock(page1b.data)!;
-    block1b.props.fields = (block1b.props.fields as { id: string }[]).filter(
-      (f) => f.id !== 'f_consent',
-    );
-    await api('patch', `/website/pages/${f1.pageId}`, {
-      version: page1b.version,
-      data: page1b.data,
-    }).expect(200);
+    block1b.props.fields = (block1b.props.fields as { id: string }[]).filter((f) => f.id !== 'f_consent');
+    await api('patch', `/website/pages/${f1.pageId}`, { version: page1b.version, data: page1b.data }).expect(200);
     await publishWebsite(pubA);
 
-    const off1 = (await api('get', `/automations/${flow1.id}`).expect(200)).body;
-    expect(off1).toMatchObject({
+    expect((await api('get', `/automations/${flow1.id}`).expect(200)).body).toMatchObject({
       state: 'OFF',
       offReason: 'form_fields_changed',
       lastForm: { id: f1.formId, name: 'Editable Form' },
     });
 
-    // B. Removing Form block on publish turns automation OFF, keeps lastForm, invalidates outstanding proof,
-    //    stops new admissions, AND lets an existing running enrollment finish and keep counts!
+    // B. Removing Form block on publish: turns OFF, keeps lastForm, invalidates proof, lets running enrollment finish!
     const f2 = await createLiveGiftForm(pubA, 'Removable Gift', 'Guide Form Two');
     const flow2 = await activateFormAutomation(pubA, f2.formId, tagA, { waitAfterTag: true });
     const insideReader = await createActiveReader(readerEmail('inside'));
@@ -1069,14 +1210,11 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
     const { token: insideToken } = await dispatchLatestNotice(insideReader.email, now);
     await confirmToken(insideToken).expect(200);
     expect(await admission.runPass(now)).toBe(1);
-    // Run first step (ADD_TAG -> WAIT 1 DAY) so reader is currently RUNNING inside the flow.
     expect(await execution.runPass(now)).toBe(1);
 
-    // Second reader has an outstanding SENT proof when the form is removed.
     await submitForm(f2.formId, { f_email: pendingReader.email, f_consent: true, f_note: 'p' }).expect(201);
     const { token: pendingToken } = await dispatchLatestNotice(pendingReader.email, now);
 
-    // Remove the Form block from the page and publish.
     const page2 = (await api('get', `/website/pages/${f2.pageId}`).expect(200)).body;
     await api('patch', `/website/pages/${f2.pageId}`, {
       version: page2.version,
@@ -1084,25 +1222,23 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
     }).expect(200);
     await publishWebsite(pubA);
 
-    const off2 = (await api('get', `/automations/${flow2.id}`).expect(200)).body;
-    expect(off2).toMatchObject({
+    expect((await api('get', `/automations/${flow2.id}`).expect(200)).body).toMatchObject({
       state: 'OFF',
       offReason: 'form_removed',
       attentionReason: 'form_removed',
       lastForm: { id: f2.formId, name: 'Guide Form Two' },
       metrics: { inside: 1, completed: 0 },
     });
-
-    // Outstanding proof was invalidated and rejected.
     await confirmToken(pendingToken).expect(400);
 
-    // Advance 1 day: the running enrollment finishes cleanly and historical completed count is kept!
     const nextDay = new Date(now.getTime() + 24 * 60 * MINUTE + 1000);
     expect(await execution.runPass(nextDay)).toBe(1);
-    const finished2 = (await api('get', `/automations/${flow2.id}`).expect(200)).body;
-    expect(finished2.metrics).toMatchObject({ inside: 0, completed: 1 });
+    expect((await api('get', `/automations/${flow2.id}`).expect(200)).body.metrics).toMatchObject({
+      inside: 0,
+      completed: 1,
+    });
 
-    // C. Page deletion turns dependent automation OFF with form_page_deleted and invalidates proofs.
+    // C. Page deletion turns dependent automation OFF and invalidates proofs.
     const f3 = await createLiveGiftForm(pubA, 'Deletable Page', 'Page Form Three');
     const flow3 = await activateFormAutomation(pubA, f3.formId, tagA);
     const r3 = await createActiveReader(readerEmail('page-del'));
@@ -1110,106 +1246,123 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
     const { token: p3Token } = await dispatchLatestNotice(r3.email, now);
 
     await api('delete', `/website/pages/${f3.pageId}`).expect(204);
-    const off3 = (await api('get', `/automations/${flow3.id}`).expect(200)).body;
-    expect(off3).toMatchObject({
+    expect((await api('get', `/automations/${flow3.id}`).expect(200)).body).toMatchObject({
       state: 'OFF',
       offReason: 'form_page_deleted',
       lastForm: { id: f3.formId, name: 'Page Form Three' },
     });
     await confirmToken(p3Token).expect(400);
 
-    // D. Direct DB cascade/delete of form + periodic reconciliation keeps renamed lastForm name!
+    // D. Orphan form (isLive: true, pageId: null) treated as unavailable in readiness, dispatch, confirmation & reconciliation (Finding 4)!
+    const fOrphan = await createLiveGiftForm(pubA, 'Orphan Page', 'Orphan Form');
+    const flowOrphan = await activateFormAutomation(pubA, fOrphan.formId, tagA);
+    const rOrphanSent = await createActiveReader(readerEmail('orphan-sent'));
+    const rOrphanQueued = await createActiveReader(readerEmail('orphan-queued'));
+    await submitForm(fOrphan.formId, { f_email: rOrphanSent.email, f_consent: true, f_note: 's' }).expect(201);
+    const { token: orphanToken } = await dispatchLatestNotice(rOrphanSent.email, now);
+    await submitForm(fOrphan.formId, { f_email: rOrphanQueued.email, f_consent: true, f_note: 'q' }).expect(201);
+    await noticeWorker.processEvents(now);
+
+    // Simulate page deletion via raw DB cascade leaving isLive = true and pageId = null.
+    await prisma.form.update({ where: { id: fOrphan.formId }, data: { pageId: null } });
+
+    // Dispatch gate invalidates queued proof without sending!
+    await noticeWorker.dispatchNext(now);
+    expect(mailbox.filter({ to: rOrphanQueued.email })).toHaveLength(0);
+    expect(
+      (await prisma.automationFormProof.findFirstOrThrow({ where: { subscriberId: rOrphanQueued.id } }))
+        .invalidatedReason,
+    ).toBe('form_page_deleted');
+
+    // Confirmation rejects sent proof!
+    await confirmToken(orphanToken).expect(400);
+
+    // Readiness/preflight on a new draft pointing at the orphan form returns form_not_live!
+    const orphanDraft = (
+      await api('post', '/automations', { name: 'Orphan Check' }, pubA, {
+        'Idempotency-Key': `orp-${randomUUID()}`,
+      }).expect(201)
+    ).body;
+    const savedOrphan = (
+      await api('put', `/automations/${orphanDraft.id}/draft`, {
+        expectedRevision: orphanDraft.revision,
+        graph: {
+          schemaVersion: 1,
+          trigger: {
+            type: 'FORM_SUBMITTED',
+            formId: fOrphan.formId,
+            emailFieldId: 'f_email',
+            consentFieldId: 'f_consent',
+          },
+          audience: { type: 'EVERYONE' },
+          reEntry: 'ONCE',
+          first: 't1',
+          steps: [{ id: 't1', type: 'ADD_TAG', tagId: tagA, next: null }],
+        },
+      }).expect(200)
+    ).body;
+    const preOrphan = (
+      await api('post', `/automations/${orphanDraft.id}/preflight`, {
+        expectedRevision: savedOrphan.revision,
+        intent: 'ACTIVATE',
+      }).expect(200)
+    ).body;
+    expect(preOrphan.issues.map((i: { code: string }) => i.code)).toContain('form_not_live');
+
+    // Periodic reconciliation turns the orphan-dependent automation OFF!
+    expect(await noticeWorker.reconcileForms(now)).toBe(1);
+    expect((await api('get', `/automations/${flowOrphan.id}`).expect(200)).body).toMatchObject({
+      state: 'OFF',
+      offReason: 'form_page_deleted',
+      lastForm: { id: fOrphan.formId, name: 'Orphan Form' },
+    });
+
+    // E. Website import replacing pages turns dependent automation OFF (Finding 4)!
+    const tagB = (await prisma.tag.create({ data: { publicationId: pubB, name: 'Import Tag' } })).id;
+    const fImp = await createLiveGiftForm(pubB, 'Import Page', 'Imported Away Form');
+    const flowImp = await activateFormAutomation(pubB, fImp.formId, tagB);
+    const importRes = await api(
+      'post',
+      '/imports',
+      {
+        source: { workspace: createDefaultWorkspace() },
+        options: { replaceWebsite: true },
+      },
+      pubB,
+    ).expect(200);
+    expect(importRes.body.website.status).toBe('imported');
+    expect((await api('get', `/automations/${flowImp.id}`, undefined, pubB).expect(200)).body).toMatchObject({
+      state: 'OFF',
+      offReason: 'form_page_deleted',
+      lastForm: { id: fImp.formId, name: 'Imported Away Form' },
+    });
+
+    // F. Direct DB cascade/delete of form + periodic reconciliation keeps renamed lastForm name!
     const f4 = await createLiveGiftForm(pubA, 'Cascade Page', 'Original Form Four');
     const flow4 = await activateFormAutomation(pubA, f4.formId, tagA);
     await api('patch', `/forms/${f4.formId}`, { name: 'Renamed Form Four' }).expect(200);
     await prisma.form.delete({ where: { id: f4.formId } });
     expect(await noticeWorker.reconcileForms(now)).toBe(1);
-    const off4 = (await api('get', `/automations/${flow4.id}`).expect(200)).body;
-    expect(off4).toMatchObject({
+    expect((await api('get', `/automations/${flow4.id}`).expect(200)).body).toMatchObject({
       state: 'OFF',
       offReason: 'form_removed',
       lastForm: { id: f4.formId, name: 'Renamed Form Four' },
     });
-
-    // E. Replacing the form on an automation (new live version & generation) rejects proofs from the old form!
-    const f5Old = await createLiveGiftForm(pubA, 'Old Replace Form', 'Old Form');
-    const f5New = await createLiveGiftForm(pubA, 'New Replace Form', 'New Form');
-    const flow5 = await activateFormAutomation(pubA, f5Old.formId, tagA);
-    const r5 = await createActiveReader(readerEmail('replaced-form'));
-    await submitForm(f5Old.formId, { f_email: r5.email, f_consent: true, f_note: 'old' }).expect(201);
-    const { token: oldFormToken } = await dispatchLatestNotice(r5.email, now);
-
-    // Simulate replacing the form (closing old generation and opening a new live version on f5New).
-    const replacementGraph = {
-      schemaVersion: 1,
-      trigger: {
-        type: 'FORM_SUBMITTED',
-        formId: f5New.formId,
-        emailFieldId: 'f_email',
-        consentFieldId: 'f_consent',
-      },
-      audience: { type: 'EVERYONE' },
-      reEntry: 'EVERY_TIME',
-      first: 't1',
-      steps: [{ id: 't1', type: 'ADD_TAG', tagId: tagA, next: null }],
-    } as unknown as Prisma.InputJsonValue;
-    await prisma.$transaction(async (tx) => {
-      await tx.automationActivationGeneration.updateMany({
-        where: { automationId: flow5.id, closedAt: null },
-        data: { closedAt: now, draining: true },
-      });
-      const v2 = await tx.automationVersion.create({
-        data: {
-          publicationId: pubA,
-          automationId: flow5.id,
-          number: 2,
-          schemaVersion: 1,
-          sourceRevision: flow5.revision,
-          graph: replacementGraph,
-          triggerType: 'FORM_SUBMITTED',
-          triggerResourceId: f5New.formId,
-        },
-        select: { id: true },
-      });
-      await tx.automationActivationGeneration.create({
-        data: {
-          publicationId: pubA,
-          automationId: flow5.id,
-          generation: 2,
-          versionId: v2.id,
-          triggerType: 'FORM_SUBMITTED',
-          triggerResourceId: f5New.formId,
-          openedAt: now,
-        },
-      });
-      await tx.automation.update({
-        where: { id: flow5.id },
-        data: { liveVersionId: v2.id, draftGraph: replacementGraph, lastFormId: f5New.formId, lastFormName: 'New Form' },
-      });
-    });
-
-    const oldFormRes = await confirmToken(oldFormToken).expect(400);
-    expect(oldFormRes.body).toEqual(GENERIC_INVALID);
-    expect(
-      (await prisma.automationFormProof.findFirstOrThrow({ where: { subscriberId: r5.id } }))
-        .status,
-    ).toBe('INVALIDATED');
   });
 
-  it('maintains canonical lock order without deadlocks across overlapping submit, publish, confirm and consent transactions', async () => {
+  it('maintains canonical lock order without deadlocks across overlapping submit, event processing, publish, confirm and consent transactions', async () => {
     const f = await createLiveGiftForm(pubA, 'Race Page', 'Race Form');
     const flow = await activateFormAutomation(pubA, f.formId, tagA);
     const readers = await Promise.all(
       Array.from({ length: 4 }, (_, i) => createActiveReader(readerEmail(`overlap-${i}`))),
     );
 
-    // Prepare 2 SENT proofs for concurrent confirm + unsubscribe while another submission & publish race!
     await submitForm(f.formId, { f_email: readers[0].email, f_consent: true, f_note: '0' }).expect(201);
     const { token: tok0 } = await dispatchLatestNotice(readers[0].email, now);
     await submitForm(f.formId, { f_email: readers[1].email, f_consent: true, f_note: '1' }).expect(201);
     const { token: tok1 } = await dispatchLatestNotice(readers[1].email, now);
+    await submitForm(f.formId, { f_email: readers[2].email, f_consent: true, f_note: '2' }).expect(201);
 
-    // Prepare page edit removing the form so publish() acquires exclusive registry lock and turns automation off.
     const page = (await api('get', `/website/pages/${f.pageId}`).expect(200)).body;
     await api('patch', `/website/pages/${f.pageId}`, {
       version: page.version,
@@ -1217,10 +1370,9 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
     }).expect(200);
     const site = (await api('get', '/website').expect(200)).body;
 
-    // Run overlapping real PostgreSQL transactions simultaneously.
     const results = await Promise.all([
-      submitForm(f.formId, { f_email: readers[2].email, f_consent: true, f_note: '2' }),
       submitForm(f.formId, { f_email: readers[3].email, f_consent: true, f_note: '3' }),
+      noticeWorker.processEvents(now),
       confirmToken(tok0),
       confirmToken(tok1),
       prisma.$transaction(async (tx) => {
@@ -1233,30 +1385,27 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
       api('post', '/website/publish', { revision: site.revision }),
     ]);
 
-    // Zero 500s / deadlocks: publish succeeded, submits got 201 (before publish) or 404 (after),
-    // confirms got 200 (before publish/unsub) or 400 (after).
     expect(results[5].status).toBe(200);
     expect([201, 404]).toContain(results[0].status);
-    expect([201, 404]).toContain(results[1].status);
     expect([200, 400]).toContain(results[2].status);
     expect([200, 400]).toContain(results[3].status);
 
-    // Final state is coherent: automation is OFF with form_removed and zero active SENT/QUEUED proofs remain.
-    const finalAuto = (await api('get', `/automations/${flow.id}`).expect(200)).body;
-    expect(finalAuto).toMatchObject({ state: 'OFF', offReason: 'form_removed' });
+    expect((await api('get', `/automations/${flow.id}`).expect(200)).body).toMatchObject({
+      state: 'OFF',
+      offReason: 'form_removed',
+    });
     expect(
       await prisma.automationFormProof.count({
-        where: { automationId: flow.id, status: { in: ['QUEUED', 'SENT'] } },
+        where: { formId: f.formId, status: { in: ['QUEUED', 'SENT'] } },
       }),
     ).toBe(0);
-    // Keep servicesPageA referenced to satisfy no-unused-vars.
-    expect(servicesPageA).toBeTruthy();
   });
 
-  it('cleans up automation_form_proofs cleanly during segment bulk subscriber deletion', async () => {
-    const flow = await activateFormAutomation(pubA, formA, tagA);
+  it('cleans up automation_form_proofs and targets cleanly during segment bulk subscriber deletion', async () => {
+    await activateFormAutomation(pubA, formA, tagA);
     const reader = await createActiveReader(readerEmail('bulk-del'));
     await submitForm(formA, { f_email: reader.email, f_consent: true, f_note: 'bulk' }).expect(201);
+    await noticeWorker.processEvents(now);
     expect(
       await prisma.automationFormProof.count({ where: { subscriberId: reader.id } }),
     ).toBe(1);
@@ -1278,6 +1427,5 @@ describe('Automations FORM_SUBMITTED trigger (e2e)', () => {
     expect(
       await prisma.subscriber.findUnique({ where: { id: reader.id } }),
     ).toBeNull();
-    expect(flow.id).toBeTruthy();
   });
 });

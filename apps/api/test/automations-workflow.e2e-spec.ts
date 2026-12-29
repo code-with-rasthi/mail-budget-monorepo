@@ -112,10 +112,23 @@ describe('Automations milestone 1: catalog, options & tenant references (e2e)', 
         create: { publicationId },
         update: {},
       });
+      const page = await prisma.websitePage.create({
+        data: {
+          websiteId: website.id,
+          type: 'PAGE',
+          path: `/${blockId}`,
+          title: name,
+          draft: {},
+          schemaVersion: 1,
+          position: 1,
+        },
+        select: { id: true },
+      });
       const form = await prisma.form.create({
         data: {
           publicationId,
           websiteId: website.id,
+          pageId: page.id,
           blockId,
           name,
           isLive: opts.isLive ?? true,
