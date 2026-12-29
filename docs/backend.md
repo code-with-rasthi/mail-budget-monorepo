@@ -289,6 +289,8 @@ Email workflows. What exists so far: the catalog, drafts, their emails, copies, 
 | `GET` and `PUT /:id/emails/:stepId`                         | `publication.update`              | One email: save a `design`, or only `subject` and `preheader`                |
 | `POST /:id/emails/:stepId/copy`                             | `publication.update`              | Fill the step from `source: { type, id }`. Needs `Idempotency-Key`           |
 | `POST /:id/preflight`                                       | `publication.update`              | Check a draft before turning it on: `expectedRevision`, `intent`             |
+| `POST /:id/tests`                                           | `publication.update` (`+ posts.publish` for other addresses) | Email a test of the draft (202). Needs `Idempotency-Key` |
+| `GET /:id/tests/:runId`                                     | `publication.update` (requester only) | Progress of a test, due times and why an email wasn't sent              |
 | `POST /:id/activate`                                        | `publication.update` + `posts.publish` | Turn a ready automation on (`FUTURE` → 200, `INCLUDE_LAST_30_DAYS` → 202). Needs `Idempotency-Key` |
 | `POST /:id/turn-off`                                        | `publication.update` + `posts.publish` | Turn off (`FINISH` or `STOP`). Returns inside count, estimate (if predictable) and 30 s undo token. Needs `Idempotency-Key` |
 | `DELETE /:id`                                               | `publication.update` (`+ posts.publish` when `ON`) | Soft-delete with `If-Match` revision, fence active runs like `STOP`, return 30 s undo token. Needs `Idempotency-Key` |
@@ -533,6 +535,39 @@ All three commands use `runCommand` (idempotent per actor, publication, operatio
 - **Reactivating after `OFF`** uses the normal preflight and activation flow. Any prior pending `STOP` undo window is finalized immediately under lock so old stopped runs can never resume. `INCLUDE_LAST_30_DAYS` preflight and backfill freeze exclude readers who already entered the automation under the same history and overlap rules as admission. Draining runs from an earlier `FINISH` continue unaffected, and `ONCE` / overlap rules still apply across generations.
 
 Errors: `400 validation_failed` / `idempotency_key_required`, `403 forbidden`, `404 automation_not_found` / `undo_not_found`, `409 not_on` / `already_off` / `version_conflict` / `busy` / `idempotency_mismatch` / `undo_expired` / `undo_already_used` / `undo_conflict`.
+
+### Test emails
+
+`POST /:id/tests` emails the saved draft, whether the automation is on or not. `AutomationTestsService` does all of it, in `automation_test_runs` and `automation_test_messages`.
+
+```json
+{ "expectedRevision": 12, "to": ["you@example.com", "friend@example.com"], "timing": "REAL_WAITS" }
+```
+
+```json
+{ "testRunId": "01900000-0000-7000-8000-000000000020", "messageCount": 6, "estimatedLastSendAt": "2026-05-09T10:00:00.000Z" }
+```
+
+- **Addresses:** one to five different ones. Your own only gets a test when it is in the list. With other people's, `posts.publish` is needed too. Your own test has your first name, the others the greeting without a name, also when the address is a reader's.
+- **Timing:** `NOW` skips the waits. `REAL_WAITS` plans all emails when the test starts, with the engine's `computeWaitDueAt` and the publication's time zone. Each written email goes out once, in path order (yes before no). Checks aren't answered: an email after one is timed along its own path, and an email that several paths lead to along the first of them.
+- **Content** is frozen: later edits don't change a test. Name, logo and mailing address are those of the moment an email is sent.
+- **Not ready:** 422 `email_not_ready` with `details.issues` (`code`, `stepId`, `path`, `message`), from the same checks as preflight but only what they say about emails. An unfinished trigger, audience, check or tag doesn't matter. 422 `no_emails` without an email step.
+- **Limits** are those of post tests, which they share (`src/email/test-emails.ts`): to other people at most 30 an hour for a publication and 20 a day for an address, never to a blocked address. The whole plan has to fit when it starts (429 `too_many_tests`, 409 `address_blocked`), and every email is checked and counted again when it goes out. One that doesn't fit then fails, and the rest goes on.
+- **Sending** uses the newsletters' sender, pace and transport, `[Test]` in the subject and an unsubscribe link that does nothing. As with post tests, `AUTOMATIONS_DISPATCH_ENABLED` and a paused plan don't stop it. An email is handed to the provider at most once. Only what goes wrong before that, such as the web app restarting, is tried again: every minute, ten times.
+- **Separate from readers:** no run, tag, trigger, count or statistic, and no `automation_delivery` tag. Events about a test match nothing and are dropped.
+- **Stops:** deleting the automation cancels what is waiting, and undo doesn't bring it back. Someone who leaves the team takes their tests with them. For a changed role or a deleted publication the test is cancelled when its next email is due. Turning the automation off changes nothing.
+
+`GET /:id/tests/:runId` answers only the person who started it; everyone else gets 404 `test_not_found`. It has `finished`, the counts `sent`, `waiting` and `notSent`, and `messages` with `stepId`, `subject`, `to`, `dueAt`, `sentAt`, `state` and `failure`:
+
+| `state`             | `failure.code`                                                                                 |
+| ------------------- | ---------------------------------------------------------------------------------------------- |
+| `QUEUED`, `SENDING` | `null`                                                                                         |
+| `ACCEPTED`          | `null`: the provider took it                                                                   |
+| `FAILED`            | `too_many_tests`, `address_blocked`, `cannot_render`, `not_prepared`, `send_failed`: not sent   |
+| `UNKNOWN`           | `send_unknown`: it may have been sent, so it isn't sent again                                  |
+| `CANCELED`          | `automation_deleted`, `access_lost`                                                            |
+
+A test is deleted seven days after it finished. Other errors: `400 validation_failed` / `idempotency_key_required`, `404 automation_not_found`, `409 version_conflict` / `idempotency_mismatch`, `503 email_unavailable`.
 
 ## External sharing references
 
