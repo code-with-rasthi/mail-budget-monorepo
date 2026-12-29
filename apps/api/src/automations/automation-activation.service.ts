@@ -675,7 +675,7 @@ export class AutomationActivationService {
   /**
    * Locks publication-scoped mutable dependencies read by confirmation and readiness with
    * NOWAIT in canonical order. Account billing/plan limits are intentionally not locked
-   * (they can change after activation and the milestone 4 sender rechecks emailsPaused
+   * (they can change after activation and the sender rechecks emailsPaused
    * before every send). Implicit row locks (subscriber FK checks during backfill insert
    * and queued welcome updates under REPLACE) are bounded by `SET LOCAL lock_timeout`.
    */

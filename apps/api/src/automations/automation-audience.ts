@@ -271,7 +271,7 @@ export async function insertRecentBackfillMembers(
 
 /**
  * Completes a PENDING/PROCESSING automation batch once no PENDING members remain.
- * Shared by milestone 4's chunked admission worker and mirrors the `AFTER DELETE` trigger
+ * Shared by the admission worker and mirrors the `AFTER DELETE` trigger
  * on `automation_batch_members`.
  *
  * Canonical lock order:
