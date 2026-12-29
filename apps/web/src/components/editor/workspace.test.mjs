@@ -2956,3 +2956,26 @@ test("wider screens keep the settings beside the canvas and their own side panel
   assert.deepEqual(openPanels(false, "none", true), { side: true, settings: true });
   assert.deepEqual(openPanels(false, "settings", false), { side: false, settings: true });
 });
+
+
+test("Veeera saves independent editable copies of its archive and shared parts", async () => {
+  const { veeeraTemplate } = await import("../../puck/website/templates/veeera/template.ts");
+  const template = createTemplateRegistry([veeeraTemplate]).get("veeera");
+  const first = createWebsiteCopy(template, workspace().newsletter, "veeera-first");
+  const second = createWebsiteCopy(template, workspace().newsletter, "veeera-second");
+  assert.deepEqual(first.pages.map(({ path }) => path), ["/", "/newsletter", "/about", "/advertise", "/privacy", "/terms"]);
+  assert.ok(first.pages.every(({ data }) => data.content[0].props.part === "header" && data.content.at(-1).props.part === "footer"));
+  assert.ok(logoipsumNodes(first.parts.header).some(({ type }) => type === "Account"));
+  const menu = logoipsumNodes(first.parts.header).find(({ type }) => type === "Menu");
+  assert.equal(menu.props.items.find(({ label }) => label === "Contact").pageId, first.pages[3].id);
+  assert.equal(pageCssError(first.pages[1].data.root.props.customCss), undefined);
+  const archive = (site) => logoipsumNodes(site.pages[1].data).find(({ type }) => type === "Posts");
+  assert.equal(archive(first).props.layout, "archive-grid");
+  assert.equal(archive(first).props.dataSource, "shared-demo");
+  assert.equal(archive(first).props.archive.showSearch, true);
+  assert.equal(archive(first).props.archive.showLoadMore, true);
+  assert.notEqual(archive(first).props.id, archive(second).props.id);
+  archive(first).props.query.count = 6;
+  assert.equal(archive(second).props.query.count, 18);
+  assert.ok(logoipsumNodes(first.articleTemplate).some(({ type }) => type === "ArticleBody"));
+});

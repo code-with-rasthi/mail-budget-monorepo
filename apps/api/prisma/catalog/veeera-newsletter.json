@@ -1,0 +1,1201 @@
+{
+  "key": "veeera-newsletter",
+  "kind": "EMAIL",
+  "name": "Veeera Newsletter",
+  "description": "A navy masthead, three photo-led stories, quick notes, and a reader question.",
+  "design": {
+    "name": "Veeera Newsletter",
+    "body": {
+      "root": {
+        "props": {}
+      },
+      "content": [
+        {
+          "type": "BodyImage",
+          "props": {
+            "id": "veeera-lead",
+            "name": "A steel globe above a fountain under a cloudy sky",
+            "src": "/templates/veeera/issue-globe.jpg",
+            "alt": "A steel globe above a fountain under a cloudy sky",
+            "style": {
+              "color": "#536076",
+              "background": "transparent",
+              "lineHeight": 1.55,
+              "padding": 0,
+              "gap": 24,
+              "radius": 9,
+              "align": "left",
+              "fontSize": 16
+            }
+          }
+        },
+        {
+          "type": "BodyText",
+          "props": {
+            "id": "veeera-opening",
+            "name": "Issue text",
+            "html": "<p><strong>Good morning.</strong> This week is about looking twice: at the news, at the sea, and at the first ten minutes of your day.</p>",
+            "style": {
+              "color": "#536076",
+              "background": "transparent",
+              "lineHeight": 1.55,
+              "padding": 0,
+              "gap": 24,
+              "radius": 8,
+              "align": "left",
+              "fontSize": 16
+            }
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "veeera-contents",
+            "name": "In this issue",
+            "content": [
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "veeera-contents-label",
+                  "name": "Issue text",
+                  "html": "<strong>In this issue</strong>",
+                  "style": {
+                    "color": "#071824",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "left",
+                    "fontSize": 16
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "veeera-contents-list",
+                  "name": "Issue text",
+                  "html": "<ul><li>Stay curious, even when you think you know</li><li>What the ocean sounds like when ships slow down</li><li>The two-page morning</li></ul>",
+                  "style": {
+                    "color": "#536076",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "left",
+                    "fontSize": 16
+                  }
+                }
+              }
+            ],
+            "style": {
+              "color": "#536076",
+              "background": "#EBF1FA",
+              "lineHeight": 1.55,
+              "padding": 24,
+              "gap": 24,
+              "radius": 9,
+              "align": "left",
+              "fontSize": 16
+            }
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "veeera-library",
+            "name": "Stay curious, even when you think you know",
+            "content": [
+              {
+                "type": "BodyImage",
+                "props": {
+                  "id": "veeera-library-photo",
+                  "name": "A sunlit library with warm pendant lamps",
+                  "src": "/templates/veeera/library.jpg",
+                  "alt": "A sunlit library with warm pendant lamps",
+                  "style": {
+                    "color": "#536076",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 9,
+                    "align": "left",
+                    "fontSize": 16
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "veeera-library-category",
+                  "name": "Issue text",
+                  "html": "Perspectives",
+                  "style": {
+                    "color": "#0643A6",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "veeera-library-heading",
+                  "name": "Stay curious, even when you think you know",
+                  "html": "Stay curious, even when you think you know",
+                  "level": "h2",
+                  "style": {
+                    "color": "#071824",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "left",
+                    "fontSize": 24,
+                    "fontWeight": 700
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "veeera-library-copy-0",
+                  "name": "Issue text",
+                  "html": "<p>Most of us stop asking questions once we feel sure. The people who keep learning do one small thing differently: they treat a surprise as good news.</p>",
+                  "style": {
+                    "color": "#536076",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "left",
+                    "fontSize": 16
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "veeera-library-copy-1",
+                  "name": "Issue text",
+                  "html": "<p>Try it with something ordinary. Take a new route home, or ask a friend why they do their job the way they do.</p>",
+                  "style": {
+                    "color": "#536076",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "left",
+                    "fontSize": 16
+                  }
+                }
+              },
+              {
+                "type": "BodyButton",
+                "props": {
+                  "id": "veeera-library-link",
+                  "name": "Read the full story",
+                  "label": "Read the full story",
+                  "href": "",
+                  "style": {
+                    "color": "#536076",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 12,
+                    "gap": 24,
+                    "radius": 100,
+                    "align": "left",
+                    "fontSize": 14,
+                    "buttonFill": "#0643A6",
+                    "buttonTextColor": "#FFFFFF"
+                  }
+                }
+              }
+            ],
+            "style": {
+              "color": "#536076",
+              "background": "transparent",
+              "lineHeight": 1.55,
+              "padding": 0,
+              "gap": 14,
+              "radius": 8,
+              "align": "left",
+              "fontSize": 16,
+              "paddingTop": 24
+            }
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "veeera-ocean",
+            "name": "What the ocean sounds like when ships slow down",
+            "content": [
+              {
+                "type": "BodyImage",
+                "props": {
+                  "id": "veeera-ocean-photo",
+                  "name": "Blue ocean waves beneath a pale sky",
+                  "src": "/templates/veeera/ocean.jpg",
+                  "alt": "Blue ocean waves beneath a pale sky",
+                  "style": {
+                    "color": "#536076",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 9,
+                    "align": "left",
+                    "fontSize": 16
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "veeera-ocean-category",
+                  "name": "Issue text",
+                  "html": "Culture",
+                  "style": {
+                    "color": "#0643A6",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "veeera-ocean-heading",
+                  "name": "What the ocean sounds like when ships slow down",
+                  "html": "What the ocean sounds like when ships slow down",
+                  "level": "h2",
+                  "style": {
+                    "color": "#071824",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "left",
+                    "fontSize": 24,
+                    "fontWeight": 700
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "veeera-ocean-copy-0",
+                  "name": "Issue text",
+                  "html": "<p>Engines hum below the surface all day, and whales have to call over the noise. So a few shipping routes tried something simple: go a little slower. The water became quieter almost at once.</p>",
+                  "style": {
+                    "color": "#536076",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "left",
+                    "fontSize": 16
+                  }
+                }
+              },
+              {
+                "type": "BodyButton",
+                "props": {
+                  "id": "veeera-ocean-link",
+                  "name": "Read the full story",
+                  "label": "Read the full story",
+                  "href": "",
+                  "style": {
+                    "color": "#536076",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 12,
+                    "gap": 24,
+                    "radius": 100,
+                    "align": "left",
+                    "fontSize": 14,
+                    "buttonFill": "#0643A6",
+                    "buttonTextColor": "#FFFFFF"
+                  }
+                }
+              }
+            ],
+            "style": {
+              "color": "#536076",
+              "background": "transparent",
+              "lineHeight": 1.55,
+              "padding": 0,
+              "gap": 14,
+              "radius": 8,
+              "align": "left",
+              "fontSize": 16,
+              "paddingTop": 24
+            }
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "veeera-notebook",
+            "name": "The two-page morning",
+            "content": [
+              {
+                "type": "BodyImage",
+                "props": {
+                  "id": "veeera-notebook-photo",
+                  "name": "Hands writing in a notebook beside coffee and a croissant",
+                  "src": "/templates/veeera/notebook.jpg",
+                  "alt": "Hands writing in a notebook beside coffee and a croissant",
+                  "style": {
+                    "color": "#536076",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 9,
+                    "align": "left",
+                    "fontSize": 16
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "veeera-notebook-category",
+                  "name": "Issue text",
+                  "html": "Lifestyle",
+                  "style": {
+                    "color": "#0643A6",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "veeera-notebook-heading",
+                  "name": "The two-page morning",
+                  "html": "The two-page morning",
+                  "level": "h2",
+                  "style": {
+                    "color": "#071824",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "left",
+                    "fontSize": 24,
+                    "fontWeight": 700
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "veeera-notebook-copy-0",
+                  "name": "Issue text",
+                  "html": "<p>Before you open your phone, open a notebook. Fill one page with whatever is on your mind, and one with the three things that would make today a good one.</p>",
+                  "style": {
+                    "color": "#536076",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "left",
+                    "fontSize": 16
+                  }
+                }
+              },
+              {
+                "type": "BodyButton",
+                "props": {
+                  "id": "veeera-notebook-link",
+                  "name": "Read the full story",
+                  "label": "Read the full story",
+                  "href": "",
+                  "style": {
+                    "color": "#536076",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 12,
+                    "gap": 24,
+                    "radius": 100,
+                    "align": "left",
+                    "fontSize": 14,
+                    "buttonFill": "#0643A6",
+                    "buttonTextColor": "#FFFFFF"
+                  }
+                }
+              }
+            ],
+            "style": {
+              "color": "#536076",
+              "background": "transparent",
+              "lineHeight": 1.55,
+              "padding": 0,
+              "gap": 14,
+              "radius": 8,
+              "align": "left",
+              "fontSize": 16,
+              "paddingTop": 24
+            }
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "veeera-quick-notes",
+            "name": "Quick notes",
+            "content": [
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "veeera-notes-category",
+                  "name": "Issue text",
+                  "html": "In short",
+                  "style": {
+                    "color": "#0643A6",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "left",
+                    "fontSize": 14
+                  }
+                }
+              },
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "veeera-notes-heading",
+                  "name": "Quick notes",
+                  "html": "Quick notes",
+                  "level": "h2",
+                  "style": {
+                    "color": "#071824",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "left",
+                    "fontSize": 24,
+                    "fontWeight": 700
+                  }
+                }
+              },
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "veeera-notes-list",
+                  "name": "Issue text",
+                  "html": "<ul><li>Repair shops are busy. More people are fixing lamps, chairs and coats before buying new ones.</li><li>Libraries are staying open late. Friday evenings are now the busiest time in some towns.</li><li>Small gardens count. Even one flower box can help bees cross a busy street.</li></ul>",
+                  "style": {
+                    "color": "#536076",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "left",
+                    "fontSize": 16
+                  }
+                }
+              }
+            ],
+            "style": {
+              "color": "#536076",
+              "background": "transparent",
+              "lineHeight": 1.55,
+              "padding": 0,
+              "gap": 10,
+              "radius": 8,
+              "align": "left",
+              "fontSize": 16,
+              "paddingTop": 24
+            }
+          }
+        },
+        {
+          "type": "BodyContainer",
+          "props": {
+            "id": "veeera-question",
+            "name": "One good question",
+            "content": [
+              {
+                "type": "BodyText",
+                "props": {
+                  "id": "veeera-question-label",
+                  "name": "Issue text",
+                  "html": "One good question",
+                  "style": {
+                    "color": "#C0CBDA",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "center",
+                    "fontSize": 16
+                  }
+                }
+              },
+              {
+                "type": "BodyHeading",
+                "props": {
+                  "id": "veeera-question-heading",
+                  "name": "What did you believe a year ago that you no longer believe today?",
+                  "html": "What did you believe a year ago that you no longer believe today?",
+                  "level": "h2",
+                  "style": {
+                    "color": "#FFFFFF",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 0,
+                    "gap": 24,
+                    "radius": 8,
+                    "align": "center",
+                    "fontSize": 24,
+                    "fontWeight": 700
+                  }
+                }
+              },
+              {
+                "type": "BodyButton",
+                "props": {
+                  "id": "veeera-reply",
+                  "name": "Reply with your answer",
+                  "label": "Reply with your answer",
+                  "href": "",
+                  "style": {
+                    "color": "#536076",
+                    "background": "transparent",
+                    "lineHeight": 1.55,
+                    "padding": 12,
+                    "gap": 24,
+                    "radius": 100,
+                    "align": "center",
+                    "fontSize": 14,
+                    "buttonFill": "#0643A6",
+                    "buttonTextColor": "#FFFFFF"
+                  }
+                }
+              }
+            ],
+            "style": {
+              "color": "#536076",
+              "background": "#030E20",
+              "lineHeight": 1.55,
+              "padding": 30,
+              "gap": 14,
+              "radius": 14,
+              "align": "left",
+              "fontSize": 16
+            }
+          }
+        }
+      ]
+    },
+    "email": {
+      "root": {
+        "props": {
+          "subject": "Your email subject goes here",
+          "preheader": "A second look at the news, the sea and your morning. About six minutes.",
+          "layoutVersion": 2
+        }
+      },
+      "content": [
+        {
+          "type": "EmailReadOnline",
+          "props": {
+            "id": "veeera-email-online",
+            "name": "Read online",
+            "label": "Open in browser",
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "center",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 0,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#536076",
+              "fontSize": 12,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.4,
+              "background": "transparent",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2,
+              "paddingBottom": 16
+            }
+          }
+        },
+        {
+          "type": "EmailSection",
+          "props": {
+            "id": "veeera-email-masthead",
+            "name": "Veeera masthead",
+            "content": [
+              {
+                "type": "EmailImage",
+                "props": {
+                  "id": "veeera-banner",
+                  "name": "Banner",
+                  "src": "/templates/veeera/email-masthead.png",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#29334A",
+                    "fontSize": 16,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 14,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "Veeera newsletter masthead",
+                    "columns": 2
+                  }
+                }
+              }
+            ],
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "left",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 0,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#29334A",
+              "fontSize": 16,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "transparent",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2
+            }
+          }
+        },
+        {
+          "type": "EmailSection",
+          "props": {
+            "id": "veeera-email-opening",
+            "name": "Issue title and description",
+            "content": [
+              {
+                "type": "EmailPostTitle",
+                "props": {
+                  "id": "veeera-email-title",
+                  "name": "Post title",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "left",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Bold",
+                    "color": "#071824",
+                    "fontSize": 32,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.4,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingBottom": 8
+                  }
+                }
+              },
+              {
+                "type": "EmailExcerpt",
+                "props": {
+                  "id": "veeera-email-excerpt",
+                  "name": "Excerpt",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "left",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#536076",
+                    "fontSize": 16,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.4,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2
+                  }
+                }
+              }
+            ],
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "left",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 0,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#29334A",
+              "fontSize": 16,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "#FFFFFF",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2,
+              "paddingTop": 36,
+              "paddingLeft": 36,
+              "paddingRight": 36
+            }
+          }
+        },
+        {
+          "type": "EmailArticleBody",
+          "props": {
+            "id": "veeera-email-body",
+            "name": "Article Content",
+            "showTitle": false,
+            "showMeta": false,
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "left",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 36,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#29334A",
+              "fontSize": 16,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "#FFFFFF",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2
+            }
+          }
+        },
+        {
+          "type": "EmailSection",
+          "props": {
+            "id": "veeera-email-footer",
+            "name": "Publication details",
+            "content": [
+              {
+                "type": "EmailPublicationLogo",
+                "props": {
+                  "id": "veeera-email-footer-logo",
+                  "name": "Publication logo",
+                  "style": {
+                    "width": 120,
+                    "height": 220,
+                    "widthMode": "Fixed",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#536076",
+                    "fontSize": 12,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingBottom": 8
+                  }
+                }
+              },
+              {
+                "type": "EmailSocialLinks",
+                "props": {
+                  "id": "veeera-email-social",
+                  "name": "Social Links",
+                  "display": "Icons only",
+                  "iconTone": "Dark",
+                  "iconSize": 14,
+                  "profiles": {
+                    "instagram": "https://www.instagram.com/",
+                    "linkedin": "https://www.linkedin.com/",
+                    "facebook": "https://www.facebook.com/"
+                  },
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 8,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#29334A",
+                    "fontSize": 16,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "#FFFFFF",
+                    "borderColor": "#BBC8D6",
+                    "borderWidth": 1,
+                    "radius": 24,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2
+                  }
+                }
+              },
+              {
+                "type": "EmailAddress",
+                "props": {
+                  "id": "veeera-email-footer-address",
+                  "name": "Mailing address",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#536076",
+                    "fontSize": 12,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingBottom": 8
+                  }
+                }
+              },
+              {
+                "type": "EmailText",
+                "props": {
+                  "id": "veeera-email-footer-note",
+                  "name": "Subscription note",
+                  "text": "Enjoyed this issue? Send it to a friend who asks good questions.",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#536076",
+                    "fontSize": 12,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2
+                  }
+                }
+              },
+              {
+                "type": "EmailUnsubscribe",
+                "props": {
+                  "id": "veeera-email-footer-unsubscribe",
+                  "name": "Unsubscribe",
+                  "label": "Unsubscribe",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#536076",
+                    "fontSize": 12,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingTop": 12
+                  }
+                }
+              },
+              {
+                "type": "EmailBrand",
+                "props": {
+                  "id": "veeera-email-footer-brand",
+                  "name": "Powered by",
+                  "style": {
+                    "width": 552,
+                    "height": 220,
+                    "widthMode": "Fill",
+                    "heightMode": "Hug",
+                    "align": "center",
+                    "verticalAlign": "top",
+                    "direction": "Vertical",
+                    "gap": 20,
+                    "padding": 0,
+                    "font": "Arial",
+                    "weight": "Regular",
+                    "color": "#536076",
+                    "fontSize": 12,
+                    "fontUnit": "Px",
+                    "letterSpacing": 0,
+                    "lineHeight": 1.6,
+                    "background": "transparent",
+                    "borderColor": "#E6E8ED",
+                    "borderWidth": 0,
+                    "radius": 0,
+                    "opacity": 100,
+                    "shadow": "None",
+                    "overlay": "#000000",
+                    "overlayOpacity": 0,
+                    "label": "Read the story",
+                    "url": "https://example.com/story",
+                    "fit": "Contain",
+                    "alt": "",
+                    "columns": 2,
+                    "paddingTop": 10
+                  }
+                }
+              }
+            ],
+            "style": {
+              "width": 552,
+              "height": 220,
+              "widthMode": "Fill",
+              "heightMode": "Hug",
+              "align": "center",
+              "verticalAlign": "top",
+              "direction": "Vertical",
+              "gap": 20,
+              "padding": 30,
+              "font": "Arial",
+              "weight": "Regular",
+              "color": "#536076",
+              "fontSize": 12,
+              "fontUnit": "Px",
+              "letterSpacing": 0,
+              "lineHeight": 1.6,
+              "background": "#F5F7F9",
+              "borderColor": "#E6E8ED",
+              "borderWidth": 0,
+              "radius": 0,
+              "opacity": 100,
+              "shadow": "None",
+              "overlay": "#000000",
+              "overlayOpacity": 0,
+              "label": "Read the story",
+              "url": "https://example.com/story",
+              "fit": "Contain",
+              "alt": "",
+              "columns": 2
+            }
+          }
+        }
+      ]
+    }
+  },
+  "version": 2
+}

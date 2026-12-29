@@ -52,7 +52,7 @@ for (const [path] of previewRoutes) {
   verified.add(path);
 }
 
-for (const template of ["aera", "avenue", "cloudline", "daily-edit", "forma", "logoipsum"]) {
+for (const template of ["aera", "avenue", "cloudline", "daily-edit", "forma", "logoipsum", "veeera"]) {
   const home = `/templates/${template}`;
   assert.ok(verified.has(home), home);
   assert.ok(
@@ -61,4 +61,10 @@ for (const template of ["aera", "avenue", "cloudline", "daily-edit", "forma", "l
   );
 }
 assert.ok(verified.has("/templates/cloudline/articles/dummy-article-1"));
+const veeeraArticle = "/templates/veeera/articles/demo-small-ideas-big-difference";
+const previewMarkup = (path) => readFileSync(join(build, "server/app", path + ".html"), "utf8")
+  .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+assert.match(previewMarkup("/templates/veeera"), /Better Ideas\./);
+assert.ok(previewMarkup("/templates/veeera/newsletter").includes('href="' + veeeraArticle + '"'));
+assert.match(previewMarkup(veeeraArticle), /<h1\b[^>]*>Small ideas that make a big difference<\/h1>/);
 console.log(`Verified initial HTML for ${verified.size} template previews.`);

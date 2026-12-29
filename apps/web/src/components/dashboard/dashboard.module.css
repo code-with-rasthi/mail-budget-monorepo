@@ -5468,3 +5468,28 @@ input.settingsSwitch:checked {
   font-weight: 400;
   margin-left: 6px;
 }
+
+.featuredTemplate:has([data-preview-path="/templates/veeera"]) {
+  grid-template-columns: minmax(0, 206px) minmax(0, 1fr);
+  align-items: start;
+}
+.featuredVisual .templateVisual[data-preview-path="/templates/veeera"] {
+  height: auto;
+  min-height: 0;
+  aspect-ratio: 4 / 5;
+}
+.templateVisual[data-preview-path="/templates/veeera"] {
+  background: #030e20;
+}
+.templateVisual[data-preview-path="/templates/veeera"] img {
+  object-fit: contain;
+  object-position: center;
+}
+@media (max-width: 560px) {
+  .featuredTemplate:has([data-preview-path="/templates/veeera"]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .featuredTemplate:has([data-preview-path="/templates/veeera"]) .featuredVisual {
+    width: min(206px, 100%);
+  }
+}

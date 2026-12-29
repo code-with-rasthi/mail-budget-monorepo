@@ -117,6 +117,7 @@ describe('Templates (e2e)', () => {
         'daily-edit-newsletter',
         'forma-newsletter',
         'logoipsum-newsletter',
+        'veeera-newsletter',
       ]);
       expect(res.body.items[0]).not.toHaveProperty('design');
       expect(res.body.items[0].allowedBlockTypes.email).toContain(

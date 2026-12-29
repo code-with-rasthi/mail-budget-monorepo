@@ -115,7 +115,7 @@ describe('Website (e2e)', () => {
   it('lists the built-in website designs in the catalog', async () => {
     const res = await as(dee).get('/v1/templates?kind=website').expect(200);
     expect(res.body.items.map((template: { catalogKey: string }) => template.catalogKey).sort())
-      .toEqual(['aera', 'avenue', 'cloudline', 'daily-edit', 'forma', 'logoipsum']);
+      .toEqual(['aera', 'avenue', 'cloudline', 'daily-edit', 'forma', 'logoipsum', 'veeera']);
     const aera = res.body.items.find(
       (t: { catalogKey: string }) => t.catalogKey === 'aera',
     );
@@ -199,6 +199,30 @@ describe('Website (e2e)', () => {
         settings: expect.objectContaining({ layout: 'arc' }),
       }),
     }));
+  });
+
+  it('applies Veeera with an editable archive and shared article layout', async () => {
+    const { body: catalog } = await as(ada).get('/v1/templates?kind=website').expect(200);
+    const template = catalog.items.find((item: { catalogKey: string }) => item.catalogKey === 'veeera');
+    expect(template).toMatchObject({ name: 'Veeera', kind: 'WEB' });
+    const { body: publication } = await as(ada)
+      .post('/v1/publications', { name: runId + ' Veeera' }).expect(201);
+    const website = '/v1/publications/' + publication.id + '/website';
+    const { body: draft } = await as(ada)
+      .post(website + '/apply-template', { templateId: template.id }).expect(200);
+    expect(draft.pages.map((page: { path: string }) => page.path)).toEqual([
+      '/', '/newsletter', '/about', '/advertise', '/privacy', '/terms',
+    ]);
+    const archive = draft.pages.find((page: { path: string }) => page.path === '/newsletter');
+    const archiveUrl = website + '/pages/' + archive.id;
+    const { body: page } = await as(ada).get(archiveUrl).expect(200);
+    expect(JSON.stringify(page.data)).toContain('"dataSource":"shared-demo"');
+    page.data.root.props.title = 'My editable newsletter archive';
+    await as(ada).patch(archiveUrl, { version: page.version, data: page.data }).expect(200);
+    const { body: saved } = await as(ada).get(archiveUrl).expect(200);
+    expect(saved.data.root.props.title).toBe('My editable newsletter archive');
+    const { body: article } = await as(ada).get(website + '/parts/article-layout').expect(200);
+    expect(JSON.stringify(article.data)).toContain('"type":"ArticleBody"');
   });
 
   it('applies Forma as a separate website and saves edits to its team carousel', async () => {
