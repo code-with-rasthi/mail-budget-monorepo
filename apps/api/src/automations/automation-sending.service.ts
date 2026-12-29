@@ -14,6 +14,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { legalIssues } from './automation-email-checks.service.js';
 import { AutomationReadinessService, renderInputs } from './automation-readiness.service.js';
 import { applyUnmatched, DELIVERY_TAG } from './automation-feedback.js';
+import { resolveEmailRevisionId } from './automation-live-changes.js';
 import { checkRun, DISPATCH_DISABLED, endRun, lockReader, type Reader } from './automation-runs.js';
 import { lockAutomationRegistryShared } from './automation-registry-lock.js';
 import { errorName, sendFailure } from './automation-send-errors.js';
@@ -349,13 +350,17 @@ export class AutomationSendingService implements OnModuleDestroy {
     const { graph } = await tx.automationVersion.findUniqueOrThrow({ where: { id: run.versionId }, select: { graph: true } });
     const step = (graph as unknown as WorkflowGraph).steps.find(({ id }) => id === job.stepId);
     if (step?.type !== 'EMAIL' || !step.emailRevisionId) return { kind: 'fail', reason: 'email_not_found' };
-    const override = mine.emailRevisionId ? null : await tx.automationEmailOverride.findFirst({
-      where: { publicationId: job.publicationId, automationId: job.automationId, versionId: run.versionId, stepId: job.stepId },
-      orderBy: { publishRevision: 'desc' },
-      select: { emailRevisionId: true },
-    });
     // A confirmed refusal can put the delivery back in the queue after its first handoff.
-    const revisionId = mine.emailRevisionId ?? override?.emailRevisionId ?? step.emailRevisionId;
+    const revisionId =
+      mine.emailRevisionId ??
+      (await resolveEmailRevisionId(tx, {
+        publicationId: job.publicationId,
+        automationId: job.automationId,
+        versionId: run.versionId,
+        stepId: job.stepId,
+        fallbackRevisionId: step.emailRevisionId,
+      })) ??
+      step.emailRevisionId;
     const inputs = await renderInputs(tx, job.publicationId);
     const sender = await this.mail.senderFor(job.publicationId, tx);
     return {

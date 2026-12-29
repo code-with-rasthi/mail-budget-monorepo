@@ -13,6 +13,7 @@ import { tierFor } from '../payments/reader-subscription-state.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { cancelOpenSteps, endRunsWithoutConsent } from './automation-reconciliation.js';
 import { forgetObservations, linkKey } from './automation-feedback.js';
+import { resolveEmailRevisionId } from './automation-live-changes.js';
 import { lockAutomationRegistryShared } from './automation-registry-lock.js';
 import { checkRun, DISPATCH_DISABLED, FENCED_FOR_UNDO, lockReader, type Reader } from './automation-runs.js';
 import { AUTOMATIONS_CLOCK } from './automations.service.js';
@@ -442,6 +443,16 @@ export class AutomationExecutionService implements OnModuleDestroy {
       ...(queued && { dueAt: startedAt }),
       ...('metadata' in outcome && { metadata: outcome.metadata }),
     };
+    const resolvedEmailRevisionId =
+      step.type === 'EMAIL'
+        ? await resolveEmailRevisionId(tx, {
+            publicationId: claim.publicationId,
+            automationId: claim.automationId,
+            versionId: claim.versionId,
+            stepId: step.id,
+            fallbackRevisionId: step.emailRevisionId,
+          })
+        : null;
     const { id: executionId } = await tx.automationStepExecution.upsert({
       where: { enrollmentId_stepId: { enrollmentId: claim.id, stepId: step.id } },
       create: {
@@ -451,7 +462,7 @@ export class AutomationExecutionService implements OnModuleDestroy {
         stepId: step.id,
         stepType: step.type,
         resolvedVersionId: claim.versionId,
-        resolvedEmailRevisionId: step.type === 'EMAIL' ? step.emailRevisionId : null,
+        resolvedEmailRevisionId,
         startedAt: ('from' in outcome && outcome.from) || startedAt,
         ...result,
       },

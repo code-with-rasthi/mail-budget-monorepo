@@ -11,6 +11,7 @@ import { CONFIRMATION_MINUTES, stale } from './automation-confirmations.js';
 import { requireRevision } from './automation-drafts.service.js';
 import { parseIfMatchRevision } from './automation-lifecycle.schemas.js';
 import { POST_REGISTRY_LOCK_TIMEOUT, withLockRetry } from './automation-lifecycle.service.js';
+import { resolveEmailRevisionId } from './automation-live-changes.js';
 import { paidContentWarnings } from './automation-preflight.service.js';
 import { selectReaders } from './automation-reader-selection.js';
 import type { AddReadersInput, PreviewReadersInput, SendNextInput } from './automation-readers.schemas.js';
@@ -170,6 +171,13 @@ export class AutomationReadersService {
         if (email.id !== expectedStepId)
           throw conflict('next_email_changed', 'Another email is next for this reader now', { nextEmailStepId: email.id });
 
+        const emailRevisionId = await resolveEmailRevisionId(tx, {
+          publicationId: run.publicationId,
+          automationId: run.automationId,
+          versionId: run.versionId,
+          stepId: email.id,
+          fallbackRevisionId: email.emailRevisionId,
+        });
         for (const wait of waits) await this.endWait(tx, run, wait, timezone, now);
         const { revision } = await tx.automationEnrollment.update({
           where: { id: run.id },
@@ -179,7 +187,7 @@ export class AutomationReadersService {
           },
           select: { revision: true },
         });
-        return { enrollmentId: run.id, revision, stepId: email.id, dueAt: now.toISOString() };
+        return { enrollmentId: run.id, revision, stepId: email.id, emailRevisionId, dueAt: now.toISOString() };
       }),
     );
   }

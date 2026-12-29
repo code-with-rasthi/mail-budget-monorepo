@@ -133,9 +133,50 @@ export async function planContentChanges(
   return { overrides, impactedCount };
 }
 
+/** Effective email revision for one version's step, applying the latest live override if any. */
+export async function resolveEmailRevisionId(
+  tx: Tx,
+  key: AutomationKey & { versionId: string; stepId: string; fallbackRevisionId: string | null },
+): Promise<string | null> {
+  const override = await tx.automationEmailOverride.findFirst({
+    where: {
+      publicationId: key.publicationId,
+      automationId: key.automationId,
+      versionId: key.versionId,
+      stepId: key.stepId,
+    },
+    orderBy: { publishRevision: 'desc' },
+    select: { emailRevisionId: true },
+  });
+  return override?.emailRevisionId ?? key.fallbackRevisionId;
+}
+
 /** Call with the exclusive registry and publication locks. The gate owns SENDING rows. */
 export async function refreshQueuedContent(tx: Tx, where: AutomationKey, overrides: Override[], now: Date) {
   if (!overrides.length) return;
+  const versionIds = [...new Set(overrides.map((override) => override.versionId))];
+  const versions = await tx.automationVersion.findMany({
+    where: { ...where, id: { in: versionIds } },
+    select: { id: true, graph: true },
+  });
+  const versionById = new Map(versions.map((v) => [v.id, v.graph as unknown as WorkflowGraph]));
+  const targets: { versionId: string; stepId: string; emailRevisionId: string | null }[] = [];
+  const seen = new Set<string>();
+  for (const override of overrides) {
+    const key = pair(override);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const graph = versionById.get(override.versionId);
+    const step = graph?.steps.find((s) => s.id === override.stepId);
+    const fallbackRevisionId = step?.type === 'EMAIL' ? step.emailRevisionId : null;
+    const emailRevisionId = await resolveEmailRevisionId(tx, {
+      ...where,
+      versionId: override.versionId,
+      stepId: override.stepId,
+      fallbackRevisionId,
+    });
+    targets.push({ versionId: override.versionId, stepId: override.stepId, emailRevisionId });
+  }
   const contentHolds = ['render_unavailable', 'address_not_in_email', 'unsubscribe_link_missing'];
   const held = await tx.$queryRaw<{ id: string }[]>`
     UPDATE automation_enrollments e
@@ -149,6 +190,22 @@ export async function refreshQueuedContent(tx: Tx, where: AutomationKey, overrid
                     AND d.state = 'QUEUED' AND d.email_revision_id IS NULL)
     RETURNING e.id`;
   const woken = held.map(({ id }) => id);
+  // Keep queued step executions pointing at the current effective email revision.
+  await tx.$executeRaw`
+    UPDATE automation_step_executions x
+    SET resolved_email_revision_id = c."emailRevisionId"
+    FROM automation_deliveries d,
+         automation_enrollments e,
+         jsonb_to_recordset(${JSON.stringify(targets)}::jsonb) AS c("versionId" uuid, "stepId" text, "emailRevisionId" uuid)
+    WHERE d.execution_id = x.id
+      AND d.enrollment_id = e.id
+      AND e.version_id = c."versionId"
+      AND d.step_id = c."stepId"
+      AND d.publication_id = ${where.publicationId}::uuid
+      AND d.automation_id = ${where.automationId}::uuid
+      AND d.state = 'QUEUED'
+      AND d.email_revision_id IS NULL
+      AND x.resolved_email_revision_id IS DISTINCT FROM c."emailRevisionId"`;
   // Revoke any pre-gate claim so a stale render, including a failure, cannot settle the delivery.
   await tx.$executeRaw`
     UPDATE automation_deliveries d
