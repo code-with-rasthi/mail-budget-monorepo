@@ -7,6 +7,9 @@ import { SendPacer } from './send-pacer.js';
 import { SenderDomainsService, type Sender } from './sender-domains.service.js';
 import { SubscriberMailer, type ReaderMessage, type Recipient } from './subscriber-mailer.js';
 
+/** A worker delayed after the final send gate may no longer hand over the email. */
+export const MAIL_HANDOVER_MS = 30_000;
+
 /** What automations need to email one reader, with the newsletters' sender, pace and transport. */
 @Injectable()
 export class PublicationMailService {

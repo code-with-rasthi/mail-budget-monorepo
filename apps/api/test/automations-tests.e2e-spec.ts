@@ -17,6 +17,7 @@ import { EmailConfig } from '../src/email/email.config.js';
 import { EmailEventsService } from '../src/email/email-events.service.js';
 import { NewsletterRenderer, RenderError, type WelcomeRenderInput } from '../src/email/newsletter-renderer.js';
 import { PublicationMailService } from '../src/email/publication-mail.service.js';
+import { lockPublication } from '../src/members/members.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { setupApp } from '../src/setup.js';
 
@@ -38,6 +39,7 @@ const { renderWelcomeEmail } = await editorModule<{
 }>('content/welcome-email.ts');
 let duringRender: (() => unknown) | null = null;
 const renderer = {
+  render: async () => ({ html: '<p>Hello</p>', subject: 'Test post', preheader: '' }),
   renderWelcome: async (input: WelcomeRenderInput) => {
     await duringRender?.();
     return renderWelcomeEmail(input.welcome, input.publication, input.baseUrl);
@@ -47,7 +49,8 @@ const renderer = {
 type Flow = { id: string; revision: number; graph: WorkflowGraph };
 type Internals = {
   claim: (now: Date) => Promise<{ id: string } | undefined>;
-  gate: (tx: unknown, job: object, message: object, now: Date) => Promise<object | null>;
+  process: (job: object, clock: () => Date) => Promise<void>;
+  gate: (tx: unknown, job: object, message: object, clock: () => Date) => Promise<object | null>;
 };
 
 describe('Automation test emails (e2e)', () => {
@@ -86,11 +89,11 @@ describe('Automation test emails (e2e)', () => {
   };
   const sent = () => mailbox.mails.map((m) => ({ to: m.to[0].address, subject: m.subject }));
 
-  const flow = async (change?: (steps: WorkflowStep[]) => WorkflowStep[]): Promise<Flow> => {
-    const { body } = await call('post', '/automations', { name: 'Welcome', starterKey: 'welcome-new-readers' }).expect(201);
+  const flow = async (change?: (steps: WorkflowStep[]) => WorkflowStep[], publication = pub): Promise<Flow> => {
+    const { body } = await call('post', '/automations', { name: 'Welcome', starterKey: 'welcome-new-readers' }, { publication }).expect(201);
     if (!change) return body as Flow;
     const steps = change(body.graph.steps);
-    const res = await call('put', `/automations/${body.id}/draft`, { expectedRevision: 1, graph: { ...body.graph, steps, first: steps[0].id } }).expect(200);
+    const res = await call('put', `/automations/${body.id}/draft`, { expectedRevision: 1, graph: { ...body.graph, steps, first: steps[0].id } }, { publication }).expect(200);
     return res.body as Flow;
   };
   /** Only the first email of the starter. */
@@ -110,6 +113,15 @@ describe('Automation test emails (e2e)', () => {
   const outcomes = async (id: string) => (await messages(id)).map((m) => (m.failure ? `${m.state} ${m.failure}` : m.state));
   const used = (n: number, email = at('someone'), createdAt = T0) =>
     prisma.testEmail.createMany({ data: Array.from({ length: n }, () => ({ publicationId: pub, email, createdAt })) });
+
+  const waitForBlocked = (query: string, count = 1) => vi.waitFor(async () => {
+    const [waiting] = await prisma.$queryRaw<{ n: number }[]>`
+      SELECT count(*)::int AS n
+      FROM pg_stat_activity
+      WHERE datname = current_database() AND pid <> pg_backend_pid()
+        AND query LIKE ${query} AND wait_event_type = 'Lock'`;
+    expect(waiting.n).toBe(count);
+  }, { timeout: 1500 });
 
   const signUp = async (name: string) => {
     const res = await request(app.getHttpServer())
@@ -161,8 +173,11 @@ describe('Automation test emails (e2e)', () => {
       create: { publicationId: pub, userId: editor.id, role: 'EDITOR' },
       update: { role: 'EDITOR' },
     });
+    await prisma.user.updateMany({ where: { id: { in: [owner.id, editor.id] } }, data: { emailVerifiedAt: T0 } });
     mailbox.clear();
   });
+
+  afterEach(() => vi.restoreAllMocks());
 
   afterAll(async () => {
     if (!app) return;
@@ -287,6 +302,61 @@ describe('Automation test emails (e2e)', () => {
       expect(await prisma.automationTestRun.count({ where: { publicationId: pub } })).toBe(0);
     });
 
+    it.each([null, 'missing'])('reports an invalid first step (%s) as a draft issue', async (first) => {
+      const f = await oneEmail();
+      const { body } = await call('put', `/automations/${f.id}/draft`, {
+        expectedRevision: f.revision, graph: { ...f.graph, first },
+      }).expect(200);
+      const rejected = await start(body as Flow).expect(422);
+      expect(rejected.body).toMatchObject({
+        code: 'email_not_ready',
+        details: { issues: [expect.objectContaining({ path: 'first', code: first ? 'undefined_step_reference' : 'empty_workflow' })] },
+      });
+    });
+
+    it('treats an unverified account address like any other recipient at start and at dispatch', async () => {
+      const f = await oneEmail();
+      const where = { id: owner.id };
+      const id = await started(f);
+      await prisma.user.update({ where, data: { emailVerifiedAt: null } });
+      await used(20, at('owner'));
+      expect((await start(f).expect(429)).body.code).toBe('too_many_tests');
+      await drain();
+      expect(await outcomes(id)).toEqual(['FAILED too_many_tests']);
+      expect(mailbox.mails).toHaveLength(0);
+    });
+
+    it('checks the role again after waiting for the publication lock', async () => {
+      const f = await oneEmail();
+      let reply!: PromiseLike<{ status: number }>;
+      try {
+        await prisma.$transaction(async (tx) => {
+          await lockPublication(tx, pub);
+          reply = start(f, [at('friend')], 'NOW', { cookie: editor.cookie }).then((res) => res);
+          await waitForBlocked('SELECT id FROM publications WHERE id = %FOR NO KEY UPDATE');
+          await tx.publicationMember.update({
+            where: { publicationId_userId: { publicationId: pub, userId: editor.id } },
+            data: { role: 'WRITER' },
+          });
+        });
+      } finally {
+        await reply;
+      }
+      expect((await reply).status).toBe(403);
+      expect(await prisma.automationTestRun.count({ where: { publicationId: pub } })).toBe(0);
+    });
+
+    it('replays the stored answer after email sending is turned off', async () => {
+      const f = await oneEmail();
+      const key = randomUUID();
+      const { body } = await start(f, undefined, 'NOW', { key }).expect(202);
+      const off = worker({ mode: 'off' } as EmailConfig);
+      const member = { publicationId: pub, userId: owner.id, role: 'OWNER' as const };
+      const input = { expectedRevision: f.revision, to: [at('owner')], timing: 'NOW' as const };
+      await expect(off.start(member, f.id, key, input)).resolves.toEqual(body);
+      await expect(off.start(member, f.id, key, { ...input, to: [at('friend')] })).rejects.toMatchObject({ status: 409 });
+    });
+
     it('is unavailable without email sending', async () => {
       const f = await oneEmail();
       const id = await started(f);
@@ -335,6 +405,51 @@ describe('Automation test emails (e2e)', () => {
       expect((await Promise.all(ids.map(outcomes))).flat().toSorted()).toEqual(['ACCEPTED', 'FAILED too_many_tests']);
     });
 
+    it('shares the last daily slot with a newsletter test from another publication', async () => {
+      now = new Date();
+      const f = await oneEmail();
+      const address = at('shared');
+      const id = await started(f, [address]);
+      const { body: post } = await call('post', '/posts', { title: 'Test newsletter' }, { publication: other }).expect(201);
+      await used(19, address, now);
+      const jobs: PromiseLike<unknown>[] = [];
+      let newsletterStatus: number | undefined;
+      try {
+        await prisma.$transaction(async (tx) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'test-email:' + address}, 0))`;
+          jobs.push(worker().work(now));
+          jobs.push(call('post', `/posts/${post.id}/test-emails`, { to: [address.toUpperCase()] }, { publication: other })
+            .then((res) => { newsletterStatus = res.status; }));
+          await waitForBlocked('%pg_advisory_xact_lock(hashtextextended(%', 2);
+        });
+      } finally {
+        await Promise.all(jobs);
+      }
+      const [automation] = await outcomes(id);
+      expect(new Set([automation === 'ACCEPTED' ? 200 : 429, newsletterStatus])).toEqual(new Set([200, 429]));
+      if (automation !== 'ACCEPTED') expect(automation).toBe('FAILED too_many_tests');
+      expect(await prisma.testEmail.count({ where: { email: address } })).toBe(20);
+      expect(mailbox.mails).toHaveLength(1);
+    });
+
+    it('waits for an in-flight bounce before allowing a test to be sent', async () => {
+      const f = await oneEmail();
+      const reader = await prisma.subscriber.create({ data: { publicationId: pub, email: at('friend') } });
+      const id = await started(f, [reader.email]);
+      let work: Promise<boolean> | undefined;
+      try {
+        await prisma.$transaction(async (tx) => {
+          await tx.subscriber.update({ where: { id: reader.id }, data: { status: 'BOUNCED' } });
+          work = worker().work(T0);
+          await waitForBlocked('%FROM subscribers%FOR NO KEY UPDATE%');
+        });
+      } finally {
+        await work;
+      }
+      expect(await outcomes(id)).toEqual(['FAILED address_blocked']);
+      expect(mailbox.mails).toHaveLength(0);
+    });
+
     it('leaves out an address that was blocked meanwhile', async () => {
       const f = await flow();
       const id = await started(f, [at('friend')], 'REAL_WAITS');
@@ -373,7 +488,7 @@ describe('Automation test emails (e2e)', () => {
       const crashed = inside(worker());
       const job = (await crashed.claim(T0))!;
       const [first] = await messages(id);
-      expect(await prisma.$transaction((tx) => crashed.gate(tx, job, first, T0))).not.toBeNull();
+      expect(await prisma.$transaction((tx) => crashed.gate(tx, job, first, () => T0))).not.toBeNull();
       expect((await progress(f, id)).messages[0].state).toBe('SENDING');
       await drain(later(3 * MINUTE));
       expect(await outcomes(id)).toEqual(['UNKNOWN send_unknown', 'ACCEPTED', 'ACCEPTED']);
@@ -387,7 +502,7 @@ describe('Automation test emails (e2e)', () => {
       const job = (await slow.claim(T0))!;
       await inside(worker()).claim(later(2 * MINUTE));
       const [message] = await messages(id);
-      expect(await prisma.$transaction((tx) => slow.gate(tx, job, message, later(2 * MINUTE)))).toBeNull();
+      expect(await prisma.$transaction((tx) => slow.gate(tx, job, message, () => later(2 * MINUTE)))).toBeNull();
       expect(await outcomes(id)).toEqual(['QUEUED']);
     });
 
@@ -402,6 +517,111 @@ describe('Automation test emails (e2e)', () => {
       await worker().work(T0);
       slow.mockRestore();
       expect(await outcomes(id)).toEqual(['ACCEPTED', 'ACCEPTED', 'QUEUED']);
+    });
+
+    it('does not hand over once the final gate is 30 seconds old', async () => {
+      const f = await oneEmail();
+      const id = await started(f);
+      const service = worker();
+      const internals = inside(service);
+      const gate = internals.gate.bind(internals);
+      vi.spyOn(internals, 'gate').mockImplementation(async (...args) => {
+        const result = await gate(...args);
+        now = later(30_000);
+        return result;
+      });
+      await service.work();
+      expect(mailbox.mails).toHaveLength(0);
+      expect(await outcomes(id)).toEqual(['FAILED not_prepared']);
+    });
+
+    it('cannot recover a SENDING message from a newer lease', async () => {
+      const f = await oneEmail();
+      const id = await started(f);
+      const old = inside(worker());
+      const stale = (await old.claim(T0))!;
+      const fresh = inside(worker());
+      const time = later(2 * MINUTE);
+      const job = (await fresh.claim(time))!;
+      const [message] = await messages(id);
+      expect(await prisma.$transaction((tx) => fresh.gate(tx, job, message, () => time))).not.toBeNull();
+      await old.process(stale, () => time);
+      expect(await outcomes(id)).toEqual(['SENDING']);
+    });
+
+    it('cannot fail a queued message when a render finishes after its lease', async () => {
+      const f = await oneEmail();
+      const id = await started(f);
+      duringRender = async () => {
+        now = later(2 * MINUTE);
+        expect(await inside(worker()).claim(now)).toBeDefined();
+        throw new RenderError('late');
+      };
+      await worker().work();
+      expect(await outcomes(id)).toEqual(['QUEUED']);
+    });
+
+    it('records UNKNOWN when SES returns without its own message ID', async () => {
+      const id = await started(await oneEmail());
+      const ses = worker({ mode: 'ses', webOrigin: origin } as EmailConfig);
+      vi.spyOn(app.get(Mailer), 'send').mockResolvedValueOnce({ messageId: 'local-only' } as Awaited<ReturnType<Mailer['send']>>);
+      await ses.work(T0);
+      expect(await outcomes(id)).toEqual(['UNKNOWN send_unknown']);
+    });
+
+    it('takes one turn in each publication before returning to the first', async () => {
+      const [first, second] = [pub, other].toSorted();
+      const a = await flow(undefined, first);
+      const b = await flow(undefined, second);
+      const { body: firstRun } = await start(a, undefined, 'NOW', { publication: first }).expect(202);
+      now = later(1000);
+      const { body: secondRun } = await start(b, undefined, 'NOW', { publication: second }).expect(202);
+      const service = worker();
+      await service.work(T0);
+      await service.work(now);
+      expect(await outcomes(firstRun.testRunId)).toEqual(['ACCEPTED', 'QUEUED', 'QUEUED']);
+      expect(await outcomes(secondRun.testRunId)).toEqual(['ACCEPTED', 'QUEUED', 'QUEUED']);
+    });
+
+    it('moves on when preparation or transport stalls and records a late provider answer', async () => {
+      const a = await started(await oneEmail());
+      now = later(1);
+      const b = await started(await oneEmail());
+      const timeout = AbortSignal.timeout.bind(AbortSignal);
+      const deadline = vi.spyOn(AbortSignal, 'timeout');
+      const prepareTimeout = new AbortController();
+      const rendering = Promise.withResolvers<void>();
+      deadline.mockReturnValueOnce(prepareTimeout.signal);
+      duringRender = () => {
+        rendering.resolve();
+        return new Promise<never>(() => {});
+      };
+      const service = worker();
+      const prepare = service.work(T0);
+      await rendering.promise;
+      prepareTimeout.abort();
+      await prepare;
+      expect(await outcomes(a)).toEqual(['QUEUED']);
+
+      duringRender = null;
+      const sendTimeout = new AbortController();
+      const handingOver = Promise.withResolvers<void>();
+      const answer = Promise.withResolvers<Awaited<ReturnType<Mailer['send']>>>();
+      // Let healthy preparation finish on its usual deadline. Abort only the stalled transport.
+      deadline.mockImplementationOnce(timeout).mockReturnValueOnce(sendTimeout.signal);
+      vi.spyOn(app.get(Mailer), 'send').mockImplementationOnce(() => {
+        handingOver.resolve();
+        return answer.promise;
+      });
+      const send = service.work(now);
+      await handingOver.promise;
+      sendTimeout.abort();
+      await send;
+      expect(await outcomes(b)).toEqual(['UNKNOWN send_unknown']);
+      answer.resolve({ messageId: 'late' } as Awaited<ReturnType<Mailer['send']>>);
+      await vi.waitFor(async () => expect(await outcomes(b)).toEqual(['ACCEPTED']));
+      await service.work(later(MINUTE));
+      expect(await outcomes(a)).toEqual(['ACCEPTED']);
     });
 
     it('never send again without a clear answer, and hide the provider’s words', async () => {
@@ -516,6 +736,34 @@ describe('Automation test emails (e2e)', () => {
       expect(await outcomes(id)).toEqual(Array(3).fill('CANCELED access_lost'));
     });
 
+    it('closes an in-flight message as unknown on deletion, then accepts a late answer', async () => {
+      const f = await flow();
+      const id = await started(f);
+      vi.spyOn(app.get(Mailer), 'send').mockImplementationOnce(async () => {
+        await call('delete', `/automations/${f.id}`).set('If-Match', `"${f.revision}"`).expect(200);
+        expect(await outcomes(id)).toEqual(['UNKNOWN send_unknown', 'CANCELED automation_deleted', 'CANCELED automation_deleted']);
+        return { messageId: 'late' } as Awaited<ReturnType<Mailer['send']>>;
+      });
+      await worker().work(T0);
+      expect(await outcomes(id)).toEqual(['ACCEPTED', 'CANCELED automation_deleted', 'CANCELED automation_deleted']);
+    });
+
+    it('ends future tests of a deleted publication and expires old tests while email is off', async () => {
+      const waiting = await started(await flow(), undefined, 'REAL_WAITS');
+      const finished = await started(await oneEmail());
+      await drain();
+      const off = worker({ mode: 'off' } as EmailConfig);
+      await prisma.publication.update({ where: { id: pub }, data: { deletedAt: T0 } });
+      try {
+        expect(await off.work(later(MINUTE))).toBe(false);
+        expect(await outcomes(waiting)).toEqual(['ACCEPTED', 'CANCELED access_lost', 'CANCELED access_lost']);
+        await off.work(later(7 * DAY + MINUTE));
+        expect(await messages(finished)).toHaveLength(0);
+      } finally {
+        await prisma.publication.update({ where: { id: pub }, data: { deletedAt: null } });
+      }
+    });
+
     it('is forgotten a week after it finished', async () => {
       const f = await oneEmail();
       const id = await started(f);
@@ -526,6 +774,29 @@ describe('Automation test emails (e2e)', () => {
       await call('get', `/automations/${f.id}/tests/${id}`).expect(404);
       expect(await prisma.automationTestMessage.count({ where: { runId: id } })).toBe(0);
     });
+  });
+
+  it('rejects a run or frozen revision from another publication, automation or email step', async () => {
+    const original = await started(await flow());
+    const sibling = await started(await oneEmail());
+    const f = await flow(undefined, other);
+    const { body } = await start(f, undefined, 'NOW', { publication: other }).expect(202);
+    const [message, differentStep] = await messages(original);
+    const [differentAutomation] = await messages(sibling);
+    const [differentPublication] = await messages(body.testRunId as string);
+    const fk = { code: 'P2010', meta: expect.objectContaining({ driverAdapterError: expect.objectContaining({
+      cause: expect.objectContaining({ originalCode: '23503' }),
+    }) }) };
+    for (const otherMessage of [differentAutomation, differentPublication]) {
+      await expect(prisma.$executeRaw`
+        UPDATE automation_test_messages SET run_id = ${otherMessage.runId}::uuid, position = 99
+        WHERE id = ${message.id}::uuid`).rejects.toMatchObject(fk);
+    }
+    for (const otherMessage of [differentStep, differentAutomation, differentPublication]) {
+      await expect(prisma.$executeRaw`
+        UPDATE automation_test_messages SET email_revision_id = ${otherMessage.emailRevisionId}::uuid
+        WHERE id = ${message.id}::uuid`).rejects.toMatchObject(fk);
+    }
   });
 
   it('leaves readers, runs and numbers alone, also when a test is opened, clicked or bounces', async () => {

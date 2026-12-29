@@ -2016,7 +2016,7 @@ model AutomationTestRun {
   requester  PublicationMember       @relation(fields: [publicationId, requesterId], references: [publicationId, userId], onDelete: Cascade, onUpdate: NoAction, map: "automation_test_runs_requester_fkey")
   messages   AutomationTestMessage[]
 
-  @@index([publicationId, automationId])
+  @@unique([publicationId, automationId, id], map: "automation_test_runs_scope_key")
   @@index([publicationId, requesterId])
   @@index([nextAttemptAt])
   @@index([finishedAt])
@@ -2026,6 +2026,8 @@ model AutomationTestRun {
 /// One email of a test to one address, with the content it had when the test started.
 model AutomationTestMessage {
   id              String                  @id @default(uuid(7)) @db.Uuid
+  publicationId   String                  @map("publication_id") @db.Uuid
+  automationId    String                  @map("automation_id") @db.Uuid
   runId           String                  @map("run_id") @db.Uuid
   position        Int // by path order of the emails, then by address
   stepId          String                  @map("step_id") @db.VarChar(64)
@@ -2036,8 +2038,8 @@ model AutomationTestMessage {
   failure         String?                 @db.VarChar(64) // a code, see TEST_FAILURES
   sentAt          DateTime?               @map("sent_at") @db.Timestamptz(3)
 
-  run           AutomationTestRun       @relation(fields: [runId], references: [id], onDelete: Cascade)
-  emailRevision AutomationEmailRevision @relation(fields: [emailRevisionId], references: [id], onDelete: Cascade)
+  run           AutomationTestRun       @relation(fields: [publicationId, automationId, runId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_test_messages_run_fkey")
+  emailRevision AutomationEmailRevision @relation(fields: [publicationId, automationId, stepId, emailRevisionId], references: [publicationId, automationId, stepId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_test_messages_revision_fkey")
 
   @@unique([runId, position])
   @@index([emailRevisionId])

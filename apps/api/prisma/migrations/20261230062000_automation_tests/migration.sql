@@ -21,6 +21,8 @@ CREATE TABLE "automation_test_runs" (
 -- CreateTable
 CREATE TABLE "automation_test_messages" (
     "id" UUID NOT NULL,
+    "publication_id" UUID NOT NULL,
+    "automation_id" UUID NOT NULL,
     "run_id" UUID NOT NULL,
     "position" INTEGER NOT NULL,
     "step_id" VARCHAR(64) NOT NULL,
@@ -35,7 +37,7 @@ CREATE TABLE "automation_test_messages" (
 );
 
 -- CreateIndex
-CREATE INDEX "automation_test_runs_publication_id_automation_id_idx" ON "automation_test_runs"("publication_id", "automation_id");
+CREATE UNIQUE INDEX "automation_test_runs_scope_key" ON "automation_test_runs"("publication_id", "automation_id", "id");
 
 -- CreateIndex
 CREATE INDEX "automation_test_runs_publication_id_requester_id_idx" ON "automation_test_runs"("publication_id", "requester_id");
@@ -59,7 +61,7 @@ ALTER TABLE "automation_test_runs" ADD CONSTRAINT "automation_test_runs_automati
 ALTER TABLE "automation_test_runs" ADD CONSTRAINT "automation_test_runs_requester_fkey" FOREIGN KEY ("publication_id", "requester_id") REFERENCES "publication_members"("publication_id", "user_id") ON DELETE CASCADE ON UPDATE NO ACTION;
 
 -- AddForeignKey
-ALTER TABLE "automation_test_messages" ADD CONSTRAINT "automation_test_messages_run_id_fkey" FOREIGN KEY ("run_id") REFERENCES "automation_test_runs"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "automation_test_messages" ADD CONSTRAINT "automation_test_messages_run_fkey" FOREIGN KEY ("publication_id", "automation_id", "run_id") REFERENCES "automation_test_runs"("publication_id", "automation_id", "id") ON DELETE CASCADE ON UPDATE NO ACTION;
 
 -- AddForeignKey
-ALTER TABLE "automation_test_messages" ADD CONSTRAINT "automation_test_messages_email_revision_id_fkey" FOREIGN KEY ("email_revision_id") REFERENCES "automation_email_revisions"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "automation_test_messages" ADD CONSTRAINT "automation_test_messages_revision_fkey" FOREIGN KEY ("publication_id", "automation_id", "step_id", "email_revision_id") REFERENCES "automation_email_revisions"("publication_id", "automation_id", "step_id", "id") ON DELETE CASCADE ON UPDATE NO ACTION;

@@ -14,7 +14,7 @@ export function emailHashSql(
   return Prisma.sql`sha256(convert_to((${publicationId})::uuid::text || ':' || lower(${email}), 'UTF8'))`;
 }
 
-export function blockedEmailsQuery(publicationId: string, emails: string[]) {
+export function blockedEmailsQuery(publicationId: string, emails: string[], lock = false) {
   const publication = Prisma.sql`${publicationId}::uuid`;
   return Prisma.sql`
     SELECT e.email
@@ -22,6 +22,7 @@ export function blockedEmailsQuery(publicationId: string, emails: string[]) {
     JOIN do_not_send d
       ON d.publication_id = ${publication}
      AND d.email_hash = ${emailHashSql(publication, Prisma.sql`e.email`)}
+    ${lock ? Prisma.sql`FOR SHARE OF d` : Prisma.empty}
   `;
 }
 

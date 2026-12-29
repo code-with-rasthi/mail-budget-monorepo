@@ -42,11 +42,14 @@ export async function runCommand<T>(
     key = '',
     request,
     permissions = ['publication.update'],
+    authorize,
   }: {
     operation: string;
     key: string | undefined;
     request: unknown;
     permissions?: readonly Permission[];
+    /** Rechecks custom requirements, including any required locks, before work or replay. */
+    authorize?: (tx: Prisma.TransactionClient) => Promise<Membership>;
   },
   work: (tx: Prisma.TransactionClient, liveMember: Membership) => Promise<T>,
 ): Promise<T> {
@@ -65,7 +68,7 @@ export async function runCommand<T>(
       });
       // Re-check after createMany in BOTH branches: a duplicate may have waited while the
       // member was demoted and the first request either committed or rolled back.
-      const liveMember = await reauthorize(tx, m, permissions);
+      const liveMember = authorize ? await authorize(tx) : await reauthorize(tx, m, permissions);
       const where = { publicationId_actorId_operation_key: id };
       if (!count) {
         const saved = await tx.automationCommand.findUniqueOrThrow({ where });
