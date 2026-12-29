@@ -21,12 +21,12 @@ function emailMode(config: ConfigService<Env, true>) {
   return env === 'production' ? 'off' : 'log';
 }
 
-/** False when email goes through SES and nothing reads what SES reports about it. */
+/** False when nothing reads what SES reports: its queue isn't set, or in production SES isn't. */
 export function receivesEmailEvents(config: ConfigService<Env, true>) {
-  return (
-    emailMode(config) !== 'ses' ||
-    !!config.get('EMAIL_EVENTS_QUEUE_URL', { infer: true })
-  );
+  const mode = emailMode(config);
+  if (mode === 'ses')
+    return !!config.get('EMAIL_EVENTS_QUEUE_URL', { infer: true });
+  return mode !== 'off';
 }
 
 /**
