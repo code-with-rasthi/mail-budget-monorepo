@@ -370,6 +370,8 @@ export class AutomationActivationService {
           const frozen = await insertRecentBackfillMembers(tx, {
             batchId: batch.id,
             publicationId,
+            automationId: row.id,
+            reEntry: graph.reEntry,
             segmentId,
             since: confirmation.lookbackStart,
             cutoff: confirmation.checkedAt,

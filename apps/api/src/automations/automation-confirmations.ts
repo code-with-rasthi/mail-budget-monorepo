@@ -43,7 +43,7 @@ export async function audienceSnapshot(
   graph: WorkflowGraph,
   since: Date,
   cutoff: Date,
-  needed: { queued: boolean; recent: boolean; checkAfterCutoff?: boolean },
+  needed: { queued: boolean; recent: boolean; checkAfterCutoff?: boolean; automationId?: string },
 ) {
   const settings = await tx.emailSettings.findUnique({
     where: { publicationId },
@@ -62,6 +62,8 @@ export async function audienceSnapshot(
       needed.recent && signup && (graph.audience.type === 'EVERYONE' || segmentId)
         ? await recentSignups(tx, publicationId, segmentId, since, cutoff, {
             checkAfterCutoff: needed.checkAfterCutoff,
+            automationId: needed.automationId,
+            reEntry: graph.reEntry,
           })
         : null,
   };
@@ -132,7 +134,7 @@ export async function requireConfirmation(
     graph,
     confirmation.lookbackStart,
     confirmation.checkedAt,
-    { queued, recent, checkAfterCutoff: true },
+    { queued, recent, checkAfterCutoff: true, automationId },
   );
   if (
     current.welcomeEnabled !== confirmation.welcomeEnabled ||
@@ -156,7 +158,7 @@ export async function requireConfirmation(
             graph.audience.type === 'SEGMENT' ? graph.audience.segmentId : null,
             confirmation.lookbackStart,
             confirmation.checkedAt,
-            { checkAfterCutoff: true },
+            { checkAfterCutoff: true, automationId, reEntry: graph.reEntry },
           )
         : null);
     throw stale('Your readers or your welcome email changed since you checked. Check the automation again.', {
