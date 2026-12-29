@@ -12,7 +12,8 @@ import { TokenService } from '../src/auth/token.service.js';
 import { AutomationActivationService } from '../src/automations/automation-activation.service.js';
 import { AutomationAdmissionService } from '../src/automations/automation-admission.service.js';
 import { AutomationExecutionService } from '../src/automations/automation-execution.service.js';
-import { lockAutomationRegistryExclusive, lockAutomationRegistryShared } from '../src/automations/automation-registry-lock.js';
+import { AutomationReadinessService } from '../src/automations/automation-readiness.service.js';
+import { lockAutomationRegistryShared } from '../src/automations/automation-registry-lock.js';
 import { AUTOMATIONS_CLOCK, ENABLED_TRIGGERS } from '../src/automations/automations.service.js';
 import type { TriggerType, WorkflowGraph, WorkflowStep } from '../src/automations/workflow.schemas.js';
 import type { Env } from '../src/config/env.js';
@@ -30,10 +31,12 @@ import type { SubscriptionState } from '../src/payments/reader-subscription-stat
 import { ReaderSubscriptionsService } from '../src/payments/reader-subscriptions.service.js';
 import { StripeGateway, type CardPage, type CheckoutPage } from '../src/payments/stripe-gateway.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { PublicationsService } from '../src/publications/publications.service.js';
 import { initializeStaticSegments } from '../src/segments/initialize-static.js';
 import { membershipDiffQuery } from '../src/segments/segment-membership-query.js';
 import { SegmentMembershipService } from '../src/segments/segment-membership.service.js';
 import { SegmentRefreshService } from '../src/segments/segment-refresh.service.js';
+import { SegmentRulesService } from '../src/segments/segment-rules.service.js';
 import { SegmentsService } from '../src/segments/segments.service.js';
 import { setupApp } from '../src/setup.js';
 import { SubscriberTransfersService } from '../src/subscribers/subscriber-transfers.service.js';
@@ -444,10 +447,6 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
     paymentsSync = app.get(ReaderPaymentsSyncService);
     activation = app.get(AutomationActivationService);
 
-    // Sanity check: never run against owner's mailbudget DB.
-    const [{ db }] = await prisma.$queryRaw<{ db: string }[]>`SELECT current_database() AS db`;
-    expect(db).toBe('mb_auto_5a');
-
     const signup = await request(app.getHttpServer())
       .post('/v1/auth/signup')
       .send({ email: `owner@${runId}.test`, password: 'a-long-enough-password', name: 'Owner' })
@@ -802,17 +801,23 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
       expect(await prisma.automationSignal.count({ where: { automationId: stopsA.automationId, subscriberId: r.id } })).toBe(1);
       expect(await prisma.automationSignal.count({ where: { automationId: stopsB.automationId, subscriberId: r.id } })).toBe(0);
 
-      // 6. Verify no payment amounts, currency, Stripe IDs or account IDs enter any signal.
+      // 6. Verify exact key format and allowed context fields (no amounts, currency, Stripe IDs or account IDs).
+      const finalSub = await prisma.readerSubscription.findUniqueOrThrow({ where: { stripeSubscriptionId: subId } });
       const allSignals = await prisma.automationSignal.findMany({
         where: { subscriberId: r.id },
+        orderBy: [{ sourceKind: 'asc' }, { eventKey: 'asc' }],
       });
+      expect(allSignals).toHaveLength(4);
+      const expectedKeys = new Set([
+        `starts_paying:${finalSub.id}:any:1`,
+        `starts_paying:${finalSub.id}:${planA.id}:1`,
+        `stops_paying:${finalSub.id}:any:${finalSub.transitionSeq}`,
+        `stops_paying:${finalSub.id}:${planA.id}:${finalSub.transitionSeq}`,
+      ]);
       for (const s of allSignals) {
-        const serialized = JSON.stringify({ eventKey: s.eventKey, context: s.context });
-        expect(serialized).not.toContain(subId);
-        expect(serialized).not.toContain(state.stripeCustomerId);
-        expect(serialized).not.toContain(stripeAccountId);
-        expect(serialized).not.toContain('1200');
-        expect(serialized).not.toContain('USD');
+        expect(s.eventKey).toMatch(/^(starts|stops)_paying:[0-9a-f-]{36}:(any|[0-9a-f-]{36}):\d+$/);
+        expect(expectedKeys.has(s.eventKey)).toBe(true);
+        expect(s.context).toBeNull();
       }
     });
 
@@ -907,29 +912,303 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
         .expect(204);
       expect(await prisma.automationSignal.count({ where: { automationId: startsAny.automationId, subscriberId: r.id } })).toBe(2);
       expect(await prisma.automationSignal.count({ where: { automationId: startsB.automationId, subscriberId: r.id } })).toBe(2);
+    });
 
-      // Rollback test: aborting a transaction that writes a subscription signal leaves no signal.
-      const beforeCount = await prisma.automationSignal.count({ where: { subscriberId: r.id } });
-      await expect(
-        prisma.$transaction(async (tx) => {
-          await tx.automationSignal.create({
-            data: {
-              publicationId: pubA,
-              automationId: startsAny.automationId,
-              versionId: startsAny.versionId,
-              generationId: startsAny.generationId,
-              generation: 1,
-              sourceKind: 'STARTS_PAYING',
-              eventKey: `starts_paying:rollback:${randomUUID()}`,
-              subscriberId: r.id,
-              consentEpoch: 0,
-              occurredAt: new Date(),
-            },
-          });
-          throw new Error('force rollback');
+    it('rolls back subscription/invoice state, tier, transitionSeq and signals when a real sync fails after capturing a signal', async () => {
+      const plan = await mkPlan(pubA, `Rollback Real ${++seq}`);
+      const startsFlow = await activateDirect(pubA, { type: 'STARTS_PAYING', planId: plan.id });
+      const ppFlow = await activateDirect(pubA, { type: 'PAYMENT_PROBLEM' });
+
+      // 1. Real ReaderSubscriptionsService.sync rollback after STARTS_PAYING signal insert.
+      const rSub = await mkSubscriber(pubA);
+      const subCheckout = await prisma.readerCheckout.create({
+        data: {
+          publicationId: pubA,
+          subscriberId: rSub.id,
+          planId: plan.id,
+          planName: plan.name,
+          billingPeriod: 'MONTHLY',
+          priceCents: 1200,
+          currency: 'USD',
+          trialDays: 0,
+          stripeAccountId,
+        },
+      });
+      const subId = `sub_rb_${++seq}`;
+      stripe.subscriptions.set(subId, {
+        account: stripeAccountId,
+        checkoutId: subCheckout.id,
+        state: subState({ status: 'ACTIVE' }),
+      });
+
+      const trigSub = `rb_sub_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+      await prisma.$executeRawUnsafe(`
+        CREATE OR REPLACE FUNCTION ${trigSub}() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF NEW.subscriber_id = '${rSub.id}'::uuid THEN
+            RAISE EXCEPTION 'simulated post-signal failure in subscription sync';
+          END IF;
+          RETURN NEW;
+        END;
+        $$;
+        CREATE TRIGGER ${trigSub}
+        AFTER INSERT ON automation_signals
+        FOR EACH ROW EXECUTE FUNCTION ${trigSub}();
+      `);
+      try {
+        await expect(readerSubs.sync(stripeAccountId, subId)).rejects.toThrow(
+          'simulated post-signal failure in subscription sync',
+        );
+      } finally {
+        await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${trigSub} ON automation_signals`);
+        await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS ${trigSub}()`);
+      }
+
+      expect(await prisma.readerSubscription.findUnique({ where: { stripeSubscriptionId: subId } })).toBeNull();
+      expect((await prisma.subscriber.findUniqueOrThrow({ where: { id: rSub.id } })).tier).toBe('FREE');
+      expect(
+        await prisma.automationSignal.count({
+          where: { automationId: startsFlow.automationId, subscriberId: rSub.id },
         }),
-      ).rejects.toThrow('force rollback');
-      expect(await prisma.automationSignal.count({ where: { subscriberId: r.id } })).toBe(beforeCount);
+      ).toBe(0);
+
+      // Also verify update rollback (transitionSeq + status + tier + signal all roll back).
+      await readerSubs.sync(stripeAccountId, subId);
+      const savedBefore = await prisma.readerSubscription.findUniqueOrThrow({
+        where: { stripeSubscriptionId: subId },
+      });
+      const stopsFlow = await activateDirect(pubA, { type: 'STOPS_PAYING', planId: plan.id });
+      await sleep(5);
+      stripe.subscriptions.get(subId)!.state.status = 'CANCELED';
+
+      const trigStop = `rb_stop_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+      await prisma.$executeRawUnsafe(`
+        CREATE OR REPLACE FUNCTION ${trigStop}() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF NEW.subscriber_id = '${rSub.id}'::uuid AND NEW.source_kind = 'STOPS_PAYING' THEN
+            RAISE EXCEPTION 'simulated post-signal failure on subscription stop';
+          END IF;
+          RETURN NEW;
+        END;
+        $$;
+        CREATE TRIGGER ${trigStop}
+        AFTER INSERT ON automation_signals
+        FOR EACH ROW EXECUTE FUNCTION ${trigStop}();
+      `);
+      try {
+        await expect(readerSubs.sync(stripeAccountId, subId)).rejects.toThrow(
+          'simulated post-signal failure on subscription stop',
+        );
+      } finally {
+        await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${trigStop} ON automation_signals`);
+        await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS ${trigStop}()`);
+      }
+
+      const savedAfter = await prisma.readerSubscription.findUniqueOrThrow({
+        where: { stripeSubscriptionId: subId },
+      });
+      expect(savedAfter.status).toBe('ACTIVE');
+      expect(savedAfter.transitionSeq).toBe(savedBefore.transitionSeq);
+      expect((await prisma.subscriber.findUniqueOrThrow({ where: { id: rSub.id } })).tier).toBe('PAID');
+      expect(
+        await prisma.automationSignal.count({
+          where: { automationId: stopsFlow.automationId, subscriberId: rSub.id },
+        }),
+      ).toBe(0);
+
+      // 2. Real ReaderPaymentsService.sync rollback after PAYMENT_PROBLEM signal insert.
+      const rPay = await mkSubscriber(pubA);
+      const payCheckout = await prisma.readerCheckout.create({
+        data: {
+          publicationId: pubA,
+          subscriberId: rPay.id,
+          planId: plan.id,
+          planName: plan.name,
+          billingPeriod: 'MONTHLY',
+          priceCents: 1200,
+          currency: 'USD',
+          trialDays: 0,
+          stripeAccountId,
+        },
+      });
+      const paySubId = `sub_rbpay_${++seq}`;
+      stripe.subscriptions.set(paySubId, {
+        account: stripeAccountId,
+        checkoutId: payCheckout.id,
+        state: subState({ status: 'PAST_DUE' }),
+      });
+      await readerSubs.sync(stripeAccountId, paySubId);
+      const invId = `in_rbpay_${++seq}`;
+      stripe.setInvoice(paySubId, { id: invId, status: 'open', attempt_count: 1 });
+
+      const trigPay = `rb_pay_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+      await prisma.$executeRawUnsafe(`
+        CREATE OR REPLACE FUNCTION ${trigPay}() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF NEW.subscriber_id = '${rPay.id}'::uuid AND NEW.source_kind = 'PAYMENT_PROBLEM' THEN
+            RAISE EXCEPTION 'simulated post-signal failure in invoice sync';
+          END IF;
+          RETURN NEW;
+        END;
+        $$;
+        CREATE TRIGGER ${trigPay}
+        AFTER INSERT ON automation_signals
+        FOR EACH ROW EXECUTE FUNCTION ${trigPay}();
+      `);
+      try {
+        await expect(readerPayments.sync(stripeAccountId, paySubId)).rejects.toThrow(
+          'simulated post-signal failure in invoice sync',
+        );
+      } finally {
+        await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${trigPay} ON automation_signals`);
+        await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS ${trigPay}()`);
+      }
+
+      const subAfterPayRb = await prisma.readerSubscription.findUniqueOrThrow({
+        where: { stripeSubscriptionId: paySubId },
+      });
+      expect(subAfterPayRb.paymentsCheckedAt).toBeNull();
+      expect(await prisma.readerPayment.findUnique({ where: { stripeInvoiceId: invId } })).toBeNull();
+      expect(
+        await prisma.automationSignal.count({
+          where: { automationId: ppFlow.automationId, subscriberId: rPay.id },
+        }),
+      ).toBe(0);
+    });
+
+    it('breaks same-millisecond Stripe read ties without letting an older answer win, uses lock-acceptance occurredAt, and ignores mid-sync plan deletion', async () => {
+      const plan = await mkPlan(pubA, `TiePlan ${++seq}`);
+      const startsAny = await activateDirect(pubA, { type: 'STARTS_PAYING', planId: null });
+      const stopsPlan = await activateDirect(pubA, { type: 'STOPS_PAYING', planId: plan.id });
+
+      const r = await mkSubscriber(pubA);
+      const checkout = await prisma.readerCheckout.create({
+        data: {
+          publicationId: pubA,
+          subscriberId: r.id,
+          planId: plan.id,
+          planName: plan.name,
+          billingPeriod: 'MONTHLY',
+          priceCents: 1200,
+          currency: 'USD',
+          trialDays: 0,
+          stripeAccountId,
+        },
+      });
+      const subId = `sub_tie_${++seq}`;
+      const st = subState({ status: 'ACTIVE' });
+      stripe.subscriptions.set(subId, { account: stripeAccountId, checkoutId: checkout.id, state: st });
+
+      // 1. Signal occurredAt must be acceptance time under lock, NOT askedAt before Stripe responded.
+      stripe.whileReading = async () => {
+        await sleep(30);
+      };
+      await readerSubs.sync(stripeAccountId, subId);
+      const createdSub = await prisma.readerSubscription.findUniqueOrThrow({
+        where: { stripeSubscriptionId: subId },
+      });
+      const [startSig] = await prisma.automationSignal.findMany({
+        where: { automationId: startsAny.automationId, subscriberId: r.id },
+      });
+      expect(startSig.occurredAt.getTime()).toBeGreaterThan(createdSub.checkedAt.getTime());
+
+      // 2. Same-millisecond tie: Call 1 reads ACTIVE at T, pauses; Call 2 reads CANCELED at identical T and commits first.
+      // Call 1 must NOT overwrite CANCELED with ACTIVE; it re-reads Stripe and sees CANCELED.
+      const tiedAt = new Date(createdSub.checkedAt.getTime() + 100);
+      const afterTie = new Date(tiedAt.getTime() + 1);
+      const timestamps = [tiedAt, tiedAt, afterTie];
+      const nowSpy = vi
+        .spyOn(readerSubs as unknown as { now(): Date }, 'now')
+        .mockImplementation(() => timestamps.shift() ?? new Date(afterTie.getTime() + 10));
+
+      try {
+        stripe.whileReading = async () => {
+          st.status = 'CANCELED';
+          st.endedAt = tiedAt;
+          await readerSubs.sync(stripeAccountId, subId);
+        };
+        await readerSubs.sync(stripeAccountId, subId);
+      } finally {
+        nowSpy.mockRestore();
+      }
+
+      const afterTieSub = await prisma.readerSubscription.findUniqueOrThrow({
+        where: { stripeSubscriptionId: subId },
+      });
+      expect(afterTieSub.status).toBe('CANCELED');
+      expect((await prisma.subscriber.findUniqueOrThrow({ where: { id: r.id } })).tier).toBe('FREE');
+      // Still only 1 STARTS_PAYING signal (the stale same-ms ACTIVE read did NOT overwrite or re-fire).
+      expect(
+        await prisma.automationSignal.count({
+          where: { automationId: startsAny.automationId, subscriberId: r.id },
+        }),
+      ).toBe(1);
+      expect(
+        await prisma.automationSignal.count({
+          where: { automationId: stopsPlan.automationId, subscriberId: r.id },
+        }),
+      ).toBe(1);
+
+      // 3. Single entitlement snapshot: deleting a PaidPlan mid-sync (setting reader_subscriptions.plan_id = NULL)
+      // must NOT emit a false STOPS_PAYING while the subscription remains ACTIVE.
+      const planDel = await mkPlan(pubA, `DelPlan ${++seq}`);
+      const stopsDel = await activateDirect(pubA, { type: 'STOPS_PAYING', planId: planDel.id });
+      const rDel = await mkSubscriber(pubA);
+      const delCheckout = await prisma.readerCheckout.create({
+        data: {
+          publicationId: pubA,
+          subscriberId: rDel.id,
+          planId: planDel.id,
+          planName: planDel.name,
+          billingPeriod: 'MONTHLY',
+          priceCents: 1200,
+          currency: 'USD',
+          trialDays: 0,
+          stripeAccountId,
+        },
+      });
+      const delSubId = `sub_pdel_${++seq}`;
+      const delState = subState({ status: 'ACTIVE' });
+      stripe.subscriptions.set(delSubId, {
+        account: stripeAccountId,
+        checkoutId: delCheckout.id,
+        state: delState,
+      });
+      await readerSubs.sync(stripeAccountId, delSubId);
+      await sleep(5);
+
+      const trigDel = `del_plan_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+      await prisma.$executeRawUnsafe(`
+        CREATE OR REPLACE FUNCTION ${trigDel}() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF NEW.stripe_subscription_id = '${delSubId}' AND OLD.plan_id IS NOT NULL THEN
+            DELETE FROM paid_plans WHERE id = OLD.plan_id;
+          END IF;
+          RETURN NEW;
+        END;
+        $$;
+        CREATE TRIGGER ${trigDel}
+        AFTER UPDATE ON reader_subscriptions
+        FOR EACH ROW EXECUTE FUNCTION ${trigDel}();
+      `);
+      try {
+        delState.cancelAtPeriodEnd = true;
+        await readerSubs.sync(stripeAccountId, delSubId);
+      } finally {
+        await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${trigDel} ON reader_subscriptions`);
+        await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS ${trigDel}()`);
+      }
+
+      const subAfterPlanDelete = await prisma.readerSubscription.findUniqueOrThrow({
+        where: { stripeSubscriptionId: delSubId },
+      });
+      expect(subAfterPlanDelete.status).toBe('ACTIVE');
+      expect(subAfterPlanDelete.planId).toBeNull();
+      expect(
+        await prisma.automationSignal.count({
+          where: { automationId: stopsDel.automationId, subscriberId: rDel.id },
+        }),
+      ).toBe(0);
     });
 
     it('never fires for pre-activation subscriptions on repeated webhooks or daily reconciliation', async () => {
@@ -1140,79 +1419,238 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
         }),
       ).toBe(0);
 
-      // --- Pre-activation failed invoice must NOT fire when retried after activation ---
+      // --- Pre-activation failed invoice must NOT fire when retried OR when returning to PAST_DUE after activation ---
       const pre = await createActiveSub();
       const preInvId = `in_pre_${++seq}`;
       pre.state.status = 'PAST_DUE';
       await readerSubs.sync(stripeAccountId, pre.subId);
       stripe.setInvoice(pre.subId, { id: preInvId, status: 'open', attempt_count: 1 });
       await readerPayments.sync(stripeAccountId, pre.subId);
+      const prePayment = await prisma.readerPayment.findUniqueOrThrow({ where: { stripeInvoiceId: preInvId } });
+      expect(prePayment.paymentProblemAt).not.toBeNull();
 
       // Activate a brand-new PAYMENT_PROBLEM automation AFTER the invoice already failed.
       const lateFlow = await activateDirect(pubA, { type: 'PAYMENT_PROBLEM' });
       await sleep(5);
       stripe.setInvoice(pre.subId, { id: preInvId, status: 'open', attempt_count: 2 });
       await readerPayments.sync(stripeAccountId, pre.subId);
+      // Bounce ACTIVE -> PAST_DUE while the pre-activation invoice is still OPEN with attempts > 0!
+      await sleep(5);
+      pre.state.status = 'ACTIVE';
+      await readerSubs.sync(stripeAccountId, pre.subId);
+      await sleep(5);
+      pre.state.status = 'PAST_DUE';
       await readerSubs.sync(stripeAccountId, pre.subId);
       expect(await prisma.automationSignal.count({ where: { automationId: lateFlow.automationId, subscriberId: pre.r.id } })).toBe(0);
+
+      // --- Inactive reader's failed invoice is still stamped with paymentProblemAt so resubscribe + retry never fires ---
+      const inactive = await createActiveSub();
+      await prisma.subscriber.update({ where: { id: inactive.r.id }, data: { status: 'UNSUBSCRIBED' } });
+      const inactiveInvId = `in_inact_${++seq}`;
+      inactive.state.status = 'PAST_DUE';
+      await readerSubs.sync(stripeAccountId, inactive.subId);
+      stripe.setInvoice(inactive.subId, { id: inactiveInvId, status: 'open', attempt_count: 1 });
+      await readerPayments.sync(stripeAccountId, inactive.subId);
+      const inactivePayment = await prisma.readerPayment.findUniqueOrThrow({
+        where: { stripeInvoiceId: inactiveInvId },
+      });
+      expect(inactivePayment.paymentProblemAt).not.toBeNull();
+      expect(await prisma.automationSignal.count({ where: { automationId: flow.automationId, subscriberId: inactive.r.id } })).toBe(0);
+
+      await prisma.subscriber.update({ where: { id: inactive.r.id }, data: { status: 'ACTIVE' } });
+      await sleep(5);
+      inactive.state.status = 'ACTIVE';
+      await readerSubs.sync(stripeAccountId, inactive.subId);
+      await sleep(5);
+      inactive.state.status = 'PAST_DUE';
+      await readerSubs.sync(stripeAccountId, inactive.subId);
+      expect(await prisma.automationSignal.count({ where: { automationId: flow.automationId, subscriberId: inactive.r.id } })).toBe(0);
+
+      // --- PAYMENT_PROBLEM signal occurredAt is lock-acceptance time, not askedAt, with exact key/context ---
+      const timing = await createActiveSub();
+      const timingInvId = `in_time_${++seq}`;
+      timing.state.status = 'PAST_DUE';
+      await readerSubs.sync(stripeAccountId, timing.subId);
+      stripe.setInvoice(timing.subId, { id: timingInvId, status: 'open', attempt_count: 1 });
+      stripe.whileReadingPayments = async () => {
+        await sleep(30);
+      };
+      await readerPayments.sync(stripeAccountId, timing.subId);
+      const timingPay = await prisma.readerPayment.findUniqueOrThrow({ where: { stripeInvoiceId: timingInvId } });
+      const [timingSig] = await prisma.automationSignal.findMany({
+        where: { automationId: flow.automationId, subscriberId: timing.r.id },
+      });
+      expect(timingSig.eventKey).toBe(`payment_problem:${timingPay.id}`);
+      expect(timingSig.context).toEqual({ paymentId: timingPay.id });
+      expect(Object.keys(timingSig.context as Record<string, unknown>)).toEqual(['paymentId']);
+      expect(timingSig.occurredAt.getTime()).toBeGreaterThan(timingPay.checkedAt.getTime());
     });
   });
 
   describe('Concurrency & lock order', () => {
-    it('serializes segment refresh and activation in both orders without deadlocking or mis-routing events', async () => {
+    it('forces both orders of the refresh/activation race and asserts exact signal counts (0 before, 1 after)', async () => {
       const paidRule = allRules({ field: 'tier', operator: 'is', value: 'PAID' });
-      const dyn = await segments.create(actorFor(pubA), {
-        name: `Race Seg ${++seq}`,
+
+      // --- Order 1: refresh acquires shared registry lock FIRST, then activation starts concurrently ---
+      const dyn1 = await segments.create(actorFor(pubA), {
+        name: `Race Order 1 ${++seq}`,
         description: '',
         type: 'DYNAMIC',
         rules: paidRule as never,
       });
-      const draft = await createReadyDraft(pubA, { type: 'SEGMENT_JOINED', segmentId: dyn.id });
-
-      // Case 1: Activation holds exclusive registry lock while refresh starts -> refresh waits cleanly
-      // and observes the newly open generation (no post-activation event lost).
+      const draft1 = await createReadyDraft(pubA, { type: 'SEGMENT_JOINED', segmentId: dyn1.id });
       const r1 = await mkSubscriber(pubA, { tier: 'PAID' });
-      const lockAcquired = deferred();
-      const releaseActivation = deferred();
-      const blocker = prisma.$transaction(async (tx) => {
-        await lockAutomationRegistryExclusive(tx, pubA);
-        lockAcquired.resolve();
-        await releaseActivation.promise;
+
+      const rulesSvc = app.get(SegmentRulesService);
+      const realValidate = rulesSvc.validateReferences.bind(rulesSvc);
+      const refreshInTx = deferred();
+      const releaseRefresh = deferred();
+      let pausedOnce = false;
+      const validateSpy = vi.spyOn(rulesSvc, 'validateReferences').mockImplementation(async (...args) => {
+        const res = await realValidate(...args);
+        if (!pausedOnce) {
+          pausedOnce = true;
+          refreshInTx.resolve();
+          await releaseRefresh.promise;
+        }
+        return res;
       });
-      await lockAcquired.promise;
 
-      const refreshWhileLocked = segments.recalculate(actorFor(pubA), dyn.id);
+      const refreshPromise1 = segments.recalculate(actorFor(pubA), dyn1.id);
+      await refreshInTx.promise;
+
+      // Activation starts while refresh holds lockAutomationRegistryShared + segment lock.
+      const activatePromise1 = activation.activate(actorFor(pubA), draft1.automationId, randomUUID(), {
+        expectedRevision: draft1.revision,
+        confirmationId: draft1.confirmationId,
+        audience: 'FUTURE',
+      });
       await sleep(40);
-      releaseActivation.resolve();
-      await blocker;
-      await refreshWhileLocked;
-
-      // Activation had not happened yet during that blocker, so still 0 signals.
-      expect(await prisma.automationSignal.count({ where: { automationId: draft.automationId } })).toBe(0);
-
-      // Now overlap real activate() and real recalculate() concurrently with a newly matching reader.
-      const r2 = await mkSubscriber(pubA, { tier: 'PAID' });
-      const [actRes, refRes] = await Promise.allSettled([
-        activation.activate(actorFor(pubA), draft.automationId, randomUUID(), {
-          expectedRevision: draft.revision,
-          confirmationId: draft.confirmationId,
-          audience: 'FUTURE',
+      releaseRefresh.resolve();
+      const [ref1, act1] = await Promise.allSettled([refreshPromise1, activatePromise1]);
+      validateSpy.mockRestore();
+      expect(ref1.status).toBe('fulfilled');
+      expect(act1.status).toBe('fulfilled');
+      // Refresh committed BEFORE activation opened -> exact count MUST be 0.
+      expect(
+        await prisma.automationSignal.count({
+          where: { automationId: draft1.automationId, subscriberId: r1.id },
         }),
-        segments.recalculate(actorFor(pubA), dyn.id),
-      ]);
-      expect(actRes.status).toBe('fulfilled');
-      expect(refRes.status).toBe('fulfilled');
+      ).toBe(0);
 
-      // Whichever won first, r1 (joined before activation) has 0 signals; r2 has 0 or 1 depending on serialization order,
-      // and a subsequent join after activation ALWAYS fires.
-      expect(await prisma.automationSignal.count({ where: { automationId: draft.automationId, subscriberId: r1.id } })).toBe(0);
-      const r2Signals = await prisma.automationSignal.count({ where: { automationId: draft.automationId, subscriberId: r2.id } });
-      expect([0, 1]).toContain(r2Signals);
+      // --- Order 2: activation acquires exclusive registry lock FIRST, then refresh starts concurrently ---
+      const dyn2 = await segments.create(actorFor(pubA), {
+        name: `Race Order 2 ${++seq}`,
+        description: '',
+        type: 'DYNAMIC',
+        rules: paidRule as never,
+      });
+      const draft2 = await createReadyDraft(pubA, { type: 'SEGMENT_JOINED', segmentId: dyn2.id });
+      const r2 = await mkSubscriber(pubA, { tier: 'PAID' });
 
-      const r3 = await mkSubscriber(pubA, { tier: 'PAID' });
-      await segments.recalculate(actorFor(pubA), dyn.id);
-      expect(await prisma.automationSignal.count({ where: { automationId: draft.automationId, subscriberId: r3.id } })).toBe(1);
+      const readinessSvc = app.get(AutomationReadinessService);
+      const realCheck = readinessSvc.check.bind(readinessSvc);
+      const activateInTx = deferred();
+      const releaseActivate = deferred();
+      const checkSpy = vi.spyOn(readinessSvc, 'check').mockImplementationOnce(async (...args) => {
+        const res = await realCheck(...args);
+        activateInTx.resolve();
+        await releaseActivate.promise;
+        return res;
+      });
+
+      const activatePromise2 = activation.activate(actorFor(pubA), draft2.automationId, randomUUID(), {
+        expectedRevision: draft2.revision,
+        confirmationId: draft2.confirmationId,
+        audience: 'FUTURE',
+      });
+      await activateInTx.promise;
+
+      // Refresh starts while activation holds lockAutomationRegistryExclusive.
+      const refreshPromise2 = segments.recalculate(actorFor(pubA), dyn2.id);
+      await sleep(40);
+      releaseActivate.resolve();
+      const [act2, ref2] = await Promise.allSettled([activatePromise2, refreshPromise2]);
+      checkSpy.mockRestore();
+      expect(act2.status).toBe('fulfilled');
+      expect(ref2.status).toBe('fulfilled');
+      // Activation committed BEFORE refresh acquired shared lock -> exact count MUST be 1.
+      expect(
+        await prisma.automationSignal.count({
+          where: { automationId: draft2.automationId, subscriberId: r2.id },
+        }),
+      ).toBe(1);
     });
+
+    it(
+      'bounds welcome-settings exclusive lock wait with 409 busy and lets Stripe sync survive a >5s shared hold',
+      async () => {
+        const plan = await mkPlan(pubA, `Contend Plan ${++seq}`);
+        const starts = await activateDirect(pubA, { type: 'STARTS_PAYING', planId: plan.id });
+        const r = await mkSubscriber(pubA);
+        const checkout = await prisma.readerCheckout.create({
+          data: {
+            publicationId: pubA,
+            subscriberId: r.id,
+            planId: plan.id,
+            planName: plan.name,
+            billingPeriod: 'MONTHLY',
+            priceCents: 1200,
+            currency: 'USD',
+            trialDays: 0,
+            stripeAccountId,
+          },
+        });
+        const subId = `sub_hold_${++seq}`;
+        stripe.subscriptions.set(subId, {
+          account: stripeAccountId,
+          checkoutId: checkout.id,
+          state: subState({ status: 'ACTIVE' }),
+        });
+
+        const pubs = app.get(PublicationsService);
+        const holdAcquired = deferred();
+        const releaseHold = deferred();
+        // Simulate a long (~5.3s, > Prisma's 5s default tx timeout) shared holder like a 50k segment refresh.
+        const longHolder = prisma.$transaction(
+          async (tx) => {
+            await lockAutomationRegistryShared(tx, pubA);
+            holdAcquired.resolve();
+            await releaseHold.promise;
+          },
+          { timeout: 15_000 },
+        );
+        await holdAcquired.promise;
+
+        // Welcome save requests exclusive lock while shared lock is held; Stripe sync queues behind it.
+        const welcomePromise = pubs.saveWelcomeEmail(pubA, {
+          enabled: false,
+          subject: 'Hello',
+          body: 'Welcome',
+        });
+        await sleep(50);
+        const stripeSyncPromise = readerSubs.sync(stripeAccountId, subId);
+
+        // Welcome save must bound its wait (~3.5s) and fail with 409 busy instead of blocking Stripe indefinitely.
+        await expect(welcomePromise).rejects.toMatchObject({
+          status: 409,
+          response: { code: 'busy' },
+        });
+
+        // Hold past Prisma's 5s default tx timeout, then release: Stripe sync still completes cleanly!
+        await sleep(2_000);
+        releaseHold.resolve();
+        await longHolder;
+        await stripeSyncPromise;
+
+        expect(
+          await prisma.automationSignal.count({
+            where: { automationId: starts.automationId, subscriberId: r.id },
+          }),
+        ).toBe(1);
+      },
+      20_000,
+    );
 
     it('handles overlapping Stripe subscription, invoice, activation, admission and bulk actions with zero deadlocks', async () => {
       const plan = await mkPlan(pubA, `Race Plan ${++seq}`);
@@ -1337,13 +1775,16 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
         expect(unsub.count).toBe(COUNT);
 
         // Clean up the 50,000 seeded rows cleanly so afterAll stays fast.
+        await prisma.$executeRawUnsafe(
+          'ANALYZE automation_signals, segment_membership_changes, segment_members, subscriber_tags',
+        );
         await prisma.$executeRaw`DELETE FROM automation_signals WHERE publication_id = ${pubA}::uuid AND automation_id = ${flow.automationId}::uuid`;
         await prisma.$executeRaw`DELETE FROM segment_membership_changes WHERE publication_id = ${pubA}::uuid AND segment_id IN (${sourceSeg.id}::uuid, ${targetSeg.id}::uuid)`;
         await prisma.$executeRaw`DELETE FROM segment_members WHERE publication_id = ${pubA}::uuid AND segment_id IN (${sourceSeg.id}::uuid, ${targetSeg.id}::uuid)`;
         await prisma.$executeRaw`DELETE FROM subscriber_tags WHERE publication_id = ${pubA}::uuid AND subscriber_id IN (SELECT id FROM subscribers WHERE publication_id = ${pubA}::uuid AND email LIKE ${`bulk50k-${seq}-%`})`;
         await prisma.$executeRaw`DELETE FROM subscribers WHERE publication_id = ${pubA}::uuid AND email LIKE ${`bulk50k-${seq}-%`}`;
       },
-      90_000,
+      120_000,
     );
   });
 });

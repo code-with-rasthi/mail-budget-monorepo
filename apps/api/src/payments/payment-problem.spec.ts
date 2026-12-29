@@ -5,7 +5,9 @@ import {
   isPaymentProblemUnresolved,
   paymentProblemSignalEvent,
   paymentTierTransitions,
+  sameSubscriptionState,
 } from './payment-problem.js';
+import type { SubscriptionState } from './reader-subscription-state.js';
 
 const PLAN_A = '01900000-0000-7000-8000-00000000000a';
 const PLAN_B = '01900000-0000-7000-8000-00000000000b';
@@ -177,5 +179,24 @@ describe('payment problem helpers', () => {
       }),
     ).toBe(false);
     expect(findFirst).not.toHaveBeenCalled();
+  });
+
+  it('compares all stored SubscriptionState fields for same-millisecond tie detection', () => {
+    const base: SubscriptionState = {
+      stripeCustomerId: 'cus_1',
+      billingPeriod: 'MONTHLY',
+      priceCents: 1200,
+      currency: 'USD',
+      status: 'ACTIVE',
+      trialEndsAt: null,
+      currentPeriodEnd: new Date('2026-07-01T00:00:00Z'),
+      cancelAtPeriodEnd: false,
+      cancelsAt: null,
+      endedAt: null,
+    };
+    expect(sameSubscriptionState(base, { ...base, currentPeriodEnd: new Date('2026-07-01T00:00:00Z') })).toBe(true);
+    expect(sameSubscriptionState(base, { ...base, status: 'CANCELED' })).toBe(false);
+    expect(sameSubscriptionState(base, { ...base, cancelAtPeriodEnd: true })).toBe(false);
+    expect(sameSubscriptionState(base, { ...base, endedAt: new Date('2026-06-15T00:00:00Z') })).toBe(false);
   });
 });
