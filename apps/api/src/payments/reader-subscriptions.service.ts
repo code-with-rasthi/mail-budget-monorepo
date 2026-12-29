@@ -13,6 +13,7 @@ import {
   paymentProblemSignalEvent,
   paymentTierTransitions,
   sameSubscriptionState,
+  withSameMillisecondRetry,
 } from './payment-problem.js';
 import { ENDED_STATUSES, tierFor } from './reader-subscription-state.js';
 import { StripeGateway, type StripeWebhookEvent } from './stripe-gateway.js';
@@ -20,7 +21,6 @@ import { StripeGateway, type StripeWebhookEvent } from './stripe-gateway.js';
 const DAY_MS = 24 * 60 * 60_000;
 /** Covers waiting behind a 50k segment refresh + bounded exclusive registry waiter. */
 export const PAYMENT_TX_OPTIONS = { maxWait: 10_000, timeout: 35_000 } as const;
-const MAX_TIE_RETRIES = 3;
 const SUBSCRIPTION_EVENTS = new Set([
   'checkout.session.completed',
   'customer.subscription.created',
@@ -89,10 +89,10 @@ export class ReaderSubscriptionsService {
 
   /** Reads the subscription from Stripe now and saves it. Safe to repeat, in any order. */
   async sync(stripeAccountId: string, stripeSubscriptionId: string) {
-    for (let attempt = 0; attempt <= MAX_TIE_RETRIES; attempt += 1) {
+    await withSameMillisecondRetry(async () => {
       const askedAt = this.now();
       const answer = await this.stripe.readSubscription(stripeAccountId, stripeSubscriptionId);
-      if (!answer) return;
+      if (!answer) return 'done';
       const { checkoutId, state } = answer;
       const saved = await this.find(stripeSubscriptionId);
       const checkout =
@@ -101,9 +101,9 @@ export class ReaderSubscriptionsService {
           : null;
       // Another account can write anything in its own metadata; only the one we sent the reader to counts.
       const origin = saved ?? checkout;
-      if (origin?.stripeAccountId !== stripeAccountId) return;
+      if (origin?.stripeAccountId !== stripeAccountId) return 'done';
 
-      const outcome = await this.prisma.$transaction(async (tx) => {
+      return this.prisma.$transaction(async (tx) => {
         await lockAutomationRegistryShared(tx, origin.publicationId);
         const subscriber = origin.subscriberId
           ? await lockSubscriberRow(tx, origin.subscriberId)
@@ -111,7 +111,7 @@ export class ReaderSubscriptionsService {
         const subscriberId = subscriber?.id ?? null;
 
         // Single entitlement snapshot before writing; `afterSubs` is derived from this plus
-        // the accepted change so a concurrent plan deletion cannot produce a false STOPS_PAYING.
+        // the accepted change, and selected-plan signals use only `savedSub.planId` when non-null.
         const beforeSubs = subscriberId
           ? await tx.readerSubscription.findMany({
               where: { subscriberId },
@@ -202,7 +202,9 @@ export class ReaderSubscriptionsService {
 
         const afterSubs = beforeSubs.some((s) => s.id === savedSub.id)
           ? beforeSubs.map((s) =>
-              s.id === savedSub.id ? { ...s, status: savedSub.status } : s,
+              s.id === savedSub.id
+                ? { ...s, planId: savedSub.planId, status: savedSub.status }
+                : s,
             )
           : [
               ...beforeSubs,
@@ -217,7 +219,7 @@ export class ReaderSubscriptionsService {
 
         if (subscriber.status !== 'ACTIVE') return 'done' as const;
 
-        const transitions = paymentTierTransitions(beforeSubs, afterSubs);
+        const transitions = paymentTierTransitions(beforeSubs, afterSubs, savedSub.planId);
         for (const { triggerType, planId } of transitions) {
           await recordSignals(tx, {
             publicationId: origin.publicationId,
@@ -246,12 +248,7 @@ export class ReaderSubscriptionsService {
         }
         return 'done' as const;
       }, PAYMENT_TX_OPTIONS);
-
-      if (outcome !== 'retry') return;
-      if (attempt < MAX_TIE_RETRIES) {
-        await new Promise((resolve) => setTimeout(resolve, 1));
-      }
-    }
+    });
   }
 
   private find(stripeSubscriptionId: string) {

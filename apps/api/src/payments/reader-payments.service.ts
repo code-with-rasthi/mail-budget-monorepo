@@ -3,7 +3,12 @@ import { lockAutomationRegistryShared } from '../automations/automation-registry
 import { recordSignals } from '../automations/automation-signals.js';
 import type { BillingPeriod, Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { markNewPaymentProblems, paymentProblemSignalEvent } from './payment-problem.js';
+import {
+  markNewPaymentProblems,
+  paymentProblemSignalEvent,
+  samePaymentStates,
+  withSameMillisecondRetry,
+} from './payment-problem.js';
 import { historyQuery, overviewQuery, type HistoryItem, type OverviewRow } from './payment-reports.js';
 import type { PaymentHistoryQuery } from './payments.schemas.js';
 import type { PaymentState } from './reader-payment-state.js';
@@ -65,27 +70,35 @@ export class ReaderPaymentsService {
     if (firstError !== undefined) throw firstError;
   }
 
+  /** Separated so tests can exercise same-millisecond invoice read ties deterministically. */
+  protected now(): Date {
+    return new Date();
+  }
+
   /** Reads this subscription's invoices from Stripe now and saves them. Safe to repeat, in any order. */
   async sync(stripeAccountId: string, stripeSubscriptionId: string) {
-    const subscription = await this.prisma.readerSubscription.findUnique({
-      where: { stripeSubscriptionId },
-      select: { id: true, publicationId: true, subscriberId: true, stripeAccountId: true, billingPeriod: true },
-    });
-    // Only subscriptions we sold, on the account we sold them on. An invoice event can arrive
-    // before checkout.session.completed creates the row; that later message syncs payments.
-    if (subscription?.stripeAccountId !== stripeAccountId) return;
+    await withSameMillisecondRetry(async () => {
+      const subscription = await this.prisma.readerSubscription.findUnique({
+        where: { stripeSubscriptionId },
+        select: { id: true, publicationId: true, subscriberId: true, stripeAccountId: true, billingPeriod: true },
+      });
+      // Only subscriptions we sold, on the account we sold them on. An invoice event can arrive
+      // before checkout.session.completed creates the row; that later message syncs payments.
+      if (subscription?.stripeAccountId !== stripeAccountId) return 'done';
 
-    const askedAt = new Date();
-    const payments = await this.stripe.readPayments(stripeAccountId, stripeSubscriptionId);
-    if (payments) await this.save(subscription, payments, askedAt);
+      const askedAt = this.now();
+      const payments = await this.stripe.readPayments(stripeAccountId, stripeSubscriptionId);
+      if (!payments) return 'done';
+      return this.save(subscription, payments, askedAt);
+    });
   }
 
   private async save(
     subscription: { id: string; publicationId: string; subscriberId: string | null; billingPeriod: BillingPeriod },
     payments: PaymentState[],
     askedAt: Date,
-  ) {
-    await this.prisma.$transaction(async (tx) => {
+  ): Promise<'done' | 'retry'> {
+    return this.prisma.$transaction(async (tx) => {
       await lockAutomationRegistryShared(tx, subscription.publicationId);
       const subscriber = subscription.subscriberId
         ? await lockSubscriberRow(tx, subscription.subscriberId)
@@ -97,7 +110,32 @@ export class ReaderPaymentsService {
         data: { paymentsCheckedAt: askedAt },
         select: { id: true, status: true, subscriberId: true },
       });
-      if (!lockedSub) return;
+      if (!lockedSub) {
+        const stored = await tx.readerSubscription.findUnique({
+          where: { id: subscription.id },
+          select: { paymentsCheckedAt: true },
+        });
+        if (stored?.paymentsCheckedAt?.getTime() === askedAt.getTime()) {
+          const existing = await tx.readerPayment.findMany({
+            where: { subscriptionId: subscription.id },
+            select: {
+              stripeInvoiceId: true,
+              status: true,
+              amountCents: true,
+              refundedCents: true,
+              currency: true,
+              periodStart: true,
+              periodEnd: true,
+              attemptCount: true,
+              nextAttemptAt: true,
+              invoicedAt: true,
+              paidAt: true,
+            },
+          });
+          if (!samePaymentStates(existing, payments)) return 'retry' as const;
+        }
+        return 'done' as const;
+      }
 
       const toInsert: Prisma.ReaderPaymentCreateManyInput[] = [];
       for (const { stripeInvoiceId, billingPeriod, ...rest } of payments) {
@@ -142,6 +180,7 @@ export class ReaderPaymentsService {
           ),
         });
       }
+      return 'done' as const;
     }, PAYMENT_TX_OPTIONS);
   }
 }

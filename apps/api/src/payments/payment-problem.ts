@@ -1,15 +1,40 @@
 import type { AutomationSignalEvent } from '../automations/automation-signals.js';
+import { apiError } from '../common/errors.js';
 import type {
   Prisma,
+  ReaderPayment,
   ReaderPaymentStatus,
   ReaderSubscriptionStatus,
 } from '../generated/prisma/client.js';
+import type { PaymentState } from './reader-payment-state.js';
 import { tierFor, type SubscriptionState } from './reader-subscription-state.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_TIE_RETRIES = 3;
 
 const sameTime = (a: Date | null, b: Date | null) =>
   (a?.getTime() ?? null) === (b?.getTime() ?? null);
+
+/**
+ * Retries a Stripe sync up to `MAX_TIE_RETRIES` times when a concurrent sync wrote at the
+ * exact same millisecond with differing state. Throws a retryable 503 if retries run out so
+ * Stripe webhooks or daily reconciliation retry.
+ */
+export async function withSameMillisecondRetry(
+  attempt: () => Promise<'done' | 'retry'>,
+): Promise<void> {
+  for (let i = 0; i <= MAX_TIE_RETRIES; i += 1) {
+    if ((await attempt()) !== 'retry') return;
+    if (i < MAX_TIE_RETRIES) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+  }
+  throw apiError(
+    503,
+    'stripe_sync_conflict',
+    'Subscription data is updating concurrently. Retry shortly.',
+  );
+}
 
 /** True when two synced Stripe subscription snapshots have identical stored state. */
 export function sameSubscriptionState(
@@ -30,6 +55,53 @@ export function sameSubscriptionState(
   );
 }
 
+export type StoredPaymentSnapshot = Pick<
+  ReaderPayment,
+  | 'stripeInvoiceId'
+  | 'status'
+  | 'amountCents'
+  | 'refundedCents'
+  | 'currency'
+  | 'periodStart'
+  | 'periodEnd'
+  | 'attemptCount'
+  | 'nextAttemptAt'
+  | 'invoicedAt'
+  | 'paidAt'
+>;
+
+/** True when applying `incoming` would leave all saved invoices for this subscription unchanged. */
+export function samePaymentStates(
+  stored: readonly StoredPaymentSnapshot[],
+  incoming: readonly PaymentState[],
+): boolean {
+  const byStripeId = new Map(stored.map((row) => [row.stripeInvoiceId, row]));
+  const matched = new Set<string>();
+  for (const next of incoming) {
+    const prev = byStripeId.get(next.stripeInvoiceId);
+    if (!prev) {
+      if (next.amountCents > 0 && next.status !== 'VOID') return false;
+      continue;
+    }
+    if (
+      prev.status !== next.status ||
+      prev.amountCents !== next.amountCents ||
+      prev.refundedCents !== next.refundedCents ||
+      prev.currency !== next.currency ||
+      prev.attemptCount !== next.attemptCount ||
+      !sameTime(prev.periodStart, next.periodStart) ||
+      !sameTime(prev.periodEnd, next.periodEnd) ||
+      !sameTime(prev.nextAttemptAt, next.nextAttemptAt) ||
+      !sameTime(prev.invoicedAt, next.invoicedAt) ||
+      !sameTime(prev.paidAt, next.paidAt)
+    ) {
+      return false;
+    }
+    matched.add(next.stripeInvoiceId);
+  }
+  return matched.size === byStripeId.size;
+}
+
 export type SubscriptionEntitlement = {
   planId: string | null;
   status: ReaderSubscriptionStatus;
@@ -44,11 +116,14 @@ export type PaymentTierTransition = {
 /**
  * Compares before/after subscription snapshots to emit STARTS_PAYING / STOPS_PAYING
  * transitions for both any-plan (`planId: null`, using `tierFor` across all subscriptions)
- * and each affected selected plan (`planId` entitlement via `tierFor`).
+ * and selected plans. When `acceptedPlanId` is provided (from the accepted subscription row),
+ * selected-plan signals are evaluated only for that non-null plan ID so a plan deleted
+ * between snapshot and update cannot trigger either STARTS_PAYING or STOPS_PAYING.
  */
 export function paymentTierTransitions(
   before: readonly SubscriptionEntitlement[],
   after: readonly SubscriptionEntitlement[],
+  acceptedPlanId?: string | null,
 ): PaymentTierTransition[] {
   const out: PaymentTierTransition[] = [];
   const beforeTier = tierFor(before.map(({ status }) => status));
@@ -58,12 +133,17 @@ export function paymentTierTransitions(
   else if (beforeTier === 'PAID' && afterTier === 'FREE')
     out.push({ triggerType: 'STOPS_PAYING', planId: null });
 
-  const planIds = [
-    ...new Set([
-      ...before.flatMap(({ planId }) => (planId ? [planId] : [])),
-      ...after.flatMap(({ planId }) => (planId ? [planId] : [])),
-    ]),
-  ].toSorted();
+  const planIds =
+    acceptedPlanId !== undefined
+      ? acceptedPlanId
+        ? [acceptedPlanId]
+        : []
+      : [
+          ...new Set([
+            ...before.flatMap(({ planId }) => (planId ? [planId] : [])),
+            ...after.flatMap(({ planId }) => (planId ? [planId] : [])),
+          ]),
+        ].toSorted();
 
   for (const planId of planIds) {
     const beforePlan = tierFor(

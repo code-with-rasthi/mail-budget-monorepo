@@ -3,13 +3,10 @@
 -- or retrying a pre-activation failed invoice never fires PAYMENT_PROBLEM again.
 ALTER TABLE "reader_payments" ADD COLUMN "payment_problem_at" TIMESTAMPTZ(3);
 
--- Mark existing qualifying failed-card invoices so they never fire retroactively.
-UPDATE "reader_payments" p
-SET "payment_problem_at" = p."checked_at"
-FROM "reader_subscriptions" s
-WHERE s."id" = p."subscription_id"
-  AND s."publication_id" = p."publication_id"
-  AND s."status" = 'PAST_DUE'::"ReaderSubscriptionStatus"
-  AND p."status" = 'OPEN'::"ReaderPaymentStatus"
-  AND p."attempt_count" > 0
-  AND p."payment_problem_at" IS NULL;
+-- Mark every existing OPEN invoice with at least one attempt, whatever the
+-- subscription's status, so pre-existing failures never fire retroactively.
+UPDATE "reader_payments"
+SET "payment_problem_at" = "checked_at"
+WHERE "status" = 'OPEN'::"ReaderPaymentStatus"
+  AND "attempt_count" > 0
+  AND "payment_problem_at" IS NULL;
