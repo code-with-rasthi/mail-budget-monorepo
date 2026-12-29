@@ -68,8 +68,9 @@ import { EmailPreview } from "../components/editor/email-preview";
 import { EditorLoading } from "../components/editor/editor-loading";
 import type { ArticleHeaderField, ArticleHeaderFieldStyle, EmailDetails, EmailHeaderImage, NewsletterData, NewsletterProps } from "../puck/newsletter/model";
 import { EmailHeaderFieldInspector } from "./email-header-field-inspector";
+import { pressesEmailLayout, showCanvasBlock } from "./canvas-blocks";
 import { EmailMastheadInspector, HeaderBoxControls, type MastheadPanel } from "./email-masthead-inspector";
-import { defaultEmailMasthead, emailHeaderBanner, existingEmailMasthead, headerPhotoPatch, isPlainMasthead, MASTHEAD_PHOTOS, postHeaderSection, readEmailMasthead, visibleEmailBlocks, type EmailMasthead } from "../puck/newsletter/masthead";
+import { defaultEmailMasthead, emailHeaderBanner, existingEmailMasthead, headerPhotoPatch, isPlainMasthead, MASTHEAD_PHOTOS, postHeaderSection, readEmailMasthead, selectsPostHeader, visibleEmailBlocks, type EmailMasthead } from "../puck/newsletter/masthead";
 import mastheadStyles from "./email-masthead.module.css";
 import { ARTICLE_HEADER_FIELDS, emailArticleHeader, emailArticleSections, emailHeaderFieldStyle } from "../puck/newsletter/article-header";
 import { api, ApiError, type Me } from "@/lib/api";
@@ -113,7 +114,7 @@ import {
 } from "../components/editor/editor-sidebar";
 import { useEditorPanels } from "../components/editor/phone-panels";
 import { EditorIcon, type IconName } from "../components/editor/editor-icon";
-import { ColorField, StyleInspector } from "../components/editor/style-inspector";
+import { ColorField, Disclosure, StyleInspector } from "../components/editor/style-inspector";
 import { InspectorGroup, PaletteColors } from "../components/editor/site-appearance-controls";
 import { InspectorHeader } from "../components/editor/inspector-section";
 import { FontField, fontsInDocument, UsedFontsContext } from "../components/editor/font-picker";
@@ -1042,8 +1043,7 @@ function NewsletterSurface({
         <div
           data-editor-drag-scope="layout"
           onPointerDownCapture={(event) => {
-            if (event.target instanceof Element &&
-                event.target.closest("[data-editor-drag-scope]") === event.currentTarget) {
+            if (event.target instanceof Element && pressesEmailLayout(event.target, event.currentTarget, scope)) {
               const key = event.target.closest<HTMLElement>("[data-email-header-field]")?.dataset.emailHeaderField;
               setHeaderField(ARTICLE_HEADER_FIELDS.find((field) => field.key === key)?.key ?? null);
               setScope("layout");
@@ -1105,6 +1105,11 @@ function EmailLayerSection({
       {hasChildren && open && children}
     </li>
   );
+}
+
+function revealBlock(id: string) {
+  // Once the selection, and any view it opened, have rendered.
+  setTimeout(() => showCanvasBlock(document, id), 100);
 }
 
 function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutControls }) {
@@ -1219,8 +1224,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
   const selectedId = selectedItem?.props.id;
   const selectedBanner = layout && selectedId && selectedItem?.type === "EmailImage"
     ? selectedItem as Extract<NewsletterData["content"][number], { type: "EmailImage" }> : undefined;
-  const selectedHeader = layout && headerVisible && (selectedId === headerId || selectedId === openingBanner?.banner.props.id)
-    ? headerSection : undefined;
+  const selectedHeader = layout && headerVisible && selectsPostHeader(current.email, selectedId) ? headerSection : undefined;
   const mastheadTarget = primaryHeader ? sections.header :
     selectedBanner?.props.masthead ? selectedBanner :
     layout && selectedId && (selectedId === openingBanner?.banner.props.id || selectedId === openingBanner?.parentId)
@@ -1267,6 +1271,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
     setMastheadFocus(postEmail && target === headerId ? { panel: "header" } : panel ? { panel } : undefined);
     if (target) {
       emailApi.dispatch({ type: "setUi", ui: { itemSelector: emailApi.getSelectorForId(target), field: { focus: null } }, recordHistory: false });
+      revealBlock(target);
       return;
     }
     const photo = MASTHEAD_PHOTOS[0];
@@ -1516,9 +1521,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
       const editor = layoutSelector ? emailApi : bodyApi;
       focusEditor(layoutSelector ? "layout" : "content");
       editor.dispatch({ type: "setUi", ui: { itemSelector: target, field: { focus: null } }, recordHistory: false });
-      requestAnimationFrame(() => {
-        canvasViewport.current?.querySelector(`[data-budgetly-block-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
-      });
+      revealBlock(id);
     } else {
       clearSelection();
       if (check.kind === "layout") showPanel("elements");
@@ -1562,6 +1565,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
             type: "setUi",
             ui: { itemSelector: editor.getSelectorForId(layer.id), field: { focus: null } },
           });
+          revealBlock(layer.id);
         }}
         expandedItems={layout && !props.welcome
           ? { ...Object.fromEntries(content.filter((item) => item.type === "EmailSection").map((item) => [item.props.id, true])), ...ui.itemExpanded }
@@ -1584,6 +1588,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
       type: "setUi",
       ui: { itemSelector: item ? emailApi.getSelectorForId(item.props.id) : null },
     });
+    if (item) revealBlock(item.props.id);
   }
   const isBodyMarker = selectedItem?.type === "EmailArticleBody";
   const actions = (
@@ -2282,7 +2287,9 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                   header={headerControls} background={backgroundControls}
                   focus={mastheadFocus} onChange={updateMasthead} /> : headerControls && (
                     <fieldset className={mastheadStyles.controls} disabled={!props.writable}>
-                      <HeaderBoxControls target="header" {...headerControls} />
+                      <Disclosure title="Header" initialOpen>
+                        <HeaderBoxControls target="header" {...headerControls} />
+                      </Disclosure>
                     </fieldset>
                   )}
                 {!postEmail && mastheadTarget && <button type="button" className={mastheadStyles.settingsLink} onClick={() => {

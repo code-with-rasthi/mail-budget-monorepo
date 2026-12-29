@@ -1,5 +1,5 @@
 .controls { min-width: 0; margin: 0; padding: 0; border: 0; }
-.boxControls { display: grid; gap: 8px; min-width: 0; }
+.boxControls { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
 .boxControls > span { font-size: var(--inspector-label-size, 12px); color: var(--inspector-ink, #102b50); }
 .controls .boxControls { margin-top: 8px; }
 .headerEntry, .headerParts, .inspectorModes {
@@ -70,18 +70,15 @@
   color: #a34226;
   font-size: var(--inspector-label-size, 12px);
 }
-.range, .controlRow {
+.controlRow {
   display: grid;
-  grid-template-columns: minmax(66px, 1fr) minmax(50px, 1fr) auto;
+  grid-template-columns: minmax(70px, 1fr) minmax(70px, 1fr);
   align-items: center;
   gap: 6px;
   color: var(--inspector-ink, #102b50);
   font-size: var(--inspector-label-size, 12px);
   padding: 6px 0;
 }
-.range input { width: 100%; min-width: 0; accent-color: #ec6a46; }
-.range output { padding: 3px 5px; border-radius: 4px; background: #f4f4f7; }
-.controlRow { grid-template-columns: minmax(70px, 1fr) minmax(70px, 1fr); }
 .switch { justify-self: end; width: 18px; height: 18px; accent-color: #ec6a46; }
 .customWords { display: grid; gap: 4px; margin: 6px 0; font-size: var(--inspector-label-size, 12px); }
 .customWords input { width: 100%; min-width: 0; padding: 5px 7px; border: 1px solid #eaeaf0; border-radius: 5px; }
