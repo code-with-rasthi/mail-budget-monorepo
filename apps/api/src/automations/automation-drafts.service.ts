@@ -6,6 +6,7 @@ import { toPage, type PageQuery } from '../common/pagination.js';
 import { Prisma, type AutomationState } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { canonical, type NewsletterDesign } from '../templates/template-design.js';
+import { buildAutomationAttention, hasAutomationAttention } from './automation-attention.js';
 import { runCommand } from './automation-commands.js';
 import type {
   CopyAutomationInput,
@@ -72,8 +73,6 @@ type RevisionRow = Prisma.AutomationEmailRevisionGetPayload<{ select: typeof REV
 /** Deliveries and open-rate metrics don't exist yet: null, not zero. */
 const NOT_MEASURED = 'not_available_yet';
 const DRAFT_METRIC_REASON = 'draft';
-/** Turning an automation off on purpose is not an error state that needs attention. */
-const MANUAL_OFF_REASONS = new Set(['manual_finish', 'manual_stop']);
 
 const BLANK_GRAPH: WorkflowGraph = {
   schemaVersion: WORKFLOW_SCHEMA_VERSION,
@@ -195,13 +194,14 @@ async function runCounts(db: Tx, publicationId: string, automationId?: string) {
     for (const g of running) {
       if (g.reason) heldByReason.set(g.reason, (heldByReason.get(g.reason) ?? 0) + g.count);
     }
-    const held = [...heldByReason.entries()].toSorted((a, b) => b[1] - a[1]);
+    const held = [...heldByReason.entries()].toSorted((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
     const failed = own.filter((g) => g.status === 'FAILED').toSorted((a, b) => b.count - a.count);
     return {
       inside: total(running),
       drainingCount: total(running.filter((g) => g.draining)),
       completed: total(own.filter((g) => g.status === 'COMPLETED')),
       held: held.reduce((sum, [, count]) => sum + count, 0),
+      holds: held.map(([reason, count]) => ({ reason, count })),
       failed: total(failed),
       failures: failed.map(({ reason, count }) => ({ reason, count })),
       holdReason: held[0]?.[0] ?? null, // the most common one
@@ -241,9 +241,6 @@ async function activeUndosByAutomation(
   }
   return out;
 }
-
-const attentionOffReason = (offReason: string | null) =>
-  offReason !== null && !MANUAL_OFF_REASONS.has(offReason) ? offReason : null;
 
 /**
  * Automation drafts and their emails. Every edit names the revision it was based on and
@@ -312,7 +309,11 @@ export class AutomationDraftsService {
                 inside: runCount.inside,
                 completed: runCount.completed,
                 openRate: null,
-                needsAttention: attentionOffReason(row.offReason) !== null || runCount.holdReason !== null,
+                needsAttention: hasAutomationAttention({
+                  offReason: row.offReason,
+                  holdCount: runCount.held,
+                  failedCount: runCount.failed,
+                }),
                 draining: runCount.drainingCount > 0,
                 drainingCount: runCount.drainingCount,
                 unavailableReason: NOT_MEASURED,
@@ -577,7 +578,35 @@ export class AutomationDraftsService {
       where: { publicationId, automationId: row.id, id: { in: revisionIds(graph) } },
       select: REVISION_SELECT,
     });
-    const { holdReason, drainingCount, ...counts } = (await runCounts(db, publicationId, row.id))();
+    const { holdReason: _holdReason, holds, drainingCount, ...counts } = (await runCounts(db, publicationId, row.id))();
+    const extraUnknownDeliveries =
+      row.state === 'DRAFT'
+        ? 0
+        : await db.automationDelivery.count({
+            where: {
+              publicationId,
+              automationId: row.id,
+              state: 'UNKNOWN',
+              enrollment: { NOT: { status: 'FAILED', reason: 'send_unknown' } },
+            },
+          });
+    const attentionFailures = extraUnknownDeliveries
+      ? [
+          ...counts.failures.filter((f) => f.reason !== 'send_unknown'),
+          {
+            reason: 'send_unknown',
+            count:
+              (counts.failures.find((f) => f.reason === 'send_unknown')?.count ?? 0) +
+              extraUnknownDeliveries,
+          },
+        ]
+      : counts.failures;
+    const { attentionReason, attention } = buildAutomationAttention({
+      state: row.state,
+      offReason: row.offReason,
+      holds,
+      failures: attentionFailures,
+    });
     const undos = await activeUndosByAutomation(db, publicationId, actorId, [row.id], this.now());
     const undoEntry = undos.get(row.id);
     const undo = undoEntry && undoEntry.resultRevision === row.revision ? undoEntry.undo : null;
@@ -630,7 +659,8 @@ export class AutomationDraftsService {
       drainMode: row.drainMode,
       draining: row.state === 'DRAFT' ? null : drainingCount > 0,
       drainingCount: row.state === 'DRAFT' ? null : drainingCount,
-      attentionReason: attentionOffReason(row.offReason) ?? holdReason,
+      attentionReason,
+      attention,
       undo,
       allowedCommands,
       allowedChangeScopes,

@@ -42,12 +42,15 @@ import { AutomationLifecycleService } from './automation-lifecycle.service.js';
 import { AutomationPreflightService } from './automation-preflight.service.js';
 import {
   addReadersSchema,
+  listReadersSchema,
   previewReadersSchema,
   sendNextSchema,
   type AddReadersInput,
+  type ListReadersQuery,
   type PreviewReadersInput,
   type SendNextInput,
 } from './automation-readers.schemas.js';
+import { AutomationReadersListService } from './automation-readers-list.service.js';
 import { AutomationReadersService } from './automation-readers.service.js';
 import { testAutomationSchema, type TestAutomationInput } from './automation-tests.schemas.js';
 import { AutomationTestsService } from './automation-tests.service.js';
@@ -64,6 +67,7 @@ export class AutomationsController {
     private readonly activation: AutomationActivationService,
     private readonly lifecycle: AutomationLifecycleService,
     private readonly readers: AutomationReadersService,
+    private readonly readersList: AutomationReadersListService,
     private readonly tests: AutomationTestsService,
   ) {}
 
@@ -222,6 +226,17 @@ export class AutomationsController {
     @Body({ schema: undoAutomationSchema }) body: UndoAutomationInput,
   ) {
     return this.lifecycle.undo(m, id, key, body);
+  }
+
+  @Get(':automationId/readers')
+  @RequirePermission('subscribers.manage')
+  @Header('Cache-Control', 'private, no-store')
+  listReaders(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Query({ schema: listReadersSchema }) query: ListReadersQuery,
+  ) {
+    return this.readersList.list(m, id, query);
   }
 
   @Post(':automationId/readers/preview')

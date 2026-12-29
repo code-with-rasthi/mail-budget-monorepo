@@ -5,6 +5,7 @@ import { PublicSitesModule } from '../public-sites/public-sites.module.js';
 import { PublinnPlansModule } from '../publinn-plans/publinn-plans.module.js';
 import { AutomationActivationService } from './automation-activation.service.js';
 import { AutomationAdmissionService } from './automation-admission.service.js';
+import { AutomationDiagnosticsService } from './automation-diagnostics.service.js';
 import { AutomationDraftsService } from './automation-drafts.service.js';
 import { AutomationEmailSourcesService } from './automation-email-sources.service.js';
 import { AutomationEmailChecksService } from './automation-email-checks.service.js';
@@ -14,6 +15,7 @@ import { AutomationFormConfirmationsService } from './automation-form-confirmati
 import { AutomationFormNoticeService } from './automation-form-notice.service.js';
 import { AutomationLifecycleService } from './automation-lifecycle.service.js';
 import { AutomationPreflightService } from './automation-preflight.service.js';
+import { AutomationReadersListService } from './automation-readers-list.service.js';
 import { AutomationReadersService } from './automation-readers.service.js';
 import { AutomationReadinessService } from './automation-readiness.service.js';
 import { AutomationScanService } from './automation-scan.service.js';
@@ -37,6 +39,8 @@ import type { TriggerType } from './workflow.schemas.js';
     AutomationActivationService,
     AutomationLifecycleService,
     AutomationReadersService,
+    AutomationReadersListService,
+    AutomationDiagnosticsService,
     AutomationAdmissionService,
     AutomationExecutionService,
     AutomationFormConfirmationsService,
