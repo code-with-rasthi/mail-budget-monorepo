@@ -151,6 +151,41 @@ export async function resolveEmailRevisionId(
   return override?.emailRevisionId ?? key.fallbackRevisionId;
 }
 
+/**
+ * Batch version of `resolveEmailRevisionId`: resolves the effective email revision for a whole
+ * page of `(versionId, stepId)` pairs in one query, keyed by `${versionId}:${stepId}`.
+ */
+export async function resolveEmailRevisionIds(
+  tx: Tx,
+  where: AutomationKey,
+  keys: readonly { versionId: string; stepId: string; fallbackRevisionId: string | null }[],
+): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>();
+  if (!keys.length) return out;
+  const versionIds = [...new Set(keys.map((k) => k.versionId))];
+  const stepIds = [...new Set(keys.map((k) => k.stepId))];
+  const rows = await tx.automationEmailOverride.findMany({
+    where: {
+      publicationId: where.publicationId,
+      automationId: where.automationId,
+      versionId: { in: versionIds },
+      stepId: { in: stepIds },
+    },
+    orderBy: { publishRevision: 'desc' },
+    select: { versionId: true, stepId: true, emailRevisionId: true },
+  });
+  const latest = new Map<string, string>();
+  for (const row of rows) {
+    const k = pair(row);
+    if (!latest.has(k)) latest.set(k, row.emailRevisionId);
+  }
+  for (const key of keys) {
+    const k = pair(key);
+    out.set(k, latest.get(k) ?? key.fallbackRevisionId);
+  }
+  return out;
+}
+
 /** Call with the exclusive registry and publication locks. The gate owns SENDING rows. */
 export async function refreshQueuedContent(tx: Tx, where: AutomationKey, overrides: Override[], now: Date) {
   if (!overrides.length) return;

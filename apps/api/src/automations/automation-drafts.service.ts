@@ -6,6 +6,7 @@ import { toPage, type PageQuery } from '../common/pagination.js';
 import { Prisma, type AutomationState } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { canonical, type NewsletterDesign } from '../templates/template-design.js';
+import { buildAutomationAttention, recentFailures } from './automation-attention.js';
 import { runCommand } from './automation-commands.js';
 import type {
   CopyAutomationInput,
@@ -19,7 +20,6 @@ import { AutomationEmailSourcesService, copiedFrom, type Provenance } from './au
 import { unavailableFormGraph } from './automation-form-repair.js';
 import { compareLiveDraft } from './automation-live-changes.js';
 import {
-  attentionOffReason,
   loadAutomationTotals,
   loadMonthlyTotals,
   loadNewsletterTotals,
@@ -211,7 +211,7 @@ export class AutomationDraftsService {
   async list(publicationId: string, query: PageQuery, actorId?: string) {
     const now = this.now();
     // One snapshot, so the summary and the rows agree.
-    const { rows, states, runs, months, sent, newsletters, totals, undos } = await this.prisma.$transaction(
+    const { rows, states, runs, months, sent, newsletters, totals, undos, failures } = await this.prisma.$transaction(
       async (tx) => {
         const { timezone } = await tx.publication.findUniqueOrThrow({ where: { id: publicationId }, select: { timezone: true } });
         const rows = await tx.automation.findMany({
@@ -231,6 +231,7 @@ export class AutomationDraftsService {
           newsletters: await loadNewsletterTotals(tx, publicationId, months.current),
           totals: await loadAutomationTotals(tx, publicationId, ids),
           undos: await activeUndosByAutomation(tx, publicationId, actorId, ids, now),
+          failures: await recentFailures(tx, publicationId, ids, now),
         };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
@@ -268,7 +269,8 @@ export class AutomationDraftsService {
                 inside: runCount.inside,
                 completed: runCount.completed,
                 openRate: opens.rate,
-                needsAttention: attentionOffReason(row.offReason) !== null || runCount.holdReason !== null,
+                needsAttention:
+                  buildAutomationAttention({ ...row, holds: runCount.holds, failures: failures(row.id) }).attention !== null,
                 draining: runCount.drainingCount > 0,
                 drainingCount: runCount.drainingCount,
                 unavailableReason: opens.reason,
@@ -553,8 +555,11 @@ export class AutomationDraftsService {
       where: { publicationId, automationId: row.id, id: { in: revisionIds(graph) } },
       select: REVISION_SELECT,
     });
-    const runs = (await loadRunCounts(db, publicationId, { automationId: row.id }))(row.id);
-    const { holdReason, drainingCount, inside, completed, held, failed, failures } = runs;
+    const { holds, drainingCount, inside, completed, held, failed, failures } = (
+      await loadRunCounts(db, publicationId, { automationId: row.id })
+    )(row.id);
+    const recentlyFailed = await recentFailures(db, publicationId, [row.id], this.now());
+    const { attentionReason, attention } = buildAutomationAttention({ ...row, holds, failures: recentlyFailed(row.id) });
     const undos = await activeUndosByAutomation(db, publicationId, actorId, [row.id], this.now());
     const undoEntry = undos.get(row.id);
     const undo = undoEntry && undoEntry.resultRevision === row.revision ? undoEntry.undo : null;
@@ -607,7 +612,8 @@ export class AutomationDraftsService {
       drainMode: row.drainMode,
       draining: row.state === 'DRAFT' ? null : drainingCount > 0,
       drainingCount: row.state === 'DRAFT' ? null : drainingCount,
-      attentionReason: attentionOffReason(row.offReason) ?? holdReason,
+      attentionReason,
+      attention,
       undo,
       allowedCommands,
       allowedChangeScopes,

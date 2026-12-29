@@ -173,6 +173,7 @@ const ROUTES: [Level, Method, string, object?][] = [
   ['members', 'post', `/automations/${NOWHERE}/turn-off`, {}],
   ['members', 'delete', `/automations/${NOWHERE}`],
   ['members', 'post', `/automations/${NOWHERE}/undo`, {}],
+  ['members', 'get', `/automations/${NOWHERE}/readers`],
   ['members', 'post', `/automations/${NOWHERE}/readers/preview`, {}],
   ['members', 'post', `/automations/${NOWHERE}/readers`, {}],
   ['members', 'post', `/automations/${NOWHERE}/readers/${NOWHERE}/send-next`, {}],

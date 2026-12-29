@@ -2,8 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { apiError } from '../common/errors.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { buildAutomationAttention, recentFailures } from './automation-attention.js';
 import {
-  attentionOffReason,
   countAllEmailsFinished,
   loadEmailTotals,
   loadNewsletterTotals,
@@ -144,7 +144,8 @@ export class AutomationResultsService {
     });
 
     const { weakestStep, reason } = pickWeakestStep(steps);
-    const attentionReason = attentionOffReason(row.offReason) ?? runs.holdReason;
+    const recentlyFailed = await recentFailures(tx, publicationId, [automationId], this.now());
+    const { attentionReason, attention } = buildAutomationAttention({ ...row, holds: runs.holds, failures: recentlyFailed(automationId) });
     const measured = <T>(value: T) => (unmeasured ? null : value);
     return {
       automationId: row.id,
@@ -156,6 +157,7 @@ export class AutomationResultsService {
       activityState: unmeasured ?? (anyRun ? ('has_activity' as const) : ('empty' as const)),
       health: unmeasured ?? (attentionReason ? ('needs_attention' as const) : ('healthy' as const)),
       attentionReason,
+      attention,
       offReason: row.offReason,
       drainMode: row.drainMode,
       draining: measured(runs.drainingCount > 0),

@@ -4,12 +4,6 @@ import { getLocalParts, resolveScheduleTimezone, startOfLocalMonth, zonedWallTim
 type Tx = Prisma.TransactionClient;
 type Period = { from: Date; to: Date };
 
-const MANUAL_OFF_REASONS = new Set(['manual_finish', 'manual_stop']);
-
-/** Turning an automation off on purpose is not an error state that needs attention. */
-export const attentionOffReason = (offReason: string | null) =>
-  offReason !== null && !MANUAL_OFF_REASONS.has(offReason) ? offReason : null;
-
 /** One decimal, and never -0. */
 export const roundRate = (value: number) => Math.round(value * 10) / 10 || 0;
 
@@ -189,9 +183,9 @@ export async function loadRunCounts(
       completedThisMonth: total(completed, 'thisMonth'),
       completedPreviousMonth: total(completed, 'previousMonth'),
       held: held.reduce((sum, [, count]) => sum + count, 0),
+      holds: held.map(([reason, count]) => ({ reason, count })),
       failed: total(failed),
       failures: failed.map(({ reason, count }) => ({ reason, count })),
-      holdReason: held[0]?.[0] ?? null, // the most common one
     };
   };
 }
