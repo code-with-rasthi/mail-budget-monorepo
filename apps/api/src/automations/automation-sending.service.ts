@@ -9,6 +9,7 @@ import type { Sender } from '../email/sender-domains.service.js';
 import type { ReaderMessage } from '../email/subscriber-mailer.js';
 import { Prisma, type AutomationDeliveryState } from '../generated/prisma/client.js';
 import { lockPublication } from '../members/members.service.js';
+import { isPaymentProblemUnresolved, paymentProblemOf } from '../payments/payment-problem.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { legalIssues } from './automation-email-checks.service.js';
 import { AutomationReadinessService, renderInputs } from './automation-readiness.service.js';
@@ -309,8 +310,8 @@ export class AutomationSendingService implements OnModuleDestroy {
     // Tracking can't be turned off between reading it here and the email being SENDING.
     await tx.$queryRaw`SELECT 1 FROM email_settings WHERE publication_id = ${job.publicationId}::uuid FOR SHARE`;
     const reader = await lockReader(tx, job);
-    const [run] = await tx.$queryRaw<{ waiting: boolean; versionId: string }[]>`
-      SELECT status = 'RUNNING'::"AutomationEnrollmentStatus" AND current_step_id = ${job.stepId} AS waiting, version_id AS "versionId"
+    const [run] = await tx.$queryRaw<{ waiting: boolean; versionId: string; eventKey: string }[]>`
+      SELECT status = 'RUNNING'::"AutomationEnrollmentStatus" AND current_step_id = ${job.stepId} AS waiting, version_id AS "versionId", event_key AS "eventKey"
       FROM automation_enrollments WHERE id = ${job.runId}::uuid FOR UPDATE`;
     const [mine] = await tx.$queryRaw<unknown[]>`
       SELECT 1 FROM automation_deliveries
@@ -327,6 +328,12 @@ export class AutomationSendingService implements OnModuleDestroy {
     const { ended } = await checkRun(tx, job, reader);
     if (ended) {
       await endRun(tx, job.runId, ended, clock());
+      return { kind: 'done' };
+    }
+    // Whoever saves a payment locks the reader too, so nobody is reminded of a payment that is settled.
+    const paymentId = paymentProblemOf(run.eventKey);
+    if (paymentId && !(await isPaymentProblemUnresolved(tx, { ...job, paymentId }))) {
+      await endRun(tx, job.runId, { status: 'EXITED', reason: 'payment_problem_resolved' }, clock());
       return { kind: 'done' };
     }
     if (!this.dispatchEnabled()) return { kind: 'again' }; // keepUp gives it its hold

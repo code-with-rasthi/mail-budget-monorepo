@@ -32,7 +32,7 @@ export const logoipsumGoodReads = section(
           "Latest articles",
           { align: "left", marginTop: 22, responsive: { mobile: { marginTop: 12 } } },
           {
-            dataSource: "demo",
+            dataSource: "shared-demo",
             query: { source: "latest", count: 6, order: "newest", category: "", ids: [] },
             layout: "grid",
             showMeta: true,

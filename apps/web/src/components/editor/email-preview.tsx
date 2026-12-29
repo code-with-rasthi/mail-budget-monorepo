@@ -11,7 +11,7 @@ import previewStyles from "./email-preview.module.css";
 import { emailPreviewDocument, type EmailPreviewTheme } from "./email-preview-theme";
 import type { ArticleDocument, BodyData } from "@/content/model";
 import { welcomePersonalization } from "@/content/welcome-email";
-import { articlePreviewRecord } from "@/content/fixtures";
+import { articlePreviewRecord } from "@/content/article-record";
 import { useContentLibrary } from "@/content/store";
 import { FIRST_NAME_SAMPLE, postHasFirstName } from "@/puck/shared/first-name";
 

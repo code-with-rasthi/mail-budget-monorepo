@@ -33,18 +33,18 @@ export function archiveCount(value: number, fallback: number) {
   return Number.isFinite(value) ? Math.max(1, Math.min(24, Math.floor(value))) : fallback;
 }
 /** Both the 2/3 layout and pagination keep the original article ordering. */
-export function archiveRows<T>(items: T[]): T[][] {
+export function archiveRows<T>(items: T[], uniform = false): T[][] {
   const rows: T[][] = [];
   let offset = 0;
   while (offset < items.length) {
-    const size = rows.length % 2 === 0 ? 2 : 3;
+    const size = uniform || rows.length % 2 !== 0 ? 3 : 2;
     rows.push(items.slice(offset, offset + size));
     offset += size;
   }
   return rows;
 }
 const searchText = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
-export function archivePage(posts: Article[], category: string, limit: number, search = "") {
+export function archivePage(posts: Article[], category: string, limit: number, search = "", uniform = false) {
   const categories = [...new Set(posts.map((post) => post.category).filter(Boolean))].sort();
   const term = searchText(search);
   const filtered = posts.filter(
@@ -54,7 +54,7 @@ export function archivePage(posts: Article[], category: string, limit: number, s
   const shown = filtered.slice(0, archiveCount(limit, 10));
   return {
     categories,
-    rows: archiveRows(shown),
+    rows: archiveRows(shown, uniform),
     shown: shown.length,
     total: filtered.length,
     hasMore: shown.length < filtered.length,

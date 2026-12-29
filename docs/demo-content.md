@@ -1,14 +1,14 @@
 # Shared demo article dataset
 
-The template-independent fixture factory is `apps/web/src/content/demo/articles.ts`. Its assets live in `apps/web/public/demo-content/articles` and `authors`, served at `/demo-content/**`. There are no remote image dependencies or Cloudline imports.
+The fixture factory is `apps/web/src/content/demo/articles.ts`. Assets are served from `/demo-content/`. The website preview source adds nine optimized WebP covers in `public/demo-content/articles`. Reuse those URLs so readers can reuse cached covers across designs.
 
 ## Use it in the editor
 
 Select **Posts → Content → Content source → Shared demo articles**. For Carousel, first select **Articles**, then choose the same content source. Latest/Featured/Manual selection, primary-category filters, order and article count use the existing query controls. To see all published demo articles, set the query count to 18; an archive's initial count/load-more settings still control how many of those are initially visible.
 
-This is an opt-in source. Publication articles and the legacy placeholder source keep their existing behavior. No saved page, article draft, published snapshot, localStorage key or default template is replaced. Switching the source uses the existing Puck field/history actions. Existing carousels without a source setting continue using publication articles.
+New website copies use the shared collection for sample article lists. Publication articles and the legacy placeholder source remain available. Switching the source uses the existing Puck field and history actions. Published sites show the publication's posts. The samples stay outside publication storage.
 
-In website preview, clicking a shared demo card opens its fictional article and body in a local modal, including excerpt, categories and tags. Demo links are local anchors and do not publish article routes. Ordinary cards retain their existing routing.
+Clicking a shared demo card in a template preview opens its article under `/templates/{template}/articles/{slug}`. Draft previews can show the same content in a modal. Template previews are excluded from search indexing.
 
 ## Dataset
 
@@ -24,13 +24,14 @@ In website preview, clicking a shared demo card opens its fictional article and 
 
 ## Use it in another template
 
-```ts
-import { createDemoArticleDataset } from "@/content/demo/articles";
+Set `dataSource: "shared-demo"` on Posts blocks and set both `source: "posts"` and `dataSource: "shared-demo"` on article carousels. Use the existing query settings for featured articles, categories and ordering. Register the design in `apps/web/src/puck/website/templates/preview-routes.tsx` using `standardPreview` so its pages and article URLs use the shared route.
 
-const demo = createDemoArticleDataset("preview-publication");
-// demo.articles, demo.authors, demo.categories, demo.tags
-```
+In a Posts block, **Archive grid (3 columns)** keeps search, filters, and Load more. Choose **Image with text overlay** to keep the title visible on the photo.
 
-Every call returns detached data, including nested author/taxonomy objects and body blocks. The default publication identity is `demo-publication`. The editor source adapter supplies the active preview publication ID so the existing publication-scoped query contract works. Templates can set Posts `dataSource: "demo"` or Carousel `source: "posts", dataSource: "demo"` in their starter definitions.
+Newsletter starters can reuse email-compatible images already in the repository. Register any new sample text and image URLs in `sample-phrases.ts`. The sample-content tests cover every newsletter in `template-defaults.ts`.
+
+Large template photos have WebP copies in `public/template-images`. Website blocks select those copies at render time. Keep the original PNG or JPEG URL in the saved document and in email layouts. In an Image block, choose **Load with page** for a lead photo when it should load immediately.
+
+After a production build, run `pnpm --filter @mail-budget/web test:previews` to verify that the preview HTML contains its page content.
 
 Keep fixture data outside customer storage. The old content library and Cloudline fixtures remain available for existing drafts. Backend integration should supply real publication-owned articles and taxonomy through the provider boundary; it must not seed these examples into customer publications automatically.

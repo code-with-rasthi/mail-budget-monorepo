@@ -18,6 +18,8 @@ type ImageProps = {
   id: string;
   editing: boolean;
   src: string | null;
+  previewSrc?: string;
+  loading?: "eager" | "lazy";
   alt: string;
   className?: string;
   style?: CSSProperties;
@@ -31,7 +33,8 @@ export function EditorImage({ editing, ...props }: ImageProps) {
   if (editing) return <EditableImage {...props} />;
   if (props.children) return props.children;
   if (!props.src) return props.fallback ?? null;
-  return <img src={props.src} alt={props.alt} className={props.className} style={props.style} />;
+  return <img src={props.previewSrc ?? props.src} alt={props.alt} className={props.className}
+    style={props.style} loading={props.loading} />;
 }
 const useImagePuck = createUsePuck();
 

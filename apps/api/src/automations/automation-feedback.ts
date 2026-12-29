@@ -6,6 +6,8 @@ type Tx = Prisma.TransactionClient;
 
 /** The SES message tag with the delivery's id, for events that come before the message id is saved. */
 export const DELIVERY_TAG = 'automation_delivery';
+/** The same with the proof's id, for the email that asks a reader to confirm a form. */
+export const FORM_PROOF_TAG = 'automation_form_proof';
 
 /** More than a reader could cause while an email is being saved. */
 const MOST_UNMATCHED = 100;

@@ -190,6 +190,20 @@ test("all starter website catalogs include one editable Account widget in the sh
   }
 });
 
+test("built-in website article lists and carousels use the shared demo source", () => {
+  for (const key of ["cloudline", "logoipsum", "aera", "forma"]) {
+    const source = new URL(`../../../../api/prisma/catalog/${key}.json`, import.meta.url);
+    const { website } = JSON.parse(readLogoipsumAsset(source, "utf8"));
+    const blocks = [...website.pages.map(({ data }) => data), website.parts.articleLayout]
+      .flatMap(logoipsumNodes)
+      .filter(({ type, props }) => type === "Posts" || (type === "Carousel" && props.source === "posts"));
+    assert.ok(blocks.length, key);
+    for (const { props } of blocks) {
+      assert.equal(props.dataSource, "shared-demo", `${key}: ${props.name}`);
+    }
+  }
+});
+
 test("Website registry isolates template masters, scopes presets/assets and resolves legacy aliases", () => {
   const source = registryFixture(),
     other = registryFixture("editorial");
@@ -2242,7 +2256,7 @@ test("Logoipsum ships six latest demo posts and adds the grid to older copies on
   const goodReads = original.content.find((block) => block.props.name === "Good reads worth your time");
   const posts = logoipsumNodes({ content: [goodReads] }).find((block) => block.type === "Posts");
   assert.equal(posts.props.layout, "grid");
-  assert.equal(posts.props.dataSource, "demo");
+  assert.equal(posts.props.dataSource, "shared-demo");
   assert.deepEqual(posts.props.query, { source: "latest", count: 6, order: "newest", category: "", ids: [] });
 
   const highlights = original.content.find((block) => block.props.name === "More than just another email");
@@ -2318,7 +2332,7 @@ test("Logoipsum adds four featured posts to established drafts without restoring
   assert.equal(original.at(-3).props.name, "Because curiosity deserves better");
   assert.equal(featured.props.name, "Featured News");
   assert.equal(widget.props.layout, "lead-list");
-  assert.equal(widget.props.dataSource, "demo");
+  assert.equal(widget.props.dataSource, "shared-demo");
   assert.deepEqual(widget.props.query, { source: "featured", count: 4, order: "newest", category: "", ids: [] });
 
   home.data = { ...home.data, content: original.filter((block) => ![
@@ -2346,7 +2360,7 @@ test("Logoipsum's newsletter archive uses the shared parts, demo posts, and cate
   const posts = nodes.find((block) => block.type === "Posts");
   assert.equal(hero.props.style.backgroundImage, "/templates/logoipsum/newsletter/city-tower-hero.png");
   assert.equal(posts.props.layout, "alternating");
-  assert.equal(posts.props.dataSource, "demo");
+  assert.equal(posts.props.dataSource, "shared-demo");
   assert.equal(posts.props.archive.initialCount, 10);
   assert.equal(posts.props.archive.showCategoryFilter, true);
   const mainMenu = logoipsumNodes(copy.parts.header).find((block) => block.type === "Menu");

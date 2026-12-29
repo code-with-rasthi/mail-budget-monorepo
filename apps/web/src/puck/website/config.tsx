@@ -23,18 +23,16 @@ import { BlockFrame, CarouselWidget, MenuWidget, PostsWidget, SubscribeWidget } 
 import { useHiddenLink, useSiteAppearance, useWebsiteEnvironment, WebsiteEnvironmentContext } from "./environment";
 import {
   accountWidgetProps,
-  defaultCarousel,
-  defaultQuery,
   websiteStyle,
   type WebsiteProps,
   type WebsiteRoot,
 } from "./model";
 import { safeWebsiteLink, type PostQuery } from "./queries";
 import {
-  defaultWebsiteMenu as defaultMenu,
   defaultWebsiteVideos as demoVideos,
   websiteAssets,
 } from "./defaults";
+import { websiteBlockDefaults } from "./block-defaults";
 import type { BlockStyle } from "@/components/editor/mock-data";
 import { footerOverlapInsets, layoutSharedFooter } from "./site-part-layout";
 import { overlapLength } from "../shared/margin";
@@ -53,6 +51,7 @@ import { LinkPicker } from "@/components/editor/link-picker";
 import { MenuDestinationField } from "@/components/editor/menu-destination-field";
 import { InlineCopy } from "../../components/editor/inline-copy";
 import { EditorImage } from "../../components/editor/editor-image";
+import { templateWebImage, websitePhotoLoading } from "../../lib/template-images";
 import { DividerRule } from "../../components/editor/divider-rule";
 import { dividerPaint } from "../shared/divider";
 import { HEADING_LEVEL_OPTIONS, isHeadingLevel } from "../shared/heading-levels";
@@ -549,11 +548,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       inline: true,
       fields: slotFields,
       renderFields: renderExtra,
-      defaultProps: {
-        name: "Section",
-        style: websiteStyle("Section", { padding: 32, gap: 18 }),
-        content: [],
-      },
+      defaultProps: websiteBlockDefaults.Section,
       render: renderLayout(80),
     },
     Container: {
@@ -561,11 +556,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       inline: true,
       fields: slotFields,
       renderFields: renderExtra,
-      defaultProps: {
-        name: "Container",
-        style: websiteStyle("Container", { contentWidth: true, gap: 18 }),
-        content: [],
-      },
+      defaultProps: websiteBlockDefaults.Container,
       render: renderLayout(70),
     },
     Heading: {
@@ -579,16 +570,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         },
       },
       renderFields: renderExtra,
-      defaultProps: {
-        name: "Heading",
-        text: "A new idea starts here",
-        level: "h2",
-        style: websiteStyle("Heading", {
-          fontSize: 36,
-          weight: "Semibold",
-          lineHeight: 1.2,
-        }),
-      },
+      defaultProps: websiteBlockDefaults.Heading,
       render: (props) => <WebsiteCopy {...props} level={isHeadingLevel(props.level) ? props.level : "h2"} />,
     },
     Text: {
@@ -607,11 +589,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         },
       },
       renderFields: renderExtra,
-      defaultProps: {
-        name: "Text",
-        text: "Share a thought, tell a story, or give your readers something to look forward to.",
-        style: websiteStyle("Text", { lineHeight: 1.7 }),
-      },
+      defaultProps: websiteBlockDefaults.Text,
       render: (props) => <WebsiteCopy {...props} />,
     },
     Divider: {
@@ -640,19 +618,24 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
     Image: {
       label: "Image",
       inline: true,
-      fields: { ...common, src: { type: "text" } },
-      renderFields: renderExtra,
-      defaultProps: {
-        name: "Image",
-        src: "/editor/landscape.svg",
-        style: websiteStyle("Image", {
-          heightMode: "Fixed",
-          height: 220,
-          radius: 12,
-        }),
+      fields: {
+        ...common,
+        src: { type: "text" },
+        loading: {
+          type: "select",
+          label: "Image loading",
+          options: [
+            { label: "Load with page", value: "eager" },
+            { label: "Load near viewport", value: "lazy" },
+          ],
+        },
       },
-      render: ({ src, href, ...props }) => {
-        const picture = <EditorImage id={props.id} editing={props.puck.isEditing} className={styles.image} src={safeImage(src)} alt={props.style.alt}
+      renderFields: renderExtra,
+      defaultProps: websiteBlockDefaults.Image,
+      render: ({ src, href, loading, ...props }) => {
+        const image = safeImage(src);
+        const picture = <EditorImage id={props.id} editing={props.puck.isEditing} className={styles.image} src={image}
+          previewSrc={templateWebImage(image)} loading={websitePhotoLoading(image, loading)} alt={props.style.alt}
           style={{ objectFit: imageObjectFit(props.style.fit), borderRadius: "inherit",
             flex: props.style.heightMode !== "Hug" ? 1 : undefined, minHeight: 0 }} />;
         return <BlockFrame {...props}>
@@ -671,16 +654,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           <LinkPicker label="Logo link" value={{ href: value }} disabled={readOnly} onSave={({ href }) => onChange(href)} /> },
       },
       renderFields: renderExtra,
-      defaultProps: {
-        name: "Logo",
-        src: websiteAssets.logo,
-        href: "#home",
-        style: websiteStyle("Logo", {
-          widthMode: "Fixed",
-          width: 200,
-          alt: "Your Publication",
-        }),
-      },
+      defaultProps: websiteBlockDefaults.Logo,
       render: ({ src, href, ...props }) => (
         <BlockFrame {...props}>
           <WebsiteLink href={href} editing={props.puck.isEditing}>
@@ -702,22 +676,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       },
       renderFields: renderExtra,
       resolveFields: ({ props }, { fields }) => resolveButtonFields(fields, props.icon),
-      defaultProps: {
-        name: "Button",
-        pageId: "",
-        newTab: false,
-        style: websiteStyle("Button", {
-          widthMode: "Hug",
-          padding: 12,
-          fontSize: 14,
-          weight: "Medium",
-          radius: 99,
-          color: "#FFFFFF",
-          background: "#2370D5",
-          label: "Explore the latest",
-          url: "#latest",
-        }),
-      },
+      defaultProps: websiteBlockDefaults.Button,
       render: LinkButton,
     },
     Account: {
@@ -753,11 +712,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       inline: true,
       fields: { ...slotFields, columnLayout: { type: "custom", render: () => <></> } },
       renderFields: renderExtra,
-      defaultProps: {
-        name: "Columns",
-        style: websiteStyle("Columns", { padding: 0, columns: 2, gap: 22 }),
-        content: [],
-      },
+      defaultProps: websiteBlockDefaults.Columns,
       render: ({ content: Content, columnLayout, ...props }) => (
         <BlockFrame {...props}>
           <Content
@@ -811,13 +766,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         },
       },
       renderFields: renderExtra,
-      defaultProps: {
-        name: "Menu",
-        layout: "horizontal",
-        theme: {},
-        items: defaultMenu,
-        style: websiteStyle("Menu", { fontSize: 14, color: "#566B82" }),
-      },
+      defaultProps: websiteBlockDefaults.Menu,
       render: ({ items, layout, theme, ...props }) => (
         <BlockFrame {...props}>
           <MenuWidget
@@ -834,20 +783,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       inline: true,
       fields: { ...common, label: { type: "text" }, placeholder: { type: "text" }, compact: common.style },
       renderFields: () => <WebsiteFormInspector />,
-      defaultProps: {
-        name: "Subscribe form",
-        layout: "auto",
-        placeholder: "Email address",
-        label: "Subscribe",
-        compact: false,
-        theme: {},
-        icon: websiteAssets.arrow,
-        style: websiteStyle("SubscribeForm", {
-          widthMode: "Fixed",
-          width: 460,
-          align: "center",
-        }),
-      },
+      defaultProps: websiteBlockDefaults.SubscribeForm,
       render: ({ placeholder, label, compact, icon, showIcon, hover, theme, layout, afterSubmit, font, ...props }) => (
         <BlockFrame {...props}>
           <SubscribeWidget
@@ -882,6 +818,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
             { label: "Image reveal cards", value: "image-reveal" },
             { label: "List", value: "list" },
             { label: "Alternating rows (2 / 3)", value: "alternating" },
+            { label: "Archive grid (3 columns)", value: "archive-grid" },
           ],
         },
         showMeta: { type: "radio", options: boolOptions },
@@ -891,6 +828,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           options: [
             { label: "Standard", value: "standard" },
             { label: "Editorial", value: "editorial" },
+            { label: "Image with text overlay", value: "overlay" },
           ],
         },
         cardRadius: { type: "number", label: "Image radius", min: 0, max: 80 },
@@ -966,8 +904,8 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         const result = Object.fromEntries(
           Object.entries(fields).filter(
             ([key]) =>
-              (key !== "archive" || props.layout === "alternating") &&
-              (key !== "cardAppearance" || ["lead-list", "grid", "alternating"].includes(props.layout)),
+              (key !== "archive" || ["alternating", "archive-grid"].includes(props.layout)) &&
+              (key !== "cardAppearance" || ["lead-list", "grid", "alternating", "archive-grid"].includes(props.layout)),
           ),
         ) as typeof fields;
         if (result.archive?.type === "object")
@@ -983,16 +921,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           };
         return result;
       },
-      defaultProps: {
-        name: "Posts",
-        dataSource: "publication",
-        archive: defaultArchive,
-        query: defaultQuery,
-        layout: "lead-list",
-        showMeta: true,
-        cardRadius: 12,
-        style: websiteStyle("Posts"),
-      },
+      defaultProps: websiteBlockDefaults.Posts,
       render: ({
         query,
         layout,
@@ -1135,15 +1064,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           };
         return result;
       },
-      defaultProps: {
-        name: "Carousel",
-        source: "posts",
-        query: { ...defaultQuery, source: "featured", count: 6 },
-        videos: demoVideos,
-        settings: { ...defaultCarousel, startingSlide: 1, slideAlignment: "top", arrowPlacement: "split" },
-        content: [],
-        style: websiteStyle("Carousel"),
-      },
+      defaultProps: websiteBlockDefaults.Carousel,
       render: ({ source, dataSource, query, videos, settings, content: Content, ...props }) => (
         <BlockFrame {...props}>
           <QueriedCarousel
@@ -1201,30 +1122,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         },
       },
       renderFields: renderExtra,
-      defaultProps: {
-        name: "Social links",
-        items: [
-          {
-            label: "Instagram",
-            icon: websiteAssets.instagram,
-            href: "https://www.instagram.com/",
-          },
-          {
-            label: "LinkedIn",
-            icon: websiteAssets.linkedin,
-            href: "https://www.linkedin.com/",
-          },
-          {
-            label: "Facebook",
-            icon: websiteAssets.facebook,
-            href: "https://www.facebook.com/",
-          },
-        ],
-        style: websiteStyle("SocialLinks", {
-          widthMode: "Hug",
-          align: "right",
-        }),
-      },
+      defaultProps: websiteBlockDefaults.SocialLinks,
       render: ({ items, ...props }) => (
         <BlockFrame {...props}>
           <div className={styles.socialLinks}>
@@ -1256,11 +1154,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         },
       },
       renderFields: renderExtra,
-      defaultProps: {
-        name: "Shared header",
-        part: "header",
-        style: websiteStyle("SitePart"),
-      },
+      defaultProps: websiteBlockDefaults.SitePart,
       render: ({ part, ...props }) => <SitePartBlock part={part} {...props} />,
     },
   },

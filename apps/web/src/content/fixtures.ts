@@ -4,7 +4,7 @@ import { defaultBodyStyle, postEmailFields } from "./model.ts";
 import { upgradeAuthors } from "./authors.ts";
 import { upgradeContentBranding } from "../puck/website/templates/cloudline/branding.ts";
 import { demoArticles } from "../puck/website/templates/cloudline/data.ts";
-import { placeholderArticles, POST_PLACEHOLDER } from "../puck/website/placeholder-articles.ts";
+import { placeholderArticles } from "../puck/website/placeholder-articles.ts";
 
 export function sampleBody(id: string): BodyData {
   return {
@@ -123,33 +123,5 @@ export function localDraftLibrary(saved?: ContentLibrary): ContentLibrary {
 }
 
 export const emptyContentLibrary = localDraftLibrary();
-export function newArticleRecord(id: string, publishedAt: string): ArticleRecord {
-  return {
-    id,
-    placeholder: false,
-    draft: {
-      id,
-      publicationId: "flywill",
-      title: "Untitled article",
-      slug: `story-${id}`,
-      excerpt: "",
-      emailSubject: "",
-      emailPreheader: "",
-      image: POST_PLACEHOLDER,
-      href: `/articles/story-${id}`,
-      publishedAt,
-      author: "Your name",
-      readingMinutes: 3,
-      category: "",
-      featured: false,
-      status: "draft",
-      body: { root: { props: {} }, content: [] },
-    },
-  };
-}
 
-const preview = newArticleRecord("article-preview", "");
-export const articlePreviewRecord: ArticleRecord = {
-  ...preview,
-  draft: { ...preview.draft, title: "Article title", author: "", image: "" },
-};
+export { articlePreviewRecord, newArticleRecord } from "./article-record.ts";

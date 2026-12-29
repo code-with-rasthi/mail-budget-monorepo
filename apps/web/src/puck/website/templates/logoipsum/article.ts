@@ -125,7 +125,7 @@ const related = section(
       responsive: { mobile: { fontSize: 28 } },
     }),
     b("Posts", "logoipsum-article-related-posts", "Related articles", {}, {
-      dataSource: "publication",
+      dataSource: "shared-demo",
       query: { ...defaultQuery, source: "related", count: 3 },
       layout: "grid",
       showMeta: true,

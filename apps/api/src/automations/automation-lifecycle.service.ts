@@ -17,6 +17,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { contended } from '../segments/segment-errors.js';
 import { runCommand } from './automation-commands.js';
 import { activeSignupAutomations } from './automation-confirmations.js';
+import { invalidateFormProofs, isFormOffReason } from './automation-form-trigger.js';
 import { estimateDrainLastDueAt } from './automation-drain-estimate.js';
 import { AUTOMATION_SELECT, AutomationDraftsService, requireRevision } from './automation-drafts.service.js';
 import {
@@ -227,6 +228,8 @@ export class AutomationLifecycleService implements OnModuleDestroy {
                 where: { id: openGen.id },
                 data: { closedAt: now, draining: openGenInside > 0 },
               });
+              if (openGen.triggerType === 'FORM_SUBMITTED')
+                await invalidateFormProofs(tx, { publicationId: m.publicationId, generationIds: [openGen.id], reason: 'generation_closed', now });
             }
 
             const updated = await tx.automation.update({
@@ -313,7 +316,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
             where: { id: row.id },
             data: {
               state: 'OFF',
-              offReason: 'manual_stop',
+              offReason: isFormOffReason(row.offReason) ? row.offReason : 'manual_stop',
               drainMode: 'STOP',
               revision: { increment: 1 },
               updatedById: liveMember.userId,
@@ -322,6 +325,8 @@ export class AutomationLifecycleService implements OnModuleDestroy {
           });
 
           const openGen = toFence.find((g) => g.closedAt === null) ?? null;
+          if (openGen?.triggerType === 'FORM_SUBMITTED')
+            await invalidateFormProofs(tx, { publicationId: m.publicationId, generationIds: [openGen.id], reason: 'generation_canceled', now });
           const signupRouting =
             row.state === 'ON' && openGen?.triggerType === 'SIGNUP'
               ? await this.captureSignupRouting(tx, m.publicationId, row.id)
@@ -450,6 +455,8 @@ export class AutomationLifecycleService implements OnModuleDestroy {
           });
 
           const openGen = toFence.find((g) => g.closedAt === null) ?? null;
+          if (openGen?.triggerType === 'FORM_SUBMITTED')
+            await invalidateFormProofs(tx, { publicationId: m.publicationId, generationIds: [openGen.id], reason: 'automation_deleted', now });
           const signupRouting =
             row.state === 'ON' && openGen?.triggerType === 'SIGNUP'
               ? await this.captureSignupRouting(tx, m.publicationId, row.id)
