@@ -61,7 +61,7 @@ export function BodyInspector({
   const id = String(value.id ?? "");
   const alignment = allowed.has("align") && (
     <SegmentedField
-      label="Align"
+      label="Alignment"
       value={style.align}
       options={[
         { value: "left", label: "Left", icon: "align-left" },
@@ -313,7 +313,7 @@ export function BodyInspector({
       initialOpen={isButton}
     >
       <RangeField
-        label="Radius"
+        label="Corners"
         value={style.radius}
         min={0}
         max={40}

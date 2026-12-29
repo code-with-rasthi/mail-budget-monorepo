@@ -197,7 +197,7 @@ export function FormattingToolbar({ id, view, onLink, onFirstName }: {
         }} />
       {styleButton("bold")}
       {styleButton("italic")}
-      <ToolbarMenu label="Text alignment" disabled={disabled} icon={<EditorIcon name={align === "center" ? "align-center" : align === "right" ? "align-right" : "align-left"} size={17} />}>
+      <ToolbarMenu label="Alignment" disabled={disabled} icon={<EditorIcon name={align === "center" ? "align-center" : align === "right" ? "align-right" : "align-left"} size={17} />}>
         {(close) => (["left", "center", "right"] as const).map((value) => <button type="button" key={value} aria-pressed={align === value}
           onPointerDown={(event) => event.preventDefault()} onClick={() => { writeStyle({ align: value }); close(); }}>
           <EditorIcon name={`align-${value}`} size={16} />Align {value}

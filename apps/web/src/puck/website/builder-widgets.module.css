@@ -418,12 +418,6 @@
   font-weight: 600;
   cursor: pointer;
 }
-.transparent {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-}
 .fieldEditor textarea {
   min-height: 65px;
   resize: vertical;

@@ -58,9 +58,9 @@ export function EmailLayoutControls({ type, value, onChange }: {
         </>}
         <Numeric label="Link border width" value={style.borderWidth} min={0} max={12} unit="px"
           onChange={(borderWidth) => onChange({ style: { ...social.style, borderWidth } })} />
-        <ColorField label="Link border colour" value={social.style.borderColor}
+        <ColorField label="Link border color" value={social.style.borderColor}
           onChange={(borderColor) => onChange({ style: { ...social.style, borderColor } })} />
-        <Numeric label="Link corner radius" value={style.radius} min={0} max={40} unit="px"
+        <Numeric label="Link corners" value={style.radius} min={0} max={40} unit="px"
           onChange={(radius) => onChange({ style: { ...social.style, radius } })} />
       </Disclosure>
     </>

@@ -405,7 +405,7 @@ function GeneralFormSettings({
               onChange={(value) => setTheme({ buttonWidth: value === "full" ? "full" : "auto" })}
             />
             <SelectField
-              label="Align"
+              label="Alignment"
               value={theme.buttonAlign}
               options={[
                 { value: "left", label: "Left" },
