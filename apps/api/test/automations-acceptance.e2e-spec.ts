@@ -241,6 +241,9 @@ describe('Automations acceptance: the six prototype flows (e2e)', () => {
     const before = await signUp('before');
     let flow = await welcome('Hello');
     expect(flow).toMatchObject({ state: 'DRAFT', liveVersion: null });
+    // Each edit saves a new revision, and the emails stay in the order of the steps.
+    for (const n of [3, 1]) flow = await subject(flow, `email_${n}`, `Hello ${n}`);
+    expect((await call('get', `/automations/${flow.id}`).expect(200)).body.emails.map((email: { subject: string }) => email.subject)).toEqual(['Hello 1', 'Hello 2', 'Hello 3']);
     expect(await offsets(flow.id)).toEqual([0, 2, 5]);
 
     // Change a wait, look, and put it back.

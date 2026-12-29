@@ -551,10 +551,12 @@ export class AutomationDraftsService {
       where: { id: publicationId },
       select: { timezone: true },
     });
-    const emails = await db.automationEmailRevision.findMany({
+    const saved = await db.automationEmailRevision.findMany({
       where: { publicationId, automationId: row.id, id: { in: revisionIds(graph) } },
       select: REVISION_SELECT,
     });
+    const byStep = new Map(saved.map((email) => [email.stepId, email]));
+    const emails = emailSteps(graph).flatMap((step) => byStep.get(step.id) ?? []);
     const { holds, drainingCount, inside, completed, held, failed, failures } = (
       await loadRunCounts(db, publicationId, { automationId: row.id })
     )(row.id);
