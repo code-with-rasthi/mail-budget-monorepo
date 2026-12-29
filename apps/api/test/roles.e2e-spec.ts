@@ -49,7 +49,7 @@ const ROUTES: [Level, Method, string, object?][] = [
   ['members', 'post', '/posts/audience/preview', { audience: 'EVERYONE', emailIncludeSegments: [], emailExcludeSegments: [] }],
   ['everyone', 'patch', `/posts/${NOWHERE}`, { version: 1 }],
   ['everyone', 'post', `/posts/${NOWHERE}/request-review`],
-  ['everyone', 'post', `/posts/${NOWHERE}/test-email`],
+  ['members', 'post', `/posts/${NOWHERE}/test-email`], // password signups are unverified
   ['everyone', 'delete', `/posts/${NOWHERE}`],
   ['members', 'post', `/posts/${NOWHERE}/publish`, { version: 1 }],
   ['members', 'post', `/posts/${NOWHERE}/unpublish`],
