@@ -1,6 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
+import { InMemoryMailTransport, MailConnectionError, MailProviderError, MailTransport } from '@nestjs/mail';
 import { Test } from '@nestjs/testing';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { randomUUID } from 'node:crypto';
@@ -17,6 +17,7 @@ import type { WorkflowGraph, WorkflowStep } from '../src/automations/workflow.sc
 import type { Env } from '../src/config/env.js';
 import { editorModule } from '../src/documents/editor-source.js';
 import { NewsletterRenderer, RenderError, type WelcomeRenderInput } from '../src/email/newsletter-renderer.js';
+import type { Prisma } from '../src/generated/prisma/client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { setupApp } from '../src/setup.js';
 
@@ -26,6 +27,16 @@ const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const origin = process.env.WEB_ORIGIN ?? 'http://localhost:3000';
+
+/** Computes a future Monday at 10:00 UTC (8–14 days ahead of real DB clock, within the 30-day lookback). */
+function futureMonday(): Date {
+  const base = new Date(Date.now() + 7 * DAY);
+  base.setUTCHours(10, 0, 0, 0);
+  const daysToMonday = (8 - base.getUTCDay()) % 7 || 7;
+  base.setUTCDate(base.getUTCDate() + daysToMonday);
+  return base;
+}
+const BASE_NOW = futureMonday();
 
 const { renderWelcomeEmail, createWelcomeDesign } = await editorModule<{
   renderWelcomeEmail: (
@@ -76,7 +87,7 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
   let lifecycle: AutomationLifecycleService;
   let mailbox: InMemoryMailTransport;
 
-  let fakeNow = new Date('2027-01-18T10:00:00.000Z'); // Monday (after current system clock so DB default timestamps are <= fakeNow)
+  let fakeNow = new Date(BASE_NOW);
   let switches = { AUTOMATIONS_ADMISSION_ENABLED: true, AUTOMATIONS_DISPATCH_ENABLED: true };
   const cookies = {} as Record<User, string>;
   const userIds = {} as Record<User, string>;
@@ -84,6 +95,65 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
   let slug = '';
   let otherPub = '';
   let people = 0;
+  let originalTransaction: PrismaService['$transaction'];
+
+  /** Queries pg_locks + pg_stat_activity until a backend is blocked on this publication's advisory registry lock. */
+  const waitForAdvisoryWaiter = async (mode: 'ShareLock' | 'ExclusiveLock', timeoutMs = 2500) => {
+    const lockKey = `automation-registry:${pub}`;
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const rows = await prisma.$queryRaw<{ pid: number; mode: string }[]>`
+        WITH k AS (SELECT hashtextextended(${lockKey}, 0) AS h)
+        SELECT l.pid, l.mode
+        FROM pg_locks l
+        CROSS JOIN k
+        WHERE l.locktype = 'advisory'
+          AND NOT l.granted
+          AND l.mode = ${mode}
+          AND l.classid = ((k.h >> 32) & x'ffffffff'::bigint)::oid
+          AND l.objid = (k.h & x'ffffffff'::bigint)::oid
+      `;
+      if (rows.length > 0) return rows;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    throw new Error(`Timed out waiting for advisory ${mode} waiter`);
+  };
+
+  /** Queries pg_stat_activity + pg_locks until another backend is blocked on a lock while executing a matching query. */
+  const waitForBlockedQuery = async (queryPattern: string, timeoutMs = 2500) => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const rows = await prisma.$queryRaw<{ pid: number; locktype: string; mode: string }[]>`
+        SELECT a.pid, l.locktype, l.mode
+        FROM pg_stat_activity a
+        JOIN pg_locks l ON l.pid = a.pid
+        WHERE a.pid <> pg_backend_pid()
+          AND a.datname = current_database()
+          AND a.query LIKE ${queryPattern}
+          AND NOT l.granted
+      `;
+      if (rows.length > 0) return rows;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    throw new Error(`Timed out waiting for blocked query matching ${queryPattern}`);
+  };
+
+  /** Intercepts the next prisma.$transaction to pause right before COMMIT while holding all real DB locks. */
+  const pauseNextTransactionBeforeCommit = () => {
+    const ready = deferred();
+    const release = deferred();
+    const spy = vi.spyOn(prisma, '$transaction').mockImplementationOnce(((
+      fn: (tx: Prisma.TransactionClient) => Promise<unknown>,
+      opts?: unknown,
+    ) =>
+      originalTransaction(async (tx) => {
+        const result = await fn(tx);
+        ready.resolve();
+        await release.promise;
+        return result;
+      }, opts as never)) as typeof prisma.$transaction);
+    return { ready: ready.promise, release: () => release.resolve(), restore: () => spy.mockRestore() };
+  };
 
   const at = (label: string) => `${label}-${++people}@${runId}.test`;
   const advance = (ms: number) => {
@@ -238,6 +308,7 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
     app = setupApp(moduleRef.createNestApplication());
     await app.init();
     prisma = app.get(PrismaService);
+    originalTransaction = prisma.$transaction.bind(prisma);
     const config = app.get<ConfigService<Env, true>>(ConfigService);
     const origGet = config.get.bind(config);
     vi.spyOn(config, 'get').mockImplementation(((key: keyof Env, options?: unknown) => {
@@ -298,7 +369,7 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
   });
 
   beforeEach(async () => {
-    fakeNow = new Date('2027-01-18T10:00:00.000Z');
+    fakeNow = new Date(BASE_NOW);
     switches = { AUTOMATIONS_ADMISSION_ENABLED: true, AUTOMATIONS_DISPATCH_ENABLED: true };
     duringRender = null;
     duringSend = null;
@@ -306,6 +377,7 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
     // Keep tests isolated from earlier automations in pub.
     await prisma.automation.deleteMany({ where: { publicationId: { in: [pub, otherPub] } } });
     await prisma.subscriber.deleteMany({ where: { publicationId: { in: [pub, otherPub] } } });
+    await prisma.tag.deleteMany({ where: { publicationId: { in: [pub, otherPub] } } });
     await prisma.emailSettings.update({
       where: { publicationId: pub },
       data: { welcomeEmailEnabled: false },
@@ -381,8 +453,8 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
     expect(offRes.drainingCount).toBe(2);
     expect(offRes.insideCount).toBe(2);
     expect(offRes.metrics.inside).toBe(2);
-    // r2 entered at T0+1d, welcome starter has waits 2d + 3d = +5d => T0+6d
-    expect(offRes.estimatedLastDueAt).toBe(new Date('2027-01-24T10:00:00.000Z').toISOString());
+    // r2 entered at BASE_NOW+1d, welcome starter has waits 2d + 3d = +5d => BASE_NOW+6d
+    expect(offRes.estimatedLastDueAt).toBe(new Date(BASE_NOW.getTime() + 6 * DAY).toISOString());
     expect(offRes.estimatedLastDueAtUnavailableReason).toBeNull();
     expect(offRes.undo).toEqual({
       token: expect.any(String),
@@ -516,6 +588,64 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
     expect(branchOff.estimatedLastDueAtUnavailableReason).toBe('conditional_branches');
   });
 
+  it('FINISH anchors unstarted WAIT estimates to previous step completion or entry time, and finalizer clears orphaned draining generations', async () => {
+    // 1. Flow A: email_1 -> wait_1 (2d) -> email_2. Email 1 completes at T0; worker is 3h late before starting wait_1.
+    const flowA = await createAndActivate('Unstarted wait after email', {
+      editSteps: (steps) => {
+        const e1 = steps.find((s) => s.id === 'email_1')!;
+        const e2 = steps.find((s) => s.id === 'email_2')!;
+        return [
+          { ...e1, next: 'wait_1' } as WorkflowStep,
+          { id: 'wait_1', type: 'WAIT', amount: 2, unit: 'DAY', next: 'email_2' },
+          { ...e2, next: null } as WorkflowStep,
+        ];
+      },
+    });
+    const emailA = at('unstarted-wait-a');
+    const t0 = new Date(fakeNow);
+    await subscribe(emailA);
+    await admission.runPass(fakeNow);
+    await execution.runPass(fakeNow); // queues email_1
+    await sender.work(fakeNow); // sends email_1 at T0, moves run to wait_1 WITHOUT starting wait_1 yet
+    expect(sentTo(emailA)).toHaveLength(1);
+
+    // Advance 3 hours without running execution.runPass so wait_1 is still unstarted
+    advance(3 * HOUR);
+    const offA = (await turnOff(flowA.id, flowA.revision, 'FINISH').expect(200)).body;
+    expect(offA.estimatedLastDueAt).toBe(new Date(t0.getTime() + 2 * DAY).toISOString());
+
+    // 2. Flow B: wait_1 (2d) -> email_1. Enters at T1; worker is 3h late before starting wait_1 (anchored to enteredAt).
+    const flowB = await createAndActivate('Unstarted wait at entry', {
+      editSteps: (steps) => {
+        const e1 = steps.find((s) => s.id === 'email_1')!;
+        return [
+          { id: 'wait_1', type: 'WAIT', amount: 2, unit: 'DAY', next: 'email_1' },
+          { ...e1, next: null } as WorkflowStep,
+        ];
+      },
+    });
+    const t1 = new Date(fakeNow);
+    await subscribe(at('unstarted-wait-b'));
+    await admission.runPass(fakeNow); // enteredAt = T1, wait_1 NOT started
+    advance(3 * HOUR);
+    const offB = (await turnOff(flowB.id, flowB.revision, 'FINISH').expect(200)).body;
+    expect(offB.estimatedLastDueAt).toBe(new Date(t1.getTime() + 2 * DAY).toISOString());
+
+    // 3. Finding 6: if FINISH raced the last run ending and left draining=true with 0 RUNNING runs, finalizer clears it.
+    await prisma.automationEnrollment.updateMany({
+      where: { automationId: flowB.id },
+      data: { status: 'COMPLETED', reason: 'completed', endedAt: fakeNow, currentStepId: null, nextRunAt: null },
+    });
+    await prisma.automationActivationGeneration.update({
+      where: { id: flowB.generation.id },
+      data: { draining: true },
+    });
+    const finalized = await lifecycle.runFinalizationPass(fakeNow);
+    expect(finalized.clearedDraining).toBeGreaterThanOrEqual(1);
+    const genB = await prisma.automationActivationGeneration.findUniqueOrThrow({ where: { id: flowB.generation.id } });
+    expect(genB.draining).toBe(false);
+  });
+
   // ── 2. STOP fences immediately, includes parked/held runs with dispatch on/off, and sweeps in batches ──
 
   it('STOP fences immediately before sweep, cancels parked & held runs even with dispatch off, and sweeps cleanly after 30s', async () => {
@@ -596,70 +726,78 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
     expect(gen.cancelSweptAt).not.toBeNull();
   });
 
-  // ── 3. Real worker races: claiming, rendering, at the gate, and sending ──
+  // ── 3. Real worker races: claiming, rendering, at the final gate (both orders), step(), and sending ──
 
-  describe('real overlapping races against sending worker (public AutomationSendingService.work)', () => {
-    const setupQueuedEmail = async () => {
+  describe('real overlapping races against workers (deterministic lock barriers)', () => {
+    const setupQueuedEmails = async (count = 1) => {
       const flow = await createAndActivate('Race flow');
-      const email = at('race-reader');
+      const entries: { email: string; subId: string }[] = [];
       switches.AUTOMATIONS_DISPATCH_ENABLED = false;
-      await subscribe(email);
-      await admission.runPass(fakeNow);
-      await execution.runPass(fakeNow);
+      for (let i = 0; i < count; i += 1) {
+        const email = at(`race-reader-${i}`);
+        await subscribe(email);
+        await admission.runPass(fakeNow);
+        await execution.runPass(fakeNow);
+        const sub = await prisma.subscriber.findFirstOrThrow({ where: { publicationId: pub, email } });
+        entries.push({ email, subId: sub.id });
+        if (i + 1 < count) advance(10); // deterministic next_attempt_at ordering
+      }
       switches.AUTOMATIONS_DISPATCH_ENABLED = true;
-      const sub = await prisma.subscriber.findFirstOrThrow({ where: { publicationId: pub, email } });
-      return { flow, email, sub };
+      return { flow, entries };
     };
 
-    it.each(['FINISH', 'STOP', 'DELETE'] as const)('%s while worker has claimed delivery and is entering pre-render check', async (cmd) => {
-      const { flow, email, sub } = await setupQueuedEmail();
+    const runLifecycleCmd = (id: string, revision: number, cmd: 'FINISH' | 'STOP' | 'DELETE') =>
+      (cmd === 'DELETE' ? remove(id, `"${revision}"`) : turnOff(id, revision, cmd)).then((res) => res);
 
-      // Hold a real PostgreSQL lock on the subscriber row so sender.work() claims the delivery
-      // (setting lease_token), then blocks on lockReader() inside its before-check transaction!
+    it.each(['FINISH', 'STOP', 'DELETE'] as const)('%s while worker has claimed delivery and is blocked in pre-render check', async (cmd) => {
+      const { flow, entries } = await setupQueuedEmails(1);
+      const { email, subId } = entries[0];
+
+      // Hold a real PostgreSQL lock on the subscriber row so sender.work() claims the delivery,
+      // takes ShareLock on automation-registry, then blocks on lockReader() inside before-check.
       const lockHeld = deferred();
       const releaseLock = deferred();
       const locker = prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM subscribers WHERE id = ${sub.id}::uuid FOR NO KEY UPDATE`;
+        await tx.$queryRaw`SELECT id FROM subscribers WHERE id = ${subId}::uuid FOR NO KEY UPDATE`;
         lockHeld.resolve();
         await releaseLock.promise;
       });
       await lockHeld.promise;
 
       const workerPromise = sender.work(fakeNow);
-      // Wait briefly until sender.work() has claimed the delivery and blocked on lockReader
-      for (let i = 0; i < 40; i += 1) {
-        const d = await prisma.automationDelivery.findFirst({ where: { automationId: flow.id } });
-        if (d?.leaseToken) break;
-        await new Promise((r) => setTimeout(r, 15));
-      }
+      await waitForBlockedQuery('%FROM subscribers%');
+      const dBefore = await prisma.automationDelivery.findFirstOrThrow({ where: { automationId: flow.id } });
+      expect(dBefore.leaseToken).toBeTruthy();
 
-      if (cmd === 'DELETE') await remove(flow.id, `"${flow.revision}"`).expect(200);
-      else await turnOff(flow.id, flow.revision, cmd).expect(200);
+      // Start lifecycle command concurrently; it must queue behind the worker's ShareLock on the registry.
+      const cmdPromise = runLifecycleCmd(flow.id, flow.revision, cmd);
+      await waitForAdvisoryWaiter('ExclusiveLock');
 
       releaseLock.resolve();
-      await Promise.all([locker, workerPromise]);
+      const [cmdRes] = await Promise.all([cmdPromise, locker, workerPromise]);
+      expect(cmdRes.status).toBe(200);
 
       if (cmd === 'FINISH') {
         expect(sentTo(email)).toHaveLength(1);
       } else {
         expect(sentTo(email)).toHaveLength(0);
-        // Reversible undo window: delivery stays QUEUED with lease released, attempts not burned
         const d = await prisma.automationDelivery.findFirstOrThrow({ where: { automationId: flow.id } });
         expect(d.state).toBe('QUEUED');
+        expect(d.claimedAt).toBeNull();
         expect(d.leaseToken).toBeNull();
         expect(d.attempts).toBe(0);
       }
     });
 
     it.each(['FINISH', 'STOP', 'DELETE'] as const)('%s while worker is rendering outside locks', async (cmd) => {
-      const { flow, email } = await setupQueuedEmail();
+      const { flow, entries } = await setupQueuedEmails(1);
+      const { email } = entries[0];
 
       let triggered = false;
       duringRender = async () => {
         if (triggered) return;
         triggered = true;
-        if (cmd === 'DELETE') await remove(flow.id, `"${flow.revision}"`).expect(200);
-        else await turnOff(flow.id, flow.revision, cmd).expect(200);
+        expect((await runLifecycleCmd(flow.id, flow.revision, cmd)).status).toBe(200);
       };
 
       await sender.work(fakeNow);
@@ -669,57 +807,205 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
         expect(sentTo(email)).toHaveLength(1);
       } else {
         expect(sentTo(email)).toHaveLength(0);
+        const d = await prisma.automationDelivery.findFirstOrThrow({ where: { automationId: flow.id } });
+        expect(d.state).toBe('QUEUED');
+        expect(d.claimedAt).toBeNull();
       }
     });
 
-    it.each(['FINISH', 'STOP', 'DELETE'] as const)('%s right at the final gate transaction', async (cmd) => {
-      const { flow, email, sub } = await setupQueuedEmail();
+    it.each(['FINISH', 'STOP', 'DELETE'] as const)(
+      '%s at the final gate (Order A: gate holds ShareLock first; command waits, and no delivery newly becomes SENDING after command answers)',
+      async (cmd) => {
+        const { flow, entries } = await setupQueuedEmails(2);
+        const [first, second] = entries;
 
-      // Right as render finishes, acquire a real DB lock on subscriber so the gate transaction
-      // starts and waits on lockReader() while our lifecycle command commits concurrently!
-      const gateBlocked = deferred();
-      const releaseGate = deferred();
-      let locker: Promise<void> | null = null;
-      let hooked = false;
-      duringRender = async () => {
-        if (hooked) return;
-        hooked = true;
-        locker = prisma.$transaction(async (tx) => {
-          await tx.$queryRaw`SELECT id FROM subscribers WHERE id = ${sub.id}::uuid FOR NO KEY UPDATE`;
-          gateBlocked.resolve();
-          await releaseGate.promise;
+        // Right before render returns, lock subscriber #1 so gate acquires ShareLock then blocks on lockReader.
+        const lockHeld = deferred();
+        const releaseLock = deferred();
+        const sendEntered = deferred();
+        const releaseSend = deferred();
+        let locker: Promise<void> | null = null;
+        let hooked = false;
+        duringRender = async () => {
+          if (hooked) return;
+          hooked = true;
+          locker = prisma.$transaction(async (tx) => {
+            await tx.$queryRaw`SELECT id FROM subscribers WHERE id = ${first.subId}::uuid FOR NO KEY UPDATE`;
+            lockHeld.resolve();
+            await releaseLock.promise;
+          });
+          await lockHeld.promise;
+        };
+        duringSend = async () => {
+          sendEntered.resolve();
+          await releaseSend.promise;
+        };
+
+        const workPromise = sender.work(fakeNow);
+        await lockHeld.promise;
+        await waitForBlockedQuery('%FROM subscribers%');
+
+        // Start command concurrently: it MUST wait on the registry ExclusiveLock behind gate's ShareLock.
+        let cmdFinished = false;
+        const cmdPromise = runLifecycleCmd(flow.id, flow.revision, cmd).then((res) => {
+          cmdFinished = true;
+          return res;
         });
-        await gateBlocked.promise;
-      };
+        await waitForAdvisoryWaiter('ExclusiveLock');
+        expect(cmdFinished).toBe(false);
 
-      const workPromise = sender.work(fakeNow);
-      await gateBlocked.promise;
-      // Let render return and worker enter gate transaction (blocking on subscriber lock)
-      await new Promise((r) => setTimeout(r, 40));
+        // Release subscriber #1: gate commits SENDING for #1 first, then command commits and answers 200.
+        releaseLock.resolve();
+        const [cmdRes] = await Promise.all([cmdPromise, locker ?? Promise.resolve(), sendEntered.promise]);
+        expect(cmdRes.status).toBe(200);
 
-      if (cmd === 'DELETE') await remove(flow.id, `"${flow.revision}"`).expect(200);
-      else await turnOff(flow.id, flow.revision, cmd).expect(200);
+        // At the moment command answered: #1 was already SENDING (committed before command), #2 is still QUEUED.
+        const d1Mid = await prisma.automationDelivery.findFirstOrThrow({
+          where: { automationId: flow.id, subscriberId: first.subId },
+        });
+        const d2Mid = await prisma.automationDelivery.findFirstOrThrow({
+          where: { automationId: flow.id, subscriberId: second.subId },
+        });
+        expect(d1Mid.state).toBe('SENDING');
+        expect(d2Mid.state).toBe('QUEUED');
+        expect(d2Mid.claimedAt).toBeNull();
 
-      releaseGate.resolve();
-      await Promise.all([locker ?? Promise.resolve(), workPromise]);
-      duringRender = null;
+        releaseSend.resolve();
+        await workPromise;
+        duringRender = null;
+        duringSend = null;
 
-      if (cmd === 'FINISH') {
-        expect(sentTo(email)).toHaveLength(1);
-      } else {
-        expect(sentTo(email)).toHaveLength(0);
-      }
+        // #1 (already SENDING before command answered) settles ACCEPTED cleanly.
+        expect(sentTo(first.email)).toHaveLength(1);
+        const d1After = await prisma.automationDelivery.findFirstOrThrow({
+          where: { automationId: flow.id, subscriberId: first.subId },
+        });
+        expect(d1After.state).toBe('ACCEPTED');
+
+        // After command has answered, try sending #2: for STOP/DELETE no delivery may newly become SENDING.
+        await sender.work(fakeNow);
+        const d2After = await prisma.automationDelivery.findFirstOrThrow({
+          where: { automationId: flow.id, subscriberId: second.subId },
+        });
+        if (cmd === 'FINISH') {
+          expect(sentTo(second.email)).toHaveLength(1);
+          expect(d2After.state).toBe('ACCEPTED');
+        } else {
+          expect(sentTo(second.email)).toHaveLength(0);
+          expect(d2After.state).toBe('QUEUED');
+          expect(d2After.claimedAt).toBeNull();
+        }
+      },
+    );
+
+    it.each(['FINISH', 'STOP', 'DELETE'] as const)(
+      '%s at the final gate (Order B: command holds ExclusiveLock first; gate waits and never marks SENDING for STOP/DELETE)',
+      async (cmd) => {
+        const { flow, entries } = await setupQueuedEmails(1);
+        const { email, subId } = entries[0];
+
+        const renderEntered = deferred();
+        const releaseRender = deferred();
+        duringRender = async () => {
+          renderEntered.resolve();
+          await releaseRender.promise;
+        };
+
+        const workPromise = sender.work(fakeNow);
+        await renderEntered.promise;
+
+        // Pause the command's single runCommand transaction right before COMMIT (holding ExclusiveLock on registry).
+        const pause = pauseNextTransactionBeforeCommit();
+        let cmdRes!: Awaited<ReturnType<typeof runLifecycleCmd>>;
+        try {
+          const cmdPromise = runLifecycleCmd(flow.id, flow.revision, cmd);
+          await pause.ready;
+
+          // Let worker exit render and hit the final gate: it MUST block waiting for ShareLock on the registry!
+          releaseRender.resolve();
+          await waitForAdvisoryWaiter('ShareLock');
+
+          // Commit the command -> command answers 200 -> gate unblocks and sees the committed fence.
+          pause.release();
+          [cmdRes] = await Promise.all([cmdPromise, workPromise]);
+        } finally {
+          pause.restore();
+          duringRender = null;
+        }
+        expect(cmdRes.status).toBe(200);
+
+        const d = await prisma.automationDelivery.findFirstOrThrow({
+          where: { automationId: flow.id, subscriberId: subId },
+        });
+        if (cmd === 'FINISH') {
+          expect(sentTo(email)).toHaveLength(1);
+          expect(d.state).toBe('ACCEPTED');
+        } else {
+          expect(sentTo(email)).toHaveLength(0);
+          expect(d.state).toBe('QUEUED');
+          expect(d.claimedAt).toBeNull();
+          expect(d.leaseToken).toBeNull();
+          expect(d.attempts).toBe(0);
+        }
+      },
+    );
+
+    it('STOP waits for an in-flight ADD_TAG step transaction (shared registry lock before reader lock) and stops before the next step', async () => {
+      const tag = await prisma.tag.create({ data: { publicationId: pub, name: 'Race VIP' } });
+      const flow = await createAndActivate('Tag step race', {
+        editSteps: (steps) => {
+          const e1 = steps.find((s) => s.id === 'email_1')!;
+          return [
+            { id: 'tag_1', type: 'ADD_TAG', tagId: tag.id, next: 'email_1' },
+            { ...e1, next: null } as WorkflowStep,
+          ];
+        },
+      });
+      const email = at('tag-race-sub');
+      await subscribe(email);
+      await admission.runPass(fakeNow);
+      const sub = await prisma.subscriber.findFirstOrThrow({ where: { publicationId: pub, email } });
+
+      // Hold subscriber lock so execution.step() acquires ShareLock on registry first, then blocks on lockReader.
+      const lockHeld = deferred();
+      const releaseLock = deferred();
+      const locker = prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM subscribers WHERE id = ${sub.id}::uuid FOR NO KEY UPDATE`;
+        lockHeld.resolve();
+        await releaseLock.promise;
+      });
+      await lockHeld.promise;
+
+      const execPromise = execution.runPass(fakeNow);
+      await waitForBlockedQuery('%FROM subscribers%');
+
+      let stopAnswered = false;
+      const stopPromise = turnOff(flow.id, flow.revision, 'STOP').then((res) => {
+        stopAnswered = true;
+        return res;
+      });
+      await waitForAdvisoryWaiter('ExclusiveLock');
+      expect(stopAnswered).toBe(false);
+
+      // Release subscriber: ADD_TAG commits BEFORE STOP answers; subsequent email_1 step does NOT queue/send.
+      releaseLock.resolve();
+      const [stopRes] = await Promise.all([stopPromise, locker, execPromise]);
+      expect(stopRes.status).toBe(200);
+
+      expect(await prisma.subscriberTag.count({ where: { publicationId: pub, subscriberId: sub.id, tagId: tag.id } })).toBe(1);
+      expect(await prisma.automationDelivery.count({ where: { automationId: flow.id } })).toBe(0);
+      expect(sentTo(email)).toHaveLength(0);
     });
 
     it.each(['FINISH', 'STOP', 'DELETE'] as const)('%s while email is already handed over (SENDING) records ACCEPTED normally', async (cmd) => {
-      const { flow, email } = await setupQueuedEmail();
+      const { flow, entries } = await setupQueuedEmails(1);
+      const { email } = entries[0];
 
       let hooked = false;
       duringSend = async () => {
         if (hooked) return;
         hooked = true;
-        if (cmd === 'DELETE') await remove(flow.id, `"${flow.revision}"`).expect(200);
-        else await turnOff(flow.id, flow.revision, cmd).expect(200);
+        expect((await runLifecycleCmd(flow.id, flow.revision, cmd)).status).toBe(200);
         // Even if the 30s window expires and finalizer sweeps while the mail transport is still in-flight:
         if (cmd !== 'FINISH') {
           await lifecycle.runFinalizationPass(new Date(fakeNow.getTime() + 31 * SECOND));
@@ -750,6 +1036,88 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
         expect(sentTo(email)).toHaveLength(1);
       }
     });
+
+    it.each(['takeBack', 'retry', 'hold'] as const)(
+      'finalizer cancels stray QUEUED delivery put back via %s after STOP removed its enrollment, and only then sets cancelSweptAt',
+      async (putBackPath) => {
+        const { flow, entries } = await setupQueuedEmails(1);
+        const { email } = entries[0];
+
+        if (putBackPath === 'takeBack') {
+          // Intercept the gate transaction (2nd $transaction in sender.work) AFTER it commits SENDING,
+          // so STOP + finalization run while state='SENDING', then fakeNow advances past HANDOVER_MS (30s)
+          // so sender.work() invokes takeBack() and puts the delivery back to QUEUED.
+          let txCount = 0;
+          const gateCommitted = deferred();
+          const releaseAfterGate = deferred();
+          const spy = vi.spyOn(prisma, '$transaction').mockImplementation(((
+            fn: (tx: Prisma.TransactionClient) => Promise<unknown>,
+            opts?: unknown,
+          ) => {
+            txCount += 1;
+            const n = txCount;
+            return originalTransaction(fn, opts as never).then(async (res) => {
+              if (n === 2) {
+                gateCommitted.resolve();
+                await releaseAfterGate.promise;
+              }
+              return res;
+            });
+          }) as typeof prisma.$transaction);
+
+          try {
+            // Call sender.work() without explicit date so it uses the live injected clock () => fakeNow.
+            const workPromise = sender.work();
+            await gateCommitted.promise;
+            spy.mockRestore();
+
+            await turnOff(flow.id, flow.revision, 'STOP').expect(200);
+            advance(31 * SECOND);
+            const midSweep = await lifecycle.runFinalizationPass(fakeNow);
+            expect(midSweep.sweptRuns).toBe(1);
+            const genMid = await prisma.automationActivationGeneration.findUniqueOrThrow({ where: { id: flow.generation.id } });
+            expect(genMid.cancelSweptAt).toBeNull(); // still SENDING!
+
+            releaseAfterGate.resolve();
+            await workPromise;
+          } finally {
+            spy.mockRestore();
+          }
+        } else {
+          duringSend = async () => {
+            await turnOff(flow.id, flow.revision, 'STOP').expect(200);
+            advance(31 * SECOND);
+            const midSweep = await lifecycle.runFinalizationPass(fakeNow);
+            expect(midSweep.sweptRuns).toBe(1);
+            const genMid = await prisma.automationActivationGeneration.findUniqueOrThrow({ where: { id: flow.generation.id } });
+            expect(genMid.cancelSweptAt).toBeNull(); // still SENDING!
+            if (putBackPath === 'retry') {
+              throw new MailConnectionError('refused', { permanent: false, cause: { cause: { code: 'ECONNREFUSED' } } });
+            }
+            throw new MailProviderError({ provider: 'ses', status: 403, providerCode: 'SendingPausedException' });
+          };
+          await sender.work();
+          duringSend = null;
+        }
+
+        // Delivery was put back to QUEUED on an already-REMOVED enrollment; generation is NOT swept yet.
+        expect(sentTo(email)).toHaveLength(0);
+        const dBefore = await prisma.automationDelivery.findFirstOrThrow({ where: { automationId: flow.id } });
+        expect(dBefore.state).toBe('QUEUED');
+        const eBefore = await prisma.automationEnrollment.findFirstOrThrow({ where: { automationId: flow.id } });
+        expect(eBefore.status).toBe('REMOVED');
+        const genBefore = await prisma.automationActivationGeneration.findUniqueOrThrow({ where: { id: flow.generation.id } });
+        expect(genBefore.cancelSweptAt).toBeNull();
+
+        // Finalization pass sweeps the stray QUEUED delivery and marks cancelSweptAt!
+        const finalSweep = await lifecycle.runFinalizationPass(fakeNow);
+        expect(finalSweep.canceledDeliveries).toBe(1);
+        const dAfter = await prisma.automationDelivery.findFirstOrThrow({ where: { automationId: flow.id } });
+        expect(dAfter.state).toBe('CANCELED');
+        const genAfter = await prisma.automationActivationGeneration.findUniqueOrThrow({ where: { id: flow.generation.id } });
+        expect(genAfter.cancelSweptAt).not.toBeNull();
+      },
+    );
   });
 
   // ── 4. STOP then quick reactivation & FINISH then reactivation with draining runs ──
@@ -818,6 +1186,144 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
     });
     expect(oldGen1Run.status).toBe('REMOVED');
     expect(oldGen1Run.reason).toBe('generation_canceled');
+  });
+
+  it('uses the generation cancellation time as endedAt in every worker cleanup path so quick reactivation never loses a new event', async () => {
+    // Path 1: AutomationExecutionService cleans up a canceled waiting run AFTER a new event occurred
+    const execFlow = await createAndActivate('EndedAt exec cleanup', { reEntry: 'EVERY_TIME' });
+    const execEmail = at('ended-exec');
+    await subscribe(execEmail);
+    await drainWorkers(fakeNow); // waiting at wait_1 (nextRunAt = T0 + 2d)
+    const execSub = await prisma.subscriber.findFirstOrThrow({ where: { publicationId: pub, email: execEmail } });
+
+    const stopAt = new Date(fakeNow);
+    const stopExec = (await turnOff(execFlow.id, execFlow.revision, 'STOP').expect(200)).body;
+
+    // Reactivate at T0 + 5s (finalizes Gen 1 with canceledAt = stopAt or reactivate time <= T2)
+    advance(5 * SECOND);
+    const reactivateAt = new Date(fakeNow);
+    const preExec = (await call('EDITOR', 'post', `/${execFlow.id}/preflight`, { expectedRevision: stopExec.revision, intent: 'ACTIVATE' }).expect(200)).body;
+    const onExec = (
+      await call('EDITOR', 'post', `/${execFlow.id}/activate`, {
+        expectedRevision: stopExec.revision,
+        confirmationId: preExec.confirmationId,
+        audience: 'FUTURE',
+      }).expect(200)
+    ).body;
+    const gen1Exec = await prisma.automationActivationGeneration.findUniqueOrThrow({ where: { id: execFlow.generation.id } });
+    const expectedCancelAt = gen1Exec.canceledAt!;
+    expect(expectedCancelAt.getTime()).toBeLessThanOrEqual(reactivateAt.getTime());
+    expect(expectedCancelAt.getTime()).toBeGreaterThanOrEqual(stopAt.getTime());
+
+    // New event arrives at T2 + 1s (BEFORE worker cleans up Gen 1 at T2 + 2d!)
+    const eventAt = new Date(reactivateAt.getTime() + SECOND);
+    const sig = await prisma.automationSignal.create({
+      data: {
+        publicationId: pub,
+        automationId: execFlow.id,
+        versionId: onExec.liveVersion.id,
+        generationId: onExec.generation.id,
+        generation: onExec.generation.number,
+        sourceKind: 'SIGNUP',
+        eventKey: `after-stop-exec:${randomUUID()}`,
+        subscriberId: execSub.id,
+        consentEpoch: 0,
+        occurredAt: eventAt,
+        availableAt: eventAt,
+      },
+    });
+
+    // Advance 2 days so execution worker claims & removes the old Gen 1 run at T2 + 2d (BEFORE admission runs)
+    advance(2 * DAY);
+    await execution.runPass(fakeNow);
+    const gen1Run = await prisma.automationEnrollment.findFirstOrThrow({
+      where: { automationId: execFlow.id, generationId: execFlow.generation.id, subscriberId: execSub.id },
+    });
+    expect(gen1Run.status).toBe('REMOVED');
+    expect(gen1Run.endedAt?.toISOString()).toBe(expectedCancelAt.toISOString());
+
+    // Admission runs AFTER worker cleanup: eventAt (> expectedCancelAt) MUST be admitted, NOT skipped as overlapping!
+    await admission.runPass(fakeNow);
+    const admittedSig = await prisma.automationSignal.findUniqueOrThrow({ where: { id: sig.id } });
+    expect(admittedSig.status).toBe('ADMITTED');
+
+    // Path 2: AutomationSendingService cleans up a canceled queued delivery later -> endedAt still equals canceledAt
+    const sendFlow = await createAndActivate('EndedAt send cleanup', { reEntry: 'EVERY_TIME' });
+    const sendEmail = at('ended-send');
+    switches.AUTOMATIONS_DISPATCH_ENABLED = false;
+    await subscribe(sendEmail);
+    await admission.runPass(fakeNow);
+    await execution.runPass(fakeNow);
+    switches.AUTOMATIONS_DISPATCH_ENABLED = true;
+
+    const stopSend = (await turnOff(sendFlow.id, sendFlow.revision, 'STOP').expect(200)).body;
+    advance(5 * SECOND);
+    const preSend = (await call('EDITOR', 'post', `/${sendFlow.id}/preflight`, { expectedRevision: stopSend.revision, intent: 'ACTIVATE' }).expect(200)).body;
+    await call('EDITOR', 'post', `/${sendFlow.id}/activate`, {
+      expectedRevision: stopSend.revision,
+      confirmationId: preSend.confirmationId,
+      audience: 'FUTURE',
+    }).expect(200);
+    const gen1Send = await prisma.automationActivationGeneration.findUniqueOrThrow({ where: { id: sendFlow.generation.id } });
+
+    // Clean up via sending worker 10 minutes later (drain all queued deliveries so sendFlow is processed)
+    advance(10 * MINUTE);
+    while (await sender.work(fakeNow)) {
+      /* drain */
+    }
+    const sendRun = await prisma.automationEnrollment.findFirstOrThrow({
+      where: { automationId: sendFlow.id, generationId: sendFlow.generation.id },
+    });
+    expect(sendRun.status).toBe('REMOVED');
+    expect(sendRun.endedAt?.toISOString()).toBe(gen1Send.canceledAt!.toISOString());
+  });
+
+  it('reactivating with INCLUDE_LAST_30_DAYS excludes readers who already entered in preflight preview and frozen batch', async () => {
+    for (const reEntry of ['ONCE', 'EVERY_TIME'] as const) {
+      const flow = await createAndActivate(`Backfill exclude ${reEntry}`, { reEntry });
+      const alreadyEmail = at(`bf-already-${reEntry.toLowerCase()}`);
+      const newEmail = at(`bf-new-${reEntry.toLowerCase()}`);
+
+      await subscribe(alreadyEmail);
+      await drainWorkers(fakeNow);
+      expect(sentTo(alreadyEmail)).toHaveLength(1);
+
+      const offRes = (await turnOff(flow.id, flow.revision, 'FINISH').expect(200)).body;
+
+      // New reader subscribes while OFF (never entered this automation)
+      advance(HOUR);
+      await subscribe(newEmail);
+
+      // Preflight preview counts ONLY the new reader (1), excluding the already-enrolled reader
+      const pre = (await call('EDITOR', 'post', `/${flow.id}/preflight`, { expectedRevision: offRes.revision, intent: 'ACTIVATE' }).expect(200)).body;
+      expect(pre.eligibleRecent).toBe(1);
+      expect(pre.affectedReaders.last30Days).toBe(1);
+
+      // Activate with INCLUDE_LAST_30_DAYS freezes ONLY the new reader in the batch
+      const act = (
+        await call('EDITOR', 'post', `/${flow.id}/activate`, {
+          expectedRevision: offRes.revision,
+          confirmationId: pre.confirmationId,
+          audience: 'INCLUDE_LAST_30_DAYS',
+        }).expect(202)
+      ).body;
+      expect(act.batchId).toBeTruthy();
+
+      const batch = await prisma.automationBatch.findUniqueOrThrow({ where: { id: act.batchId } });
+      expect(batch.totalCount).toBe(1);
+      const members = await prisma.automationBatchMember.findMany({ where: { batchId: act.batchId } });
+      const newSub = await prisma.subscriber.findFirstOrThrow({ where: { publicationId: pub, email: newEmail } });
+      expect(members.map((m) => m.subscriberId)).toEqual([newSub.id]);
+
+      await drainWorkers(fakeNow);
+      expect(sentTo(newEmail)).toHaveLength(1);
+      expect(sentTo(alreadyEmail)).toHaveLength(1); // never duplicated!
+
+      // Clean up before next loop iteration
+      await prisma.automation.deleteMany({ where: { publicationId: pub } });
+      await prisma.subscriber.deleteMany({ where: { publicationId: pub } });
+      mailbox.clear();
+    }
   });
 
   it('FINISH then reactivation keeps draining readers inside without duplicating them under ONCE or EVERY_TIME', async () => {
@@ -1074,6 +1580,82 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
     const conflictWelcome = await undo(f3On.id, f3Off.revision, f3Off.undo.token);
     expect(conflictWelcome.status).toBe(409);
     expect(conflictWelcome.body.code).toBe('undo_conflict');
+
+    // 5. Finding 2: legacy welcome was OFF at activation (no REPLACE policy), then turned ON after STOP -> 409 undo_conflict
+    await enableLegacyWelcome(false);
+    const f4 = await createAndActivate('No replace welcome');
+    const f4Off = (await turnOff(f4.id, f4.revision, 'STOP').expect(200)).body;
+    await enableLegacyWelcome(true);
+    const conflictNoReplace = await undo(f4.id, f4Off.revision, f4Off.undo.token);
+    expect(conflictNoReplace.status).toBe(409);
+    expect(conflictNoReplace.body.code).toBe('undo_conflict');
+
+    // 6. Finding 2: another SIGNUP automation turned ON after FINISH/STOP/DELETE -> 409 undo_conflict
+    await enableLegacyWelcome(false);
+    const f5 = await createAndActivate('First signup');
+    const f5Off = (await turnOff(f5.id, f5.revision, 'STOP').expect(200)).body;
+    await createAndActivate('Replacement signup');
+    const conflictOtherSignup = await undo(f5.id, f5Off.revision, f5Off.undo.token);
+    expect(conflictOtherSignup.status).toBe(409);
+    expect(conflictOtherSignup.body.code).toBe('undo_conflict');
+
+    // 7. Finding 2: if another SIGNUP automation was ALREADY active before turn-off, undo STILL succeeds
+    const existingSignup = await createAndActivate('Pre-existing signup');
+    const f6 = await createAndActivate('Second concurrent signup');
+    const f6Off = (await turnOff(f6.id, f6.revision, 'FINISH').expect(200)).body;
+    const okUndo = (await undo(f6.id, f6Off.revision, f6Off.undo.token).expect(200)).body;
+    expect(okUndo.state).toBe('ON');
+    expect(existingSignup.id).not.toBe(f6.id);
+  });
+
+  it('fenced generations are skipped by sender.claim() and undo preserves real retry delays without early sends', async () => {
+    const flow = await createAndActivate('Retry delay undo');
+    const email = at('retry-undo');
+    switches.AUTOMATIONS_DISPATCH_ENABLED = false;
+    await subscribe(email);
+    await admission.runPass(fakeNow);
+    await execution.runPass(fakeNow);
+    switches.AUTOMATIONS_DISPATCH_ENABLED = true;
+
+    // Attempt 1 fails with a transient connection error -> retry schedules nextAttemptAt = T0 + 15s
+    const t0 = new Date(fakeNow);
+    duringSend = async () => {
+      throw new MailConnectionError('refused', { permanent: false, cause: { cause: { code: 'ECONNREFUSED' } } });
+    };
+    await sender.work(fakeNow);
+    duringSend = null;
+
+    const afterRetry = await prisma.automationDelivery.findFirstOrThrow({ where: { automationId: flow.id } });
+    expect(afterRetry.state).toBe('QUEUED');
+    expect(afterRetry.attempts).toBe(1);
+    const retryDueAt = new Date(t0.getTime() + 15 * SECOND);
+    expect(afterRetry.nextAttemptAt.toISOString()).toBe(retryDueAt.toISOString());
+
+    // STOP at T0 + 5s (pendingCancelUntil = T0 + 35s)
+    advance(5 * SECOND);
+    const stopRes = (await turnOff(flow.id, flow.revision, 'STOP').expect(200)).body;
+
+    // Even when queried at T0 + 15s (retry due), claim() skips the fenced generation without touching attempts or nextAttemptAt
+    expect(await sender.work(retryDueAt)).toBe(false);
+    const whileFenced = await prisma.automationDelivery.findFirstOrThrow({ where: { automationId: flow.id } });
+    expect(whileFenced.attempts).toBe(1);
+    expect(whileFenced.nextAttemptAt.toISOString()).toBe(retryDueAt.toISOString());
+
+    // UNDO at T0 + 10s preserves nextAttemptAt = T0 + 15s (does NOT rewrite it to T0 + 10s)
+    advance(5 * SECOND);
+    await undo(flow.id, stopRes.revision, stopRes.undo.token).expect(200);
+    const afterUndo = await prisma.automationDelivery.findFirstOrThrow({ where: { automationId: flow.id } });
+    expect(afterUndo.nextAttemptAt.toISOString()).toBe(retryDueAt.toISOString());
+
+    // At T0 + 12s: must NOT send early!
+    advance(2 * SECOND);
+    expect(await sender.work(fakeNow)).toBe(false);
+    expect(sentTo(email)).toHaveLength(0);
+
+    // At T0 + 15s: sends right on schedule!
+    advance(3 * SECOND);
+    expect(await sender.work(fakeNow)).toBe(true);
+    expect(sentTo(email)).toHaveLength(1);
   });
 
   // ── 6. DELETE hides from all ordinary reads/writes, keeps history, and supports undo ──
@@ -1085,9 +1667,10 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
     await drainWorkers(fakeNow);
     expect(sentTo(readerEmail)).toHaveLength(1);
 
-    // Invalid If-Match headers rejected
-    await remove(flow.id, undefined).expect(400);
-    await remove(flow.id, '*').expect(400);
+    // Invalid If-Match headers rejected (strict quoting & weak prefix)
+    for (const bad of [undefined, '*', '"12', '12"', 'W/12', 'W/"12', 'w/"1"', '"01"', '""']) {
+      await remove(flow.id, bad).expect(400);
+    }
     await remove(flow.id, '"999"').expect(409);
 
     // Valid weak If-Match succeeds
@@ -1182,10 +1765,10 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
         RETURNING id, enrollment_id
       )
       INSERT INTO automation_deliveries (
-        id, publication_id, automation_id, step_id, execution_id, subscriber_id,
+        id, publication_id, automation_id, enrollment_id, step_id, execution_id, subscriber_id,
         state, next_attempt_at, created_at, updated_at
       )
-      SELECT gen_random_uuid(), ${pub}::uuid, ${flow.id}::uuid, ${stepId}, x.id, r.subscriber_id,
+      SELECT gen_random_uuid(), ${pub}::uuid, ${flow.id}::uuid, r.id, ${stepId}, x.id, r.subscriber_id,
              'QUEUED'::"AutomationDeliveryState", ${fakeNow}, ${fakeNow}, ${fakeNow}
       FROM execs x
       JOIN runs r ON r.id = x.enrollment_id`;
@@ -1313,6 +1896,7 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
       SELECT gen_random_uuid(), ${pub}::uuid, 's50k-' || g || '@' || ${runId} || '.test', 'WEBSITE'::"SubscriberSource",
              'ACTIVE'::"SubscriberStatus", 'FREE'::"SubscriberTier", 0, ${fakeNow}, ${fakeNow}
       FROM generate_series(1, ${TOTAL}) g`;
+    await prisma.$executeRaw`ANALYZE subscribers`;
     await prisma.$executeRaw`
       INSERT INTO automation_enrollments (
         id, publication_id, automation_id, version_id, generation_id, generation,
@@ -1325,6 +1909,7 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
              ${fakeNow}, ${fakeNow}, ${stepId}, NULL, 'RUNNING'::"AutomationEnrollmentStatus", 1, ${fakeNow}, ${fakeNow}
       FROM subscribers s
       WHERE s.publication_id = ${pub}::uuid`;
+    await prisma.$executeRaw`ANALYZE automation_enrollments`;
     await prisma.$executeRaw`
       INSERT INTO automation_step_executions (
         id, publication_id, automation_id, enrollment_id, step_id, step_type,
@@ -1335,13 +1920,13 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
              ${fakeNow}, ${fakeNow}, ${fakeNow}, ${fakeNow}
       FROM automation_enrollments r
       WHERE r.publication_id = ${pub}::uuid AND r.automation_id = ${flow.id}::uuid`;
-    await prisma.$executeRaw`ANALYZE subscribers, automation_enrollments, automation_step_executions`;
+    await prisma.$executeRaw`ANALYZE automation_step_executions`;
     await prisma.$executeRaw`
       INSERT INTO automation_deliveries (
-        id, publication_id, automation_id, step_id, execution_id, subscriber_id,
+        id, publication_id, automation_id, enrollment_id, step_id, execution_id, subscriber_id,
         state, next_attempt_at, created_at, updated_at
       )
-      SELECT gen_random_uuid(), ${pub}::uuid, ${flow.id}::uuid, ${stepId}, x.id, r.subscriber_id,
+      SELECT gen_random_uuid(), ${pub}::uuid, ${flow.id}::uuid, r.id, ${stepId}, x.id, r.subscriber_id,
              'QUEUED'::"AutomationDeliveryState", ${fakeNow}, ${fakeNow}, ${fakeNow}
       FROM automation_step_executions x
       JOIN automation_enrollments r ON r.id = x.enrollment_id

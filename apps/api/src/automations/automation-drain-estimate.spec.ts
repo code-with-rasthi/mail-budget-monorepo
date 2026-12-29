@@ -68,18 +68,63 @@ describe('simulateRemainingFinish', () => {
       reason: 'step_not_found',
     });
   });
+  it('floors overdue unstarted waits at now for subsequent waits', () => {
+    const graph = baseGraph([
+      { id: 'w1', type: 'WAIT', amount: 1, unit: 'HOUR', next: 'w2' },
+      { id: 'w2', type: 'WAIT', amount: 1, unit: 'DAY', next: 'end' },
+      { id: 'end', type: 'END' },
+    ]);
+    // Entered at T0, wait 1h would be due at T0+1h, but now is T0+3h -> w1 finishes at T0+3h, w2 at T0+1d+3h
+    const now = new Date('2026-05-04T13:00:00Z');
+    expect(simulateRemainingFinish(graph, 'w1', T0, 'UTC', now)).toEqual({
+      predictable: true,
+      finishAt: new Date('2026-05-05T13:00:00Z'),
+    });
+  });
+
+  it('keeps future unstarted waits anchored to origin rather than shifting to late now', () => {
+    const graph = baseGraph([
+      { id: 'w1', type: 'WAIT', amount: 2, unit: 'DAY', next: 'w2' },
+      { id: 'w2', type: 'WAIT', amount: 3, unit: 'DAY', next: 'end' },
+      { id: 'end', type: 'END' },
+    ]);
+    const now = new Date('2026-05-04T13:00:00Z'); // worker 3h late
+    expect(simulateRemainingFinish(graph, 'w1', T0, 'UTC', now)).toEqual({
+      predictable: true,
+      finishAt: new Date('2026-05-09T10:00:00Z'),
+    });
+  });
 });
 
 describe('parseIfMatchRevision', () => {
-  it('accepts quoted, weak and plain positive integers', () => {
+  it('accepts complete quoted, weak and plain positive integers', () => {
     expect(parseIfMatchRevision('"12"')).toBe(12);
     expect(parseIfMatchRevision('W/"7"')).toBe(7);
     expect(parseIfMatchRevision(' 3 ')).toBe(3);
   });
 
-  it('rejects missing, wildcard, zero, negative or multi-tag headers', () => {
-    for (const bad of [undefined, '', '*', '"0"', '"-1"', '"1", "2"', '"abc"', 'W/""']) {
-      expect(() => parseIfMatchRevision(bad)).toThrow();
+  it('rejects missing, wildcard, mismatched quotes, bare weak tag, zero, leading zeros or multi-tag headers', () => {
+    for (const bad of [
+      undefined,
+      '',
+      '*',
+      '""',
+      'W/""',
+      '"12',
+      '12"',
+      'W/12',
+      'W/"12',
+      'W/12"',
+      'w/"12"',
+      '"0"',
+      '0',
+      '"01"',
+      '01',
+      '"-1"',
+      '"1", "2"',
+      '"abc"',
+    ]) {
+      expect(() => parseIfMatchRevision(bad), `expected ${String(bad)} to throw`).toThrow();
     }
   });
 });
