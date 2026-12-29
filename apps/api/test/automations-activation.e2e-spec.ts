@@ -356,10 +356,8 @@ describe('Automation activation, signals, cutover & consent epochs (e2e)', () =>
     });
     expect(draftView.allowedCommands).toEqual(expect.arrayContaining(['PREFLIGHT', 'ACTIVATE']));
 
-    // Production configuration keeps ENABLED_TRIGGERS empty.
-    const shippedPre = await preflight(a.id, 1, 'EDITOR', asShipped);
-    expect(shippedPre).toMatchObject({ ready: false, confirmationId: null });
-    expect(shippedPre.issues.map((i: { code: string }) => i.code)).toContain('trigger_unavailable');
+    // Production has the signup trigger.
+    expect(await preflight(a.id, 1, 'EDITOR', asShipped)).toMatchObject({ ready: true, issues: [] });
 
     const pre = await preflight(a.id, 1);
     expect(pre.ready).toBe(true);

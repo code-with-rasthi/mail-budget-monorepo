@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { type MemberRole, type Prisma } from '../generated/prisma/client.js';
 import { hasPermission, permissionsFor } from '../access/permissions.js';
 import { AssetsService } from '../assets/assets.service.js';
+import { endPublicationRuns } from '../automations/automation-reconciliation.js';
 import { lockAutomationRegistryExclusive } from '../automations/automation-registry-lock.js';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
@@ -567,10 +568,16 @@ export class PublicationsService {
 
   /** Soft delete: content stays for recovery, the publication disappears for everyone. */
   async remove(publicationId: string) {
-    await this.prisma.publication.update({
-      where: { id: publicationId },
-      data: { deletedAt: new Date() },
-    });
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      // Admission holds this lock shared, so no reader enters an automation after the runs ended.
+      await lockAutomationRegistryExclusive(tx, publicationId);
+      await tx.publication.update({
+        where: { id: publicationId },
+        data: { deletedAt: now },
+      });
+      await endPublicationRuns(tx, publicationId, now);
+    }, { timeout: 30_000 }); // 50,000 runs take about 2 seconds
   }
 
   /** "Café Weekly" → cafe-weekly, or cafe-weekly-2 … if taken. */

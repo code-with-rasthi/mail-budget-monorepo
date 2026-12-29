@@ -13,6 +13,7 @@ import {
 import { EmailEventsService } from './email-events.service.js';
 import { NewsletterRenderer } from './newsletter-renderer.js';
 import { NewslettersService } from './newsletters.service.js';
+import { PublicationMailService } from './publication-mail.service.js';
 import { SendPacer } from './send-pacer.js';
 import { SenderDomainsService } from './sender-domains.service.js';
 import { SubscriberMailer } from './subscriber-mailer.js';
@@ -56,8 +57,9 @@ export class EmailConfigModule {}
     NewsletterRenderer,
     SubscriberMailer,
     SendPacer,
+    PublicationMailService,
     EmailEventsService,
   ],
-  exports: [NewslettersService, EmailConfigModule, MailModule, SendPacer, NewsletterRenderer, SenderDomainsService],
+  exports: [NewslettersService, EmailConfigModule, MailModule, SendPacer, NewsletterRenderer, SenderDomainsService, PublicationMailService],
 })
 export class EmailModule {}

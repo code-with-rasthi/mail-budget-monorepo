@@ -1,11 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { AssetsService } from '../assets/assets.service.js';
-import { EmailConfig } from '../email/email.config.js';
 import { eligibleLink } from '../email/email-events.service.js';
-import { NewsletterRenderer, RenderError } from '../email/newsletter-renderer.js';
+import { RenderError } from '../email/newsletter-renderer.js';
+import { PublicationMailService } from '../email/publication-mail.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { renderInputs } from './automation-readiness.service.js';
-import { sendableEmail, visibleStart } from './email-placeholders.js';
+import { misusesUnsubscribeUrl, normalizePlaceholders, sendableEmail, UNSUBSCRIBE_URL, visibleStart } from './email-placeholders.js';
 import type { StepLink } from './workflow-links.service.js';
 import {
   decodeEntities,
@@ -40,9 +39,7 @@ export class AutomationEmailChecksService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly mail: EmailConfig,
-    private readonly renderer: NewsletterRenderer,
-    private readonly assets: AssetsService,
+    private readonly mail: PublicationMailService,
   ) {}
 
   /** Checks the given revisions in order. Once the renderer doesn't answer, the rest isn't tried. */
@@ -76,6 +73,7 @@ export class AutomationEmailChecksService {
         const path = `blocks.${link.blockId}`;
         if (content.issues.some((i) => i.path.includes(`${path}.`))) return [];
         if (leadsNowhere(link)) return invalidLink(stepId, path);
+        if (link.url.trim() !== UNSUBSCRIBE_URL && normalizePlaceholders(link.url).includes(UNSUBSCRIBE_URL)) return misusedLink(stepId, path);
         // The renderer completes these with the dashboard's address, not the website's.
         return isRelative(link.url) && link.status !== 'unsafe'
           ? workflowIssue('relative_link', 'Use the full address of this link, starting with https://', stepId, path)
@@ -88,26 +86,18 @@ export class AutomationEmailChecksService {
     const failed = (code: string, message: string) => ({ issues: [workflowIssue(code, message, stepId)], links, clickable: null });
     const unavailable = () => failed('render_unavailable', 'We couldn’t build this email. Please try again in a minute.');
     try {
-      const rendered = await this.inTurn(() =>
-        renderer.down
-          ? null
-          : this.renderer.renderWelcome({
-              welcome: { subject, body: '', design },
-              publication: {
-                name: publication.name,
-                logoUrl: publication.logoKey ? this.assets.urlFor(publication.logoKey) : null,
-                mailingAddress: publication.mailingAddress,
-              },
-              baseUrl: this.mail.webOrigin,
-            }),
-      );
+      const rendered = await this.inTurn(() => (renderer.down ? null : this.mail.render({ subject, design }, publication)));
       if (!rendered) return unavailable();
       const { html } = sendableEmail(rendered);
       const visible = html.slice(visibleStart(html));
       // Before and after, because without its placeholder https://{{company}}/about leads to a host called "about".
       const allLead = [...anchors(rendered.html), ...anchors(visible)].every(({ href }) => hasDestination(href));
       return {
-        issues: [...legalIssues(visible, stepId, publication.mailingAddress), ...(allLead ? [] : [invalidLink(stepId, 'email.content')])],
+        issues: [
+          ...legalIssues(html, stepId, publication.mailingAddress),
+          ...(allLead ? [] : [invalidLink(stepId, 'email.content')]),
+          ...(misusesUnsubscribeUrl(rendered) ? [misusedLink(stepId, 'email.content')] : []),
+        ],
         links,
         clickable: clickableLinks(visible),
       };
@@ -132,13 +122,16 @@ export class AutomationEmailChecksService {
   }
 }
 
-/** What the law wants in every email, looked for in what readers see. */
-function legalIssues(visible: string, stepId: string, mailingAddress: string | null) {
+/** What the law wants in every email, looked for in what readers see of a sendable email. */
+export function legalIssues(html: string, stepId: string, mailingAddress: string | null) {
+  const visible = html.slice(visibleStart(html));
   const issues: WorkflowIssue[] = [];
   const address = visiblePlainText(mailingAddress ?? ''); // without one, the publication has the issue
-  if (address && !hasWholeAddress(visibleRichText(visible), address))
+  // Without what stands in for a name: readers with a name don't see that. A letter keeps words apart.
+  const forEveryone = visible.replace(/\{\{first_name(?:\|[^{}]*)?\}\}/g, 'ʬ');
+  if (address && !hasWholeAddress(visibleRichText(forEveryone), address))
     issues.push(workflowIssue('address_not_in_email', 'Add the Mailing address block or a Footer to this email', stepId, 'email.content'));
-  if (!anchors(visible).some(({ href, label }) => href === '{{unsubscribe_url}}' && visibleRichText(label)))
+  if (!anchors(visible).some(({ href, label }) => href === UNSUBSCRIBE_URL && visibleRichText(label)))
     issues.push(workflowIssue('unsubscribe_link_missing', 'Add an Unsubscribe link to this email', stepId, 'email.content'));
   return issues;
 }
@@ -168,9 +161,12 @@ export function linksFromDesign(design: unknown, stepId: string): StepLink[] {
 const invalidLink = (stepId: string, path: string) =>
   workflowIssue('invalid_link', 'Enter the full address of this link. A placeholder can’t be the website or the email address.', stepId, path);
 
+const misusedLink = (stepId: string, path: string) =>
+  workflowIssue('unsubscribe_link_misused', 'Remove {{unsubscribe_url}} here. It is each reader’s own address, so only the Unsubscribe link can have it.', stepId, path);
+
 /** Whether a link has a website or an email address to go to that doesn't depend on a placeholder. */
 function hasDestination(url: string) {
-  if (url === '{{unsubscribe_url}}' || /^tel:/i.test(url)) return true;
+  if (url === UNSUBSCRIBE_URL || /^tel:/i.test(url)) return true;
   const recipient = /^mailto:([^?]*)/i.exec(url)?.[1];
   if (recipient !== undefined) return !/[{}]|%7[bd]/i.test(recipient);
   return URL.canParse(url) && !!new URL(url).hostname && !/[{}]/.test(new URL(url).hostname);

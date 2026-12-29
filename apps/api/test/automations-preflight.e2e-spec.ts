@@ -168,9 +168,11 @@ describe('Automation preflight (e2e)', () => {
     expect(JSON.stringify(saved)).not.toContain('@');
   });
 
-  it('is not ready with the triggers that production has', async () => {
-    const a = await create();
-    const { body } = await call('EDITOR', 'post', `/${a.id}/preflight`, { expectedRevision: 1, intent: 'ACTIVATE' }, { on: asShipped }).expect(200);
+  it('is only ready for a signup with the triggers that production has', async () => {
+    const shipped = (id: string) => call('EDITOR', 'post', `/${id}/preflight`, { expectedRevision: 1, intent: 'ACTIVATE' }, { on: asShipped }).expect(200);
+    expect((await shipped((await create()).id)).body).toMatchObject({ ready: true, issues: [] });
+    const a = await create('win-back-quiet-readers');
+    const { body } = await shipped(a.id);
     expect(body).toMatchObject({ ready: false, confirmationId: null, expiresAt: null, issues: [{ code: 'trigger_unavailable', path: 'trigger' }] });
     expect(await prisma.automationConfirmation.count({ where: { automationId: a.id } })).toBe(0);
     const gift = await create('send-free-gift');
@@ -277,7 +279,10 @@ describe('Automation preflight (e2e)', () => {
     const { body: before } = await call('EDITOR', 'get', `/${a.id}`).expect(200);
     expect(await check(a.id, revision)).toMatchObject({ ready: false, issues: [{ code: 'cannot_render', stepId: 'email_2' }] });
 
-    renderer.renderWelcome.mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+    const { subject } = (await call('EDITOR', 'get', `/${a.id}/emails/email_1`).expect(200)).body as { subject: string };
+    renderer.renderWelcome.mockImplementation((input: WelcomeRenderInput) =>
+      input.welcome.subject === subject ? Promise.reject(new Error('connect ECONNREFUSED')) : renderReal(input),
+    );
     const down = await check(a.id, revision);
     expect(down.issues).toMatchObject([{ code: 'render_unavailable', stepId: 'email_1' }, { code: 'cannot_render', stepId: 'email_2' }]);
     expect(JSON.stringify(down)).not.toContain('ECONNREFUSED');
@@ -361,7 +366,7 @@ describe('Automation preflight (e2e)', () => {
       });
       return codes(await check(a.id, revision));
     };
-    for (const other of ['11 Main St', '1<b>1 Main St</b>', '2/1 Main St', '12-1 Main St', '1.1 Main St', '1 Main Street', '1 Main St-2', '1 Main&#8203; Street'])
+    for (const other of ['11 Main St', '1<b>1 Main St</b>', '2/1 Main St', '12-1 Main St', '1.1 Main St', '1 Main Street', '1 Main St-2', '1 Main&#8203; Street', '{{first_name|1 Main St}}', '1 {{first_name|Main}} St', '{{first_name}}1 Main St'])
       expect([other, await issuesWith(`<p>${other}</p>`)]).toEqual([other, ['address_not_in_email']]);
     for (const same of ['1 Main St', 'Visit us (1 Main St, Melbourne).', 'No.1 Main St.', '1 Ma<strong>in</strong> St', '1&nbsp;Ma&#8203;in<br>St', '1 Main</p><p>St', '11 Main St, not 1 Main St'])
       expect([same, await issuesWith(`<p>${same}</p>`)]).toEqual([same, []]);
@@ -391,6 +396,24 @@ describe('Automation preflight (e2e)', () => {
       return Promise.resolve({ ...email, html: email.html.replace('<a href="{{unsubscribe_url}}"', '<a href="https://{{company}}/">x</a>$&') });
     });
     expect((await check(plain.id)).issues).toMatchObject(['email_1', 'email_2', 'email_3'].map((stepId) => ({ code: 'invalid_link', stepId, path: 'email.content' })));
+  });
+
+  it('refuses the unsubscribe address anywhere but as the whole address of a link', async () => {
+    const a = await create();
+    let revision = 1;
+    const issuesWith = async (html: string, subject = 'Hello') => {
+      revision = await edit(a.id, 'email_2', revision, (design) => {
+        design.email.root.props.subject = subject;
+        design.body.content = [{ type: 'BodyText', props: { id: 'words', style: {}, html } }];
+      });
+      return (await check(a.id, revision)).issues.map((i: Issue) => [i.code, i.stepId, i.path]);
+    };
+    expect(await issuesWith('<p>Hi</p>')).toEqual([]); // the footer has the whole address in its link
+    for (const url of ['https://other.test/?ref={{unsubscribe_url}}', 'https://other.test/?ref=%7B%7BUnsubscribe_URL%7D%7D'])
+      expect(await issuesWith(`<p><a href="${url}">Read</a></p>`)).toEqual([['unsubscribe_link_misused', 'email_2', 'blocks.words']]);
+    for (const html of ['<p>Go to {{unsubscribe_url}}</p>', '<p>Go to {{unsubscribe_<b>url</b>}}</p>'])
+      expect(await issuesWith(html)).toEqual([['unsubscribe_link_misused', 'email_2', 'email.content']]);
+    expect(await issuesWith('<p>Hi</p>', 'Hi {{unsubscribe_url}}')).toEqual([['unsubscribe_link_misused', 'email_2', 'email.content']]);
   });
 
   it('counts only links that readers can see to click', async () => {

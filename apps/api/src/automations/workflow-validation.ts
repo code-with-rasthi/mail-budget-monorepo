@@ -3,7 +3,7 @@ import { BODY_SPEC, EMAIL_LAYOUT_SPEC, visibleEmailBlocks } from '../documents/p
 import { isSafeUrl } from '../documents/safe-url.js';
 import { designSchema, saveProblems, type NewsletterDesign } from '../templates/template-design.js';
 import { escapeHtml, personalize } from '../email/subscriber-mailer.js';
-import { sendableText, wordsOnly } from './email-placeholders.js';
+import { joinPlaceholders, LAYOUT_BREAK, sendableText, wordsOnly } from './email-placeholders.js';
 import {
   MAX_NESTED_CHECKS,
   MAX_WORKFLOW_STEPS,
@@ -286,12 +286,9 @@ const readable = (text: string) =>
 /** The words that a reader without a name gets, so a placeholder's fallback has to be visible too. */
 export const visiblePlainText = (text: string) => readable(personalize(sendableText(text), null, false));
 
-/** Tags that start a new line or cell. Any other, such as <strong>, can be in the middle of a word. */
-const LAYOUT_BREAK =
-  /^<\/?(?:address|article|aside|blockquote|br|dd|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|tbody|td|tfoot|th|thead|tr|ul)\b/i;
-
 /** The same for saved rich text and for a rendered email. Placeholders are filled in as in the sent HTML. */
-export function visibleRichText(html: string) {
+export function visibleRichText(source: string) {
+  const html = joinPlaceholders(source);
   const parts: string[] = [];
   const text = (chunk: string) => {
     if (chunk) parts.push(decodeEntities(personalize(wordsOnly(escapeHtml(decodeEntities(chunk))), null, true)));
