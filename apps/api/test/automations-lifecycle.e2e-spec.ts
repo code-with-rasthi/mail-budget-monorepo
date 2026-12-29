@@ -16,7 +16,9 @@ import { AUTOMATIONS_CLOCK, ENABLED_TRIGGERS } from '../src/automations/automati
 import type { WorkflowGraph, WorkflowStep } from '../src/automations/workflow.schemas.js';
 import type { Env } from '../src/config/env.js';
 import { editorModule } from '../src/documents/editor-source.js';
+import { EmailEventsService, type SesEvent } from '../src/email/email-events.service.js';
 import { NewsletterRenderer, RenderError, type WelcomeRenderInput } from '../src/email/newsletter-renderer.js';
+import { WelcomeEmailsService } from '../src/email/welcome-emails.service.js';
 import type { Prisma } from '../src/generated/prisma/client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { setupApp } from '../src/setup.js';
@@ -85,6 +87,8 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
   let execution: AutomationExecutionService;
   let sender: AutomationSendingService;
   let lifecycle: AutomationLifecycleService;
+  let welcomes: WelcomeEmailsService;
+  let events: EmailEventsService;
   let mailbox: InMemoryMailTransport;
 
   let fakeNow = new Date(BASE_NOW);
@@ -94,6 +98,7 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
   let pub = '';
   let slug = '';
   let otherPub = '';
+  let otherSlug = '';
   let people = 0;
   let originalTransaction: PrismaService['$transaction'];
 
@@ -187,7 +192,8 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
     opts: { publicationId?: string; key?: string; ifMatch?: string } = {},
   ) => pubCall(user, method, `/automations${path}`, body, { key: randomUUID(), ...opts });
 
-  const subscribe = (email: string) => api().post(`/v1/public/sites/${slug}/subscribe`).send({ email }).expect(204);
+  const subscribe = (email: string, siteSlug = slug) =>
+    api().post(`/v1/public/sites/${siteSlug}/subscribe`).send({ email }).expect(204);
 
   const createAndActivate = async (
     name = `Flow ${++people}`,
@@ -196,10 +202,12 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
       editSteps?: (steps: WorkflowStep[]) => WorkflowStep[];
       audience?: 'FUTURE' | 'INCLUDE_LAST_30_DAYS';
       user?: User;
+      publicationId?: string;
     } = {},
   ) => {
     const user = opts.user ?? 'EDITOR';
-    const created = (await call(user, 'post', '', { name, starterKey: 'welcome-new-readers' }).expect(201)).body as {
+    const pubOpt = opts.publicationId ? { publicationId: opts.publicationId } : {};
+    const created = (await call(user, 'post', '', { name, starterKey: 'welcome-new-readers' }, pubOpt).expect(201)).body as {
       id: string;
       revision: number;
       graph: WorkflowGraph;
@@ -212,17 +220,17 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
         ...(opts.editSteps ? { steps: opts.editSteps(created.graph.steps) } : {}),
       };
       if (opts.editSteps && graph.steps.length) graph.first = graph.steps[0].id;
-      const saved = (await call(user, 'put', `/${created.id}/draft`, { expectedRevision: rev, graph }).expect(200)).body;
+      const saved = (await call(user, 'put', `/${created.id}/draft`, { expectedRevision: rev, graph }, pubOpt).expect(200)).body;
       rev = saved.revision;
     }
-    const pre = (await call(user, 'post', `/${created.id}/preflight`, { expectedRevision: rev, intent: 'ACTIVATE' }).expect(200)).body;
+    const pre = (await call(user, 'post', `/${created.id}/preflight`, { expectedRevision: rev, intent: 'ACTIVATE' }, pubOpt).expect(200)).body;
     expect(pre.ready).toBe(true);
     const act = (
       await call(user, 'post', `/${created.id}/activate`, {
         expectedRevision: rev,
         confirmationId: pre.confirmationId,
         audience: opts.audience ?? 'FUTURE',
-      }).expect(opts.audience === 'INCLUDE_LAST_30_DAYS' ? 202 : 200)
+      }, pubOpt).expect(opts.audience === 'INCLUDE_LAST_30_DAYS' ? 202 : 200)
     ).body;
     return act as {
       id: string;
@@ -321,6 +329,8 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
     execution = app.get(AutomationExecutionService);
     sender = app.get(AutomationSendingService);
     lifecycle = app.get(AutomationLifecycleService);
+    welcomes = app.get(WelcomeEmailsService);
+    events = app.get(EmailEventsService);
 
     for (const user of ['OWNER', 'ADMIN', 'EDITOR', 'WRITER', 'OTHER'] as const) {
       const res = await api()
@@ -352,6 +362,7 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
         .expect(201)
     ).body;
     otherPub = p2.id;
+    otherSlug = p2.slug;
 
     await prisma.publicationMember.createMany({
       data: (['ADMIN', 'EDITOR', 'WRITER'] as const).map((role) => ({
@@ -366,6 +377,8 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
     await pubCall('OTHER', 'put', '/mailing-address', { address }, { publicationId: otherPub }).expect(200);
     const site = (await pubCall('OWNER', 'post', '/website', {}).expect(201)).body;
     await pubCall('OWNER', 'post', '/website/publish', { revision: site.revision }).expect(200);
+    const otherSite = (await pubCall('OTHER', 'post', '/website', {}, { publicationId: otherPub }).expect(201)).body;
+    await pubCall('OTHER', 'post', '/website/publish', { revision: otherSite.revision }, { publicationId: otherPub }).expect(200);
   });
 
   beforeEach(async () => {
@@ -1212,8 +1225,8 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
     ).body;
     const gen1Exec = await prisma.automationActivationGeneration.findUniqueOrThrow({ where: { id: execFlow.generation.id } });
     const expectedCancelAt = gen1Exec.canceledAt!;
-    expect(expectedCancelAt.getTime()).toBeLessThanOrEqual(reactivateAt.getTime());
-    expect(expectedCancelAt.getTime()).toBeGreaterThanOrEqual(stopAt.getTime());
+    // Finding 3: canceledAt is written once at STOP and kept through reactivation/cleanup.
+    expect(expectedCancelAt.toISOString()).toBe(stopAt.toISOString());
 
     // New event arrives at T2 + 1s (BEFORE worker cleans up Gen 1 at T2 + 2d!)
     const eventAt = new Date(reactivateAt.getTime() + SECOND);
@@ -1276,6 +1289,341 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
     });
     expect(sendRun.status).toBe('REMOVED');
     expect(sendRun.endedAt?.toISOString()).toBe(gen1Send.canceledAt!.toISOString());
+  });
+
+  it('writes canceledAt once at STOP/DELETE (including FINISH-closed generations), clears it on undo, and keeps it across final cleanup', async () => {
+    // 1. FINISH at T1 -> STOP at T2 -> UNDO clears canceledAt -> STOP at T3 -> sweep at T4 keeps exact T3!
+    const flow = await createAndActivate('Exact cancel time');
+    await subscribe(at('exact-cancel-r1'));
+    await drainWorkers(fakeNow);
+
+    advance(HOUR);
+    const finishAt = new Date(fakeNow);
+    const fin = (await turnOff(flow.id, flow.revision, 'FINISH').expect(200)).body;
+    const afterFinish = await prisma.automationActivationGeneration.findUniqueOrThrow({ where: { id: flow.generation.id } });
+    expect(afterFinish.closedAt?.toISOString()).toBe(finishAt.toISOString());
+    expect(afterFinish.canceledAt).toBeNull();
+
+    advance(10 * MINUTE);
+    const stop1At = new Date(fakeNow);
+    const stop1 = (await turnOff(flow.id, fin.revision, 'STOP').expect(200)).body;
+    const afterStop1 = await prisma.automationActivationGeneration.findUniqueOrThrow({ where: { id: flow.generation.id } });
+    expect(afterStop1.closedAt?.toISOString()).toBe(finishAt.toISOString());
+    expect(afterStop1.canceledAt?.toISOString()).toBe(stop1At.toISOString());
+
+    advance(5 * SECOND);
+    const undone = (await undo(flow.id, stop1.revision, stop1.undo.token).expect(200)).body;
+    const afterUndo = await prisma.automationActivationGeneration.findUniqueOrThrow({ where: { id: flow.generation.id } });
+    expect(afterUndo.canceledAt).toBeNull();
+
+    advance(10 * SECOND);
+    const stop2At = new Date(fakeNow);
+    await turnOff(flow.id, undone.revision, 'STOP').expect(200);
+    const afterStop2 = await prisma.automationActivationGeneration.findUniqueOrThrow({ where: { id: flow.generation.id } });
+    expect(afterStop2.canceledAt?.toISOString()).toBe(stop2At.toISOString());
+
+    // Finalize & sweep 5 minutes later -> canceledAt and enrollment.endedAt equal exact STOP command time (stop2At)!
+    advance(5 * MINUTE);
+    await lifecycle.runFinalizationPass(fakeNow);
+    const genFinal = await prisma.automationActivationGeneration.findUniqueOrThrow({ where: { id: flow.generation.id } });
+    const runFinal = await prisma.automationEnrollment.findFirstOrThrow({ where: { automationId: flow.id } });
+    expect(genFinal.canceledAt?.toISOString()).toBe(stop2At.toISOString());
+    expect(runFinal.status).toBe('REMOVED');
+    expect(runFinal.endedAt?.toISOString()).toBe(stop2At.toISOString());
+
+    // 2. DELETE after FINISH also records exact DELETE time (not FINISH closedAt, not sweep time)
+    const delFlow = await createAndActivate('Exact delete time');
+    await subscribe(at('exact-del-r1'));
+    await drainWorkers(fakeNow);
+    advance(HOUR);
+    const delFin = (await turnOff(delFlow.id, delFlow.revision, 'FINISH').expect(200)).body;
+    advance(10 * MINUTE);
+    const deleteAt = new Date(fakeNow);
+    await remove(delFlow.id, `"${delFin.revision}"`).expect(200);
+    const genAtDel = await prisma.automationActivationGeneration.findUniqueOrThrow({ where: { id: delFlow.generation.id } });
+    expect(genAtDel.canceledAt?.toISOString()).toBe(deleteAt.toISOString());
+
+    advance(5 * MINUTE);
+    await lifecycle.runFinalizationPass(fakeNow);
+    const delRun = await prisma.automationEnrollment.findFirstOrThrow({ where: { automationId: delFlow.id } });
+    expect(delRun.status).toBe('REMOVED');
+    expect(delRun.endedAt?.toISOString()).toBe(deleteAt.toISOString());
+  });
+
+  it.each(['settle-first', 'admit-first'] as const)(
+    'late provider ACCEPTED answer after STOP + quick reactivation keeps delivery result, ends old run at STOP time without advancing cursor, and admits new event (%s)',
+    async (order) => {
+      // Test both a multi-step flow (cursor must NOT move to wait_1) and a single-step flow (must NOT end COMPLETED at T4).
+      for (const multiStep of [true, false]) {
+        const flow = await createAndActivate(`Late settle ${order} ${multiStep ? 'multi' : 'single'}`, {
+          reEntry: 'EVERY_TIME',
+          editSteps: multiStep
+            ? undefined
+            : (steps) => {
+                const e1 = steps.find((s) => s.id === 'email_1')!;
+                return [{ ...e1, next: null } as WorkflowStep];
+              },
+        });
+        const email = at(`late-settle-${order}-${multiStep ? 'm' : 's'}`);
+        switches.AUTOMATIONS_DISPATCH_ENABLED = false;
+        await subscribe(email);
+        await admission.runPass(fakeNow);
+        await execution.runPass(fakeNow);
+        switches.AUTOMATIONS_DISPATCH_ENABLED = true;
+        const sub = await prisma.subscriber.findFirstOrThrow({ where: { publicationId: pub, email } });
+
+        let stopAt!: Date;
+        let sigId = '';
+        duringSend = async () => {
+          advance(SECOND);
+          stopAt = new Date(fakeNow);
+          const stopRes = (await turnOff(flow.id, flow.revision, 'STOP').expect(200)).body;
+
+          advance(5 * SECOND);
+          const pre = (await call('EDITOR', 'post', `/${flow.id}/preflight`, { expectedRevision: stopRes.revision, intent: 'ACTIVATE' }).expect(200)).body;
+          const on2 = (
+            await call('EDITOR', 'post', `/${flow.id}/activate`, {
+              expectedRevision: stopRes.revision,
+              confirmationId: pre.confirmationId,
+              audience: 'FUTURE',
+            }).expect(200)
+          ).body;
+
+          const eventAt = new Date(fakeNow.getTime() + SECOND);
+          const sig = await prisma.automationSignal.create({
+            data: {
+              publicationId: pub,
+              automationId: flow.id,
+              versionId: on2.liveVersion.id,
+              generationId: on2.generation.id,
+              generation: on2.generation.number,
+              sourceKind: 'SIGNUP',
+              eventKey: `late-settle:${randomUUID()}`,
+              subscriberId: sub.id,
+              consentEpoch: 0,
+              occurredAt: eventAt,
+              availableAt: eventAt,
+            },
+          });
+          sigId = sig.id;
+
+          if (order === 'admit-first') {
+            advance(2 * SECOND);
+            await admission.runPass(fakeNow);
+          }
+          // Provider answers ACCEPTED at T4 (well after eventAt!)
+          advance(10 * SECOND);
+        };
+
+        await sender.work();
+        duringSend = null;
+
+        // True delivery result is kept (ACCEPTED with messageId, step COMPLETED),
+        // while old Gen 1 run ended as REMOVED at exact stopAt with currentStepId = null!
+        const gen1Run = await prisma.automationEnrollment.findFirstOrThrow({
+          where: { automationId: flow.id, generationId: flow.generation.id, subscriberId: sub.id },
+        });
+        expect(gen1Run.status).toBe('REMOVED');
+        expect(gen1Run.reason).toBe('generation_canceled');
+        expect(gen1Run.currentStepId).toBeNull();
+        expect(gen1Run.endedAt?.toISOString()).toBe(stopAt.toISOString());
+
+        const gen1Delivery = await prisma.automationDelivery.findFirstOrThrow({
+          where: { automationId: flow.id, enrollmentId: gen1Run.id },
+        });
+        expect(gen1Delivery.state).toBe('ACCEPTED');
+        expect(gen1Delivery.messageId).toBeTruthy();
+        const gen1Step = await prisma.automationStepExecution.findUniqueOrThrow({ where: { id: gen1Delivery.executionId } });
+        expect(gen1Step.state).toBe('COMPLETED');
+
+        if (order === 'settle-first') {
+          await admission.runPass(fakeNow);
+        }
+        const checkedSig = await prisma.automationSignal.findUniqueOrThrow({ where: { id: sigId } });
+        expect(checkedSig.status).toBe('ADMITTED');
+
+        await prisma.automation.deleteMany({ where: { publicationId: pub } });
+        await prisma.subscriber.deleteMany({ where: { publicationId: pub } });
+        mailbox.clear();
+      }
+    },
+  );
+
+  it.each(['closeProven-first', 'admit-first'] as const)(
+    '4c closeProven() after STOP + quick reactivation proves delivery ACCEPTED, ends old run at STOP time, and admits new event (%s)',
+    async (order) => {
+      const flow = await createAndActivate(`CloseProven ${order}`, { reEntry: 'EVERY_TIME' });
+      const email = at(`close-proven-${order.toLowerCase()}`);
+      switches.AUTOMATIONS_DISPATCH_ENABLED = false;
+      await subscribe(email);
+      await admission.runPass(fakeNow);
+      await execution.runPass(fakeNow);
+      const sub = await prisma.subscriber.findFirstOrThrow({ where: { publicationId: pub, email } });
+      const delivery = await prisma.automationDelivery.findFirstOrThrow({ where: { automationId: flow.id } });
+
+      // Record an early provider Send/Delivery event while delivery is still QUEUED (stored in automation_unmatched_events).
+      const provedMsgId = `ses-proved-${randomUUID()}`;
+      const sentAt = new Date(fakeNow);
+      const sesEvent: SesEvent = {
+        eventType: 'Delivery',
+        mail: { messageId: provedMsgId, timestamp: sentAt.toISOString(), tags: { automation_delivery: [delivery.id] } },
+        delivery: { timestamp: sentAt.toISOString() },
+      };
+      await events.record(sesEvent, sentAt);
+      expect(await prisma.automationUnmatchedEvent.count({ where: { deliveryId: delivery.id } })).toBe(1);
+
+      // STOP at T1, reactivate at T2, new event arrives at T3 = T2 + 1s.
+      advance(SECOND);
+      const stopAt = new Date(fakeNow);
+      const stopRes = (await turnOff(flow.id, flow.revision, 'STOP').expect(200)).body;
+
+      advance(5 * SECOND);
+      const pre = (await call('EDITOR', 'post', `/${flow.id}/preflight`, { expectedRevision: stopRes.revision, intent: 'ACTIVATE' }).expect(200)).body;
+      const on2 = (
+        await call('EDITOR', 'post', `/${flow.id}/activate`, {
+          expectedRevision: stopRes.revision,
+          confirmationId: pre.confirmationId,
+          audience: 'FUTURE',
+        }).expect(200)
+      ).body;
+
+      const eventAt = new Date(fakeNow.getTime() + SECOND);
+      const sig = await prisma.automationSignal.create({
+        data: {
+          publicationId: pub,
+          automationId: flow.id,
+          versionId: on2.liveVersion.id,
+          generationId: on2.generation.id,
+          generation: on2.generation.number,
+          sourceKind: 'SIGNUP',
+          eventKey: `close-proven:${randomUUID()}`,
+          subscriberId: sub.id,
+          consentEpoch: 0,
+          occurredAt: eventAt,
+          availableAt: eventAt,
+        },
+      });
+
+      if (order === 'admit-first') {
+        advance(2 * SECOND);
+        await admission.runPass(fakeNow);
+      }
+
+      // Advance past keepUp's 1-minute throttle (distinct timestamp per test order) so keepUp() runs closeProven() even with dispatch off!
+      advance(order === 'admit-first' ? 5 * MINUTE : 2 * MINUTE);
+      await sender.work(fakeNow);
+
+      if (order === 'closeProven-first') {
+        await admission.runPass(fakeNow);
+      }
+
+      // True delivery result proved ACCEPTED with messageId & deliveredAt; old run REMOVED at exact stopAt; new event ADMITTED!
+      const provedDelivery = await prisma.automationDelivery.findUniqueOrThrow({ where: { id: delivery.id } });
+      expect(provedDelivery.state).toBe('ACCEPTED');
+      expect(provedDelivery.messageId).toBe(provedMsgId);
+      expect(provedDelivery.deliveredAt).not.toBeNull();
+
+      const gen1Run = await prisma.automationEnrollment.findFirstOrThrow({
+        where: { automationId: flow.id, generationId: flow.generation.id, subscriberId: sub.id },
+      });
+      expect(gen1Run.status).toBe('REMOVED');
+      expect(gen1Run.currentStepId).toBeNull();
+      expect(gen1Run.endedAt?.toISOString()).toBe(stopAt.toISOString());
+
+      const checkedSig = await prisma.automationSignal.findUniqueOrThrow({ where: { id: sig.id } });
+      expect(checkedSig.status).toBe('ADMITTED');
+    },
+  );
+
+  it('paused run keeps stored opens/clicks across STOP + UNDO, and only final cancellation removes observations', async () => {
+    const flow = await createAndActivate('Paused observations', {
+      editSteps: (steps) => {
+        const [e1, e2, e3] = steps.filter((s) => s.type === 'EMAIL');
+        return [
+          { ...e1, next: 'wait_1' },
+          { id: 'wait_1', type: 'WAIT', amount: 1, unit: 'DAY', next: 'check_1' },
+          { id: 'check_1', type: 'CHECK', rule: { type: 'OPENED', emailStepId: e1.id }, yes: e2.id, no: e3.id },
+          { ...e2, next: null },
+          { ...e3, next: null },
+        ] as WorkflowStep[];
+      },
+    });
+    const email = at('obs-reader');
+    await subscribe(email);
+    await drainWorkers(fakeNow);
+    expect(sentTo(email)).toHaveLength(1);
+
+    const d1 = await prisma.automationDelivery.findFirstOrThrow({ where: { automationId: flow.id, stepId: 'email_1' } });
+    expect(d1.messageId).toBeTruthy();
+
+    // Reader opens email_1 -> stored in automation_observations for undecided check_1!
+    const openAt = new Date(fakeNow.getTime() + MINUTE);
+    await events.record(
+      {
+        eventType: 'Open',
+        mail: { messageId: d1.messageId!, timestamp: fakeNow.toISOString(), tags: { automation_delivery: [d1.id] } },
+        open: { timestamp: openAt.toISOString(), isBotEvent: 'Unlikely' },
+      },
+      openAt,
+    );
+    expect(await prisma.automationObservation.count({ where: { deliveryId: d1.id } })).toBe(1);
+
+    // STOP (paused for undo): observations MUST be kept!
+    const stopRes = (await turnOff(flow.id, flow.revision, 'STOP').expect(200)).body;
+    expect(await prisma.automationObservation.count({ where: { deliveryId: d1.id } })).toBe(1);
+
+    // UNDO restores the run with its observation intact -> after 1 day check_1 takes the YES branch (email_2)!
+    advance(5 * SECOND);
+    const undone = (await undo(flow.id, stopRes.revision, stopRes.undo.token).expect(200)).body;
+    expect(await prisma.automationObservation.count({ where: { deliveryId: d1.id } })).toBe(1);
+
+    advance(DAY);
+    await drainWorkers(fakeNow);
+    const checkStep = await prisma.automationStepExecution.findFirstOrThrow({
+      where: { automationId: flow.id, stepId: 'check_1' },
+    });
+    expect(checkStep.decision).toBe('yes');
+    expect(sentTo(email)).toHaveLength(2);
+    expect(undone.state).toBe('ON');
+
+    // Now test final cancellation: observations ARE deleted once STOP is finalized & swept, while openedAt history stays.
+    const flow2 = await createAndActivate('Final cancel drops observations', {
+      editSteps: (steps) => {
+        const [e1, e2, e3] = steps.filter((s) => s.type === 'EMAIL');
+        return [
+          { ...e1, next: 'wait_1' },
+          { id: 'wait_1', type: 'WAIT', amount: 1, unit: 'DAY', next: 'check_1' },
+          { id: 'check_1', type: 'CHECK', rule: { type: 'OPENED', emailStepId: e1.id }, yes: e2.id, no: e3.id },
+          { ...e2, next: null },
+          { ...e3, next: null },
+        ] as WorkflowStep[];
+      },
+    });
+    const email2 = at('obs-final-cancel');
+    await subscribe(email2);
+    await drainWorkers(fakeNow);
+    const d2 = await prisma.automationDelivery.findFirstOrThrow({ where: { automationId: flow2.id, stepId: 'email_1' } });
+    const openAt2 = new Date(fakeNow.getTime() + MINUTE);
+    await events.record(
+      {
+        eventType: 'Open',
+        mail: { messageId: d2.messageId!, timestamp: fakeNow.toISOString(), tags: { automation_delivery: [d2.id] } },
+        open: { timestamp: openAt2.toISOString(), isBotEvent: 'Unlikely' },
+      },
+      openAt2,
+    );
+    expect(await prisma.automationObservation.count({ where: { deliveryId: d2.id } })).toBe(1);
+
+    await turnOff(flow2.id, flow2.revision, 'STOP').expect(200);
+    // Still kept during the 30s undo window
+    expect(await prisma.automationObservation.count({ where: { deliveryId: d2.id } })).toBe(1);
+
+    advance(31 * SECOND);
+    await lifecycle.runFinalizationPass(fakeNow);
+    // Removed on final cancellation while delivery.openedAt history stays!
+    expect(await prisma.automationObservation.count({ where: { deliveryId: d2.id } })).toBe(0);
+    const d2After = await prisma.automationDelivery.findUniqueOrThrow({ where: { id: d2.id } });
+    expect(d2After.openedAt).not.toBeNull();
   });
 
   it('reactivating with INCLUDE_LAST_30_DAYS excludes readers who already entered in preflight preview and frozen batch', async () => {
@@ -1599,13 +1947,145 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
     expect(conflictOtherSignup.status).toBe(409);
     expect(conflictOtherSignup.body.code).toBe('undo_conflict');
 
-    // 7. Finding 2: if another SIGNUP automation was ALREADY active before turn-off, undo STILL succeeds
+    // 7. Finding 2: if another SIGNUP automation was ALREADY active before turn-off (same id + liveVersionId), undo STILL succeeds
     const existingSignup = await createAndActivate('Pre-existing signup');
     const f6 = await createAndActivate('Second concurrent signup');
     const f6Off = (await turnOff(f6.id, f6.revision, 'FINISH').expect(200)).body;
     const okUndo = (await undo(f6.id, f6Off.revision, f6Off.undo.token).expect(200)).body;
     expect(okUndo.state).toBe('ON');
     expect(existingSignup.id).not.toBe(f6.id);
+
+    // 8. Final review Finding 1: if that pre-existing SIGNUP automation was edited & republished (new liveVersionId) while f6 was off -> 409 undo_conflict
+    const f6Off2 = (await turnOff(f6.id, okUndo.revision, 'FINISH').expect(200)).body;
+    const existingOff = (await turnOff(existingSignup.id, existingSignup.revision, 'STOP').expect(200)).body;
+    const editedExisting = (
+      await call('EDITOR', 'put', `/${existingSignup.id}/draft`, {
+        expectedRevision: existingOff.revision,
+        graph: { ...existingSignup.graph, reEntry: 'EVERY_TIME' },
+      }).expect(200)
+    ).body;
+    const preEdited = (
+      await call('EDITOR', 'post', `/${existingSignup.id}/preflight`, {
+        expectedRevision: editedExisting.revision,
+        intent: 'ACTIVATE',
+      }).expect(200)
+    ).body;
+    const republished = (
+      await call('EDITOR', 'post', `/${existingSignup.id}/activate`, {
+        expectedRevision: editedExisting.revision,
+        confirmationId: preEdited.confirmationId,
+        audience: 'FUTURE',
+      }).expect(200)
+    ).body;
+    expect(republished.liveVersion.id).not.toBe(existingSignup.liveVersion.id);
+    const conflictVersionChanged = await undo(f6.id, f6Off2.revision, f6Off2.undo.token);
+    expect(conflictVersionChanged.status).toBe(409);
+    expect(conflictVersionChanged.body.code).toBe('undo_conflict');
+  });
+
+  it('undo reopening a REPLACE generation on the same version does not cancel an ordinary welcome email retry queued in between', async () => {
+    // 1. Activate signup automation A (v1) with welcomePolicy=REPLACE -> turns legacy welcome OFF, opens g1 (v1, REPLACE).
+    await enableLegacyWelcome(true);
+    const created = (await call('EDITOR', 'post', '', { name: 'Replace undo welcome', starterKey: 'welcome-new-readers' }).expect(201)).body;
+    const pre = (await call('EDITOR', 'post', `/${created.id}/preflight`, { expectedRevision: created.revision, intent: 'ACTIVATE' }).expect(200)).body;
+    const flow = (
+      await call('EDITOR', 'post', `/${created.id}/activate`, {
+        expectedRevision: created.revision,
+        confirmationId: pre.confirmationId,
+        audience: 'FUTURE',
+        welcomePolicy: 'REPLACE',
+      }).expect(200)
+    ).body;
+
+    // 2. Owner manually turns legacy welcome back ON, then turns A OFF (STOP).
+    await enableLegacyWelcome(true);
+    const stopRes = (await turnOff(flow.id, flow.revision, 'STOP').expect(200)).body;
+
+    // 3. Reader signs up while A is OFF -> ordinary welcome email is queued (and no signal for A).
+    const email = at('welcome-between');
+    await subscribe(email);
+    const sub = await prisma.subscriber.findFirstOrThrow({ where: { publicationId: pub, email } });
+    const queuedWelcome = await prisma.welcomeEmail.findUniqueOrThrow({ where: { subscriberId: sub.id } });
+    expect(queuedWelcome.status).toBe('QUEUED');
+
+    // 4. Welcome worker claims the email (recording replacedBefore = [v1]), then while SENDING:
+    //    undo reopens A on a NEW generation g2 with the SAME versionId v1 & welcomePolicy=REPLACE,
+    //    and the welcome transport fails transiently (ECONNREFUSED).
+    duringSend = async () => {
+      await undo(flow.id, stopRes.revision, stopRes.undo.token).expect(200);
+      throw new MailConnectionError('refused', { permanent: false, cause: { cause: { code: 'ECONNREFUSED' } } });
+    };
+    await welcomes.work();
+    duringSend = null;
+
+    // Retry MUST keep the welcome email QUEUED (not CANCELED!), because no new REPLACE version activated!
+    const afterRetry = await prisma.welcomeEmail.findUniqueOrThrow({ where: { subscriberId: sub.id } });
+    expect(afterRetry.status).toBe('QUEUED');
+
+    // Deliver the retry cleanly so the reader receives the welcome email.
+    await prisma.welcomeEmail.update({
+      where: { subscriberId: sub.id },
+      data: { nextAttemptAt: new Date(Date.now() - SECOND) },
+    });
+    await welcomes.work();
+    const afterSend = await prisma.welcomeEmail.findUniqueOrThrow({ where: { subscriberId: sub.id } });
+    expect(afterSend.status).toBe('SENT');
+    expect(sentTo(email)).toHaveLength(1);
+  });
+
+  it('one blocked publication in sweepCanceledGenerations times out its lock wait and lets other publications sweep', async () => {
+    const flowA = await createAndActivate('Blocked pub flow');
+    const flowB = await createAndActivate('Healthy pub flow', { user: 'OTHER', publicationId: otherPub });
+
+    await subscribe(at('blocked-pub-r1'), slug);
+    await subscribe(at('healthy-pub-r1'), otherSlug);
+    await drainWorkers(fakeNow);
+
+    // STOP pub A slightly earlier so it orders first in sweepCanceledGenerations (ORDER BY canceled_at ASC)
+    await turnOff(flowA.id, flowA.revision, 'STOP').expect(200);
+    advance(SECOND);
+    await turnOff(flowB.id, flowB.revision, 'STOP', { user: 'OTHER', publicationId: otherPub }).expect(200);
+
+    // Finalize both generations so both are canceled=true, cancelSweptAt=null, with 1 RUNNING enrollment each.
+    advance(31 * SECOND);
+    await prisma.automationActivationGeneration.updateMany({
+      where: { id: { in: [flowA.generation.id, flowB.generation.id] } },
+      data: { canceled: true, pendingCancelUntil: null, draining: false, cancelSweptAt: null },
+    });
+
+    // Hold a real exclusive lock on pub A's row so lockPublication(pub) blocks!
+    const lockHeld = deferred();
+    const releaseLock = deferred();
+    const blocker = prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM publications WHERE id = ${pub}::uuid FOR UPDATE`;
+        lockHeld.resolve();
+        await releaseLock.promise;
+      },
+      { timeout: 10_000 },
+    );
+    await lockHeld.promise;
+
+    const pass1 = await lifecycle.runFinalizationPass(fakeNow);
+    releaseLock.resolve();
+    await blocker;
+
+    // Healthy publication B was swept even though publication A was blocked!
+    expect(pass1.sweptRuns).toBe(1);
+    const genB = await prisma.automationActivationGeneration.findUniqueOrThrow({ where: { id: flowB.generation.id } });
+    const runB = await prisma.automationEnrollment.findFirstOrThrow({ where: { automationId: flowB.id } });
+    expect(genB.cancelSweptAt).not.toBeNull();
+    expect(runB.status).toBe('REMOVED');
+
+    // Publication A was skipped on pass 1 and sweeps cleanly on pass 2 once unblocked.
+    const genAMid = await prisma.automationActivationGeneration.findUniqueOrThrow({ where: { id: flowA.generation.id } });
+    expect(genAMid.cancelSweptAt).toBeNull();
+    const pass2 = await lifecycle.runFinalizationPass(fakeNow);
+    expect(pass2.sweptRuns).toBe(1);
+    const genAAfter = await prisma.automationActivationGeneration.findUniqueOrThrow({ where: { id: flowA.generation.id } });
+    const runA = await prisma.automationEnrollment.findFirstOrThrow({ where: { automationId: flowA.id } });
+    expect(genAAfter.cancelSweptAt).not.toBeNull();
+    expect(runA.status).toBe('REMOVED');
   });
 
   it('fenced generations are skipped by sender.claim() and undo preserves real retry delays without early sends', async () => {
