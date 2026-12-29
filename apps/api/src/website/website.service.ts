@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import type { Membership } from '../access/access.decorators.js';
+import {
+  disableAutomationsForUnavailableForms,
+  FORM_OFF_REASONS,
+} from '../automations/automation-form-trigger.js';
+import { lockAutomationRegistryExclusive } from '../automations/automation-registry-lock.js';
 import { apiError } from '../common/errors.js';
 import { documentIssues, type PuckDocument } from '../documents/puck-document.js';
 import { WEBSITE_SPEC } from '../documents/website-documents.js';
@@ -211,15 +216,16 @@ export class WebsiteService {
   }
 
   async createBlank(actor: Membership) {
-    await this.prisma.$transaction((tx) =>
-      this.replaceDrafts(tx, actor, {
+    await this.prisma.$transaction(async (tx) => {
+      await lockAutomationRegistryExclusive(tx, actor.publicationId);
+      await this.replaceDrafts(tx, actor, {
         templateId: null,
         templateVersionId: null,
         content: blankWebsiteContent(),
         replace: false,
         createOnly: true,
-      }),
-    );
+      });
+    });
     return this.overview(actor.publicationId);
   }
 
@@ -254,14 +260,15 @@ export class WebsiteService {
     const versionId =
       template.versions.find((v) => v.version === template.version)?.id ?? null;
 
-    await this.prisma.$transaction((tx) =>
-      this.replaceDrafts(tx, actor, {
+    await this.prisma.$transaction(async (tx) => {
+      await lockAutomationRegistryExclusive(tx, actor.publicationId);
+      await this.replaceDrafts(tx, actor, {
         templateId: template.id,
         templateVersionId: versionId,
         content,
         replace,
-      }),
-    );
+      });
+    });
     return this.overview(actor.publicationId);
   }
 
@@ -279,6 +286,7 @@ export class WebsiteService {
       content: WebsiteContent;
       replace: boolean;
       createOnly?: boolean;
+      dryRun?: boolean;
     },
   ): Promise<{ websiteId: string }> {
     const { content } = input;
@@ -316,7 +324,22 @@ export class WebsiteService {
           data: { ...data, publicationId: actor.publicationId },
           select: { id: true },
         });
+    const pageForms =
+      existing && !input.dryRun
+        ? await tx.form.findMany({
+            where: { publicationId: actor.publicationId, websiteId: website.id, pageId: { not: null } },
+            select: { id: true, name: true },
+          })
+        : [];
     await tx.websitePage.deleteMany({ where: { websiteId: website.id } });
+    if (pageForms.length) {
+      await disableAutomationsForUnavailableForms(tx, {
+        publicationId: actor.publicationId,
+        formIds: pageForms.map((f) => f.id),
+        formNames: new Map(pageForms.map((f) => [f.id, f.name])),
+        reason: FORM_OFF_REASONS.PAGE_DELETED,
+      });
+    }
     await tx.websitePart.deleteMany({ where: { websiteId: website.id } });
     await tx.websitePage.createMany({
       data: content.pages.map((p, position) => ({
@@ -358,6 +381,7 @@ export class WebsiteService {
 
   async setSubscriberOnboarding(actor: Membership, enabled: boolean) {
     return this.prisma.$transaction(async (tx) => {
+      await lockAutomationRegistryExclusive(tx, actor.publicationId);
       let websiteId = await this.lockWebsiteForSettings(
         tx,
         actor.publicationId,
@@ -556,6 +580,7 @@ export class WebsiteService {
   /** Deletes a page draft. It stays live until the next publish. */
   async deletePage(actor: Membership, pageId: string) {
     await this.prisma.$transaction(async (tx) => {
+      await lockAutomationRegistryExclusive(tx, actor.publicationId);
       const websiteId = await this.lockWebsite(tx, actor.publicationId);
       const page = await this.findPage(tx, websiteId, pageId);
       if (page.type === 'HOME')
@@ -564,6 +589,10 @@ export class WebsiteService {
           'cannot_delete_home',
           "The home page can't be deleted",
         );
+      const pageForms = await tx.form.findMany({
+        where: { publicationId: actor.publicationId, websiteId, pageId },
+        select: { id: true, name: true },
+      });
       await tx.website.updateMany({
         where: { id: websiteId, subscriberOnboardingPageId: pageId },
         data: {
@@ -572,6 +601,14 @@ export class WebsiteService {
         },
       });
       await tx.websitePage.delete({ where: { id: pageId } });
+      if (pageForms.length) {
+        await disableAutomationsForUnavailableForms(tx, {
+          publicationId: actor.publicationId,
+          formIds: pageForms.map((f) => f.id),
+          formNames: new Map(pageForms.map((f) => [f.id, f.name])),
+          reason: FORM_OFF_REASONS.PAGE_DELETED,
+        });
+      }
     });
   }
 
@@ -648,6 +685,7 @@ export class WebsiteService {
    */
   async publish(actor: Membership, revision: number) {
     await this.prisma.$transaction(async (tx) => {
+      await lockAutomationRegistryExclusive(tx, actor.publicationId);
       const websiteId = await this.websiteId(tx, actor.publicationId);
       await tx.$queryRaw`SELECT id FROM websites WHERE id = ${websiteId}::uuid FOR UPDATE`;
       const website = await tx.website.findUniqueOrThrow({

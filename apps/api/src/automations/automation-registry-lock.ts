@@ -47,16 +47,25 @@ export const registryBusyError = () =>
  *  14. automation_enrollments (ORDER BY id) -> automation_step_executions -> automation_deliveries
  *      A bulk delete goes the other way, so who locks runs without their readers and then waits
  *      for their steps or emails takes 2 first, as the bulk delete does.
+ *  15. automation_form_proofs / automation_form_events (after subscribers #10 and forms #9)
+ *      Form event -> proof worker takes: registry (#1) -> publication throttle -> distinct address
+ *      locks sorted -> IP lock once -> form_submissions (FOR KEY SHARE) -> subscribers (FOR KEY SHARE)
+ *      -> automation_form_events (FOR UPDATE).
+ *      Form dispatch gate takes: registry (#1) -> address lock -> subscriber (#10) -> proof (#15).
  *
  * Hold SHARED before website signup routing, before segment membership diffs/manual imports that
  * emit SEGMENT_JOINED signals, before reader subscription/payment syncs that emit payment signals,
- * before admitting signals and batch members, before the final QUEUED -> SENDING claim of the
- * legacy welcome worker and of automation emails, and before any worker retry transitioning back to QUEUED.
- * Hold EXCLUSIVE for automation activation and for legacy welcome settings changes.
- * Activation and welcome settings writes bound the wait for the registry lock (~3 s within the
- * 3.5 s retry budget) and return 409 `busy` on contention so slow shared holders (such as a 50k
- * segment refresh) never queue an exclusive waiter that starves signups or Stripe updates.
- * Never hold across mail, render or other I/O.
+ * before form proof event processing/dispatch/confirmation, before admitting signals and batch
+ * members, before the final QUEUED -> SENDING claim of the legacy welcome worker and of automation
+ * emails, and before any worker retry transitioning back to QUEUED.
+ * Hold EXCLUSIVE for automation activation, for website publish/page deletion/replacing imports/
+ * form unavailability reconciliation, and for legacy welcome settings changes.
+ * Activation, replacing imports and welcome settings writes bound the wait for the registry lock
+ * (~3 s within the 3.5 s retry budget) and return 409 `busy` on contention so slow shared holders
+ * (such as a 50k segment refresh) never queue an exclusive waiter that starves signups or Stripe
+ * updates. Activation also sets a short lock_timeout (250 ms) plus NOWAIT on explicit row locks
+ * and retries outside the transaction on 55P03/40P01/P2034. Never hold across mail, render or
+ * other I/O.
  */
 export async function lockAutomationRegistryShared(tx: Tx, publicationId: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${`automation-registry:${publicationId}`}, 0))`;

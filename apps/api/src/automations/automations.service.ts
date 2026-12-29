@@ -10,6 +10,7 @@ import type { FormDefinition } from '../forms/form-rules.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { ownerOf } from '../payments/stripe-accounts.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { isFormConfirmationReady } from './automation-form-trigger.js';
 import { startOfLocalMonth } from './workflow-schedule.js';
 import {
   EMAIL_STARTER_KEYS,
@@ -93,7 +94,7 @@ export class AutomationsService {
   async catalog(m: Membership) {
     const admissionEnabled = this.config.get('AUTOMATIONS_ADMISSION_ENABLED', { infer: true });
     const dispatchEnabled = this.config.get('AUTOMATIONS_DISPATCH_ENABLED', { infer: true });
-    const formConfirmationEnabled = this.config.get('AUTOMATIONS_FORM_CONFIRMATION_ENABLED', { infer: true });
+    const formConfirmationEnabled = isFormConfirmationReady(this.config);
     const paymentsAvailable = hasPermission(m.role, 'plans.manage')
       ? await this.isPaymentsReady(m.publicationId)
       : null;

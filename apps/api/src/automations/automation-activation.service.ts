@@ -405,6 +405,14 @@ export class AutomationActivationService {
           canceledWelcomes = replaced.canceledWelcomes;
         }
 
+        const lastForm =
+          graph.trigger.type === 'FORM_SUBMITTED' && graph.trigger.formId
+            ? await tx.form.findFirst({
+                where: { publicationId, id: graph.trigger.formId },
+                select: { id: true, name: true },
+              })
+            : null;
+
         const updated = await tx.automation.update({
           where: { id: row.id },
           data: {
@@ -414,6 +422,8 @@ export class AutomationActivationService {
             lastActivatedAt: now,
             offReason: null,
             drainMode: null,
+            lastFormId: lastForm?.id ?? null,
+            lastFormName: lastForm?.name ?? null,
             revision: { increment: 1 },
             updatedById: m.userId,
           },
