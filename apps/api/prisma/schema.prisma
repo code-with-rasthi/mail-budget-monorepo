@@ -1735,9 +1735,10 @@ model ReaderPayment {
   periodEnd       DateTime?           @map("period_end") @db.Timestamptz(3)
   attemptCount    Int                 @map("attempt_count")
   nextAttemptAt   DateTime?           @map("next_attempt_at") @db.Timestamptz(3)
-  invoicedAt      DateTime            @map("invoiced_at") @db.Timestamptz(3)
-  paidAt          DateTime?           @map("paid_at") @db.Timestamptz(3)
-  checkedAt       DateTime            @map("checked_at") @db.Timestamptz(3) // when Stripe was asked; older answers never replace newer ones
+  invoicedAt       DateTime            @map("invoiced_at") @db.Timestamptz(3)
+  paidAt           DateTime?           @map("paid_at") @db.Timestamptz(3)
+  paymentProblemAt DateTime?           @map("payment_problem_at") @db.Timestamptz(3) // when this invoice first qualified as a failed-card payment problem
+  checkedAt        DateTime            @map("checked_at") @db.Timestamptz(3) // when Stripe was asked; older answers never replace newer ones
   createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
 

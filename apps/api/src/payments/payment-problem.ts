@@ -4,9 +4,31 @@ import type {
   ReaderPaymentStatus,
   ReaderSubscriptionStatus,
 } from '../generated/prisma/client.js';
-import { tierFor } from './reader-subscription-state.js';
+import { tierFor, type SubscriptionState } from './reader-subscription-state.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const sameTime = (a: Date | null, b: Date | null) =>
+  (a?.getTime() ?? null) === (b?.getTime() ?? null);
+
+/** True when two synced Stripe subscription snapshots have identical stored state. */
+export function sameSubscriptionState(
+  a: SubscriptionState,
+  b: SubscriptionState,
+): boolean {
+  return (
+    a.stripeCustomerId === b.stripeCustomerId &&
+    a.billingPeriod === b.billingPeriod &&
+    a.priceCents === b.priceCents &&
+    a.currency === b.currency &&
+    a.status === b.status &&
+    a.cancelAtPeriodEnd === b.cancelAtPeriodEnd &&
+    sameTime(a.trialEndsAt, b.trialEndsAt) &&
+    sameTime(a.currentPeriodEnd, b.currentPeriodEnd) &&
+    sameTime(a.cancelsAt, b.cancelsAt) &&
+    sameTime(a.endedAt, b.endedAt)
+  );
+}
 
 export type SubscriptionEntitlement = {
   planId: string | null;
@@ -64,6 +86,31 @@ export function isFailedCardInvoice(invoice: {
   attemptCount: number;
 }): boolean {
   return invoice.status === 'OPEN' && invoice.attemptCount > 0;
+}
+
+/**
+ * Stamps `paymentProblemAt` on every OPEN attempted invoice of a PAST_DUE subscription
+ * that has not previously qualified, returning only the IDs newly marked in this transaction.
+ * Called on both invoice and subscription sync paths even when no automation is open or
+ * the subscriber is inactive, so later retries, activations or PAST_DUE cycles never fire
+ * for an already-qualified invoice.
+ */
+export async function markNewPaymentProblems(
+  tx: Pick<Prisma.TransactionClient, 'readerPayment'>,
+  input: { publicationId: string; subscriptionId: string; markedAt: Date },
+): Promise<string[]> {
+  const marked = await tx.readerPayment.updateManyAndReturn({
+    where: {
+      publicationId: input.publicationId,
+      subscriptionId: input.subscriptionId,
+      status: 'OPEN',
+      attemptCount: { gt: 0 },
+      paymentProblemAt: null,
+    },
+    data: { paymentProblemAt: input.markedAt },
+    select: { id: true },
+  });
+  return marked.map(({ id }) => id);
 }
 
 /**

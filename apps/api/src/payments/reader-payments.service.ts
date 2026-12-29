@@ -3,11 +3,11 @@ import { lockAutomationRegistryShared } from '../automations/automation-registry
 import { recordSignals } from '../automations/automation-signals.js';
 import type { BillingPeriod, Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { isFailedCardInvoice, paymentProblemSignalEvent } from './payment-problem.js';
+import { markNewPaymentProblems, paymentProblemSignalEvent } from './payment-problem.js';
 import { historyQuery, overviewQuery, type HistoryItem, type OverviewRow } from './payment-reports.js';
 import type { PaymentHistoryQuery } from './payments.schemas.js';
 import type { PaymentState } from './reader-payment-state.js';
-import { lockSubscriberRow } from './reader-subscriptions.service.js';
+import { lockSubscriberRow, PAYMENT_TX_OPTIONS } from './reader-subscriptions.service.js';
 import { StripeGateway, type StripeWebhookEvent } from './stripe-gateway.js';
 
 /** Keeps our copy of readers' Stripe invoices equal to what Stripe says. Never touches subscriber tier. */
@@ -99,47 +99,36 @@ export class ReaderPaymentsService {
       });
       if (!lockedSub) return;
 
-      const existingRows = await tx.readerPayment.findMany({
-        where: { subscriptionId: subscription.id },
-        select: { id: true, stripeInvoiceId: true, status: true, attemptCount: true },
-      });
-      const existingByStripeId = new Map(existingRows.map((row) => [row.stripeInvoiceId, row]));
-
-      const newlyFailedIds: string[] = [];
       const toInsert: Prisma.ReaderPaymentCreateManyInput[] = [];
       for (const { stripeInvoiceId, billingPeriod, ...rest } of payments) {
         const data = { ...rest, checkedAt: askedAt };
-        const before = existingByStripeId.get(stripeInvoiceId);
-        if (before) {
-          const { count: updated } = await tx.readerPayment.updateMany({
-            where: { id: before.id },
-            data,
-          });
-          if (updated > 0 && !isFailedCardInvoice(before) && isFailedCardInvoice(rest)) {
-            newlyFailedIds.push(before.id);
-          }
-        } else if (rest.amountCents > 0 && rest.status !== 'VOID') {
-          // Never insert a $0 or never-seen voided invoice; saved ones were updated above.
+        const { count: updated } = await tx.readerPayment.updateMany({
+          where: { stripeInvoiceId, subscriptionId: subscription.id },
+          data,
+        });
+        // Never insert a $0 or never-seen voided invoice; saved ones were updated above.
+        if (updated === 0 && rest.amountCents > 0 && rest.status !== 'VOID') {
           toInsert.push({
             ...data, publicationId: subscription.publicationId, subscriptionId: subscription.id,
             stripeInvoiceId, billingPeriod: billingPeriod ?? subscription.billingPeriod,
           });
         }
       }
-      if (toInsert.length) {
-        const created = await tx.readerPayment.createManyAndReturn({
-          data: toInsert,
-          skipDuplicates: true,
-          select: { id: true, status: true, attemptCount: true },
-        });
-        for (const row of created) {
-          if (isFailedCardInvoice(row)) newlyFailedIds.push(row.id);
-        }
-      }
+      if (toInsert.length) await tx.readerPayment.createMany({ data: toInsert, skipDuplicates: true });
+
+      const occurredAt = new Date();
+      // Mark newly qualifying failed-card invoices even if no automation matches or the reader is inactive.
+      const newlyMarked =
+        lockedSub.status === 'PAST_DUE'
+          ? await markNewPaymentProblems(tx, {
+              publicationId: subscription.publicationId,
+              subscriptionId: subscription.id,
+              markedAt: occurredAt,
+            })
+          : [];
 
       if (
-        newlyFailedIds.length &&
-        lockedSub.status === 'PAST_DUE' &&
+        newlyMarked.length &&
         lockedSub.subscriberId &&
         subscriber &&
         subscriber.status === 'ACTIVE'
@@ -148,11 +137,11 @@ export class ReaderPaymentsService {
           publicationId: subscription.publicationId,
           triggerType: 'PAYMENT_PROBLEM',
           triggerResourceId: null,
-          events: newlyFailedIds.map((paymentId) =>
-            paymentProblemSignalEvent(paymentId, subscriber, askedAt),
+          events: newlyMarked.map((paymentId) =>
+            paymentProblemSignalEvent(paymentId, subscriber, occurredAt),
           ),
         });
       }
-    });
+    }, PAYMENT_TX_OPTIONS);
   }
 }

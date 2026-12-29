@@ -1,6 +1,30 @@
+import { apiError } from '../common/errors.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import type { PrismaService } from '../prisma/prisma.service.js';
 
 type Tx = Prisma.TransactionClient;
+
+const CONTENDED_CODES = ['55P03', '40P01', '40001', 'P2034'];
+
+function isRegistryContended(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const { code, originalCode, meta, cause, driverAdapterError } = error as Record<string, unknown>;
+  return (
+    CONTENDED_CODES.includes(code as string) ||
+    CONTENDED_CODES.includes(originalCode as string) ||
+    [meta, cause, driverAdapterError].some(isRegistryContended)
+  );
+}
+
+/** Brief waits outside the transaction after lock_timeout (55P03) or deadlock/serialization (40P01/P2034). */
+export const REGISTRY_LOCK_RETRY_DELAYS = [25, 50, 100] as const;
+/** Max wait before acquiring the per-publication exclusive registry lock on one attempt. */
+export const REGISTRY_LOCK_TIMEOUT_MS = 3_000;
+/** Total wall-clock budget across lock-contention retries before returning 409 `busy`. */
+export const MAX_REGISTRY_LOCK_WAIT_MS = 3_500;
+
+export const registryBusyError = () =>
+  apiError(409, 'busy', 'Something else is changing right now. Try again.');
 
 /**
  * Per-publication automation registry lock (§5 cutover invariant).
@@ -29,10 +53,10 @@ type Tx = Prisma.TransactionClient;
  * before admitting signals and batch members, before the final QUEUED -> SENDING claim of the
  * legacy welcome worker and of automation emails, and before any worker retry transitioning back to QUEUED.
  * Hold EXCLUSIVE for automation activation and for legacy welcome settings changes.
- * Activation bounds the wait for the registry lock (~3 s within the total retry budget),
- * then sets a short lock_timeout (250 ms) plus NOWAIT on explicit row locks and retries
- * outside the transaction on 55P03/40P01/P2034 so slow external locks never block signups
- * or worker retries. Never hold across mail, render or other I/O.
+ * Activation and welcome settings writes bound the wait for the registry lock (~3 s within the
+ * 3.5 s retry budget) and return 409 `busy` on contention so slow shared holders (such as a 50k
+ * segment refresh) never queue an exclusive waiter that starves signups or Stripe updates.
+ * Never hold across mail, render or other I/O.
  */
 export async function lockAutomationRegistryShared(tx: Tx, publicationId: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${`automation-registry:${publicationId}`}, 0))`;
@@ -40,4 +64,35 @@ export async function lockAutomationRegistryShared(tx: Tx, publicationId: string
 
 export async function lockAutomationRegistryExclusive(tx: Tx, publicationId: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`automation-registry:${publicationId}`}, 0))`;
+}
+
+/**
+ * Runs `work` in a transaction holding the exclusive per-publication registry lock,
+ * bounding the lock wait to `MAX_REGISTRY_LOCK_WAIT_MS` and returning 409 `busy` on contention.
+ */
+export async function withBoundedExclusiveRegistryLock<T>(
+  prisma: Pick<PrismaService, '$transaction'>,
+  publicationId: string,
+  work: (tx: Tx) => Promise<T>,
+): Promise<T> {
+  const deadline = Date.now() + MAX_REGISTRY_LOCK_WAIT_MS;
+  for (let attempt = 0; ; attempt += 1) {
+    const remainingMs = Math.max(
+      100,
+      Math.min(REGISTRY_LOCK_TIMEOUT_MS, Math.floor(deadline - Date.now())),
+    );
+    try {
+      return await prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${remainingMs}ms'`);
+        await lockAutomationRegistryExclusive(tx, publicationId);
+        await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '0'`);
+        return work(tx);
+      });
+    } catch (err) {
+      if (!isRegistryContended(err)) throw err;
+      const delay = REGISTRY_LOCK_RETRY_DELAYS[attempt];
+      if (delay === undefined || Date.now() + delay >= deadline) throw registryBusyError();
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
 }
