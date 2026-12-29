@@ -52,7 +52,7 @@ type Claim = {
 /** What a step did. It is saved in the transaction that did it. */
 type Outcome =
   | { state: 'COMPLETED'; next: string | null; decision?: 'yes' | 'no'; metadata?: Prisma.InputJsonObject }
-  | { state: 'WAITING'; dueAt: Date; metadata?: Prisma.InputJsonObject }
+  | { state: 'WAITING'; from?: Date; dueAt: Date; metadata?: Prisma.InputJsonObject }
   | { state: 'QUEUED' } // an email: AutomationSendingService takes over until it is sent
   | { state: 'HELD'; reason: string }
   | { state: 'FAILED'; reason: string };
@@ -300,7 +300,7 @@ export class AutomationExecutionService implements OnModuleDestroy {
         });
         const from = previous?.completedAt ?? enteredAt;
         const { dueAt, ...metadata } = computeWaitDueAt({ from, wait: step, publicationTimezone });
-        return { state: 'WAITING', dueAt, metadata };
+        return { state: 'WAITING', from, dueAt, metadata };
       }
 
       case 'ADD_TAG': {
@@ -378,7 +378,7 @@ export class AutomationExecutionService implements OnModuleDestroy {
         stepType: step.type,
         resolvedVersionId: claim.versionId,
         resolvedEmailRevisionId: step.type === 'EMAIL' ? step.emailRevisionId : null,
-        startedAt,
+        startedAt: ('from' in outcome && outcome.from) || startedAt,
         ...result,
       },
       update: { ...result, attempts: { increment: 1 } },

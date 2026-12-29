@@ -47,20 +47,20 @@ export class SubscriberMailer {
     subscriber: Recipient,
     options: { retry?: false } = {},
   ): Promise<string> {
-    return this.handOver(await this.prepare(email, subscriber), {
+    const result = await this.handOver(await this.prepare(email, subscriber), {
       // Repeating an email that may have been taken would reach the reader twice.
       retry: { attempts: 3, retryIf: certainlyNotSent },
       ...options,
     });
+    return result.providerMessageId ?? result.messageId;
   }
 
   /** Only the transport call, for a message that `prepare` made. */
-  async handOver(
+  handOver(
     message: ReaderMessage,
     options: Pick<MailSendOptions, 'retry' | 'signal'>,
-  ): Promise<string> {
-    const result = await this.mailer.send({ ...message, ...options });
-    return result.providerMessageId ?? result.messageId;
+  ) {
+    return this.mailer.send({ ...message, ...options });
   }
 
   /**

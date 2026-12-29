@@ -757,11 +757,11 @@ describe('Automation admission and engine (e2e)', () => {
     });
 
     it('records when a step starts, not when the pass did', async () => {
-      const id = await enter(await flow([wait('w', null, { unit: 'HOUR', localTime: '10:00' })]), (await reader()).id);
+      const id = await enter(await flow([tagStep('t', (await tag()).id, null)]), (await reader()).id);
       const [passStart, stepStart] = [new Date('2026-05-05T08:59:59.900Z'), new Date('2026-05-05T09:00:00.100Z')];
       const times = [passStart];
       await new AutomationExecutionService(prisma, config, () => times.shift() ?? stepStart).runPass();
-      expect(await run(id)).toMatchObject({ steps: [{ startedAt: stepStart, dueAt: new Date('2026-05-05T10:00:00Z') }] });
+      expect(await run(id)).toMatchObject({ steps: [{ startedAt: stepStart, completedAt: stepStart }] });
     });
 
     it('ends a run when its last step is done, so an event during that step is an overlap', async () => {
@@ -943,7 +943,7 @@ describe('Automation admission and engine (e2e)', () => {
     it('counts from the entry, or from the end of the step before it, however late the worker is', async () => {
       const first = await enter(await flow([wait('w', null)]), (await reader()).id);
       await engine().runPass(later(5 * HOUR));
-      expect(await run(first)).toMatchObject({ steps: [{ stepId: 'w', dueAt: later(DAY) }] });
+      expect(await run(first)).toMatchObject({ steps: [{ stepId: 'w', startedAt: T0, dueAt: later(DAY) }] });
 
       const t = await tag();
       const second = await enter(await flow([tagStep('t', t.id, 'w'), wait('w', null)]), (await reader()).id);
@@ -951,7 +951,7 @@ describe('Automation admission and engine (e2e)', () => {
       const [claimed] = await worker.claim(T0);
       await prisma.$transaction((tx) => worker.step(tx, claimed, false, clock)); // the tag, then others get a turn
       await engine().runPass(later(5 * HOUR));
-      expect(await run(second)).toMatchObject({ steps: [{ stepId: 't', completedAt: T0 }, { stepId: 'w', dueAt: later(DAY) }] });
+      expect(await run(second)).toMatchObject({ steps: [{ stepId: 't', completedAt: T0 }, { stepId: 'w', startedAt: T0, dueAt: later(DAY) }] });
     });
   });
 

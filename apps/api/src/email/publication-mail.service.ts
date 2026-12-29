@@ -54,7 +54,11 @@ export class PublicationMailService {
   }
 
   /** One attempt, never repeated here. Returns the provider's message id. */
-  send(message: ReaderMessage, signal: AbortSignal) {
-    return this.mailer.handOver(message, { retry: false, signal });
+  async send(message: ReaderMessage, signal: AbortSignal) {
+    const { providerMessageId, messageId } = await this.mailer.handOver(message, { retry: false, signal });
+    if (providerMessageId) return providerMessageId;
+    // Our own id would never match an event from SES, so what became of the email is unknown.
+    if (this.config.mode === 'ses') throw new Error('SES gave no message id.');
+    return messageId;
   }
 }

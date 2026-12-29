@@ -531,6 +531,19 @@ describe('Automation emails (e2e)', () => {
       expect(sentTo(sub.email)).toHaveLength(1);
     });
 
+    it.each([undefined, ''])('calls an email unknown when SES accepts it without an id (%o)', async (providerMessageId) => {
+      const mode = vi.spyOn(app.get(EmailConfig), 'mode', 'get').mockReturnValue('ses');
+      const { sub, id } = await queued();
+      const answer = vi.spyOn(mailbox, 'send').mockResolvedValueOnce({ accepted: [sub.email], providerMessageId });
+      await drain(T0);
+      await drain(later(DAY));
+      answer.mockRestore();
+      mode.mockRestore();
+      expect(mails()).toHaveLength(0); // asked once
+      expect(await delivery(id)).toMatchObject({ state: 'UNKNOWN', messageId: null, attempts: 1 });
+      expect(await run(id)).toMatchObject({ status: 'FAILED', reason: 'send_unknown' });
+    });
+
     it('sends nothing when a worker wakes up after its email was called unknown and the reader left', async () => {
       const { sub, id } = await queued();
       let now = T0;
@@ -679,6 +692,29 @@ describe('Automation emails (e2e)', () => {
       expect(await run(x.id)).toMatchObject({ status: 'REMOVED', reason: 'generation_canceled' });
     });
 
+    it('keeps the tracking settings as they are until the email is sending', async () => {
+      const x = await queued();
+      const tracking = (trackOpens: boolean) => prisma.emailSettings.update({ where: { publicationId: pub.id }, data: { trackOpens } });
+      const senderFor = mail.senderFor.bind(mail);
+      let changed: Promise<string> | undefined;
+      const spy = vi.spyOn(mail, 'turn').mockImplementationOnce(async () => {
+        vi.spyOn(mail, 'senderFor').mockImplementationOnce(async (...args) => {
+          changed = tracking(false).then(async () => (await delivery(x.id)).state);
+          await pause();
+          return senderFor(...args);
+        });
+      });
+      try {
+        await sender().work(T0);
+        expect(await changed).not.toBe('QUEUED'); // it had to wait for the gate
+        expect(await delivery(x.id)).toMatchObject({ state: 'ACCEPTED', trackOpens: true });
+      } finally {
+        spy.mockRestore();
+        vi.spyOn(mail, 'senderFor').mockRestore();
+        await tracking(true);
+      }
+    });
+
     it('sends nothing: the reader or the publication is deleted', async () => {
       const x = await queued();
       duringRender = () => ((duringRender = null), prisma.subscriber.delete({ where: { id: x.sub.id } }));
@@ -794,6 +830,27 @@ describe('Automation emails (e2e)', () => {
       expect(`${html} ${message.text}`).not.toContain('{{');
     });
 
+    it('holds an email whose mailing address is only there for readers without a name', async () => {
+      const x = await queued((design) => {
+        design.email.root.props.layoutVersion = 2;
+        design.email.content = [
+          design.email.content.find((b) => b.type === 'EmailArticleBody')!,
+          { type: 'EmailUnsubscribe', props: { id: 'stop', style: {} } } as NewsletterDesign['email']['content'][number],
+        ];
+        design.body.content.push(text('<p>{{first_name|18 Test Lane, Melbourne, VIC, 3175, Australia}}</p>'));
+      });
+      const { mailingAddress } = await prisma.emailSettings.findUniqueOrThrow({ where: { publicationId: pub.id } });
+      const address = (value: string | null) => prisma.emailSettings.update({ where: { publicationId: pub.id }, data: { mailingAddress: value } });
+      try {
+        await address('18 Test Lane, Melbourne, VIC, 3175, Australia');
+        await drain(T0);
+        expect(mails()).toHaveLength(0);
+        expect(await run(x.id)).toMatchObject({ status: 'RUNNING', holdReason: 'address_not_in_email' });
+      } finally {
+        await address(mailingAddress);
+      }
+    });
+
     it('holds an email whose hand-typed mailing address is out of date', async () => {
       const { mailingAddress } = await prisma.emailSettings.findUniqueOrThrow({ where: { publicationId: pub.id } });
       const address = (value: string | null) => prisma.emailSettings.update({ where: { publicationId: pub.id }, data: { mailingAddress: value } });
@@ -828,7 +885,11 @@ describe('Automation emails (e2e)', () => {
       await engine().runPass(T0);
       await sender().work(later(MINUTE));
       await engine().runPass(later(5 * HOUR));
-      expect(await run(id)).toMatchObject({ currentStepId: 'wait_1', nextRunAt: later(2 * DAY + MINUTE) });
+      expect(await run(id)).toMatchObject({
+        currentStepId: 'wait_1',
+        nextRunAt: later(2 * DAY + MINUTE),
+        steps: [{ completedAt: later(MINUTE) }, { stepId: 'wait_1', startedAt: later(MINUTE), dueAt: later(2 * DAY + MINUTE) }],
+      });
     });
 
     it('count from when the provider answered, not from when that could be saved', async () => {
@@ -1027,6 +1088,7 @@ describe('Automation emails (e2e)', () => {
     const change = (data: Prisma.AutomationDeliveryUncheckedUpdateInput) => prisma.automationDelivery.update({ where: { id }, data });
     await expect(change({ subscriberId: y.sub.id })).rejects.toThrow(/[Ff]oreign key/);
     await expect(change({ executionId: (await run(y.id)).steps[0].id })).rejects.toThrow(/[Ff]oreign key/);
+    await expect(change({ stepId: 'email_2' })).rejects.toThrow(/[Ff]oreign key/);
     await expect(change({ publicationId: other.id, subscriberId: theirs.id })).rejects.toThrow(/[Ff]oreign key/);
     expect((await delivery(x.id)).executionId).toBe(executionId);
   });

@@ -269,6 +269,8 @@ export class AutomationSendingService implements OnModuleDestroy {
   /** Everything that decides whether and what to send, under the locks. A run that is over ends here. */
   private async check(tx: Tx, job: Job, clock: () => Date): Promise<Check> {
     await lockAutomationRegistryShared(tx, job.publicationId); // whoever stops the automation holds it alone
+    // Tracking can't be turned off between reading it here and the email being SENDING.
+    await tx.$queryRaw`SELECT 1 FROM email_settings WHERE publication_id = ${job.publicationId}::uuid FOR SHARE`;
     const reader = await lockReader(tx, job);
     const [run] = await tx.$queryRaw<{ waiting: boolean; versionId: string }[]>`
       SELECT status = 'RUNNING'::"AutomationEnrollmentStatus" AND current_step_id = ${job.stepId} AS waiting, version_id AS "versionId"

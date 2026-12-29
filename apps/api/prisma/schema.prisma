@@ -2076,7 +2076,7 @@ model AutomationStepExecution {
   enrollment AutomationEnrollment @relation(fields: [publicationId, automationId, enrollmentId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_step_executions_enrollment_fkey")
   deliveries AutomationDelivery[] // at most one, see its unique executionId
 
-  @@unique([publicationId, automationId, enrollmentId, id])
+  @@unique([publicationId, automationId, enrollmentId, stepId, id])
   @@unique([enrollmentId, stepId])
   @@index([publicationId, enrollmentId])
   @@index([publicationId, automationId, stepId, state])
@@ -2119,7 +2119,7 @@ model AutomationDelivery {
   updatedAt        DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   // Together they keep a delivery to the step, run, reader and publication that belong together.
-  execution  AutomationStepExecution @relation(fields: [publicationId, automationId, enrollmentId, executionId], references: [publicationId, automationId, enrollmentId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_deliveries_execution_fkey")
+  execution  AutomationStepExecution @relation(fields: [publicationId, automationId, enrollmentId, stepId, executionId], references: [publicationId, automationId, enrollmentId, stepId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_deliveries_execution_fkey")
   enrollment AutomationEnrollment    @relation(fields: [publicationId, automationId, enrollmentId, subscriberId], references: [publicationId, automationId, id, subscriberId], onDelete: Cascade, onUpdate: NoAction, map: "automation_deliveries_enrollment_fkey")
   subscriber Subscriber              @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_deliveries_subscriber_fkey")
 

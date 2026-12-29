@@ -127,7 +127,9 @@ export function legalIssues(html: string, stepId: string, mailingAddress: string
   const visible = html.slice(visibleStart(html));
   const issues: WorkflowIssue[] = [];
   const address = visiblePlainText(mailingAddress ?? ''); // without one, the publication has the issue
-  if (address && !hasWholeAddress(visibleRichText(visible), address))
+  // Without what stands in for a name: readers with a name don't see that. A letter keeps words apart.
+  const forEveryone = visible.replace(/\{\{first_name(?:\|[^{}]*)?\}\}/g, 'ʬ');
+  if (address && !hasWholeAddress(visibleRichText(forEveryone), address))
     issues.push(workflowIssue('address_not_in_email', 'Add the Mailing address block or a Footer to this email', stepId, 'email.content'));
   if (!anchors(visible).some(({ href, label }) => href === UNSUBSCRIBE_URL && visibleRichText(label)))
     issues.push(workflowIssue('unsubscribe_link_missing', 'Add an Unsubscribe link to this email', stepId, 'email.content'));

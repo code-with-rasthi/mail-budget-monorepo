@@ -361,7 +361,7 @@ describe('Automation preflight (e2e)', () => {
       });
       return codes(await check(a.id, revision));
     };
-    for (const other of ['11 Main St', '1<b>1 Main St</b>', '2/1 Main St', '12-1 Main St', '1.1 Main St', '1 Main Street', '1 Main St-2', '1 Main&#8203; Street'])
+    for (const other of ['11 Main St', '1<b>1 Main St</b>', '2/1 Main St', '12-1 Main St', '1.1 Main St', '1 Main Street', '1 Main St-2', '1 Main&#8203; Street', '{{first_name|1 Main St}}', '1 {{first_name|Main}} St', '{{first_name}}1 Main St'])
       expect([other, await issuesWith(`<p>${other}</p>`)]).toEqual([other, ['address_not_in_email']]);
     for (const same of ['1 Main St', 'Visit us (1 Main St, Melbourne).', 'No.1 Main St.', '1 Ma<strong>in</strong> St', '1&nbsp;Ma&#8203;in<br>St', '1 Main</p><p>St', '11 Main St, not 1 Main St'])
       expect([same, await issuesWith(`<p>${same}</p>`)]).toEqual([same, []]);
