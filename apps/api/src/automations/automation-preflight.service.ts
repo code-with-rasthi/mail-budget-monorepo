@@ -1,0 +1,169 @@
+import { Injectable } from '@nestjs/common';
+import type { Membership } from '../access/access.decorators.js';
+import { apiError } from '../common/errors.js';
+import { Prisma } from '../generated/prisma/client.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { estimatedMonthlySignups, lookbackStart } from './automation-audience.js';
+import { audienceSnapshot, CONFIRMATION_MINUTES, stale } from './automation-confirmations.js';
+import type { PreflightInput } from './automation-drafts.schemas.js';
+import { AutomationDraftsService, requireRevision } from './automation-drafts.service.js';
+import { AutomationEmailChecksService } from './automation-email-checks.service.js';
+import type { Provenance } from './automation-email-sources.service.js';
+import { AutomationReadinessService, renderInputs } from './automation-readiness.service.js';
+import type { StepLink } from './workflow-links.service.js';
+import { deriveWorkflowSchedule } from './workflow-schedule.js';
+import { validatePublishWorkflow, workflowIssue, type WorkflowIssue } from './workflow-validation.js';
+import type { WorkflowGraph } from './workflow.schemas.js';
+
+const MINUTE_MS = 60_000;
+
+/**
+ * Email steps that a reader who isn't known to pay can reach. Someone is known to pay when
+ * paying started the automation, or right after a check for it; after a wait it may have ended.
+ */
+export function stepsForFreeReaders(graph: WorkflowGraph): Set<string> {
+  const byId = new Map(graph.steps.map((step) => [step.id, step]));
+  const found = new Set<string>();
+  const seen = new Set<string>();
+  const todo: [string | null, boolean][] = [[graph.first, graph.trigger.type === 'STARTS_PAYING']];
+  while (todo.length) {
+    const [id, paid] = todo.pop()!;
+    const step = id && byId.get(id);
+    if (!step || seen.has(`${id} ${paid}`)) continue;
+    seen.add(`${id} ${paid}`);
+    if (step.type === 'CHECK') {
+      const isPaid = step.rule.type === 'PAID';
+      todo.push([step.yes, paid || isPaid], [step.no, paid && !isPaid]);
+    } else if (step.type !== 'END') {
+      if (step.type === 'EMAIL' && !paid) found.add(step.id);
+      todo.push([step.next, paid && step.type !== 'WAIT']);
+    }
+  }
+  return found;
+}
+
+/**
+ * Checks everything an automation needs before it can be turned on, and what turning it on
+ * would do. It changes nothing but its own confirmations and sends nothing.
+ */
+@Injectable()
+export class AutomationPreflightService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly drafts: AutomationDraftsService,
+    private readonly emails: AutomationEmailChecksService,
+    private readonly readiness: AutomationReadinessService,
+  ) {}
+
+  async preflight(m: Membership, automationId: string, input: PreflightInput) {
+    const { publicationId } = m;
+    const { row, graph, emails } = await this.drafts.forPreflight(publicationId, automationId, input.expectedRevision);
+    if (input.intent !== 'ACTIVATE')
+      throw apiError(422, 'intent_unavailable', 'Changing an automation that is on is not available yet');
+    if (row.state === 'ON') throw apiError(409, 'already_on', 'This automation is already on');
+
+    // The slow part, outside any transaction. Email revisions never change.
+    const rendered = await renderInputs(this.prisma, publicationId);
+    const content = await this.emails.check(graph, emails.map((email) => email.id), rendered);
+    const forFree = stepsForFreeReaders(graph);
+    const warnings = emails
+      .filter(({ stepId, source }) => {
+        const { variant, paidPost } = (source ?? {}) as Partial<Provenance>;
+        return variant === 'FULL' && paidPost && forFree.has(stepId);
+      })
+      .map(({ stepId }) =>
+        workflowIssue('paid_content_for_free_readers', 'This email was copied from a paid post and can reach readers who don’t pay', stepId),
+      );
+
+    await this.prisma.automationConfirmation.deleteMany({ where: { publicationId, automationId, expiresAt: { lte: new Date() } } });
+    const { issues, ...result } = await this.confirm(m, automationId, input, graph, content, rendered.digest);
+    return { revision: row.revision, intent: input.intent, ready: issues.length === 0, issues, warnings, ...result };
+  }
+
+  /** All that can change, and the confirmation of exactly that, from one view of the database. */
+  private confirm(
+    m: Membership,
+    automationId: string,
+    { expectedRevision, intent }: PreflightInput,
+    graph: WorkflowGraph,
+    content: { issues: WorkflowIssue[]; links: StepLink[] },
+    renderDigest: string,
+  ) {
+    const { publicationId } = m;
+    return this.prisma.$transaction(
+      async (tx) => {
+        const row = await tx.automation.findFirst({
+          where: { id: automationId, publicationId, deletedAt: null },
+          select: { revision: true },
+        });
+        if (!row) throw apiError(404, 'automation_not_found', 'Automation not found');
+        requireRevision(row, expectedRevision, 'Load it again to check it.'); // changed during the checks
+
+        if ((await renderInputs(tx, publicationId)).digest !== renderDigest)
+          throw stale('Your publication’s name, logo or address changed during the check. Check the automation again.');
+        const live = await this.readiness.check(tx, publicationId, graph, content.links);
+        const issues = [...validatePublishWorkflow(graph).issues, ...live.issues, ...content.issues];
+
+        const checkedAt = new Date();
+        const since = lookbackStart(checkedAt);
+        const { welcomeEnabled, welcomeRevision, queued, recent } = await audienceSnapshot(
+          tx, publicationId, graph, since, { queued: true, recent: true },
+        );
+        const signup = graph.trigger.type === 'SIGNUP';
+        const estimate = recent
+          ? await estimatedMonthlySignups(tx, publicationId, graph.audience.type === 'SEGMENT' ? graph.audience.segmentId : null, checkedAt)
+          : { value: null, unavailableReason: signup ? ('audience_incomplete' as const) : ('not_a_signup_automation' as const) };
+
+        const confirmation = !issues.length
+          ? await tx.automationConfirmation.create({
+              data: {
+                publicationId, automationId, actorId: m.userId, intent, revision: expectedRevision,
+                welcomeEnabled, welcomeRevision,
+                queuedCount: queued?.count, queuedDigest: queued?.digest, renderDigest,
+                eligibleCount: recent?.eligible, alreadyWelcomedCount: recent?.alreadyWelcomed, eligibleDigest: recent?.digest,
+                lookbackStart: since, checkedAt,
+                expiresAt: new Date(checkedAt.getTime() + CONFIRMATION_MINUTES * MINUTE_MS),
+              },
+              select: { id: true, expiresAt: true },
+            })
+          : null;
+        return {
+          issues,
+          emailCount: deriveWorkflowSchedule(graph).emailCount,
+          linkChecks: live.linkChecks,
+          affectedReaders: {
+            future: 0,
+            last30Days: recent?.eligible ?? null,
+            last30DaysNotWelcomed: recent && recent.eligible - recent.alreadyWelcomed,
+          },
+          estimatedMonthly: estimate.value,
+          estimatedMonthlyUnavailableReason: estimate.unavailableReason,
+          eligibleRecent: recent?.eligible ?? null,
+          alreadyWelcomed: recent?.alreadyWelcomed ?? null,
+          conflicts: {
+            welcomeEmail:
+              queued
+                ? {
+                    choices: ['REPLACE', 'BOTH'] as const,
+                    queuedToCancel: queued.count,
+                    sending: await tx.welcomeEmail.count({ where: { publicationId, status: 'SENDING' } }),
+                  }
+                : null,
+            // Until automations have live versions, the draft is the only graph to look at.
+            otherSignupAutomations: signup
+              ? await tx.automation.findMany({
+                  where: { publicationId, deletedAt: null, state: 'ON', id: { not: automationId }, draftGraph: { path: ['trigger', 'type'], equals: 'SIGNUP' } },
+                  select: { id: true, name: true },
+                  orderBy: { id: 'asc' },
+                })
+              : [],
+          },
+          checkedAt: checkedAt.toISOString(),
+          confirmationId: confirmation?.id ?? null,
+          expiresAt: confirmation?.expiresAt.toISOString() ?? null,
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 15_000 },
+    );
+  }
+}

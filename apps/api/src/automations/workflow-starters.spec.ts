@@ -28,6 +28,13 @@ const starterPub = {
   siteUrl: 'https://northstar.mailbudget.app',
 };
 
+/** As a line of its own above the greeting; the footer has the name too. */
+function expectNameOnTop(html: string) {
+  const name = html.indexOf(`>${publication.name}<`);
+  expect(name).toBeGreaterThan(-1);
+  expect(name).toBeLessThan(html.indexOf('Hi {{first_name}}'));
+}
+
 describe('automation starter fixtures & real NewsletterRenderer contract', () => {
   it.each(WORKFLOW_STARTER_KEYS)(
     'workflow starter "%s" builds valid designs that render through the real renderer',
@@ -64,7 +71,7 @@ describe('automation starter fixtures & real NewsletterRenderer contract', () =>
         expect(rendered.subject).toBe(doc.subject);
         expect(rendered.preheader).toBe(doc.preheader);
         expect(rendered.html).toContain('{{unsubscribe_url}}');
-        expect(rendered.html).toContain('North Star Dispatch');
+        expectNameOnTop(rendered.html);
         expect(rendered.html).not.toContain('example.com');
       }
     },
@@ -162,6 +169,7 @@ describe('automation starter fixtures & real NewsletterRenderer contract', () =>
       expect(rendered.subject).toBe(starter.subject);
       expect(rendered.preheader).toBe(starter.preheader);
       expect(rendered.html).toContain('{{unsubscribe_url}}');
+      expectNameOnTop(rendered.html);
       expect(rendered.html).not.toContain('example.com');
     },
   );

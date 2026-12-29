@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { z } from 'zod';
 import type { Membership } from '../access/access.decorators.js';
@@ -43,11 +43,13 @@ const TRIGGERS: readonly {
   { type: 'FREE_OPEN_THRESHOLD', label: 'Opens five emails while free', description: 'Starter trigger: starts when a free reader opens a set number of distinct emails.', scratchAvailable: false },
 ];
 
-/** Triggers enabled in this milestone. Later slices enable each source once wired and tested. */
-const ENABLED_TRIGGERS: ReadonlySet<TriggerType> = new Set();
+/** Injects the triggers that work (AutomationsModule says which), so tests can use others. */
+export const ENABLED_TRIGGERS = Symbol('ENABLED_TRIGGERS');
 const TRACKED_LINK_LOOKBACK_DAYS = 90;
 const MAX_TRACKED_LINK_BATCHES = 10;
 const DAY_MS = 86_400_000;
+/** Sends that went to at least one reader: what "My emails" offers. */
+export const SENT_EMAIL = { sentCount: { gt: 0 } } satisfies Prisma.EmailSendWhereInput;
 const uuidCheck = z.uuid();
 const sha256Hex = /^[0-9a-f]{64}$/;
 
@@ -58,6 +60,15 @@ function decodeUuidCursor<K extends string>(cursor: string, keys: readonly K[], 
   const decoded = decodeCursor(cursor, keys);
   if (!uuidCheck.safeParse(decoded[idKey]).success) throw invalidCursor();
   return decoded;
+}
+
+/** For lists ordered by a time and then the id, newest first. */
+export function beforeCursor<K extends string>(cursor: string | undefined, key: K) {
+  if (!cursor) return {};
+  const after = decodeUuidCursor(cursor, [key, 'id'], 'id') as Record<string, string>;
+  const at = new Date(after[key]);
+  if (Number.isNaN(at.getTime())) throw invalidCursor();
+  return { AND: [{ OR: [{ [key]: { lt: at } }, { [key]: at, id: { lt: after.id } }] }] };
 }
 
 function namePageWhere(publicationId: string, query: OptionsQuery) {
@@ -74,6 +85,7 @@ export class AutomationsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService<Env, true>,
+    @Inject(ENABLED_TRIGGERS) private readonly enabledTriggers: ReadonlySet<TriggerType>,
   ) {}
 
   async catalog(m: Membership) {
@@ -87,7 +99,7 @@ export class AutomationsService {
     const availability = (type: TriggerType) =>
       type === 'FORM_SUBMITTED' && !formConfirmationEnabled
         ? { available: false, unavailableReason: 'form_identity_unavailable' as const }
-        : !ENABLED_TRIGGERS.has(type)
+        : !this.enabledTriggers.has(type)
           ? { available: false, unavailableReason: 'trigger_not_yet_available' as const }
           : { available: true, unavailableReason: null };
 
@@ -229,18 +241,12 @@ export class AutomationsService {
   }
 
   private async sentEmailOptions(publicationId: string, query: OptionsQuery) {
-    const after = query.cursor ? decodeUuidCursor(query.cursor, ['createdAt', 'id'] as const, 'id') : null;
-    const afterDate = after ? new Date(after.createdAt) : null;
-    if (afterDate && Number.isNaN(afterDate.getTime())) throw invalidCursor();
-
     const rows = await this.prisma.emailSend.findMany({
       where: {
         publicationId,
-        OR: [{ status: 'SENT' }, { sentCount: { gt: 0 } }],
+        ...SENT_EMAIL,
         ...(query.search && { subject: literalContains(query.search) }),
-        ...(afterDate && after && {
-          AND: [{ OR: [{ createdAt: { lt: afterDate } }, { createdAt: afterDate, id: { lt: after.id } }] }],
-        }),
+        ...beforeCursor(query.cursor, 'createdAt'),
       },
       select: { id: true, postId: true, subject: true, sentCount: true, startedAt: true, completedAt: true, createdAt: true },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],

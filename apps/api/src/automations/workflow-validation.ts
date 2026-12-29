@@ -2,6 +2,8 @@ import { allBlocks, type DocumentSpec, type PuckBlock } from '../documents/puck-
 import { BODY_SPEC, EMAIL_LAYOUT_SPEC, visibleEmailBlocks } from '../documents/post-documents.js';
 import { isSafeUrl } from '../documents/safe-url.js';
 import { designSchema, saveProblems, type NewsletterDesign } from '../templates/template-design.js';
+import { escapeHtml, personalize } from '../email/subscriber-mailer.js';
+import { sendableText, wordsOnly } from './email-placeholders.js';
 import {
   MAX_NESTED_CHECKS,
   MAX_WORKFLOW_STEPS,
@@ -12,6 +14,10 @@ import {
   type WorkflowTrigger,
 } from './workflow.schemas.js';
 
+export const workflowIssue = (code: string, message: string, stepId: string | null = null, path = ''): WorkflowIssue => ({
+  code, stepId, path, message,
+});
+
 export interface WorkflowIssue {
   code: string;
   stepId: string | null;
@@ -19,7 +25,7 @@ export interface WorkflowIssue {
   message: string;
 }
 
-type EmailLinkCheck = { url: string; blockId: string; status: 'unverified' | 'blank' | 'unsafe' | 'internal' };
+export type EmailLinkCheck = { url: string; blockId: string; status: 'unverified' | 'blank' | 'unsafe' | 'internal' };
 
 function successorsOf(step: WorkflowStep): { field: string; target: string }[] {
   if (step.type === 'END') return [];
@@ -265,7 +271,7 @@ export function validateTriggerAvailability(
 
 const NAMED_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
 
-function decodeEntities(value: string): string {
+export function decodeEntities(value: string): string {
   return value.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (_, e: string) => {
     if (e[0] !== '#') return NAMED_ENTITIES[e.toLowerCase()];
     const code = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
@@ -273,11 +279,28 @@ function decodeEntities(value: string): string {
   });
 }
 
-const visiblePlainText = (text: string) =>
-  text.replace(/[\s\u00a0\u200b-\u200d\ufeff]+/g, ' ').trim();
+/** Without characters that show nothing, and with one space for any white space. */
+const readable = (text: string) =>
+  text.replace(/\p{Default_Ignorable_Code_Point}|(?!\s)\p{Cc}/gu, '').replace(/[\s\u2800]+/g, ' ').trim();
 
-const visibleRichText = (html: string) =>
-  visiblePlainText(decodeEntities(html.replace(/<[^>]*>/g, ' ')));
+/** The words that a reader without a name gets, so a placeholder's fallback has to be visible too. */
+export const visiblePlainText = (text: string) => readable(personalize(sendableText(text), null, false));
+
+/** Tags that start a new line or cell. Any other, such as <strong>, can be in the middle of a word. */
+const LAYOUT_BREAK =
+  /^<\/?(?:address|article|aside|blockquote|br|dd|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|tbody|td|tfoot|th|thead|tr|ul)\b/i;
+
+/** The same for saved rich text and for a rendered email. Placeholders are filled in as in the sent HTML. */
+export const visibleRichText = (html: string) =>
+  readable(
+    html
+      .split(/(<[^>]*>)/)
+      .map((part, i) => {
+        if (i % 2) return LAYOUT_BREAK.test(part) ? ' ' : '';
+        return decodeEntities(personalize(wordsOnly(escapeHtml(decodeEntities(part))), null, true));
+      })
+      .join(''),
+  );
 
 /** Mirrors youtubeId in apps/web/src/puck/website/queries.ts. */
 function youtubeId(value: string): string | null {
@@ -480,10 +503,10 @@ export function validateEmailDesign(input: unknown, stepId: string | null = null
   const preheader = typeof rootProps.preheader === 'string' ? rootProps.preheader.trim() : '';
   const singleLine = (v: string) => !v.includes('\r') && !v.includes('\n') && !v.includes('\0');
 
-  if (!subject) issues.push({ code: 'subject_required', stepId, path: 'email.root.props.subject', message: 'Enter a subject line for this email' });
+  if (!visiblePlainText(subject)) issues.push({ code: 'subject_required', stepId, path: 'email.root.props.subject', message: subject ? 'Nothing is left of this subject when it is sent. Write it in your own words.' : 'Enter a subject line for this email' });
   else if (!singleLine(subject) || subject.length > 200) issues.push({ code: 'invalid_subject', stepId, path: 'email.root.props.subject', message: 'Enter a single-line subject of at most 200 characters' });
 
-  if (!preheader) issues.push({ code: 'preheader_required', stepId, path: 'email.root.props.preheader', message: 'Enter preview text for this email' });
+  if (!visiblePlainText(preheader)) issues.push({ code: 'preheader_required', stepId, path: 'email.root.props.preheader', message: preheader ? 'Nothing is left of this preview text when it is sent. Write it in your own words.' : 'Enter preview text for this email' });
   else if (!singleLine(preheader) || preheader.length > 300) issues.push({ code: 'invalid_preheader', stepId, path: 'email.root.props.preheader', message: 'Enter single-line preview text of at most 300 characters' });
 
   const visibleBody = [...visibleBlocks(design.body.content, BODY_SPEC)];

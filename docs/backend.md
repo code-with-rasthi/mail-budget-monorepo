@@ -275,6 +275,66 @@ Notification rules:
 
 Treat authored HTML/CSS as untrusted stored content. Retain the empty iframe sandbox and fixed CSP in public rendering, and never execute it on the server or feed it into the email renderer. Do not add an allow-scripts switch. HTML/CSS bounds and document validation must be enforced server-side as well as in the local prototype.
 
+## Automations
+
+Email workflows. What exists so far: the catalog, drafts, their emails, copies, and the check before turning one on. Nothing here turns an automation on, queues or sends an email. Values that need runs or deliveries are `null` with `unavailableReason`, never zero.
+
+| Route (under `/v1/publications/:publicationId/automations`) | Permission           | What it does                                                                 |
+| ----------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------- |
+| `GET /`                                                     | `analytics.read`     | Automations, last changed first, with a cursor; counts by state              |
+| `GET /catalog`, `GET /options`                              | `publication.update` | Goals, triggers, limits and capabilities; choices for the editor             |
+| `POST /`                                                    | `publication.update` | New draft: `name`, optional `starterKey`. Needs `Idempotency-Key`            |
+| `GET /:id`, `PATCH /:id`                                    | `publication.update` | Graph, schedule, problems and email summaries; rename                        |
+| `PUT /:id/draft`                                            | `publication.update` | Save the graph                                                               |
+| `GET` and `PUT /:id/emails/:stepId`                         | `publication.update` | One email: save a `design`, or only `subject` and `preheader`                |
+| `POST /:id/emails/:stepId/copy`                             | `publication.update` | Fill the step from `source: { type, id }`. Needs `Idempotency-Key`           |
+| `POST /:id/preflight`                                       | `publication.update` | Check a draft before turning it on: `expectedRevision`, `intent`             |
+| `POST /:id/copy`                                            | `publication.update` | A separate automation with its own emails. Needs `Idempotency-Key`           |
+
+- **Revisions.** Every edit sends `expectedRevision`, the automation's `revision` it was based on, and gets the new one back. A stale edit gets 409 `version_conflict` with `details.currentRevision`, and nothing is saved.
+- **Emails.** A save adds a row to `automation_email_revisions` and points the step at it. Rows are never changed: a database trigger refuses it. `source` says where the content came from and stays when the email is edited. The subject and preview text live in `design.email.root.props`. A graph may only use an `emailRevisionId` saved for the same step of the same automation; otherwise 422 `invalid_email_revision`.
+- **Drafts** may be unfinished: `issues` lists what is still missing, with `stepId` and `path`. An unknown step type, a duplicate step ID or an unsafe link is refused with 400 (`invalid_workflow`, `invalid_email`).
+- **Copy sources.** `SENT_EMAIL` (an ID from `/options?kind=sent_emails`), `TEMPLATE`, `STARTER` and `AUTOMATION_EMAIL` (an `emailRevisionId`). The copy is detached. `notices` in the answer says in plain words what was changed, such as preview text cut at 300 characters. A sent email must have reached at least one reader. It is rebuilt from the snapshot and layout that were sent, with the post's title, byline, date and pictures written in as normal blocks and without the "Read online" link. The first-name field becomes `{{first_name|fallback}}`, which `personalize` in `src/email/subscriber-mailer.ts` fills in. Buttons that led to the post lead to its current address: it is the same post, and the old domain may be gone. When the layout was not kept, the answer is 422 `source_unavailable`. The sent HTML is never returned.
+- **Paid posts.** A paid post is sent in two versions: `FULL` for paid readers and `OPENING` for free readers. Copying one needs `source.variant` to choose a version; without it the answer is 422 `variant_required`. The send's audience is not used to guess, because it doesn't record who got which version. Every other email, and a paid post sent before openings existed, has one version: `FULL` is the default and `OPENING` gets 422 `variant_unavailable`. Any other value gets 400 `validation_failed`. The email's `source` keeps `variant` and `paidPost`, also through edits and further copies, so a later check can warn before full paid content goes to free readers.
+- **`Idempotency-Key`** (1 to 200 characters, no spaces) belongs to one person and one operation. The same request again gets the first answer, even if the automation changed since. The same key with another request gets 409 `idempotency_mismatch`. A refused request leaves the key free. `runCommand` in `src/automations/automation-commands.ts` does this for any command.
+- **An automation's copy** is off when the original was ever turned on, otherwise a draft. It has no history.
+
+### Preflight
+
+`POST /:id/preflight` with `{"expectedRevision":12,"intent":"ACTIVATE"}` checks the saved draft. It renders every email with the real renderer, outside any transaction, and never sends, queues or enrolls. The only thing it saves is a confirmation. One person can check 10 times a minute, then gets 429. `PUBLISH_CHANGES` is a known intent, but gets 422 `intent_unavailable` until automations can be on.
+
+A problem that can be corrected is not an error: the answer is 200 with `ready: false`.
+
+```json
+{
+  "revision": 12, "intent": "ACTIVATE", "ready": false,
+  "issues": [
+    { "code": "subject_required", "stepId": "email_3", "path": "email.root.props.subject", "message": "Enter a subject line for this email" }
+  ],
+  "warnings": [], "emailCount": 3,
+  "linkChecks": [
+    { "stepId": "email_1", "blockId": "cta", "url": "https://jane.example.com/about", "syntax": "valid", "internal": "valid", "reachability": "unverified" }
+  ],
+  "affectedReaders": { "future": 0, "last30Days": 40, "last30DaysNotWelcomed": 12 },
+  "estimatedMonthly": 38, "estimatedMonthlyUnavailableReason": null,
+  "eligibleRecent": 40, "alreadyWelcomed": 28,
+  "conflicts": { "welcomeEmail": { "choices": ["REPLACE", "BOTH"], "queuedToCancel": 2, "sending": 0 }, "otherSignupAutomations": [] },
+  "checkedAt": "2026-12-28T19:00:00.000Z", "confirmationId": null, "expiresAt": null
+}
+```
+
+When it is ready, `ready` is `true`, `issues` is empty, `confirmationId` is a UUID and `expiresAt` is 15 minutes after `checkedAt`. `warnings` never stop it.
+
+Errors look like `{"code":"version_conflict","message":"This automation changed since you opened it. Load it again to check it.","details":{"currentRevision":13}}`: 400 `validation_failed`, 403 `forbidden`, 404 `automation_not_found`, 409 `version_conflict` (also when the draft changes during the check), 409 `already_on`, 409 `preflight_stale` (the publication's name, logo or mailing address changed during the check), 422 `intent_unavailable`.
+
+- **Issues** come from the graph, its references, the trigger (`trigger_unavailable`, `form_identity_unavailable`; no trigger works yet), each email (`subject_required`, `preheader_required`, `empty_body`, `blank_link`, `unsafe_link`, `invalid_link`, `cannot_render`, `address_not_in_email`, `unsubscribe_link_missing`...), clicks a check can never see (`check_link_not_in_email`, `check_email_without_links`), opens or clicks that a check needs but aren't tracked (`open_tracking_off`, `click_tracking_off`, `tracking_unavailable` when emails go through SES without `EMAIL_EVENTS_QUEUE_URL`), and sending (`sender_required`, `mailing_address_required`, `email_unavailable`, `emails_paused`). `render_unavailable` means the renderer didn't answer: try again.
+- **Rendering.** An email with issues of its own isn't rendered, so the address, the unsubscribe link and clicks are checked once those are corrected. The address and the unsubscribe link must be visible in the rendered email. The address has to be there as a whole: `1 Main St` is not found in `11 Main St`, `2/1 Main St` or `1 Main Street`. A link counts as clickable only with visible text or a picture in it. Text is judged as a reader without a name gets it, so `{{first_name|…}}` needs a visible fallback. **Known limit:** text in the same colour as its background counts as visible. Email colours are inherited in ways that can't be worked out reliably, and a publisher would have to choose this on purpose. At most five emails are rendered at once per API process. The subject, preview text and body are judged after the same placeholders are removed as when sending: the automation mailer must use `sendableEmail` in `src/automations/email-placeholders.ts` too.
+- **Checked again at the end.** Everything that can change outside the draft (references, tracking, sender, address, plan and own pages) is read in one snapshot after rendering, by `AutomationReadinessService.check`. Activation must call it again in its transaction, together with `requireConfirmation`.
+- **Links.** `syntax` is `valid`, `blank` or `unsafe`. `internal` is only for links to this publication's website: `valid`, `missing` (an issue, `internal_link_not_found`), or `unknown` when the database can't tell, such as a file. Under `/subscribe` only the pages the web app has are valid; addresses that only take a form, such as `/subscribe/unsubscribe`, are `missing`. The lists are in `workflow-links.service.ts`, and a test compares them with the web app. `reachability` is `unverified` for every web address: the API never opens one, so this must not be shown as "works". A link without a host, such as `/about` or `#top`, is an issue (`relative_link`), because in an email it would lead to the dashboard's address. A placeholder in the website or email address of a link, such as `https://{{company}}`, is an issue (`invalid_link`, `syntax` is `unsafe`), because the sent link would lead nowhere; in the rest of the address it is fine.
+- **Numbers** are for `SIGNUP` automations and `null` otherwise. `eligibleRecent` is the website signups of the last 30 days who are active, not on the do-not-send list and in the audience's segment. `alreadyWelcomed` of them have a welcome email that was sent, is being sent or failed. `estimatedMonthly` is website signups per 30 days over at most 90 days, whatever happened to them since; with a segment, those in it now. It is `null` with a reason (`no_signup_history`, `not_enough_history` for less than 30 days, `audience_incomplete`, `not_a_signup_automation`).
+- **Paid content.** `paid_content_for_free_readers` warns about an email copied from the full version of a paid post, unless only paying readers can reach it: right after `STARTS_PAYING` or the "yes" side of a paid check, with no wait in between.
+- **The confirmation** (`automation_confirmations`) belongs to one person, automation, revision and intent. It keeps the welcome email's switch and revision, a digest of the name, logo and address the emails were rendered with, and counts with SHA-256 digests of the recent signups and, when the welcome email is on, of the queued welcome emails: no names, addresses or IDs of readers. Activation must load it with `requireConfirmation` in `src/automations/automation-confirmations.ts`, inside its transaction and under its locks. That gives 404 `confirmation_not_found`, 409 `version_conflict`, or 409 `preflight_stale` with the new counts.
+
 ## External sharing references
 
 Article share controls open provider share dialogs for the current public article URL; they do not post from the user's account automatically. Production public metadata must be available to link crawlers. Provider references: [X Web Intent](https://developer.x.com/en/docs/x-for-websites/tweet-button/guides/web-intent), [LinkedIn Share plugin](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/plugins/share-plugin), [Facebook Share button](https://developers.facebook.com/docs/plugins/share-button/). Recheck provider behavior during deployment.

@@ -123,6 +123,12 @@ enum WelcomeEmailStatus {
   CANCELED // unsubscribed, switched off or publication deleted before it was sent
 }
 
+enum AutomationState {
+  DRAFT // never turned on
+  ON
+  OFF
+}
+
 enum EmailEventType {
   DELIVERED
   OPENED
@@ -351,6 +357,8 @@ model Publication {
   readerCheckouts ReaderCheckout[]
   readerSubscriptions ReaderSubscription[]
   readerPayments  ReaderPayment[]
+  automations     Automation[]
+  automationCommands AutomationCommand[]
 
   @@map("publications")
 }
@@ -1051,6 +1059,7 @@ model Subscriber {
   @@unique([publicationId, id])
   @@index([publicationId, status, tier])
   @@index([publicationId, subscribedAt])
+  @@index([publicationId, source, createdAt])
   @@index([publicationId, countryCode])
   @@map("subscribers")
 }
@@ -1673,4 +1682,96 @@ model ReaderPayment {
   @@index([publicationId, invoicedAt])
   @@index([subscriptionId, invoicedAt])
   @@map("reader_payments")
+}
+
+// ─── Automations ─────────────────────────────────────────────────────────────
+
+/// An email workflow. `draftGraph` is the editable graph; it points at email revisions by id.
+model Automation {
+  id               String          @id @default(uuid(7)) @db.Uuid
+  publicationId    String          @map("publication_id") @db.Uuid
+  name             String          @db.VarChar(120)
+  state            AutomationState @default(DRAFT)
+  revision         Int             @default(1) // optimistic lock: +1 on every change
+  draftGraph       Json            @map("draft_graph")
+  firstActivatedAt DateTime?       @map("first_activated_at") @db.Timestamptz(3) // null = never published
+  createdById      String?         @map("created_by_id") @db.Uuid // audit only, no FK
+  updatedById      String?         @map("updated_by_id") @db.Uuid // audit only, no FK
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt        DateTime?       @map("deleted_at") @db.Timestamptz(3)
+
+  publication    Publication               @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  emailRevisions AutomationEmailRevision[]
+  confirmations  AutomationConfirmation[]
+
+  @@unique([publicationId, id])
+  @@index([publicationId, deletedAt, updatedAt, id])
+  @@map("automations")
+}
+
+/// One saved version of one email step. Every save adds a row; a trigger refuses changes to it.
+model AutomationEmailRevision {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  publicationId String   @map("publication_id") @db.Uuid
+  automationId  String   @map("automation_id") @db.Uuid
+  stepId        String   @map("step_id") @db.VarChar(64) // stable step id in the graph
+  revision      Int // counts up per step
+  design        Json // detached { name, body, email }
+  subject       String // copies of the fields in design.email.root.props
+  preheader     String
+  source        Json? // where the content came from (see Provenance); null when written from scratch
+  createdById   String?  @map("created_by_id") @db.Uuid // audit only, no FK
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  automation Automation @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([publicationId, automationId, stepId, id])
+  @@unique([automationId, stepId, revision])
+  @@map("automation_email_revisions")
+}
+
+/// What a person saw when a check found an automation ready, for a few minutes. Readers are
+/// only kept as a count and a SHA-256 of their ids (see automation-audience.ts).
+model AutomationConfirmation {
+  id                   String   @id @default(uuid(7)) @db.Uuid
+  publicationId        String   @map("publication_id") @db.Uuid
+  automationId         String   @map("automation_id") @db.Uuid
+  actorId              String   @map("actor_id") @db.Uuid // no FK
+  intent               String   @db.VarChar(40)
+  revision             Int // the automation's
+  liveVersionId        String?  @map("live_version_id") @db.Uuid // null until automations have live versions
+  welcomeEnabled       Boolean  @map("welcome_enabled")
+  welcomeRevision      Int      @map("welcome_revision")
+  queuedCount          Int?     @map("queued_count") // old welcome emails still waiting; null when there is nothing to replace
+  queuedDigest         String?  @map("queued_digest") @db.Char(64)
+  renderDigest         String?  @map("render_digest") @db.Char(64) // publication name, logo and address in the emails
+  eligibleCount        Int?     @map("eligible_count") // signups since lookbackStart; null for other triggers
+  alreadyWelcomedCount Int?     @map("already_welcomed_count")
+  eligibleDigest       String?  @map("eligible_digest") @db.Char(64)
+  lookbackStart        DateTime @map("lookback_start") @db.Timestamptz(3)
+  checkedAt            DateTime @map("checked_at") @db.Timestamptz(3) // the cutoff of the counts
+  expiresAt            DateTime @map("expires_at") @db.Timestamptz(3)
+
+  automation Automation @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([publicationId, automationId, expiresAt])
+  @@map("automation_confirmations")
+}
+
+/// The answer to a request with an Idempotency-Key, saved in the same transaction as its change.
+model AutomationCommand {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  publicationId String   @map("publication_id") @db.Uuid
+  actorId       String   @map("actor_id") @db.Uuid // no FK
+  operation     String   @db.VarChar(40)
+  key           String   @db.VarChar(200)
+  fingerprint   String   @db.Char(64) // SHA-256 of the request; the same key with another request is refused
+  result        Json? // set before the transaction commits; never holds reader data
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@unique([publicationId, actorId, operation, key])
+  @@map("automation_commands")
 }

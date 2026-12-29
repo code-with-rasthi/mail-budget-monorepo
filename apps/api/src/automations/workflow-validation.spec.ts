@@ -14,6 +14,8 @@ import {
   validateEmailDesignDraft,
   validatePublishWorkflow,
   validateTriggerAvailability,
+  visiblePlainText,
+  visibleRichText,
 } from './workflow-validation.js';
 
 const REV_1 = '01900000-0000-7000-8000-000000000001';
@@ -622,5 +624,22 @@ describe('workflow draft & publish validation', () => {
         { url: 'https:pub.test', blockId: 'bb2', status: 'unverified' },
       ]),
     );
+  });
+});
+
+describe('the words that readers get', () => {
+  it('has spaces only where the layout breaks', () => {
+    expect(visibleRichText('<p>1 Ma<strong>i</strong><span style="x">n</span> St</p>')).toBe('1 Main St');
+    expect(visibleRichText('<p>1</p><P>Main<br/>St</P><table><tr><td>2</td><td>b<!--[if mso]></td><td><![endif]-->c</td></tr></table><ul><li>d</li><li>e</li></ul>'))
+      .toBe('1 Main St 2 b c d e');
+    expect(visibleRichText('a<b>b</b><blockquote>c</blockquote><h2>d</h2>e<hr>f')).toBe('ab c d e f');
+  });
+
+  it('are those of a reader without a name', () => {
+    expect(visiblePlainText('Hi {{ First_Name }}, {{first_name|you}}{{company}}')).toBe('Hi there, you');
+    expect(visibleRichText('<p>&lt;b&gt; &amp;lt; {{first_name|a &amp; &lt;b}}</p>')).toBe('<b> &lt; a & <b');
+    for (const nothing of ['\u200b', '\u00ad', '\u2060', '\u3164', '\u2800', '\u202e', '\u0007', ' \u00a0\ufeff'])
+      expect([visiblePlainText(`{{first_name|${nothing}}} {{company}}`), visibleRichText(`<p>${nothing}</p>`)]).toEqual([nothing.trim() ? '' : 'there', '']);
+    expect(visiblePlainText('1 Ma\u200bin\u00a0\n St')).toBe('1 Main St');
   });
 });
