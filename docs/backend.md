@@ -423,7 +423,7 @@ Two switches, both off by default and independent of each other (`GET /catalog` 
 | `AUTOMATIONS_ADMISSION_ENABLED` | Signals and batches become enrollments. | They stay pending and enter when it is turned on. Runs already inside go on. |
 | `AUTOMATIONS_DISPATCH_ENABLED` | Email steps may send (from slice 4b). | Waits, checks and tags go on. A run that reaches an email parks there with `dispatch_disabled` and is due again as soon as the switch is on. |
 
-**Workers.** `AutomationAdmissionService` and `AutomationExecutionService` run every 2 seconds and keep going while there is work; not in test mode, where tests call `runPass(now)`. They claim with `FOR UPDATE SKIP LOCKED`, take turns between publications, and hold a claim for 2 minutes. Each signal, each chunk of 100 batch members and each step is one transaction, so a crash loses nothing and repeats nothing. A write needs the same lease token, revision, step and status, so a worker that lost its claim changes nothing. An error is tried again after 15 s, 1 min, 5 min and 30 min; the fifth makes the signal or run `FAILED`. When the server stops, unstarted work is given back.
+**Workers.** `AutomationAdmissionService` and `AutomationExecutionService` run every 2 seconds and keep going while there is work; not in test mode, where tests call `runPass(now)`. They claim with `FOR UPDATE SKIP LOCKED`, take turns between publications, and hold a claim for 2 minutes. Each signal, each chunk of 100 batch members and each step is one transaction, so a crash loses nothing and repeats nothing. A write needs the same lease token, revision, step and status, so a worker that lost its claim changes nothing. An error is tried again after 15 s, 1 min, 5 min and 30 min; the fifth makes the signal, batch member or run `FAILED`. Members of a chunk that failed are tried again one by one, and later batches don't wait for them; a member that keeps failing gets `admission_error`, and the batch still completes, with a `failureSummary`. When the server stops, it finishes the step it is in and gives the rest back.
 
 **Who enters.** Admission locks the reader, ends runs that lost their consent, and then checks in this order. A signal keeps the answer in `status` and `skip_reason`, a batch member too, and `GET /:id/operations/:operationId` counts them.
 
@@ -437,7 +437,9 @@ Two switches, both off by default and independent of each other (`GET /catalog` 
 | `not_in_segment` | Not in the audience's segment now. Rule-based segments are usually refreshed daily. |
 | `duplicate_event` | This event already started a run, even one that ended. A 30-day batch and the signup signal share the key `signup:<subscriberId>`. |
 | `already_enrolled` | `ONCE`: was inside before, in any version. Also for readers added by hand, whatever the rule. |
-| `already_inside` | `EVERY_TIME`: still inside. |
+| `already_inside` | `EVERY_TIME`: still inside, or the event happened during an earlier run, however late it is processed. A run lasts from the event that started it (`occurred_at`) until just before `ended_at`: an event at the end or later may enter. Runs from before the reader left and came back don't count. |
+
+The audience decides who may enter. It isn't checked again during a run: to stop readers who left the segment, use an "in segment" check.
 
 **Runs** (`automation_enrollments.status`). One `RUNNING` run per automation and reader, kept by a partial unique index.
 
@@ -449,11 +451,11 @@ Two switches, both off by default and independent of each other (`GET /catalog` 
 | `REMOVED` (taken out on purpose) | `generation_canceled`, `automation_deleted` |
 | `FAILED` (something broke) | `tag_not_found`, `step_not_found`, `execution_error` |
 
-All of this is checked again before every step. Unsubscribing, a hard bounce, a complaint, a suppression import, a bulk unsubscribe and deleting the publication also end runs at once, in the same transaction, through `automation-reconciliation.ts`. New code that takes a reader out of `ACTIVE` must call `endRunsWithoutConsent`. A run that ended never comes back. Deleting a reader deletes their signals, runs and steps.
+All of this is checked again before every step. Unsubscribing, a hard bounce, a complaint, a suppression import, a bulk unsubscribe and deleting the publication also end runs at once, in the same transaction, through `automation-reconciliation.ts`. New code that takes a reader out of `ACTIVE` must call `endRunsWithoutConsent`. For changes made straight in the database, the worker looks once a minute, 500 readers at a time; the counts leave such runs out at once. A run that ended never comes back. Deleting a reader deletes their signals, runs and steps.
 
 **Steps** (`automation_step_executions`, one row per run and step). `WAITING`, `HELD`, `COMPLETED`, `CANCELED` or `FAILED`, with the due time of a wait and the answer of a check. Up to ten steps follow each other in one turn.
 
-- **Wait:** the due time is calculated once, when the wait starts, by `computeWaitDueAt` in `workflow-schedule.ts`, the function the schedule preview uses. Hours are elapsed time; days and weeks keep the local time of day. A local time that doesn't exist moves forward, one that happens twice uses the first, and `skipWeekends` moves Saturday and Sunday to Monday. The zone is the publication's, or UTC. The row's `metadata` says which was used. Changing the publication's timezone doesn't move a wait that has started.
+- **Wait:** the due time is calculated once, from the moment the wait's step starts, by `computeWaitDueAt` in `workflow-schedule.ts`, the function the schedule preview uses. Hours are elapsed time; days and weeks keep the local time of day. A local time that doesn't exist moves forward, one that happens twice uses the first, and `skipWeekends` moves Saturday and Sunday to Monday. The zone is the publication's, or UTC. The row's `metadata` says which was used. Changing the publication's timezone doesn't move a wait that has started.
 - **Check:** paid (the reader's tier, or a paid subscription to the chosen plan) and segment membership are read at the step. What is missing never counts as "no": the run is held with `plan_not_found`, `segment_not_found` or `segment_not_ready` (rules not calculated yet) and looked at again every hour.
 - **Add tag:** adds the tag in the step's transaction, once. If the publisher takes it off later, it stays off.
 - **Email, and checks for opens and clicks:** held with `email_step_unavailable` or `engagement_check_unavailable` until slice 4b. `mailStep` in `automation-execution.service.ts` is the place to add them.

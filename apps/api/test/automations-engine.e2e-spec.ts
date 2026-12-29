@@ -30,8 +30,8 @@ type Flow = { automationId: string; versionId: string; generationId: string };
 /** What a process that died in the middle had done. */
 type Internals = {
   claim: (now: Date) => Promise<{ id: string; currentStepId: string | null }[]>;
-  run: (claim: object, now: Date) => Promise<void>;
-  step: (tx: Prisma.TransactionClient, claim: object, keepLease: boolean, now: Date) => Promise<object | null>;
+  run: (claim: object, clock: () => Date) => Promise<void>;
+  step: (tx: Prisma.TransactionClient, claim: object, keepLease: boolean, clock: () => Date) => Promise<object | null>;
   claimSignals: (token: string, now: Date) => Promise<{ id: string }[]>;
   admitSignal: (signal: object, token: string, now: Date) => Promise<void>;
 };
@@ -143,8 +143,8 @@ describe('Automation admission and engine (e2e)', () => {
   };
 
   /** A reader who just entered `f`. */
-  const enter = async (f: Flow, subscriberId: string) => {
-    const s = await signal(f, subscriberId);
+  const enter = async (f: Flow, subscriberId: string, occurredAt = T0) => {
+    const s = await signal(f, subscriberId, { occurredAt });
     await admission().runPass(T0);
     return (await signalOf(s.id)).enrollmentId!;
   };
@@ -158,6 +158,34 @@ describe('Automation admission and engine (e2e)', () => {
     INSERT INTO do_not_send (publication_id, email_hash, reason)
     VALUES (${pub.id}::uuid, ${emailHashSql(Prisma.sql`${pub.id}::uuid`, Prisma.sql`${address}`)}, 'SUPPRESSED')`;
   const status = (id: string, to: 'ACTIVE' | 'UNSUBSCRIBED') => prisma.subscriber.update({ where: { id }, data: { status: to } });
+
+  const pause = (ms = 300) => new Promise((resolve) => setTimeout(resolve, ms));
+  /** Runs `work` while another transaction holds what `lock` locked. Fails if it can't finish meanwhile. */
+  const whileLocked = async (lock: Prisma.Sql, work: () => Promise<void>) =>
+    prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(lock);
+      const finished = await Promise.race([work().then(() => true), pause(2000).then(() => false)]);
+      expect(finished).toBe(true);
+    });
+  /** The next transaction stops right before it commits. */
+  const pauseBeforeCommit = () => {
+    const ready = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const real = prisma.$transaction.bind(prisma);
+    const spy = vi.spyOn(prisma, '$transaction').mockImplementationOnce(((
+      fn: (tx: Prisma.TransactionClient) => Promise<unknown>,
+      options?: object,
+    ) =>
+      real(async (tx) => {
+        const result = await fn(tx);
+        ready.resolve();
+        await release.promise;
+        return result;
+      }, options)) as unknown as typeof prisma.$transaction);
+    return { ready: ready.promise, release: () => (spy.mockRestore(), release.resolve()) };
+  };
+  /** Lets `tick` work, as outside tests. Only for workers made here: the app's own stay idle. */
+  const live = { get: (key: string) => (key === 'NODE_ENV' ? 'development' : config.get(key as 'NODE_ENV')) } as unknown as typeof config;
 
   beforeAll(async () => {
     const builder = Test.createTestingModule({ imports: [AppModule] })
@@ -283,7 +311,7 @@ describe('Automation admission and engine (e2e)', () => {
       await engine().runPass(T0);
       await engine().runPass(later(DAY));
       expect((await run(running)).status).toBe('COMPLETED');
-      expect((await run(await enter(every, id))).status).toBe('RUNNING');
+      expect((await run(await enter(every, id, later(DAY)))).status).toBe('RUNNING');
 
       // By hand, nobody who was ever inside is added again.
       const manual = await batch(every, [{ id }, await reader()], 'MANUAL_ADD');
@@ -425,6 +453,7 @@ describe('Automation admission and engine (e2e)', () => {
           await fn(tx);
           throw new Error('crash');
         })) as unknown as typeof prisma.$transaction);
+      crash.mockRejectedValueOnce(new Error('dead'));
       expect(await admission().runPass(T0)).toBe(0);
       crash.mockRestore();
       expect(await batchCounts(b)).toEqual({ PENDING: 330 });
@@ -449,6 +478,95 @@ describe('Automation admission and engine (e2e)', () => {
       expect(Object.values(counts).reduce((x, y) => x + y)).toBe(329);
       expect(await prisma.automationEnrollment.count({ where: f })).toBe(counts.ENROLLED);
       expect(counts.subscriber_not_active + counts.ENROLLED).toBe(329);
+    });
+
+    it('EVERY_TIME judges an overlap by when the event happened, however late it is processed', async () => {
+      const f = await flow([wait('w', null)], { reEntry: 'EVERY_TIME' });
+      const end = later(DAY);
+      const cases: [string, Date, string | null][] = [
+        ['before the event that started the run', later(-3 * HOUR), null],
+        ['while that event waited for admission', later(-HOUR), 'already_inside'],
+        ['during the run', later(HOUR), 'already_inside'],
+        ['just before the end', later(-1, end), 'already_inside'],
+        ['at the end', end, null],
+      ];
+      for (const [name, occurredAt, skipReason] of cases) {
+        const { id } = await reader();
+        const first = await enter(f, id, later(-2 * HOUR));
+        await engine().runPass(T0);
+        await engine().runPass(end);
+        expect(await run(first)).toMatchObject({ status: 'COMPLETED', endedAt: end });
+        const s = await signal(f, id, { occurredAt });
+        await admission().runPass(later(HOUR, end));
+        expect(await signalOf(s.id), name).toMatchObject({ status: skipReason ? 'SKIPPED' : 'ADMITTED', skipReason });
+      }
+
+      // First tried during the run, and again after it.
+      const { id } = await reader();
+      await enter(f, id);
+      await engine().runPass(T0);
+      const s = await signal(f, id, { occurredAt: later(HOUR), availableAt: later(HOUR) });
+      const worker = admission();
+      vi.spyOn(worker as unknown as { admit: () => Promise<never> }, 'admit').mockRejectedValueOnce(new Error('database trouble'));
+      await worker.runPass(later(HOUR));
+      await engine().runPass(end);
+      await worker.runPass(later(HOUR, end));
+      expect(await signalOf(s.id)).toMatchObject({ status: 'SKIPPED', skipReason: 'already_inside', attempts: 2 });
+    });
+
+    it('fails a batch member that always fails, and finishes the others and later batches', async () => {
+      const f = await flow([wait('w', null)]);
+      const [bad, ...good] = await Promise.all(Array.from({ length: 5 }, () => reader()));
+      const b = await batch(f, [bad, ...good]);
+      const next = await batch(f, [await reader()]);
+      const worker = admission();
+      const target = worker as unknown as { admit: (...args: unknown[]) => Promise<unknown> };
+      const real = target.admit.bind(worker);
+      vi.spyOn(target, 'admit').mockImplementation((...args) =>
+        (args[3] as { id: string }[]).some(({ id }) => id === bad.id) ? Promise.reject(new Error('broken')) : real(...args),
+      );
+      await worker.runPass(T0);
+      await worker.runPass(T0);
+      expect(await batchCounts(next)).toEqual({ ENROLLED: 1 }); // doesn't wait for the first batch
+      for (let i = 1; i <= 5; i += 1) for (let n = 0; n < 6; n += 1) await worker.runPass(later(i * HOUR));
+      expect(await batchCounts(b)).toEqual({ ENROLLED: 4, admission_error: 1 });
+      expect(await prisma.automationBatchMember.findFirst({ where: { batchId: b, subscriberId: bad.id } })).toMatchObject({ status: 'FAILED' });
+      expect(await prisma.automationBatch.findFirst({ where: { id: b } })).toMatchObject({
+        status: 'COMPLETED',
+        failureSummary: 'Some readers couldn’t be added because of an error.',
+      });
+    });
+
+    it('lets no reader in while their publication is being deleted', async () => {
+      const doomed = await mkPub(`racing-${++people}`);
+      const f = await flow([wait('w', null)], {}, doomed.id);
+      const s = await signal(f, (await reader({ publicationId: doomed.id })).id, { publicationId: doomed.id });
+      const commit = pauseBeforeCommit();
+      const pass = admission().runPass(T0);
+      await commit.ready;
+      const deleting = call('delete', '', undefined, doomed).then((res) => res.status);
+      await pause();
+      commit.release();
+      await pass;
+      expect(await deleting).toBe(204);
+      expect(await run((await signalOf(s.id)).enrollmentId!)).toMatchObject({ status: 'EXITED', reason: 'publication_deleted' });
+    });
+
+    it('works past signals and batch members whose rows are locked', async () => {
+      const f = await flow([wait('w', null)]);
+      const [locked, free] = [await signal(f, (await reader()).id), await signal(f, (await reader()).id)];
+      await whileLocked(Prisma.sql`SELECT id FROM automation_signals WHERE id = ${locked.id}::uuid FOR UPDATE`, async () => {
+        expect(await admission().runPass(T0)).toBe(1);
+      });
+      expect([(await signalOf(locked.id)).status, (await signalOf(free.id)).status]).toEqual(['PENDING', 'ADMITTED']);
+      await admission().runPass(T0);
+
+      const [busy, other] = [await reader(), await reader()];
+      const b = await batch(f, [busy, other]);
+      await whileLocked(Prisma.sql`SELECT id FROM subscribers WHERE id = ${busy.id}::uuid FOR UPDATE`, async () => {
+        expect(await admission().runPass(T0)).toBe(1);
+      });
+      expect(await batchCounts(b)).toEqual({ PENDING: 1, ENROLLED: 1 });
     });
 
     it('stops a batch when its generation closes', async () => {
@@ -577,6 +695,47 @@ describe('Automation admission and engine (e2e)', () => {
       expect(await run(noPlan)).toMatchObject({ holdReason: 'plan_not_found', heldAt: T0 });
     });
 
+    it('holds a check whose segment or plan is deleted while it is read', async () => {
+      const { id: subscriberId } = await reader();
+      const seg = await segment();
+      await join(seg.id, subscriberId);
+      const plan = await prisma.paidPlan.create({ data: { publicationId: pub.id, name: 'Gone', monthlyCents: 500 } });
+      for (const [rule, table, remove, holdReason] of [
+        [
+          { type: 'IN_SEGMENT', segmentId: seg.id },
+          Prisma.sql`segment_members`,
+          (tx: Prisma.TransactionClient) => tx.segment.delete({ where: { publicationId: pub.id, id: seg.id } }),
+          'segment_not_found',
+        ],
+        [
+          { type: 'PAID', planId: plan.id },
+          Prisma.sql`reader_subscriptions`,
+          (tx: Prisma.TransactionClient) => tx.paidPlan.delete({ where: { id: plan.id } }),
+          'plan_not_found',
+        ],
+      ] as const) {
+        const id = await enter(await flow([{ id: 'c', type: 'CHECK', rule, yes: null, no: null }]), subscriberId);
+        let pass!: Promise<number>;
+        await prisma.$transaction(async (tx) => {
+          // Whoever reads the parent first now waits here for the second read.
+          await tx.$executeRaw`LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`;
+          pass = engine().runPass(T0);
+          await pause();
+          await remove(tx);
+        });
+        await pass;
+        expect(await run(id)).toMatchObject({ status: 'RUNNING', holdReason, steps: [{ state: 'HELD', decision: null }] });
+      }
+    });
+
+    it('starts a wait when its step starts, not when the pass did', async () => {
+      const id = await enter(await flow([wait('w', null, { unit: 'HOUR', localTime: '10:00' })]), (await reader()).id);
+      const [passStart, stepStart] = [new Date('2026-05-05T08:59:59.900Z'), new Date('2026-05-05T09:00:00.100Z')];
+      const times = [passStart];
+      await new AutomationExecutionService(prisma, config, () => times.shift() ?? stepStart).runPass();
+      expect(await run(id)).toMatchObject({ steps: [{ startedAt: stepStart, dueAt: new Date('2026-05-06T10:00:00Z') }] });
+    });
+
     it('fails a run whose tag is gone', async () => {
       const t = await tag();
       const id = await enter(await flow([tagStep('t', t.id, null)]), (await reader()).id);
@@ -689,6 +848,47 @@ describe('Automation admission and engine (e2e)', () => {
       const { body: theirs } = await call('get', '/automations', undefined, other).expect(200);
       expect(theirs.summary.metrics.insideNow).toBe(0);
     });
+
+    it('leaves a run without consent out of the counts at once, and ends it while it is parked', async () => {
+      const f = await flow([email('e', null)]);
+      const { id: subscriberId } = await reader();
+      const id = await enter(f, subscriberId);
+      const kept = await enter(f, (await reader()).id);
+      await engine().runPass(T0);
+      expect(await run(id)).toMatchObject({ holdReason: 'dispatch_disabled', nextRunAt: null });
+      await prisma.$executeRaw`UPDATE subscribers SET status = 'UNSUBSCRIBED' WHERE id = ${subscriberId}::uuid`;
+      await prisma.$executeRaw`UPDATE subscribers SET status = 'ACTIVE' WHERE id = ${subscriberId}::uuid`;
+      const { body: one } = await call('get', `/automations/${f.automationId}`).expect(200);
+      expect(one.metrics).toMatchObject({ inside: 1, held: 1 });
+      const { body: list } = await call('get', '/automations').expect(200);
+      expect([list.summary.metrics.insideNow, list.items[0].metrics.inside]).toEqual([1, 1]);
+
+      await engine().runPass(T0);
+      expect(await run(id)).toMatchObject({ status: 'EXITED', reason: 'consent_changed', steps: [{ state: 'CANCELED' }] });
+      expect((await run(kept)).status).toBe('RUNNING');
+    });
+
+    it('reads the list and its summary from one moment', async () => {
+      const f = await flow([wait('w', null)]);
+      const readers = await Promise.all(Array.from({ length: 5 }, () => reader()));
+      await Promise.all(readers.map((r) => signal(f, r.id)));
+      await admission().runPass(T0);
+      let done = false;
+      const changing = (async () => {
+        while (!done)
+          for (const state of ['COMPLETED', 'RUNNING'] as const)
+            await prisma.automationEnrollment.updateMany({ where: f, data: { status: state } });
+      })();
+      try {
+        for (let i = 0; i < 60; i += 1) {
+          const { body } = await call('get', '/automations').expect(200);
+          expect(body.items[0].metrics.inside).toBe(body.summary.metrics.insideNow);
+        }
+      } finally {
+        done = true;
+        await changing;
+      }
+    });
   });
 
   describe('workers', () => {
@@ -713,7 +913,7 @@ describe('Automation admission and engine (e2e)', () => {
 
       const dead = inside(engine());
       const [claimed] = await dead.claim(T0);
-      const afterTag = (await prisma.$transaction((tx) => dead.step(tx, claimed, true, T0)))!;
+      const afterTag = (await prisma.$transaction((tx) => dead.step(tx, claimed, true, clock)))!;
       expect(await run(id)).toMatchObject({ currentStepId: 'c', steps: [{ stepId: 't', state: 'COMPLETED' }] });
       // The publisher removes the tag. A second run of the step would bring it back.
       await prisma.subscriberTag.deleteMany({ where: { subscriberId } });
@@ -724,8 +924,8 @@ describe('Automation admission and engine (e2e)', () => {
       expect(before).toMatchObject({ currentStepId: 'w', status: 'RUNNING' });
       expect(before.steps.map((s) => [s.stepId, s.attempts])).toEqual([['t', 1], ['c', 1], ['w', 1]]);
 
-      await dead.run(claimed, later(4 * MINUTE));
-      await dead.run(afterTag, later(4 * MINUTE));
+      await dead.run(claimed, () => later(4 * MINUTE));
+      await dead.run(afterTag, () => later(4 * MINUTE));
       expect(await run(id)).toEqual(before);
       expect(await prisma.subscriberTag.count({ where: { subscriberId } })).toBe(0);
     });
@@ -754,12 +954,110 @@ describe('Automation admission and engine (e2e)', () => {
       const [bad, good] = [await enter(f, (await reader()).id), await enter(f, (await reader()).id)];
       const worker = engine();
       const real = inside(worker).step.bind(worker);
-      vi.spyOn(inside(worker), 'step').mockImplementation((tx, claim, keep, now) =>
-        (claim as { id: string }).id === bad ? Promise.reject(new Error('broken')) : real(tx, claim, keep, now),
+      vi.spyOn(inside(worker), 'step').mockImplementation((tx, claim, keep, at) =>
+        (claim as { id: string }).id === bad ? Promise.reject(new Error('broken')) : real(tx, claim, keep, at),
       );
       for (let i = 0; i < 5; i += 1) await worker.runPass(later(i * HOUR));
       expect(await run(bad)).toMatchObject({ status: 'FAILED', reason: 'execution_error' });
       expect(await run(good)).toMatchObject({ status: 'RUNNING', attempts: 0, steps: [{ state: 'WAITING' }] });
+    });
+
+    it('refuses a claim whose token or revision is not the current one, whatever else matches', async () => {
+      const t = await tag();
+      const { id: subscriberId } = await reader();
+      const id = await enter(await flow([tagStep('t', t.id, null)]), subscriberId);
+      const worker = engine();
+      const [claimed] = await inside(worker).claim(T0);
+      const untouched = async (stale: object) => {
+        const before = await run(id);
+        await inside(worker).run(stale, clock); // the step itself
+        const failing = vi.spyOn(inside(worker), 'step').mockRejectedValue(new Error('broken'));
+        await inside(worker).run(stale, clock); // what is saved after an error
+        await inside(worker).run({ ...stale, attempts: 5 }, clock); // and after the last one
+        failing.mockRestore();
+        expect(await run(id)).toEqual(before);
+        expect(await prisma.subscriberTag.count({ where: { subscriberId } })).toBe(0);
+      };
+      await untouched({ ...claimed, leaseToken: randomUUID() });
+      await prisma.automationEnrollment.update({ where: { id }, data: { revision: { increment: 1 } } });
+      await untouched(claimed);
+
+      // Taken over after the lease ran out, at the same step.
+      const [taken] = await inside(engine()).claim(later(3 * MINUTE));
+      expect(taken).toMatchObject({ id, currentStepId: 't' });
+      await untouched(claimed);
+      await inside(engine()).run(taken, () => later(3 * MINUTE));
+      expect((await run(id)).status).toBe('COMPLETED');
+    });
+
+    it('works past runs whose rows are locked', async () => {
+      const f = await flow([email('e', null)]);
+      const [locked, free] = [await enter(f, (await reader()).id), await enter(f, (await reader()).id)];
+      const lock = Prisma.sql`SELECT id FROM automation_enrollments WHERE id = ${locked}::uuid FOR UPDATE`;
+      await whileLocked(lock, async () => expect(await engine().runPass(T0)).toBe(1));
+      expect([(await run(locked)).holdReason, (await run(free)).holdReason]).toEqual([null, 'dispatch_disabled']);
+      await engine().runPass(T0);
+      switches.AUTOMATIONS_DISPATCH_ENABLED = true;
+      await whileLocked(lock, async () => expect(await engine().runPass(T0)).toBe(1));
+      expect([(await run(locked)).holdReason, (await run(free)).holdReason]).toEqual(['dispatch_disabled', 'email_step_unavailable']);
+    });
+
+    it('gives up on a run without a deadlock while its reader is being deleted', async () => {
+      const f = await flow([wait('w', null)]);
+      const { id: subscriberId } = await reader();
+      const id = await enter(f, subscriberId);
+      await engine().runPass(T0);
+      const worker = engine();
+      const [claimed] = await inside(worker).claim(later(DAY));
+      vi.spyOn(inside(worker), 'step').mockRejectedValue(new Error('broken'));
+      let ending!: Promise<PromiseSettledResult<void>[]>;
+      // The order of a bulk delete: reader, steps, runs.
+      await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM subscribers WHERE id = ${subscriberId}::uuid FOR UPDATE`;
+        await tx.automationStepExecution.deleteMany({ where: { enrollmentId: id } });
+        ending = Promise.allSettled([inside(worker).run({ ...claimed, attempts: 5 }, () => later(DAY))]);
+        await pause();
+        await tx.automationEnrollment.deleteMany({ where: { id } });
+        await tx.subscriber.delete({ where: { id: subscriberId } });
+      });
+      expect(await ending).toEqual([{ status: 'fulfilled', value: undefined }]);
+      expect(await prisma.automationEnrollment.count({ where: { id } })).toBe(0);
+    });
+
+    it('waits for the work it started when the server stops, and gives the rest back', async () => {
+      const t = await tag();
+      const f = await flow([tagStep('t', t.id, 'w'), wait('w', null)]);
+      const readers = await Promise.all(Array.from({ length: 3 }, () => reader()));
+      await Promise.all(readers.map((r) => signal(f, r.id)));
+      const stopWhileBusy = async (worker: { tick: () => Promise<void>; onModuleDestroy: () => Promise<void> }) => {
+        let stopped = false;
+        let ticking!: Promise<void>;
+        let stopping!: Promise<void>;
+        await prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT id FROM subscribers WHERE publication_id = ${pub.id}::uuid FOR UPDATE`;
+          ticking = worker.tick();
+          await pause();
+          stopping = worker.onModuleDestroy().then(() => void (stopped = true));
+          await pause();
+          expect(stopped).toBe(false);
+        });
+        await Promise.all([ticking, stopping]);
+      };
+
+      await stopWhileBusy(new AutomationAdmissionService(prisma, live, clock));
+      expect(await prisma.automationSignal.count({ where: { ...f, status: 'ADMITTED' } })).toBe(1);
+      expect(await prisma.automationSignal.count({ where: { ...f, status: 'PENDING', attempts: 0, leaseToken: null, leasedUntil: null } })).toBe(2);
+      await admission().runPass(T0);
+
+      await stopWhileBusy(new AutomationExecutionService(prisma, live, clock));
+      const runs = await prisma.automationEnrollment.findMany({ where: f, include: { steps: true } });
+      // One finished the step it was in, and no further one. The others never started.
+      expect(runs.map((r) => [r.currentStepId, r.steps.length]).toSorted((a, b) => Number(a[1]) - Number(b[1]))).toEqual([
+        ['t', 0],
+        ['t', 0],
+        ['w', 1],
+      ]);
+      expect(runs.every((r) => r.leaseToken === null && r.leasedUntil === null && r.attempts === 0)).toBe(true);
     });
 
     it('gives unfinished work back when the server stops', async () => {
@@ -870,7 +1168,7 @@ describe('Automation admission and engine (e2e)', () => {
       const seg = await segment();
       await join(seg.id, subscriberId);
       await call('post', `/segments/${seg.id}/bulk`, { action: 'unsubscribe', confirmed: true }).expect(200);
-      await worker.run(claimed, T0);
+      await worker.run(claimed, clock);
       expect(await run(id)).toMatchObject({ status: 'EXITED', reason: 'unsubscribed', steps: [] });
       expect(await prisma.subscriberTag.count({ where: { subscriberId } })).toBe(0);
     });
