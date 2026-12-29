@@ -22,12 +22,15 @@ interface RenderRequest {
   publicHref: string | null;
   /** Where the post is on the website, for buttons without a link; null for email-only posts. */
   postUrl: string | null;
+  /** The publication's website, for short links such as /about. */
+  siteUrl?: string;
   baseUrl: string;
 }
 
 interface WelcomeRequest {
   welcome: SavedWelcomeEmail;
   publication: EmailFooterPublication;
+  siteUrl?: string;
   baseUrl: string;
 }
 
@@ -40,7 +43,7 @@ export async function POST(request: Request) {
     | (WelcomeRequest & { post?: never })
     | null;
   if (input?.welcome && typeof input.baseUrl === "string")
-    return rendered(() => renderWelcomeEmail(input.welcome, input.publication, input.baseUrl));
+    return rendered(() => renderWelcomeEmail(input.welcome, input.publication, input.baseUrl, input.siteUrl));
   if (!input?.post || typeof input.post !== "object" || typeof input.baseUrl !== "string")
     return Response.json({ message: "Invalid render request" }, { status: 400 });
 
@@ -60,6 +63,7 @@ export async function POST(request: Request) {
   return rendered(() =>
     prepareArticleEmail(article, template, input.baseUrl, new Date().toISOString(), {
       publication: input.publication,
+      siteUrl: input.siteUrl,
       postUrl: input.postUrl,
       unsubscribeUrl: "{{unsubscribe_url}}",
       firstName: FIRST_NAME_PLACEHOLDER,

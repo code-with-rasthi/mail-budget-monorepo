@@ -32,6 +32,7 @@ export function EmailPreview({
   article,
   templatePreview,
   publication,
+  linkUrl,
   welcomeBody,
   onArticleChange,
   onFixHeader,
@@ -43,6 +44,8 @@ export function EmailPreview({
   article?: ArticleDocument;
   templatePreview?: boolean;
   publication?: EmailFooterPublication;
+  /** The page short links start from, as in the sent email. */
+  linkUrl?: string;
   welcomeBody?: BodyData;
   onArticleChange?: (id: string) => void;
   onFixHeader?: () => void;
@@ -60,20 +63,20 @@ export function EmailPreview({
   const baseUrl = typeof window === "undefined" ? undefined : window.location.origin;
   const result = useMemo(
     () => renderNewsletter(data, {
-      article: selectedArticle, templatePreview, body: welcomeBody, baseUrl, publication, allowLocalImages: true,
+      article: selectedArticle, templatePreview, body: welcomeBody, baseUrl, linkUrl, publication, allowLocalImages: true,
       personalize: welcomeBody ? welcomePersonalization("Sara") : undefined,
     }),
-    [data, selectedArticle, templatePreview, welcomeBody, baseUrl, publication],
+    [data, selectedArticle, templatePreview, welcomeBody, baseUrl, linkUrl, publication],
   );
   const shared = data.content.some((node) => node.type === "EmailArticleBody");
   const preview = useMemo(() => {
     const html = showFirstNameSample && postHasFirstName(selectedArticle?.body, data)
       ? renderNewsletter(data, {
-          article: selectedArticle, templatePreview, baseUrl, publication, allowLocalImages: true, firstName: FIRST_NAME_SAMPLE,
+          article: selectedArticle, templatePreview, baseUrl, linkUrl, publication, allowLocalImages: true, firstName: FIRST_NAME_SAMPLE,
         }).html
       : result.html;
     return emailPreviewDocument(html, theme);
-  }, [baseUrl, data, publication, result.html, selectedArticle, showFirstNameSample, templatePreview, theme]);
+  }, [baseUrl, data, linkUrl, publication, result.html, selectedArticle, showFirstNameSample, templatePreview, theme]);
   const subject = result.subject || "Untitled email";
   const sender = publication?.name.trim() || "Your publication";
   useEffect(() => {

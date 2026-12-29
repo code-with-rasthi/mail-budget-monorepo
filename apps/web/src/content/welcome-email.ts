@@ -349,12 +349,14 @@ export function renderWelcomeEmail(
   saved: SavedWelcomeEmail,
   publication: EmailFooterPublication,
   baseUrl: string,
+  siteUrl?: string,
 ) {
   const design = openWelcomeDesign(saved, publication.name);
   if (!design) throw new Error("The welcome email has no subject or message.");
   const { html, issues } = renderNewsletter(design.email, {
     body: linkBlankButtons(design.body), // a button without a link would lead nowhere
     baseUrl,
+    linkUrl: siteUrl,
     publication,
     unsubscribeUrl: "{{unsubscribe_url}}",
   });

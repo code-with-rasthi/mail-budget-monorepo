@@ -381,6 +381,8 @@ export function ContentEditor() {
   const currentSelection: Selection = template
     ? { kind: "template", id: template.id }
     : { kind: "post", id: record.id };
+  const siteHref = publicationSlug && siteUrl(publicationSlug);
+  const postHref = siteHref && siteHref + "/articles/" + encodeURIComponent(record.draft.slug);
   const article = withArticleAuthors(
     template
       ? {
@@ -392,9 +394,9 @@ export function ContentEditor() {
         }
       : {
           ...record.draft,
-          ...(remote?.live && !remote.changesNotLive && publicationSlug &&
+          ...(remote?.live && !remote.changesNotLive && postHref &&
               remoteSite?.state === "ready" && remoteSite.published && record.draft.publishOnWeb
-            ? { publicHref: siteUrl(publicationSlug) + "/articles/" + encodeURIComponent(record.draft.slug) }
+            ? { publicHref: postHref }
             : {}),
         },
     library.authors,
@@ -775,6 +777,7 @@ export function ContentEditor() {
           templatePreview={preview.templatePreview}
           showFirstNameSample={!preview.templatePreview}
           publication={remote?.emailPublication}
+          linkUrl={preview.templatePreview || record.draft.publishOnWeb === false ? siteHref : postHref}
           onClose={() => setPreview(null)}
           onFixHeader={preview.onFixHeader}
           onSendTest={preview.onSendTest}
@@ -978,7 +981,7 @@ function WelcomeWorkspace({ path, href, publication, settings, design }: {
         />
       </NewsletterDocument>
       {preview && <EmailPreview data={preview.email} welcomeBody={preview.body}
-        publication={emailPublication} onClose={() => setPreview(undefined)} onFixHeader={preview.onFixHeader} />}
+        publication={emailPublication} linkUrl={siteUrl(publication.slug)} onClose={() => setPreview(undefined)} onFixHeader={preview.onFixHeader} />}
     </>
   );
 }

@@ -50,6 +50,7 @@ import {
   WAITING_FOR_SEGMENTS,
 } from './send-state.js';
 import { SenderDomainsService, type Sender } from './sender-domains.service.js';
+import { siteAddress, websiteDomain } from './site-address.js';
 import {
   escapeHtml,
   mailErrorMessage,
@@ -1204,11 +1205,7 @@ export class NewslettersService {
             defaultTemplate: { select: { content: true } },
           },
         },
-        domains: {
-          where: { purpose: 'WEBSITE', status: 'VERIFIED' },
-          select: { hostname: true },
-          take: 1,
-        },
+        domains: websiteDomain,
       },
     });
     const assetIds = [
@@ -1241,11 +1238,9 @@ export class NewslettersService {
     }
     template ??= emailOf(publication.emailSettings?.defaultTemplate?.content);
 
-    const host =
-      publication.domains[0]?.hostname ??
-      `${publication.slug}.${this.siteDomain}`;
+    const siteUrl = siteAddress(publication, this.siteDomain);
     const postUrl = snapshot.publishOnWeb
-      ? `https://${host}/articles/${encodeURIComponent(snapshot.slug)}`
+      ? `${siteUrl}/articles/${encodeURIComponent(snapshot.slug)}`
       : null;
     const post: RenderPost = {
       id: postId,
@@ -1292,7 +1287,8 @@ export class NewslettersService {
           : null,
       postUrl,
       // Where a reader of an email-only post can start paying.
-      planUrl: `https://${host}/subscribe/plan`,
+      planUrl: `${siteUrl}/subscribe/plan`,
+      siteUrl,
       baseUrl: this.config.webOrigin,
     };
   }

@@ -45,6 +45,8 @@ export interface RenderInput {
   publicHref: string | null;
   /** Where the post is on the website, for buttons without a link; null for email-only posts. */
   postUrl: string | null;
+  /** The publication's website, for short links such as /about. */
+  siteUrl: string;
   /** Origin for the template's bundled images (/templates/...). */
   baseUrl: string;
 }
@@ -54,6 +56,7 @@ export interface WelcomeRenderInput {
   /** `design` is null for a welcome email saved before designs existed. */
   welcome: { subject: string; body: string; design: unknown };
   publication: RenderInput['publication'];
+  siteUrl: string;
   baseUrl: string;
 }
 

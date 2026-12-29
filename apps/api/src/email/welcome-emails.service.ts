@@ -8,6 +8,7 @@ import { EmailConfig } from './email.config.js';
 import { NewsletterRenderer, RenderError } from './newsletter-renderer.js';
 import { SendPacer } from './send-pacer.js';
 import { SenderDomainsService } from './sender-domains.service.js';
+import { siteAddress, websiteDomain } from './site-address.js';
 import {
   certainlyNotSent,
   mailErrorMessage,
@@ -141,6 +142,8 @@ export class WelcomeEmailsService implements OnModuleDestroy {
           select: {
             id: true,
             name: true,
+            slug: true,
+            domains: websiteDomain,
             logo: { select: { storageKey: true } },
             emailSettings: {
               select: {
@@ -175,6 +178,7 @@ export class WelcomeEmailsService implements OnModuleDestroy {
             : null,
           mailingAddress: settings.mailingAddress,
         },
+        siteUrl: siteAddress(publication, this.config.platformDomain),
         baseUrl: this.config.webOrigin,
       });
       sender = await this.senders.senderFor(publication.id);
