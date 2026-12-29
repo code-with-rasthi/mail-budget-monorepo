@@ -24,7 +24,7 @@ function makeService(overrides: {
       return false;
     },
   } as unknown as ConfigService<Env, true>;
-  return new AutomationsService(prisma, config);
+  return new AutomationsService(prisma, config, new Set());
 }
 
 describe('AutomationsService error handling and bounded tracked-link batching', () => {

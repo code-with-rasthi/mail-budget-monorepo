@@ -218,6 +218,10 @@ describe('Automations milestone 1: catalog, options & tenant references (e2e)', 
         },
       })
     ).id;
+    // Finished without reaching anyone: "My emails" must not offer it.
+    await prisma.emailSend.create({
+      data: { publicationId: pubA, postId: null, subject: 'Reached nobody', audience: 'EVERYONE', status: 'SENT', sentCount: 0, completedAt: new Date() },
+    });
     // Created >90d ago, but actually sent 5d ago: effective send time is inside the 90-day window.
     recentCompletedSendA = (
       await prisma.emailSend.create({
