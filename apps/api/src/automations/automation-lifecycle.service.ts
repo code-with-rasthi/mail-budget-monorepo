@@ -40,7 +40,7 @@ const UNDO_WINDOW_MS = WORKFLOW_DEFAULTS.undoWindowSeconds * SECOND;
 const LOCK_RETRY_DELAYS = [25, 50, 100];
 const REGISTRY_LOCK_TIMEOUT_MS = 3_000;
 const MAX_LOCK_WAIT_MS = 3_500;
-const POST_REGISTRY_LOCK_TIMEOUT = '250ms';
+export const POST_REGISTRY_LOCK_TIMEOUT = '250ms';
 /** Enrollments marked REMOVED per bounded batch transaction during STOP / DELETE sweep. */
 export const STOP_SWEEP_BATCH_SIZE = 1_000;
 const FINALIZE_AUTOMATIONS_PER_PASS = 50;
@@ -174,7 +174,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
       mode: input.mode,
     };
 
-    return this.withLockRetry((registryLockTimeoutMs) =>
+    return withLockRetry((registryLockTimeoutMs) =>
       runCommand(
         this.prisma,
         m,
@@ -392,7 +392,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
     const expectedRevision = parseIfMatchRevision(ifMatchHeader);
     const request = { automationId: automationId.toLowerCase(), expectedRevision };
 
-    return this.withLockRetry((registryLockTimeoutMs) =>
+    return withLockRetry((registryLockTimeoutMs) =>
       runCommand(
         this.prisma,
         m,
@@ -527,7 +527,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
       tokenHash,
     };
 
-    return this.withLockRetry((registryLockTimeoutMs) =>
+    return withLockRetry((registryLockTimeoutMs) =>
       runCommand(
         this.prisma,
         m,
@@ -716,10 +716,13 @@ export class AutomationLifecycleService implements OnModuleDestroy {
                 AND e.automation_id = ${row.id}::uuid
                 AND e.generation_id = ANY(${trackedGenIds}::uuid[])
                 AND e.ended_at >= ${undoRow.createdAt}
-                AND e.status IN (
-                  'EXITED'::"AutomationEnrollmentStatus",
-                  'COMPLETED'::"AutomationEnrollmentStatus",
-                  'FAILED'::"AutomationEnrollmentStatus"
+                AND (
+                  e.status IN (
+                    'EXITED'::"AutomationEnrollmentStatus",
+                    'COMPLETED'::"AutomationEnrollmentStatus",
+                    'FAILED'::"AutomationEnrollmentStatus"
+                  )
+                  OR (e.status = 'REMOVED'::"AutomationEnrollmentStatus" AND e.reason = 'taken_out')
                 )
               GROUP BY 1`;
             for (const r of endedRows) {
@@ -1006,8 +1009,7 @@ export class AutomationLifecycleService implements OnModuleDestroy {
               await cancelOpenSteps(tx, ids, now);
             }
 
-            // Cancel any delivery put back to QUEUED (e.g. takeBack, retry, or provider_unavailable hold)
-            // after its enrollment was already ended.
+            // Cancel any remaining QUEUED deliveries on runs that already ended.
             let stray = 0;
             if (locked.length < batchSize) {
               stray = await tx.$executeRaw`
@@ -1210,20 +1212,21 @@ export class AutomationLifecycleService implements OnModuleDestroy {
       FOR UPDATE NOWAIT`;
     return { liveMember, now: this.clock() };
   }
+}
 
-  private async withLockRetry<T>(work: (registryLockTimeoutMs: number) => Promise<T>): Promise<T> {
-    const deadline = Date.now() + MAX_LOCK_WAIT_MS;
-    for (let attempt = 0; ; attempt += 1) {
-      const remainingMs = Math.max(100, Math.min(REGISTRY_LOCK_TIMEOUT_MS, deadline - Date.now()));
-      try {
-        return await work(remainingMs);
-      } catch (err) {
-        if (!contended(err)) throw err;
-        const delay = LOCK_RETRY_DELAYS[attempt];
-        if (delay === undefined || Date.now() + delay >= deadline)
-          throw apiError(409, 'busy', 'Something else is changing right now. Try again.');
-        await new Promise((r) => setTimeout(r, delay));
-      }
+/** Tries a command again when something else holds what it needs, within a few seconds. */
+export async function withLockRetry<T>(work: (registryLockTimeoutMs: number) => Promise<T>): Promise<T> {
+  const deadline = Date.now() + MAX_LOCK_WAIT_MS;
+  for (let attempt = 0; ; attempt += 1) {
+    const remainingMs = Math.max(100, Math.min(REGISTRY_LOCK_TIMEOUT_MS, deadline - Date.now()));
+    try {
+      return await work(remainingMs);
+    } catch (err) {
+      if (!contended(err)) throw err;
+      const delay = LOCK_RETRY_DELAYS[attempt];
+      if (delay === undefined || Date.now() + delay >= deadline)
+        throw apiError(409, 'busy', 'Something else is changing right now. Try again.');
+      await new Promise((r) => setTimeout(r, delay));
     }
   }
 }

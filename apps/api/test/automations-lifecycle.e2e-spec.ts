@@ -1051,7 +1051,7 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
     });
 
     it.each(['takeBack', 'retry', 'hold'] as const)(
-      'finalizer cancels stray QUEUED delivery put back via %s after STOP removed its enrollment, and only then sets cancelSweptAt',
+      '%s cancels the delivery immediately after STOP removes its enrollment, then the generation can finish sweeping',
       async (putBackPath) => {
         const { flow, entries } = await setupQueuedEmails(1);
         const { email } = entries[0];
@@ -1059,7 +1059,7 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
         if (putBackPath === 'takeBack') {
           // Intercept the gate transaction (2nd $transaction in sender.work) AFTER it commits SENDING,
           // so STOP + finalization run while state='SENDING', then fakeNow advances past HANDOVER_MS (30s)
-          // so sender.work() invokes takeBack() and puts the delivery back to QUEUED.
+          // so sender.work() invokes takeBack() after the run was removed.
           let txCount = 0;
           const gateCommitted = deferred();
           const releaseAfterGate = deferred();
@@ -1113,18 +1113,18 @@ describe('Automation lifecycle: turn-off, delete, undo & reactivation (e2e)', ()
           duringSend = null;
         }
 
-        // Delivery was put back to QUEUED on an already-REMOVED enrollment; generation is NOT swept yet.
+        // The sender cancels the delivery on the already-ended enrollment.
         expect(sentTo(email)).toHaveLength(0);
         const dBefore = await prisma.automationDelivery.findFirstOrThrow({ where: { automationId: flow.id } });
-        expect(dBefore.state).toBe('QUEUED');
+        expect(dBefore.state).toBe('CANCELED');
         const eBefore = await prisma.automationEnrollment.findFirstOrThrow({ where: { automationId: flow.id } });
         expect(eBefore.status).toBe('REMOVED');
         const genBefore = await prisma.automationActivationGeneration.findUniqueOrThrow({ where: { id: flow.generation.id } });
         expect(genBefore.cancelSweptAt).toBeNull();
 
-        // Finalization pass sweeps the stray QUEUED delivery and marks cancelSweptAt!
+        // Finalization can now mark the generation swept.
         const finalSweep = await lifecycle.runFinalizationPass(fakeNow);
-        expect(finalSweep.canceledDeliveries).toBe(1);
+        expect(finalSweep.canceledDeliveries).toBe(0);
         const dAfter = await prisma.automationDelivery.findFirstOrThrow({ where: { automationId: flow.id } });
         expect(dAfter.state).toBe('CANCELED');
         const genAfter = await prisma.automationActivationGeneration.findUniqueOrThrow({ where: { id: flow.generation.id } });

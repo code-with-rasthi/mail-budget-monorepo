@@ -1172,6 +1172,7 @@ model Subscriber {
   automationBatchMembers AutomationBatchMember[]
   automationEnrollments  AutomationEnrollment[]
   automationDeliveries   AutomationDelivery[]
+  automationSelections   AutomationReaderSelection[]
   automationFormProofs   AutomationFormProof[]
   automationEngagements  AutomationEngagement[]
 
@@ -1261,6 +1262,7 @@ model Segment {
   publication Publication               @relation(fields: [publicationId], references: [id], onDelete: Cascade)
   members     SegmentMember[]
   changes     SegmentMembershipChange[]
+  automationSelections AutomationReaderSelection[]
 
   @@unique([publicationId, id])
   @@unique([publicationId, systemKey])
@@ -1838,6 +1840,7 @@ model Automation {
   batches               AutomationBatch[]
   enrollments           AutomationEnrollment[]
   confirmations         AutomationConfirmation[]
+  readerSelections      AutomationReaderSelection[]
   formProofTargets      AutomationFormProofTarget[]
   undos                 AutomationUndo[]
   testRuns              AutomationTestRun[]
@@ -2070,20 +2073,20 @@ model AutomationTestRun {
 
 /// One email of a test to one address, with the content it had when the test started.
 model AutomationTestMessage {
-  id              String                  @id @default(uuid(7)) @db.Uuid
-  publicationId   String                  @map("publication_id") @db.Uuid
-  automationId    String                  @map("automation_id") @db.Uuid
-  runId           String                  @map("run_id") @db.Uuid
-  position        Int // by path order of the emails, then by address
-  stepId          String                  @map("step_id") @db.VarChar(64)
-  emailRevisionId String                  @map("email_revision_id") @db.Uuid
-  email           String
-  ownAddressAtRequest Boolean             @default(false) @map("own_address_at_request")
-  dueAt           DateTime                @map("due_at") @db.Timestamptz(3)
-  state           AutomationDeliveryState @default(QUEUED)
-  handoverToken   String?                 @map("handover_token") @db.Uuid
-  failure         String?                 @db.VarChar(64) // a code, see TEST_FAILURES
-  sentAt          DateTime?               @map("sent_at") @db.Timestamptz(3)
+  id                  String                  @id @default(uuid(7)) @db.Uuid
+  publicationId       String                  @map("publication_id") @db.Uuid
+  automationId        String                  @map("automation_id") @db.Uuid
+  runId               String                  @map("run_id") @db.Uuid
+  position            Int // by path order of the emails, then by address
+  stepId              String                  @map("step_id") @db.VarChar(64)
+  emailRevisionId     String                  @map("email_revision_id") @db.Uuid
+  email               String
+  ownAddressAtRequest Boolean                 @default(false) @map("own_address_at_request")
+  dueAt               DateTime                @map("due_at") @db.Timestamptz(3)
+  state               AutomationDeliveryState @default(QUEUED)
+  handoverToken       String?                 @map("handover_token") @db.Uuid
+  failure             String?                 @db.VarChar(64) // a code, see TEST_FAILURES
+  sentAt              DateTime?               @map("sent_at") @db.Timestamptz(3)
 
   run           AutomationTestRun       @relation(fields: [publicationId, automationId, runId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_test_messages_run_fkey")
   emailRevision AutomationEmailRevision @relation(fields: [publicationId, automationId, stepId, emailRevisionId], references: [publicationId, automationId, stepId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_test_messages_revision_fkey")
@@ -2091,6 +2094,28 @@ model AutomationTestMessage {
   @@unique([runId, position])
   @@index([emailRevisionId])
   @@map("automation_test_messages")
+}
+
+/// What someone saw before adding readers by hand. It holds no reader's name or address.
+model AutomationReaderSelection {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  publicationId String   @map("publication_id") @db.Uuid
+  automationId  String   @map("automation_id") @db.Uuid
+  versionId     String   @map("version_id") @db.Uuid // the live version readers would enter
+  actorId       String   @map("actor_id") @db.Uuid // no FK
+  subscriberId  String?  @map("subscriber_id") @db.Uuid // either one reader
+  segmentId     String?  @map("segment_id") @db.Uuid // or everyone in a segment
+  digest        String   @db.Char(64) // SHA-256 of the entering readers' IDs and consent epochs
+  expiresAt     DateTime @map("expires_at") @db.Timestamptz(3)
+
+  automation Automation  @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_reader_selections_automation_fkey")
+  subscriber Subscriber? @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_reader_selections_subscriber_fkey")
+  segment    Segment?    @relation(fields: [publicationId, segmentId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_reader_selections_segment_fkey")
+
+  @@index([publicationId, automationId])
+  @@index([publicationId, subscriberId])
+  @@index([publicationId, segmentId])
+  @@map("automation_reader_selections")
 }
 
 /// A durable, frozen set of subscribers queued for chunked enrollment (e.g. 30-day

@@ -318,7 +318,7 @@ export class AutomationSendingService implements OnModuleDestroy {
       FOR UPDATE`;
     if (!reader || !run || !mine) return { kind: 'done' };
     if (!run.waiting) {
-      // It ended while the provider refused the email, which was then queued again.
+      // A terminal run can still have an older queued delivery to clear.
       await tx.automationDelivery.update({ where: { id: job.id }, data: { state: 'CANCELED', leaseToken: null, leasedUntil: null } });
       return { kind: 'done' };
     }
@@ -434,9 +434,8 @@ export class AutomationSendingService implements OnModuleDestroy {
 
   /** Past the gate, but the provider was never asked. */
   private async takeBack(job: Job, now: Date) {
-    const { count } = await this.prisma.automationDelivery.updateMany({
-      where: { id: job.id, leaseToken: job.leaseToken, state: 'SENDING' },
-      data: { state: 'QUEUED', attempts: job.attempts - 1, leaseToken: null, leasedUntil: null, claimedAt: null, emailRevisionId: null },
+    const { count } = await this.requeue(job, ['SENDING'], {
+      attempts: job.attempts - 1, claimedAt: null, emailRevisionId: null,
     });
     if (count) return;
     // Another worker called it unknown and ended its run. At least it is known now that it wasn't sent.
@@ -507,26 +506,44 @@ export class AutomationSendingService implements OnModuleDestroy {
 
   /** Gives an email back unchanged: the server stops, or it has to be rendered again. */
   private async release(job: Job) {
-    await this.prisma.automationDelivery.updateMany({
-      where: { id: job.id, leaseToken: job.leaseToken, state: 'QUEUED' },
-      data: { attempts: job.attempts - 1, leaseToken: null, leasedUntil: null },
-    });
+    await this.requeue(job, ['QUEUED'], { attempts: job.attempts - 1 });
   }
 
   private async retry(job: Job, from: 'QUEUED' | 'SENDING', reason: string, error: string, now: Date) {
     const delay = RETRY_DELAYS[job.attempts - 1];
     if (!delay) return this.settle(job, [from], { state: 'FAILED', reason, error }, now);
-    await this.prisma.automationDelivery.updateMany({
-      where: { id: job.id, leaseToken: job.leaseToken, state: from },
+    await this.requeue(job, [from], { nextAttemptAt: new Date(now.getTime() + delay), claimedAt: null, error });
+  }
+
+  private requeue(job: Job, from: AutomationDeliveryState[], data: Prisma.AutomationDeliveryUpdateManyMutationInput) {
+    return this.prisma.$transaction(async (tx) => {
+      await lockAutomationRegistryShared(tx, job.publicationId);
+      return this.putBack(tx, job, from, data);
+    });
+  }
+
+  /** A reader may have been taken out while the provider was deciding whether to accept. */
+  private async putBack(
+    tx: Tx,
+    job: Job,
+    from: AutomationDeliveryState[],
+    data: Prisma.AutomationDeliveryUpdateManyMutationInput,
+  ) {
+    await lockReader(tx, job);
+    const [run] = await tx.$queryRaw<{ waiting: boolean }[]>`
+      SELECT status = 'RUNNING'::"AutomationEnrollmentStatus" AND current_step_id = ${job.stepId} AS waiting
+      FROM automation_enrollments WHERE id = ${job.runId}::uuid FOR UPDATE`;
+    const waiting = run?.waiting === true;
+    const { count } = await tx.automationDelivery.updateMany({
+      where: { id: job.id, leaseToken: job.leaseToken, state: { in: from } },
       data: {
-        state: 'QUEUED',
-        nextAttemptAt: new Date(now.getTime() + delay),
+        ...(waiting ? data : { claimedAt: null }),
+        state: waiting ? 'QUEUED' : 'CANCELED',
         leaseToken: null,
         leasedUntil: null,
-        claimedAt: null,
-        error,
       },
     });
+    return { count, queued: waiting && count > 0 };
   }
 
   /**
@@ -542,15 +559,16 @@ export class AutomationSendingService implements OnModuleDestroy {
     }
     const recheckAt = new Date(now.getTime() + HOLD_RECHECK_MS);
     await this.prisma.$transaction(async (tx) => {
+      await lockAutomationRegistryShared(tx, job.publicationId);
       await lockPublication(tx, job.publicationId);
-      // Its runs are only locked if free, so having this row first can't deadlock.
-      const mine = await tx.$queryRaw<unknown[]>`
-        SELECT 1 FROM automation_deliveries
-        WHERE id = ${job.id}::uuid
-          AND lease_token = ${job.leaseToken}::uuid
-          AND state IN ('QUEUED'::"AutomationDeliveryState", 'SENDING'::"AutomationDeliveryState")
-        FOR UPDATE`;
-      if (!mine.length) return;
+      const { queued } = await this.putBack(tx, job, ['QUEUED', 'SENDING'], {
+        attempts: job.attempts - 1,
+        nextAttemptAt: recheckAt,
+        claimedAt: null,
+        ...(error && { error }),
+      });
+      if (!queued) return;
+      // Only lock other runs that are free, since we already locked this delivery.
       const runs = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM automation_enrollments
         WHERE publication_id = ${job.publicationId}::uuid
@@ -574,18 +592,6 @@ export class AutomationSendingService implements OnModuleDestroy {
         WHERE d.enrollment_id = ANY(${ids}::uuid[])
           AND d.state = 'QUEUED'::"AutomationDeliveryState"
           AND d.next_attempt_at < ${recheckAt}`;
-      await tx.automationDelivery.update({
-        where: { id: job.id },
-        data: {
-          state: 'QUEUED',
-          attempts: job.attempts - 1,
-          nextAttemptAt: recheckAt,
-          leaseToken: null,
-          leasedUntil: null,
-          claimedAt: null,
-          ...(error && { error }),
-        },
-      });
     });
   }
 }

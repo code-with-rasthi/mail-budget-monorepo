@@ -417,6 +417,9 @@ export class AutomationAdmissionService implements OnModuleDestroy {
       }),
       (run) => run.subscriberId,
     );
+    // Manual entry into a signup automation reserves the same signup as a signal or backfill.
+    if (entryKind === 'MANUAL_ADD' && graph.trigger.type === 'SIGNUP')
+      candidates = candidates.map((reader) => ({ ...reader, eventKey: `signup:${reader.id}` }));
     // Adding readers by hand never repeats someone, whatever the automation's own rule says.
     const once = graph.reEntry === 'ONCE' || entryKind === 'MANUAL_ADD';
 
