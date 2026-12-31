@@ -13131,7 +13131,7 @@
                           "paddingRight": 14,
                           "paddingBottom": 10,
                           "paddingLeft": 14,
-                          "fontSize": 11
+                          "fontSize": 12
                         }
                       }
                     },
@@ -14590,5 +14590,5 @@
       }
     }
   },
-  "version": 11
+  "version": 12
 }

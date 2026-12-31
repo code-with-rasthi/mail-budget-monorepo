@@ -2692,3 +2692,60 @@ test("widget appearance normalizes invalid colours/lengths and rejects CSS injec
   assert.equal(form.buttonSize, 14);
   assert.equal(form.buttonColor, "#123456");
 });
+
+const websiteCatalog = ["aera", "cloudline", "forma", "logoipsum"].map((key) =>
+  JSON.parse(readFileSync(new URL(`../../../../api/prisma/catalog/${key}.json`, import.meta.url), "utf8")));
+const catalogBlocks = (value) => value && typeof value === "object"
+  ? [...(value.props?.style ? [value] : []), ...Object.values(value).flatMap(catalogBlocks)] : [];
+
+test("no website text is under 12px, or 11px for short capital labels", () => {
+  for (const file of ["website-blocks", "team-carousel"]) {
+    postcss.parse(readFileSync(new URL(`./${file}.module.css`, import.meta.url), "utf8")).walkDecls("font-size", ({ value, parent }) => {
+      // The editor's own controls are not part of a website.
+      if (/\.(editPart|queryFields)\b/.test(parent.selector)) return;
+      const smallest = Number(value.match(/^(?:clamp\(|var\([^,]+, )?([\d.]+)px/)?.[1] ?? 12);
+      const capitals = parent.nodes.some(({ prop, value }) => prop === "text-transform" && value === "uppercase");
+      assert.ok(smallest >= (capitals ? 11 : 12), `${file}: ${parent.selector} is ${value}`);
+    });
+  }
+  for (const { key, website } of websiteCatalog) {
+    for (const { props } of catalogBlocks(website)) {
+      const { fontSize, responsive } = props.style;
+      const words = props.text ?? props.label ?? props.style.label ?? "";
+      const limit = words && words === words.toUpperCase() ? 11 : 12;
+      for (const size of [fontSize, responsive?.tablet?.fontSize, responsive?.mobile?.fontSize])
+        assert.ok(size === undefined || size >= limit, `${key}: ${props.name} is ${size}px`);
+    }
+  }
+});
+
+test("a crowded phone header keeps its menu button in reach", () => {
+  const css = postcss.parse(readFileSync(new URL("./website-blocks.module.css", import.meta.url), "utf8"));
+  const rules = [];
+  css.walkAtRules("container", (container) => {
+    if (/max-width:\s*620px/.test(container.params)) container.walkRules((rule) => rules.push(rule));
+  });
+  const declares = (selector, prop, value) => rules.some((rule) => rule.selector.includes(selector)
+    && rule.nodes.some((node) => node.prop === prop && node.value === value));
+  assert.ok(declares('.block:has(> .menu[data-layout="horizontal"])', "min-width", "min-content"));
+  assert.ok(declares(".buttonIcon + .buttonLabel", "flex-shrink", "1"));
+});
+
+test("the Logoipsum headline and the Aera photos stay clear of what is next to them", () => {
+  const find = (key, test) => catalogBlocks(websiteCatalog.find((entry) => entry.key === key).website).filter(({ props }) => test(props));
+  const [headline] = find("logoipsum", ({ name }) => name === "About the newsletter heading");
+  // The headline sits over the first of three columns, so it may use less than a third of the row.
+  assert.equal(headline.props.style.position, "absolute");
+  assert.ok(headline.props.style.widthMode !== "Fixed" && parseFloat(headline.props.style.right) > 66.6);
+
+  const [statement] = find("aera", ({ name }) => name === "About Aera");
+  const { content, style } = statement.props;
+  const photos = content.filter(({ props }) => props.style.cssClass === "aera-note-photo");
+  assert.equal(photos.length, 4);
+  for (const { props: { style: photo } } of photos) {
+    // The photos are tilted by up to 12 degrees, which makes them about 9px taller on each side.
+    const edge = parseFloat(photo.top ?? photo.bottom) + photo.height + 9;
+    assert.match(photo.top ?? photo.bottom, /px$/);
+    assert.ok(edge < (photo.top ? style.paddingTop : style.paddingBottom), `${edge}px`);
+  }
+});
