@@ -17,6 +17,8 @@ A Button has the same panel on a website, in an email layout and in an article: 
 2. In **Style**, an icon selection reveals **Icon position**, **Icon size** (8–64px), **Icon spacing** (0–64px), and **Icon color**. Choose **Match text** or **Custom**. Reset restores the icon style defaults without removing the selected icon.
 3. Use the existing background, typography, spacing and border controls for the normal state. Enable **Hover styling** to opt into separate background, text, border and icon colours, shadow and a transition from 0–2000ms. Each colour override is optional. A hover border colour uses the normal border width. Reset removes hover settings; disabling hover retains them for later reuse.
 
+The whole button is the link on a website, border included. Keyboard focus shows a ring around it.
+
 Icon and hover settings are shared across desktop, tablet and mobile. Common block styles retain their existing responsive controls. Hover appearance also applies to keyboard focus; touch devices do not receive sticky pointer-hover effects, and reduced-motion preferences remove the transition.
 
 ## Signup / Subscribe form

@@ -278,7 +278,8 @@
   white-space: nowrap;
   display: block;
 }
-.button:hover {
+/* A filter on the link itself would shrink its click area back to the words. */
+.button:hover > * {
   filter: brightness(0.94);
 }
 .overlay {
@@ -2059,10 +2060,40 @@
 .buttonLabel {
   min-width: 0;
 }
-.button:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 4px;
+/* The link fills its whole button. A translate makes the button the link's box at any Position setting. */
+.buttonFrame {
+  translate: 0 0;
+  overflow-clip-margin: border-box;
+}
+.buttonFrame > .button {
   border-radius: inherit;
+}
+.buttonFrame > .button::after {
+  content: "";
+  position: absolute;
+  inset: var(--button-edge-desktop, 0);
+  border-radius: inherit;
+}
+@container (min-width: 620.01px) and (max-width: 850px) {
+  .buttonFrame > .button::after {
+    inset: var(--button-edge-tablet, 0);
+  }
+}
+@container (max-width: 620px) {
+  .buttonFrame > .button::after {
+    inset: var(--button-edge-mobile, 0);
+  }
+}
+/* A blue ring with a white gap shows on any page color. */
+.button:focus-visible {
+  outline: none;
+}
+.buttonFrame > .button:focus-visible::after {
+  box-shadow: 0 0 0 2px #fff;
+}
+.buttonFrame:has(> .button:focus-visible) {
+  outline: 2px solid #2370d5;
+  outline-offset: 2px;
 }
 .buttonFrame[data-button-hover],
 :is(.subscribe button, .buttonInteraction)[data-button-hover] {
@@ -2077,7 +2108,7 @@
 :is(.subscribe button, .buttonInteraction)[data-button-hover] :is(.subscribeIcon, .buttonIcon) {
   transition: color var(--button-hover-duration, 180ms) ease;
 }
-.buttonFrame[data-button-hover] > .button:hover {
+.buttonFrame[data-button-hover] > .button:hover > * {
   filter: none;
 }
 @media (prefers-reduced-motion: no-preference) {
