@@ -91,6 +91,20 @@ export const envSchema = z.object({
   // owners pay Publinn. Without it (or the key), nobody can buy a Publinn plan.
   STRIPE_PUBLINN_WEBHOOK_SECRET: optional,
 
+  // Automations operator switches (all default off until rollout is verified).
+  AUTOMATIONS_ADMISSION_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  AUTOMATIONS_DISPATCH_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  AUTOMATIONS_FORM_CONFIRMATION_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+
   // Publinn's own plans (src/publinn-plans/plans.ts). Off: no limits, and the plan screen is hidden.
   PUBLINN_PLANS_ENABLED: z
     .enum(['true', 'false'])

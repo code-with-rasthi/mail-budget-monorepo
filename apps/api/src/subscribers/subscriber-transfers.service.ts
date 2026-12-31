@@ -5,6 +5,7 @@ import type { Membership } from '../access/access.decorators.js';
 import { hasPermission, type Permission } from '../access/permissions.js';
 import { requireMembership } from '../access/publication-access.guard.js';
 import type { AuthUser } from '../auth/token.service.js';
+import { endRunsWithoutConsent } from '../automations/automation-reconciliation.js';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
 import type { MemberRole, Prisma } from '../generated/prisma/client.js';
@@ -440,24 +441,22 @@ export class SubscriberTransfersService {
           );
           for (const status of reasons) {
             const matching = pending.filter((row) => row.status === status);
-            const updated = new Set(
-              (
-                await tx.subscriber.updateManyAndReturn({
-                  where: {
-                    publicationId,
-                    status: 'ACTIVE',
-                    email: { in: matching.map(({ email }) => email) },
-                  },
-                  data: {
-                    status,
-                    ...(status === 'UNSUBSCRIBED'
-                      ? { unsubscribedAt: new Date() }
-                      : {}),
-                  },
-                  select: { email: true },
-                })
-              ).map(({ email }) => email),
-            );
+            const updatedRows = await tx.subscriber.updateManyAndReturn({
+              where: {
+                publicationId,
+                status: 'ACTIVE',
+                email: { in: matching.map(({ email }) => email) },
+              },
+              data: {
+                status,
+                ...(status === 'UNSUBSCRIBED'
+                  ? { unsubscribedAt: new Date() }
+                  : {}),
+              },
+              select: { id: true, email: true },
+            });
+            await endRunsWithoutConsent(tx, updatedRows.map((row) => row.id));
+            const updated = new Set(updatedRows.map(({ email }) => email));
             applied += updated.size;
             for (const row of matching)
               if (!updated.has(row.email))
