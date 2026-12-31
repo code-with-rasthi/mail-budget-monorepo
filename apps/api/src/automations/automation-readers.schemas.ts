@@ -1,8 +1,21 @@
 import { z } from 'zod';
+import { pageQuerySchema } from '../common/pagination.js';
 import { stepIdSchema } from './workflow.schemas.js';
 
 const id = z.uuid().toLowerCase();
 const revision = z.number().int().positive();
+
+export const listReadersSchema = pageQuerySchema
+  .extend({
+    search: z
+      .string()
+      .trim()
+      .max(254)
+      .refine((value) => !value.includes('\0') && value.isWellFormed(), 'Remove unsupported characters')
+      .optional(),
+  })
+  .strict();
+export type ListReadersQuery = z.infer<typeof listReadersSchema>;
 
 /** One reader, or everyone who is in a segment. */
 export const previewReadersSchema = z

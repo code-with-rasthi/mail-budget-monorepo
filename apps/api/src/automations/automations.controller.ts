@@ -42,13 +42,17 @@ import { AutomationLifecycleService } from './automation-lifecycle.service.js';
 import { AutomationPreflightService } from './automation-preflight.service.js';
 import {
   addReadersSchema,
+  listReadersSchema,
   previewReadersSchema,
   sendNextSchema,
   type AddReadersInput,
+  type ListReadersQuery,
   type PreviewReadersInput,
   type SendNextInput,
 } from './automation-readers.schemas.js';
+import { AutomationReadersListService } from './automation-readers-list.service.js';
 import { AutomationReadersService } from './automation-readers.service.js';
+import { AutomationResultsService } from './automation-results.service.js';
 import { testAutomationSchema, type TestAutomationInput } from './automation-tests.schemas.js';
 import { AutomationTestsService } from './automation-tests.service.js';
 import { AutomationsService } from './automations.service.js';
@@ -64,6 +68,8 @@ export class AutomationsController {
     private readonly activation: AutomationActivationService,
     private readonly lifecycle: AutomationLifecycleService,
     private readonly readers: AutomationReadersService,
+    private readonly results: AutomationResultsService,
+    private readonly readersList: AutomationReadersListService,
     private readonly tests: AutomationTestsService,
   ) {}
 
@@ -102,6 +108,13 @@ export class AutomationsController {
   @Header('Cache-Control', 'private, no-store')
   get(@CurrentMembership() m: Membership, @Param('automationId', { schema: uuidParam }) id: string) {
     return this.drafts.get(m.publicationId, id, m.userId);
+  }
+
+  @Get(':automationId/results')
+  @RequirePermission('analytics.read')
+  @Header('Cache-Control', 'private, no-store')
+  getResults(@CurrentMembership() m: Membership, @Param('automationId', { schema: uuidParam }) id: string) {
+    return this.results.getResults(m.publicationId, id);
   }
 
   @Patch(':automationId')
@@ -222,6 +235,17 @@ export class AutomationsController {
     @Body({ schema: undoAutomationSchema }) body: UndoAutomationInput,
   ) {
     return this.lifecycle.undo(m, id, key, body);
+  }
+
+  @Get(':automationId/readers')
+  @RequirePermission('subscribers.manage')
+  @Header('Cache-Control', 'private, no-store')
+  listReaders(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Query({ schema: listReadersSchema }) query: ListReadersQuery,
+  ) {
+    return this.readersList.list(m, id, query);
   }
 
   @Post(':automationId/readers/preview')

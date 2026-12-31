@@ -12,6 +12,7 @@ import { requireRevision } from './automation-drafts.service.js';
 import { parseIfMatchRevision } from './automation-lifecycle.schemas.js';
 import { POST_REGISTRY_LOCK_TIMEOUT, withLockRetry } from './automation-lifecycle.service.js';
 import { resolveEmailRevisionId } from './automation-live-changes.js';
+import { inspectNextStep } from './automation-next-step.js';
 import { paidContentWarnings } from './automation-preflight.service.js';
 import { selectReaders } from './automation-reader-selection.js';
 import type { AddReadersInput, PreviewReadersInput, SendNextInput } from './automation-readers.schemas.js';
@@ -346,18 +347,14 @@ export class AutomationReadersService {
 
 /** The email that only waits stand in front of. Refuses when something else has to happen first, or nothing has to. */
 function nextEmail(graph: WorkflowGraph, from: string | null) {
-  const waits: Wait[] = [];
-  for (let id = from; id !== null; ) {
-    const step = graph.steps.find((s) => s.id === id);
-    if (step?.type === 'EMAIL') {
-      if (!waits.length) throw conflict('email_already_due', 'This email is already due, so it goes out as soon as it can');
-      return { waits, email: step };
-    }
-    if (step?.type === 'CHECK' || step?.type === 'ADD_TAG')
-      throw conflict('next_email_unclear', 'A check or a tag comes before the next email, so it can’t be sent early', { stepId: step.id });
-    if (step?.type !== 'WAIT') break;
-    waits.push(step);
-    id = step.next;
-  }
-  throw conflict('no_next_email', 'No more emails are planned for this reader');
+  const next = inspectNextStep(graph, from);
+  const first = next.tags[0] ?? (next.kind === 'check' ? next.step : null);
+  if (first)
+    throw conflict('next_email_unclear', 'A check or a tag comes before the next email, so it can’t be sent early', {
+      stepId: first.id,
+    });
+  if (next.kind !== 'email') throw conflict('no_next_email', 'No more emails are planned for this reader');
+  if (!next.waits.length)
+    throw conflict('email_already_due', 'This email is already due, so it goes out as soon as it can');
+  return { waits: next.waits, email: next.step };
 }
