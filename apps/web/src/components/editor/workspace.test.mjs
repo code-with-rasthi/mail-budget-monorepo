@@ -347,10 +347,13 @@ test("Website archive restores owned changes and preserves the active website on
   assert.equal(memory.get(WEBSITE_COPIES_KEY), "broken");
   assert.equal(activated, false);
 });
+import { readFileSync as readSource } from "node:fs";
+import postcss from "postcss";
 import {
   canvasDropAxis,
   canvasHandlePosition,
   canvasInsertionIndex,
+  clickedWidgetPlace,
   layerIndex,
   planElementDrop,
   planLayerDrop,
@@ -372,6 +375,38 @@ test("Canvas insertions respect column allowlists and reject unknown or stale de
     ["Text", ROOT_ZONE, 100],
   ])
     assert.equal(planElementDrop(data, dragConfig, type, zone, index), null);
+});
+
+test("a clicked widget goes after the selected block, and never below the page footer", () => {
+  const part = (part) => ({ type: "SitePart", props: { id: part, part } });
+  const text = (id) => ({ type: "Text", props: { id } });
+  const page = [part("header"), text("a"), text("b"), part("footer")];
+  assert.deepEqual(clickedWidgetPlace(page), { zone: ROOT_ZONE, index: 3 });
+  assert.deepEqual(clickedWidgetPlace(page, { zone: ROOT_ZONE, index: 1 }), { zone: ROOT_ZONE, index: 2 });
+  assert.deepEqual(clickedWidgetPlace(page, { zone: ROOT_ZONE, index: 3 }), { zone: ROOT_ZONE, index: 3 });
+  assert.deepEqual(clickedWidgetPlace(page, { zone: "box:content", index: 3 }), { zone: "box:content", index: 4 });
+  // No footer on this page, and nothing at all on this one.
+  assert.deepEqual(clickedWidgetPlace(page.slice(0, 3)), { zone: ROOT_ZONE, index: 3 });
+  assert.deepEqual(clickedWidgetPlace([]), { zone: ROOT_ZONE, index: 0 });
+});
+
+test("both editors share one block menu, and one place for the canvas buttons", () => {
+  const source = (path) => readSource(new URL(path, import.meta.url), "utf8");
+  const post = source("../../content/newsletter-workspace.tsx");
+  for (const editor of [source("./editor-shell.tsx"), post]) {
+    assert.match(editor, /<BlockActions/);
+    assert.doesNotMatch(editor, /[↑↓]/);
+  }
+  // Web and Email take the same frame, so changing the view moves nothing.
+  assert.match(post, /\$\{shell\.emailShell\}/);
+  assert.match(post, /footer=\{viewSwitch\}/);
+  assert.doesNotMatch(post, /workspaceFooter/);
+});
+
+test("a widget name only breaks between words", () => {
+  postcss.parse(readSource(new URL("./editor-shell.module.css", import.meta.url), "utf8"))
+    .walkRules(/\.elementCard/, (rule) => rule.walkDecls(/^(overflow-wrap|word-break|hyphens)$/, (decl) =>
+      assert.fail(`${rule.selector} { ${decl} }`)));
 });
 
 test("stacked post blocks use pointer height even when CSS reports the default flex direction", () => {

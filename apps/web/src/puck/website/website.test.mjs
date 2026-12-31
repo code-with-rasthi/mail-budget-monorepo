@@ -10,7 +10,7 @@ import { pageMetadataText, pageSeo, sharingImageUrl } from "./page-seo.ts";
 import { deviceOverrides } from "../shared/responsive-style.ts";
 import { renderBody, renderDivider } from "../../content/render.ts";
 import { dividerPaint } from "../shared/divider.ts";
-import { WEBSITE_BLOCKS, websiteStyle } from "./model.ts";
+import { offeredWebsiteBlocks, WEBSITE_BLOCKS, websiteStyle } from "./model.ts";
 import { articleCardByline } from "./queries.ts";
 import { templateWebImage, websitePhotoLoading } from "../../lib/template-images.ts";
 import { archivePage as gridArchivePage } from "./archive.ts";
@@ -1869,6 +1869,17 @@ test("inspector profiles distinguish widgets sharing the same editor icon", () =
   for (const key of ["background", "padding", "direction", "position", "typography"])
     assert.equal(controls("SitePart").has(key), false, `shared placement: ${key}`);
   assert.equal(controls("toString").size, 0);
+});
+
+test("article widgets are only offered while the article layout is edited", () => {
+  const offered = (target) => offeredWebsiteBlocks(WEBSITE_BLOCKS, target).map(({ type }) => type);
+  const article = [
+    "ArticleBreadcrumbs", "ArticleExcerpt", "ArticleAuthors", "ArticleShare", "ArticleByline",
+    "ArticleTitle", "ArticleMeta", "ArticleCover", "ArticleBody",
+  ];
+  assert.deepEqual(offered("article-template"), WEBSITE_BLOCKS.map(({ type }) => type));
+  for (const target of ["page:home", "part:header", "part:footer", "my-account", "sign-in-modal"])
+    assert.deepEqual(offered(target), WEBSITE_BLOCKS.map(({ type }) => type).filter((type) => !article.includes(type)));
 });
 
 test("website dividers keep their palette colors, independent line overrides and inside padding on reload", () => {

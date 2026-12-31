@@ -1,8 +1,17 @@
 import type { ComponentData, Config, Data, PuckAction } from "@puckeditor/core";
 
 import { newsletterColumnSlots } from "../../content/columns.ts";
+import { pageSectionIndex } from "../../puck/website/section-library.ts";
 
 export const ROOT_ZONE = "root:default-zone";
+
+/** After the selected block, or at the end of the page when nothing or the footer is selected. */
+export function clickedWidgetPlace(content: ComponentData[], selected?: { zone: string; index: number } | null) {
+  const block = selected?.zone === ROOT_ZONE ? content[selected.index] : undefined;
+  if (selected && !(block?.type === "SitePart" && block.props.part === "footer"))
+    return { zone: selected.zone, index: selected.index + 1 };
+  return { zone: ROOT_ZONE, index: pageSectionIndex(content, content.length) };
+}
 
 export function planElementDrop(
   data: Data,

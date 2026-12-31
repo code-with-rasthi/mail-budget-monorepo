@@ -910,7 +910,7 @@ body:has(.shell) {
   border-radius: 50%;
 }
 .libraryPanel {
-  padding: 15px 12px;
+  padding: 15px 10px;
 }
 .libraryHeading {
   margin-bottom: 16px;
@@ -1043,8 +1043,9 @@ body:has(.shell) {
 }
 .elementGrid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  /* A card is at least as wide as the longest word in a name, so a narrow panel shows two in a row. */
+  grid-template-columns: repeat(auto-fill, minmax(68px, 1fr));
+  gap: 4px;
 }
 .elementCard {
   touch-action: none;
@@ -1056,17 +1057,18 @@ body:has(.shell) {
   flex-direction: column;
   justify-content: center;
   gap: 8px;
+  padding: 4px 3px;
   border: 1px solid #e9eaf0;
   border-radius: 6px;
   background: #fff;
-  font-size: 10px !important;
+  font-size: 11px !important;
 }
 .elementCard svg {
   color: #8b96af;
 }
 .elementCard strong {
-  max-width: 100%;
-  overflow-wrap: anywhere;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
   text-align: center;
   font-weight: 500;
 }
@@ -1553,7 +1555,7 @@ body:has(.shell) {
   box-shadow: 0 6px 20px #1c2d4520;
 }
 .inspectorActionPopup .blockActions { display: grid; padding: 0; border: 0; gap: 3px; }
-.inspectorActionPopup .blockActions button { width: 100%; text-align: left; min-height: 30px; padding: 5px 8px; background: transparent; }
+.inspectorActionPopup .blockActions button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 5px 8px; background: transparent; }
 .inspectorActionPopup .blockActions button:hover:enabled { background: #f1f1f1; }
 .inspectorSegments {
   display: flex;
@@ -2614,16 +2616,10 @@ button.dialogClose:hover:enabled {
 .emailShell .libraryPanel {
   padding: 11px 10px 3px;
 }
-.emailShell .elementGrid {
-  gap: 5px;
-}
 .emailShell .elementCard {
   min-height: 64px;
-  padding: 4px 2px;
   gap: 5px;
   background: #f8f8fa;
-  overflow-wrap: anywhere;
-  line-height: 1.2;
 }
 .emailShell .elementCard:hover:enabled {
   border-color: #f8a58b;
@@ -2795,7 +2791,6 @@ button.dialogClose:hover:enabled {
   gap: 5px;
   overflow-x: auto;
   padding: 8px 2px 5px;
-  scrollbar-width: thin;
 }
 .sectionFilters button {
   flex: none;
@@ -3002,6 +2997,14 @@ button.dialogClose:hover:enabled {
     text-overflow: ellipsis;
   }
 }
+@media (max-width: 900px) {
+  :is(.websiteShell, .emailShell) .canvasTools {
+    justify-content: center;
+    flex-wrap: wrap;
+    width: max-content;
+  }
+  :is(.websiteShell, .emailShell) .liveCanvasArea { padding-bottom: 120px; scroll-padding-bottom: 120px; }
+}
 @media (max-width: 760px) {
   .websiteShell,
   .websiteShell.panelCollapsed {
@@ -3029,12 +3032,6 @@ button.dialogClose:hover:enabled {
   :is(.websiteShell, .emailShell).panelCollapsed .liveCanvasArea {
     padding-top: 16px;
   }
-  :is(.websiteShell, .emailShell) .canvasTools {
-    justify-content: center;
-    flex-wrap: wrap;
-    width: max-content;
-  }
-  :is(.websiteShell, .emailShell) .liveCanvasArea { padding-bottom: 120px; scroll-padding-bottom: 120px; }
 }
 @media (hover: none) {
   .sectionTemplatePreview {

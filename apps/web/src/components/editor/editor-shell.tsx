@@ -18,6 +18,7 @@ import {
 } from "@puckeditor/core";
 import {
   websiteConfigWithDefaults,
+  offeredWebsiteBlocks,
   WEBSITE_BLOCKS,
 } from "@/puck/website/config";
 import { DEFAULT_WEBSITE_TEMPLATE, websiteTemplates } from "@/puck/website/templates/registry";
@@ -62,7 +63,8 @@ import { saveSiteAppearance, siteAppearance } from "@/puck/website/site-appearan
 import { EditorSidebar, NavigationRail, PhonePanelBar } from "./editor-sidebar";
 import { useEditorPanels } from "./phone-panels";
 import { EditorDragProvider } from "./editor-drag";
-import { planElementDrop } from "./layer-drop";
+import { BlockActions } from "./inspector-section";
+import { clickedWidgetPlace, planElementDrop } from "./layer-drop";
 import {
   WEBSITE_WIDTHS,
   type WebsiteDevice,
@@ -532,6 +534,7 @@ function EditorInterface({
     id?: string;
   } | null>(null);
   const blocks = email ? NEWSLETTER_BLOCKS : editingModal ? websiteBlocks.filter(({ type }) => !!api.config.components[type]) : websiteBlocks;
+  const offeredBlocks = email ? blocks : offeredWebsiteBlocks(blocks, websiteTarget);
   const design = websiteTemplates.get(workspace.templateId);
   const template = email
     ? templates.newsletter
@@ -666,13 +669,8 @@ function EditorInterface({
     });
   }
   function insertBlock(type: string) {
-    if (!blocks.some((block) => block.type === type)) return;
-    const footerIndex = accountPage
-      ? appState.data.content.findIndex((item) => item.type === "SitePart" && item.props.part === "footer")
-      : -1;
-    let destination = selector
-      ? { zone: selector.zone, index: selector.index + 1 }
-      : { zone: "root:default-zone", index: footerIndex < 0 ? appState.data.content.length : footerIndex };
+    if (!offeredBlocks.some((block) => block.type === type)) return;
+    let destination = clickedWidgetPlace(appState.data.content, selector);
     const slots =
       selectedItem?.type === "Carousel" &&
       selectedItem.props.source !== "custom"
@@ -1024,7 +1022,7 @@ function EditorInterface({
                 savedCopies={savedCopies}
                 currentWebsiteId={workspace.instanceId}
                 currentWebsiteName={workspace.websiteName}
-                blocks={blocks}
+                blocks={offeredBlocks}
                 onSignInModal={!email ? () => {
                   if (editingModal) dispatch({ type: "setUi", ui: { itemSelector: null }, recordHistory: false });
                   else onTarget(SIGN_IN_MODAL, captureEditorSession(api));
@@ -1408,46 +1406,12 @@ function EditorInterface({
                   ) : undefined
                 }
                 actions={!signInForm && !accountPanel && (
-                  <div
-                    className={styles.blockActions}
-                    aria-label="Selected block actions"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => moveBlock(-1)}
-                      disabled={!selector || selector.index === 0}
-                      title="Move up"
-                      aria-label="Move block up"
-                    >
-                      ↑
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => moveBlock(1)}
-                      disabled={
-                        !selector || selector.index === siblings.length - 1
-                      }
-                      title="Move down"
-                      aria-label="Move block down"
-                    >
-                      ↓
-                    </button>
-                    <button
-                      type="button"
-                      onClick={duplicateBlock}
-                      aria-label="Duplicate block"
-                    >
-                      Duplicate
-                    </button>
-                    <button
-                      type="button"
-                      onClick={deleteBlock}
-                      className={styles.deleteBlock}
-                      aria-label="Delete block"
-                    >
-                      Delete
-                    </button>
-                  </div>
+                  <BlockActions
+                    onMoveUp={selector && selector.index > 0 ? () => moveBlock(-1) : undefined}
+                    onMoveDown={selector && selector.index < siblings.length - 1 ? () => moveBlock(1) : undefined}
+                    onDuplicate={duplicateBlock}
+                    onDelete={deleteBlock}
+                  />
                 )}
               />
             ) : !email ? (

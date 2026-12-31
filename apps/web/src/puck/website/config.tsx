@@ -63,7 +63,7 @@ import { teamCarousel } from "./team-carousel";
 import { WebsiteLink } from "./website-link";
 import { WebsitePageFrame } from "./page-frame";
 import { resolveSiteBlockStyle, resolveSitePaint } from "./site-appearance";
-export { WEBSITE_BLOCKS, websiteStyle } from "./model";
+export { offeredWebsiteBlocks, WEBSITE_BLOCKS, websiteStyle } from "./model";
 export type { WebsiteProps, WebsiteBlockType } from "./model";
 export const safeLink = safeWebsiteLink;
 export function safeImage(url: string) {

@@ -118,7 +118,7 @@ import { EditorIcon, type IconName } from "../components/editor/editor-icon";
 import { ColorField, Disclosure, StyleInspector } from "../components/editor/style-inspector";
 import { EmailButtonMargin } from "../components/editor/email-button-margin";
 import { InspectorGroup, PaletteColors } from "../components/editor/site-appearance-controls";
-import { InspectorHeader } from "../components/editor/inspector-section";
+import { BlockActions, InspectorHeader } from "../components/editor/inspector-section";
 import { FontField, fontsInDocument, UsedFontsContext } from "../components/editor/font-picker";
 import { LinkSiteContext } from "../components/editor/link-picker";
 import { defaultEmailPalette, EMAIL_FONTS, isEmailFont, readEmailAppearance } from "../puck/newsletter/email-appearance";
@@ -1617,66 +1617,17 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
     if (item) revealBlock(item.props.id);
   }
   const isBodyMarker = selectedItem?.type === "EmailArticleBody";
+  const moveSelected = ({ index, zone }: { index: number; zone: string }, by: 1 | -1) =>
+    dispatch({ type: "reorder", sourceIndex: index, destinationIndex: index + by, destinationZone: zone });
   const actions = (
-    <div className={shell.blockActions} aria-label="Selected block actions">
-      <button
-        disabled={!props.writable || !selector || selector.index === 0}
-        aria-label="Move block up"
-        onClick={() =>
-          selector &&
-          dispatch({
-            type: "reorder",
-            sourceIndex: selector.index,
-            destinationIndex: selector.index - 1,
-            destinationZone: selector.zone,
-          })
-        }
-      >
-        ↑
-      </button>
-      <button
-        disabled={!props.writable || !selector || selector.index === siblings.length - 1}
-        aria-label="Move block down"
-        onClick={() =>
-          selector &&
-          dispatch({
-            type: "reorder",
-            sourceIndex: selector.index,
-            destinationIndex: selector.index + 1,
-            destinationZone: selector.zone,
-          })
-        }
-      >
-        ↓
-      </button>
-      <button
-        disabled={!props.writable || isBodyMarker}
-        onClick={() =>
-          selector &&
-          dispatch({
-            type: "duplicate",
-            sourceZone: selector.zone,
-            sourceIndex: selector.index,
-          })
-        }
-      >
-        Duplicate
-      </button>
-      <button
-        disabled={!props.writable || isBodyMarker}
-        className={shell.deleteAction}
-        onClick={() =>
-          selector &&
-          dispatch({
-            type: "remove",
-            zone: selector.zone,
-            index: selector.index,
-          })
-        }
-      >
-        Delete
-      </button>
-    </div>
+    <BlockActions
+      onMoveUp={props.writable && selector && selector.index > 0 ? () => moveSelected(selector, -1) : undefined}
+      onMoveDown={props.writable && selector && selector.index < siblings.length - 1 ? () => moveSelected(selector, 1) : undefined}
+      onDuplicate={props.writable && selector && !isBodyMarker
+        ? () => dispatch({ type: "duplicate", sourceZone: selector.zone, sourceIndex: selector.index }) : undefined}
+      onDelete={props.writable && selector && !isBodyMarker
+        ? () => dispatch({ type: "remove", zone: selector.zone, index: selector.index }) : undefined}
+    />
   );
   const columnPicker =
     selectedItem && ["BodyColumns", "EmailColumns"].includes(selectedItem.type) ? (
@@ -1810,12 +1761,12 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
   const saved = /\bsaved\b/i.test(props.saveLabel) && !props.error && !/^not /i.test(props.saveLabel);
   const saveStatus = (
     <span className={shell.workspaceStatus} data-saved={saved || undefined} title={props.saveLabel} role="status">
-      {!web && saved ? <EditorIcon name="cloud-check" size={15} /> : <span className={shell.previewDot} />}
-      <span>{!web && saved ? "Saved" : props.saveLabel}</span>
+      {saved ? <EditorIcon name="cloud-check" size={15} /> : <span className={shell.previewDot} />}
+      <span>{saved ? "Saved" : props.saveLabel}</span>
     </span>
   );
   const viewSwitch = !props.welcome && (
-    <div className={web ? styles.paneSwitch : styles.railViews} role="group" aria-label="Post view">
+    <div className={styles.railViews} role="group" aria-label="Post view">
       {(["web", "email"] as const).map((view) => (
         <button type="button" key={view} aria-pressed={props.view === view}
           onClick={() => {
@@ -1828,7 +1779,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
             if (view === "email" && canvasDevice === "tablet") setCanvasDevice("desktop");
             props.onView(view);
           }}>
-          {!web && <EditorIcon name={view === "email" ? "mail" : "globe"} size={17} />}
+          <EditorIcon name={view === "email" ? "mail" : "globe"} size={17} />
           {view === "email" ? "Email" : "Web"}
         </button>
       ))}
@@ -1882,7 +1833,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
       emptyBody,
     }}>
         <div
-          className={`${shell.shell} ${styles.newsletterShell} ${!web ? shell.emailShell : ""} ${!panels.phone && !panels.open.side ? shell.panelCollapsed : ""}`}
+          className={`${shell.shell} ${styles.newsletterShell} ${shell.emailShell} ${!panels.phone && !panels.open.side ? shell.panelCollapsed : ""}`}
           data-phone-panel={panels.phonePanel}
         >
           <Link
@@ -2006,7 +1957,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
           <NavigationRail
             emailOnly={!!props.welcome}
             newsletter={!web}
-            footer={!web ? viewSwitch : undefined}
+            footer={viewSwitch}
             tab={tab}
             panels={panels}
             onTab={(next) => {
@@ -2208,7 +2159,6 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
               </div>
             )}
             <div className={shell.workspaceTop}>
-              {web && viewSwitch}
               <div className={shell.canvasTools} role="group" aria-label="Canvas controls">
                 <div className={shell.historyControls}>
                   <button
@@ -2236,12 +2186,12 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                   >
                     <EditorIcon name="desktop" size={14} />
                   </button>
-                  {web && (
-                    <button aria-label="Tablet canvas" aria-pressed={canvasDevice === "tablet"}
-                      onClick={() => setCanvasDevice("tablet")}>
-                      <EditorIcon name="tablet" size={14} />
-                    </button>
-                  )}
+                  {/* Switched off for emails, so the buttons stay in the same place in both views. */}
+                  <button aria-label="Tablet canvas" aria-pressed={canvasDevice === "tablet"} disabled={!web}
+                    title={web ? undefined : "Only for the web view"}
+                    onClick={() => setCanvasDevice("tablet")}>
+                    <EditorIcon name="tablet" size={14} />
+                  </button>
                   <button
                     aria-label="Phone canvas"
                     aria-pressed={phone}
@@ -2250,18 +2200,14 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                     <EditorIcon name="phone" size={14} />
                   </button>
                 </div>
-                {!web && (
-                  <>
-                    <div className={shell.zoomStep}>
-                      <button type="button" aria-label="Zoom out" disabled={zoom === "75%"}
-                        onClick={() => setZoom(`${Number.parseInt(zoom) - 25}%`)}><EditorIcon name="minus" size={14} /></button>
-                      {zoomControl}
-                      <button type="button" aria-label="Zoom in" disabled={zoom === "125%"}
-                        onClick={() => setZoom(`${Number.parseInt(zoom) + 25}%`)}><EditorIcon name="plus" size={14} /></button>
-                    </div>
-                    {saveStatus}
-                  </>
-                )}
+                <div className={shell.zoomStep}>
+                  <button type="button" aria-label="Zoom out" disabled={zoom === "75%"}
+                    onClick={() => setZoom(`${Number.parseInt(zoom) - 25}%`)}><EditorIcon name="minus" size={14} /></button>
+                  {zoomControl}
+                  <button type="button" aria-label="Zoom in" disabled={zoom === "125%"}
+                    onClick={() => setZoom(`${Number.parseInt(zoom) + 25}%`)}><EditorIcon name="plus" size={14} /></button>
+                </div>
+                {saveStatus}
               </div>
             </div>
             {selectedItem && activeDrag?.canDrag(selectedItem.props.id) && (
@@ -2300,11 +2246,6 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                 )}
               </div>
             </div>
-            {web && <footer className={shell.workspaceFooter}>
-              {saveStatus}
-              <span className={shell.workspaceFooterPage}>{props.template ? "Template draft" : "Post draft"}</span>
-              {zoomControl}
-            </footer>}
           </main>
           {showMasthead || headerControls ? (
             <aside className={shell.inspector} aria-label="Email header settings">
