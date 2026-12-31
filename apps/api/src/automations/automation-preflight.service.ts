@@ -9,6 +9,7 @@ import type { PreflightInput } from './automation-drafts.schemas.js';
 import { AutomationDraftsService, requireRevision } from './automation-drafts.service.js';
 import { AutomationEmailChecksService } from './automation-email-checks.service.js';
 import type { Provenance } from './automation-email-sources.service.js';
+import { checksWelcomeConflict, previewLiveChanges, requirePublishState } from './automation-live-changes.js';
 import { AutomationReadinessService, renderInputs } from './automation-readiness.service.js';
 import { AUTOMATIONS_CLOCK } from './automations.service.js';
 import type { StepLink } from './workflow-links.service.js';
@@ -31,11 +32,11 @@ function isSerializationFailure(err: unknown): boolean {
  * Email steps that a reader who isn't known to pay can reach. Someone is known to pay when
  * paying started the automation, or right after a check for it; after a wait it may have ended.
  */
-export function stepsForFreeReaders(graph: WorkflowGraph): Set<string> {
+export function stepsForFreeReaders(graph: WorkflowGraph, startsPaid = graph.trigger.type === 'STARTS_PAYING'): Set<string> {
   const byId = new Map(graph.steps.map((step) => [step.id, step]));
   const found = new Set<string>();
   const seen = new Set<string>();
-  const todo: [string | null, boolean][] = [[graph.first, graph.trigger.type === 'STARTS_PAYING']];
+  const todo: [string | null, boolean][] = [[graph.first, startsPaid]];
   while (todo.length) {
     const [id, paid] = todo.pop()!;
     const step = id && byId.get(id);
@@ -50,6 +51,22 @@ export function stepsForFreeReaders(graph: WorkflowGraph): Set<string> {
     }
   }
   return found;
+}
+
+export function paidContentWarnings(
+  graph: WorkflowGraph,
+  emails: { stepId: string; source: Prisma.JsonValue }[],
+  startsPaid?: boolean,
+): WorkflowIssue[] {
+  const forFree = stepsForFreeReaders(graph, startsPaid);
+  return emails
+    .filter(({ stepId, source }) => {
+      const { variant, paidPost } = (source ?? {}) as Partial<Provenance>;
+      return variant === 'FULL' && paidPost && forFree.has(stepId);
+    })
+    .map(({ stepId }) =>
+      workflowIssue('paid_content_for_free_readers', 'This email was copied from a paid post and can reach readers who don’t pay', stepId),
+    );
 }
 
 /**
@@ -69,22 +86,12 @@ export class AutomationPreflightService {
   async preflight(m: Membership, automationId: string, input: PreflightInput) {
     const { publicationId } = m;
     const { row, graph, emails } = await this.drafts.forPreflight(publicationId, automationId, input.expectedRevision);
-    if (input.intent !== 'ACTIVATE')
-      throw apiError(422, 'intent_unavailable', 'Changing an automation that is on is not available yet');
-    if (row.state === 'ON') throw apiError(409, 'already_on', 'This automation is already on');
+    requirePublishState(row.state, input.intent === 'PUBLISH_CHANGES');
 
     // The slow part, outside any transaction. Email revisions never change.
     const rendered = await renderInputs(this.prisma, publicationId);
     const content = await this.emails.check(graph, emails.map((email) => email.id), rendered);
-    const forFree = stepsForFreeReaders(graph);
-    const warnings = emails
-      .filter(({ stepId, source }) => {
-        const { variant, paidPost } = (source ?? {}) as Partial<Provenance>;
-        return variant === 'FULL' && paidPost && forFree.has(stepId);
-      })
-      .map(({ stepId }) =>
-        workflowIssue('paid_content_for_free_readers', 'This email was copied from a paid post and can reach readers who don’t pay', stepId),
-      );
+    const warnings = paidContentWarnings(graph, emails);
 
     // Skip locked confirmations so cleanup never deletes one an activation is validating.
     await this.prisma.$executeRaw`
@@ -133,25 +140,34 @@ export class AutomationPreflightService {
       async (tx) => {
         const row = await tx.automation.findFirst({
           where: { id: automationId, publicationId, deletedAt: null },
-          select: { revision: true, state: true, liveVersionId: true },
+          select: { revision: true, state: true, liveVersionId: true, liveVersion: { select: { graph: true } } },
         });
         if (!row) throw apiError(404, 'automation_not_found', 'Automation not found');
         requireRevision(row, expectedRevision, 'Load it again to check it.'); // changed during the checks
-        if (row.state === 'ON') throw apiError(409, 'already_on', 'This automation is already on');
+        const changes = intent === 'PUBLISH_CHANGES';
+        requirePublishState(row.state, changes);
 
         if ((await renderInputs(tx, publicationId)).digest !== renderDigest)
           throw stale('Your publication’s name, logo or address changed during the check. Check the automation again.');
         const live = await this.readiness.check(tx, publicationId, graph, content.links);
         const issues = [...validatePublishWorkflow(graph).issues, ...live.issues, ...content.issues];
+        const liveGraph = changes && row.liveVersion ? row.liveVersion.graph as unknown as WorkflowGraph : null;
+        const changeScopes = liveGraph
+          ? await previewLiveChanges(tx, { publicationId, automationId }, liveGraph, graph)
+          : undefined;
+        if (changes && !changeScopes?.NEW_ONLY.available)
+          issues.push(workflowIssue('no_unpublished_changes', 'Save a change before publishing'));
 
         const checkedAt = this.now();
         const since = lookbackStart(checkedAt);
         const { welcomeEnabled, welcomeRevision, queued, recent } = await audienceSnapshot(
-          tx, publicationId, graph, since, checkedAt, { queued: true, recent: true },
+          tx, publicationId, graph, since, checkedAt,
+          { queued: checksWelcomeConflict(liveGraph, graph), recent: !changes, automationId },
         );
         const signup = graph.trigger.type === 'SIGNUP';
         const otherSignup = signup ? await activeSignupAutomations(tx, publicationId, automationId) : null;
-        const estimate = recent
+        const segmentId = graph.audience.type === 'SEGMENT' ? graph.audience.segmentId : null;
+        const estimate = signup && (graph.audience.type === 'EVERYONE' || segmentId)
           ? await estimatedMonthlySignups(tx, publicationId, graph.audience.type === 'SEGMENT' ? graph.audience.segmentId : null, checkedAt)
           : { value: null, unavailableReason: signup ? ('audience_incomplete' as const) : ('not_a_signup_automation' as const) };
 
@@ -164,6 +180,7 @@ export class AutomationPreflightService {
                 queuedCount: queued?.count, queuedDigest: queued?.digest,
                 otherSignupDigest: otherSignup?.digest ?? null,
                 renderDigest,
+                changeScopes,
                 eligibleCount: recent?.eligible, alreadyWelcomedCount: recent?.alreadyWelcomed, eligibleDigest: recent?.digest,
                 lookbackStart: since, checkedAt,
                 expiresAt: new Date(checkedAt.getTime() + CONFIRMATION_MINUTES * MINUTE_MS),
@@ -175,6 +192,7 @@ export class AutomationPreflightService {
           issues,
           emailCount: deriveWorkflowSchedule(graph).emailCount,
           linkChecks: live.linkChecks,
+          ...(changeScopes && { changeScopes }),
           affectedReaders: {
             future: 0,
             last30Days: recent?.eligible ?? null,

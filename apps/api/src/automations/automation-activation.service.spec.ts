@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AutomationActivationService, triggerResourceIdOf } from './automation-activation.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import type { AutomationDraftsService } from './automation-drafts.service.js';
+import type { AutomationEmailChecksService } from './automation-email-checks.service.js';
 import type { AutomationReadinessService } from './automation-readiness.service.js';
 
 describe('AutomationActivationService (unit)', () => {
@@ -12,6 +13,7 @@ describe('AutomationActivationService (unit)', () => {
       prisma,
       {} as AutomationDraftsService,
       {} as AutomationReadinessService,
+      {} as AutomationEmailChecksService,
       () => new Date('2026-01-01T00:00:00Z'),
     );
 
@@ -24,6 +26,19 @@ describe('AutomationActivationService (unit)', () => {
           expectedRevision: 1,
           confirmationId: '01900000-0000-7000-8000-000000000004',
           audience: 'FUTURE',
+        },
+      ),
+    ).rejects.toMatchObject({ response: { code: 'forbidden' } });
+    await expect(
+      service.repairForm(
+        { publicationId: '01900000-0000-7000-8000-000000000001', userId: '01900000-0000-7000-8000-000000000002', role: 'WRITER' },
+        '01900000-0000-7000-8000-000000000003',
+        'key-2',
+        {
+          expectedRevision: 1,
+          formId: '01900000-0000-7000-8000-000000000005',
+          emailFieldId: 'f_email',
+          consentFieldId: 'f_consent',
         },
       ),
     ).rejects.toMatchObject({ response: { code: 'forbidden' } });

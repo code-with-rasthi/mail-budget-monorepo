@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, Headers, HttpCode, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Headers, HttpCode, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import {
   CurrentMembership,
@@ -15,6 +15,7 @@ import {
   createAutomationSchema,
   listAutomationsSchema,
   preflightSchema,
+  publishAutomationChangesSchema,
   renameAutomationSchema,
   saveDraftSchema,
   saveEmailSchema,
@@ -23,13 +24,33 @@ import {
   type CopyEmailInput,
   type CreateAutomationInput,
   type PreflightInput,
+  type PublishAutomationChangesInput,
   type RenameAutomationInput,
   type SaveDraftInput,
   type SaveEmailInput,
 } from './automation-drafts.schemas.js';
 import { AutomationActivationService } from './automation-activation.service.js';
 import { AutomationDraftsService } from './automation-drafts.service.js';
+import { repairFormSchema, type RepairFormInput } from './automation-form-repair.js';
+import {
+  turnOffAutomationSchema,
+  undoAutomationSchema,
+  type TurnOffAutomationInput,
+  type UndoAutomationInput,
+} from './automation-lifecycle.schemas.js';
+import { AutomationLifecycleService } from './automation-lifecycle.service.js';
 import { AutomationPreflightService } from './automation-preflight.service.js';
+import {
+  addReadersSchema,
+  previewReadersSchema,
+  sendNextSchema,
+  type AddReadersInput,
+  type PreviewReadersInput,
+  type SendNextInput,
+} from './automation-readers.schemas.js';
+import { AutomationReadersService } from './automation-readers.service.js';
+import { testAutomationSchema, type TestAutomationInput } from './automation-tests.schemas.js';
+import { AutomationTestsService } from './automation-tests.service.js';
 import { AutomationsService } from './automations.service.js';
 import { optionsQuerySchema, stepIdSchema, type OptionsQuery } from './workflow.schemas.js';
 
@@ -41,13 +62,16 @@ export class AutomationsController {
     private readonly drafts: AutomationDraftsService,
     private readonly preflights: AutomationPreflightService,
     private readonly activation: AutomationActivationService,
+    private readonly lifecycle: AutomationLifecycleService,
+    private readonly readers: AutomationReadersService,
+    private readonly tests: AutomationTestsService,
   ) {}
 
   @Get()
   @RequirePermission('analytics.read')
   @Header('Cache-Control', 'private, no-store')
   list(@CurrentMembership() m: Membership, @Query({ schema: listAutomationsSchema }) query: PageQuery) {
-    return this.drafts.list(m.publicationId, query);
+    return this.drafts.list(m.publicationId, query, m.userId);
   }
 
   @Post()
@@ -77,7 +101,7 @@ export class AutomationsController {
   @Get(':automationId')
   @Header('Cache-Control', 'private, no-store')
   get(@CurrentMembership() m: Membership, @Param('automationId', { schema: uuidParam }) id: string) {
-    return this.drafts.get(m.publicationId, id);
+    return this.drafts.get(m.publicationId, id, m.userId);
   }
 
   @Patch(':automationId')
@@ -109,6 +133,28 @@ export class AutomationsController {
     return this.preflights.preflight(m, id, body);
   }
 
+  @Post(':automationId/tests')
+  @HttpCode(202)
+  @LimitPerUser(5)
+  startTest(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body({ schema: testAutomationSchema }) body: TestAutomationInput,
+  ) {
+    return this.tests.start(m, id, key, body);
+  }
+
+  @Get(':automationId/tests/:runId')
+  @Header('Cache-Control', 'private, no-store')
+  getTest(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Param('runId', { schema: uuidParam }) runId: string,
+  ) {
+    return this.tests.get(m, id, runId);
+  }
+
   @Post(':automationId/activate')
   async activate(
     @CurrentMembership() m: Membership,
@@ -120,6 +166,110 @@ export class AutomationsController {
     const result = await this.activation.activate(m, id, key, body);
     res.status(result.batchId ? 202 : 200);
     return result;
+  }
+
+  @Post(':automationId/changes')
+  @RequirePermission('publication.update')
+  @HttpCode(200)
+  publishChanges(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body({ schema: publishAutomationChangesSchema }) body: PublishAutomationChangesInput,
+  ) {
+    return this.activation.publishChanges(m, id, key, body);
+  }
+
+  @Post(':automationId/turn-off')
+  @HttpCode(200)
+  turnOff(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body({ schema: turnOffAutomationSchema }) body: TurnOffAutomationInput,
+  ) {
+    return this.lifecycle.turnOff(m, id, key, body);
+  }
+
+  @Post(':automationId/repair-form')
+  @RequirePermission('publication.update')
+  @HttpCode(200)
+  repairForm(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body({ schema: repairFormSchema }) body: RepairFormInput,
+  ) {
+    return this.activation.repairForm(m, id, key, body);
+  }
+
+  @Delete(':automationId')
+  remove(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Headers('if-match') ifMatch: string | undefined,
+  ) {
+    return this.lifecycle.remove(m, id, key, ifMatch);
+  }
+
+  @Post(':automationId/undo')
+  @HttpCode(200)
+  undo(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body({ schema: undoAutomationSchema }) body: UndoAutomationInput,
+  ) {
+    return this.lifecycle.undo(m, id, key, body);
+  }
+
+  @Post(':automationId/readers/preview')
+  @RequirePermission('subscribers.manage')
+  @HttpCode(200)
+  previewReaders(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Body({ schema: previewReadersSchema }) body: PreviewReadersInput,
+  ) {
+    return this.readers.preview(m, id, body);
+  }
+
+  @Post(':automationId/readers')
+  @RequirePermission('subscribers.manage')
+  @HttpCode(202)
+  addReaders(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body({ schema: addReadersSchema }) body: AddReadersInput,
+  ) {
+    return this.readers.add(m, id, key, body);
+  }
+
+  @Post(':automationId/readers/:enrollmentId/send-next')
+  @RequirePermission('subscribers.manage')
+  @HttpCode(200)
+  sendNext(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Param('enrollmentId', { schema: uuidParam }) enrollmentId: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body({ schema: sendNextSchema }) body: SendNextInput,
+  ) {
+    return this.readers.sendNext(m, id, enrollmentId, key, body);
+  }
+
+  @Delete(':automationId/readers/:enrollmentId')
+  @RequirePermission('subscribers.manage')
+  takeOut(
+    @CurrentMembership() m: Membership,
+    @Param('automationId', { schema: uuidParam }) id: string,
+    @Param('enrollmentId', { schema: uuidParam }) enrollmentId: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Headers('if-match') ifMatch: string | undefined,
+  ) {
+    return this.readers.takeOut(m, id, enrollmentId, key, ifMatch);
   }
 
   @Get(':automationId/operations/:operationId')

@@ -15,8 +15,8 @@ import { isPaymentProblemUnresolved } from '../payments/payment-problem.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { blockedEmailsQuery } from '../subscribers/do-not-send.js';
 import { completeAutomationBatchIfDrained } from './automation-audience.js';
-import { refuted } from './automation-engagement-triggers.js';
-import { endRunsWithoutConsent } from './automation-reconciliation.js';
+import { freeOpensSince, refuted } from './automation-engagement-triggers.js';
+import { cancelOpenSteps, endRunsWithoutConsent } from './automation-reconciliation.js';
 import { lockAutomationRegistryShared } from './automation-registry-lock.js';
 import { AUTOMATIONS_CLOCK } from './automations.service.js';
 import type { WorkflowGraph } from './workflow.schemas.js';
@@ -139,12 +139,20 @@ export class AutomationAdmissionService implements OnModuleDestroy {
         SELECT d.id, row_number() OVER (PARTITION BY p.id ORDER BY d.available_at, d.id) AS turn, d.available_at
         FROM publications p
         CROSS JOIN LATERAL (
-          SELECT id, available_at FROM automation_signals
-          WHERE publication_id = p.id
-            AND status = 'PENDING'::"AutomationSignalStatus"
-            AND available_at <= ${now}
-            AND (leased_until IS NULL OR leased_until <= ${now})
-          ORDER BY available_at, id
+          SELECT s.id, s.available_at FROM automation_signals s
+          WHERE s.publication_id = p.id
+            AND s.status = 'PENDING'::"AutomationSignalStatus"
+            AND s.available_at <= ${now}
+            AND (s.leased_until IS NULL OR s.leased_until <= ${now})
+            AND NOT EXISTS (
+              SELECT 1 FROM automation_signals older
+              JOIN automation_activation_generations g ON g.id = older.generation_id
+              WHERE older.publication_id = s.publication_id AND older.automation_id = s.automation_id
+                AND older.subscriber_id = s.subscriber_id AND older.consent_epoch = s.consent_epoch
+                AND older.generation < s.generation AND older.status = 'PENDING'
+                AND g.accepts_pinned_admissions
+            )
+          ORDER BY s.available_at, s.id
           LIMIT ${SIGNALS_PER_PASS}
           FOR UPDATE SKIP LOCKED
         ) d
@@ -343,15 +351,53 @@ export class AutomationAdmissionService implements OnModuleDestroy {
     const { publicationId, automationId, versionId, generationId, generation } = entry;
     const subscriberIds = candidates.map(({ id }) => id);
 
-    // A run that lost its consent must not count as an overlap.
+    // A run that lost its consent or belongs to a permanently canceled generation must not count as an overlap.
     await endRunsWithoutConsent(tx, subscriberIds, now);
+    const staleCanceled = await tx.$queryRaw<{ id: string; reason: string; endedAt: Date }[]>`
+      SELECT e.id,
+             COALESCE(g.cancel_reason, 'generation_canceled') AS reason,
+             LEAST(COALESCE(g.canceled_at, g.closed_at, ${now}), ${now}) AS "endedAt"
+      FROM automation_enrollments e
+      JOIN automation_activation_generations g ON g.id = e.generation_id
+      WHERE e.publication_id = ${publicationId}::uuid
+        AND e.automation_id = ${automationId}::uuid
+        AND e.subscriber_id = ANY(${subscriberIds}::uuid[])
+        AND e.status = 'RUNNING'::"AutomationEnrollmentStatus"
+        AND (g.canceled OR (g.pending_cancel_until IS NOT NULL AND g.pending_cancel_until <= ${now}))
+      ORDER BY e.id
+      FOR UPDATE OF e`;
+    if (staleCanceled.length) {
+      const ids = staleCanceled.map((r) => r.id);
+      await tx.$executeRaw`
+        UPDATE automation_enrollments e
+        SET status = 'REMOVED'::"AutomationEnrollmentStatus",
+            ended_at = t.ended_at,
+            reason = t.reason,
+            current_step_id = NULL,
+            next_run_at = NULL,
+            hold_reason = NULL,
+            held_at = NULL,
+            lease_token = NULL,
+            leased_until = NULL,
+            revision = e.revision + 1,
+            updated_at = ${now}
+        FROM unnest(
+          ${ids}::uuid[],
+          ${staleCanceled.map((r) => r.reason)}::text[],
+          ${staleCanceled.map((r) => r.endedAt)}::timestamptz[]
+        ) AS t(id, reason, ended_at)
+        WHERE e.id = t.id`;
+      await cancelOpenSteps(tx, ids, now);
+    }
 
     const source = await tx.automationActivationGeneration.findUniqueOrThrow({
       where: { id: generationId },
       select: {
         openedAt: true,
         closedAt: true,
+        acceptsPinnedAdmissions: true,
         canceled: true,
+        pendingCancelUntil: true,
         version: { select: { graph: true } },
         automation: { select: { state: true, deletedAt: true, publication: { select: { deletedAt: true } } } },
       },
@@ -380,6 +426,9 @@ export class AutomationAdmissionService implements OnModuleDestroy {
       }),
       (run) => run.subscriberId,
     );
+    // Manual entry into a signup automation reserves the same signup as a signal or backfill.
+    if (entryKind === 'MANUAL_ADD' && graph.trigger.type === 'SIGNUP')
+      candidates = candidates.map((reader) => ({ ...reader, eventKey: `signup:${reader.id}` }));
     // Adding readers by hand never repeats someone, whatever the automation's own rule says.
     const once = graph.reEntry === 'ONCE' || entryKind === 'MANUAL_ADD';
 
@@ -387,9 +436,9 @@ export class AutomationAdmissionService implements OnModuleDestroy {
       ? 'publication_deleted'
       : source.automation.deletedAt
         ? 'automation_deleted'
-        : source.canceled
+        : source.canceled || source.pendingCancelUntil !== null
           ? 'generation_canceled'
-          : source.closedAt || source.automation.state !== 'ON'
+          : (source.closedAt && !source.acceptsPinnedAdmissions) || source.automation.state !== 'ON'
             ? 'generation_closed'
             : null;
     // An overlap is judged by when the event happened, so a late one gets the answer it would have
@@ -402,8 +451,11 @@ export class AutomationAdmissionService implements OnModuleDestroy {
         (!run.endedAt || reader.occurredAt < run.endedAt));
     // A signal has one reader. Recheck facts that can change while it waits.
     const [reader] = candidates;
+    const opensSince = entry.sourceKind === 'FREE_OPEN_THRESHOLD'
+      ? await freeOpensSince(tx, { publicationId, automationId, generation, openedAt: source.openedAt })
+      : source.openedAt;
     const untrue = entry.sourceKind
-      ? await refuted(tx, { subscriberId: reader.id, consentEpoch: reader.consentEpoch, occurredAt: reader.occurredAt }, graph.trigger, source.openedAt)
+      ? await refuted(tx, { subscriberId: reader.id, consentEpoch: reader.consentEpoch, occurredAt: reader.occurredAt }, graph.trigger, opensSince)
       : null;
     const context = entry.context;
     const paymentId = context && typeof context === 'object' && !Array.isArray(context) ? context.paymentId : null;
