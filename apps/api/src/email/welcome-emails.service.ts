@@ -189,8 +189,9 @@ export class WelcomeEmailsService implements OnModuleDestroy {
     await this.pacer.turn();
     // Hold the shared registry lock only across the final QUEUED -> SENDING claim, never
     // across rendering, pacing or mail provider I/O (§5 cutover invariant). Record the
-    // publication's REPLACE generations present at claim time so retry() can cancel if a
-    // new REPLACE opens while this row is in SENDING (even if legacy welcome is later re-enabled).
+    // publication's REPLACE version ids present at claim time so retry() can cancel if a
+    // new REPLACE version activates while this row is in SENDING, without falsely canceling
+    // when undo reopens the same version on a new generation.
     // If waiting on the registry lock times out or contends before claiming, release the
     // attempt back to QUEUED (never overwriting CANCELED) so the worker retries shortly later.
     let claimResult: { replacedBefore: string[] } | null;
@@ -212,10 +213,11 @@ export class WelcomeEmailsService implements OnModuleDestroy {
           });
           if (!count) return null;
           const existingReplaces = await tx.automationActivationGeneration.findMany({
-            where: { publicationId: publication.id, welcomePolicy: 'REPLACE' },
-            select: { id: true },
+            where: { publicationId: publication.id, welcomePolicy: 'REPLACE', version: { inheritedWelcomePolicy: false } },
+            select: { versionId: true },
+            distinct: ['versionId'],
           });
-          return { replacedBefore: existingReplaces.map((g) => g.id) };
+          return { replacedBefore: existingReplaces.map((g) => g.versionId) };
         },
         { maxWait: 10_000, timeout: 15_000 },
       );
@@ -334,7 +336,8 @@ export class WelcomeEmailsService implements OnModuleDestroy {
                     where: {
                       publicationId,
                       welcomePolicy: 'REPLACE',
-                      ...(replacedBefore.length ? { id: { notIn: replacedBefore } } : {}),
+                      version: { inheritedWelcomePolicy: false },
+                      ...(replacedBefore.length ? { versionId: { notIn: replacedBefore } } : {}),
                     },
                     select: { id: true },
                   })) !== null

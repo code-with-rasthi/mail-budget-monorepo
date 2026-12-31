@@ -4,7 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { Interval } from '@nestjs/schedule';
 import type { Env } from '../config/env.js';
 import { RenderError } from '../email/newsletter-renderer.js';
-import { PublicationMailService } from '../email/publication-mail.service.js';
+import { MAIL_HANDOVER_MS, PublicationMailService } from '../email/publication-mail.service.js';
 import type { Sender } from '../email/sender-domains.service.js';
 import type { ReaderMessage } from '../email/subscriber-mailer.js';
 import { Prisma, type AutomationDeliveryState } from '../generated/prisma/client.js';
@@ -14,6 +14,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { legalIssues } from './automation-email-checks.service.js';
 import { AutomationReadinessService, renderInputs } from './automation-readiness.service.js';
 import { applyUnmatched, DELIVERY_TAG } from './automation-feedback.js';
+import { resolveEmailRevisionId } from './automation-live-changes.js';
 import { checkRun, DISPATCH_DISABLED, endRun, lockReader, type Reader } from './automation-runs.js';
 import { lockAutomationRegistryShared } from './automation-registry-lock.js';
 import { errorName, sendFailure } from './automation-send-errors.js';
@@ -28,7 +29,6 @@ const MINUTE = 60 * SECOND;
 /** Longer than rendering, waiting for a turn and sending one email can take. */
 const LEASE_MS = 2 * MINUTE;
 /** After the final gate: how late the provider may be asked, and how long that may take. Together under the lease. */
-const HANDOVER_MS = 30 * SECOND;
 const TRANSPORT_MS = MINUTE;
 /** Waits between attempts, so five attempts in all, as for the welcome email. */
 const RETRY_DELAYS = [15 * SECOND, MINUTE, 5 * MINUTE, 30 * MINUTE];
@@ -62,6 +62,7 @@ type Ready = {
   kind: 'ready';
   key: string;
   revisionId: string;
+  priorHandoffRevisionId: string | null;
   versionId: string;
   next: string | null;
   reader: Reader;
@@ -236,14 +237,17 @@ export class AutomationSendingService implements OnModuleDestroy {
           SELECT due.id
           FROM publications p
           CROSS JOIN LATERAL (
-            SELECT id FROM automation_deliveries
-            WHERE publication_id = p.id
-              AND state = 'QUEUED'::"AutomationDeliveryState"
-              AND next_attempt_at <= ${now}
-              AND (leased_until IS NULL OR leased_until <= ${now})
-            ORDER BY next_attempt_at, id
+            SELECT d.id FROM automation_deliveries d
+            JOIN automation_enrollments e ON e.id = d.enrollment_id
+            JOIN automation_activation_generations g ON g.id = e.generation_id
+            WHERE d.publication_id = p.id
+              AND d.state = 'QUEUED'::"AutomationDeliveryState"
+              AND d.next_attempt_at <= ${now}
+              AND (d.leased_until IS NULL OR d.leased_until <= ${now})
+              AND (g.pending_cancel_until IS NULL OR g.pending_cancel_until <= ${now})
+            ORDER BY d.next_attempt_at, d.id
             LIMIT 1
-            FOR UPDATE SKIP LOCKED
+            FOR UPDATE OF d SKIP LOCKED
           ) due
           ORDER BY p.id > ${this.lastPublication}::uuid DESC, p.id
           LIMIT 1
@@ -297,7 +301,8 @@ export class AutomationSendingService implements OnModuleDestroy {
     });
     if (gate.kind !== 'ready') return this.stopAt(job, gate, clock());
     // Late, the reader may have left since, and a sweep may have closed the email.
-    if (clock().getTime() - claimedAt.getTime() >= HANDOVER_MS) return this.save(job, () => this.takeBack(job, clock()));
+    if (clock().getTime() - claimedAt.getTime() >= MAIL_HANDOVER_MS)
+      return this.save(job, () => this.takeBack(job, clock(), gate.priorHandoffRevisionId));
     await this.handOver(job, gate, message, clock);
   }
 
@@ -310,13 +315,13 @@ export class AutomationSendingService implements OnModuleDestroy {
     const [run] = await tx.$queryRaw<{ waiting: boolean; versionId: string; eventKey: string }[]>`
       SELECT status = 'RUNNING'::"AutomationEnrollmentStatus" AND current_step_id = ${job.stepId} AS waiting, version_id AS "versionId", event_key AS "eventKey"
       FROM automation_enrollments WHERE id = ${job.runId}::uuid FOR UPDATE`;
-    const [mine] = await tx.$queryRaw<unknown[]>`
-      SELECT 1 FROM automation_deliveries
+    const [mine] = await tx.$queryRaw<{ emailRevisionId: string | null }[]>`
+      SELECT email_revision_id AS "emailRevisionId" FROM automation_deliveries
       WHERE id = ${job.id}::uuid AND state = 'QUEUED'::"AutomationDeliveryState" AND lease_token = ${job.leaseToken}::uuid
       FOR UPDATE`;
     if (!reader || !run || !mine) return { kind: 'done' };
     if (!run.waiting) {
-      // It ended while the provider refused the email, which was then queued again.
+      // A terminal run can still have an older queued delivery to clear.
       await tx.automationDelivery.update({ where: { id: job.id }, data: { state: 'CANCELED', leaseToken: null, leasedUntil: null } });
       return { kind: 'done' };
     }
@@ -345,12 +350,24 @@ export class AutomationSendingService implements OnModuleDestroy {
     const { graph } = await tx.automationVersion.findUniqueOrThrow({ where: { id: run.versionId }, select: { graph: true } });
     const step = (graph as unknown as WorkflowGraph).steps.find(({ id }) => id === job.stepId);
     if (step?.type !== 'EMAIL' || !step.emailRevisionId) return { kind: 'fail', reason: 'email_not_found' };
+    // A confirmed refusal can put the delivery back in the queue after its first handoff.
+    const revisionId =
+      mine.emailRevisionId ??
+      (await resolveEmailRevisionId(tx, {
+        publicationId: job.publicationId,
+        automationId: job.automationId,
+        versionId: run.versionId,
+        stepId: job.stepId,
+        fallbackRevisionId: step.emailRevisionId,
+      })) ??
+      step.emailRevisionId;
     const inputs = await renderInputs(tx, job.publicationId);
     const sender = await this.mail.senderFor(job.publicationId, tx);
     return {
       kind: 'ready',
-      key: JSON.stringify([step.emailRevisionId, inputs.digest, sender, reader.email, reader.name, reader.subscribedAt]),
-      revisionId: step.emailRevisionId,
+      key: JSON.stringify([revisionId, inputs.digest, sender, reader.email, reader.name, reader.subscribedAt]),
+      revisionId,
+      priorHandoffRevisionId: mine.emailRevisionId,
       versionId: run.versionId,
       next: step.next,
       reader,
@@ -431,10 +448,9 @@ export class AutomationSendingService implements OnModuleDestroy {
   }
 
   /** Past the gate, but the provider was never asked. */
-  private async takeBack(job: Job, now: Date) {
-    const { count } = await this.prisma.automationDelivery.updateMany({
-      where: { id: job.id, leaseToken: job.leaseToken, state: 'SENDING' },
-      data: { state: 'QUEUED', attempts: job.attempts - 1, leaseToken: null, leasedUntil: null, claimedAt: null, emailRevisionId: null },
+  private async takeBack(job: Job, now: Date, priorHandoffRevisionId: string | null) {
+    const { count } = await this.requeue(job, ['SENDING'], {
+      attempts: job.attempts - 1, claimedAt: null, emailRevisionId: priorHandoffRevisionId,
     });
     if (count) return;
     // Another worker called it unknown and ended its run. At least it is known now that it wasn't sent.
@@ -447,9 +463,26 @@ export class AutomationSendingService implements OnModuleDestroy {
     const accepted = result.state === 'ACCEPTED';
     await this.prisma.$transaction(async (tx) => {
       await lockReader(tx, job);
-      const [run] = await tx.$queryRaw<{ waiting: boolean }[]>`
-        SELECT status = 'RUNNING'::"AutomationEnrollmentStatus" AND current_step_id = ${job.stepId} AS waiting
-        FROM automation_enrollments WHERE id = ${job.runId}::uuid FOR UPDATE`;
+      const [run] = await tx.$queryRaw<{
+        waiting: boolean;
+        finallyCanceled: boolean;
+        cancelReason: string | null;
+        canceledAt: Date | null;
+        closedAt: Date | null;
+        deletedAt: Date | null;
+      }[]>`
+        SELECT
+          e.status = 'RUNNING'::"AutomationEnrollmentStatus" AND e.current_step_id = ${job.stepId} AS waiting,
+          (g.canceled OR (g.pending_cancel_until IS NOT NULL AND g.pending_cancel_until <= ${now})) AS "finallyCanceled",
+          g.cancel_reason AS "cancelReason",
+          g.canceled_at AS "canceledAt",
+          g.closed_at AS "closedAt",
+          a.deleted_at AS "deletedAt"
+        FROM automation_enrollments e
+        JOIN automation_activation_generations g ON g.id = e.generation_id
+        JOIN automations a ON a.id = e.automation_id
+        WHERE e.id = ${job.runId}::uuid
+        FOR UPDATE OF e`;
       const { count } = await tx.automationDelivery.updateMany({
         where: { id: job.id, leaseToken: job.leaseToken, state: { in: from } },
         data: {
@@ -471,7 +504,11 @@ export class AutomationSendingService implements OnModuleDestroy {
       });
       await applyUnmatched(tx, job.id);
       if (!run?.waiting) return;
-      if (accepted && result.next !== null)
+      if (run.finallyCanceled) {
+        const reason = run.deletedAt ? 'automation_deleted' : (run.cancelReason ?? 'generation_canceled');
+        const cancelAt = run.canceledAt ?? run.closedAt ?? run.deletedAt ?? now;
+        await endRun(tx, job.runId, { status: 'REMOVED', reason, endedAt: cancelAt < now ? cancelAt : now }, now);
+      } else if (accepted && result.next !== null)
         await tx.automationEnrollment.update({
           where: { id: job.runId },
           data: { currentStepId: result.next, nextRunAt: now, holdReason: null, heldAt: null, attempts: 0, revision: { increment: 1 } },
@@ -484,26 +521,44 @@ export class AutomationSendingService implements OnModuleDestroy {
 
   /** Gives an email back unchanged: the server stops, or it has to be rendered again. */
   private async release(job: Job) {
-    await this.prisma.automationDelivery.updateMany({
-      where: { id: job.id, leaseToken: job.leaseToken, state: 'QUEUED' },
-      data: { attempts: job.attempts - 1, leaseToken: null, leasedUntil: null },
-    });
+    await this.requeue(job, ['QUEUED'], { attempts: job.attempts - 1 });
   }
 
   private async retry(job: Job, from: 'QUEUED' | 'SENDING', reason: string, error: string, now: Date) {
     const delay = RETRY_DELAYS[job.attempts - 1];
     if (!delay) return this.settle(job, [from], { state: 'FAILED', reason, error }, now);
-    await this.prisma.automationDelivery.updateMany({
-      where: { id: job.id, leaseToken: job.leaseToken, state: from },
+    await this.requeue(job, [from], { nextAttemptAt: new Date(now.getTime() + delay), claimedAt: null, error });
+  }
+
+  private requeue(job: Job, from: AutomationDeliveryState[], data: Prisma.AutomationDeliveryUpdateManyMutationInput) {
+    return this.prisma.$transaction(async (tx) => {
+      await lockAutomationRegistryShared(tx, job.publicationId);
+      return this.putBack(tx, job, from, data);
+    });
+  }
+
+  /** A reader may have been taken out while the provider was deciding whether to accept. */
+  private async putBack(
+    tx: Tx,
+    job: Job,
+    from: AutomationDeliveryState[],
+    data: Prisma.AutomationDeliveryUpdateManyMutationInput,
+  ) {
+    await lockReader(tx, job);
+    const [run] = await tx.$queryRaw<{ waiting: boolean }[]>`
+      SELECT status = 'RUNNING'::"AutomationEnrollmentStatus" AND current_step_id = ${job.stepId} AS waiting
+      FROM automation_enrollments WHERE id = ${job.runId}::uuid FOR UPDATE`;
+    const waiting = run?.waiting === true;
+    const { count } = await tx.automationDelivery.updateMany({
+      where: { id: job.id, leaseToken: job.leaseToken, state: { in: from } },
       data: {
-        state: 'QUEUED',
-        nextAttemptAt: new Date(now.getTime() + delay),
+        ...(waiting ? data : { claimedAt: null }),
+        state: waiting ? 'QUEUED' : 'CANCELED',
         leaseToken: null,
         leasedUntil: null,
-        claimedAt: null,
-        error,
       },
     });
+    return { count, queued: waiting && count > 0 };
   }
 
   /**
@@ -511,29 +566,38 @@ export class AutomationSendingService implements OnModuleDestroy {
    * held together and one of them is tried again after a while. An email that has been held for
    * 72 hours fails instead.
    */
-  private async hold(job: Job, reason: string, now: Date, content: { versionId: string } | null = null, error?: string): Promise<void> {
+  private async hold(job: Job, reason: string, now: Date, content: Ready | null = null, error?: string): Promise<void> {
     const expired = new Date(now.getTime() - HOLD_AT_MOST_MS);
     if (job.heldAt && job.heldAt <= expired) {
       const why = `Held for ${WORKFLOW_DEFAULTS.billingHoldExpiryHours} hours: ${reason}${error ? ` (${error})` : ''}`;
       return this.settle(job, ['QUEUED', 'SENDING'], { state: 'FAILED', reason: 'hold_expired', error: why }, now);
     }
     const recheckAt = new Date(now.getTime() + HOLD_RECHECK_MS);
+    const contentScope = !content ? Prisma.empty
+      : content.priorHandoffRevisionId ? Prisma.sql`AND id = ${job.runId}::uuid`
+      : Prisma.sql`
+        AND version_id = ${content.versionId}::uuid AND current_step_id = ${job.stepId}
+        AND NOT EXISTS (
+          SELECT 1 FROM automation_deliveries d
+          WHERE d.enrollment_id = e.id AND d.step_id = e.current_step_id AND d.email_revision_id <> ${content.revisionId}::uuid
+        )`;
     await this.prisma.$transaction(async (tx) => {
+      await lockAutomationRegistryShared(tx, job.publicationId);
       await lockPublication(tx, job.publicationId);
-      // Its runs are only locked if free, so having this row first can't deadlock.
-      const mine = await tx.$queryRaw<unknown[]>`
-        SELECT 1 FROM automation_deliveries
-        WHERE id = ${job.id}::uuid
-          AND lease_token = ${job.leaseToken}::uuid
-          AND state IN ('QUEUED'::"AutomationDeliveryState", 'SENDING'::"AutomationDeliveryState")
-        FOR UPDATE`;
-      if (!mine.length) return;
+      const { queued } = await this.putBack(tx, job, ['QUEUED', 'SENDING'], {
+        attempts: job.attempts - 1,
+        nextAttemptAt: recheckAt,
+        claimedAt: null,
+        ...(error && { error }),
+      });
+      if (!queued) return;
+      // Only lock other runs that are free, since we already locked this delivery.
       const runs = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM automation_enrollments
+        SELECT id FROM automation_enrollments e
         WHERE publication_id = ${job.publicationId}::uuid
           AND status = 'RUNNING'::"AutomationEnrollmentStatus"
           AND next_run_at IS NULL
-          ${content ? Prisma.sql`AND version_id = ${content.versionId}::uuid AND current_step_id = ${job.stepId}` : Prisma.empty}
+          ${contentScope}
           AND (held_at IS NULL OR held_at > ${expired} OR hold_reason = ${DISPATCH_DISABLED})
         ORDER BY id
         FOR UPDATE SKIP LOCKED`;
@@ -551,18 +615,6 @@ export class AutomationSendingService implements OnModuleDestroy {
         WHERE d.enrollment_id = ANY(${ids}::uuid[])
           AND d.state = 'QUEUED'::"AutomationDeliveryState"
           AND d.next_attempt_at < ${recheckAt}`;
-      await tx.automationDelivery.update({
-        where: { id: job.id },
-        data: {
-          state: 'QUEUED',
-          attempts: job.attempts - 1,
-          nextAttemptAt: recheckAt,
-          leaseToken: null,
-          leasedUntil: null,
-          claimedAt: null,
-          ...(error && { error }),
-        },
-      });
     });
   }
 }

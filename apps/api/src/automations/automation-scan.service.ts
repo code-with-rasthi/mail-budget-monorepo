@@ -61,6 +61,7 @@ type ChunkResult = {
 type LiveState = {
   closedAt: Date | null;
   canceled: boolean;
+  pendingCancelUntil: Date | null;
   state: string;
   automationDeletedAt: Date | null;
   publicationDeletedAt: Date | null;
@@ -198,6 +199,7 @@ export class AutomationScanService implements OnModuleDestroy {
       WHERE g.trigger_type IN ('QUIET', 'SPECIAL_DATE')
         AND g.closed_at IS NULL
         AND g.canceled = false
+        AND g.pending_cancel_until IS NULL
         AND a.deleted_at IS NULL
         AND a.state = 'ON'::"AutomationState"
         AND p.deleted_at IS NULL
@@ -230,6 +232,7 @@ export class AutomationScanService implements OnModuleDestroy {
             AND p.deleted_at IS NULL
             AND g.closed_at IS NULL
             AND g.canceled = false
+            AND g.pending_cancel_until IS NULL
             AND a.deleted_at IS NULL
             AND a.state = 'ON'::"AutomationState"
             AND (s.leased_until IS NULL OR s.leased_until <= ${now}::timestamptz)
@@ -309,6 +312,7 @@ export class AutomationScanService implements OnModuleDestroy {
             SELECT
               g.closed_at AS "closedAt",
               g.canceled,
+              g.pending_cancel_until AS "pendingCancelUntil",
               a.state::text AS state,
               a.deleted_at AS "automationDeletedAt",
               p.deleted_at AS "publicationDeletedAt",
@@ -325,6 +329,7 @@ export class AutomationScanService implements OnModuleDestroy {
             !live ||
             live.closedAt !== null ||
             live.canceled ||
+            live.pendingCancelUntil !== null ||
             live.state !== 'ON' ||
             live.automationDeletedAt !== null ||
             live.publicationDeletedAt !== null
@@ -594,11 +599,19 @@ export class AutomationScanService implements OnModuleDestroy {
             sig.subscriber_id,
             max(sig.occurred_at) AS last_quiet_at
           FROM automation_signals sig
+          JOIN automation_activation_generations sg ON sg.id = sig.generation_id
           WHERE sig.publication_id = ${claim.publicationId}::uuid
             AND sig.subscriber_id = ANY(${activeIds}::uuid[])
             AND sig.automation_id = ${claim.automationId}::uuid
             AND sig.source_kind = 'QUIET'
-            AND sig.skip_reason IS DISTINCT FROM ${NOT_QUIET}
+            AND NOT (
+              sig.status = 'SKIPPED'::"AutomationSignalStatus"
+              AND sig.skip_reason IN (${NOT_QUIET}, 'generation_closed', 'generation_canceled')
+            )
+            AND NOT (
+              sig.status = 'PENDING'::"AutomationSignalStatus"
+              AND (sg.canceled OR sg.pending_cancel_until IS NOT NULL OR (sg.closed_at IS NOT NULL AND NOT sg.accepts_pinned_admissions))
+            )
           GROUP BY sig.subscriber_id
         ),
         candidates AS (
@@ -629,7 +642,7 @@ export class AutomationScanService implements OnModuleDestroy {
             AND (last_quiet_at IS NULL OR (last_open_at IS NOT NULL AND last_open_at > last_quiet_at))
         ),
         inserted AS (
-          INSERT INTO automation_signals (
+          INSERT INTO automation_signals AS s (
             id, publication_id, automation_id, version_id, generation_id, generation,
             source_kind, event_key, subscriber_id, consent_epoch, occurred_at,
             context, status, available_at, created_at
@@ -651,7 +664,32 @@ export class AutomationScanService implements OnModuleDestroy {
             ${now}::timestamptz,
             ${now}::timestamptz
           FROM quiet_readers q
-          ON CONFLICT (publication_id, event_key, automation_id) DO NOTHING
+          ON CONFLICT (publication_id, event_key, automation_id) DO UPDATE
+          SET version_id = EXCLUDED.version_id,
+              generation_id = EXCLUDED.generation_id,
+              generation = EXCLUDED.generation,
+              consent_epoch = EXCLUDED.consent_epoch,
+              occurred_at = EXCLUDED.occurred_at,
+              context = EXCLUDED.context,
+              available_at = EXCLUDED.available_at,
+              status = 'PENDING'::"AutomationSignalStatus",
+              attempts = 0,
+              skip_reason = NULL,
+              processed_at = NULL,
+              lease_token = NULL,
+              leased_until = NULL
+          WHERE s.generation_id <> EXCLUDED.generation_id
+            AND (
+              (s.status = 'SKIPPED'::"AutomationSignalStatus" AND s.skip_reason IN ('generation_closed', 'generation_canceled'))
+              OR (
+                s.status = 'PENDING'::"AutomationSignalStatus"
+                AND EXISTS (
+                  SELECT 1 FROM automation_activation_generations old_g
+                  WHERE old_g.id = s.generation_id
+                    AND (old_g.canceled OR old_g.pending_cancel_until IS NOT NULL OR (old_g.closed_at IS NOT NULL AND NOT old_g.accepts_pinned_admissions))
+                )
+              )
+            )
           RETURNING id
         )
         SELECT (SELECT count(*)::int FROM inserted) AS "insertedCount"
@@ -683,7 +721,7 @@ export class AutomationScanService implements OnModuleDestroy {
         LIMIT ${chunkSize}
       ),
       inserted AS (
-        INSERT INTO automation_signals (
+        INSERT INTO automation_signals AS s (
           id, publication_id, automation_id, version_id, generation_id, generation,
           source_kind, event_key, subscriber_id, consent_epoch, occurred_at,
           context, status, available_at, created_at
@@ -706,7 +744,32 @@ export class AutomationScanService implements OnModuleDestroy {
           ${now}::timestamptz
         FROM chunk c
         WHERE c.status = 'ACTIVE'::"SubscriberStatus"
-        ON CONFLICT (publication_id, event_key, automation_id) DO NOTHING
+        ON CONFLICT (publication_id, event_key, automation_id) DO UPDATE
+        SET version_id = EXCLUDED.version_id,
+            generation_id = EXCLUDED.generation_id,
+            generation = EXCLUDED.generation,
+            consent_epoch = EXCLUDED.consent_epoch,
+            occurred_at = EXCLUDED.occurred_at,
+            context = EXCLUDED.context,
+            available_at = EXCLUDED.available_at,
+            status = 'PENDING'::"AutomationSignalStatus",
+            attempts = 0,
+            skip_reason = NULL,
+            processed_at = NULL,
+            lease_token = NULL,
+            leased_until = NULL
+        WHERE s.generation_id <> EXCLUDED.generation_id
+          AND (
+            (s.status = 'SKIPPED'::"AutomationSignalStatus" AND s.skip_reason IN ('generation_closed', 'generation_canceled'))
+            OR (
+              s.status = 'PENDING'::"AutomationSignalStatus"
+              AND EXISTS (
+                SELECT 1 FROM automation_activation_generations old_g
+                WHERE old_g.id = s.generation_id
+                  AND (old_g.canceled OR old_g.pending_cancel_until IS NOT NULL OR (old_g.closed_at IS NOT NULL AND NOT old_g.accepts_pinned_admissions))
+              )
+            )
+          )
         RETURNING id
       )
       SELECT
