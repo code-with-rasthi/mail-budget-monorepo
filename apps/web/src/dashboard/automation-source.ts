@@ -1,4 +1,7 @@
-/** "demo" shows the Automations screens with sample data kept in the browser. Any other value hides them. */
-export const automationsAvailable = process.env.NEXT_PUBLIC_AUTOMATIONS === "demo";
+const mode = process.env.NEXT_PUBLIC_AUTOMATIONS;
+/** "api": the Automations screens use the API. What is not connected yet is switched off on them. */
+export const automationsConnected = mode === "api";
+/** "demo" shows the screens with sample data kept in the browser. Any other value hides them. */
+export const automationsAvailable = automationsConnected || mode === "demo";
 /** Ends every message that says an email went out, as long as none really does. */
 export const sampleNote = " This is a sample, so no real email goes out.";

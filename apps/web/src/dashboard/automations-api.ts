@@ -1,15 +1,18 @@
 /**
- * Everything the Automations screens ask for. For now each function answers with sample data from
- * the browser. To connect the API, replace the bodies here with calls to the route in each comment
- * (all under /publications/:publicationId/automations) and leave the screens as they are.
- * "No route yet" marks what the API still needs.
+ * Everything the Automations screens ask for. With NEXT_PUBLIC_AUTOMATIONS=api the answers come from
+ * the API (automation-live.ts), with "demo" from sample data in the browser. The comments name the
+ * routes, all under /publications/:publicationId/automations. What says "Not connected yet" never
+ * answers with sample data in the connected mode, and the screens switch it off there.
  */
 import type { NewsletterDesign } from "@/content/model";
 import type { Names } from "./automation-words";
-import type { StarterKey } from "./automation-starters";
-import type { WorkflowGraph, WorkflowIssue, WorkflowTrigger } from "./automation-workflow";
+import { emailTemplates, type StarterKey } from "./automation-starters";
+import { readyEmails } from "./automation-emails";
+import { automationsConnected } from "./automation-source";
+import type { EmailWords, TriggerType, WorkflowGraph, WorkflowIssue, WorkflowTrigger } from "./automation-workflow";
 import * as demo from "./automation-demo";
 import * as runs from "./automation-demo-runs";
+import * as live from "./automation-live";
 
 export type AutomationState = "DRAFT" | "ON" | "OFF";
 /** What happens to the readers inside when it is turned off. */
@@ -104,69 +107,91 @@ export type AutomationReader = {
 export type ReaderChoice = Pick<AutomationReader, "id" | "name" | "email">;
 export type AddReaders = { segmentId: string } | { readerId: string };
 
+const notReady = () => new Error("This is not ready yet.");
+/** Sample data only. In the connected mode it fails, so that nothing seems to work when it did not. */
+async function sample<T>(answer: () => T): Promise<T> {
+  if (automationsConnected) throw notReady();
+  return answer();
+}
+
 /** GET / */
-export const listAutomations = async (publicationId: string): Promise<AutomationList> => demo.list(publicationId);
+export const listAutomations = async (publicationId: string): Promise<AutomationList> =>
+  automationsConnected ? live.list(publicationId) : demo.list(publicationId);
 /** GET /options?kind= */
-export const listOptions = async (publicationId: string, kind: OptionKind): Promise<AutomationOption[]> => demo.options(publicationId, kind);
+export const listOptions = async (publicationId: string, kind: OptionKind): Promise<AutomationOption[]> =>
+  automationsConnected ? live.options(publicationId, kind) : demo.options(publicationId, kind);
 /** GET /options?kind=sent_emails */
-export const listSentEmails = async (): Promise<SentEmail[]> => demo.sentEmails;
-/** No route yet: a check needs a tag that exists. */
-export const createTag = async (publicationId: string, name: string): Promise<AutomationOption> => demo.createTag(publicationId, name);
+export const listSentEmails = async (publicationId: string): Promise<SentEmail[]> =>
+  automationsConnected ? live.sentEmails(publicationId) : demo.sentEmails;
+/** GET /catalog: Publinn's own emails. */
+export const listEmailTemplates = async (publicationId: string): Promise<EmailTemplate[]> =>
+  automationsConnected
+    ? (await live.catalog(publicationId)).emailStarters.map(({ key, name, description }) => ({ id: key, name, description, image: null }))
+    : emailTemplates.map(({ id, name, description, email }) => ({ id, name, description, image: readyEmails[email].image ?? null }));
+/** GET /catalog: why a goal or a start cannot be picked now. */
+export const listUnavailable = async (publicationId: string): Promise<{ goals: Partial<Record<StarterKey, string>>; triggers: Partial<Record<TriggerType, string>> }> =>
+  automationsConnected ? live.unavailable(publicationId) : { goals: {}, triggers: {} };
+/** The API has no route for this. */
+export const createTag = (publicationId: string, name: string): Promise<AutomationOption> => sample(() => demo.createTag(publicationId, name));
 
 /** POST / with { name, starterKey }, then PUT /:id/draft for a different start. */
-export const createAutomation = async (publicationId: string, publicationName: string, input: { starterKey: StarterKey } | { trigger: WorkflowTrigger }) =>
-  demo.create(publicationId, publicationName, input);
-/** GET /:id */
-export const getAutomation = async (publicationId: string, id: string): Promise<AutomationDetail> => demo.get(publicationId, id);
+export const createAutomation = async (publicationId: string, publicationName: string, input: { starterKey: StarterKey } | { trigger: WorkflowTrigger }): Promise<{ id: string }> =>
+  automationsConnected ? live.create(publicationId, input) : demo.create(publicationId, publicationName, input);
+/** GET /:id, and GET /:id/emails/:stepId for each email. */
+export const getAutomation = async (publicationId: string, id: string): Promise<AutomationDetail> =>
+  automationsConnected ? live.get(publicationId, id) : demo.get(publicationId, id);
 /** PATCH /:id */
-export const renameAutomation = async (publicationId: string, id: string, expectedRevision: number, name: string) =>
-  demo.rename(publicationId, id, expectedRevision, name);
+export const renameAutomation = async (publicationId: string, automation: AutomationDetail, name: string) =>
+  automationsConnected ? live.rename(publicationId, automation, name) : demo.rename(publicationId, automation.id, automation.revision, name);
 /** PUT /:id/draft */
-export const saveDraft = async (publicationId: string, id: string, expectedRevision: number, graph: WorkflowGraph) =>
-  demo.saveDraft(publicationId, id, expectedRevision, graph);
+export const saveDraft = async (publicationId: string, automation: AutomationDetail, graph: WorkflowGraph) =>
+  automationsConnected ? live.saveDraft(publicationId, automation, graph) : demo.saveDraft(publicationId, automation.id, automation.revision, graph);
 /** PUT /:id/emails/:stepId, with the words or with the design. */
-export const saveEmail = async (publicationId: string, id: string, stepId: string, expectedRevision: number, change: { subject: string; preheader: string } | { design: NewsletterDesign }) =>
-  demo.saveEmail(publicationId, id, stepId, expectedRevision, change);
-/** POST /:id/emails/:stepId/copy */
-export const copyEmail = async (publicationId: string, publicationName: string, id: string, stepId: string, expectedRevision: number, source: EmailSource) =>
-  demo.copyEmail(publicationId, publicationName, id, stepId, expectedRevision, source);
+export const saveEmail = async (publicationId: string, automation: AutomationDetail, stepId: string, change: EmailWords | { design: NewsletterDesign }) =>
+  automationsConnected ? live.saveEmail(publicationId, automation, stepId, change)
+    : demo.saveEmail(publicationId, automation.id, stepId, automation.revision, change);
+/** POST /:id/emails/:stepId/copy. `notify` gets what differs from the original. */
+export const copyEmail = async (publicationId: string, publicationName: string, automation: AutomationDetail, stepId: string, source: EmailSource, notify?: (message: string) => void) =>
+  automationsConnected ? live.copyEmail(publicationId, publicationName, automation, stepId, source, notify)
+    : demo.copyEmail(publicationId, publicationName, automation.id, stepId, automation.revision, source);
 /** PUT /:id/draft with an earlier graph. Its emails come back by their revision ids. */
-export const restoreVersion = async (publicationId: string, id: string, expectedRevision: number, version: AutomationVersion) =>
-  demo.restoreVersion(publicationId, id, expectedRevision, version);
-
-/** POST /:id/preflight */
-export const preflight = async (publicationId: string, id: string): Promise<Preflight> => runs.preflight(publicationId, id);
-/** POST /:id/activate */
-export const activate = async (publicationId: string, id: string, input: ActivateInput) => runs.activate(publicationId, id, input);
-/** No route yet: sends the emails to the team's own addresses. */
-export const sendTest = async (publicationId: string, id: string, input: { to: string[]; timing: "NOW" | "REAL_WAITS" }) =>
-  runs.sendTest(publicationId, id, input);
-/** No route yet. The API plans POST /:id/preflight with the intent PUBLISH_CHANGES. */
-export const publishChanges = async (publicationId: string, id: string, expectedRevision: number, readers: "EVERYONE" | "NEW_READERS") =>
-  runs.publishChanges(publicationId, id, expectedRevision, readers);
-/** No route yet. */
-export const undoPublish = async (publicationId: string, id: string) => runs.undoPublish(publicationId, id);
-/** No route yet. */
-export const turnOff = async (publicationId: string, id: string, readers: DrainMode) => runs.turnOff(publicationId, id, readers);
-
+export const restoreVersion = async (publicationId: string, automation: AutomationDetail, version: AutomationVersion) =>
+  automationsConnected ? live.restoreVersion(publicationId, automation, version)
+    : demo.restoreVersion(publicationId, automation.id, automation.revision, version);
 /** POST /:id/copy */
-export const copyAutomation = async (publicationId: string, id: string) => demo.copy(publicationId, id);
-/** No route yet, with a way back for 30 seconds. */
-export const deleteAutomation = async (publicationId: string, id: string) => demo.setDeleted(publicationId, id, true);
-/** No route yet. */
-export const restoreAutomation = async (publicationId: string, id: string) => demo.setDeleted(publicationId, id, false);
+export const copyAutomation = async (publicationId: string, row: Pick<AutomationRow, "id" | "revision">): Promise<{ id: string }> =>
+  automationsConnected ? live.copy(publicationId, row) : demo.copy(publicationId, row.id);
 
-/** No route yet. */
-export const getResults = async (publicationId: string, id: string): Promise<AutomationResults | null> => runs.results(publicationId, id);
-/** No route yet. */
-export const listReaders = async (publicationId: string, id: string): Promise<AutomationReader[]> => runs.readers(publicationId, id);
-/** No route yet. Sends the next email now. Null when it was the last one. */
-export const sendNextNow = async (publicationId: string, id: string, readerId: string) => runs.sendNextNow(publicationId, id, readerId);
-/** No route yet. */
-export const takeOutReader = async (publicationId: string, id: string, readerId: string) => runs.takeOutReader(publicationId, id, readerId);
-/** GET /subscribers?q= */
-export const searchReaders = async (publicationId: string, query: string): Promise<ReaderChoice[]> => runs.searchReaders(publicationId, query);
-/** No route yet. How many would start, and how many already got these emails. */
-export const previewAddReaders = async (publicationId: string, id: string, choice: AddReaders) => runs.previewAddReaders(publicationId, id, choice);
-/** No route yet. */
-export const addReaders = async (publicationId: string, id: string, choice: AddReaders) => runs.addReaders(publicationId, id, choice);
+/** Not connected yet: POST /:id/preflight */
+export const preflight = (publicationId: string, id: string): Promise<Preflight> => sample(() => runs.preflight(publicationId, id));
+/** Not connected yet: POST /:id/activate */
+export const activate = (publicationId: string, id: string, input: ActivateInput) => sample(() => runs.activate(publicationId, id, input));
+/** Not connected yet: POST /:id/tests */
+export const sendTest = (publicationId: string, id: string, input: { to: string[]; timing: "NOW" | "REAL_WAITS" }) =>
+  sample(() => runs.sendTest(publicationId, id, input));
+/** Not connected yet: POST /:id/preflight with the intent PUBLISH_CHANGES, then POST /:id/changes */
+export const publishChanges = (publicationId: string, id: string, expectedRevision: number, readers: "EVERYONE" | "NEW_READERS") =>
+  sample(() => runs.publishChanges(publicationId, id, expectedRevision, readers));
+/** Not connected yet: POST /:id/undo */
+export const undoPublish = (publicationId: string, id: string) => sample(() => runs.undoPublish(publicationId, id));
+/** Not connected yet: POST /:id/turn-off */
+export const turnOff = (publicationId: string, id: string, readers: DrainMode) => sample(() => runs.turnOff(publicationId, id, readers));
+/** Not connected yet: DELETE /:id, with a way back for 30 seconds. */
+export const deleteAutomation = (publicationId: string, id: string) => sample(() => demo.setDeleted(publicationId, id, true));
+/** Not connected yet: POST /:id/undo */
+export const restoreAutomation = (publicationId: string, id: string) => sample(() => demo.setDeleted(publicationId, id, false));
+
+/** Not connected yet: GET /:id/results */
+export const getResults = (publicationId: string, id: string): Promise<AutomationResults | null> => sample(() => runs.results(publicationId, id));
+/** Not connected yet: GET /:id/readers */
+export const listReaders = (publicationId: string, id: string): Promise<AutomationReader[]> => sample(() => runs.readers(publicationId, id));
+/** Not connected yet: POST /:id/readers/:enrollmentId/send-next. Null when it was the last one. */
+export const sendNextNow = (publicationId: string, id: string, readerId: string) => sample(() => runs.sendNextNow(publicationId, id, readerId));
+/** Not connected yet: DELETE /:id/readers/:enrollmentId */
+export const takeOutReader = (publicationId: string, id: string, readerId: string) => sample(() => runs.takeOutReader(publicationId, id, readerId));
+/** Not connected yet: GET /subscribers?q= */
+export const searchReaders = (publicationId: string, query: string): Promise<ReaderChoice[]> => sample(() => runs.searchReaders(publicationId, query));
+/** Not connected yet: POST /:id/readers/preview. How many would start, and how many already got these emails. */
+export const previewAddReaders = (publicationId: string, id: string, choice: AddReaders) => sample(() => runs.previewAddReaders(publicationId, id, choice));
+/** Not connected yet: POST /:id/readers */
+export const addReaders = (publicationId: string, id: string, choice: AddReaders) => sample(() => runs.addReaders(publicationId, id, choice));

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { openSamples } from "@/dashboard/automation-demo";
+import { automationsConnected } from "@/dashboard/automation-source";
 import {
   emailName, emailSteps, findStep, insertStep, newStep, removeStep, updateStep,
   type InsertPoint, type WorkflowGraph, type WorkflowIssue, type WorkflowStep,
@@ -35,7 +36,7 @@ import s from "./dashboard.module.css";
 export function AutomationScreen({ id, view, step }: { id: string; view: AutomationView; step?: string }) {
   const { publication } = useDashboard();
   const load = useCallback(() => {
-    openSamples(publication.id, publication.name);
+    if (!automationsConnected) openSamples(publication.id, publication.name);
     return getAutomation(publication.id, id);
   }, [publication.id, publication.name, id]);
   const { data, error, refresh } = useLoad(load);
@@ -79,7 +80,8 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
   }
   const { state: power, graph } = automation;
   const router = useRouter();
-  const ran = !!automation.firstActivatedAt;
+  // Results and the readers inside are not connected yet.
+  const ran = !!automation.firstActivatedAt && !automationsConnected;
   const view = ran ? asked : "steps";
   const go = (next: AutomationView) => router.push(automationPath(automation.id, next));
   const unpublished = power === "ON" && automation.hasUnpublishedChanges;
@@ -93,12 +95,13 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
         <Button variant="ghost" aria-label="Rename" onClick={() => setDialog("rename")}><Icon name="edit" size={15} /></Button>
         <Badge status={badge}>{state}</Badge>
         <span className={css.saved} role="status">{error ? "Not saved" : saving ? "Saving…" : unpublished ? "Readers do not get your change yet" : <><Icon name="check" size={14} /> Saved</>}</span>
-        <span className={css.sampleTag}>Sample data</span>
+        {!automationsConnected && <span className={css.sampleTag}>Sample data</span>}
         <div className={css.headerActions}>
-          {view === "steps" && emailSteps(graph).length > 0 && <Button onClick={() => setDialog("try")}>Try it on me</Button>}
-          {unpublished && <Button variant="primary" onClick={() => setDialog("save")}>Save changes</Button>}
-          {power === "ON" ? (!unpublished || view !== "steps") && <Button onClick={() => setDialog("turn off")}>Turn off</Button>
-            : <Button variant="primary" disabled={!graph.first} onClick={() => setDialog(lostForm(automation) ? "form" : "turn on")}>Turn on</Button>}
+          {automationsConnected && <span className={css.quiet}>Testing and turning on are not ready yet</span>}
+          {!automationsConnected && view === "steps" && emailSteps(graph).length > 0 && <Button onClick={() => setDialog("try")}>Try it on me</Button>}
+          {unpublished && !automationsConnected && <Button variant="primary" onClick={() => setDialog("save")}>Save changes</Button>}
+          {power === "ON" ? (!unpublished || view !== "steps") && <Button disabled={automationsConnected} onClick={() => setDialog("turn off")}>Turn off</Button>
+            : <Button variant="primary" disabled={!graph.first || automationsConnected} onClick={() => setDialog(lostForm(automation) ? "form" : "turn on")}>Turn on</Button>}
         </div>
       </header>
       <SegmentProblem error={error} />
@@ -135,7 +138,7 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
       )}
       {dialog === "rename" && (
         <RenameDialog name={automation.name} close={close} save={async (name) => {
-          await change((current) => renameAutomation(publication.id, current.id, current.revision, name), true);
+          await change((current) => renameAutomation(publication.id, current, name), true);
           close();
         }} />
       )}
@@ -169,10 +172,10 @@ function StepsEditor({ automation, change, issues, show, firstStep, opened = fal
 
   const run = (task: Promise<unknown>) => void task.catch((problem) => show({ title: "That was not saved", detail: errorMessage(problem), tone: "error" }));
   const saveGraph = (edit: (graph: WorkflowGraph) => WorkflowGraph) =>
-    change((current) => saveDraft(publication.id, current.id, current.revision, edit(current.graph)));
+    change((current) => saveDraft(publication.id, current, edit(current.graph)));
   const saveStep = (changed: WorkflowStep) => run(saveGraph((current) => updateStep(current, changed)));
   const copyInto = (stepId: string, source: EmailSource) =>
-    change((current) => copyEmail(publication.id, publication.name, current.id, stepId, current.revision, source));
+    change((current) => copyEmail(publication.id, publication.name, current, stepId, source));
 
   function add(type: StepType, at: InsertPoint) {
     if (type === "EMAIL") return setPicking({ at });
@@ -199,7 +202,7 @@ function StepsEditor({ automation, change, issues, show, firstStep, opened = fal
     close();
     run(saveGraph(() => after).then(() => show({
       title: name + " is removed", detail: also > 0 ? "The steps on its two paths are removed too." : undefined,
-      action: { label: "Undo", onClick: () => run(change((current) => restoreVersion(publication.id, current.id, current.revision, before)).then(() => select(stepId))) },
+      action: { label: "Undo", onClick: () => run(change((current) => restoreVersion(publication.id, current, before)).then(() => select(stepId))) },
     })));
   }
   const editEmail = (stepId: string) => router.push(automationEmailHref(publication.id, automation.id, stepId));
@@ -215,7 +218,7 @@ function StepsEditor({ automation, change, issues, show, firstStep, opened = fal
           // A replaced email is a new one, so its fields start again.
           : step?.type === "EMAIL" && email ? (
             <EmailPanel key={step.id + email.design.name} automation={automation} email={email} issues={issues.filter((issue) => issue.stepId === step.id)} {...panel}
-              save={(words) => run(change((current) => saveEmail(publication.id, current.id, step.id, current.revision, words)))}
+              save={(words) => run(change((current) => saveEmail(publication.id, current, step.id, words)))}
               edit={() => editEmail(step.id)} replace={() => setPicking({ stepId: step.id })} />
           )
           : step?.type === "WAIT" ? <WaitPanel key={step.id} graph={graph} step={step} save={saveStep} {...panel} />
