@@ -12,10 +12,10 @@ import css from "./automations.module.css";
 
 /** What happens now to the readers who were inside when it was turned off. */
 export function afterTurningOff({ drainMode, drainsUntil }: AutomationDetail, inside: number) {
-  if (!inside && drainMode === "STOP") return "The readers who were inside get nothing more from it.";
+  if (!inside) return drainMode === "STOP" ? "The readers who were inside get nothing more from it." : "New readers do not get these emails.";
   const who = inside === 1 ? "The reader inside" : `The ${count(inside)} readers inside`;
   if (drainMode === "FINISH" && drainsUntil) return `${who} ${inside === 1 ? "gets" : "get"} their last emails by ${shortDate(drainsUntil)}.`;
-  if (drainMode === "FINISH" && inside) return `${who} still ${inside === 1 ? "gets" : "get"} their last emails.`;
+  if (drainMode === "FINISH") return `${who} still ${inside === 1 ? "gets" : "get"} their last emails.`;
   if (drainMode === "STOP") return `${who} ${inside === 1 ? "gets" : "get"} nothing more from this one.`;
   return "New readers do not get these emails.";
 }

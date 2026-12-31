@@ -105,7 +105,7 @@ export function AutomationsScreen() {
           setTurningOff(null);
           refresh();
           show({
-            title: automation.name + " is off", detail: afterTurningOff(automation, turningOff.metrics.inside ?? 0),
+            title: automation.name + " is off", detail: afterTurningOff(automation, automation.wasInside ?? turningOff.metrics.inside ?? 0),
             action: automation.undo && { label: "Undo", onClick: () => run(async () => {
               await undoTurnOff(publicationId, automation, (summary) => show({ title: automation.name + " is on again", detail: summary }));
             }) },

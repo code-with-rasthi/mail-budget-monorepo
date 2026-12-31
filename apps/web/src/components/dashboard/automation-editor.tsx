@@ -146,7 +146,7 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
           close();
           const { undo } = next;
           show({
-            title: next.name + " is off", detail: afterTurningOff(next, automation.metrics.inside ?? 0),
+            title: next.name + " is off", detail: afterTurningOff(next, next.wasInside ?? automation.metrics.inside ?? 0),
             action: undo && { label: "Undo", onClick: () => void change((current) => undoTurnOff(publication.id, { ...current, undo },
               (summary) => show({ title: next.name + " is on again", detail: summary })), true)
               .catch((problem) => show({ title: "That was not undone", detail: errorMessage(problem), tone: "error" })) },

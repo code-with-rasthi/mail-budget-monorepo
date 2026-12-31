@@ -140,7 +140,7 @@ export async function turnOff(publicationId: string, automation: AutomationDetai
   const answer = await command<ApiAutomation & { insideCount: number; estimatedLastDueAt?: string | null; undo: { token: string } }>(
     one(publicationId, automation.id) + "/turn-off", { expectedRevision: automation.revision, mode });
   const off = await complete(publicationId, answer, automation);
-  return { ...off, drainsUntil: answer.estimatedLastDueAt ?? null, undo: { token: answer.undo.token, revision: answer.revision } };
+  return { ...off, drainsUntil: answer.estimatedLastDueAt ?? null, wasInside: answer.insideCount, undo: { token: answer.undo.token, revision: answer.revision } };
 }
 export async function undo(publicationId: string, automation: AutomationDetail, told: (summary: string) => void) {
   if (!automation.undo) throw new Error("This can no longer be undone.");

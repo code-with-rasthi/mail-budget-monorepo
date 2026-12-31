@@ -225,10 +225,10 @@ test("only a check that is out of date is done again", () => {
 
 test("turning off can be undone with the token and revision of that answer", async () => {
   const automation = await open();
-  answers = [[200, { ...answer({ state: "OFF", revision: 8, drainMode: "FINISH" }), estimatedLastDueAt: "2027-01-05T09:00:00.000Z", undo: { token: "t0k" } }]];
+  answers = [[200, { ...answer({ state: "OFF", revision: 8, drainMode: "FINISH" }), insideCount: 5, estimatedLastDueAt: "2027-01-05T09:00:00.000Z", undo: { token: "t0k" } }]];
   const off = await live.turnOff("pub", { ...automation, revision: 7 }, "FINISH");
   assert.deepEqual(calls[0].body, { expectedRevision: 7, mode: "FINISH" });
-  assert.equal(off.drainsUntil, "2027-01-05T09:00:00.000Z");
+  assert.deepEqual([off.drainsUntil, off.wasInside], ["2027-01-05T09:00:00.000Z", 5]);
   const told = [];
   answers = [[200, { ...answer({ state: "ON", revision: 9 }), summary: "It is on again." }]];
   const back = await live.undo("pub", off, (summary) => told.push(summary));

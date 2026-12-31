@@ -47,6 +47,8 @@ export type AutomationDetail = AutomationRow & AutomationVersion & {
   drainsUntil: string | null;
   /** Names of the forms, segments, plans and tags it uses, by id. */
   names: Names;
+  /** How many readers were inside when it was turned off, only on that answer. */
+  wasInside?: number;
   /** Right after turning it off: the only way to undo that, for 30 seconds. */
   undo?: UndoToken;
   /** Right after turning it on: earlier readers are still being added. */
