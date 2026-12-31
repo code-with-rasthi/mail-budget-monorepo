@@ -34,40 +34,6 @@
   --inspector-label-size: 12px;
   --inspector-hint-size: 11px;
   --inspector-muted: #6b727f;
-  font:
-    13px/1.5 var(--font-site-inter, Arial),
-    sans-serif;
-  color: #273145;
-}
-.dialogHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-.dialogHeader h2 {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 600;
-}
-.dialogHeader button {
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 6px;
-  width: 30px;
-  height: 30px;
-  background: #f1f1f1;
-  color: #60708a;
-  font:
-    20px/1 Arial,
-    sans-serif;
-  cursor: pointer;
-}
-.dialogHeader button:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 .urlForm {
   display: grid !important;
@@ -90,7 +56,6 @@
 }
 .urlForm button,
 .removeImage,
-.cropFooter button,
 .linkFooter button {
   min-height: 34px;
   padding: 7px 12px;
@@ -102,7 +67,6 @@
   cursor: pointer;
 }
 .urlForm button:disabled,
-.cropFooter button:disabled,
 .linkFooter button:disabled {
   opacity: 0.55;
   cursor: default;
@@ -117,7 +81,6 @@
 }
 .dialog.cropDialog {
   width: min(820px, calc(100vw - 24px));
-  padding: 18px;
 }
 .cropInstructions {
   color: #6b727f;
@@ -240,21 +203,22 @@
   top: 50%;
   cursor: ew-resize;
 }
-.cropFooter,
+.cropFooter {
+  align-items: center;
+  margin-top: 14px;
+}
 .linkFooter {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   justify-content: flex-end;
-  margin-top: 14px;
 }
 .cropFooter > span {
   margin-right: auto;
   color: #6b727f;
   font-size: 12px;
 }
-.cropFooter .primary,
 .linkFooter .primary {
   background: #f46b42;
   color: #fff;

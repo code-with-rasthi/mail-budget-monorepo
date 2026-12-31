@@ -41,6 +41,7 @@ const column = (
   content: ComponentData[],
   style: Partial<BlockStyle> = {},
 ) => block("Container", id, name, { gap: 20, ...style }, { content });
+const sectionOnPhone = { paddingLeft: 20, paddingRight: 20, paddingTop: 38, paddingBottom: 38, gap: 28 };
 const section = (
   id: string,
   name: string,
@@ -59,9 +60,7 @@ const section = (
       paddingBottom: 64,
       paddingLeft: 40,
       paddingRight: 40,
-      responsive: {
-        mobile: { paddingLeft: 20, paddingRight: 20, paddingTop: 38, paddingBottom: 38, gap: 28 },
-      },
+      responsive: { mobile: sectionOnPhone },
       ...style,
     },
     { content, anchor: id },
@@ -648,17 +647,17 @@ const home = page("home", "Aera Home", "/", [
         lineHeight: 1.2,
         letterSpacing: -1,
       }),
+      // The photos sit in the space above and below the statement, clear of its words.
       ...[
-        [assets.magazine, "9%", "17%"],
-        [assets.sculpture, "7%", "77%"],
-        [assets.glassTower, "66%", "7%"],
-        [assets.portrait, "76%", "82%"],
-      ].map(([src, top, left], index) =>
+        { src: assets.magazine, top: "32px", left: "17%" },
+        { src: assets.sculpture, top: "22px", left: "77%" },
+        { src: assets.glassTower, bottom: "34px", left: "7%" },
+        { src: assets.portrait, bottom: "22px", left: "82%" },
+      ].map(({ src, ...place }, index) =>
         image(`note-image-${index}`, src, "", 84, {
           cssClass: "aera-note-photo",
           position: "absolute",
-          top,
-          left,
+          ...place,
           widthMode: "Fixed",
           width: 82,
           radius: 4,
@@ -667,7 +666,11 @@ const home = page("home", "Aera Home", "/", [
         }),
       ),
     ],
-    { paddingTop: 96, paddingBottom: 96 },
+    {
+      paddingTop: 148,
+      paddingBottom: 148,
+      responsive: { tablet: { paddingTop: 96, paddingBottom: 96 }, mobile: sectionOnPhone },
+    },
   ),
 ]);
 

@@ -74,7 +74,7 @@ export class AutomationEmailChecksService {
         if (content.issues.some((i) => i.path.includes(`${path}.`))) return [];
         if (leadsNowhere(link)) return invalidLink(stepId, path);
         if (link.url.trim() !== UNSUBSCRIBE_URL && normalizePlaceholders(link.url).includes(UNSUBSCRIBE_URL)) return misusedLink(stepId, path);
-        // The renderer completes these with the dashboard's address, not the website's.
+        // Only full addresses are checked against the website's pages.
         return isRelative(link.url) && link.status !== 'unsafe'
           ? workflowIssue('relative_link', 'Use the full address of this link, starting with https://', stepId, path)
           : [];

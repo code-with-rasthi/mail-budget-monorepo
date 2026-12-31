@@ -19,9 +19,11 @@ export function isEditorId(value: string | null): value is string {
   return value !== null && UUID.test(value);
 }
 
-export function publicationEditorHref(publicationId: string, pageId?: string) {
+/** `goTo` is a block for the editor to open at (a SampleTarget). */
+export function publicationEditorHref(publicationId: string, pageId?: string, goTo?: string) {
   const query = new URLSearchParams({ publication: publicationId });
   if (pageId) query.set("page", pageId);
+  if (goTo) query.set("goto", goTo);
   return "/editor?" + query;
 }
 

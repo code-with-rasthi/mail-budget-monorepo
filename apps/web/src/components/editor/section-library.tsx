@@ -1,7 +1,9 @@
 /* Preset thumbnails are bundled assets, intentionally loaded without an image optimizer. */
 /* eslint-disable @next/next/no-img-element */
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { CatalogSection } from "@/puck/website/templates/template-model";
+import { DialogClose, useOpenDialog } from "./editor-dialog";
+import shell from "./editor-shell.module.css";
 import styles from "./section-library.module.css";
 
 export function SectionLibrary({
@@ -27,15 +29,7 @@ export function SectionLibrary({
   const [choice, setChoice] = useState(initial ?? "");
   const [preview, setPreview] = useState<string | null>(initial ?? null);
   const [error, setError] = useState("");
-  useEffect(() => {
-    const previous = document.activeElement;
-    const element = dialog.current!;
-    element.showModal();
-    return () => {
-      element.close();
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
-    };
-  }, []);
+  useOpenDialog(dialog);
   const query = search.trim().toLowerCase();
   const items = sectionCatalog.filter(
     (item) =>
@@ -59,25 +53,18 @@ export function SectionLibrary({
     >
       <header className={styles.header}>
         <div>
-          <h2 id="section-library-title">
+          <h2 id="section-library-title" className={shell.dialogTitle}>
             {activePreview ? activePreview.name : "Section library"}
           </h2>
           <p>{location}</p>
         </div>
         <div className={styles.headerActions}>
           {activePreview && (
-            <button type="button" onClick={() => setPreview(null)}>
+            <button type="button" className={styles.back} onClick={() => setPreview(null)}>
               ← Back to library
             </button>
           )}
-          <button
-            type="button"
-            className={styles.close}
-            aria-label="Close section library"
-            onClick={onClose}
-          >
-            ×
-          </button>
+          <DialogClose label="Close section library" onClick={onClose} />
         </div>
       </header>
       {activePreview ? (
@@ -162,7 +149,7 @@ export function SectionLibrary({
           </div>
         </div>
       )}
-      <footer className={styles.footer}>
+      <footer className={`${shell.pageDialogActions} ${styles.footer}`}>
         <div>
           {error ? (
             <span role="alert" className={styles.error}>
@@ -179,7 +166,7 @@ export function SectionLibrary({
         </button>
         <button
           type="button"
-          className={styles.apply}
+          className={shell.pagePrimary}
           disabled={!choice}
           onClick={() => {
             try {

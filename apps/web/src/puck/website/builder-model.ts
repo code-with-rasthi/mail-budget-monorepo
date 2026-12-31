@@ -1,4 +1,5 @@
 import { isPaintHex } from "../shared/palette.ts";
+import { savedPadding, type PaddingStyle } from "../shared/padding.ts";
 import { validTestimonials } from "./testimonials-model.ts";
 import type { ButtonIconName } from "./button-icons.ts";
 import { withHiddenScrollbars } from "../../lib/preview-scrollbars.ts";
@@ -199,6 +200,7 @@ export type FormTheme = {
   buttonSize: number;
   buttonRadius: number;
   buttonPadding: number;
+  buttonSides?: PaddingStyle;
   buttonWidth: "auto" | "full";
   buttonAlign: "left" | "center" | "right";
 };
@@ -259,11 +261,20 @@ export function normalizeFormTheme(source: Partial<FormTheme> = {}): FormTheme {
   } as const;
   for (const key of Object.keys(limits) as (keyof typeof limits)[])
     next[key] = bounded(source[key], defaultFormTheme[key], limits[key][0], limits[key][1]);
+  if (source.buttonSides && typeof source.buttonSides === "object")
+    next.buttonSides = savedPadding(source.buttonSides, next.buttonPadding);
   next.buttonWidth = source.buttonWidth === "full" ? "full" : "auto";
   next.buttonAlign = ["left", "center", "right"].includes(source.buttonAlign ?? "")
     ? source.buttonAlign!
     : "left";
   return next;
+}
+/** Before each side could be set, the form button was half as wide again at the sides. */
+export function formButtonPadding({ buttonPadding, buttonSides }: FormTheme): PaddingStyle {
+  return buttonSides ?? {
+    paddingTop: buttonPadding, paddingRight: buttonPadding * 1.5,
+    paddingBottom: buttonPadding, paddingLeft: buttonPadding * 1.5,
+  };
 }
 export const defaultInquiryFields: FormField[] = [
   {

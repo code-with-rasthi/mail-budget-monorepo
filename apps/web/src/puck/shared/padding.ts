@@ -38,6 +38,27 @@ export function paddingNumber(value: unknown, fallback = 0, max = 4000) {
   return Math.min(max, Math.max(0, value));
 }
 
+export function hasPaddingSides(style: PaddingStyle) {
+  return style.paddingUnit !== undefined || PADDING_SIDES.some((side) => style[`padding${side}`] !== undefined);
+}
+
+/** Saved padding kept in range. One number saved before the four sides existed stays one number. */
+export function savedPadding(style: PaddingStyle, fallback: number) {
+  const unit = safePaddingUnit(style.paddingUnit);
+  const limit = paddingLimit(unit, true);
+  const padding = paddingNumber(style.padding, Math.min(fallback, limit), limit);
+  return {
+    padding,
+    ...(typeof style.paddingLinked === "boolean" ? { paddingLinked: style.paddingLinked } : {}),
+    ...(hasPaddingSides(style) ? {
+      paddingUnit: unit,
+      ...Object.fromEntries(PADDING_SIDES.map((side) => [
+        `padding${side}`, paddingNumber(style[`padding${side}`], padding, limit),
+      ])) as Record<`padding${PaddingSide}`, number>,
+    } : {}),
+  };
+}
+
 export function hasPhonePadding(style: PaddingStyle, side?: PaddingSide): boolean {
   return side
     ? style[`padding${side}Mobile`] !== undefined ||
@@ -63,6 +84,12 @@ export function paddingValues(style: PaddingStyle, device: PaddingDevice = "desk
       device === "phone" ? paddingNumber(style[`padding${side}Mobile`], desktop) : desktop;
   }
   return result;
+}
+
+/** The four sides as one short line, for the summary of a closed settings group. */
+export function paddingSummary(style: PaddingStyle) {
+  const values = paddingValues(style);
+  return PADDING_SIDES.map((side) => values[side]).join(" / ");
 }
 
 export function paddingStyles(style: PaddingStyle, device: PaddingDevice = "desktop") {
@@ -101,9 +128,13 @@ export function paddingStyles(style: PaddingStyle, device: PaddingDevice = "desk
   return result;
 }
 
-export function paddingDeclaration(style: PaddingStyle) {
+export function paddingShorthand(style: PaddingStyle) {
   const values = paddingStyles(style);
-  return `padding:${PADDING_SIDES.map((side) => values[`padding${side}`]).join(" ")};`;
+  return PADDING_SIDES.map((side) => values[`padding${side}`]).join(" ");
+}
+
+export function paddingDeclaration(style: PaddingStyle) {
+  return `padding:${paddingShorthand(style)};`;
 }
 
 /** Keep a pixel fallback for email clients that ignore percentage or rem padding. */

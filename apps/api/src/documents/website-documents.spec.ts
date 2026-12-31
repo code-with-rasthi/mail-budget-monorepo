@@ -63,17 +63,19 @@ describe('website documents', () => {
       type: 'SubscriberSignInForm',
       props: { id: 'form', style, label: 'Continue', placeholder: 'Email', layout: 'stacked', compact: false, showIcon: false },
     };
-    const header = (content: unknown[]) => ({
+    const header = (content: unknown[], sides = {}) => ({
       ...doc([]),
       root: { props: { signInModal: {
         content,
         root: { props: { appearance: {
           width: 420, padding: 32, gap: 20, radius: 16, borderWidth: 1, opacity: 38,
-          background: '#FFFFFF', borderColor: '#E2E8F0', backdrop: '#17263D',
+          background: '#FFFFFF', borderColor: '#E2E8F0', backdrop: '#17263D', ...sides,
         } } },
       } } },
     });
     expect(paths(header([form]))).toEqual([]);
+    expect(paths(header([form], { paddingTop: 10, paddingLeft: 48 }))).toEqual([]);
+    expect(paths(header([form], { paddingLeft: '48px' }))).toEqual(['root.props.signInModal.root.props.appearance.paddingLeft']);
     expect(paths(doc([form]))).toEqual(['content.0.type']);
     expect(paths(header([]))).toContain('root.props.signInModal.content');
     expect(paths(header([form, { ...form, props: { ...form.props, id: 'second' } }]))).toContain('root.props.signInModal.content');

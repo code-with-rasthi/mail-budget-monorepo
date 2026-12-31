@@ -5,7 +5,7 @@ import { websiteTemplates, DEFAULT_WEBSITE_TEMPLATE } from "@/puck/website/templ
 import { getArticleWebsite } from "@/dashboard/website-api";
 import { api, ApiError } from "@/lib/api";
 import { publicationEditorTarget, type PublicationEditorTarget } from "@/lib/editor-routes";
-import { rebindPageIds, type PartKey } from "./remote-sync";
+import { editorPageData, rebindPageIds, type PartKey } from "./remote-sync";
 import { blankWebsitePage } from "./workspace-defaults";
 import { pageView, type Workspace } from "./workspace-model";
 
@@ -30,7 +30,7 @@ interface Overview {
   template: { catalogKey: string | null; name: string; version: number | null } | null;
   pages: PageSummary[];
 }
-interface PageFull extends PageSummary {
+export interface PageFull extends PageSummary {
   data: Data;
 }
 interface Part {
@@ -97,19 +97,9 @@ function toWorkspace(
     instanceId: website.id,
     websiteName: website.template?.name ?? "Website",
     ...design?.workspaceDefaults,
-    pages: pages.map((p) => {
-      const data = rebindPageIds(p.data, keys);
-      return {
-        id: p.id, name: p.title, path: p.path, templatePageId: templatePageIds[p.id],
-        data: {
-          ...data,
-          root: {
-            ...data.root,
-            props: { ...data.root.props, seoTitle: p.seoTitle ?? "", seoDescription: p.seoDescription ?? "" },
-          },
-        },
-      };
-    }),
+    pages: pages.map((p) => ({
+      id: p.id, name: p.title, path: p.path, templatePageId: templatePageIds[p.id], data: editorPageData(p, keys),
+    })),
     parts: {
       header: rebindPageIds(parts.header, keys),
       footer: rebindPageIds(parts.footer, keys),

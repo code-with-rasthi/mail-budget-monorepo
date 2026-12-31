@@ -4,6 +4,7 @@ import {
   defaultWebsiteVideos as demoVideos,
   websiteAssets,
 } from "./defaults";
+import { NEW_BUTTON } from "../shared/button-presets";
 import { defaultCarousel, defaultQuery, websiteStyle, type WebsiteProps } from "./model";
 
 export const websiteBlockDefaults = {
@@ -56,13 +57,8 @@ export const websiteBlockDefaults = {
     pageId: "",
     newTab: false,
     style: websiteStyle("Button", {
-      widthMode: "Hug",
-      padding: 12,
-      fontSize: 14,
-      weight: "Medium",
+      ...NEW_BUTTON,
       radius: 99,
-      color: "#FFFFFF",
-      background: "#2370D5",
       label: "Explore the latest",
       url: "#latest",
     }),

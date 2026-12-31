@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { Env } from '../config/env.js';
 import { EmailConfig, receivesEmailEvents } from '../email/email.config.js';
 import { SenderDomainsService } from '../email/sender-domains.service.js';
+import { websiteDomain } from '../email/site-address.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PublinnPlansService } from '../publinn-plans/publinn-plans.service.js';
 import { isFormConfirmationReady } from './automation-form-trigger.js';
@@ -20,11 +21,17 @@ const address = z.email();
 
 /** What the emails are rendered with besides their own content, and a hash of it. */
 export async function renderInputs(tx: Tx, publicationId: string) {
-  const { name, logo, emailSettings } = await tx.publication.findUniqueOrThrow({
+  const { name, slug, domains, logo, emailSettings } = await tx.publication.findUniqueOrThrow({
     where: { id: publicationId },
-    select: { name: true, logo: { select: { storageKey: true } }, emailSettings: { select: { mailingAddress: true } } },
+    select: {
+      name: true,
+      slug: true,
+      domains: websiteDomain,
+      logo: { select: { storageKey: true } },
+      emailSettings: { select: { mailingAddress: true } },
+    },
   });
-  const inputs = { name, logoKey: logo?.storageKey ?? null, mailingAddress: emailSettings?.mailingAddress?.trim() || null };
+  const inputs = { name, slug, domains, logoKey: logo?.storageKey ?? null, mailingAddress: emailSettings?.mailingAddress?.trim() || null };
   return { ...inputs, digest: createHash('sha256').update(JSON.stringify(inputs)).digest('hex') };
 }
 

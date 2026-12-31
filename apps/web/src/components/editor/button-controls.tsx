@@ -10,7 +10,7 @@ import {
   type ButtonIconStyle,
   type ButtonHoverStyle,
 } from "@/puck/website/button-style";
-import { ColorField, Numeric, SelectField } from "./style-inspector";
+import { ColorField, Numeric, SelectField, SwitchField } from "./style-inspector";
 import { ColorMenuField } from "./color-picker";
 import styles from "./button-controls.module.css";
 
@@ -113,7 +113,7 @@ export function ButtonIconStyleControl({
         onChange={(gap) => onChange({ ...value, gap })}
       />
       <SelectField
-        label="Icon colour"
+        label="Icon color"
         value={style.colorMode === "custom" ? "Custom" : "Match text"}
         options={["Match text", "Custom"]}
         onChange={(next) =>
@@ -122,7 +122,7 @@ export function ButtonIconStyleControl({
       />
       {style.colorMode === "custom" && (
         <ColorField
-          label="Custom icon colour"
+          label="Custom icon color"
           value={value?.color ?? style.color}
           onChange={(color) => onChange({ ...value, color })}
         />
@@ -136,9 +136,9 @@ export function ButtonIconStyleControl({
 
 const hoverLabels = {
   background: "Hover background",
-  color: "Hover text colour",
-  borderColor: "Hover border colour",
-  iconColor: "Hover icon colour",
+  color: "Hover text color",
+  borderColor: "Hover border color",
+  iconColor: "Hover icon color",
 } as const;
 const fallback = {
   background: "#173B66",
@@ -173,11 +173,8 @@ export function ButtonHoverControl({
       <details className={styles.hoverDetails}>
         <summary>More hover settings</summary>
         <div className={styles.control}>
-          <label className={styles.toggle}>
-            <input type="checkbox" checked={hover.enabled}
-              onChange={(event) => onChange({ ...value, enabled: event.target.checked })} />
-            Enable custom hover
-          </label>
+          <SwitchField label="Custom hover" checked={hover.enabled}
+            onChange={(enabled) => onChange({ ...value, enabled })} />
           {value?.background !== undefined && <button type="button" className={styles.reset} onClick={() => remove("background")}>
             Use default color
           </button>}
@@ -187,18 +184,10 @@ export function ButtonHoverControl({
               const authored = value?.[key] !== undefined;
               return (
                 <div className={styles.override} key={key}>
-                  <label className={styles.toggle}>
-                    <input
-                      type="checkbox"
-                      checked={authored}
-                      onChange={(event) =>
-                        event.target.checked
-                          ? onChange({ ...value, enabled: true, [key]: fallback[key] })
-                          : remove(key)
-                      }
-                    />
-                    Customize {hoverLabels[key].toLowerCase()}
-                  </label>
+                  <SwitchField label={`Customize ${hoverLabels[key].toLowerCase()}`} checked={authored}
+                    onChange={(custom) => custom
+                      ? onChange({ ...value, enabled: true, [key]: fallback[key] })
+                      : remove(key)} />
                   {authored && (
                     <ColorField
                       label={hoverLabels[key]}
@@ -249,13 +238,6 @@ export function SignupIconToggle({
   onChange: (value: boolean) => void;
 }) {
   return (
-    <label className={styles.toggle}>
-      <input
-        type="checkbox"
-        checked={value !== false}
-        onChange={(event) => onChange(event.target.checked)}
-      />
-      Show signup icon
-    </label>
+    <SwitchField label="Show signup icon" checked={value !== false} onChange={onChange} />
   );
 }

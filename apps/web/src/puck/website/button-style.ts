@@ -1,4 +1,7 @@
+import type { BlockStyle } from "../../components/editor/mock-data.ts";
+import { borderWidths } from "../shared/border.ts";
 import { isPaintHex } from "../shared/palette.ts";
+import { resolveResponsiveStyle } from "../shared/responsive-style.ts";
 export type ButtonIconStyle = {
   position: "before" | "after";
   size: number;
@@ -73,6 +76,14 @@ export function normalizeButtonHover(value?: unknown): ButtonHoverStyle {
     result.shadow = raw.shadow as ButtonHoverStyle["shadow"];
   if (raw.motion === "lift") result.motion = "lift";
   return result;
+}
+/** The link covers its button's border as well, so clicks on the edge count. */
+export function buttonEdgeVariables(style: BlockStyle): Record<string, string> {
+  const edges = (["desktop", "tablet", "mobile"] as const).map((device) => [
+    `--button-edge-${device}`,
+    Object.values(borderWidths(resolveResponsiveStyle(style, device))).map((width) => `${-width}px`).join(" "),
+  ]);
+  return edges.some(([, edge]) => /[1-9]/.test(edge)) ? Object.fromEntries(edges) : {};
 }
 /** Emit only explicitly enabled/authored effects. Missing props preserve old rendering. */
 export function buttonHoverPresentation(value?: unknown) {

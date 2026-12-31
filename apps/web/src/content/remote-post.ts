@@ -139,7 +139,7 @@ const sorted = (value: unknown) =>
         )
       : item,
   );
-const same = (a: unknown, b: unknown) =>
+export const same = (a: unknown, b: unknown) =>
   a === b || JSON.stringify(a) === JSON.stringify(b) || sorted(a) === sorted(b);
 
 /**
@@ -205,11 +205,42 @@ export type TemplateOp =
   | { type: "draft"; id: string; design: NewsletterDesign }
   | { type: "discard"; id: string };
 
+/** Whether the API's copy of a post is `article`, so nobody else changed it. The API trims text. */
+export function isSavedPost(post: ApiFullPost, article: ArticleDocument, known: ReadonlySet<string>) {
+  const tidy = {
+    ...article,
+    title: article.title.trim(),
+    slug: article.slug.trim().toLowerCase(),
+    excerpt: article.excerpt.trim(),
+    image: article.image.trim(),
+  };
+  return !Object.keys(postChanges(toArticle(post), tidy, known)).length;
+}
+
+/** The fields of a new post that keeps `article`'s content. It gets its own address and author. */
+export function postCopy(article: ArticleDocument) {
+  const empty = { title: "", slug: article.slug, excerpt: "", image: "" } as ArticleDocument;
+  return { ...postChanges(empty, article, new Set()), title: copyName(article.title || "Untitled post", 200) };
+}
+
+export const copyName = (name: string, max: number) => name.trim().slice(0, max - 7) + " (copy)";
+
 const design = (t: NewsletterDesign): NewsletterDesign => ({
   name: t.name,
   body: t.body,
   email: t.email,
 });
+
+/** Whether the API's copy of a template is `expected`. The API trims names and drops a draft that changes nothing. */
+export function isSavedTemplate(template: ApiTemplate, expected: SavedNewsletterTemplate) {
+  const tidy = (t: NewsletterDesign) => ({ ...design(t), name: t.name.trim() });
+  const parts = (t: SavedNewsletterTemplate) => {
+    const saved = tidy(t);
+    const draft = t.draft && tidy(t.draft);
+    return [saved, draft && !same(draft, saved) ? draft : null];
+  };
+  return same(parts(toSavedTemplate(template)), parts(expected));
+}
 
 /**
  * What to send so the API's templates match the editor's. Only templates the

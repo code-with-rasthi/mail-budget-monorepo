@@ -2,6 +2,7 @@ import type { Data } from "@puckeditor/core";
 import { websiteStyle, type WebsiteProps } from "../../puck/website/model.ts";
 import { SITE_FONTS } from "../../puck/website/site-appearance.ts";
 import { normalizeButtonHover } from "../../puck/website/button-style.ts";
+import { savedPadding, type PaddingStyle } from "../../puck/shared/padding.ts";
 import { saveSiteDocument, validDocument, type Workspace } from "./workspace-model.ts";
 
 export const SIGN_IN_MODAL = "modal:sign-in";
@@ -19,7 +20,7 @@ export const defaultModalAppearance = {
   opacity: 38,
 };
 
-export type ModalAppearance = typeof defaultModalAppearance;
+export type ModalAppearance = typeof defaultModalAppearance & PaddingStyle;
 
 const bounds = (value: unknown, fallback: number, min: number, max: number) =>
   typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
@@ -30,7 +31,7 @@ export function modalAppearance(value?: Partial<ModalAppearance>): ModalAppearan
   const defaults = defaultModalAppearance;
   return {
     width: bounds(value?.width, defaults.width, 260, 920),
-    padding: bounds(value?.padding, defaults.padding, 0, 80),
+    ...savedPadding(value ?? {}, defaults.padding),
     gap: bounds(value?.gap, defaults.gap, 0, 80),
     radius: bounds(value?.radius, defaults.radius, 0, 64),
     borderWidth: bounds(value?.borderWidth, defaults.borderWidth, 0, 12),

@@ -30,6 +30,8 @@ In a Posts block, **Archive grid (3 columns)** keeps search, filters, and Load m
 
 Newsletter starters can reuse email-compatible images already in the repository. Register any new sample text and image URLs in `sample-phrases.ts`. The sample-content tests cover every newsletter in `template-defaults.ts`.
 
+Publishing a website also warns about sample content. Register a website template's sample text and image URLs in the same file: `SAMPLE_WEBSITE_PHRASES` for longer text, `SAMPLE_LABELS` for text of up to five words, and `SAMPLE_WEBSITE_IMAGES` for images. The sample-content tests cover every website in the API catalog.
+
 Large template photos have WebP copies in `public/template-images`. Website blocks select those copies at render time. Keep the original PNG or JPEG URL in the saved document and in email layouts. In an Image block, choose **Load with page** for a lead photo when it should load immediately.
 
 After a production build, run `pnpm --filter @mail-budget/web test:previews` to verify that the preview HTML contains its page content.

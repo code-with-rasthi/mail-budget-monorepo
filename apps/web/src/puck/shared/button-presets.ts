@@ -1,6 +1,14 @@
 import type { BlockStyle } from "../../components/editor/mock-data.ts";
 import { borderWidths } from "./border.ts";
 
+/** How a new button starts on a website, in an email layout and in an article. */
+export const NEW_BUTTON = {
+  background: "#2370D5", color: "#FFFFFF",
+  weight: "Medium", fontSize: 14, lineHeight: 1.2, padding: 12, widthMode: "Hug",
+} as const;
+/** Emails stop at 40, which rounds a button just as fully. */
+export const NEW_EMAIL_BUTTON = { ...NEW_BUTTON, radius: 40 } as const;
+
 export const BUTTON_VARIANTS = ["Filled", "Outline", "Text"] as const;
 type ButtonVariant = (typeof BUTTON_VARIANTS)[number];
 

@@ -63,6 +63,7 @@ import { responsiveLayoutVariables } from "../shared/responsive-layout";
 import { isDemoArticle } from "../../content/demo/articles";
 import { WebArticleBody } from "../../content/web-body";
 import {
+  buttonEdgeVariables,
   buttonHoverPresentation,
   subscribeButtonPresentation,
   type ButtonHoverStyle,
@@ -76,6 +77,7 @@ export function BlockFrame({
   puck,
   children,
   className = "",
+  button = false,
   buttonHover,
   sitePart,
 }: {
@@ -86,6 +88,7 @@ export function BlockFrame({
   puck: PuckContext;
   children: ReactNode;
   className?: string;
+  button?: boolean;
   buttonHover?: Partial<ButtonHoverStyle>;
   sitePart?: "header" | "footer";
 }) {
@@ -208,12 +211,13 @@ export function BlockFrame({
           }
         }
       }}
-      className={`${styles.block} ${className} ${safeClasses(style.cssClass)}`}
+      className={`${styles.block} ${button ? styles.buttonFrame : className} ${safeClasses(style.cssClass)}`}
       style={
         {
           ...boxStyle(style),
           ...responsive.variables,
           ...hover.variables,
+          ...(button ? buttonEdgeVariables(style) : {}),
           ...backgroundImageVariables(style),
           ...responsiveLayoutVariables(style),
           ...(style.backgroundType === "image" && style.position === "static"
@@ -802,7 +806,7 @@ function ArchivePosts({
     >
       <div className={styles.archiveToolbar}>
         {placeholder && !editorial && (
-          <span className={styles.demoLabel}>Dummy articles · placeholder images</span>
+          <span className={styles.demoLabel}>Sample articles · placeholder images</span>
         )}
         <div className={styles.archiveControls}>
           {showSearch && (

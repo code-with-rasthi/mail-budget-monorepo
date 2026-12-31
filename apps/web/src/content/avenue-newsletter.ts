@@ -20,12 +20,12 @@ function text(id: string, name: string, html: string, style: Partial<BodyStyle> 
   return { type: "BodyText", props: { id: "avenue-" + id, name, html, style: { ...textStyle, ...style } } };
 }
 
-function heading(id: string, title: string): Block {
+function heading(id: string, title: string, style: Partial<BodyStyle> = {}): Block {
   return {
     type: "BodyHeading",
     props: {
       id: "avenue-" + id, name: title, html: title, level: "h2",
-      style: { ...textStyle, ...serif, fontWeight: 400, fontSize: 27, lineHeight: 1.2, padding: 2 },
+      style: { ...textStyle, ...serif, fontWeight: 400, fontSize: 27, lineHeight: 1.2, paddingBottom: 14, ...style },
     },
   };
 }
@@ -41,7 +41,7 @@ function divider(id: string): Block {
 }
 
 function photo(id: string, src: string, alt: string): Block {
-  return { type: "BodyImage", props: { id: "avenue-" + id, name: alt, src, alt, style: { ...textStyle, padding: 4 } } };
+  return { type: "BodyImage", props: { id: "avenue-" + id, name: alt, src, alt, style: { ...textStyle, paddingBottom: 14 } } };
 }
 
 function list(id: string, items: string[], numbered = false, name = numbered ? "Numbered steps" : "Bulleted list"): Block {
@@ -100,18 +100,18 @@ export const avenueNewsletterTemplate: NewsletterDesign & { id: string; descript
           id: "avenue-thought", name: "A thought to keep",
           style: { ...textStyle, background: cream, padding: 20 },
           content: [
-            text("quote-label", "Quote label", "A THOUGHT TO KEEP", { align: "center", fontSize: 10 }),
+            text("quote-label", "Quote label", "A THOUGHT TO KEEP", { align: "center", fontSize: 12 }),
             text("quote", "Quote", "“Add a short quote your readers will want to keep.”",
               { ...serif, align: "center", fontSize: 24, lineHeight: 1.3, padding: 10 }),
-            text("quote-credit", "Quote attribution", "WHO SAID IT", { align: "center", fontSize: 10 }),
+            text("quote-credit", "Quote attribution", "WHO SAID IT", { align: "center", fontSize: 12 }),
           ],
         },
       },
-      heading("feedback", "Ask your readers a question here"),
+      heading("feedback", "Ask your readers a question here", { paddingTop: 20 }),
       text("feedback-prompt", "Reader feedback", "<p>Say how their answer helps you, and ask them to reply with one of these answers.</p>"),
       list("feedback-choices", ["First answer", "Second answer", "Third answer"], false, "Answer choices"),
       text("signoff", "Sign-off", "<p>Write your sign-off here,</p>"),
-      text("signature", "Signature", "Your name", { ...serif, fontSize: 20, padding: 6 }),
+      text("signature", "Signature", "Your name", { ...serif, fontSize: 20, paddingBottom: 6 }),
     ],
   },
   email: {
@@ -124,7 +124,7 @@ export const avenueNewsletterTemplate: NewsletterDesign & { id: string; descript
     },
     content: [
       emailSection("avenue-email-header", "Masthead", [
-        emailWidget("EmailReadOnline", "avenue-online", { align: "right", fontSize: 11, color: ink, paddingBottom: 6 }),
+        emailWidget("EmailReadOnline", "avenue-online", { align: "right", fontSize: 12, color: ink, paddingBottom: 6 }),
         banner("avenue-banner", "/templates/email/avenue/masthead.png", "Avenue. Powered by Publinn.", { widthMode: "Fixed", width: 560 }),
       ], { background: paper, paddingTop: 12, paddingBottom: 14, paddingLeft: inset, paddingRight: inset }),
       {
@@ -143,7 +143,7 @@ export const avenueNewsletterTemplate: NewsletterDesign & { id: string; descript
             props: {
               id: "avenue-social", name: "Social Links", display: "Text only", iconTone: "Dark", iconSize: 16,
               profiles: { instagram: "https://www.instagram.com/", linkedin: "https://www.linkedin.com/", facebook: "https://www.facebook.com/" },
-              style: emailStyle({ align: "center", padding: 0, gap: 12, fontSize: 10, color: muted }),
+              style: emailStyle({ align: "center", padding: 0, gap: 12, fontSize: 12, color: muted }),
             },
           }],
       }),

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { DialogClose, useOpenDialog } from "../components/editor/editor-dialog";
 import { EditorIcon, type IconName } from "../components/editor/editor-icon";
 import { EmailSendCalendar } from "./email-send-calendar";
 import {
@@ -95,15 +96,7 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
   const cancelBy = status?.canCancelUntil;
   const secondsLeft = cancelBy ? Math.max(0, Math.ceil((Date.parse(cancelBy) - now) / 1000)) : 0;
 
-  useEffect(() => {
-    const element = dialog.current!;
-    const previous = document.activeElement;
-    element.showModal();
-    return () => {
-      element.close();
-      if (previous instanceof HTMLElement) previous.focus();
-    };
-  }, []);
+  useOpenDialog(dialog);
   useEffect(() => { heading.current?.focus(); }, [screen]);
   useEffect(() => {
     if (!cancelBy || !secondsLeft) return;
@@ -289,8 +282,7 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
             <EditorIcon name="arrow" size={16} />
           </button>}
           {centered && <span className={styles.resultIcon} data-warning={icon === "alert" || undefined}><EditorIcon name={icon} size={26} /></span>}
-          <h2 id={titleId} ref={heading} tabIndex={-1}>{headline}</h2>
-          <button type="button" className={styles.close} aria-label="Close email delivery" onClick={screen === "test" ? onClose : close} disabled={locked}>×</button>
+          <h2 id={titleId} ref={heading} tabIndex={-1} className={shell.dialogTitle}>{headline}</h2>
         </header>
         {error && <p className={styles.error} role="alert">{error}</p>}
 
@@ -466,6 +458,7 @@ export function EmailDeliveryDialog({ design, article, publication, timeZone, te
             <button type="button" className={shell.pagePrimary} onClick={onClose}>Done</button></Actions>
         </>}
       </div>
+      <DialogClose label="Close email delivery" onClick={screen === "test" ? onClose : close} disabled={locked} />
     </dialog>
   );
 }

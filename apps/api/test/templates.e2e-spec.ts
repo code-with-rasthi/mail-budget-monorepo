@@ -275,6 +275,8 @@ describe('Templates (e2e)', () => {
     let saved: Design;
 
     it('copies a catalog template as version 1', async () => {
+      const { body: blank } = await as(ada).get(`/v1/templates/${blankId}`).expect(200);
+      expect(blank.version).toEqual(expect.any(Number));
       const res = await as(ada)
         .post(`${base}/templates`, {
           fromTemplateId: blankId,
@@ -287,7 +289,7 @@ describe('Templates (e2e)', () => {
         revision: 1,
         hasUnsavedChanges: false,
         draft: null,
-        source: { templateId: blankId, catalogKey: 'blank', version: 2 },
+        source: { templateId: blankId, catalogKey: 'blank', version: blank.version },
       });
       ({ id, revision } = res.body);
       saved = res.body.saved;

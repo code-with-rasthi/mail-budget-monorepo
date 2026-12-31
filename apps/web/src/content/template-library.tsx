@@ -1,8 +1,9 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { NewsletterDesign, SavedNewsletterTemplate } from "./model";
 import { defaultNewsletterTemplates } from "./template-defaults";
 import { blankNewsletterDesign, newsletterTemplateHasChanges } from "./templates";
+import { EditorDialog } from "../components/editor/editor-dialog";
 import shell from "../components/editor/editor-shell.module.css";
 import styles from "./newsletter-editor.module.css";
 
@@ -113,32 +114,8 @@ export function NewsletterStartDialog({
   onClose: () => void;
   disabled: boolean;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const previous = document.activeElement;
-    const element = dialog.current!;
-    element.showModal();
-    return () => {
-      element.close();
-      if (previous instanceof HTMLElement) previous.focus();
-    };
-  }, []);
   return (
-    <dialog
-      ref={dialog}
-      className={styles.startDialog}
-      aria-label="Create a newsletter post"
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-    >
-      <header>
-        <h1>Create a post</h1>
-        <button aria-label="Close template selection" onClick={onClose}>
-          ×
-        </button>
-      </header>
+    <EditorDialog title="Create a post" className={styles.startDialog} onClose={onClose}>
       <button className={styles.startBlank} type="button" disabled={disabled} onClick={() => onUse(blankNewsletterDesign())}>
         ＋ Start from scratch
       </button>
@@ -149,7 +126,7 @@ export function NewsletterStartDialog({
         onPreview={onPreview}
         disabled={disabled}
       />
-    </dialog>
+    </EditorDialog>
   );
 }
 export function TemplateNameDialog({
@@ -161,28 +138,10 @@ export function TemplateNameDialog({
   onSave: (name: string) => void;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState(initialName.slice(0, 80));
   const [error, setError] = useState("");
-  useEffect(() => {
-    const previous = document.activeElement;
-    const element = dialog.current!;
-    element.showModal();
-    return () => {
-      element.close();
-      if (previous instanceof HTMLElement) previous.focus();
-    };
-  }, []);
   return (
-    <dialog
-      ref={dialog}
-      className={shell.pageDialog}
-      aria-labelledby="newsletter-name-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-    >
+    <EditorDialog title="Save as template" subtitle="Save this content and email layout to My templates." onClose={onClose}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -193,12 +152,9 @@ export function TemplateNameDialog({
           }
         }}
       >
-        <h2 id="newsletter-name-title">Save as template</h2>
-        <p>Save this content and email layout to My templates.</p>
         <label>
           Template name
           <input
-            autoFocus
             value={name}
             maxLength={80}
             required
@@ -219,6 +175,6 @@ export function TemplateNameDialog({
           </button>
         </div>
       </form>
-    </dialog>
+    </EditorDialog>
   );
 }

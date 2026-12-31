@@ -489,12 +489,18 @@ describe('Automation preflight (e2e)', () => {
       ],
     });
     await settings({ trackOpens: true });
-    for (const change of [() => settings({ mailingAddress: null }), () => prisma.publication.update({ where: { id: pub }, data: { name: `${runId} new name` } })]) {
+    const domain = { publicationId: pub, hostname: `www.${runId}.test`, purpose: 'WEBSITE', status: 'VERIFIED', verifiedAt: new Date() } as const;
+    for (const change of [
+      () => settings({ mailingAddress: null }),
+      () => prisma.publication.update({ where: { id: pub }, data: { name: `${runId} new name` } }),
+      () => prisma.domain.create({ data: domain }),
+    ]) {
       during(change);
       const { body } = await call('EDITOR', 'post', `/${quiet.id}/preflight`, { expectedRevision: 1, intent: 'ACTIVATE' }).expect(409);
       expect(body.code).toBe('preflight_stale');
       await settings({ mailingAddress: '1 Main St' });
     }
+    await prisma.domain.deleteMany({ where: { hostname: domain.hostname } });
     expect(await prisma.automationConfirmation.count({ where: { automationId: quiet.id } })).toBe(0);
   });
 
