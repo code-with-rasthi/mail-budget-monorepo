@@ -393,7 +393,7 @@
   padding: 3px;
 }
 .subscribe[data-compact] input {
-  font-size: var(--subscribe-input-size, 11px);
+  font-size: var(--subscribe-input-size, 12px);
   padding: 6px 12px;
 }
 .subscribe[data-compact] button {
@@ -472,7 +472,7 @@
 }
 .demoLabel {
   color: #75859a;
-  font-size: 11px;
+  font-size: 12px;
   text-align: left;
 }
 .archiveControls {
@@ -587,7 +587,7 @@
   color: #2370d5;
   background: transparent;
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
 }
 .archiveSearch button:hover {
@@ -638,7 +638,7 @@
   color: #265d99;
   padding: 4px 8px;
   border-radius: 5px;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 1.2;
   text-transform: uppercase;
@@ -692,7 +692,7 @@
 .archiveMore p {
   margin: 0;
   color: #75859a;
-  font-size: 11px;
+  font-size: 12px;
 }
 .archiveFilter select:focus-visible,
 .archiveSearch input:focus-visible,
@@ -803,7 +803,7 @@
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-size: clamp(10px, 2.8cqw, 13px);
+  font-size: clamp(11px, 2.8cqw, 13px);
   line-height: 1.2;
   text-transform: uppercase;
 }
@@ -840,7 +840,7 @@
   pointer-events: none;
   text-align: center;
   text-transform: uppercase;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.15;
 }
 .postCard[data-variant="image-reveal"] > a:focus-visible {
@@ -886,7 +886,7 @@
 .postMeta,
 .postByline {
   color: #75859a;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.6;
   margin: 12px 0 0;
 }
@@ -905,11 +905,9 @@
 }
 .postCard[data-variant="compact"] .postMeta {
   margin: 0;
-  font-size: 10px;
 }
 .postCard[data-variant="compact"] .postByline {
   margin: 6px 0 0;
-  font-size: 10px;
 }
 .carousel {
   width: 100%;
@@ -976,9 +974,6 @@
 }
 .centerTrack .carouselItem[data-active] h3 {
   font-size: 23px;
-}
-.centerTrack .carouselItem:not([data-active]) .postByline {
-  font-size: 9px;
 }
 .carouselDots {
   display: flex;
@@ -1064,7 +1059,7 @@
   justify-content: space-between;
   margin-top: 12px;
   color: #75859a;
-  font-size: 10px;
+  font-size: 12px;
 }
 .socialLinks {
   display: flex;
@@ -1291,12 +1286,9 @@
   .postCard[data-variant="compact"] a {
     gap: 12px;
   }
-  .postCard[data-variant="compact"] .postByline {
-    font-size: 8px;
-  }
   .menu[data-legacy] .menuLinks {
     gap: var(--menu-gap, 15px);
-    font-size: 10px;
+    font-size: 12px;
   }
 }
 @container (max-width:620px) {
@@ -1347,9 +1339,6 @@
   }
   .postCard[data-variant="compact"] h3 {
     font-size: 15px;
-  }
-  .postCard[data-variant="compact"] .postByline {
-    font-size: 9px;
   }
   .carouselItem,
   .centerTrack .carouselItem,
@@ -1460,7 +1449,7 @@
 }
 @container (max-width:620px) {
   .slot[data-direction="Horizontal"] > .block[data-widget-legacy]:has(.button) {
-    font-size: 10px !important;
+    font-size: 12px !important;
   }
   .slot[data-direction="Horizontal"]
     > .block[data-widget-legacy]:has(.button):not([data-mobile-padding-left]) {
@@ -1469,6 +1458,21 @@
   .slot[data-direction="Horizontal"]
     > .block[data-widget-legacy]:has(.button):not([data-mobile-padding-right]) {
     padding-right: 12px !important;
+  }
+  /* In a crowded header the menu button keeps its room, and a button with an icon, such as Sign in, hides its words. */
+  .slot[data-direction="Horizontal"] > .block:has(> .menu[data-layout="horizontal"]) {
+    min-width: min-content;
+  }
+  .slot[data-direction="Horizontal"]:has(> .block > .menu[data-layout="horizontal"])
+    > .block:has(> .button > .buttonContents > .buttonIcon + .buttonLabel) {
+    flex-shrink: 1;
+    min-width: 36px;
+  }
+  .slot[data-direction="Horizontal"]:has(> .block > .menu[data-layout="horizontal"])
+    > .block > .button > .buttonContents:has(> .buttonIcon + .buttonLabel) {
+    flex-wrap: wrap;
+    max-height: max(var(--button-icon-size, 20px), 1lh);
+    overflow: hidden;
   }
 }
 @container (max-width:850px) {
