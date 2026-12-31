@@ -14,7 +14,7 @@ export type ReadyEmail = {
 const photo = (name: string) => `/demo-content/articles/${name}.webp`;
 
 /** `{name}` becomes the publication's name. */
-export const readyEmails = {
+const emails = {
   welcome: {
     subject: "Welcome to {name}", preheader: "A few calm minutes, every week", title: "Hello, and welcome",
     text: "Thank you for joining {name}. Once a week you get one good story and a few things worth your time.",
@@ -76,7 +76,8 @@ export const readyEmails = {
     button: "Tell us why",
   },
 } satisfies Record<string, ReadyEmail>;
-export type ReadyEmailKey = keyof typeof readyEmails;
+export type ReadyEmailKey = keyof typeof emails;
+export const readyEmails: Record<ReadyEmailKey, ReadyEmail> = emails;
 
 /** A full email in the shape the email builder opens. */
 export function createEmailDesign(email: ReadyEmail, publicationName: string): NewsletterDesign {

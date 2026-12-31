@@ -108,6 +108,8 @@ test("problems name the step and the field to fix", () => {
   ]);
   assert.deepEqual(findIssues(blankGraph({ type: "SIGNUP" }), {}).map(({ code }) => code), ["no_action_steps"]);
   assert.deepEqual(findIssues(welcome(), { email_1: written, email_2: written, email_3: written }), []);
+  const nested = Array.from({ length: 11 }).reduce((made) => add(made, "CHECK", null), welcome());
+  assert.deepEqual(findIssues(nested, { email_1: written, email_2: written, email_3: written }).map(({ code }) => code), ["too_many_nested_checks"]);
   const orphan = updateStep(graph, { ...findStep(graph, "check_1"), rule: { type: "OPENED", emailStepId: null } });
   assert.ok(findIssues(orphan, emails).some(({ code }) => code === "check_email_required"));
 });

@@ -70,15 +70,15 @@ function seed(publicationName: string): DemoState {
     automations: sampleAutomations((starter) => fromStarter(starter, publicationName)),
   };
 }
-const publicationNames = new Map<string, string>();
-/** The samples greet readers in the publication's own name. */
-export const nameSamples = (publicationId: string, name: string) => void publicationNames.set(publicationId, name);
-
 export function read(publicationId: string): DemoState {
   const saved = localStorage.getItem(key(publicationId));
-  return saved ? (JSON.parse(saved) as DemoState) : seed(publicationNames.get(publicationId) ?? "Your publication");
+  return saved ? (JSON.parse(saved) as DemoState) : seed("Your publication");
 }
 const write = (publicationId: string, state: DemoState) => localStorage.setItem(key(publicationId), JSON.stringify(state));
+/** Saves the first samples, which greet readers in the publication's own name. */
+export function openSamples(publicationId: string, publicationName: string) {
+  if (!localStorage.getItem(key(publicationId))) write(publicationId, seed(publicationName));
+}
 export const reset = (publicationId: string) => localStorage.removeItem(key(publicationId));
 export const setScenario = (publicationId: string, scenario: DemoScenario) => write(publicationId, { ...read(publicationId), scenario });
 export const clear = (publicationId: string) => write(publicationId, { ...read(publicationId), automations: [] });
@@ -186,10 +186,12 @@ function add(publicationId: string, name: string, version: AutomationVersion) {
   write(publicationId, { ...state, automations: [automation, ...state.automations] });
   return detail(state, automation);
 }
-export const create = (publicationId: string, publicationName: string, input: { starterKey: StarterKey } | { trigger: WorkflowTrigger }) =>
-  "starterKey" in input
+export function create(publicationId: string, publicationName: string, input: { starterKey: StarterKey } | { trigger: WorkflowTrigger }) {
+  openSamples(publicationId, publicationName);
+  return "starterKey" in input
     ? add(publicationId, findStarter(input.starterKey)!.name, fromStarter(input.starterKey, publicationName))
     : add(publicationId, "My automation", { graph: blankGraph(input.trigger), emails: {} });
+}
 export function copy(publicationId: string, id: string) {
   const { name, graph, emails } = find(read(publicationId), id);
   return add(publicationId, ("Copy of " + name).slice(0, 120), { graph, emails });
