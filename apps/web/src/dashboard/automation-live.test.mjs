@@ -124,6 +124,17 @@ test("after an email is saved, the next save of the steps uses the new email and
   assert.equal(calls[1].body.graph.steps[0].emailRevisionId, "r9");
 });
 
+test("a saved change counts as saved when an email cannot be loaded after it", async () => {
+  const automation = await open();
+  answers = [(path) => path.includes("/emails/") ? [500, { code: "error", message: "No" }]
+    : [200, answer({ revision: 6, graph: { ...toApiGraph(graph), steps: toApiGraph(graph).steps.map((step) => (step.id === "email_2" ? { ...step, emailRevisionId: "r5" } : step)) } })]];
+  for (const saved of [await live.saveDraft("pub", automation, graph), await live.rename("pub", automation, "New")]) {
+    assert.equal(saved.revision, 6);
+    assert.deepEqual(Object.keys(saved.emails), ["email_1"]);
+  }
+  await assert.rejects(live.get("pub", "a1"));
+});
+
 test("undoing a removal keeps newer words of the other emails", () => {
   const now = { graph: { ...graph, steps: [{ ...graph.steps[0], emailRevisionId: "r9" }] } };
   assert.deepEqual(withNewestEmails(graph, now).steps.flatMap((step) => step.emailRevisionId ?? []), ["r9", "r2"]);
