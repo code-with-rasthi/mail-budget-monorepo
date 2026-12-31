@@ -4,6 +4,7 @@ import Link from "next/link";
 import { articlePaywall, type PaywallVariant } from "@/puck/website/article-paywall";
 import {
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -134,6 +135,7 @@ import { useContentLibrary } from "@/content/store";
 import { articlePreviewRecord, emptyContentLibrary } from "@/content/fixtures";
 import { usePosts, websiteArticles } from "@/dashboard/posts-api";
 import { publishedArticles } from "@/content/library";
+import type { SampleTarget } from "@/content/sample-content";
 import { articleEmailTemplate } from "@/content/email-template";
 import { EmailArticleContext } from "@/content/email-context";
 import { localDraftsHref, publicationWebsiteHref, type PublicationEditorTarget } from "@/lib/editor-routes";
@@ -162,6 +164,10 @@ export function EditorShell({ target }: { target: PublicationEditorTarget | null
   const state = useWorkspace(target);
   const [sessions, setSessions] = useState<Record<string, EditorSession>>({});
   const [editingModal, setEditingModal] = useState(false);
+  // `?goto=` is how the dashboard opens the block its own warning points at.
+  const [goTo, setGoTo] = useState<SampleTarget | null>(() =>
+    typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("goto"),
+  );
   if (!state || state.blocked === "loading") return <EditorLoading />;
   if (state.blocked === "forbidden")
     return (
@@ -254,6 +260,8 @@ export function EditorShell({ target }: { target: PublicationEditorTarget | null
       saveError={state.error}
       recoveryRaw={state.recoveryRaw}
       onTarget={transition}
+      goTo={goTo}
+      onGoTo={setGoTo}
       onPageCommit={(action, id, values, session) => {
         if (editingModal) return;
         setSessions((previous) => ({ ...previous, [documentKey]: session }));
@@ -348,6 +356,8 @@ function EditorInterface({
   savedCopies,
   onWebsiteChoice,
   remote,
+  goTo,
+  onGoTo,
 }: {
   remote?: RemoteInfo;
   mode: EditorMode;
@@ -368,6 +378,9 @@ function EditorInterface({
     session: EditorSession,
   ) => void;
   onTarget: (target: string, session: EditorSession) => void;
+  /** A block to open, on this page or another one. */
+  goTo: SampleTarget | null;
+  onGoTo: (target: SampleTarget | null) => void;
 }) {
   const api = useEditorPuck((state) => state);
   const {
@@ -604,7 +617,7 @@ function EditorInterface({
       recordHistory: false,
     });
   }
-  function selectLayer(layer: MockLayer) {
+  function selectLayer(layer: Pick<MockLayer, "id">) {
     const target = getSelectorForId(layer.id);
     if (target)
       dispatch({
@@ -618,6 +631,26 @@ function EditorInterface({
       )
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
+  const arrive = useEffectEvent((target: SampleTarget) => {
+    const [view, id] = target.split("#");
+    // Another page starts its own editor, which carries on from here.
+    if (view !== websiteTarget && documentNames[view]) {
+      onTarget(view, captureEditorSession(api));
+      return;
+    }
+    onGoTo(null);
+    // On a phone, show the canvas instead of a panel.
+    panels.setSettings(false);
+    selectLayer({ id });
+    // Once the page has its size on the canvas.
+    setTimeout(() => document.querySelector(`[data-budgetly-block-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center" }), 100);
+  });
+  useEffect(() => {
+    if (!goTo) return;
+    // Wait for the closed warning to hand focus back first.
+    const timer = setTimeout(() => arrive(goTo));
+    return () => clearTimeout(timer);
+  }, [goTo]);
   function replaceProps(patch: Record<string, unknown>) {
     if (!selectedItem || !selector) return;
     dispatch({
@@ -1560,7 +1593,12 @@ function EditorInterface({
             />
           )}
           {publishOpen && remote && (
-            <WebsitePublishDialog publicationId={remote.publicationId} onClose={() => setPublishOpen(false)} />
+            <WebsitePublishDialog publicationId={remote.publicationId} workspace={workspace}
+              onGoTo={(target) => {
+                setPublishOpen(false);
+                onGoTo(target);
+              }}
+              onClose={() => setPublishOpen(false)} />
           )}
           <SectionInsertionControl />
           {sectionLibrary && (

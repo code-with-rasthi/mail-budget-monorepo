@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Data } from "@puckeditor/core";
+import { findWebsiteSampleContent } from "@/content/sample-content";
 import { api, ApiError } from "@/lib/api";
 import { can } from "./access";
 import type { DashboardTemplate, Publication } from "./model";
@@ -83,6 +84,19 @@ export interface WebsitePart {
   part: string;
   version: number;
   data: unknown;
+}
+
+/** What the website's draft still holds of its template's sample content. */
+export async function websiteSampleContent(publicationId: string, site: WebsiteOverview) {
+  const load = async (path: string) =>
+    (await api<{ data: Data }>("/publications/" + publicationId + "/website/" + path)).data;
+  const [pages, header, footer, articleTemplate] = await Promise.all([
+    Promise.all(site.pages.map(async ({ id, title }) => ({ id, name: title, data: await load("pages/" + id) }))),
+    load("parts/header"),
+    load("parts/footer"),
+    load("parts/article-layout"),
+  ]);
+  return findWebsiteSampleContent({ pages, parts: { header, footer }, articleTemplate });
 }
 export interface CatalogTemplate {
   id: string;

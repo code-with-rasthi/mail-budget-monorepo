@@ -94,6 +94,10 @@ test("editor query identifies the publication and requested page separately from
   const href = publicationEditorHref(publicationId, pageId);
   assert.deepEqual(publicationEditorTarget(new URLSearchParams(href.split("?")[1])), { publicationId, pageId });
   assert.deepEqual(publicationEditorTarget(new URLSearchParams({ publication: publicationId, page: "unknown" })), { publicationId, pageId: undefined });
+  // A link from the publish warning also names the block to open, which may be in the shared header or footer.
+  const toBlock = new URLSearchParams(publicationEditorHref(publicationId, undefined, "part:footer#copyright").split("?")[1]);
+  assert.deepEqual(publicationEditorTarget(toBlock), { publicationId, pageId: undefined });
+  assert.equal(toBlock.get("goto"), "part:footer#copyright");
   assert.equal(publicationEditorTarget(new URLSearchParams({ local: "1", publication: publicationId })), null);
   assert.equal(publicationEditorTarget(new URLSearchParams("publication=unknown")), null);
 });

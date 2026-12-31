@@ -38,12 +38,28 @@
   padding: 0 24px 16px;
   overflow-y: auto;
 }
-.areas h3 {
+.areas h3,
+.areas summary {
   margin: 0;
   padding: 12px 0 6px;
   font-size: 12px;
   font-weight: 600;
   color: #5c6b80;
+}
+.areas summary {
+  padding-bottom: 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.areas summary:hover {
+  color: #172b4d;
+}
+.areas details + details {
+  border-top: 1px solid #edf0f4;
+}
+.areas details[open] {
+  padding-bottom: 12px;
 }
 .areas ul {
   margin: 0;
@@ -108,7 +124,8 @@
   color: white;
   background: #ff7045;
 }
-.dialog button:focus-visible {
+.dialog button:focus-visible,
+.dialog summary:focus-visible {
   outline: 2px solid #ef9b7f;
   outline-offset: -2px;
 }
