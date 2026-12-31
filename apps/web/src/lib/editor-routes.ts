@@ -35,6 +35,11 @@ export function welcomeEmailEditorHref(publicationId: string, starter?: string) 
   return "/content?" + query;
 }
 
+/** The email builder, on one email of an automation. */
+export function automationEmailHref(publicationId: string, automationId: string, stepId: string) {
+  return "/content?" + new URLSearchParams({ publication: publicationId, automation: automationId, step: stepId });
+}
+
 export function publicationWebsiteHref(publicationId: string) {
   return "/dashboard/website?publication=" + encodeURIComponent(publicationId);
 }
