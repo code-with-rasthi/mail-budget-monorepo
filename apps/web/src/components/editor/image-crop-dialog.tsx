@@ -13,6 +13,7 @@ import {
 } from "@/puck/shared/image-crop";
 import { readLocalImage, useEditorMedia } from "./editor-media";
 import { ImageDialog } from "./image-dialog";
+import shell from "./editor-shell.module.css";
 import styles from "./image-tools.module.css";
 
 const handles = ["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const;
@@ -251,7 +252,7 @@ export function ImageCropDialog({
           Cropping a GIF saves a still image. The original is preserved.
         </p>
       )}
-      <footer className={styles.cropFooter}>
+      <footer className={`${shell.pageDialogActions} ${styles.cropFooter}`}>
         <span aria-live="polite">
           {pixels
             ? `${pixels.width} × ${pixels.height} px`
@@ -267,7 +268,7 @@ export function ImageCropDialog({
         </button>
         <button
           type="button"
-          className={styles.primary}
+          className={shell.pagePrimary}
           disabled={!size || busy}
           onClick={() => void apply()}
         >

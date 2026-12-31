@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { EditorDialog } from "./editor-dialog";
 import { availablePath, slugPath, validatePage, type WebsitePage } from "./workspace-model";
 import styles from "./editor-shell.module.css";
 
@@ -20,7 +21,6 @@ export function PageDialog({
   onCommit: (values: PageValues) => void;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const initialName =
     action === "duplicate" ? `${page?.name ?? "Page"} copy`.slice(0, 80) : (page?.name ?? "");
   const [name, setName] = useState(initialName);
@@ -39,25 +39,8 @@ export function PageDialog({
     duplicate: "Duplicate page",
     delete: "Delete page",
   }[action];
-  useEffect(() => {
-    const previous = document.activeElement;
-    const element = dialog.current!;
-    element.showModal();
-    return () => {
-      element.close();
-      if (previous instanceof HTMLElement) previous.focus();
-    };
-  }, []);
   return (
-    <dialog
-      ref={dialog}
-      className={styles.pageDialog}
-      aria-labelledby="page-dialog-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-    >
+    <EditorDialog title={title} onClose={onClose}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -78,7 +61,6 @@ export function PageDialog({
           }
         }}
       >
-        <h2 id="page-dialog-title">{title}</h2>
         {deleting ? (
           <p>
             Delete “{page?.name}” ({page?.path}) and its content? The shared header and footer will
@@ -89,7 +71,6 @@ export function PageDialog({
             <label>
               Page name
               <input
-                autoFocus
                 required
                 maxLength={80}
                 value={name}
@@ -144,7 +125,7 @@ export function PageDialog({
           </p>
         )}
         <div className={styles.pageDialogActions}>
-          <button type="button" onClick={onClose} autoFocus={deleting}>
+          <button type="button" onClick={onClose}>
             Cancel
           </button>
           <button type="submit" className={deleting ? styles.pageDanger : styles.pagePrimary}
@@ -153,6 +134,6 @@ export function PageDialog({
           </button>
         </div>
       </form>
-    </dialog>
+    </EditorDialog>
   );
 }
