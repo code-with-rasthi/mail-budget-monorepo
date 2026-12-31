@@ -1099,7 +1099,14 @@ describe('Automation activation, signals, cutover & consent epochs (e2e)', () =>
 
     // Also test real WelcomeEmailsService.pause() concurrently with REPLACE activation -> never 500/40P01.
     const plans = app.get(PublinnPlansService);
-    const pauseSpy = vi.spyOn(plans, 'emailsPaused').mockResolvedValueOnce('Paused by subscriber limit');
+    // Only the worker, which asks outside a transaction, is told the emails are paused. Each waits for the
+    // other to ask, so pause() always runs while the activation is still open.
+    const [workerAsked, activationAsked] = [deferred(), deferred()];
+    const pauseSpy = vi.spyOn(plans, 'emailsPaused').mockImplementation(async (_id, db) => {
+      (db ? activationAsked : workerAsked).resolve();
+      await Promise.all([workerAsked.promise, activationAsked.promise]);
+      return db ? null : 'Paused by subscriber limit';
+    });
     await prisma.welcomeEmail.updateMany({ where: { publicationId: pub }, data: { nextAttemptAt: new Date(Date.now() - 10_000) } });
     const [pauseResult, actAfterPause] = await Promise.all([
       welcomes.work(),
