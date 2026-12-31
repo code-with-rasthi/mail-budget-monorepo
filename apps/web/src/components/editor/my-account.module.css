@@ -3,14 +3,22 @@
   align-items: center;
   gap: 8px;
   align-self: center;
+  max-width: 100%;
   padding: 8px 0;
   white-space: nowrap;
   color: #566478;
   font-size: 12px;
 }
 
-.previewSwitch button {
+.previewSwitch > div {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+}
+
+.previewSwitch > div button {
+  flex: 1 0 auto;
   min-width: 44px;
+  padding-inline: 10px;
 }
 
 .panel {
