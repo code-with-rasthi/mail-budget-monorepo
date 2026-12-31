@@ -1,0 +1,162 @@
+import test, { beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { api, ApiError } from "../lib/api.ts";
+import * as live from "./automation-live.ts";
+import { toApiGraph, withNewestEmails } from "./automation-mapping.ts";
+import { command, isVersionConflict } from "./automation-requests.ts";
+import { findStarter } from "./automation-starters.ts";
+import { blankGraph, uniqueId } from "./automation-workflow.ts";
+
+let calls = [];
+let answers = [];
+beforeEach(() => { calls = []; answers = []; });
+globalThis.fetch = async (url, { method, headers, body }) => {
+  const path = url.replace(/^.*\/v1\/publications\/pub\/automations/, "");
+  calls.push({ path, method, headers, body: body && JSON.parse(body) });
+  const next = answers.length > 1 ? answers.shift() : answers[0];
+  const answer = typeof next === "function" ? next(path, method) : next;
+  if (answer instanceof Error) throw answer;
+  const [status, data] = answer;
+  return new Response(JSON.stringify(data), { status });
+};
+
+const design = (subject) => ({ name: subject, body: { root: {}, content: [] }, email: { root: { props: { subject } }, content: [] } });
+const email = (stepId, id, revision = 1) => ({ stepId, revision, emailRevisionId: id, subject: "S " + id, preheader: "P", design: design(id) });
+const graph = {
+  ...blankGraph({ type: "SIGNUP" }), first: "email_1",
+  steps: [
+    { id: "email_1", type: "EMAIL", emailRevisionId: "r1", next: "wait_1" },
+    { id: "wait_1", type: "WAIT", amount: 2, unit: "DAY", localTime: "09:00", useReaderTimezone: true, next: "email_2" },
+    { id: "email_2", type: "EMAIL", emailRevisionId: "r2", next: "end_1" },
+    { id: "end_1", type: "END", stopsEmails: true },
+  ],
+};
+const answer = (over = {}) => ({
+  id: "a1", name: "Welcome", state: "DRAFT", revision: 5, hasUnpublishedChanges: true, offReason: null, lastForm: null, drainMode: null,
+  firstActivatedAt: null, graph: toApiGraph(graph), emails: [], metrics: { inside: null, completed: null }, ...over,
+});
+const open = async () => {
+  answers = [(path) => [200, path.includes("/emails/email_1") ? email("email_1", "r1") : path.includes("/emails/email_2") ? email("email_2", "r2") : answer()]];
+  const automation = await live.get("pub", "a1");
+  calls = [];
+  return automation;
+};
+
+test("the API client sends extra headers and keeps the details of a problem", async () => {
+  answers = [[409, { code: "version_conflict", message: "Changed", details: { currentRevision: 13, current: { a: 1 } } }]];
+  await assert.rejects(api("/publications/pub/automations", { method: "PUT", body: {}, headers: { "If-Match": '"12"' } }), (problem) => {
+    assert.ok(problem instanceof ApiError);
+    assert.deepEqual(problem.details, { currentRevision: 13, current: { a: 1 } });
+    assert.deepEqual(problem.current, { a: 1 });
+    return isVersionConflict(problem);
+  });
+  assert.deepEqual(calls[0].headers, { "Content-Type": "application/json", "If-Match": '"12"' });
+});
+
+test("a busy or lost answer is asked again with the same key, and each click has its own", async () => {
+  answers = [[409, { code: "busy", message: "Busy" }], new TypeError("lost"), [201, { id: "new" }]];
+  assert.deepEqual(await command("/publications/pub/automations", { name: "A" }, [0, 0]), { id: "new" });
+  await command("/publications/pub/automations", { name: "A" }, [0, 0]);
+  const keys = calls.map((call) => call.headers["Idempotency-Key"]);
+  assert.equal(keys.length, 4);
+  assert.equal(new Set(keys.slice(0, 3)).size, 1);
+  assert.notEqual(keys[3], keys[0]);
+});
+
+test("another problem is not asked again, and busy stops after the last wait", async () => {
+  answers = [[422, { code: "source_unavailable", message: "Gone" }]];
+  await assert.rejects(command("/x", {}, [0, 0]), { code: "source_unavailable" });
+  assert.equal(calls.length, 1);
+  answers = [[409, { code: "busy", message: "Busy" }]];
+  await assert.rejects(command("/x", {}, [0]), { code: "busy" });
+  assert.equal(calls.length, 3);
+});
+
+test("the list reads every page and keeps what is not measured empty", async () => {
+  const row = (id, metrics) => ({ ...answer({ id }), trigger: { type: "SIGNUP" }, emailCount: 2, metrics });
+  const none = { inside: null, completed: null, openRate: null, needsAttention: null };
+  const metrics = { sent: 0, sentDelta: -3, opened: null, openedDeltaPp: null, newsletterOpened: null, insideNow: 0 };
+  answers = [
+    [200, { items: [row("a", none)], nextCursor: "next page", summary: { metrics } }],
+    [200, { items: [row("b", { ...none, inside: 0, completed: 4, openRate: 51.2 })], nextCursor: null, summary: { metrics } }],
+  ];
+  const { items, summary } = await live.list("pub");
+  assert.deepEqual(calls.map(({ path }) => path), ["?limit=100", "?limit=100&cursor=next%20page"]);
+  assert.deepEqual(items.map((item) => item.metrics), [
+    { inside: null, completed: null, openRate: null }, { inside: 0, completed: 4, openRate: 51.2 },
+  ]);
+  assert.deepEqual(summary, { sent: 0, sentChange: -3, opened: null, openedChange: null, newsletterOpened: null, insideNow: 0 });
+});
+
+test("opening loads each email's design, and names only for what the steps use", async () => {
+  const automation = await open();
+  assert.deepEqual(Object.keys(automation.emails), ["email_1", "email_2"]);
+  assert.equal(automation.emails.email_2.design.name, "r2");
+  assert.equal(automation.metrics.inside, null);
+
+  const tagged = answer({ graph: { ...blankGraph({ type: "STARTS_PAYING", planId: "p1" }), first: "tag_1", steps: [{ id: "tag_1", type: "ADD_TAG", tagId: "t1", next: null }] } });
+  answers = [(path) => path.includes("kind=tags") ? [200, { items: [{ id: "t1", name: "VIP" }], nextCursor: null }]
+    : path.includes("kind=plans") ? [403, { code: "forbidden", message: "No" }] : [200, tagged]];
+  assert.deepEqual((await live.get("pub", "a1")).names, { t1: "VIP" });
+});
+
+test("saving the steps leaves out what the API does not know, and does not load known emails again", async () => {
+  const automation = await open();
+  answers = [[200, answer({ revision: 6 })]];
+  const saved = await live.saveDraft("pub", automation, graph);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.expectedRevision, 5);
+  assert.deepEqual(calls[0].body.graph.steps[1], { id: "wait_1", type: "WAIT", amount: 2, unit: "DAY", localTime: "09:00", next: "email_2" });
+  assert.deepEqual(calls[0].body.graph.steps[3], { id: "end_1", type: "END" });
+  assert.equal(saved.revision, 6);
+  assert.equal(saved.emails.email_1.design.name, "r1");
+});
+
+test("after an email is saved, the next save of the steps uses the new email and revision", async () => {
+  const automation = await open();
+  answers = [[200, email("email_1", "r9", 6)]];
+  const saved = await live.saveEmail("pub", automation, "email_1", { subject: "New", preheader: "P" });
+  assert.deepEqual(calls[0].body, { expectedRevision: 5, subject: "New", preheader: "P" });
+  assert.equal(saved.revision, 6);
+  answers = [[200, answer({ revision: 7, graph: toApiGraph(saved.graph) })]];
+  await live.saveDraft("pub", saved, saved.graph);
+  assert.equal(calls[1].body.expectedRevision, 6);
+  assert.equal(calls[1].body.graph.steps[0].emailRevisionId, "r9");
+});
+
+test("undoing a removal keeps newer words of the other emails", () => {
+  const now = { graph: { ...graph, steps: [{ ...graph.steps[0], emailRevisionId: "r9" }] } };
+  assert.deepEqual(withNewestEmails(graph, now).steps.flatMap((step) => step.emailRevisionId ?? []), ["r9", "r2"]);
+});
+
+test("a start from scratch is made first and gets its trigger after", async () => {
+  answers = [[201, answer({ revision: 1 })], [200, answer({ revision: 2 })]];
+  await live.create("pub", { trigger: { type: "QUIET", days: 30 } });
+  assert.deepEqual(calls.map(({ method, path }) => [method, path]), [["POST", ""], ["PUT", "/a1/draft"]]);
+  assert.deepEqual(calls[1].body.graph.trigger, { type: "QUIET", days: 30 });
+  calls = [];
+  answers = [[201, answer()]];
+  await live.create("pub", { starterKey: "welcome-new-readers" });
+  assert.deepEqual(calls.map(({ body }) => body), [{ name: findStarter("welcome-new-readers").name, starterKey: "welcome-new-readers" }]);
+});
+
+test("copying an email tells what differs, and the ready-made one has no made-up link", async () => {
+  const automation = await open();
+  const told = [];
+  answers = [[201, { ...email("email_2", "r7", 6), notices: [{ code: "preview_text_shortened", message: "Cut" }] }]];
+  await live.copyEmail("pub", "Noma", automation, "email_2", { type: "SENT_EMAIL", id: "s1", variant: "OPENING" }, (message) => told.push(message));
+  assert.deepEqual(told, ["Cut"]);
+  assert.deepEqual(calls[0].body, { expectedRevision: 5, source: { type: "SENT_EMAIL", id: "s1", variant: "OPENING" } });
+  answers = [[200, email("email_2", "r8", 7)]];
+  await live.copyEmail("pub", "Noma", automation, "email_2", { type: "STARTER", id: "QUIET" });
+  assert.equal(calls[1].method, "PUT");
+  const { content } = calls[1].body.design.body;
+  assert.deepEqual(content.map(({ type }) => type), ["BodyHeading", "BodyText", "BodyButton"]);
+  assert.equal(content[2].props.href, "");
+});
+
+test("the ids of new steps are allowed by the API and never come back", () => {
+  const ids = Array.from({ length: 50 }, () => uniqueId("ADD_TAG"));
+  assert.equal(new Set(ids).size, 50);
+  for (const id of ids) assert.match(id, /^[a-zA-Z0-9_-]{1,64}$/);
+});

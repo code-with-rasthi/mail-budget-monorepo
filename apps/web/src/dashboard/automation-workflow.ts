@@ -103,6 +103,9 @@ function freeId(graph: WorkflowGraph, prefix: string) {
   return prefix + "_" + number;
 }
 
+/** An id that no step had before, also not one that was removed. Results are kept by these ids. */
+export const uniqueId = (type: NewStep["type"]) => type.toLowerCase() + "_" + crypto.randomUUID().replaceAll("-", "");
+
 export function newStep(graph: WorkflowGraph, type: NewStep["type"], at: InsertPoint): NewStep {
   if (type === "EMAIL") return { id: freeId(graph, "email"), type, emailRevisionId: null, next: null };
   if (type === "ADD_TAG") return { id: freeId(graph, "tag"), type, tagId: null, next: null };

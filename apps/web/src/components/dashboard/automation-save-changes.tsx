@@ -21,7 +21,8 @@ export function SaveChangesDialog({ automation, change, problems, close, show, u
   undone: () => void;
 }) {
   const { publication } = useDashboard();
-  const { live, metrics: { inside } } = automation;
+  const { live } = automation;
+  const inside = automation.metrics.inside ?? 0;
   const [readers, setReaders] = useState<"EVERYONE" | "NEW_READERS">("EVERYONE");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

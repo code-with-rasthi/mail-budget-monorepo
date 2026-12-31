@@ -33,7 +33,7 @@ export function EmailPicker({ adding, close, pick }: { adding: boolean; close: (
           <label key={row.id} className={css.choice} data-email>
             <input className={css.hidden} type="radio" name="email" checked={chosen === row.id} onChange={() => setChosen(row.id)} />
             {/* eslint-disable-next-line @next/next/no-img-element -- Small pictures of emails, from any host. */}
-            <img src={row.image} alt="" />
+            <img src={row.image ?? undefined} alt="" />
             <span><strong>{row.title}</strong><small>{row.detail}</small></span>
           </label>
         ))}

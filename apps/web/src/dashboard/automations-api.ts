@@ -34,7 +34,7 @@ export type AutomationRow = {
   offReason: "form_deleted" | null;
   drainMode: DrainMode | null;
   /** Null until there is something to measure. */
-  metrics: { inside: number; completed: number | null; openRate: number | null };
+  metrics: { inside: number | null; completed: number | null; openRate: number | null };
   firstActivatedAt: string | null;
 };
 export type AutomationDetail = AutomationRow & AutomationVersion & {
@@ -47,13 +47,25 @@ export type AutomationDetail = AutomationRow & AutomationVersion & {
 };
 export type AutomationList = {
   items: AutomationRow[];
-  summary: { sent: number; sentChange: number; opened: number | null; openedChange: number | null; newsletterOpened: number; insideNow: number };
+  summary: { sent: number; sentChange: number; opened: number | null; openedChange: number | null; newsletterOpened: number | null; insideNow: number };
 };
 export type OptionKind = "forms" | "plans" | "tags" | "segments" | "tracked_links";
 /** `count` is what helps to choose: the readers in a segment, or this month's answers to a form. */
-export type AutomationOption = { id: string; name: string; count?: number };
-export type SentEmail = { id: string; subject: string; sentAt: string; openRate: number | null; image: string };
-export type EmailSource = { type: "SENT_EMAIL"; id: string } | { type: "TEMPLATE"; id: string } | { type: "STARTER"; id: string };
+export type AutomationOption = {
+  id: string;
+  name: string;
+  count?: number;
+  /** A form that is not live, or that is part of signing up. */
+  unusable?: boolean;
+  /** Of a form: which field has the email address, and which checkbox means yes. */
+  emailFields?: { id: string; label: string }[];
+  checkboxFields?: { id: string; label: string }[];
+};
+export type SentEmail = { id: string; subject: string; sentAt: string; openRate: number | null; image: string | null };
+export type EmailTemplate = { id: string; name: string; description: string; image: string | null };
+/** A paid post is sent as the whole post and as its opening, so a copy needs a choice. */
+export type EmailVariant = "FULL" | "OPENING";
+export type EmailSource = { type: "SENT_EMAIL"; id: string; variant?: EmailVariant } | { type: "TEMPLATE"; id: string } | { type: "STARTER"; id: string };
 export type Preflight = {
   issues: WorkflowIssue[];
   emails: number;

@@ -1,0 +1,111 @@
+/** The automation API, in the shapes the screens use. automations-api.ts picks this or the sample data. */
+import { api } from "../lib/api.ts";
+import type { NewsletterDesign } from "../content/model.ts";
+import { createEmailDesign, readyEmails } from "./automation-emails.ts";
+import {
+  toApiGraph, toDetail, toEmail, toList, toOption, toSentEmail, toUnavailable, usedOptions, withNewestEmails, withSavedEmail,
+  type ApiAutomation, type ApiAutomationList, type ApiAutomationRow, type ApiCatalog, type ApiCopiedEmail, type ApiEmail,
+  type ApiOptions, type ApiSentEmail, type Page,
+} from "./automation-mapping.ts";
+import { command } from "./automation-requests.ts";
+import { findStarter, startChoices, type StarterKey } from "./automation-starters.ts";
+import { blankGraph, emailSteps, type EmailWords, type WorkflowGraph, type WorkflowTrigger } from "./automation-workflow.ts";
+import type { Names } from "./automation-words.ts";
+import type {
+  AutomationDetail, AutomationEmail, AutomationOption, AutomationRow, AutomationVersion, EmailSource, OptionKind,
+} from "./automations-api";
+
+const base = (publicationId: string) => `/publications/${encodeURIComponent(publicationId)}/automations`;
+const one = (publicationId: string, id: string) => `${base(publicationId)}/${encodeURIComponent(id)}`;
+const emailPath = (publicationId: string, id: string, stepId: string) => `${one(publicationId, id)}/emails/${encodeURIComponent(stepId)}`;
+
+/** Every page of a list, up to `most` pages. */
+async function pages<T, P extends Page<T>>(path: string, most = 20): Promise<{ first: P; items: T[] }> {
+  const load = (cursor?: string) => api<P>(path + (path.includes("?") ? "&" : "?") + "limit=100" + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
+  const first = await load();
+  const items = [...first.items];
+  let cursor = first.nextCursor;
+  for (let page = 1; cursor && page < most; page++) {
+    const next = await load(cursor);
+    items.push(...next.items);
+    cursor = next.nextCursor;
+  }
+  return { first, items };
+}
+
+export async function list(publicationId: string) {
+  const { first, items } = await pages<ApiAutomationRow, ApiAutomationList>(base(publicationId));
+  return toList(items, first.summary);
+}
+export const options = async <K extends OptionKind>(publicationId: string, kind: K): Promise<AutomationOption[]> =>
+  (await pages<ApiOptions[K], Page<ApiOptions[K]>>(`${base(publicationId)}/options?kind=${kind}`)).items.map(toOption[kind]);
+/** The newest hundred. */
+export const sentEmails = async (publicationId: string) =>
+  (await pages<ApiSentEmail, Page<ApiSentEmail>>(base(publicationId) + "/options?kind=sent_emails", 1)).items.map(toSentEmail);
+export const catalog = (publicationId: string) => api<ApiCatalog>(base(publicationId) + "/catalog");
+export const unavailable = async (publicationId: string) => toUnavailable(await catalog(publicationId));
+
+type Known = { emails?: Record<string, AutomationEmail>; names?: Names };
+/** Adds the designs and names to an answer, and only asks for the ones that are not known yet. */
+async function complete(publicationId: string, answer: ApiAutomation, known: Known = {}): Promise<AutomationDetail> {
+  const emails = await Promise.all(emailSteps(answer.graph).map(async ({ id, emailRevisionId }) => {
+    const saved = known.emails?.[id];
+    if (!emailRevisionId || saved?.emailRevisionId === emailRevisionId) return emailRevisionId ? saved! : null;
+    return toEmail(await api<ApiEmail>(emailPath(publicationId, answer.id, id)));
+  }));
+  const names: Names = { ...known.names };
+  const { lastForm } = answer;
+  if (lastForm?.name) names[lastForm.id] = lastForm.name;
+  const missing = new Set(usedOptions(answer.graph).filter(({ id }) => !names[id]).map(({ kind }) => kind));
+  // A member may not see the plans. Then the steps say "a paid plan", without its name.
+  await Promise.all([...missing].map((kind) => options(publicationId, kind).then(
+    (items) => { for (const { id, name } of items) names[id] = name; },
+    () => {},
+  )));
+  return toDetail(answer, Object.fromEntries(emails.flatMap((email) => (email ? [[email.stepId, email]] : []))), names);
+}
+
+export const get = async (publicationId: string, id: string) => complete(publicationId, await api<ApiAutomation>(one(publicationId, id)));
+
+export async function create(publicationId: string, input: { starterKey: StarterKey } | { trigger: WorkflowTrigger }): Promise<{ id: string }> {
+  if ("starterKey" in input)
+    return command<ApiAutomation>(base(publicationId), { name: findStarter(input.starterKey)!.name, starterKey: input.starterKey });
+  const made = await command<ApiAutomation>(base(publicationId), { name: "My automation" });
+  if (input.trigger.type !== "SIGNUP")
+    await putDraft(publicationId, made, blankGraph(input.trigger)).catch(() => {
+      throw new Error("“My automation” was made, but not what starts it. Open it in your list and choose its start there.");
+    });
+  return made;
+}
+export const copy = (publicationId: string, { id, revision }: Pick<AutomationRow, "id" | "revision">) =>
+  command<{ id: string }>(one(publicationId, id) + "/copy", { expectedRevision: revision });
+export const rename = async (publicationId: string, automation: AutomationDetail, name: string) =>
+  complete(publicationId, await api<ApiAutomation>(one(publicationId, automation.id), { method: "PATCH", body: { expectedRevision: automation.revision, name } }), automation);
+
+const putDraft = (publicationId: string, { id, revision }: { id: string; revision: number }, graph: WorkflowGraph) =>
+  api<ApiAutomation>(one(publicationId, id) + "/draft", { method: "PUT", body: { expectedRevision: revision, graph: toApiGraph(graph) } });
+export const saveDraft = async (publicationId: string, automation: AutomationDetail, graph: WorkflowGraph, emails = automation.emails) =>
+  complete(publicationId, await putDraft(publicationId, automation, graph), { emails, names: automation.names });
+export const restoreVersion = (publicationId: string, automation: AutomationDetail, { graph, emails }: AutomationVersion) =>
+  saveDraft(publicationId, automation, withNewestEmails(graph, automation), { ...emails, ...automation.emails });
+
+export async function saveEmail(publicationId: string, automation: AutomationDetail, stepId: string, change: EmailWords | { design: NewsletterDesign }) {
+  const saved = await api<ApiEmail>(emailPath(publicationId, automation.id, stepId), {
+    method: "PUT", body: { expectedRevision: automation.revision, ...change },
+  });
+  return withSavedEmail(automation, toEmail(saved)!, saved.revision);
+}
+export async function copyEmail(
+  publicationId: string, publicationName: string, automation: AutomationDetail, stepId: string, source: EmailSource, notify?: (message: string) => void,
+) {
+  const start = source.type === "STARTER" && startChoices.find((choice) => choice.type === source.id);
+  if (start) {
+    // The API has no ready-made email for each start. This one has no photo, and its button still
+    // needs a link: the API asks for that before it can be turned on.
+    const design = createEmailDesign({ ...readyEmails[start.first.email], image: undefined }, publicationName, "");
+    return saveEmail(publicationId, automation, stepId, { design });
+  }
+  const saved = await command<ApiCopiedEmail>(emailPath(publicationId, automation.id, stepId) + "/copy", { expectedRevision: automation.revision, source });
+  for (const { message } of saved.notices) notify?.(message);
+  return withSavedEmail(automation, toEmail(saved)!, saved.revision);
+}

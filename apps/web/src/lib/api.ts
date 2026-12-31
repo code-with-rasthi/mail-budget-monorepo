@@ -1,4 +1,4 @@
-import { refreshSession } from "./session-refresh";
+import { refreshSession } from "./session-refresh.ts";
 
 /**
  * Small client for the Publinn API (apps/api). The session lives in
@@ -16,15 +16,28 @@ export interface FieldError {
 }
 
 export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly fieldErrors: FieldError[];
+  /** With `version_conflict`: the document as the API has it now. */
+  readonly current?: unknown;
+  /** What else the API said about the problem, such as `currentRevision` or `issues`. */
+  readonly details: Record<string, unknown>;
+
   constructor(
-    readonly status: number,
-    readonly code: string,
+    status: number,
+    code: string,
     message: string,
-    readonly fieldErrors: FieldError[] = [],
-    /** With `version_conflict`: the document as the API has it now. */
-    readonly current?: unknown,
+    fieldErrors: FieldError[] = [],
+    current?: unknown,
+    details: Record<string, unknown> = {},
   ) {
     super(message);
+    this.status = status;
+    this.code = code;
+    this.fieldErrors = fieldErrors;
+    this.current = current;
+    this.details = details;
   }
   /** The first message for one form field, if the API sent one. */
   field(path: string) {
@@ -37,13 +50,13 @@ const NO_REFRESH = ["/auth/login", "/auth/signup", "/auth/refresh", "/auth/logou
 
 export async function api<T>(
   path: string,
-  { method = "GET", body }: { method?: string; body?: unknown } = {},
+  { method = "GET", body, headers }: { method?: string; body?: unknown; headers?: Record<string, string> } = {},
 ): Promise<T> {
   const send = () =>
     fetch(API_URL + "/v1" + path, {
       method,
       credentials: "include",
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   let res: Response;
@@ -74,6 +87,7 @@ export async function api<T>(
       data?.message ?? "Something went wrong. Please try again.",
       Array.isArray(data?.fieldErrors) ? data.fieldErrors : [],
       data?.details?.current,
+      data?.details ?? {},
     );
   }
   return data as T;
