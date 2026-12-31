@@ -1,5 +1,4 @@
 import {
-  applyDecorators,
   Body,
   Controller,
   Delete,
@@ -11,14 +10,13 @@ import {
   Post,
   Query,
   UseFilters,
-  UseGuards,
 } from '@nestjs/common';
-import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import {
   CurrentMembership,
   RequirePermission,
   type Membership,
 } from '../access/access.decorators.js';
+import { LimitPerUser } from '../common/limit-per-user.js';
 import { MissingTableFilter } from '../prisma/missing-table.js';
 import { uuidParam } from '../members/members.schemas.js';
 import {
@@ -36,18 +34,6 @@ import {
   type UpdatePostInput,
 } from './posts.schemas.js';
 import { PostsService } from './posts.service.js';
-
-const LimitPerUser = (limit: number) =>
-  applyDecorators(
-    UseGuards(ThrottlerGuard),
-    Throttle({
-      default: {
-        limit,
-        ttl: 60_000,
-        getTracker: (req) => req.membership.userId,
-      },
-    }),
-  );
 
 /**
  * Everyone on the team writes and previews posts. Members and above also publish

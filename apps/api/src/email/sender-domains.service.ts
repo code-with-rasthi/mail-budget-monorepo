@@ -208,8 +208,8 @@ export class SenderDomainsService {
    * Who a publication's newsletters are From. Its own address only while its domain is
    * verified, so a writer can never send as a domain they haven't proven they control.
    */
-  async senderFor(publicationId: string): Promise<Sender> {
-    const publication = await this.prisma.publication.findUniqueOrThrow({
+  async senderFor(publicationId: string, db: Prisma.TransactionClient = this.prisma): Promise<Sender> {
+    const publication = await db.publication.findUniqueOrThrow({
       where: { id: publicationId },
       select: {
         name: true,
@@ -225,7 +225,7 @@ export class SenderDomainsService {
     const ownDomain = own?.split('@')[1];
     const verified =
       ownDomain &&
-      (await this.prisma.domain.findFirst({
+      (await db.domain.findFirst({
         where: {
           publicationId,
           purpose: 'SENDING',
