@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import styles from "./sample-content-dialog.module.css";
+import { EditorDialog } from "../components/editor/editor-dialog";
+import shell from "../components/editor/editor-shell.module.css";
 
 /** Shown instead of leaving the editor while the latest changes are only in this page. */
 export function UnsavedChangesDialog({
@@ -13,38 +14,16 @@ export function UnsavedChangesDialog({
   onLeave: () => void;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const save = useRef<HTMLButtonElement>(null);
   const [saving, setSaving] = useState(false);
-  useEffect(() => {
-    const previous = document.activeElement;
-    const element = dialog.current!;
-    element.showModal();
-    save.current!.focus(); // the dialog would start on "Leave without saving"
-    return () => {
-      element.close();
-      if (previous instanceof HTMLElement) previous.focus();
-    };
-  }, []);
+  // The pop-up would start on "Leave without saving".
+  useEffect(() => save.current!.focus(), []);
   return (
-    <dialog
-      ref={dialog}
-      className={styles.dialog}
-      aria-labelledby="unsaved-changes-title"
-      aria-describedby="unsaved-changes-text"
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-    >
-      <header>
-        <h2 id="unsaved-changes-title">Your latest changes aren’t saved</h2>
-        <p id="unsaved-changes-text" role="status">{problem}</p>
-      </header>
-      <footer>
+    <EditorDialog title="Your latest changes aren’t saved" subtitle={<span role="status">{problem}</span>} onClose={onClose}>
+      <footer className={shell.pageDialogActions}>
         <button type="button" onClick={onLeave}>Leave without saving</button>
         <button type="button" onClick={onClose}>Stay here</button>
-        <button ref={save} type="button" className={styles.primary} aria-disabled={saving} onClick={() => {
+        <button ref={save} type="button" className={shell.pagePrimary} aria-disabled={saving} onClick={() => {
           if (saving) return;
           setSaving(true);
           void onSave().finally(() => setSaving(false));
@@ -52,6 +31,6 @@ export function UnsavedChangesDialog({
           {saving ? "Saving…" : conflict ? "Save as a copy" : "Try again"}
         </button>
       </footer>
-    </dialog>
+    </EditorDialog>
   );
 }
