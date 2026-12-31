@@ -145,6 +145,10 @@ export function findIssues(graph: WorkflowGraph, emails: Record<string, EmailWor
   return issues;
 }
 
+/** The problem with its email's name, for a place where the email is not in sight. */
+export const issueText = (graph: WorkflowGraph, { code, stepId, message }: WorkflowIssue) =>
+  stepId && (code === "subject_required" || code === "preheader_required") ? `${emailName(graph, stepId)}: ${message}` : message;
+
 type Version = { graph: WorkflowGraph; emails: Record<string, (EmailWords & { emailRevisionId?: string | null }) | undefined> };
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const withoutRevision = (step: WorkflowStep) => (step.type === "EMAIL" ? { ...step, emailRevisionId: null } : step);

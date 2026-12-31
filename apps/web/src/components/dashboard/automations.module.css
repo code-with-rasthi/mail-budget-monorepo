@@ -6,7 +6,7 @@
   color: var(--dashboard-ink);
   font-size: 14px;
 }
-.page > * { min-width: 0; margin: 0; }
+.page > :not(dialog) { min-width: 0; margin: 0; }
 .page h2 { font-size: 16px; font-weight: 600; }
 .page p { line-height: 1.5; }
 .page button, .page a, .dialog button { font-size: 13px; }
@@ -188,6 +188,33 @@
 .back { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; color: var(--dashboard-muted); transform: rotate(180deg); }
 .back:hover { background: var(--dashboard-line); }
 .saved { display: inline-flex; align-items: center; gap: 4px; color: var(--dashboard-muted); font-size: 13px; }
+
+.sampleTag { padding: 3px 8px; border: 1px dashed #d8d8df; border-radius: 6px; color: var(--dashboard-muted); font-size: 12px; }
+.headerActions { display: flex; flex-wrap: wrap; gap: 9px; margin-inline-start: auto; }
+.banner { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; padding: 14px 16px; border-radius: 12px; background: var(--dashboard-canvas); }
+.banner[data-tone="yellow"] { background: var(--dashboard-warning-soft); }
+.banner[data-tone="red"] { background: var(--dashboard-danger-soft); }
+.banner > svg { flex: none; margin-top: 2px; }
+.banner[data-tone="red"] > svg { color: var(--dashboard-danger); }
+.banner > :is(div, p) { flex: 1; min-width: 200px; }
+.banner strong { font-weight: 600; }
+.problems { display: grid; gap: 5px; margin: 6px 0 0; padding-inline-start: 18px; line-height: 1.5; }
+.problems :is(a, button) { padding: 0; border: 0; color: var(--dashboard-accent-ink); background: none; font-size: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.checked { display: grid; gap: 11px; margin: 0; padding: 14px; border-radius: 10px; background: var(--dashboard-canvas); list-style: none; }
+.checked li { display: flex; gap: 10px; }
+.checked svg { flex: none; margin-top: 2px; color: var(--dashboard-success); }
+.checked strong { display: block; font-weight: 600; }
+.checked small { color: var(--dashboard-muted); font-size: 13px; }
+.isOn { display: grid; justify-items: center; gap: 12px; text-align: center; line-height: 1.5; }
+.isOn .icon { width: 56px; height: 56px; border-radius: 50%; }
+.sendTo { display: grid; justify-items: start; gap: 9px; }
+.sendTo > strong { font-weight: 600; }
+.address { display: flex; align-items: center; gap: 7px; max-width: 100%; padding: 7px 11px; border: 1px solid var(--dashboard-line); border-radius: 99px; }
+.address > span { overflow: hidden; text-overflow: ellipsis; }
+.address small { color: var(--dashboard-muted); font-size: 12px; }
+.address button { display: grid; padding: 2px; border: 0; color: var(--dashboard-muted); background: none; cursor: pointer; }
+.dialog .sendTo form { display: flex; align-items: flex-end; gap: 9px; width: 100%; }
+.dialog .sendTo form label { flex: 1; }
 
 .editor { display: grid; grid-template-columns: minmax(0, 1fr) 360px; align-items: start; gap: 16px; }
 .canvas {
