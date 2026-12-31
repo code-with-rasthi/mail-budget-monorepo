@@ -34,8 +34,9 @@ export function preflight(publicationId: string, id: string): Preflight {
     }
   const signup = graph.trigger.type === "SIGNUP";
   return {
-    issues, emails: emailSteps(graph).length, links: linkCount,
-    affectedReaders: { future: estimate(graph), last30Days: estimate(graph, lastMonth) },
+    issues, warnings: [], blocked: null, emails: emailSteps(graph).length, links: linkCount, uncheckedLinks: 0,
+    affectedReaders: { future: estimate(graph), last30Days: estimate(graph, lastMonth), notWelcomed: null },
+    welcomeEmailsWaiting: 0,
     welcomeEmailOn: signup && state.welcomeEmailOn && emailSteps(graph).length > 0,
     otherSignupAutomations: signup
       ? state.automations.filter((item) => item.id !== id && !item.deleted && item.state === "ON" && item.live?.graph.trigger.type === "SIGNUP").map((item) => item.name)
