@@ -7,6 +7,7 @@ import { AuthGuard } from './auth/auth.guard.js';
 import { AuthModule } from './auth/auth.module.js';
 import { PasswordResetModule } from './auth/password-reset.module.js';
 import { AuthorsModule } from './authors/authors.module.js';
+import { AutomationsModule } from './automations/automations.module.js';
 import { CategoriesModule } from './categories/categories.module.js';
 import { HttpErrorFilter, validationException } from './common/errors.js';
 import { validateEnv } from './config/env.js';
@@ -61,6 +62,7 @@ import { WebsiteModule } from './website/website.module.js';
     PublinnPlansModule,
     PublinnBillingApiModule,
     ImportsModule,
+    AutomationsModule,
   ],
   providers: [
     // Global guards run in this order: who are you, then what can you do in this publication.
