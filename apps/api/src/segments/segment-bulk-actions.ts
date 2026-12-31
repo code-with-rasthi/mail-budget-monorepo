@@ -192,6 +192,34 @@ async function bulkDelete(
     WHERE subscriber_id = ANY(ARRAY(SELECT id FROM pg_temp.bulk_delete_targets))
   `;
   await tx.$executeRaw`
+    UPDATE automation_form_events
+    SET subscriber_id = NULL,
+        consent_epoch = NULL,
+        email_hash = NULL,
+        submission_id = NULL
+    WHERE publication_id = ${publication}
+      AND subscriber_id = ANY(ARRAY(SELECT id FROM pg_temp.bulk_delete_targets))
+  `;
+  await tx.$executeRaw`
+    DELETE FROM automation_form_proof_targets
+    WHERE publication_id = ${publication}
+      AND proof_id = ANY(ARRAY(
+        SELECT id FROM automation_form_proofs
+        WHERE publication_id = ${publication}
+          AND subscriber_id = ANY(ARRAY(SELECT id FROM pg_temp.bulk_delete_targets))
+      ))
+  `;
+  await tx.$executeRaw`
+    DELETE FROM automation_form_proofs
+    WHERE publication_id = ${publication}
+      AND subscriber_id = ANY(ARRAY(SELECT id FROM pg_temp.bulk_delete_targets))
+  `;
+  await tx.$executeRaw`
+    DELETE FROM automation_engagements
+    WHERE publication_id = ${publication}
+      AND subscriber_id = ANY(ARRAY(SELECT id FROM pg_temp.bulk_delete_targets))
+  `;
+  await tx.$executeRaw`
     DELETE FROM automation_signals
     WHERE publication_id = ${publication}
       AND subscriber_id = ANY(ARRAY(SELECT id FROM pg_temp.bulk_delete_targets))

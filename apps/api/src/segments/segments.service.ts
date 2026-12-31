@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Membership } from '../access/access.decorators.js';
 import { hasPermission, type Permission } from '../access/permissions.js';
 import { requireMembership } from '../access/publication-access.guard.js';
+import { lockAutomationRegistryShared } from '../automations/automation-registry-lock.js';
 import { copyName } from '../common/copy-name.js';
 import { apiError } from '../common/errors.js';
 import { literalContains } from '../common/pagination.js';
@@ -275,10 +276,11 @@ export class SegmentsService {
           select: SEGMENT_SELECT,
         });
         if (!input.rules) return created;
-        const { segment } = await this.membership.calculate(tx, {
-          ...created,
-          publicationId,
-        });
+        const { segment } = await this.membership.calculate(
+          tx,
+          { ...created, publicationId, calculatedAt: null },
+          { emitSignals: false },
+        );
         return segment;
       },
     ).catch(handleWriteError);
@@ -295,6 +297,7 @@ export class SegmentsService {
     /** Null when the change needs a calculation and this isn't one. Nothing is written. */
     const save =
       (calculation: boolean) => async (tx: Prisma.TransactionClient) => {
+        if (calculation) await lockAutomationRegistryShared(tx, publicationId);
         const current = await this.membership.lock(tx, publicationId, id);
         if (!current) throw notFound();
         if (version !== current.version) throw conflict();
@@ -326,6 +329,7 @@ export class SegmentsService {
         const { segment } = await this.membership.calculate(tx, {
           ...updated,
           publicationId,
+          calculatedAt: current.calculatedAt,
         });
         return segment;
       };
@@ -358,6 +362,7 @@ export class SegmentsService {
   async recalculate(actor: Membership, id: string) {
     const { publicationId } = actor;
     return this.write(actor, 'calculation', async (tx) => {
+      await lockAutomationRegistryShared(tx, publicationId);
       const current = await this.membership.lock(tx, publicationId, id);
       if (!current) throw notFound();
       if (current.type !== 'DYNAMIC')

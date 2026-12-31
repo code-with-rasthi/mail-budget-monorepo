@@ -14,7 +14,7 @@ import {
 } from './sender-identities.js';
 import { TaggingSesTransport } from './ses-transport.js';
 
-function emailMode(config: ConfigService<Env, true>) {
+export function emailMode(config: ConfigService<Env, true>) {
   const env = config.get('NODE_ENV', { infer: true });
   if (env === 'test') return 'test';
   if (config.get('SES_CONFIGURATION_SET', { infer: true })) return 'ses';

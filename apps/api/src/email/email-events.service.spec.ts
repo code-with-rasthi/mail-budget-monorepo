@@ -21,4 +21,27 @@ describe('reading email events', () => {
     expect(lines).toEqual(["Couldn't record an email event: SyntaxError"]);
     expect(send.mock.calls.some(([command]) => command instanceof DeleteMessageCommand)).toBe(false);
   });
+
+  it.each([
+    ['once a minute', 'Send', 1],
+    ['not while an event that failed waits to be retried', 'Click', 0],
+  ])('notes that the queue was empty: %s', async (_, eventType, times) => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    const noted = vi.fn(() => Promise.resolve(1));
+    const prisma = {
+      $executeRaw: noted,
+      emailDelivery: { findUnique: () => Promise.reject(new Error('down')) },
+    } as unknown as PrismaService;
+    const service = new EmailEventsService(prisma, {} as EmailConfig);
+    const event = { eventType, mail: eventType === 'Click' ? { messageId: 'one' } : {} };
+    let polls = 0;
+    const send = vi.fn((command: object) => {
+      if (command instanceof DeleteMessageCommand) return Promise.resolve({});
+      polls += 1;
+      if (polls === 4) void service.onApplicationShutdown();
+      return Promise.resolve({ Messages: polls === 1 ? [{ Body: JSON.stringify(event), ReceiptHandle: 'one' }] : [] });
+    });
+    await (service as unknown as { poll: (url: string, sqs: SQSClient) => Promise<void> }).poll('https://sqs.test/queue', { send } as unknown as SQSClient);
+    expect(noted).toHaveBeenCalledTimes(times);
+  });
 });

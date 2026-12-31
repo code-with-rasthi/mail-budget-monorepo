@@ -52,6 +52,23 @@ describe('validateEnv', () => {
     expect(enabled.AUTOMATIONS_ADMISSION_ENABLED).toBe(true);
     expect(enabled.AUTOMATIONS_DISPATCH_ENABLED).toBe(true);
     expect(enabled.AUTOMATIONS_FORM_CONFIRMATION_ENABLED).toBe(true);
+    expect(
+      validateEnv({ ...base, AUTOMATIONS_FORM_CONFIRMATION_URL: '' })
+        .AUTOMATIONS_FORM_CONFIRMATION_URL,
+    ).toBeUndefined();
+    expect(
+      validateEnv({
+        ...base,
+        AUTOMATIONS_FORM_CONFIRMATION_URL:
+          'https://example.test/automations/confirm',
+      }).AUTOMATIONS_FORM_CONFIRMATION_URL,
+    ).toBe('https://example.test/automations/confirm');
+    expect(() =>
+      validateEnv({
+        ...base,
+        AUTOMATIONS_FORM_CONFIRMATION_URL: 'javascript:alert(1)',
+      }),
+    ).toThrow(/AUTOMATIONS_FORM_CONFIRMATION_URL/);
     expect(() =>
       validateEnv({ ...base, AUTOMATIONS_DISPATCH_ENABLED: 'yes' }),
     ).toThrow();

@@ -1,4 +1,5 @@
 import { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
 import { Test } from '@nestjs/testing';
 import { ThrottlerGuard } from '@nestjs/throttler';
@@ -168,15 +169,17 @@ describe('Automation preflight (e2e)', () => {
     expect(JSON.stringify(saved)).not.toContain('@');
   });
 
-  it('is only ready for a signup with the triggers that production has', async () => {
+  it('allows shipped signup and quiet triggers and checks the tracking and form gates', async () => {
     const shipped = (id: string) => call('EDITOR', 'post', `/${id}/preflight`, { expectedRevision: 1, intent: 'ACTIVATE' }, { on: asShipped }).expect(200);
     expect((await shipped((await create()).id)).body).toMatchObject({ ready: true, issues: [] });
-    const a = await create('win-back-quiet-readers');
-    const { body } = await shipped(a.id);
-    expect(body).toMatchObject({ ready: false, confirmationId: null, expiresAt: null, issues: [{ code: 'trigger_unavailable', path: 'trigger' }] });
-    expect(await prisma.automationConfirmation.count({ where: { automationId: a.id } })).toBe(0);
+    const quiet = await create('win-back-quiet-readers');
+    expect((await shipped(quiet.id)).body).toMatchObject({ ready: true, issues: [] });
+    await settings({ trackOpens: false });
+    const { body: blocked } = await shipped(quiet.id);
+    expect(blocked).toMatchObject({ ready: false, confirmationId: null });
+    expect(blocked.issues).toContainEqual(expect.objectContaining({ code: 'open_tracking_off', path: 'trigger' }));
     const gift = await create('send-free-gift');
-    expect(codes(await check(gift.id))).toContain('form_identity_unavailable');
+    expect(codes((await shipped(gift.id)).body)).toContain('form_identity_unavailable');
   });
 
   it('points at the email without a subject or preview text, and passes once it is corrected', async () => {
@@ -296,7 +299,8 @@ describe('Automation preflight (e2e)', () => {
     vi.spyOn(app.get(EmailConfig), 'mode', 'get').mockReturnValue('off');
     await settings({ mailingAddress: null, trackOpens: false });
     const body = await check(quiet.id);
-    expect(codes(body).toSorted()).toEqual(['email_unavailable', 'emails_paused', 'mailing_address_required', 'open_tracking_off', 'sender_required']);
+    expect(codes(body).toSorted()).toEqual(['email_unavailable', 'emails_paused', 'mailing_address_required', 'open_tracking_off', 'open_tracking_off', 'sender_required']);
+    expect(body.issues).toContainEqual(expect.objectContaining({ code: 'open_tracking_off', stepId: null, path: 'trigger' }));
     expect(body.issues).toContainEqual(expect.objectContaining({ code: 'open_tracking_off', stepId: 'check_1' }));
     expect(body.issues).toContainEqual(expect.objectContaining({ code: 'emails_paused', message: 'Emails are paused.' }));
     expect(body).toMatchObject({ estimatedMonthly: null, estimatedMonthlyUnavailableReason: 'not_a_signup_automation', eligibleRecent: null, alreadyWelcomed: null });
@@ -456,10 +460,15 @@ describe('Automation preflight (e2e)', () => {
 
   it('needs somewhere to get opens and clicks from when emails go through SES', async () => {
     const quiet = await create('win-back-quiet-readers');
-    const config = app.get(EmailConfig);
-    vi.spyOn(config, 'mode', 'get').mockReturnValue('ses');
-    expect((await check(quiet.id)).issues).toMatchObject([{ code: 'tracking_unavailable', stepId: 'check_1' }]);
-    vi.spyOn(config, 'eventsQueueUrl', 'get').mockReturnValue('https://sqs.test/queue');
+    const config = app.get(ConfigService);
+    const real = config.get.bind(config) as (key: string, options?: object) => unknown;
+    const env: Record<string, string | undefined> = { NODE_ENV: 'production', SES_CONFIGURATION_SET: 'set', EMAIL_EVENTS_QUEUE_URL: undefined };
+    vi.spyOn(config, 'get').mockImplementation(((key: string, options?: object) => (key in env ? env[key] : real(key, options))) as typeof config.get);
+    expect((await check(quiet.id)).issues).toMatchObject([
+      { code: 'tracking_unavailable', stepId: null, path: 'trigger' },
+      { code: 'tracking_unavailable', stepId: 'check_1' },
+    ]);
+    env.EMAIL_EVENTS_QUEUE_URL = 'https://sqs.test/queue';
     expect(await check(quiet.id)).toMatchObject({ ready: true });
   });
 
@@ -471,7 +480,14 @@ describe('Automation preflight (e2e)', () => {
         return renderWelcomeEmail(input.welcome, input.publication, input.baseUrl);
       });
     during(() => settings({ trackOpens: false }));
-    expect(await check(quiet.id)).toMatchObject({ ready: false, confirmationId: null, issues: [{ code: 'open_tracking_off' }] });
+    expect(await check(quiet.id)).toMatchObject({
+      ready: false,
+      confirmationId: null,
+      issues: [
+        { code: 'open_tracking_off', stepId: null, path: 'trigger' },
+        { code: 'open_tracking_off', stepId: 'check_1' },
+      ],
+    });
     await settings({ trackOpens: true });
     for (const change of [() => settings({ mailingAddress: null }), () => prisma.publication.update({ where: { id: pub }, data: { name: `${runId} new name` } })]) {
       during(change);

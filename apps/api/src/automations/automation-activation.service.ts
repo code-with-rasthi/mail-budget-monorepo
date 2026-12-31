@@ -14,7 +14,13 @@ import type { ActivateAutomationInput } from './automation-drafts.schemas.js';
 import { AUTOMATION_SELECT, AutomationDraftsService, requireRevision } from './automation-drafts.service.js';
 import { linksFromDesign } from './automation-email-checks.service.js';
 import { AutomationReadinessService } from './automation-readiness.service.js';
-import { lockAutomationRegistryExclusive } from './automation-registry-lock.js';
+import {
+  lockAutomationRegistryExclusive,
+  MAX_REGISTRY_LOCK_WAIT_MS,
+  REGISTRY_LOCK_RETRY_DELAYS,
+  REGISTRY_LOCK_TIMEOUT_MS,
+  registryBusyError,
+} from './automation-registry-lock.js';
 import { AUTOMATIONS_CLOCK } from './automations.service.js';
 import type { StepLink } from './workflow-links.service.js';
 import { validatePublishWorkflow, workflowIssue } from './workflow-validation.js';
@@ -24,12 +30,6 @@ type Tx = Prisma.TransactionClient;
 
 /** Designs read into memory per batch outside the exclusive lock. */
 const DESIGN_BATCH = 5;
-/** Brief waits outside the transaction after NOWAIT / lock_timeout (55P03) or deadlock/serialization (40P01/P2034). */
-const LOCK_RETRY_DELAYS = [25, 50, 100];
-/** Max wait before acquiring the per-publication exclusive registry lock on one attempt. */
-const REGISTRY_LOCK_TIMEOUT_MS = 3_000;
-/** Total wall-clock budget across all lock-contention retries before returning 409 `busy`. */
-const MAX_LOCK_WAIT_MS = 3_500;
 /** Max wait for any implicit row lock (e.g. subscriber FK check or welcome cancel) after the registry lock. */
 const POST_REGISTRY_LOCK_TIMEOUT = '250ms';
 
@@ -135,16 +135,15 @@ export class AutomationActivationService {
       ? await this.preloadLinks(publicationId, automationId)
       : new Map<string, { stepId: string; links: StepLink[] }>();
 
-    const deadline = Date.now() + MAX_LOCK_WAIT_MS;
+    const deadline = Date.now() + MAX_REGISTRY_LOCK_WAIT_MS;
     for (let attempt = 0; ; attempt += 1) {
       const remainingMs = Math.max(100, Math.min(REGISTRY_LOCK_TIMEOUT_MS, deadline - Date.now()));
       try {
         return await this.activateOnce(m, automationId, key, input, request, preloadedLinks, remainingMs);
       } catch (err) {
         if (!contended(err)) throw err;
-        const delay = LOCK_RETRY_DELAYS[attempt];
-        if (delay === undefined || Date.now() + delay >= deadline)
-          throw apiError(409, 'busy', 'Something else is changing right now. Try again.');
+        const delay = REGISTRY_LOCK_RETRY_DELAYS[attempt];
+        if (delay === undefined || Date.now() + delay >= deadline) throw registryBusyError();
         await new Promise((r) => setTimeout(r, delay));
       }
     }
@@ -406,6 +405,14 @@ export class AutomationActivationService {
           canceledWelcomes = replaced.canceledWelcomes;
         }
 
+        const lastForm =
+          graph.trigger.type === 'FORM_SUBMITTED' && graph.trigger.formId
+            ? await tx.form.findFirst({
+                where: { publicationId, id: graph.trigger.formId },
+                select: { id: true, name: true },
+              })
+            : null;
+
         const updated = await tx.automation.update({
           where: { id: row.id },
           data: {
@@ -415,6 +422,8 @@ export class AutomationActivationService {
             lastActivatedAt: now,
             offReason: null,
             drainMode: null,
+            lastFormId: lastForm?.id ?? null,
+            lastFormName: lastForm?.name ?? null,
             revision: { increment: 1 },
             updatedById: m.userId,
           },

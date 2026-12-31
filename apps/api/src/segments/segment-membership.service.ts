@@ -30,6 +30,7 @@ export type LockedSegment = {
   type: SegmentType;
   rules: Prisma.JsonValue;
   version: number;
+  calculatedAt: Date | null;
 };
 
 type Definition = Omit<LockedSegment, 'version'>;
@@ -114,7 +115,8 @@ export class SegmentMembershipService {
     id: string,
   ): Promise<LockedSegment | undefined> {
     const [segment] = await tx.$queryRaw<LockedSegment[]>`
-      SELECT id, publication_id AS "publicationId", type::text, rules, version
+      SELECT id, publication_id AS "publicationId", type::text, rules, version,
+        calculated_at AS "calculatedAt"
       FROM segments
       WHERE publication_id = ${publicationId}::uuid AND id = ${id}::uuid
         AND system_key IS NULL
@@ -122,9 +124,18 @@ export class SegmentMembershipService {
     return segment;
   }
 
-  /** The caller must hold the segment's row lock, or have just created it. */
-  async calculate(tx: Prisma.TransactionClient, definition: Definition) {
+  /**
+   * The caller must hold the segment's row lock, or have just created it.
+   * When `emitSignals` is true (default for already-calculated segments), the caller
+   * must also have taken the shared automation registry lock before locking the segment.
+   */
+  async calculate(
+    tx: Prisma.TransactionClient,
+    definition: Definition,
+    options?: { emitSignals?: boolean },
+  ) {
     const { publicationId, id, type } = definition;
+    const emitSignals = options?.emitSignals ?? definition.calculatedAt !== null;
     const rules = segmentRulesSchema.safeParse(definition.rules);
     if (!rules.success)
       throw apiError(
@@ -135,7 +146,7 @@ export class SegmentMembershipService {
     await this.rules.validateReferences(publicationId, rules.data, tx);
     const asOf = new Date();
     const [changes] = await tx.$queryRaw<{ joined: number; left: number }[]>(
-      membershipDiffQuery(publicationId, id, rules.data, asOf),
+      membershipDiffQuery(publicationId, id, rules.data, asOf, { emitSignals }),
     );
     // The diff has its own snapshot, so a post or field may have gone since the
     // first check. That would empty the segment. Failing here rolls it back.

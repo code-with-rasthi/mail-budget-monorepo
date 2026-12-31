@@ -6,6 +6,8 @@ type Tx = Prisma.TransactionClient;
 
 /** The SES message tag with the delivery's id, for events that come before the message id is saved. */
 export const DELIVERY_TAG = 'automation_delivery';
+/** The same with the proof's id, for the email that asks a reader to confirm a form. */
+export const FORM_PROOF_TAG = 'automation_form_proof';
 
 /** More than a reader could cause while an email is being saved. */
 const MOST_UNMATCHED = 100;
@@ -72,7 +74,11 @@ async function keep(tx: Tx, delivery: AutomationDelivery, event: AutomationFeedb
 }
 
 /** Opens and clicks count as for newsletters: tracked when it was sent, and not turned off since. */
-async function counts(tx: Tx, { publicationId, trackOpens, trackClicks }: AutomationDelivery, type: EmailEventType | null) {
+export async function counts(
+  tx: Tx,
+  { publicationId, trackOpens, trackClicks }: Pick<AutomationDelivery, 'publicationId' | 'trackOpens' | 'trackClicks'>,
+  type: EmailEventType | null,
+) {
   if (type !== 'OPENED' && type !== 'CLICKED') return true;
   const now = await tx.emailSettings.findUnique({ where: { publicationId }, select: { trackOpens: true, trackClicks: true } });
   return type === 'OPENED' ? !!trackOpens && now?.trackOpens !== false : !!trackClicks && now?.trackClicks !== false;

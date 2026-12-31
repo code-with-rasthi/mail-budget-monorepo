@@ -9,8 +9,12 @@ import { AutomationDraftsService } from './automation-drafts.service.js';
 import { AutomationEmailSourcesService } from './automation-email-sources.service.js';
 import { AutomationEmailChecksService } from './automation-email-checks.service.js';
 import { AutomationExecutionService } from './automation-execution.service.js';
+import { AutomationFormConfirmationsController } from './automation-form-confirmations.controller.js';
+import { AutomationFormConfirmationsService } from './automation-form-confirmations.service.js';
+import { AutomationFormNoticeService } from './automation-form-notice.service.js';
 import { AutomationPreflightService } from './automation-preflight.service.js';
 import { AutomationReadinessService } from './automation-readiness.service.js';
+import { AutomationScanService } from './automation-scan.service.js';
 import { AutomationSendingService } from './automation-sending.service.js';
 import { AutomationsController } from './automations.controller.js';
 import { AUTOMATIONS_CLOCK, AutomationsService, ENABLED_TRIGGERS } from './automations.service.js';
@@ -20,7 +24,7 @@ import type { TriggerType } from './workflow.schemas.js';
 
 @Module({
   imports: [AssetsModule, EmailModule, PublicSitesModule, PublinnPlansModule],
-  controllers: [AutomationsController],
+  controllers: [AutomationsController, AutomationFormConfirmationsController],
   providers: [
     AutomationsService,
     AutomationDraftsService,
@@ -30,12 +34,29 @@ import type { TriggerType } from './workflow.schemas.js';
     AutomationActivationService,
     AutomationAdmissionService,
     AutomationExecutionService,
+    AutomationFormConfirmationsService,
+    AutomationFormNoticeService,
     AutomationSendingService,
+    AutomationScanService,
     AutomationReadinessService,
     WorkflowLinksService,
     WorkflowReferencesService,
-    // Later slices add each trigger once it is built and tested.
-    { provide: ENABLED_TRIGGERS, useValue: new Set<TriggerType>(['SIGNUP']) },
+    // Each trigger is added once it is built and tested.
+    {
+      provide: ENABLED_TRIGGERS,
+      useValue: new Set<TriggerType>([
+        'SIGNUP',
+        'FORM_SUBMITTED', // also needs its switch and confirmation page
+        'SEGMENT_JOINED',
+        'LINK_CLICKED',
+        'QUIET',
+        'SPECIAL_DATE',
+        'STARTS_PAYING',
+        'STOPS_PAYING',
+        'PAYMENT_PROBLEM',
+        'FREE_OPEN_THRESHOLD',
+      ]),
+    },
     { provide: AUTOMATIONS_CLOCK, useValue: () => new Date() },
   ],
   exports: [AutomationsService, WorkflowReferencesService],

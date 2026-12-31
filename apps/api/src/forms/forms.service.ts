@@ -1,6 +1,13 @@
 import { createHmac, randomUUID } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import {
+  handleFormPublishedChanges,
+  isFormConfirmationReady,
+  recordFormSubmissionEvents,
+} from '../automations/automation-form-trigger.js';
+import { lockAutomationRegistryExclusive } from '../automations/automation-registry-lock.js';
+import { errorName } from '../automations/automation-send-errors.js';
 import { apiError } from '../common/errors.js';
 import { decodeCursor, toPage } from '../common/pagination.js';
 import type { Env } from '../config/env.js';
@@ -86,13 +93,18 @@ const submissionNotFound = () =>
   apiError(404, 'submission_not_found', 'Submission not found');
 const formNotFound = () => apiError(404, 'form_not_found', 'Form not found');
 
+const CAPTURE_LOCK_TIMEOUT_MS = 250;
+const CAPTURE_STATEMENT_TIMEOUT_MS = 500;
+const SUBMIT_TX_TIMEOUT_MS = 10_000;
+
 @Injectable()
 export class FormsService {
+  private readonly logger = new Logger(FormsService.name);
   private readonly ipSecret: string;
 
   constructor(
     private readonly prisma: PrismaService,
-    config: ConfigService<Env, true>,
+    private readonly config: ConfigService<Env, true>,
   ) {
     this.ipSecret = config.get('JWT_SECRET', { infer: true });
   }
@@ -112,8 +124,16 @@ export class FormsService {
     },
     pages: { id: string; draft: unknown }[],
   ): Promise<PublishedForms> {
+    await lockAutomationRegistryExclusive(tx, website.publicationId);
     const published: PublishedForms = {};
     const seen: string[] = [];
+    const versionChanges: {
+      id: string;
+      name: string;
+      oldDefinition: FormDefinition | null;
+      newDefinition: FormDefinition;
+      newVersionId: string;
+    }[] = [];
     for (const page of pages) {
       for (const block of formBlocks(page.draft)) {
         const blockId = block.props.id;
@@ -143,6 +163,7 @@ export class FormsService {
           update: { isLive: true },
           select: {
             id: true,
+            name: true,
             currentVersion: { select: { version: true, definition: true } },
           },
         });
@@ -150,6 +171,8 @@ export class FormsService {
           !form.currentVersion ||
           canonical(form.currentVersion.definition) !== canonical(definition)
         ) {
+          const oldDefinition =
+            (form.currentVersion?.definition as unknown as FormDefinition) ?? null;
           const version = await tx.formVersion.create({
             data: {
               formId: form.id,
@@ -162,14 +185,32 @@ export class FormsService {
             where: { id: form.id },
             data: { currentVersionId: version.id },
           });
+          versionChanges.push({
+            id: form.id,
+            name: form.name,
+            oldDefinition,
+            newDefinition: definition,
+            newVersionId: version.id,
+          });
         }
         (published[page.id] ??= {})[blockId] = form.id;
         seen.push(form.id);
       }
     }
-    await tx.form.updateMany({
+    const removedForms = await tx.form.findMany({
       where: { websiteId: website.id, id: { notIn: seen }, isLive: true },
-      data: { isLive: false },
+      select: { id: true, name: true },
+    });
+    if (removedForms.length) {
+      await tx.form.updateMany({
+        where: { websiteId: website.id, id: { in: removedForms.map((f) => f.id) }, isLive: true },
+        data: { isLive: false },
+      });
+    }
+    await handleFormPublishedChanges(tx, {
+      publicationId: website.publicationId,
+      removedForms,
+      versionChanges,
     });
     return published;
   }
@@ -208,6 +249,12 @@ export class FormsService {
       data: input,
     });
     if (!count) throw formNotFound();
+    if (input.name !== undefined) {
+      await this.prisma.automation.updateMany({
+        where: { publicationId, lastFormId: formId, deletedAt: null },
+        data: { lastFormName: input.name },
+      });
+    }
     return this.get(publicationId, formId);
   }
 
@@ -339,23 +386,71 @@ export class FormsService {
       );
     }
 
+    const formVersionId = form.currentVersion.id;
+    const ipHash = meta.ip
+      ? createHmac('sha256', this.ipSecret)
+          .update(`form-ip:${meta.ip}`)
+          .digest('hex')
+      : null;
+    const submissionData = {
+      publicationId: form.publicationId,
+      formId,
+      formVersionId,
+      data: result.values,
+      idempotencyKey: meta.idempotencyKey ?? null,
+      ipHash,
+      userAgent: meta.userAgent?.slice(0, 300) ?? null,
+    };
+
     try {
-      const row = await this.prisma.formSubmission.create({
-        data: {
-          publicationId: form.publicationId,
-          formId,
-          formVersionId: form.currentVersion.id,
-          data: result.values,
-          idempotencyKey: meta.idempotencyKey ?? null,
-          ipHash: meta.ip
-            ? createHmac('sha256', this.ipSecret)
-                .update(`form-ip:${meta.ip}`)
-                .digest('hex')
-            : null,
-          userAgent: meta.userAgent?.slice(0, 300) ?? null,
-        },
-        select: { id: true, createdAt: true },
-      });
+      const confirmationReady = isFormConfirmationReady(this.config);
+      const row = !confirmationReady
+        ? await this.prisma.formSubmission.create({
+            data: submissionData,
+            select: { id: true, createdAt: true },
+          })
+        : await this.prisma.$transaction(
+            async (tx) => {
+              const created = await tx.formSubmission.create({
+                data: submissionData,
+                select: { id: true, createdAt: true },
+              });
+              // Bound event capture with short local lock/statement timeouts inside a
+              // savepoint and restore them afterwards, so slow or failing capture never
+              // delays, times out or loses an ordinary contact submission.
+              const [{ prevLock, prevStmt }] = await tx.$queryRaw<
+                { prevLock: string; prevStmt: string }[]
+              >`
+                SELECT current_setting('lock_timeout') AS "prevLock",
+                       current_setting('statement_timeout') AS "prevStmt"`;
+              await tx.$executeRawUnsafe('SAVEPOINT form_automation_event');
+              try {
+                await tx.$queryRaw`
+                  SELECT set_config('lock_timeout', ${`${CAPTURE_LOCK_TIMEOUT_MS}ms`}, true),
+                         set_config('statement_timeout', ${`${CAPTURE_STATEMENT_TIMEOUT_MS}ms`}, true)`;
+                await recordFormSubmissionEvents(tx, {
+                  publicationId: form.publicationId,
+                  formId,
+                  formVersionId,
+                  definition,
+                  submissionId: created.id,
+                  values: result.values,
+                  ipHash,
+                  submittedAt: created.createdAt,
+                });
+                await tx.$executeRawUnsafe('RELEASE SAVEPOINT form_automation_event');
+              } catch (captureErr) {
+                await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT form_automation_event');
+                this.logger.warn(`Form automation event capture skipped (${errorName(captureErr)})`);
+              } finally {
+                await tx.$queryRaw`
+                  SELECT set_config('lock_timeout', ${prevLock}, true),
+                         set_config('statement_timeout', ${prevStmt}, true)`;
+              }
+              return created;
+            },
+            { timeout: SUBMIT_TX_TIMEOUT_MS },
+          );
       return {
         submission: { id: row.id, receivedAt: row.createdAt },
         created: true,

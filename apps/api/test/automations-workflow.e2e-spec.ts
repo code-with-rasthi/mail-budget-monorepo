@@ -112,10 +112,23 @@ describe('Automations milestone 1: catalog, options & tenant references (e2e)', 
         create: { publicationId },
         update: {},
       });
+      const page = await prisma.websitePage.create({
+        data: {
+          websiteId: website.id,
+          type: 'PAGE',
+          path: `/${blockId}`,
+          title: name,
+          draft: {},
+          schemaVersion: 1,
+          position: 1,
+        },
+        select: { id: true },
+      });
       const form = await prisma.form.create({
         data: {
           publicationId,
           websiteId: website.id,
+          pageId: page.id,
           blockId,
           name,
           isLive: opts.isLive ?? true,
@@ -286,6 +299,12 @@ describe('Automations milestone 1: catalog, options & tenant references (e2e)', 
     expect(
       member.body.triggers.find((t: { type: string }) => t.type === 'FORM_SUBMITTED'),
     ).toMatchObject({ available: false, unavailableReason: 'form_identity_unavailable' });
+    expect(
+      member.body.triggers.filter((t: { available: boolean }) => t.available).map((t: { type: string }) => t.type),
+    ).toEqual([
+      'SIGNUP', 'SEGMENT_JOINED', 'LINK_CLICKED', 'QUIET', 'SPECIAL_DATE',
+      'STARTS_PAYING', 'STOPS_PAYING', 'PAYMENT_PROBLEM', 'FREE_OPEN_THRESHOLD',
+    ]);
 
     const admin = await get('ADMIN', '/catalog').expect(200);
     expect(typeof admin.body.capabilities.paymentsAvailable).toBe('boolean');
