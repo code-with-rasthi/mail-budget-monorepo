@@ -50,10 +50,12 @@ export function prepareArticleEmail(
   template: NewsletterData,
   baseUrl: string,
   createdAt: string,
-  { postUrl, ...delivery }: {
+  { siteUrl, postUrl, ...delivery }: {
     publication?: EmailFooterPublication;
     unsubscribeUrl?: string;
     firstName?: string;
+    /** The writer's website, for short links such as /about. */
+    siteUrl?: string;
     postUrl?: string | null;
   } = {},
 ) {
@@ -69,6 +71,7 @@ export function prepareArticleEmail(
       body: linkBlankButtons(snapshot.article.body, postUrl ?? snapshot.article.publicHref),
     },
     baseUrl,
+    linkUrl: postUrl ?? siteUrl,
     ...delivery,
   });
   if (result.issues.length) throw new Error(result.issues.map((issue) => issue.message).join(" "));

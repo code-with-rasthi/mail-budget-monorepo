@@ -52,7 +52,8 @@ export function contentUrl(
     try {
       const base = new URL(options.baseUrl ?? "");
       if (!["https:", "http:"].includes(base.protocol)) return null;
-      return new URL(source, base.origin).href;
+      // A section link stays on the page; any other short link starts from the home page.
+      return new URL(source, source.startsWith("#") ? base : base.origin).href;
     } catch {
       return null;
     }
@@ -337,13 +338,16 @@ export function renderBody(
   resolveHref?: (href: string) => string,
   preview = false,
   personalize?: (text: string) => string,
-  theming: { websiteAppearance?: SiteAppearance; emailAppearance?: EmailAppearance; allowLocalImages?: boolean; firstName?: string } = {},
+  theming: { websiteAppearance?: SiteAppearance; emailAppearance?: EmailAppearance; allowLocalImages?: boolean; firstName?: string;
+    /** Where short links go, when that isn't where the pictures are. */
+    linkUrl?: string } = {},
 ) {
   const issues: { blockId: string; message: string }[] = [];
   const email = target === "email";
   const appearance = email ? undefined : theming.websiteAppearance;
   const emailAppearance = email ? theming.emailAppearance : undefined;
   const linkColor = emailAppearance ? resolvePaletteColor("#2370d5", emailAppearance) : undefined;
+  const linkUrl = theming.linkUrl ?? baseUrl;
   const row = (body: string, style: string, fallback?: string) =>
     email ? `<tr><td${fallback ? ` bgcolor="${fallback}"` : ""} style="${style}">${body}</td></tr>`
       : `<div style="${style}">${body}</div>`;
@@ -377,7 +381,7 @@ export function renderBody(
         const inner = Math.max(24, available
           - (paddingPixels(s, "Left", available) + paddingPixels(s, "Right", available) + borderWidth * 2));
         let html = "";
-        const copyOptions = { email, baseUrl, resolveHref, personalize, linkColor, palette: appearance ?? emailAppearance,
+        const copyOptions = { email, baseUrl: linkUrl, resolveHref, personalize, linkColor, palette: appearance ?? emailAppearance,
           blockId: p.id, firstName: email ? theming.firstName : undefined };
         if (node.type === "BodyText" || node.type === "BodyList")
           html = renderRichText(p.html, copyOptions);
@@ -398,7 +402,7 @@ export function renderBody(
             ? `<img src="${escapeContent(email ? src : templateWebImage(src))}" alt="${escapeContent(p.alt)}"${frameClass}${email ? ` width="${width}"` : ' loading="lazy"'} style="${pictureStyle}" />`
             : "<p>Choose an image URL</p>";
           if (src && p.href) {
-            const source = contentUrl(p.href, { web: !email || preview, baseUrl });
+            const source = contentUrl(p.href, { web: !email || preview, baseUrl: linkUrl });
             const href = source && (resolveHref?.(source) ?? source);
             if (href) html = `<a href="${escapeContent(href)}" style="display:block;text-decoration:none;">${html}</a>`;
             else issues.push({ blockId: p.id, message: `${p.name ?? "Image"}: enter a valid image link URL.` });
@@ -416,7 +420,7 @@ export function renderBody(
           // A template's button the writer didn't link would lead nowhere on the site.
           // Emails get the post's address instead: see linkBlankButtons.
           if (blank && !email) return "";
-          const source = contentUrl(p.href, { web: !email || preview, baseUrl });
+          const source = contentUrl(p.href, { web: !email || preview, baseUrl: linkUrl });
           const href = source && (resolveHref?.(source) ?? source);
           if (!href && !blank)
             issues.push({ blockId: p.id, message: `${p.name ?? "Button"}: enter a valid link.` });

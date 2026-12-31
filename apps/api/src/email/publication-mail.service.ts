@@ -5,6 +5,7 @@ import { EmailConfig } from './email.config.js';
 import { NewsletterRenderer } from './newsletter-renderer.js';
 import { SendPacer } from './send-pacer.js';
 import { SenderDomainsService, type Sender } from './sender-domains.service.js';
+import { siteAddress } from './site-address.js';
 import { SubscriberMailer, type ReaderMessage, type Recipient } from './subscriber-mailer.js';
 
 /** A worker delayed after the final send gate may no longer hand over the email. */
@@ -25,7 +26,7 @@ export class PublicationMailService {
   /** A design that stands on its own, without a post. The placeholders stay in. */
   render(
     email: { subject: string; design: unknown },
-    publication: { name: string; logoKey: string | null; mailingAddress: string | null },
+    publication: { name: string; slug: string; domains: { hostname: string }[]; logoKey: string | null; mailingAddress: string | null },
   ) {
     return this.renderer.renderWelcome({
       welcome: { subject: email.subject, body: '', design: email.design },
@@ -34,6 +35,7 @@ export class PublicationMailService {
         logoUrl: publication.logoKey ? this.assets.urlFor(publication.logoKey) : null,
         mailingAddress: publication.mailingAddress,
       },
+      siteUrl: siteAddress(publication, this.config.platformDomain),
       baseUrl: this.config.webOrigin,
     });
   }

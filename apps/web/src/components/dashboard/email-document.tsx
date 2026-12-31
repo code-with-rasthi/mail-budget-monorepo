@@ -6,6 +6,7 @@ import { readEmailTemplate, type EmailTemplateSummary } from "@/dashboard/email-
 import type { Publication } from "@/dashboard/model";
 import { api } from "@/lib/api";
 import { withHiddenScrollbars } from "@/lib/preview-scrollbars";
+import { siteUrl } from "@/lib/publication";
 import type { NewsletterData } from "@/puck/newsletter/model";
 import { renderNewsletter } from "@/puck/newsletter/render";
 import s from "./dashboard.module.css";
@@ -66,6 +67,7 @@ export function EmailDocument({ title, source, publication, cardPreview = false 
     body: preview.body,
     publication,
     baseUrl: window.location.origin,
+    linkUrl: siteUrl(publication.slug),
   });
   return (
     <iframe

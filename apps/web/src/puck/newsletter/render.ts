@@ -87,7 +87,10 @@ export function renderNewsletter(
     templatePreview?: boolean;
     allowLocalImages?: boolean;
     body?: BodyData;
+    /** Where pictures such as /templates/cover.png are. */
     baseUrl?: string;
+    /** The page short links start from: /about opens its website, #section a part of it. */
+    linkUrl?: string;
     publication?: EmailFooterPublication;
     unsubscribeUrl?: string;
     personalize?: (text: string) => string;
@@ -105,6 +108,7 @@ export function renderNewsletter(
   const sharedBody = context.body ?? article?.body;
   const appearance = readEmailAppearance(data.root.props?.emailAppearance);
   const linkColor = resolvePaletteColor("#2370d5", appearance);
+  const linkUrl = context.linkUrl ?? context.baseUrl;
   const personalized = (value: unknown) => context.personalize?.(String(value ?? "")) ?? String(value ?? "");
   const articleHeader = emailArticleHeader(data, !!context.body && !article);
   const metadata = article && emailHeaderFields(article, articleHeader.visibility, articleHeader.image);
@@ -190,7 +194,7 @@ export function renderNewsletter(
         } else if (node.type === "EmailHeading") {
           const html = (p.inlineContent as { html?: unknown } | undefined)?.html;
           const copy = typeof html === "string"
-            ? renderRichText(html, { baseUrl: context.baseUrl, email: true, personalize: context.personalize, inlineOnly: true,
+            ? renderRichText(html, { baseUrl: linkUrl, email: true, personalize: context.personalize, inlineOnly: true,
                 linkColor, palette: appearance, blockId: id, firstName: context.firstName })
             : text(personalized(p.text));
           body = `<h2 style="margin:0;${typography(s)}">${copy}</h2>`;
@@ -231,7 +235,7 @@ export function renderNewsletter(
             issue(id, `${name}: select an article for the shared newsletter body.`);
           else {
             const rendered = renderBody(sharedBody, "email", context.baseUrl, innerWidth, undefined, false, context.personalize, {
-              emailAppearance: appearance, allowLocalImages: context.allowLocalImages, firstName: context.firstName,
+              emailAppearance: appearance, allowLocalImages: context.allowLocalImages, firstName: context.firstName, linkUrl,
             });
             issues.push(...rendered.issues);
             body = leadingLink + header + rendered.html;
@@ -240,7 +244,7 @@ export function renderNewsletter(
           const html = (p.inlineContent as { html?: unknown } | undefined)?.html;
           body = typeof html === "string"
             ? `<div style="${typography(s)}">${renderRichText(html, {
-                baseUrl: context.baseUrl, email: true, personalize: context.personalize, compactParagraphs: true,
+                baseUrl: linkUrl, email: true, personalize: context.personalize, compactParagraphs: true,
                 linkColor, palette: appearance, blockId: id, firstName: context.firstName,
               })}</div>`
             : `<p style="margin:0;${typography(s)}">${text(personalized(p.text))}</p>`;

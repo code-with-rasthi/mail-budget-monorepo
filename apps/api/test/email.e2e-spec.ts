@@ -238,6 +238,31 @@ describe('Newsletters by email (e2e)', () => {
       await as.patch(settings, { showReadOnline: true }).expect(200);
     });
 
+    it('sends links to the publication’s own website, and to its own domain once verified', async () => {
+      const root = app.get(EmailConfig).platformDomain;
+      const first = await sendPost('Free address');
+      expect(renderOf(first)).toMatchObject({
+        siteUrl: `https://${slug}.${root}`,
+        postUrl: expect.stringContaining(`https://${slug}.${root}/articles/`),
+        baseUrl: app.get(EmailConfig).webOrigin,
+      });
+      const domain = { publicationId, hostname: `www.${runId}.test`, purpose: 'WEBSITE' as const };
+      const { id } = await prisma.domain.create({ data: domain });
+      const waiting = await sendPost('Not verified yet');
+      expect(renderOf(waiting)?.siteUrl).toBe(`https://${slug}.${root}`);
+      await prisma.domain.update({ where: { id }, data: { status: 'VERIFIED', verifiedAt: new Date() } });
+      const own = await sendPost('Own domain');
+      expect(renderOf(own)).toMatchObject({
+        siteUrl: `https://www.${runId}.test`,
+        postUrl: expect.stringContaining(`https://www.${runId}.test/articles/`),
+        baseUrl: app.get(EmailConfig).webOrigin,
+      });
+      await prisma.domain.delete({ where: { id } });
+      while (await newsletters.work()) {
+        // until the queue is empty
+      }
+    });
+
     it('emails a paid post whole to paying readers, and only its opening to the others', async () => {
       const text = (id: string, html: string) => ({ type: 'BodyText', props: { id, name: 'Text', style, html } });
       const story = {

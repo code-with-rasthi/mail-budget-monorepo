@@ -79,6 +79,43 @@ test("a clean email has three checks and never claims its links work", () => {
   assert.doesNotMatch(checks[0].title + checks[0].detail, /links work|just now/i);
 });
 
+test("the check before sending blocks exactly what the server refuses", () => {
+  const style = { ...defaultBodyStyle };
+  const body = (type, props) => (draft) =>
+    draft.body.content.push({ type, props: { id: "problem", name: "Problem", style, ...props } });
+  const layout = (type, props) => (draft) =>
+    draft.email.content.splice(-1, 0, { type, props: { id: "problem", name: "Problem", ...props } });
+  const cases = {
+    "a mistyped button link": [body("BodyButton", { label: "Go", href: "not a link" }), true],
+    "a mistyped picture link": [body("BodyImage", { src: "https://example.org/a.png", alt: "A", href: "not a link" }), true],
+    "a picture without an address": [body("BodyImage", { src: "", alt: "A" }), true],
+    "a video without an address": [body("BodyVideo", { url: "", thumbnail: "", title: "" }), true],
+    "an email button without a link": [layout("EmailButton", { style: { url: "", label: "Go" } }), true],
+    "a mistyped profile link": [layout("EmailSocialLinks", { profiles: { x: "not a link" }, style: {} }), true],
+    // It gets the post's address, or is left out of an email-only post.
+    "an article button without a link": [body("BodyButton", { label: "Go", href: "" }), false],
+    "a text link without an address": [body("BodyText", { html: "<p><a>Go</a></p>" }), false],
+    "a picture without a description": [body("BodyImage", { src: "https://example.org/a.png", alt: "" }), false],
+    // The server fills in the unsubscribe link itself.
+    "a footer without its unsubscribe address": [(draft) => {
+      draft.email.content.push({ type: "EmailFooter", props: { id: "footer", name: "Footer", text: "", unsubscribeUrl: "", style: emailStyle({}) } });
+    }, false],
+  };
+  for (const [name, [change, refused]] of Object.entries(cases)) {
+    const draft = structuredClone(logoipsumNewsletterTemplate);
+    change(draft);
+    const send = () => prepareArticleEmail({ ...logoipsumSampleIssue, body: draft.body, emailTemplate: draft.email }, draft.email,
+      "https://app.example", "2026-12-29", { unsubscribeUrl: "{{unsubscribe_url}}", postUrl: "https://jane.example/articles/story" });
+    if (refused) assert.throws(send, undefined, name);
+    else assert.doesNotThrow(send, name);
+    const { checks } = reviewEmail(draft, logoipsumSampleIssue, undefined, "https://app.example");
+    const blocking = checks.filter(({ tone }) => tone === "blocking");
+    if (blocking[0]?.kind === "links") assert.equal(blocking[0].title, "One link needs attention", name);
+    assert.equal(blocking.length > 0, refused, name);
+    if (refused) assert.deepEqual(blocking.map(({ fix }) => fix), [{ label: "Show me", blockId: "problem" }], name);
+  }
+});
+
 test("post destinations round-trip through the website and email switches", () => {
   assert.equal(postDestination({}), "both");
   for (const destination of ["both", "email", "web"]) {
@@ -2234,6 +2271,54 @@ test("the welcome email is rendered for sending with absolute images and the API
     for (const src of images) assert.ok(src.startsWith("https://"), src);
     assert.ok(html.includes("18 Test Lane"));
   }
+});
+
+const shortLinks = {
+  root: { props: {} },
+  content: [
+    { type: "BodyText", props: { id: "links", name: "Links", style: defaultBodyStyle,
+      html: '<p><a href="/about">About</a> <a href="#pricing">Pricing</a> <a href="https://example.org/x">Other</a> <a href="mailto:hi@example.org">Mail</a></p>' } },
+    { type: "BodyButton", props: { id: "button", name: "Button", label: "Contact", href: "/contact", style: defaultBodyStyle } },
+    { type: "BodyImage", props: { id: "picture", name: "Picture", src: "/templates/cover.png", alt: "Cover", href: "/shop", style: defaultBodyStyle } },
+  ],
+};
+const layoutLink = { type: "EmailText", props: { id: "layout-link", name: "Team", text: "Team",
+  inlineContent: { html: '<p><a href="/team">Team</a></p>' }, style: emailStyle({}) } };
+const hrefs = (html) => [...html.matchAll(/<a[^>]+href="([^"]+)"/g)].map((match) => match[1]);
+
+test("short links in a newsletter open the writer's website, and pictures keep the app's address", () => {
+  const email = { root: { props: { subject: "Hi", preheader: "" } }, content: [
+    layoutLink,
+    { type: "EmailArticleBody", props: { id: "body", name: "Article Content", showTitle: false, showMeta: false, style: emailStyle({}) } },
+    emailWidget("EmailUnsubscribe", "unsubscribe"),
+  ] };
+  const send = (options) => prepareArticleEmail({ ...newRecord("story").draft, body: shortLinks }, email,
+    "https://app.example", "2026-12-29", { unsubscribeUrl: "{{unsubscribe_url}}", ...options }).html;
+
+  const onSite = send({ siteUrl: "https://news.jane.example", postUrl: "https://news.jane.example/articles/story" });
+  assert.deepEqual(hrefs(onSite), [
+    "https://news.jane.example/team", "https://news.jane.example/about", "https://news.jane.example/articles/story#pricing",
+    "https://example.org/x", "mailto:hi@example.org", "https://news.jane.example/contact", "https://news.jane.example/shop",
+    "{{unsubscribe_url}}",
+  ]);
+  assert.ok(onSite.includes('src="https://app.example/templates/cover.png"'));
+
+  // An email-only post has no page of its own, so a section link opens the home page.
+  const emailOnly = send({ siteUrl: "https://news.jane.example", postUrl: null });
+  assert.ok(hrefs(emailOnly).includes("https://news.jane.example/#pricing"));
+  assert.ok(hrefs(emailOnly).includes("https://news.jane.example/about"));
+});
+
+test("short links in the welcome email open the writer's website, and pictures keep the app's address", () => {
+  const design = createWelcomeDesign("logoipsum", "Morning Post");
+  const email = structuredClone(design.email);
+  email.content.unshift(layoutLink);
+  const { html } = renderWelcomeEmail({ subject: "Hi", body: "", design: { ...design, body: shortLinks, email } },
+    { name: "Morning Post", logoUrl: "/logo.png" }, "https://app.example", "https://news.jane.example");
+  for (const path of ["team", "about", "#pricing", "contact", "shop"])
+    assert.ok(hrefs(html).includes(`https://news.jane.example/${path}`), path);
+  assert.ok(!hrefs(html).some((href) => href.startsWith("https://app.example")));
+  assert.ok(html.includes('src="https://app.example/templates/cover.png"'));
 });
 
 test("older welcome emails with only a subject and message can still be sent", () => {
