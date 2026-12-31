@@ -128,9 +128,9 @@ export function findIssues(graph: WorkflowGraph, emails: Record<string, EmailWor
   for (const { step, before } of steps) {
     if (step.type === "EMAIL") {
       if (!emails[step.id]?.subject.trim())
-        issues.push(issue("subject_required", step.id, "subject", "Write a subject before you turn this on."));
+        issues.push(issue("subject_required", step.id, "subject", "Write a subject."));
       if (!emails[step.id]?.preheader.trim())
-        issues.push(issue("preheader_required", step.id, "preheader", "Write a preview text before you turn this on."));
+        issues.push(issue("preheader_required", step.id, "preheader", "Write a preview text."));
     }
     if (step.type === "ADD_TAG" && !step.tagId) issues.push(issue("tag_required", step.id, "tagId", "Pick a tag."));
     if (step.type !== "CHECK") continue;

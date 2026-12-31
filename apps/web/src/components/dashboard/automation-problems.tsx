@@ -30,12 +30,13 @@ export function openIssues(found: { issues: WorkflowIssue[]; emails: AutomationD
   return [...now, ...elsewhere];
 }
 
-export function Problems({ graph, issues, open }: { graph: WorkflowGraph; issues: WorkflowIssue[]; open: (stepId: string) => void }) {
+export function Problems({ graph, on, issues, open }: { graph: WorkflowGraph; on: boolean; issues: WorkflowIssue[]; open: (stepId: string) => void }) {
+  const before = on ? "before you save your change" : "before you turn it on";
   return (
     <section className={css.banner} data-tone="red" role="alert">
       <Icon name="info" size={17} />
       <div>
-        <strong>{issues.length === 1 ? "Fix this before you turn it on" : `Fix these ${issues.length} things before you turn it on`}</strong>
+        <strong>{issues.length === 1 ? "Fix this " + before : `Fix these ${issues.length} things ${before}`}</strong>
         <ul className={css.problems}>
           {issues.map((issue) => (
             <li key={issue.code + issue.stepId + issue.path}>
