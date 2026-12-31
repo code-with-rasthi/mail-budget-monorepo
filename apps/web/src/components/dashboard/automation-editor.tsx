@@ -16,6 +16,7 @@ import { automationEmailHref } from "@/lib/editor-routes";
 import { AutomationCanvas, type StepType } from "./automation-canvas";
 import { EmailPanel, FirstStepHint, SidePanel } from "./automation-email-panel";
 import { EmailPicker } from "./automation-email-picker";
+import { Readers } from "./automation-readers";
 import { Results } from "./automation-results";
 import { SaveChangesDialog } from "./automation-save-changes";
 import { AutomationDialog, automationPath, automationsPath, useToast, type AutomationView } from "./automation-shared";
@@ -55,7 +56,7 @@ export function AutomationScreen({ id, view, step }: { id: string; view: Automat
 const states = { DRAFT: ["Draft", "Not on yet"], ON: ["Active", "On"], OFF: ["Draft", "Off"] } as const;
 
 const tabs: { label: string; value: AutomationView }[] = [
-  { label: "Results", value: "results" }, { label: "Steps", value: "steps" },
+  { label: "Results", value: "results" }, { label: "Steps", value: "steps" }, { label: "Readers inside", value: "readers" },
 ];
 
 function AutomationEditor({ initial, view: asked, step }: { initial: AutomationDetail; view: AutomationView; step?: string }) {
@@ -105,6 +106,9 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
       {ran && <Tabs label="Parts of this automation" items={tabs} value={view} onChange={(next) => go(next as AutomationView)} />}
       {view === "steps" && (power !== "ON" || unpublished) && issues.length > 0 && <Problems graph={graph} on={power === "ON"} issues={issues} open={(stepId) => open(stepId, true)} />}
       {view === "results" && <Results automation={automation} changeEmail={(stepId) => { open(stepId, true); go("steps"); }} />}
+      {view === "readers" && (
+        <Readers automation={automation} show={show} refresh={() => change((current) => getAutomation(publication.id, current.id))} />
+      )}
       {view === "steps" && <StepsEditor key={opening.times} automation={automation} change={change} issues={issues} show={show} firstStep={opening.step} opened={opening.opened} />}
       {dialog === "try" && <TryDialog automation={automation} close={close} sent={(message) => { close(); show(message); }} />}
       {dialog === "turn on" && (
