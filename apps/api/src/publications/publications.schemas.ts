@@ -117,6 +117,7 @@ export const welcomeEmailSchema = z
       .trim()
       .max(10_000)
       .refine((body) => !body.includes('\0'), 'Enter a valid message'),
+    revision: z.number().int().min(0).optional(),
   })
   .refine(({ enabled, subject }) => !enabled || !!subject, {
     path: ['subject'],
@@ -148,7 +149,11 @@ export const updateWelcomeDesignSchema = z.strictObject({
 });
 
 export type UpdateWelcomeDesign = z.infer<typeof updateWelcomeDesignSchema>;
-export const welcomeEnabledSchema = z.strictObject({ enabled: z.boolean() });
+export const welcomeEnabledSchema = z.strictObject({
+  enabled: z.boolean(),
+  revision: z.number().int().min(0).optional(),
+});
+export type WelcomeEnabledInput = z.infer<typeof welcomeEnabledSchema>;
 
 export const slugQuerySchema = z.object({
   slug: z.string().trim().toLowerCase().max(100),
