@@ -2,15 +2,16 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { starters, startChoices, startGroups, triggerIcon, type Starter, type StarterKey } from "@/dashboard/automation-starters";
 import { orderedSteps, waitLength, type TriggerType } from "@/dashboard/automation-workflow";
 import { journeyLength, triggerText } from "@/dashboard/automation-words";
-import { createAutomation, listUnavailable } from "@/dashboard/automations-api";
+import { createAutomation } from "@/dashboard/automations-api";
 import { useDashboard } from "@/dashboard/store";
 import { AutomationIcon, automationPath, automationsPath, newAutomationPath } from "./automation-shared";
+import { useUnavailable } from "./automation-state";
 import { Icon } from "./icon";
-import { errorMessage, SegmentProblem, useLoad } from "./segment-shared";
+import { errorMessage, SegmentProblem } from "./segment-shared";
 import { Button } from "./ui";
 import css from "./automations.module.css";
 import s from "./dashboard.module.css";
@@ -35,12 +36,6 @@ function useCreate() {
     }
   }
   return { busy, error, create };
-}
-
-/** Why some goals and starts cannot be picked now. The API knows again when one is made. */
-function useUnavailable() {
-  const { publication } = useDashboard();
-  return useLoad(useCallback(() => listUnavailable(publication.id), [publication.id])).data;
 }
 
 export function NewAutomationScreen({ scratch }: { scratch: boolean }) {

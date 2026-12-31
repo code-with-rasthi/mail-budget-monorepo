@@ -2,10 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { EditorLoading } from "@/components/editor/editor-loading";
 import shell from "@/components/editor/editor-shell.module.css";
 import { openSamples } from "@/dashboard/automation-demo";
+import { isVersionConflict } from "@/dashboard/automation-requests";
 import { automationsConnected } from "@/dashboard/automation-source";
 import { emailName, emailSteps } from "@/dashboard/automation-workflow";
 import { emailTiming } from "@/dashboard/automation-words";
@@ -24,13 +25,17 @@ export function AutomationEmailEditor({ publicationId, automationId, stepId }: {
   const router = useRouter();
   const [loaded, setLoaded] = useState<{ publication: ApiPublication; automation: AutomationDetail }>();
   const [error, setError] = useState("");
+  /** What the next save is based on, when someone else saved after this page opened. */
+  const newest = useRef<AutomationDetail>(undefined);
   useEffect(() => {
     let active = true;
     api<ApiPublication>("/publications/" + publicationId)
       .then(async (publication) => {
         if (!automationsConnected) openSamples(publicationId, publication.name);
         const automation = await getAutomation(publicationId, automationId);
-        if (active) setLoaded({ publication, automation });
+        if (!active) return;
+        newest.current = undefined;
+        setLoaded({ publication, automation });
       })
       .catch((problem: Error) => { if (active) setError(problem.message); });
     return () => { active = false; };
@@ -51,7 +56,20 @@ export function AutomationEmailEditor({ publicationId, automationId, stepId }: {
   const href = stepsHref(automationId, stepId);
 
   async function save(design: NewsletterDesign) {
-    await saveEmail(publicationId, automation, stepId, { design });
+    const from = newest.current ?? automation;
+    try {
+      await saveEmail(publicationId, from, stepId, { design });
+    } catch (problem) {
+      if (!isVersionConflict(problem)) throw problem;
+      const now = await getAutomation(publicationId, automationId);
+      if (!emailSteps(now.graph).some((step) => step.id === stepId))
+        throw new Error("Someone else removed this email from the automation. Your work is still on this page, so you can copy it.");
+      newest.current = now;
+      if (now.emails[stepId]?.emailRevisionId !== from.emails[stepId]?.emailRevisionId)
+        throw new Error("Someone else changed this email. Your work is still here and not saved. Save again to use yours instead.");
+      // Only other parts of the automation changed, so this email can be saved on top of that.
+      await saveEmail(publicationId, now, stepId, { design });
+    }
     router.push(href);
   }
   return (

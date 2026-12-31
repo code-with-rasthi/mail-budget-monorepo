@@ -1,49 +1,76 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { emailBlocks } from "@/dashboard/automation-emails";
+import { automationsConnected } from "@/dashboard/automation-source";
 import { startChoices } from "@/dashboard/automation-starters";
 import {
   emailName, stepsBefore, WAIT_LIMITS, waitLength, type CheckRule, type CheckStep, type TagStep, type WaitStep, type WaitUnit,
   type WorkflowGraph, type WorkflowTrigger,
 } from "@/dashboard/automation-workflow";
 import { waitExample } from "@/dashboard/automation-words";
-import { createTag, preflight, type AutomationDetail, type OptionKind } from "@/dashboard/automations-api";
+import { createTag, preflight, type AutomationDetail, type AutomationOption, type OptionKind } from "@/dashboard/automations-api";
 import { useDashboard } from "@/dashboard/store";
 import { RemoveStep, SidePanel } from "./automation-email-panel";
 import { AutomationNote, Choices, count } from "./automation-shared";
-import { useOptions } from "./automation-state";
+import { useOptions, useUnavailable } from "./automation-state";
 import { errorMessage, SegmentProblem, useLoad } from "./segment-shared";
 import { SettingsToggle } from "./settings-toggle";
 import { Button, Field } from "./ui";
 import css from "./automations.module.css";
 
 /** A list of forms, segments, plans, tags or links to choose from. */
-function OptionField({ kind, label, value, any, onChange, error }: {
+function OptionField({ kind, label, value, any, onChange, error, more }: {
   kind: OptionKind;
   label: string;
   value: string | null | undefined;
   /** What an empty choice means, when that is allowed. */
   any?: string;
-  onChange: (id: string | null) => void;
+  onChange: (id: string | null, option?: AutomationOption) => void;
   error?: string;
+  /** What else to ask about the chosen one. */
+  more?: (option: AutomationOption) => ReactNode;
 }) {
   const { data, error: loadError, refresh } = useOptions(kind);
-  const lost = !!value && !!data && !data.some((option) => option.id === value);
+  const chosen = data?.find((option) => option.id === value);
+  const lost = !!value && !!data && !chosen;
   return (
     <>
-      <Field label={label} error={lost ? "This one was deleted. Pick another." : error}>
-        <select value={lost ? "" : value ?? ""} disabled={!data} onChange={(event) => onChange(event.target.value || null)}>
+      <Field label={label} error={lost ? "This one was deleted. Pick another." : chosen?.unusable ? "This form cannot be used. Pick another." : error}>
+        <select value={lost ? "" : value ?? ""} disabled={!data} onChange={(event) => onChange(event.target.value || null, data?.find((option) => option.id === event.target.value))}>
           <option value="" disabled={!any}>{!data ? "Loading…" : any ?? "Choose one"}</option>
           {data?.map((option) => (
-            <option key={option.id} value={option.id}>{option.name}{option.count !== undefined && kind === "segments" ? `, ${count(option.count)}` : ""}</option>
+            <option key={option.id} value={option.id} disabled={option.unusable}>{option.name}{option.count !== undefined && kind === "segments" ? `, ${count(option.count)}` : ""}</option>
           ))}
         </select>
       </Field>
       <SegmentProblem error={loadError} retry={refresh} />
+      {chosen && more?.(chosen)}
     </>
   );
 }
+
+type FormTrigger = Extract<WorkflowTrigger, { type: "FORM_SUBMITTED" }>;
+/** Which field has the email address, and which checkbox says yes to these emails. */
+function FormFields({ form, trigger, onChange }: { form: AutomationOption; trigger: FormTrigger; onChange: (trigger: FormTrigger) => void }) {
+  const field = (key: "emailFieldId" | "consentFieldId", label: string, none: string, items: AutomationOption["emailFields"]) => items && (
+    <Field label={label} error={items.length ? undefined : none}>
+      <select value={trigger[key] ?? ""} disabled={!items.length} onChange={(event) => onChange({ ...trigger, [key]: event.target.value })}>
+        <option value="" disabled>Choose one</option>
+        {items.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+      </select>
+    </Field>
+  );
+  return (
+    <>
+      {field("emailFieldId", "Where is their email address?", "This form does not ask for an email address.", form.emailFields)}
+      {field("consentFieldId", "Which box says yes to these emails?", "This form needs a box to tick for these emails.", form.checkboxFields)}
+    </>
+  );
+}
+/** Without a choice to make, the only email field is the right one. The box is always the person's choice. */
+const pickedForm = (formId: string | null, form?: AutomationOption): FormTrigger =>
+  ({ type: "FORM_SUBMITTED", formId, ...(form?.emailFields && { emailFieldId: form.emailFields.length === 1 ? form.emailFields[0].id : null, consentFieldId: null }) });
 
 const presets: { amount: number; unit: WaitUnit }[] = [
   { amount: 1, unit: "DAY" }, { amount: 2, unit: "DAY" }, { amount: 3, unit: "DAY" }, { amount: 1, unit: "WEEK" }, { amount: 2, unit: "WEEK" },
@@ -108,7 +135,7 @@ export function WaitPanel({ graph, step, close, save, remove }: {
         </Field>
       )}
       <div className={css.toggles}>
-        {step.unit !== "HOUR" && !!step.localTime && (
+        {!automationsConnected && step.unit !== "HOUR" && !!step.localTime && (
           <SettingsToggle title="Use each reader's own time" description="So it is morning for everyone." checked={!!step.useReaderTimezone}
             onChange={(event) => save({ ...step, useReaderTimezone: event.target.checked })} />
         )}
@@ -126,18 +153,22 @@ export function StartPanel({ automation, close, save }: { automation: Automation
   const { graph, id, revision } = automation;
   const { trigger, audience } = graph;
   // The revision makes it count again after every saved change.
-  const load = useCallback(() => (revision ? preflight(publication.id, id) : Promise.reject()), [publication.id, id, revision]);
+  const load = useCallback(() => (revision && !automationsConnected ? preflight(publication.id, id) : Promise.reject()), [publication.id, id, revision]);
   const readers = useLoad(load).data?.affectedReaders.future;
+  const unavailable = useUnavailable()?.triggers;
   const setTrigger = (next: WorkflowTrigger) => save({ ...graph, trigger: next });
   return (
     <SidePanel title="When it starts" detail="It starts for each reader on their own." close={close}>
       <Field label="Starts when someone">
         <select value={trigger.type} onChange={(event) => setTrigger(startChoices.find((choice) => choice.type === event.target.value)!.trigger)}>
           {trigger.type === "FREE_OPEN_THRESHOLD" && <option value={trigger.type}>Opens {trigger.count} emails for free</option>}
-          {startChoices.map((choice) => <option key={choice.type} value={choice.type}>{choice.label}</option>)}
+          {startChoices.map((choice) => (
+            <option key={choice.type} value={choice.type} disabled={!!unavailable?.[choice.type] && choice.type !== trigger.type}>{choice.label}</option>
+          ))}
         </select>
       </Field>
-      {trigger.type === "FORM_SUBMITTED" && <OptionField kind="forms" label="Which form?" value={trigger.formId} onChange={(formId) => setTrigger({ ...trigger, formId })} />}
+      {trigger.type === "FORM_SUBMITTED" && <OptionField kind="forms" label="Which form?" value={trigger.formId}
+        onChange={(formId, form) => setTrigger(pickedForm(formId, form))} more={(form) => <FormFields form={form} trigger={trigger} onChange={setTrigger} />} />}
       {trigger.type === "SEGMENT_JOINED" && <OptionField kind="segments" label="Which segment?" value={trigger.segmentId} onChange={(segmentId) => setTrigger({ ...trigger, segmentId })} />}
       {trigger.type === "LINK_CLICKED" && <OptionField kind="tracked_links" label="Which link?" any="Any link" value={trigger.url} onChange={(url) => setTrigger({ ...trigger, url })} />}
       {(trigger.type === "STARTS_PAYING" || trigger.type === "STOPS_PAYING") && (
@@ -181,7 +212,7 @@ export function CheckPanel({ automation, step, close, save, remove }: {
   }
   const asksEmail = rule.type === "OPENED" || rule.type === "CLICKED";
   const chosen = asksEmail && rule.emailStepId ? emails[rule.emailStepId] : undefined;
-  const links = chosen ? [...new Set(emailBlocks(chosen.design).map(({ props }) => String(props.href ?? "")).filter(Boolean))] : [];
+  const links = chosen ? [...new Set(emailBlocks(chosen.design).map(({ props }) => String(props.href ?? "")).filter((href) => /^https?:/.test(href)))] : [];
   return (
     <SidePanel title="Check something" detail="Do one thing if yes, another if no." close={close}>
       <Choices showLabel label="What do you want to check?" value={rule.type} onChange={pick} options={[
@@ -233,7 +264,7 @@ export function TagPanel({ step, close, save, remove }: { step: TagStep; close: 
       {name === null ? (
         <>
           <OptionField kind="tags" label="Which tag?" value={step.tagId} onChange={(tagId) => save({ ...step, tagId })} />
-          <Button onClick={() => setName("")}>New tag</Button>
+          {automationsConnected ? <p className={css.quiet}>You can only pick a tag that you already have.</p> : <Button onClick={() => setName("")}>New tag</Button>}
         </>
       ) : (
         <form className={css.newTag} onSubmit={(event) => { event.preventDefault(); void create(); }}>

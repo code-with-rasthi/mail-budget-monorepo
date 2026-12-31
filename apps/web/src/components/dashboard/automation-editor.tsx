@@ -2,21 +2,23 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { openSamples } from "@/dashboard/automation-demo";
 import { automationsConnected } from "@/dashboard/automation-source";
 import {
-  emailName, emailSteps, findStep, insertStep, newStep, removeStep, updateStep,
-  type InsertPoint, type WorkflowGraph, type WorkflowIssue, type WorkflowStep,
+  emailName, emailSteps, findStep, insertStep, newStep, removeStep, uniqueId, updateStep,
+  type EmailWords, type InsertPoint, type NewStep, type WorkflowGraph, type WorkflowIssue, type WorkflowStep,
 } from "@/dashboard/automation-workflow";
 import {
   activate, copyEmail, getAutomation, renameAutomation, restoreVersion, saveDraft, saveEmail, type AutomationDetail, type EmailSource,
+  type EmailVariant,
 } from "@/dashboard/automations-api";
 import { useDashboard } from "@/dashboard/store";
+import { ApiError } from "@/lib/api";
 import { automationEmailHref } from "@/lib/editor-routes";
 import { AutomationCanvas, type StepType } from "./automation-canvas";
-import { EmailPanel, FirstStepHint, SidePanel } from "./automation-email-panel";
-import { EmailPicker } from "./automation-email-picker";
+import { EmailPanel, FirstStepHint, NoEmailPanel, SidePanel } from "./automation-email-panel";
+import { EmailPicker, VariantDialog } from "./automation-email-picker";
 import { Readers } from "./automation-readers";
 import { Results } from "./automation-results";
 import { SaveChangesDialog } from "./automation-save-changes";
@@ -62,7 +64,7 @@ const tabs: { label: string; value: AutomationView }[] = [
 
 function AutomationEditor({ initial, view: asked, step }: { initial: AutomationDetail; view: AutomationView; step?: string }) {
   const { publication } = useDashboard();
-  const { automation, change, saving, error } = useAutomationEdits(initial);
+  const { automation, change, settled, saving, error, conflict } = useAutomationEdits(initial);
   const { show, toast } = useToast();
   const [dialog, setDialog] = useState<"rename" | "try" | "turn on" | "turn off" | "form" | "is on" | "save" | null>(null);
   const close = () => setDialog(null);
@@ -104,7 +106,16 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
             : <Button variant="primary" disabled={!graph.first || automationsConnected} onClick={() => setDialog(lostForm(automation) ? "form" : "turn on")}>Turn on</Button>}
         </div>
       </header>
-      <SegmentProblem error={error} />
+      {conflict ? (
+        <section className={css.banner} data-tone="red" role="alert">
+          <Icon name="info" size={17} />
+          <div>
+            <strong>Someone else changed this automation</strong>
+            <p>Your last change is not saved. Get the newest version, then make your change again. Text you typed in an email stays here.</p>
+          </div>
+          <Button variant="primary" onClick={() => void change((current) => getAutomation(publication.id, current.id)).catch(() => {})}>Get the newest version</Button>
+        </section>
+      ) : <SegmentProblem error={error} />}
       {power === "OFF" && <OffBanner automation={automation} pickForm={() => setDialog("form")} />}
       {ran && <Tabs label="Parts of this automation" items={tabs} value={view} onChange={(next) => go(next as AutomationView)} />}
       {view === "steps" && (power !== "ON" || unpublished) && issues.length > 0 && <Problems graph={graph} on={power === "ON"} issues={issues} open={(stepId) => open(stepId, true)} />}
@@ -112,7 +123,7 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
       {view === "readers" && (
         <Readers automation={automation} show={show} refresh={() => change((current) => getAutomation(publication.id, current.id))} />
       )}
-      {view === "steps" && <StepsEditor key={opening.times} automation={automation} change={change} issues={issues} show={show} firstStep={opening.step} opened={opening.opened} />}
+      {view === "steps" && <StepsEditor key={opening.times} automation={automation} change={change} settled={settled} issues={issues} show={show} firstStep={opening.step} opened={opening.opened} />}
       {dialog === "try" && <TryDialog automation={automation} close={close} sent={(message) => { close(); show(message); }} />}
       {dialog === "turn on" && (
         <TurnOnFlow close={close} problems={showProblems} done={() => setFound(null)}
@@ -149,9 +160,10 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
 
 type Picking = { at: InsertPoint } | { stepId: string };
 
-function StepsEditor({ automation, change, issues, show, firstStep, opened = false }: {
+function StepsEditor({ automation, change, settled, issues, show, firstStep, opened = false }: {
   automation: AutomationDetail;
   change: ChangeAutomation;
+  settled: () => Promise<unknown>;
   issues: WorkflowIssue[];
   show: ReturnType<typeof useToast>["show"];
   /** The step to open with: the one whose email was changed, or that has a problem. */
@@ -166,6 +178,19 @@ function StepsEditor({ automation, change, issues, show, firstStep, opened = fal
     id: firstStep === "start" ? firstStep : findStep(graph, firstStep)?.id ?? emailSteps(graph)[0]?.id ?? null, opened,
   });
   const [picking, setPicking] = useState<Picking | null>(null);
+  const [askingVersion, setAskingVersion] = useState<{ stepId: string; source: EmailSource } | null>(null);
+  /** Counts replaced emails: a replaced email is a new one, so its fields start again. */
+  const [replaced, setReplaced] = useState(0);
+  /** Words that could not be saved, by step. The ref is for what happens after waiting. */
+  const [unsaved, setUnsaved] = useState<Record<string, EmailWords>>({});
+  const unsavedNow = useRef(unsaved);
+  const keepWords = (stepId: string, words: EmailWords | null) => {
+    const next = { ...unsavedNow.current };
+    if (words) next[stepId] = words;
+    else delete next[stepId];
+    unsavedNow.current = next;
+    setUnsaved(next);
+  };
   const step = findStep(graph, selection.id);
   const select = (id: string | null) => setSelection({ id, opened: id !== null });
   const close = () => select(null);
@@ -175,16 +200,33 @@ function StepsEditor({ automation, change, issues, show, firstStep, opened = fal
     change((current) => saveDraft(publication.id, current, edit(current.graph)));
   const saveStep = (changed: WorkflowStep) => run(saveGraph((current) => updateStep(current, changed)));
   const copyInto = (stepId: string, source: EmailSource) =>
-    change((current) => copyEmail(publication.id, publication.name, current, stepId, source));
+    change((current) => copyEmail(publication.id, publication.name, current, stepId, source,
+      (message) => show({ title: "Check your copy", detail: message })), true).then(
+      () => { keepWords(stepId, null); setReplaced((times) => times + 1); },
+      (problem) => {
+        if (!(problem instanceof ApiError && problem.code === "variant_required")) throw problem;
+        setAskingVersion({ stepId, source });
+      },
+    );
+  const saveWords = (stepId: string, words: EmailWords) =>
+    run(change((current) => saveEmail(publication.id, current, stepId, words)).then(
+      () => keepWords(stepId, null),
+      (problem) => { keepWords(stepId, words); throw problem; },
+    ));
+  // The API keeps results by the ids of steps, so a new step never gets the id of a removed one.
+  const makeStep = (type: StepType, at: InsertPoint): NewStep => {
+    const made = newStep(graph, type, at);
+    return automationsConnected ? { ...made, id: uniqueId(type) } : made;
+  };
 
   function add(type: StepType, at: InsertPoint) {
     if (type === "EMAIL") return setPicking({ at });
-    const added = newStep(graph, type, at);
+    const added = makeStep(type, at);
     run(saveGraph((current) => insertStep(current, at, added)));
     select(added.id);
   }
   function addEmail(at: InsertPoint, source: EmailSource) {
-    const added = newStep(graph, "EMAIL", at);
+    const added = makeStep("EMAIL", at);
     run(saveGraph((current) => insertStep(current, at, added)).then(() => copyInto(added.id, source)).then(() => select(added.id)));
   }
   function pickEmail(source: EmailSource) {
@@ -195,17 +237,31 @@ function StepsEditor({ automation, change, issues, show, firstStep, opened = fal
   }
   function remove(stepId: string) {
     const removed = findStep(graph, stepId);
-    const before = { graph, emails };
+    // Taken when it is removed, so changes that were still being saved are in it.
+    let before = { graph, emails };
     const name = removed?.type === "EMAIL" ? emailName(graph, stepId) : removed?.type === "WAIT" ? "The wait" : removed?.type === "CHECK" ? "The check" : "The tag";
     const after = removeStep(graph, stepId);
     const also = graph.steps.length - after.steps.length - 1;
     close();
-    run(saveGraph(() => after).then(() => show({
+    run(change((current) => {
+      before = current;
+      return saveDraft(publication.id, current, removeStep(current.graph, stepId));
+    }).then(() => show({
       title: name + " is removed", detail: also > 0 ? "The steps on its two paths are removed too." : undefined,
-      action: { label: "Undo", onClick: () => run(change((current) => restoreVersion(publication.id, current, before)).then(() => select(stepId))) },
+      action: { label: "Undo", onClick: () => run(change((current) => restoreVersion(publication.id, current, { graph: before.graph, emails: before.emails })).then(() => select(stepId))) },
     })));
   }
-  const editEmail = (stepId: string) => router.push(automationEmailHref(publication.id, automation.id, stepId));
+  /** The email builder loads what is saved, so what was just typed goes first. */
+  const editEmail = (stepId: string) => void settled().then(() => {
+    if (unsavedNow.current[stepId]) return show({ title: "Your text is not saved yet", detail: "Save it first, then change the email.", tone: "error" });
+    router.push(automationEmailHref(publication.id, automation.id, stepId));
+  });
+  function pickVersion(variant: EmailVariant) {
+    if (askingVersion?.source.type !== "SENT_EMAIL") return;
+    const { stepId, source } = askingVersion;
+    setAskingVersion(null);
+    run(copyInto(stepId, { ...source, variant }).then(() => select(stepId)));
+  }
 
   const email = step?.type === "EMAIL" ? emails[step.id] : undefined;
   const panel = { close, remove: () => step && remove(step.id) };
@@ -214,19 +270,20 @@ function StepsEditor({ automation, change, issues, show, firstStep, opened = fal
       <AutomationCanvas automation={automation} selected={selection.id} issues={issues} select={select} add={add}
         editEmail={editEmail} replaceEmail={(stepId) => setPicking({ stepId })} remove={remove} />
       <div className={css.sideSlot} data-opened={selection.opened}>
-        {selection.id === "start" ? <StartPanel automation={automation} close={close} save={(next) => run(saveGraph(() => next))} />
-          // A replaced email is a new one, so its fields start again.
+        {selection.id === "start" ? <StartPanel automation={automation} close={close} save={({ trigger, audience, reEntry }) => run(saveGraph((current) => ({ ...current, trigger, audience, reEntry })))} />
           : step?.type === "EMAIL" && email ? (
-            <EmailPanel key={step.id + email.design.name} automation={automation} email={email} issues={issues.filter((issue) => issue.stepId === step.id)} {...panel}
-              save={(words) => run(change((current) => saveEmail(publication.id, current, step.id, words)))}
+            <EmailPanel key={step.id + replaced} automation={automation} email={email} unsaved={unsaved[step.id]} issues={issues.filter((issue) => issue.stepId === step.id)} {...panel}
+              save={(words) => saveWords(step.id, words)}
               edit={() => editEmail(step.id)} replace={() => setPicking({ stepId: step.id })} />
           )
+          : step?.type === "EMAIL" && !step.emailRevisionId ? <NoEmailPanel {...panel} pick={() => setPicking({ stepId: step.id })} />
           : step?.type === "WAIT" ? <WaitPanel key={step.id} graph={graph} step={step} save={saveStep} {...panel} />
           : step?.type === "CHECK" ? <CheckPanel key={step.id} automation={automation} step={step} save={saveStep} {...panel} />
           : step?.type === "ADD_TAG" ? <TagPanel key={step.id} step={step} save={saveStep} {...panel} />
           : !graph.first ? <FirstStepHint automation={automation} use={() => addEmail({ after: null, path: "next" }, { type: "STARTER", id: graph.trigger.type })} />
           : <SidePanel title="Change a step" detail="Press a step to change it, or press + to add one."><span /></SidePanel>}
       </div>
+      {askingVersion && <VariantDialog close={() => setAskingVersion(null)} pick={pickVersion} />}
       {picking && <EmailPicker adding={"at" in picking} close={() => setPicking(null)} pick={pickEmail} />}
     </div>
   );

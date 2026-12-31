@@ -140,14 +140,14 @@ function StepCard({ step, automation, selected, issues, ...actions }: CanvasProp
             <AutomationIcon name="mail" tone={missing ? "red" : "orange"} />
             <span>
               <small>{name}</small>
-              <strong>{email ? email.subject.trim() || "No subject yet" : "Getting your email…"}</strong>
+              <strong>{email ? email.subject.trim() || "No subject yet" : step.emailRevisionId ? "Getting your email…" : "No email picked yet"}</strong>
               {problem && !missing && <em>{problem.message}</em>}
             </span>
             {email && !missing && <span className={css.thumb}><EmailPicture email={email} /></span>}
           </button>
           {missing ? <Button variant="danger" onClick={select}>Add subject</Button> : (
             <ActionPopover label={"More for " + name} triggerContent={<Icon name="more" size={16} />}>
-              <button type="button" onClick={() => actions.editEmail(step.id)}><Icon name="edit" size={16} /> Change the email</button>
+              <button type="button" disabled={!email} onClick={() => actions.editEmail(step.id)}><Icon name="edit" size={16} /> Change the email</button>
               <button type="button" onClick={() => actions.replaceEmail(step.id)}><Icon name="copy" size={16} /> Use another</button>
               <hr />
               <button type="button" className={table.deleteMenuItem} onClick={() => actions.remove(step.id)}><Icon name="trash" size={16} /> Remove</button>
