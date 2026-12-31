@@ -22,6 +22,7 @@ import { MissingReplyNote } from "./missing-reply-note";
 import { PostEmailNote } from "./post-email-note";
 import { publishWarning, sendWarning, type PublishWarning, type SampleTarget } from "./sample-content";
 import { SampleContentDialog } from "./sample-content-dialog";
+import { UnsavedChangesDialog } from "./unsaved-changes-dialog";
 import type { AuthorProfile } from "./model";
 import {
   changeContent,
@@ -31,7 +32,9 @@ import {
   deliveryActions,
   loadRemoteCategories,
   flushRemotePost,
+  leaveWithoutSaving,
   publishRemotePost,
+  saveConflictCopy,
   saveRemoteCampaignAudience,
   refreshRemotePost,
   saveRemoteAuthor,
@@ -291,6 +294,12 @@ export function ContentEditor() {
   const [goTo, setGoTo] = useState<SampleTarget | null>(() =>
     typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("goto"),
   );
+  // Where the person was going when the latest changes couldn't be saved. Once they are, it opens.
+  const [leaving, setLeaving] = useState("");
+  const unsaved = !!state?.error || !!state?.saving;
+  useEffect(() => {
+    if (leaving && !unsaved) window.location.assign(leaving);
+  }, [leaving, unsaved]);
   // Keep the Send button true while the email waits or goes out.
   const emailState = remote?.email?.state;
   useEffect(() => {
@@ -441,13 +450,16 @@ export function ContentEditor() {
       });
     });
   }
+  /** Saves first, and stays here when that doesn't work. */
+  function leave(href: string) {
+    void flushRemotePost().then((saved) => saved ? window.location.assign(href) : setLeaving(href));
+  }
+  const documentHref = (next: Selection) => next.kind === "post"
+    ? postEditorHref(remote!.publicationId, next.id)
+    : "/content?" + new URLSearchParams({ publication: remote!.publicationId, template: next.id });
   function choose(next: Selection) {
     if (remote) {
-      if (selectionKey(next) === selectionKey(currentSelection)) return;
-      const href = next.kind === "post"
-        ? postEditorHref(remote.publicationId, next.id)
-        : "/content?" + new URLSearchParams({ publication: remote.publicationId, template: next.id });
-      void flushRemotePost().then(() => window.location.assign(href));
+      if (selectionKey(next) !== selectionKey(currentSelection)) leave(documentHref(next));
       return;
     }
     changeContent((current) => ({
@@ -466,7 +478,7 @@ export function ContentEditor() {
     if (remote) {
       setMessage("");
       createRemotePost(starter, id)
-        .then((postId) => window.location.assign(postEditorHref(remote.publicationId, postId)))
+        .then((postId) => leave(postEditorHref(remote.publicationId, postId)))
         .catch((error: Error) => setMessage(error.message));
       return;
     }
@@ -680,6 +692,9 @@ export function ContentEditor() {
           saveLabel={state.status}
           saving={state.saving}
           error={state.error ?? (remote ? undefined : workspaceState?.error)}
+          conflict={state.conflict}
+          onLeave={leave}
+          onKeepCopy={() => void saveConflictCopy().then((copy) => window.location.assign(documentHref(copy)), () => {})}
           message={message}
           writable={state.writable}
           onDesign={(value) => act(() => updateDesign(value))}
@@ -712,6 +727,17 @@ export function ContentEditor() {
           onWent={() => setGoTo(null)}
         />
       </NewsletterDocument>
+      {leaving && unsaved && (
+        <UnsavedChangesDialog
+          problem={state.error ?? "Saving your latest changes…"}
+          conflict={state.conflict}
+          onSave={() => state.conflict
+            ? saveConflictCopy().then(() => window.location.assign(leaving), () => {})
+            : flushRemotePost()}
+          onLeave={() => leaveWithoutSaving(leaving)}
+          onClose={() => setLeaving("")}
+        />
+      )}
       {sampleWarning && (
         <SampleContentDialog
           items={sampleWarning.items}
@@ -814,6 +840,11 @@ type PostEditorProps = {
   onDesign: (design: NewsletterDesign) => void;
   onArticle: (patch: Partial<ArticleDocument>) => void;
   onChoose: (selection: Selection) => void;
+  /** Leaves for another page once everything is saved. */
+  onLeave: (href: string) => void;
+  /** Someone else saved first: these changes can only be kept as a copy. */
+  conflict?: boolean;
+  onKeepCopy: () => void;
   onStart: () => void;
   onUse: (design: NewsletterDesign, id?: string) => void;
   onEdit: (template: SavedNewsletterTemplate) => void;
@@ -1854,7 +1885,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
               const remote = props.remote;
               if (!remote) return;
               event.preventDefault();
-              void flushRemotePost().finally(() => window.location.assign(backHref(remote)));
+              props.onLeave(backHref(remote));
             }}
           >
             <EditorIcon name="home" size={18} />
@@ -2155,6 +2186,12 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
             {(props.error || props.message) && (
               <div className={shell.saveNotice} role="status">
                 <span>{props.error ?? props.message}</span>
+                {props.error && props.remote && (props.conflict ? (
+                  <>
+                    <button onClick={props.onKeepCopy}>Save as a copy</button>
+                    <button onClick={() => window.location.reload()}>Reload editor</button>
+                  </>
+                ) : <button onClick={() => void flushRemotePost()}>Try again</button>)}
                 {props.error && <button onClick={props.onDownload}>Download draft</button>}
               </div>
             )}

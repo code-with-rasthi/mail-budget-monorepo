@@ -21,6 +21,8 @@ export class ApiError extends Error {
     readonly code: string,
     message: string,
     readonly fieldErrors: FieldError[] = [],
+    /** With `version_conflict`: the document as the API has it now. */
+    readonly current?: unknown,
   ) {
     super(message);
   }
@@ -71,6 +73,7 @@ export async function api<T>(
       data?.code ?? "error",
       data?.message ?? "Something went wrong. Please try again.",
       Array.isArray(data?.fieldErrors) ? data.fieldErrors : [],
+      data?.details?.current,
     );
   }
   return data as T;
