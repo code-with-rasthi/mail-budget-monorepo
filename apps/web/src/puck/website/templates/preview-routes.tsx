@@ -84,6 +84,10 @@ const previews: Record<string, () => Promise<Preview>> = {
     const { veeeraTemplate } = await import("./veeera/template");
     return standardPreview(veeeraTemplate);
   },
+  async journia() {
+    const { journiaTemplate } = await import("./journia/template");
+    return standardPreview(journiaTemplate);
+  },
   async forma() {
     const { formaTemplate } = await import("./forma/template");
     const { formaPreviewArticle } = await import("./forma/preview-article");

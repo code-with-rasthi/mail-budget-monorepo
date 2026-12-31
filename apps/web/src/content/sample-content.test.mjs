@@ -135,7 +135,7 @@ test("a writer's own words are never reported, even when they resemble a sample"
     block("BodyText", { html: "<p>Until next Sunday,</p><p>See you next Friday,</p>" }),
     block("BodyHeading", { name: "Heading", html: "A new way forward" }),
     block("BodyText", { html: '<p>Write to us@example.com or see <a href="https://notexample.com/story">this</a> and <a href="https://example.com.au">that</a>.</p>' }),
-    block("BodyButton", { label: "Read the full story", "Reply with your answer", href: "" }),
+    block("BodyButton", { label: "Read the full story", href: "" }),
     block("BodyImage", { src: "https://images.example.org/ocean.png", alt: "The ocean" }),
   ], { title: "An untitled post", excerpt: "Small teams, big gardens" })), []);
 });
@@ -237,4 +237,18 @@ test("Veeera renders the actual issue title once and includes its unsubscribe li
   assert.ok(html.includes('href="' + unsubscribeUrl + '"'));
   assert.match(html, />Unsubscribe</);
   assert.ok(sendWarning(article).items.some(({ text }) => text.includes("steel globe")));
+});
+
+test("Journia renders the actual issue title once and links to unsubscribe", async () => {
+  const { journiaNewsletterTemplate: template } = await import("./journia-newsletter.ts");
+  const article = post(template.body.content, { title: "Our autumn reading list", emailTemplate: template.email });
+  const unsubscribeUrl = "https://publication.example/leave/reader";
+  const { html } = prepareArticleEmail(article, template.email, "https://publication.example", "2026-12-24", {
+    publication: { name: "Journia" }, unsubscribeUrl,
+  });
+  assert.match(html, /<h1\b[^>]*>Our autumn reading list<\/h1>/);
+  assert.equal((html.replace(/<head\b[^>]*>[\s\S]*?<\/head>/i, "").match(/Our autumn reading list/g) ?? []).length, 1);
+  assert.ok(html.includes('href="' + unsubscribeUrl + '"'));
+  assert.match(html, />Unsubscribe</);
+  assert.ok(sendWarning(article).items.some(({ text }) => text.includes("Tea and a plant")));
 });

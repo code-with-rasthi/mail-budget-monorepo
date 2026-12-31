@@ -52,7 +52,7 @@ for (const [path] of previewRoutes) {
   verified.add(path);
 }
 
-for (const template of ["aera", "avenue", "cloudline", "daily-edit", "forma", "logoipsum", "veeera"]) {
+for (const template of ["aera", "avenue", "cloudline", "daily-edit", "forma", "journia", "logoipsum", "veeera"]) {
   const home = `/templates/${template}`;
   assert.ok(verified.has(home), home);
   assert.ok(
@@ -67,4 +67,14 @@ const previewMarkup = (path) => readFileSync(join(build, "server/app", path + ".
 assert.match(previewMarkup("/templates/veeera"), /Better Ideas\./);
 assert.ok(previewMarkup("/templates/veeera/newsletter").includes('href="' + veeeraArticle + '"'));
 assert.match(previewMarkup(veeeraArticle), /<h1\b[^>]*>Small ideas that make a big difference<\/h1>/);
+const journiaArticle = "/templates/journia/articles/demo-art-of-seeing-differently";
+assert.match(previewMarkup("/templates/journia"), /<h1\b[^>]*>Ideas that shape<br\s*\/?\s*>our world\.<\/h1>/);
+const journiaArchive = previewMarkup("/templates/journia/newsletter");
+assert.match(journiaArchive, /data-columns="3"/);
+assert.match(journiaArchive, /data-overlay="true"/);
+assert.ok(journiaArchive.includes('href="' + journiaArticle + '"'));
+assert.match(journiaArchive, /Load more/);
+assert.match(previewMarkup(journiaArticle), /<h1\b[^>]*>The art of seeing things differently<\/h1>/);
+assert.match(previewMarkup(journiaArticle), /\/demo-content\/articles\/gallery-interior\.webp/);
+assert.match(previewMarkup(journiaArticle), /Demo article\./);
 console.log(`Verified initial HTML for ${verified.size} template previews.`);

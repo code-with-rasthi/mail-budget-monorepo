@@ -115,7 +115,7 @@ describe('Website (e2e)', () => {
   it('lists the built-in website designs in the catalog', async () => {
     const res = await as(dee).get('/v1/templates?kind=website').expect(200);
     expect(res.body.items.map((template: { catalogKey: string }) => template.catalogKey).sort())
-      .toEqual(['aera', 'avenue', 'cloudline', 'daily-edit', 'forma', 'logoipsum', 'veeera']);
+      .toEqual(['aera', 'avenue', 'cloudline', 'daily-edit', 'forma', 'journia', 'logoipsum', 'veeera']);
     const aera = res.body.items.find(
       (t: { catalogKey: string }) => t.catalogKey === 'aera',
     );
@@ -223,6 +223,38 @@ describe('Website (e2e)', () => {
     expect(saved.data.root.props.title).toBe('My editable newsletter archive');
     const { body: article } = await as(ada).get(website + '/parts/article-layout').expect(200);
     expect(JSON.stringify(article.data)).toContain('"type":"ArticleBody"');
+  });
+
+  it('applies Journia with editable archive controls, contact form, and shared parts', async () => {
+    const { body: catalog } = await as(ada).get('/v1/templates?kind=website').expect(200);
+    const template = catalog.items.find((item: { catalogKey: string }) => item.catalogKey === 'journia');
+    expect(template).toMatchObject({ name: 'Journia', kind: 'WEB' });
+    const { body: publication } = await as(ada)
+      .post('/v1/publications', { name: `${runId} Journia` }).expect(201);
+    const website = `/v1/publications/${publication.id}/website`;
+    const { body: draft } = await as(ada)
+      .post(`${website}/apply-template`, { templateId: template.id }).expect(200);
+    expect(draft.pages.map((page: { path: string }) => page.path)).toEqual([
+      '/', '/newsletter', '/about', '/advertise', '/privacy', '/terms',
+    ]);
+    expect(draft.parts.map((part: { part: string }) => part.part).sort()).toEqual([
+      'article-layout', 'footer', 'header',
+    ]);
+    const archiveUrl = `${website}/pages/${draft.pages[1].id}`;
+    const { body: archive } = await as(ada).get(archiveUrl).expect(200);
+    const posts = archive.data.content[2].props.content[0];
+    expect(posts).toMatchObject({ type: 'Posts', props: {
+      layout: 'archive-grid', cardAppearance: 'overlay', dataSource: 'shared-demo',
+      archive: { showSearch: true, showCategoryFilter: true, showLoadMore: true },
+    } });
+    posts.props.archive.searchPlaceholder = 'Search my newsletter';
+    await as(ada).patch(archiveUrl, { version: archive.version, data: archive.data }).expect(200);
+    const { body: saved } = await as(ada).get(archiveUrl).expect(200);
+    expect(saved.data.content[2].props.content[0].props.archive.searchPlaceholder).toBe('Search my newsletter');
+    const { body: advertising } = await as(ada).get(`${website}/pages/${draft.pages[3].id}`).expect(200);
+    expect(JSON.stringify(advertising.data)).toContain('"type":"Form"');
+    const { body: header } = await as(ada).get(`${website}/parts/header`).expect(200);
+    expect(JSON.stringify(header.data)).toContain('"type":"Account"');
   });
 
   it('applies Forma as a separate website and saves edits to its team carousel', async () => {

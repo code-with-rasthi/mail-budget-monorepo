@@ -7,6 +7,35 @@
 
 /** Paragraphs, list items and image descriptions long enough to recognise on their own. */
 export const SAMPLE_PHRASES: string[] = [
+  "Journia symbol",
+  "Sample issue.",
+  "Hello and welcome. This fictional edition explores small habits, familiar places, and the things we notice when we slow down.",
+  "Sample issue. Hello and welcome. This fictional edition explores small habits, familiar places, and the things we notice when we slow down.",
+  "Start smaller than feels useful",
+  "A small daily action can be easier to keep than a plan that asks you to change everything at once. Begin with something that fits into your day.",
+  "Tea and a plant on a small table",
+  "Try tying the new habit to something you already do. Make a note of what helps, and give yourself room to begin again.",
+  "Learn one meal by heart",
+  "Cooking in a bright kitchen",
+  "There is comfort in a recipe you can make without checking a screen. Choose a simple meal, make it a few times, and change one thing as you go.",
+  "It can become a useful little ritual. Share it with someone, or enjoy the quiet of making something for yourself.",
+  "Take the longer road home",
+  "A familiar route can still have something to show you. Turn down a different street or stop somewhere you usually pass.",
+  "A quiet road beside the coast",
+  "Leave time to notice what is around you. A useful discovery does not always need a destination.",
+  "A note to keep",
+  "You do not have to change your life.",
+  "You only have to change tomorrow morning.",
+  "A little more to explore",
+  "A meal worth making again",
+  "Try one change to a recipe you already know.",
+  "A route worth walking again",
+  "Notice something new on a familiar walk.",
+  "Try one of these",
+  "Make one meal you know by heart.",
+  "Put your phone away for a short walk.",
+  "Call someone you have been thinking about.",
+  "How was this issue? Reply with one thing you would like to read next.",
   "Veeera newsletter masthead",
   "A steel globe above a fountain under a cloudy sky",
   "A sunlit library with warm pendant lamps",
@@ -419,6 +448,8 @@ export const SAMPLE_LABELS: [string, string][] = [
 
 /** Titles, email subjects and preview texts. */
 export const SAMPLE_TITLES: string[] = [
+  "Sample issue — The quiet power of everyday habits",
+  "Three small ideas for a more thoughtful morning.",
   "A second look at the news, the sea and your morning. About six minutes.",
   "Your Daily Edit subject",
   "One short line about today’s issue.",
@@ -444,6 +475,10 @@ export const SAMPLE_TITLES: string[] = [
 ];
 
 export const SAMPLE_IMAGES: string[] = [
+  "/templates/journia/email-mark.png",
+  "/templates/journia/tea-on-table.jpg",
+  "/templates/journia/cooking-at-home.jpg",
+  "/templates/journia/coastal-road.jpg",
   "/templates/veeera/email-masthead.png",
   "/templates/veeera/issue-globe.jpg",
   "/templates/veeera/library.jpg",
