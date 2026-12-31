@@ -5,6 +5,7 @@ import {
   MailError,
   MailMessageError,
   MailProviderError,
+  type MailSendOptions,
 } from '@nestjs/mail';
 import { UnsubscribeTokens } from '../subscribers/unsubscribe-tokens.js';
 import { EmailConfig } from './email.config.js';
@@ -25,6 +26,9 @@ export interface Recipient {
   subscribedAt: Date;
 }
 
+/** A message with everything about its reader filled in. */
+export type ReaderMessage = Awaited<ReturnType<SubscriberMailer['prepare']>>;
+
 /**
  * Sends one email to one subscriber, newsletter or welcome email alike: their first name
  * filled in, their own unsubscribe link, and the one-click List-Unsubscribe headers.
@@ -43,6 +47,32 @@ export class SubscriberMailer {
     subscriber: Recipient,
     options: { retry?: false } = {},
   ): Promise<string> {
+    const result = await this.handOver(await this.prepare(email, subscriber), {
+      // Repeating an email that may have been taken would reach the reader twice.
+      retry: { attempts: 3, retryIf: certainlyNotSent },
+      ...options,
+    });
+    return result.providerMessageId ?? result.messageId;
+  }
+
+  /** Only the transport call, for a message that `prepare` made. */
+  handOver(
+    message: ReaderMessage,
+    options: Pick<MailSendOptions, 'retry' | 'signal' | 'idempotencyKey'>,
+  ) {
+    return this.mailer.send({ ...message, ...options });
+  }
+
+  /**
+   * Everything about the message that depends on the reader. With `wholeLinksOnly`, the unsubscribe
+   * address is only filled in where it is all of a link, and before the name, which can hold anything.
+   * SES then doesn't track that link (`ses:no-track`).
+   */
+  async prepare(
+    email: SubscriberEmail,
+    subscriber: Recipient,
+    { wholeLinksOnly = false }: { wholeLinksOnly?: boolean } = {},
+  ) {
     const token = await this.tokens.sign({
       subscriberId: subscriber.id,
       publicationId: email.publicationId,
@@ -56,24 +86,30 @@ export class SubscriberMailer {
     );
     oneClick.searchParams.set('token', token);
     const firstName = subscriber.name?.trim().split(/\s+/)[0] ?? null;
-    const result = await this.mailer.send({
+    const address = escapeHtml(page.href);
+    return {
       from: email.from,
       ...(email.replyTo ? { replyTo: email.replyTo } : {}),
       to: subscriber.email,
       subject: personalize(email.subject, firstName, false),
-      html: personalize(email.html, firstName, true).replaceAll(
-        '{{unsubscribe_url}}',
-        escapeHtml(page.href),
-      ),
+      html: wholeLinksOnly
+        ? personalize(
+            email.html.replaceAll(
+              ' href="{{unsubscribe_url}}"',
+              ` ses:no-track href="${address}"`,
+            ),
+            firstName,
+            true,
+          )
+        : personalize(email.html, firstName, true).replaceAll(
+            '{{unsubscribe_url}}',
+            address,
+          ),
       headers: {
         'List-Unsubscribe': `<${oneClick.href}>`,
         'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
       },
-      // Repeating an email that may have been taken would reach the reader twice.
-      retry: { attempts: 3, retryIf: certainlyNotSent },
-      ...options,
-    });
-    return result.providerMessageId ?? result.messageId;
+    };
   }
 }
 
