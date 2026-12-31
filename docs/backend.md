@@ -46,7 +46,7 @@ Permission matrix. The source of truth is `apps/api/src/access/permissions.ts`; 
 | Read the publication, posts, categories and authors       | Yes   | Yes              | Yes    | Yes                        |
 | Create, edit, preview and test posts                      | All   | All              | All    | All drafts never published |
 | Publish, unpublish, send, schedule and stop emails        | Yes   | Yes              | Yes    | Send for review            |
-| Send test emails to other people                          | Yes   | Yes              | Yes    | To themselves only         |
+| Send test emails                                         | Yes   | Yes              | Yes    | To their verified address only |
 | Delete posts                                              | All   | All              | All    | Own drafts never published |
 | Create and edit email templates                           | Yes   | Yes              | Yes    | Yes                        |
 | Delete email templates                                    | Yes   | Yes              | Yes    | No                         |
@@ -173,7 +173,7 @@ Use optimistic concurrency (`version` or ETag/If-Match). Reject stale saves with
 | `POST /posts/:id/publish`                       | `posts.publish`  | `{ version, email: false }`. Website only. `409 email_only` for a post that only goes out by email |
 | `POST /posts/:id/send`                          | `posts.publish`  | `{ version, audience, scheduledAt?, timeZone? }`. Without a time it goes out after the undo time |
 | `POST /posts/:id/test-emails`                   | `posts.publish`  | `{ to: [...] }`, up to 5 addresses                                                               |
-| `POST /posts/:id/test-email`                    | `posts.edit`     | A test to the signed-in person only                                                              |
+| `POST /posts/:id/test-email`                    | `posts.edit`, plus `posts.publish` if the address is unverified | A test to the signed-in person's account address |
 | `GET /email-sends/audiences`                    | `posts.publish`  | How many active readers each audience has: `EVERYONE`, `FREE`, `PAID`                            |
 | `GET /email-sends`, `GET /email-sends/:id`      | `analytics.read` | Status and counts                                                                                |
 | `POST /email-sends/:id/cancel`                  | `posts.publish`  | Stops it in the undo time or before its scheduled time. `409 send_started` after that            |
@@ -197,7 +197,7 @@ What happens to a post that changes while its email waits:
 Other rules:
 
 - The Send window suggests the publication's time zone, or the device's while the publication is still on the default UTC. The Posts list shows times in the device's time zone and names it.
-- `email_send_plans` holds the chosen time zone and template version, `test_emails` the test emails of the last 24 hours for the limits: 30 an hour per publication and 20 a day per address. Tests to your own address are not limited this way, only by the general request limit. Tests to other addresses also respect the publication’s do-not-send list. Tests never contain a subscriber's unsubscribe link.
+- `email_send_plans` holds the chosen time zone and template version. `test_emails` records the last 24 hours of tests subject to the limits of 30 an hour per publication and 20 a day per address. Only your verified account address is exempt from those limits and the publication’s do-not-send list. The general request limit applies to both routes. Tests never contain a subscriber's unsubscribe link.
 - An editor opened before Send existed gets `409 use_send` when it publishes a post for the first time, because it still promises an email.
 - Delivered and bounced counts come from SES events. Locally emails are only written to the log, so these stay 0.
 

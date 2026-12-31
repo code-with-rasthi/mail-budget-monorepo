@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Interval } from '@nestjs/schedule';
 import { Mailer } from '@nestjs/mail';
 import type { Membership } from '../access/access.decorators.js';
+import { hasPermission } from '../access/permissions.js';
 import { AssetsService } from '../assets/assets.service.js';
 import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
@@ -65,7 +66,7 @@ const LEASE_MS = 2 * 60_000;
 const FAILURE_STREAK = 20;
 /** Sends worked on at once, so a long one doesn't hold up another that is due. */
 const MAX_PARALLEL = 5;
-/** Test emails to other people, so they can't be used to email strangers. */
+/** Limits for tests outside the sender's verified account address. */
 const TESTS_PER_HOUR = 30;
 const TESTS_PER_ADDRESS_PER_DAY = 20;
 const HOUR_MS = 60 * 60_000;
@@ -457,7 +458,21 @@ export class NewslettersService {
   /** Emails the current draft to the person asking, so they can check it in a real inbox. */
   async sendTest(m: Membership, postId: string) {
     const user = await this.testSender(m.userId);
-    const { from } = await this.emailTests(m, postId, [user]);
+    if (!user.emailVerifiedAt && !hasPermission(m.role, 'posts.publish')) {
+      throw apiError(
+        403,
+        'forbidden',
+        'Your role in this publication does not allow this',
+      );
+    }
+    const { from } = await this.emailTests(
+      m,
+      postId,
+      [user],
+      user.emailVerifiedAt
+        ? undefined
+        : () => this.allowTests(m, [user.email.toLowerCase()], false),
+    );
     return { to: user.email, from };
   }
 
@@ -465,6 +480,7 @@ export class NewslettersService {
   async sendTests(m: Membership, postId: string, to: string[]) {
     const user = await this.testSender(m.userId);
     const own = user.email.toLowerCase();
+    const verified = user.emailVerifiedAt !== null;
     const { from } = await this.emailTests(
       m,
       postId,
@@ -473,7 +489,8 @@ export class NewslettersService {
       () =>
         this.allowTests(
           m,
-          to.filter((email) => email !== own),
+          verified ? to.filter((email) => email !== own) : to,
+          verified,
         ),
     );
     return { to, from };
@@ -482,12 +499,12 @@ export class NewslettersService {
   private testSender(userId: string) {
     return this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
-      select: { email: true, name: true },
+      select: { email: true, name: true, emailVerifiedAt: true },
     });
   }
 
-  /** Counts tests to other people against the limits, or refuses them all. */
-  private async allowTests(m: Membership, emails: string[]) {
+  /** Counts tests subject to the limits, or refuses them all. */
+  private async allowTests(m: Membership, emails: string[], verified: boolean) {
     if (!emails.length) return;
     const { publicationId } = m;
     const ago = (ms: number) => new Date(Date.now() - ms);
@@ -534,7 +551,9 @@ export class NewslettersService {
         throw apiError(
           429,
           'too_many_tests',
-          'You’ve sent a lot of test emails to other people. Try again later, or send the test to yourself.',
+          verified
+            ? 'You’ve sent a lot of test emails to other people. Try again later, or send the test to yourself.'
+            : 'You’ve reached the limit for test emails. Try again later.',
         );
       await tx.testEmail.createMany({
         data: emails.map((email) => ({

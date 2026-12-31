@@ -39,7 +39,7 @@ A post emailed with segments goes to `ACTIVE` subscribers in the publication who
 3. **Deliver.** The worker reads the fixed list in batches. A change to a segment after preparation has no effect on this send. The worker takes a pacing turn and claims one reader immediately before delivering the email. A claim requires an active subscriber in the same publication. The list has no foreign key to subscribers, so bulk deletes do not have to rewrite it.
 4. **Retry or finish.** A failed send keeps the list. A retry uses the same list after segment edits or deletion and clears only claims whose error confirms the email failed. Claims with an unknown outcome stay. A segment send can finish only when every eligible reader on its list has a delivery row. Finishing clears the list except for claims with neither a provider message ID nor a send time. Those rows cover in-flight or refused emails and stay available for retry until the send is removed.
 
-Publish, Send, unpublish, remove, test emails to other people, and send preparation use a 20-second lock timeout inside a 30-second transaction. Cancel and reschedule lock the post row and can proceed while a bulk delete holds the publication lock.
+Publish, Send, unpublish, remove, test emails outside your verified account address, and send preparation use a 20-second lock timeout inside a 30-second transaction. Cancel and reschedule lock the post row and can proceed while a bulk delete holds the publication lock.
 
 ## `lastEmailedAt` on segments
 
