@@ -26,10 +26,13 @@ function heading(id: string, label: string, style: Partial<BodyStyle> = {}): Blo
     type: "BodyHeading",
     props: {
       id: "forma-" + id, name: label, html: label, level: "h2",
-      style: { ...plain, fontSize: 28, fontWeight: 700, lineHeight: 1.18, ...style },
+      style: { ...plain, fontSize: 28, fontWeight: 700, lineHeight: 1.18, paddingBottom: 12, ...style },
     },
   };
 }
+
+/** The gap between a photo and the words under it. */
+const underPhoto = { paddingTop: 14 };
 
 function photo(id: string, src: string, alt: string): Block {
   return { type: "BodyImage", props: { id: "forma-" + id, name: alt, src, alt, style: { ...plain, radius: 2 } } };
@@ -79,23 +82,30 @@ function rails(id: string, label: string, right: Block[], labelWidth: number): B
       id: "forma-" + id, name: label,
       left: [text(id + "-label", label, "<strong>" + label + "</strong>", { color: green, fontSize: 13 })],
       right,
-      style: { ...plain, gap: 10, padding: 6 },
+      style: { ...plain, gap: 10, paddingTop: 6, paddingBottom: 6 },
       columnLayout: { desktop: widths, tablet: widths, mobile: widths }, stackOnMobile: false,
     },
   };
 }
 
-function feedbackChoice(id: string, label: string): Block {
+// The space between the boxes sits inside them: an email's column gap would make the middle one narrower.
+function feedbackChoice(id: string, label: string, sides: Partial<BodyStyle>): Block {
   return {
-    type: "BodyContainer",
+    type: "BodyButton",
     props: {
-      id: "forma-choice-" + id, name: label,
-      style: { ...plain, padding: 8, background: paper, borderWidth: 1, borderColor: green },
-      content: [text("choice-" + id + "-label", label, label, { align: "center", color: green, fontSize: 11 })],
+      id: "forma-choice-" + id, name: label, label, href: "",
+      style: {
+        ...plain, ...sides, align: "center",
+        button: {
+          widthMode: "Fill", background: paper, color: green, borderWidth: 1, borderColor: green,
+          fontSize: 12, lineHeight: 1.55, weight: "Bold", radius: 2, padding: 8,
+        },
+      },
     },
   };
 }
 
+const thirds = [33.34, 33.33, 33.33];
 const contents = [
   "The big story: your main headline",
   "In brief: a line about your short updates",
@@ -132,7 +142,7 @@ export const formaNewsletterTemplate: NewsletterDesign & { id: string; descripti
       ]),
       section("public-space", "The big story", [
         photo("public-space-photo", formaAssets.culture, "Two people talk by a window overlooking a city"),
-        heading("public-space-heading", "YOUR MAIN STORY HEADLINE", { padding: 8 }),
+        heading("public-space-heading", "YOUR MAIN STORY HEADLINE", underPhoto),
         text("public-space-intro", "Introduction", "<p>Write two or three sentences about your main story. Say what happened, who it affects, and what readers will learn from it.</p><p><strong>What we saw:</strong></p>"),
         list("public-space-list", [
           "Add the first thing readers should remember.",
@@ -151,7 +161,7 @@ export const formaNewsletterTemplate: NewsletterDesign & { id: string; descripti
       ], green),
       section("print", "Second story", [
         photo("print-photo", formaAssets.magazine, "Printed pages with a sprig of yellow flowers"),
-        heading("print-heading", "YOUR SECOND HEADLINE", { padding: 8 }),
+        heading("print-heading", "YOUR SECOND HEADLINE", underPhoto),
         text("print-intro", "Introduction", "<p>Write two or three sentences about your second story. Give readers enough to understand it before they click through.</p><p><strong>What caught our eye:</strong></p>"),
         list("print-list", ["Add one detail that caught your eye.", "Add a second detail you have checked.", "Add a third detail, or delete this line."]),
         storyButton("print"),
@@ -164,11 +174,11 @@ export const formaNewsletterTemplate: NewsletterDesign & { id: string; descripti
             id: "forma-gallery", name: "Two-photo gallery",
             left: [
               photo("gallery-art", aeraAssets.sculpture, "Polished steel sculpture in a gallery"),
-              text("gallery-art-caption", "Caption", "<p>Write a caption for your first photo.</p>", { fontSize: 12, color: muted }),
+              text("gallery-art-caption", "Caption", "<p>Write a caption for your first photo.</p>", { fontSize: 12, color: muted, paddingTop: 8 }),
             ],
             right: [
               photo("gallery-reading", logoipsumAssets.reader, "A reader by a sunlit window"),
-              text("gallery-reading-caption", "Caption", "<p>Write a caption for your second photo.</p>", { fontSize: 12, color: muted }),
+              text("gallery-reading-caption", "Caption", "<p>Write a caption for your second photo.</p>", { fontSize: 12, color: muted, paddingTop: 8 }),
             ],
             columnLayout: { desktop: [50, 50], tablet: [50, 50], mobile: [100] }, stackOnMobile: true,
             style: { ...plain, gap: 14 },
@@ -187,7 +197,7 @@ export const formaNewsletterTemplate: NewsletterDesign & { id: string; descripti
         ]),
       ]),
       section("overheard", "Overheard", [
-        heading("quote", "“ADD A SHORT QUOTE YOUR READERS WILL REMEMBER.”", { align: "center", color: paper }),
+        heading("quote", "“ADD A SHORT QUOTE YOUR READERS WILL REMEMBER.”", { align: "center", color: paper, paddingBottom: 0 }),
       ], green, 34),
       section("feedback", "Reader feedback", [
         heading("feedback-heading", "ASK YOUR READERS A QUESTION"),
@@ -195,14 +205,14 @@ export const formaNewsletterTemplate: NewsletterDesign & { id: string; descripti
           type: "BodyColumns",
           props: {
             id: "forma-feedback-choices", name: "Reply choices",
-            left: [feedbackChoice("great", "REPLY 1")],
-            right: [feedbackChoice("fine", "REPLY 2")],
-            third: [feedbackChoice("not-for-me", "REPLY 3")],
-            columnLayout: { desktop: [29, 27, 44], tablet: [29, 27, 44], mobile: [29, 27, 44] },
-            stackOnMobile: false, style: { ...plain, gap: 8, padding: 4 },
+            left: [feedbackChoice("great", "REPLY 1", { paddingRight: 8 })],
+            right: [feedbackChoice("fine", "REPLY 2", { paddingLeft: 4, paddingRight: 4 })],
+            third: [feedbackChoice("not-for-me", "REPLY 3", { paddingLeft: 8 })],
+            columnLayout: { desktop: thirds, tablet: thirds, mobile: thirds },
+            stackOnMobile: false, style: { ...plain, gap: 0, paddingTop: 4, paddingBottom: 16 },
           },
         },
-        text("reply", "Reply prompt", "<p>Ask readers to reply with one of the answers above, and say how it helps you.</p>"),
+        text("reply", "Reply prompt", "<p>Ask readers to choose an answer above, and say how it helps you. Link each button to a form or an email address.</p>"),
         text("signoff", "Sign-off", "<p>Write your sign-off here,<br><strong>Your name</strong></p>"),
       ]),
     ],

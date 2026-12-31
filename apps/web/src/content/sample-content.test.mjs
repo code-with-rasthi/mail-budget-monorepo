@@ -74,6 +74,7 @@ for (const template of defaultNewsletterTemplates) {
     const design = structuredClone(template);
     const edit = (nodes) => nodes.forEach(({ type, props }) => {
       if (typeof props.html === "string" && !READY.has(normalizePhrase(props.html))) props.html = "<p>Words of my own.</p>";
+      if (type === "BodyButton" && !READY.has(props.label)) props.label = "I loved it";
       if (type === "EmailText" && !props.text.includes("Publinn")) props.text = "Garden Notes";
       if (props.src) Object.assign(props, { src: "https://images.example.org/mine.jpg", alt: "My garden" });
       if (type === "EmailImage") props.style.alt = "My garden";

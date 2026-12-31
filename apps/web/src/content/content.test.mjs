@@ -11,6 +11,7 @@ import { cloudlinePreviewLibrary, localDraftLibrary, newArticleRecord } from "./
 import { queryArticles } from "../puck/website/queries.ts";
 import { upgradeContentBranding } from "../puck/website/templates/cloudline/branding.ts";
 import { logoipsumNewsletterTemplate } from "./logoipsum-newsletter.ts";
+import { defaultNewsletterTemplates } from "./template-defaults.ts";
 import { logoipsumSampleIssue } from "../puck/website/templates/logoipsum/article-preview.ts";
 import { insertNewsletterSection, newsletterSectionTemplates } from "./section-templates.ts";
 import { snapshotEmailSection, isSavedEmailSection, reusableEmailSection, savedSectionImages } from "./saved-email-section.ts";
@@ -740,6 +741,105 @@ const design = () => ({
   body: body(),
   email: articleEmailTemplate(template()),
 });
+const starterEmails = [...defaultNewsletterTemplates, { ...blankNewsletterDesign(), id: "blank" }];
+const bodyBlocks = (nodes) => nodes.flatMap((node) => [node,
+  ...["left", "right", "third", "fourth", "content"].flatMap((slot) => bodyBlocks(node.props[slot] ?? []))]);
+
+test("headlines, text and pictures in the starter emails share one left edge", () => {
+  const side = ({ style }, name) => style[`padding${name}`] ?? style.padding;
+  for (const { id, body } of starterEmails) {
+    const blocks = bodyBlocks(body.content);
+    for (const { type, props } of blocks) {
+      const indented = type === "BodyColumns" ? props.style.background === "transparent"
+        : /^Body(Text|Heading|List|Image)$/.test(type) && props.style.align !== "center";
+      if (indented) assert.equal(side(props, "Left"), 0, `${id}: ${props.name}`);
+    }
+    // A picture, its headline and the text below keep some air between them.
+    for (const { props } of [{ props: body }, ...blocks]) {
+      for (const items of [props.content, props.left, props.right]) items?.forEach((block, index) => {
+        const next = items[index + 1];
+        if (!next || ![block, next].some(({ type }) => type === "BodyHeading") || block.type === "BodyText") return;
+        if (!/^Body(Heading|Image|Text|List)$/.test(next.type) || !/^Body(Heading|Image)$/.test(block.type)) return;
+        const gap = side(block.props, "Bottom") + side(next.props, "Top");
+        assert.ok(gap >= 12 && gap <= 16, `${id}: ${gap}px between ${block.props.name} and ${next.props.name}`);
+      });
+    }
+  }
+});
+
+test("the ready-made picture story leaves room between the picture, headline and text", () => {
+  const [, headline] = newsletterSectionTemplates.find(({ id }) => id === "picture-story").section.props.content;
+  assert.deepEqual([headline.props.style.paddingTop, headline.props.style.paddingBottom], [14, 12]);
+});
+
+test("text in the starter emails is at least 12px and dark enough to read", () => {
+  const luminance = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255)
+    .map((value) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+  const contrast = (one, two) => {
+    const [dark, light] = [luminance(one), luminance(two)].sort((a, b) => a - b);
+    return (light + 0.05) / (dark + 0.05);
+  };
+  for (const { id, email, body } of starterEmails) {
+    const { html } = prepareArticleEmail({ ...article(), body }, email, "https://publication.example", "2026-12-31", {
+      publication: { name: "Garden Notes", mailingAddress: "1 Sample Street" }, unsubscribeUrl: "https://publication.example/leave",
+    });
+    const open = [{ size: 16, color: "#000000", backgrounds: ["#ffffff"] }];
+    let checked = 0;
+    for (const [token] of html.slice(html.indexOf("<body")).replace(/<!--[\s\S]*?-->/g, "").matchAll(/<[^>]+>|[^<]+/g)) {
+      const now = open.at(-1);
+      if (token.startsWith("</")) open.pop();
+      else if (/^<(img|br|hr|meta|link)\b/.test(token)) continue;
+      else if (token.startsWith("<")) {
+        const style = token.match(/\sstyle="([^"]*)"/)?.[1] ?? "";
+        const value = (name) => style.match(new RegExp(`(?:^|;)\\s*${name}:\\s*([^;]+)`))?.[1];
+        const gradient = value("background-image")?.match(/#[0-9a-f]{6}/gi);
+        const background = value("background-color")?.match(/^#[0-9a-f]{6}$/i);
+        open.push({
+          hidden: now.hidden || /display:\s*none/.test(style),
+          size: parseFloat(value("font-size") ?? now.size), color: value("color") ?? now.color,
+          backgrounds: gradient ?? background ?? now.backgrounds,
+        });
+      } else if (!now.hidden && now.size > 2 && token.replace(/&[^;]+;|[\s\u200b]/g, "")) {
+        checked++;
+        assert.ok(now.size >= 12, `${id}: "${token.trim()}" is ${now.size}px`);
+        for (const background of now.backgrounds) {
+          const ratio = contrast(now.color, background);
+          assert.ok(ratio >= 4.5, `${id}: "${token.trim()}" has a contrast of ${ratio.toFixed(2)}`);
+        }
+      }
+    }
+    assert.ok(checked > 4, id);
+  }
+});
+
+test("the starters' answer boxes are equally wide buttons, and the check before sending finds one without a link", () => {
+  for (const id of ["aera-newsletter", "forma-newsletter"]) {
+    const draft = structuredClone(starterEmails.find((starter) => starter.id === id));
+    const row = bodyBlocks(draft.body.content).find(({ props }) => /choices$/.test(props.id)).props;
+    const answers = [row.left, row.right, row.third].flat();
+    assert.deepEqual(answers.map(({ type, props }) => [type, props.href, props.style.button.widthMode]),
+      Array(3).fill(["BodyButton", "", "Fill"]), id);
+    // Equal columns without a gap: a gap takes room from the middle column twice.
+    assert.equal(row.style.gap, 0);
+    assert.deepEqual(row.columnLayout.desktop, [33.34, 33.33, 33.33]);
+    const room = answers.map(({ props: { style } }) => (style.paddingLeft ?? 0) + (style.paddingRight ?? 0));
+    assert.equal(new Set(room).size, 1, id);
+
+    const links = () => reviewEmail(draft, logoipsumSampleIssue, undefined, "https://publication.test").checks[0];
+    for (const { type, props } of bodyBlocks(draft.body.content)) {
+      if (type === "BodyButton" && !answers.some((answer) => answer.props === props)) props.href = "https://example.org/story";
+    }
+    for (const { props } of answers) {
+      assert.equal(links().tone, "warning");
+      assert.match(links().detail, new RegExp(props.label));
+      assert.deepEqual(links().fix, { label: "Show me", blockId: props.id });
+      props.href = "mailto:hello@example.org?subject=" + encodeURIComponent(props.label);
+    }
+    assert.equal(links().tone, "pass", id);
+  }
+});
+
 test("all starters share one editable story and isolate the email sections from the website", async () => {
   const { avenueNewsletterTemplate } = await import("./avenue-newsletter.ts");
   const { aeraNewsletterTemplate } = await import("./aera-newsletter.ts");

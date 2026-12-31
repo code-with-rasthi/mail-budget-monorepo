@@ -34,7 +34,7 @@ function title(id: string, text: string): IssueBlock {
     type: "BodyHeading",
     props: {
       id, name: text, html: `✱  ${text}`, level: "h2",
-      style: { ...copyStyle, padding: 3, color: burgundy, fontSize: 19, lineHeight: 1.3 },
+      style: { ...copyStyle, color: burgundy, fontSize: 19, lineHeight: 1.3, paddingBottom: 12 },
     },
   };
 }
@@ -44,7 +44,7 @@ function label(id: string, text: string): IssueBlock {
     type: "BodyText",
     props: {
       id, name: text, html: text,
-      style: { ...copyStyle, padding: 3, fontSize: 11, lineHeight: 1.3 },
+      style: { ...copyStyle, fontSize: 12, lineHeight: 1.3, paddingBottom: 6 },
     },
   };
 }
@@ -52,7 +52,7 @@ function label(id: string, text: string): IssueBlock {
 function image(id: string, name: string, src: string, alt: string): IssueBlock {
   return {
     type: "BodyImage",
-    props: { id, name, src, alt, style: { ...copyStyle, padding: 3, radius: 6 } },
+    props: { id, name, src, alt, style: { ...copyStyle, radius: 6, paddingBottom: 14 } },
   };
 }
 
@@ -238,7 +238,7 @@ export const logoipsumNewsletterTemplate: NewsletterDesign & { id: string; descr
           }],
           style: emailStyle({
             background: deepBurgundy, backgroundType: "gradient", gradientTo: burgundy, gradientAngle: 135,
-            color: "#FFFFFF", align: "center", padding: 29, fontSize: 11,
+            color: "#FFFFFF", align: "center", padding: 29, fontSize: 12,
             radius: 8, footerInset: panelInset,
           }),
       }),
