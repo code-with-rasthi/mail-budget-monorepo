@@ -1,8 +1,8 @@
 "use client";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { SampleItem } from "@/content/sample-content";
-import { SampleContentDialog } from "@/content/sample-content-dialog";
 import { can } from "@/dashboard/access";
 import { useDashboard } from "@/dashboard/store";
 import {
@@ -32,6 +32,12 @@ import { Icon } from "./icon";
 import { Badge, Button, Empty, Field, Modal, Panel } from "./ui";
 import { TemplateVisual } from "./templates";
 import s from "./dashboard.module.css";
+
+// The editor's pop-up brings the editor's styles with it. Without a loading state the whole page would wait for it.
+const SampleContentDialog = dynamic(
+  () => import("@/content/sample-content-dialog").then((module) => module.SampleContentDialog),
+  { loading: () => null },
+);
 
 type Place = "header" | "footer";
 interface Editing {

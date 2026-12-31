@@ -1996,7 +1996,9 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                     ? "Update locally"
                     : "Publish locally"}
             </button>}
-            {canSend && <button type="button" className={emailPlanned ? styles.publishAlongsideDelivery : shell.publishButton} disabled={props.openingDelivery}
+            {canSend && <button type="button" className={emailPlanned ? styles.publishAlongsideDelivery : shell.publishButton}
+              // Turning it off would lose the keyboard's place, which the Send window gives back when it closes.
+              aria-disabled={props.openingDelivery || undefined}
               onClick={() => { audience.refresh(); props.onDelivery?.("review", current); }}>
               {props.openingDelivery ? "Opening…" : reviewOnly ? "Review" : sendButtonLabel(post?.email)}
             </button>}

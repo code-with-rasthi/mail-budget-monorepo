@@ -1,41 +1,14 @@
+/* The title and the buttons stay in view while a long list scrolls. */
 .dialog {
-  width: min(520px, calc(100vw - 32px));
-  max-height: calc(100dvh - 48px);
-  margin: auto;
-  padding: 0;
-  border: 1px solid #e5e7eb;
-  border-radius: 14px;
-  color: #172b4d;
-  background: white;
-  box-shadow: 0 20px 80px #172b4d30;
-  font-family: var(--font-geist-sans), Arial, sans-serif;
-  overflow: hidden;
+  width: min(520px, calc(100vw - 28px));
 }
 .dialog[open] {
   display: flex;
   flex-direction: column;
 }
-.dialog::backdrop {
-  background: #172b4d55;
-}
-.dialog header {
-  padding: 22px 24px 14px;
-}
-.dialog h2 {
-  margin: 0;
-  padding: 0 0 6px;
-  font-size: 19px;
-  font-weight: 600;
-}
-.dialog p {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.6;
-}
 .areas {
   flex: 1;
   min-height: 0;
-  padding: 0 24px 16px;
   overflow-y: auto;
 }
 .areas h3,
@@ -102,30 +75,9 @@
   -webkit-line-clamp: 2;
 }
 .dialog footer {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 10px;
-  padding: 14px 24px;
-  border-top: 1px solid #edf0f4;
+  padding-top: 16px;
 }
-.dialog footer button {
-  padding: 9px 13px;
-  border: 1px solid #d7dde5;
-  border-radius: 6px;
-  color: #172b4d;
-  background: white;
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-.dialog footer .primary {
-  border-color: #ff7045;
-  color: white;
-  background: #ff7045;
-}
-.dialog button:focus-visible,
-.dialog summary:focus-visible {
+.areas :is(button, summary):focus-visible {
   outline: 2px solid #ef9b7f;
   outline-offset: -2px;
 }

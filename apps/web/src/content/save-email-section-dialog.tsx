@@ -1,7 +1,8 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { EditorDialog } from "../components/editor/editor-dialog";
 import { EditorIcon } from "../components/editor/editor-icon";
 import { literalColorHex, paletteHex } from "../puck/shared/palette";
 import type { EmailAppearance } from "../puck/newsletter/email-appearance";
@@ -15,11 +16,8 @@ export function SaveEmailSectionDialog({ section, appearance, onClose, onSave }:
   onClose: () => void;
   onSave: (section: SavedEmailSection) => Promise<void>;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const request = useRef<{ name: string; includeContent: boolean; id: string }>(null);
-  const titleId = useId();
-  const descriptionId = useId();
   const [name, setName] = useState(() => (section.props.name || "Section").slice(0, 80));
   const [includeContent, setIncludeContent] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -27,16 +25,7 @@ export function SaveEmailSectionDialog({ section, appearance, onClose, onSave }:
   const images = savedSectionImages(section);
   const background = literalColorHex(section.props.style.background) ?? paletteHex(section.props.style.background) ?? "#FFFFFF";
 
-  useEffect(() => {
-    const element = dialog.current!;
-    const previous = document.activeElement;
-    element.showModal();
-    nameInput.current?.select();
-    return () => {
-      element.close();
-      if (previous instanceof HTMLElement) previous.focus();
-    };
-  }, []);
+  useEffect(() => nameInput.current?.select(), []);
 
   async function save() {
     const title = name.trim();
@@ -57,13 +46,9 @@ export function SaveEmailSectionDialog({ section, appearance, onClose, onSave }:
   }
 
   return (
-    <dialog ref={dialog} className={`${shell.pageDialog} ${styles.dialog}`} aria-labelledby={titleId} aria-describedby={descriptionId}
-      onCancel={(event) => { event.preventDefault(); if (!saving) onClose(); }}>
+    <EditorDialog title="Save this section" subtitle="Use it again in your next emails." className={styles.dialog}
+      busy={saving} onClose={onClose}>
       <form onSubmit={(event) => { event.preventDefault(); void save(); }}>
-        <header className={styles.heading}>
-          <div><h2 id={titleId}>Save this section</h2><p id={descriptionId}>Use it again in your next emails.</p></div>
-          <button type="button" className={styles.close} disabled={saving} aria-label="Close save section" onClick={onClose}>×</button>
-        </header>
         <div className={styles.preview} aria-hidden="true">
           <div className={styles.sample} style={{ backgroundColor: background }}>
             {images.length > 0 && <div className={styles.photos}>{images.map((image) => <img key={image} src={image} alt="" />)}</div>}
@@ -82,7 +67,7 @@ export function SaveEmailSectionDialog({ section, appearance, onClose, onSave }:
           <button type="submit" className={shell.pagePrimary} disabled={saving || !name.trim()}>{saving ? "Saving…" : "Save section"}</button>
         </div>
       </form>
-    </dialog>
+    </EditorDialog>
   );
 }
 

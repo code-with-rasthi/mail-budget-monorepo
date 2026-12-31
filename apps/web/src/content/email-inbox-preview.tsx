@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { EMAIL_SUBJECT_LIMIT, type EmailEnvelope } from "../puck/newsletter/email-envelope";
+import { EditorDialog } from "../components/editor/editor-dialog";
 import shell from "../components/editor/editor-shell.module.css";
 import styles from "./newsletter-editor.module.css";
 
@@ -55,27 +56,14 @@ export function EmailInboxPreview({ value, automatic, preheaderLimit, sender, fa
     onSave: (value: Partial<EmailEnvelope>) => void;
   }) {
   const [draft, setDraft] = useState(value);
-  const dialog = useRef<HTMLDialogElement>(null);
   const rawSubject = draft.subject?.trim() || automatic?.subject || fallbackSubject || "";
   const rawPreheader = draft.preheader?.trim() ?? automatic?.preheader ?? "";
   const subject = personalize?.(rawSubject) ?? rawSubject;
   const preheader = personalize?.(rawPreheader) ?? rawPreheader;
-  useEffect(() => {
-    const previous = document.activeElement;
-    const element = dialog.current!;
-    element.showModal();
-    return () => {
-      element.close();
-      if (previous instanceof HTMLElement) previous.focus();
-    };
-  }, []);
   return (
-    <dialog ref={dialog} className={`${shell.pageDialog} ${styles.inboxDialog}`} aria-labelledby="inbox-preview-heading"
-      onCancel={(event) => { event.preventDefault(); onClose(); }}>
+    <EditorDialog title="How it looks in the inbox" subtitle="Keep the subject short and the preview text helpful."
+      className={styles.inboxDialog} onClose={onClose}>
       <form onSubmit={(event) => { event.preventDefault(); if (!disabled) onSave(draft); }}>
-        <button type="button" className={styles.inboxClose} aria-label="Close inbox preview" onClick={onClose}>×</button>
-        <h2 id="inbox-preview-heading">How it looks in the inbox</h2>
-        <p>Keep the subject short and the preview text helpful.</p>
         <div className={styles.inboxFields}>
           <EmailEnvelopeFields value={draft} automatic={automatic} preheaderLimit={preheaderLimit}
             onChange={setDraft} disabled={disabled} showLength />
@@ -90,7 +78,7 @@ export function EmailInboxPreview({ value, automatic, preheaderLimit, sender, fa
           <button type="submit" className={shell.pagePrimary} disabled={disabled}>Save</button>
         </div>
       </form>
-    </dialog>
+    </EditorDialog>
   );
 }
 

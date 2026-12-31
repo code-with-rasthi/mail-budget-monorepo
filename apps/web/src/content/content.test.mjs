@@ -2329,7 +2329,7 @@ test("email columns stack on the phone canvas and stay side by side in the deskt
 test("editor pop-ups share one frame, title, close button and way to open", () => {
   // The sign-in pop-up is the publication's own design, shown the way its readers see it.
   const own = ["sign-in-modal.tsx", "sign-in-modal.module.css"];
-  for (const folder of ["../components/editor/"]) {
+  for (const folder of ["../components/editor/", "./"]) {
     for (const file of readdirSync(new URL(folder, import.meta.url)).filter((name) => !own.includes(name))) {
       const read = () => readFileSync(new URL(folder + file, import.meta.url), "utf8");
       if (file.endsWith(".tsx") && file !== "editor-dialog.tsx" && read().includes("<dialog")) {
@@ -2370,4 +2370,6 @@ test("closing a pop-up puts the keyboard back, or on the menu it was opened from
   returnFocus(element({ isConnected: false }));
   returnFocus(null);
   assert.equal(page.activeElement, menuButton);
+  // A button that turns off while its window loads has already lost the keyboard.
+  assert.doesNotMatch(readFileSync(new URL("./newsletter-workspace.tsx", import.meta.url), "utf8"), /\sdisabled=\{props\.openingDelivery\}/);
 });
