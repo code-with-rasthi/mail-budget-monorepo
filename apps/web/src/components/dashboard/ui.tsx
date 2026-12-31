@@ -17,15 +17,20 @@ export function Button({
   );
 }
 
-export type ToastMessage = { title: string; detail?: string; tone?: "success" | "info" | "error" };
+export type ToastMessage = {
+  title: string;
+  detail?: string;
+  tone?: "success" | "info" | "error";
+  action?: { label: string; onClick: () => void };
+};
 
 export function Toast({ message, placement = "bottom-right", dismissAfterMs, onDismiss }: {
   message: ToastMessage;
-  placement?: "bottom-right" | "top-right";
+  placement?: "bottom-right" | "top-right" | "bottom-center";
   dismissAfterMs?: number;
   onDismiss: (message: ToastMessage) => void;
 }) {
-  const { title, detail, tone = "success" } = message;
+  const { title, detail, tone = "success", action } = message;
   const dismiss = useEffectEvent(onDismiss);
 
   useEffect(() => {
@@ -38,6 +43,7 @@ export function Toast({ message, placement = "bottom-right", dismissAfterMs, onD
     <div className={s.toast} data-placement={placement} data-tone={tone} role="status">
       <span className={s.toastIcon}><Icon name={tone === "success" ? "check" : "info"} size={17} /></span>
       <p>{title}{detail && <small>{detail}</small>}</p>
+      {action && <Button onClick={() => { action.onClick(); onDismiss(message); }}>{action.label}</Button>}
       <Button variant="ghost" aria-label="Dismiss notification" onClick={() => onDismiss(message)}>
         <Icon name="close" size={16} />
       </Button>

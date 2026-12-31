@@ -425,7 +425,7 @@ export function ExistingDraft({ segment, close, back }: { segment: Segment; clos
   );
 }
 
-function ActionPopover({
+export function ActionPopover({
   label,
   triggerContent,
   disabled,
