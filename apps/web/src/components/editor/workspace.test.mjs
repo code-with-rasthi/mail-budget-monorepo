@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { articlePaywall } from "../../puck/website/article-paywall.ts";
+import { articlePaywall, paywallPadding } from "../../puck/website/article-paywall.ts";
+import { paddingShorthand } from "../../puck/shared/padding.ts";
 import { ACCOUNT_PANEL, MY_ACCOUNT } from "./my-account-model.ts";
 import { publicationEditorHref, publicationEditorTarget } from "../../lib/editor-routes.ts";
 import { openPanels } from "./phone-panels.ts";
 import {
-  defaultSignInModal, normalizeSignInModal, restoreBrowserSignInModal, saveSignInModal,
+  defaultModalAppearance, defaultSignInModal, modalAppearance, normalizeSignInModal, restoreBrowserSignInModal, saveSignInModal,
   signInModalFromHeader, signInModalWorkspaceKey, SIGN_IN_FORM,
 } from "./sign-in-modal-model.ts";
 import { readFileSync as readLogoipsumAsset } from "node:fs";
@@ -994,6 +995,19 @@ test("legacy article templates and partial paywall designs use defaults and pres
   assert.equal(settings.design.fade, false);
   assert.equal(settings.design.fadeHeight, defaults.design.fadeHeight);
   assert.deepEqual(settings.paid, defaults.paid);
+});
+
+test("the sign-in pop-up and paywall start from their one padding number and keep each side that is changed", () => {
+  assert.deepEqual(modalAppearance({ padding: 20 }), { ...defaultModalAppearance, padding: 20 });
+  assert.equal(paddingShorthand(modalAppearance({ padding: 20 })), "20px 20px 20px 20px");
+  const modal = defaultSignInModal();
+  modal.root.props.appearance = { ...defaultModalAppearance, padding: 20, paddingTop: 0, paddingLeft: 200 };
+  const saved = normalizeSignInModal(JSON.parse(JSON.stringify(modal))).root.props.appearance;
+  assert.equal(paddingShorthand(saved), "0px 20px 20px 80px");
+
+  assert.equal(paywallPadding(articlePaywall().design), "24px min(24px, 8cqi) 24px min(24px, 8cqi)");
+  const { design } = articlePaywall({ design: { padding: 30, paddingBottom: 6, paddingRight: 50 } });
+  assert.equal(paywallPadding(design), "30px min(50px, 8cqi) 6px min(30px, 8cqi)");
 });
 
 test("the website saves modal edits with its shared settings and keeps them through header undo", async () => {

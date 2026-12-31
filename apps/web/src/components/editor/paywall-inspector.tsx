@@ -2,6 +2,7 @@
 
 import { articlePaywall, isPaidSample, type ArticlePaywall, type PaywallCopy, type PaywallDesign, type PaywallVariant } from "@/puck/website/article-paywall";
 import { InspectorSection } from "./inspector-section";
+import { PaddingControl } from "./padding-control";
 import { ColorField, Numeric, RangeField, SegmentedField, TextField } from "./style-inspector";
 import switches from "./page-site-part-switches.module.css";
 import styles from "./editor-shell.module.css";
@@ -107,7 +108,7 @@ export function PaywallInspector({
           </>}
         </InspectorSection>
         <InspectorSection title="Spacing">
-          <RangeField label="Padding" value={design.padding} max={80} unit="px" onChange={(padding) => editDesign({ padding })} />
+          <PaddingControl value={design} pixelsOnly onChange={editDesign} />
           <RangeField label="Gap" value={design.gap} max={48} unit="px" onChange={(gap) => editDesign({ gap })} />
         </InspectorSection>
       </div>

@@ -32,7 +32,7 @@ export function ResponsiveSpacingControl({
   onChange,
 }: {
   kind: "padding" | "margin";
-  value: BlockStyle;
+  value: Partial<BlockStyle>;
   onChange: (patch: Partial<BlockStyle>) => void;
 }) {
   const { device, raw, write } = useResponsiveInspector();
@@ -81,7 +81,7 @@ export function ResponsiveSpacingControl({
           </select>
         </label>
       </div>
-      <div className={`${styles.paddingInputs} ${kind === "padding" ? styles.spacingDiagram : ""}`}>
+      <div className={styles.spacingDiagram}>
         {PADDING_SIDES.map((side) => {
           const inherited =
             device !== "desktop" &&
@@ -145,11 +145,10 @@ export function ResponsiveSpacingControl({
                   setDraft(null);
                 }}
               />
-              <span>{side}</span>
             </label>
           );
         })}
-        {kind === "padding" && <span className={styles.spacingDiagramContent}>Content</span>}
+        <span className={styles.spacingDiagramContent}>{kind === "padding" ? "Content" : "Widget"}</span>
         <button
           type="button"
           className={styles.paddingLink}

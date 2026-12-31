@@ -1642,25 +1642,6 @@ body:has(.shell) {
   color: var(--inspector-ink);
   font-size: var(--inspector-label-size);
 }
-.paddingDevices {
-  display: flex;
-  gap: 2px;
-}
-.paddingDevices button {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: 3px;
-  background: transparent;
-  color: #9ba3b3;
-}
-.paddingDevices button[aria-pressed="true"] {
-  background: #edf1f6;
-  color: #43566e;
-}
 .paddingUnit {
   position: relative;
   margin-left: auto;
@@ -1678,84 +1659,52 @@ body:has(.shell) {
   font-size: var(--inspector-label-size);
   cursor: pointer;
 }
-.paddingInputs {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) 30px;
-  align-items: start;
-}
-.paddingInputs label {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  text-align: center;
-}
-.paddingInputs input,
-.paddingLink {
-  width: 100%;
-  min-width: 0;
-  height: 30px;
-  margin: 0;
-  border: 1px solid #d9dde5;
-  border-radius: 0;
-  background: #fff;
-  color: #4a566b;
-}
-.paddingInputs input {
-  padding: 3px 1px;
-  text-align: center;
-  font-size: var(--inspector-label-size);
-}
-.paddingInputs label:first-child input {
-  border-radius: 3px 0 0 3px;
-}
-.paddingInputs label + label input,
-.paddingLink {
-  border-left: 0;
-}
-.borderInputs {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-.borderInputs label:last-child input {
-  border-radius: 0 3px 3px 0;
-}
-.paddingInputs input::placeholder {
-  color: #a2aab7;
-  font-size: var(--inspector-hint-size);
-}
-.paddingInputs label > span {
-  padding-top: 5px;
-  color: var(--inspector-muted);
-  font-size: var(--inspector-hint-size);
-}
 .spacingDiagram {
   display: grid;
-  grid-template-columns: minmax(31px, .8fr) minmax(56px, 2fr) minmax(31px, .8fr);
+  grid-template-columns: minmax(42px, .8fr) minmax(56px, 2fr) minmax(42px, .8fr);
   grid-template-rows: 24px 30px 24px;
   align-items: center;
   gap: 5px 8px;
-  position: relative;
   padding: 8px 8px 13px;
   background: #f1f1f1;
   border-radius: 8px;
 }
+.spacingDiagram label { display: flex; min-width: 0; }
 .spacingDiagram label:nth-child(1) { grid-row: 1; grid-column: 2; justify-self: center; width: 42px; }
 .spacingDiagram label:nth-child(2) { grid-row: 2; grid-column: 3; }
 .spacingDiagram label:nth-child(3) { grid-row: 3; grid-column: 2; justify-self: center; width: 42px; }
 .spacingDiagram label:nth-child(4) { grid-row: 2; grid-column: 1; }
-.spacingDiagram label input, .spacingDiagram label + label input, .spacingDiagram label:first-child input {
+.spacingDiagram input {
+  width: 100%;
+  min-width: 0;
   height: 23px;
+  margin: 0;
+  padding: 3px 1px;
   border: 1px solid #e0e0e4;
   border-radius: 4px;
   background: #fff;
+  color: #4a566b;
+  text-align: center;
+  font-size: var(--inspector-label-size);
 }
-.spacingDiagram label > span { display: none; }
+.spacingDiagram input::placeholder {
+  color: #a2aab7;
+  font-size: var(--inspector-hint-size);
+}
 .spacingDiagramContent { grid-row: 2; grid-column: 2; display: grid; place-items: center; height: 27px; border-radius: 5px; background: #fce4d9; color: #df542a; font-size: var(--inspector-hint-size); }
-.spacingDiagram .paddingLink { grid-row: 3; grid-column: 3; justify-self: end; width: 24px; height: 23px; border: 1px solid #e0e0e4; border-radius: 4px; }
 .paddingLink {
+  grid-row: 3;
+  grid-column: 3;
+  justify-self: end;
   display: grid;
   place-items: center;
+  width: 24px;
+  height: 23px;
+  margin: 0;
   padding: 0;
-  border-radius: 0 3px 3px 0;
+  border: 1px solid #e0e0e4;
+  border-radius: 4px;
+  background: #fff;
   color: #8e98a9;
 }
 .paddingLink[aria-pressed="true"] {
@@ -2461,7 +2410,7 @@ body:has(.shell) {
   opacity: 0.45;
   cursor: default;
 }
-.paddingInputs input[data-inherited] {
+.spacingDiagram input[data-inherited] {
   color: #8090a6;
   background: #fafbfd;
 }

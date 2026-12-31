@@ -3,7 +3,7 @@ import type { BodyProps, BodyStyle } from "./model";
 import { BODY_FONTS, bodyHeadingLevel } from "./model";
 import { HEADING_LEVEL_OPTIONS } from "../puck/shared/heading-levels";
 import { bodyButtonColors, decodeEntities, escapeContent, normalizedBodyDividerStyle, normalizedBodyStyle } from "./render";
-import { emailStyle } from "../puck/newsletter/render";
+import { paddingSummary } from "../puck/shared/padding";
 import { PaddingControl } from "../components/editor/padding-control";
 import { bodyConfig } from "./config";
 import { useEmailAppearance } from "../puck/newsletter/email-appearance-context";
@@ -133,18 +133,11 @@ export function BodyInspector({
   const layout = (
     <Disclosure
       title="Layout"
-      summary={style.padding + " px padding"}
+      summary={paddingSummary(style)}
       initialOpen={!copy && !isButton}
     >
       {!allowed.has("fontSize") && alignment}
-      <Numeric
-        label="Padding"
-        value={style.padding}
-        min={0}
-        max={80}
-        unit="px"
-        onChange={(padding) => change({ padding })}
-      />
+      <PaddingControl value={style} email onChange={change} />
       {allowed.has("gap") && (
         <Numeric
           label="Column gap"
@@ -335,7 +328,7 @@ export function BodyInspector({
       <fieldset className={styles.bodyInspectorFields} disabled={disabled}>
         <DividerLineControls value={style} onChange={change} maxThickness={8} />
         <Disclosure title="Space inside" initialOpen>
-          <PaddingControl value={emailStyle(style)} email onChange={change} />
+          <PaddingControl value={style} email onChange={change} />
         </Disclosure>
         <DividerLabelControls value={String(value.label ?? "")} onChange={(label) => onChange({ label })} />
         {typography}

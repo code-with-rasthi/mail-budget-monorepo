@@ -2,7 +2,7 @@
 
 import type { CSSProperties, ReactNode } from "react";
 import { EditorIcon } from "../components/editor/editor-icon";
-import type { PaywallPreview } from "../puck/website/article-paywall";
+import { paywallPadding, type PaywallPreview } from "../puck/website/article-paywall";
 import { useSiteAppearance } from "../puck/website/environment";
 import { resolveSiteColor } from "../puck/website/site-appearance";
 import styles from "./article-paywall-preview.module.css";
@@ -78,7 +78,7 @@ export function ArticlePaywallPreview({ preview, live }: { preview: PaywallPrevi
         className={styles.prompt}
         style={{
           background: color(design.background),
-          padding: `${design.padding}px min(${design.padding}px, 8cqi)`,
+          padding: paywallPadding(design),
           gap: design.gap,
           color: color(design.descriptionColor),
           fontSize: design.descriptionSize,
