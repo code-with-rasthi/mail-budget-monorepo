@@ -1,36 +1,29 @@
-.dialog {
-  padding: 24px;
-  border-radius: 16px;
-  background: #fff;
-  color: #23242a;
-  font-family: var(--font-geist-sans), Arial, sans-serif;
-}
-.dialog[data-width="wide"] { width: min(520px, calc(100vw - 32px)); }
-.dialog[data-width="result"] { width: min(480px, calc(100vw - 32px)); padding: 28px 32px 32px; }
-.dialog::backdrop { background: #20232b70; }
+.dialog { color: #23242a; }
+.dialog[data-width="wide"] { width: min(520px, calc(100vw - 28px)); }
+.dialog[data-width="result"] { width: min(480px, calc(100vw - 28px)); }
 .panel { display: grid; gap: 14px; }
 .dialog form { gap: 16px; }
 .dialog p { color: #585b64; }
 .header { position: relative; display: grid; align-items: center; min-height: 32px; padding-right: 42px; }
-.header h2 { margin: 0; font-size: 20px; font-weight: 660; line-height: 1.3; outline: none; }
+.header h2 { outline: none; }
 .header[data-centered] { justify-items: center; padding: 3px 0 0; text-align: center; gap: 15px; }
-.header[data-centered] h2 { font-size: 24px; }
-.close, .back {
+.back {
   position: absolute;
   top: 0;
-  right: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
   width: 32px;
   height: 32px;
   padding: 0;
   border: 0;
   border-radius: 8px;
-  background: #f4f4f5;
-  color: #51535d;
-  font-size: 18px;
+  background: #f3f3f5;
+  color: #555861;
+  transform: rotate(180deg);
 }
-.back { left: 0; display: grid; place-items: center; transform: rotate(180deg); }
 .header[data-test] { padding: 0 38px; text-align: center; }
-.dialog:has(.testForm) { width: min(490px, calc(100vw - 32px)); }
+.dialog:has(.testForm) { width: min(490px, calc(100vw - 28px)); }
 .dialog .subtitle { margin-top: -12px; }
 .saveProblem { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .dialog .error { color: #a5361f; font-weight: 500; }
@@ -172,10 +165,9 @@
 .notes a { color: #a74b2b; font-weight: 600; }
 .stop, .progress { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; padding: 10px; border-radius: 7px; background: #f4f4f6; font-size: 12px; }
 .centered { text-align: center; overflow-wrap: anywhere; }
-.actions { margin-top: 3px; flex-wrap: wrap; }
+.actions { margin-top: 3px; }
 /* Clicking outside a menu should dismiss it without submitting the previous selection. */
 .panel:has(:popover-open) .actions { pointer-events: none; }
-.actions button { font-weight: 550; display: inline-flex; justify-content: center; align-items: center; gap: 6px; min-height: 40px; }
 .actions[data-paired] { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
 .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
 .metrics div { padding: 12px; border: 1px solid #e8e8ef; border-radius: 8px; }
@@ -186,7 +178,6 @@
 .dialog :is(button, select, input):focus-visible { outline: 2px solid #da734d; outline-offset: 2px; }
 
 @media (max-width: 420px) {
-  .dialog, .dialog[data-width="result"] { padding: 17px; }
   .checks li { grid-template-columns: 25px minmax(0, 1fr); }
   .checks li > button { grid-column: 2; justify-self: start; }
   .fields { grid-template-columns: minmax(0, 1fr); }

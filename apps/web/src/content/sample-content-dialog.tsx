@@ -1,6 +1,7 @@
 "use client";
-import { useEffect, useRef } from "react";
 import type { SampleItem, SampleTarget } from "./sample-content";
+import { EditorDialog } from "../components/editor/editor-dialog";
+import shell from "../components/editor/editor-shell.module.css";
 import styles from "./sample-content-dialog.module.css";
 
 /** A website lists up to this many items at once. More than that starts with the pages and their counts. */
@@ -19,38 +20,20 @@ export function SampleContentDialog({
   onContinue: () => void;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const previous = document.activeElement;
-    const element = dialog.current!;
-    element.showModal();
-    return () => {
-      element.close();
-      if (previous instanceof HTMLElement) previous.focus();
-    };
-  }, []);
   const areas = [...new Set(items.map(({ area }) => area))];
   const folded = website && items.length > SHORT_LIST;
   return (
-    <dialog
-      ref={dialog}
+    <EditorDialog
       className={styles.dialog}
-      aria-labelledby="sample-content-title"
-      aria-describedby="sample-content-text"
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
+      title={`This ${website ? "website" : "post"} still has sample content`}
+      subtitle={<>
+        {emails ? "Your subscribers" : "Your website’s readers"} will see{" "}
+        {items.length === 1 ? "this part" : `these ${items.length} parts`} of the template as{" "}
+        {items.length === 1 ? "it is" : "they are"}.{" "}
+        {folded ? "Open a page below, then choose a part to go to it." : "Choose one to go to it."}
+      </>}
+      onClose={onClose}
     >
-      <header>
-        <h2 id="sample-content-title">This {website ? "website" : "post"} still has sample content</h2>
-        <p id="sample-content-text">
-          {emails ? "Your subscribers" : "Your website’s readers"} will see{" "}
-          {items.length === 1 ? "this part" : `these ${items.length} parts`} of the template as{" "}
-          {items.length === 1 ? "it is" : "they are"}.{" "}
-          {folded ? "Open a page below, then choose a part to go to it." : "Choose one to go to it."}
-        </p>
-      </header>
       <div className={styles.areas}>
         {areas.map((area) => {
           const inArea = items.filter((item) => item.area === area);
@@ -79,12 +62,12 @@ export function SampleContentDialog({
           );
         })}
       </div>
-      <footer>
+      <footer className={shell.pageDialogActions}>
         <button type="button" onClick={onContinue}>
           {emails ? "Continue to Send" : "Publish anyway"}
         </button>
-        <button type="button" className={styles.primary} autoFocus onClick={onClose}>Keep editing</button>
+        <button type="button" className={shell.pagePrimary} onClick={onClose}>Keep editing</button>
       </footer>
-    </dialog>
+    </EditorDialog>
   );
 }

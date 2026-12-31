@@ -123,26 +123,6 @@
 }
 .inboxDialog {
   width: min(560px, calc(100vw - 28px));
-  max-height: calc(100dvh - 28px);
-  overflow: auto;
-  border-radius: 14px;
-}
-.inboxDialog form {
-  position: relative;
-  gap: 10px;
-}
-.inboxDialog .inboxClose {
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: 6px;
-  background: #f4f4f5;
-  font-size: 16px;
 }
 .inboxDialog .inboxFields label {
   margin: 0;
@@ -920,42 +900,10 @@
   font-size: 11px;
 }
 .startDialog {
-  width: min(900px, calc(100vw - 48px));
-  max-height: calc(100dvh - 48px);
-  border: 1px solid #e3e6ed;
-  border-radius: 14px;
-  margin: auto;
-  padding: 0;
-  background: white;
-  color: #34445f;
-  box-shadow: 0 24px 90px #18203330;
-  font-family: var(--font-geist-sans), Arial, sans-serif;
-  overflow: auto;
+  width: min(900px, calc(100vw - 28px));
 }
-.startDialog::backdrop {
-  background: #18203366;
-}
-.startDialog > header {
-  padding: 18px 22px;
-  border-bottom: 1px solid #ededf1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.startDialog h1 {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-}
-.startDialog header button {
-  border: 0;
-  background: #f5f5f8;
-  color: #8a92a1;
-  border-radius: 5px;
-  width: 30px;
-  height: 30px;
-  font-size: 22px;
-  cursor: pointer;
+.startDialog .library {
+  padding: 22px 0 0;
 }
 .startDialog button:focus-visible {
   outline: 2px solid #ef9b7f;

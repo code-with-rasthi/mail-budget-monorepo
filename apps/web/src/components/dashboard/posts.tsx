@@ -1,7 +1,7 @@
 "use client";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { can, canDeletePost, canEditPost } from "@/dashboard/access";
 import { useAccount } from "@/dashboard/account";
 import { useDashboard } from "@/dashboard/store";
@@ -24,7 +24,6 @@ import {
 } from "@/dashboard/posts-api";
 import { MissingReplyNote } from "@/content/missing-reply-note";
 import type { PublishWarning } from "@/content/sample-content";
-import { SampleContentDialog } from "@/content/sample-content-dialog";
 import { emailRate, useEmailSends } from "@/dashboard/email-sends";
 import { Icon } from "./icon";
 import { CampaignAudiencePicker } from "./campaign-audience";
@@ -99,6 +98,11 @@ const PostComposerDialog = dynamic(
   () => import("./segment-email-composer").then((module) => module.PostComposerDialog),
   { loading: () => <span role="status">Opening composer…</span> },
 );
+// The editor's pop-up brings the editor's styles with it. Without a loading state the whole page would wait for it.
+const SampleContentDialog = dynamic(
+  () => import("@/content/sample-content-dialog").then((module) => module.SampleContentDialog),
+  { loading: () => null },
+);
 
 export function PostComposer({ onClose }: { onClose: () => void }) {
   const { publication } = useDashboard();
@@ -119,6 +123,7 @@ export function PostsScreen() {
   const [viewingId, setViewingId] = useState<string | null>(null);
   const [removing, setRemoving] = useState<PostRow | null>(null);
   const [sampleWarning, setSampleWarning] = useState<(PublishWarning & { row: PostRow }) | null>(null);
+  const publishButton = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // Rows changed in this session, so the list updates without a reload (null = deleted).
@@ -435,6 +440,7 @@ export function PostsScreen() {
           <div className={s.previewActions}>
             {canPublish && viewing.canPublish && (
               <Button
+                ref={publishButton}
                 disabled={busy}
                 onClick={() => void checkAndPublish(viewing)}
               >
@@ -502,7 +508,11 @@ export function PostsScreen() {
             setSampleWarning(null);
             void publish(sampleWarning.row);
           }}
-          onClose={() => setSampleWarning(null)}
+          onClose={() => {
+            setSampleWarning(null);
+            // The button lost focus while it was disabled for the check.
+            requestAnimationFrame(() => publishButton.current?.focus());
+          }}
         />
       )}
       {removing && (

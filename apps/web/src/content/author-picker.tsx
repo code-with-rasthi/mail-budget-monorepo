@@ -1,9 +1,11 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { createPortal } from "react-dom";
 import type { ArticleDocument, AuthorProfile } from "./model";
 import { resolveAuthors, selectArticleAuthors } from "./authors";
 import { PublicationImagePicker } from "./publication-image-picker";
 import { AuthorAvatar } from "./author-avatar";
+import { EditorDialog } from "../components/editor/editor-dialog";
 import shell from "../components/editor/editor-shell.module.css";
 import styles from "./author-picker.module.css";
 
@@ -85,14 +87,16 @@ export function AuthorPicker({
       </button>
       {!ids.length && <small>Select at least one author before publishing.</small>}
       {error && <p role="alert">{error}</p>}
-      {manage && (
+      {/* Outside the settings panel, so the panel's field and button styles don't reach it. */}
+      {manage && createPortal(
         <AuthorManager
           profiles={available.filter((profile) => profile.editable !== false)}
           publicationId={article.publicationId}
           onSave={onSave}
           remotePublicationId={remotePublicationId}
           onClose={() => setManage(false)}
-        />
+        />,
+        document.body,
       )}
     </fieldset>
   );
@@ -110,7 +114,6 @@ function AuthorManager({
   remotePublicationId?: string;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const blank = (): AuthorProfile => ({
     id: `author-${crypto.randomUUID()}`,
     publicationId,
@@ -121,18 +124,9 @@ function AuthorManager({
   const [profile, setProfile] = useState<AuthorProfile>(() => profiles[0] ?? blank());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => {
-    const node = dialog.current;
-    node?.showModal();
-    return () => node?.close();
-  }, []);
   return (
-    <dialog
-      ref={dialog}
-      className={`${shell.pageDialog} ${styles.manager}`}
-      aria-labelledby="author-manager-title"
-      onCancel={onClose}
-    >
+    <EditorDialog title="Author profiles" subtitle="Public bylines for this publication." className={styles.manager}
+      busy={saving} onClose={onClose}>
       <form
         onSubmit={async (event) => {
           event.preventDefault();
@@ -154,8 +148,6 @@ function AuthorManager({
           }
         }}
       >
-        <h2 id="author-manager-title">Author profiles</h2>
-        <p>Public bylines for this publication.</p>
         <label>
           Profile
           <select
@@ -219,7 +211,7 @@ function AuthorManager({
         </div>
         {error && <p role="alert">{error}</p>}
         <div className={shell.pageDialogActions}>
-          <button type="button" onClick={onClose}>
+          <button type="button" onClick={onClose} disabled={saving}>
             Cancel
           </button>
           <button type="submit" className={shell.pagePrimary} disabled={saving}>
@@ -227,6 +219,6 @@ function AuthorManager({
           </button>
         </div>
       </form>
-    </dialog>
+    </EditorDialog>
   );
 }
