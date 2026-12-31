@@ -18,6 +18,7 @@ import s from "./dashboard.module.css";
 
 const subscribersPath = "/dashboard/subscribers";
 const paidPlansPath = "/dashboard/paid-plans";
+const automationsPath = "/dashboard/automations";
 const segmentsLink = { label: "Segments", href: segmentPath };
 
 function PublicationAvatar({ publication }: { publication: Publication }) {
@@ -206,9 +207,10 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     return () => document.removeEventListener("keydown", shortcut);
   }, []);
   const segmentsPage = pathname === segmentPath || pathname.startsWith(segmentPath + "/");
+  const automationsPage = pathname === automationsPath || pathname.startsWith(automationsPath + "/");
   const subscribersPage = pathname === subscribersPath;
   const canManageSegments = can(publication, "subscribers.manage");
-  const title = heading?.path === pathname ? heading.title : pathname === newSegmentPath ? "New Segment" : segmentsPage ? "Segments" : pathname === "/dashboard"
+  const title = heading?.path === pathname ? heading.title : pathname === newSegmentPath ? "New Segment" : segmentsPage ? "Segments" : automationsPage ? "Automations" : pathname === "/dashboard"
     ? "Good Morning!"
     : pageTitle(pathname) ?? "Your workspace";
   const navigation = navigationFor(publication);
@@ -302,7 +304,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
                   key={link.href}
                   title={link.label}
                   className={s.navLink}
-                  aria-current={pathname === link.href ? "page" : undefined}
+                  aria-current={pathname === link.href || (automationsPage && link.href === automationsPath) ? "page" : undefined}
                   onClick={() => mobile.current?.close()}
                 >
                   {link.href === paidPlansPath && pathname === paidPlansPath ? (
@@ -368,7 +370,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       <dialog className={s.mobileDrawer} ref={mobile} aria-label="Dashboard navigation">
         {renderSidebar({ mobileView: true })}
       </dialog>
-      <div className={`${s.main} ${(allowed && (segmentsPage ? s.postsMain : pageStyle[pathname])) || ""}`}>
+      <div className={`${s.main} ${(allowed && (segmentsPage || automationsPage ? s.postsMain : pageStyle[pathname])) || ""}`}>
         <header className={s.header}>
           <div className={s.heading}>
             <Button
