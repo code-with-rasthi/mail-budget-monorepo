@@ -16,6 +16,9 @@ describe('validateEnv', () => {
       RENDER_URL: 'http://localhost:3000/internal/render-email',
       SUBSCRIBER_TRANSFERS_ENABLED: true,
       READER_PAYMENT_FEE_PERCENT: 0,
+      AUTOMATIONS_ADMISSION_ENABLED: false,
+      AUTOMATIONS_DISPATCH_ENABLED: false,
+      AUTOMATIONS_FORM_CONFIRMATION_ENABLED: false,
       PUBLINN_PLANS_ENABLED: false,
       ...base,
     });
@@ -37,6 +40,21 @@ describe('validateEnv', () => {
       validateEnv({ ...base, SUBSCRIBER_TRANSFERS_ENABLED: 'false' })
         .SUBSCRIBER_TRANSFERS_ENABLED,
     ).toBe(false);
+  });
+
+  it('keeps automation switches off until set to true', () => {
+    const enabled = validateEnv({
+      ...base,
+      AUTOMATIONS_ADMISSION_ENABLED: 'true',
+      AUTOMATIONS_DISPATCH_ENABLED: 'true',
+      AUTOMATIONS_FORM_CONFIRMATION_ENABLED: 'true',
+    });
+    expect(enabled.AUTOMATIONS_ADMISSION_ENABLED).toBe(true);
+    expect(enabled.AUTOMATIONS_DISPATCH_ENABLED).toBe(true);
+    expect(enabled.AUTOMATIONS_FORM_CONFIRMATION_ENABLED).toBe(true);
+    expect(() =>
+      validateEnv({ ...base, AUTOMATIONS_DISPATCH_ENABLED: 'yes' }),
+    ).toThrow();
   });
 
   it('keeps Publinn plans off until the setting says true', () => {

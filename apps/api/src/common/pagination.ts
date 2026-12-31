@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { apiError } from './errors.js';
 
+/** Prisma's contains maps to ILIKE. Treat search input as literal text. */
+export const literalContains = (text: string) => ({
+  contains: text.replace(/[\\%_]/g, '\\$&'),
+  mode: 'insensitive' as const,
+});
+
 /** `?limit=50&cursor=…` on list endpoints. Responses are `{ items, nextCursor }`; null means the end. */
 export const pageQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
