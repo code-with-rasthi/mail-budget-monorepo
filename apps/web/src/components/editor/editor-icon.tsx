@@ -33,6 +33,7 @@ export type IconName =
   | "clock"
   | "lock"
   | "alert"
+  | "close"
   | "check"
   | "arrow"
   | "help"
@@ -158,6 +159,7 @@ const paths: Record<IconName, ReactNode> = {
     </>
   ),
   chevron: <path d="m8 10 4 4 4-4" />,
+  close: <path d="m6 6 12 12M18 6 6 18" />,
   plus: <path d="M12 5v14M5 12h14" />,
   minus: <path d="M5 12h14" />,
   play: <path d="m8 4 12 8-12 8z" />,

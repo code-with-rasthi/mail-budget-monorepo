@@ -18,6 +18,7 @@ import { snapshotEmailSection, isSavedEmailSection, reusableEmailSection, savedS
 import { defaultEmailMasthead, emailHeaderBanner, postHeaderSection, selectsPostHeader } from "../puck/newsletter/masthead.ts";
 import { pressesEmailLayout, showCanvasBlock } from "./canvas-blocks.ts";
 import postcss from "postcss";
+import { returnFocus } from "../components/editor/return-focus.ts";
 import { clonePageData } from "../components/editor/workspace-model.ts";
 import { withoutPostEnvelope } from "../puck/newsletter/email-envelope.ts";
 import {
@@ -2323,4 +2324,50 @@ test("email columns stack on the phone canvas and stay side by side in the deskt
     { ".responsiveColumns": "(max-width: 380px)", ".columns": "(max-width: 380px)" });
   assert.deepEqual(limits("../puck/newsletter/newsletter-blocks.module.css", /^\.columns\b/),
     { ".columns": "(max-width: 380px)" });
+});
+
+test("editor pop-ups share one frame, title, close button and way to open", () => {
+  // The sign-in pop-up is the publication's own design, shown the way its readers see it.
+  const own = ["sign-in-modal.tsx", "sign-in-modal.module.css"];
+  for (const folder of ["../components/editor/"]) {
+    for (const file of readdirSync(new URL(folder, import.meta.url)).filter((name) => !own.includes(name))) {
+      const read = () => readFileSync(new URL(folder + file, import.meta.url), "utf8");
+      if (file.endsWith(".tsx") && file !== "editor-dialog.tsx" && read().includes("<dialog")) {
+        for (const shared of ["useOpenDialog(dialog)", ".dialogTitle}", "<DialogClose "]) {
+          assert.ok(read().includes(shared), `${file} has its own pop-up without ${shared}`);
+        }
+      }
+      if (file.endsWith(".module.css")) postcss.parse(read()).walkRules(/dialog[^,]* h[12]$/i, (rule) =>
+        assert.fail(`${file} gives a pop-up its own title: ${rule.selector}`));
+    }
+  }
+  const style = {};
+  postcss.parse(readFileSync(new URL("../components/editor/editor-shell.module.css", import.meta.url), "utf8")).walkRules(
+    /^(h2\.dialogTitle|button\.dialogClose|\.pageDialogActions :is\(button, a\)|\.pageDialog)$/, (rule) =>
+      rule.walkDecls(/^(font-size|width|min-height|border-radius)$/, ({ prop, value }) => {
+        (style[rule.selector] ??= {})[prop] ??= value;
+      }));
+  assert.deepEqual(style, {
+    ".pageDialog": { width: "min(440px, calc(100vw - 28px))", "border-radius": "16px" },
+    "h2.dialogTitle": { "font-size": "20px" },
+    "button.dialogClose": { width: "32px", "border-radius": "8px" },
+    ".pageDialogActions :is(button, a)": { "min-height": "40px", "border-radius": "8px", "font-size": "13px" },
+  });
+});
+
+test("closing a pop-up puts the keyboard back, or on the menu it was opened from", () => {
+  const page = { activeElement: null };
+  const element = (more = {}) => ({
+    isConnected: true, ownerDocument: page, closest: () => null, focus() { page.activeElement = this; }, ...more,
+  });
+  const button = element();
+  returnFocus(button);
+  assert.equal(page.activeElement, button);
+  const menuButton = element();
+  // A closed menu hides its items, and a hidden item cannot take the keyboard.
+  returnFocus(element({ focus() {}, closest: () => ({ querySelector: () => menuButton }) }));
+  assert.equal(page.activeElement, menuButton);
+  returnFocus(element({ isConnected: false }));
+  returnFocus(null);
+  assert.equal(page.activeElement, menuButton);
 });

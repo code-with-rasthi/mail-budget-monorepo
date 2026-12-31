@@ -51,8 +51,6 @@
 .notes button { margin-top: 6px; padding: 4px 6px; border: 0; border-radius: 4px; background: #fff1eb; color: #9b4329; }
 
 @media (max-width: 650px) {
-  .sendHeader { flex-wrap: wrap; gap: 8px; }
-  .sendHeaderActions { flex-wrap: wrap; gap: 6px; }
   .stage { flex-direction: column; align-items: center; justify-content: flex-start; }
   .device { flex: 1 0 340px; }
   .notes { align-self: center; width: min(100%, 397px); }

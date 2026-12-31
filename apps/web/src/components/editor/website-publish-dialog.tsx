@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { findWebsiteSampleContent, type SampleItem, type SampleTarget } from "@/content/sample-content";
 import { SampleContentDialog } from "@/content/sample-content-dialog";
 import type { WebsiteOverview } from "@/dashboard/website-api";
@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { siteUrl, type ApiPublication } from "@/lib/publication";
 import type { Workspace } from "./workspace-model";
 import { prepareRemotePublish, publishRemote } from "./workspace-store";
+import { EditorDialog } from "./editor-dialog";
 import { EditorIcon } from "./editor-icon";
 import styles from "./editor-shell.module.css";
 
@@ -20,7 +21,6 @@ export function WebsitePublishDialog({ publicationId, workspace, onGoTo, onClose
   onGoTo: (target: SampleTarget) => void;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [details, setDetails] = useState<PublishDetails>();
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
@@ -28,19 +28,6 @@ export function WebsitePublishDialog({ publicationId, workspace, onGoTo, onClose
   const [live, setLive] = useState(false);
   const [copied, setCopied] = useState(false);
   const [samples, setSamples] = useState<SampleItem[]>([]);
-  const asking = samples.length > 0;
-
-  useEffect(() => {
-    // The warning takes this window's place until it is answered.
-    if (asking) return;
-    const element = dialog.current!;
-    const opener = document.activeElement;
-    element.showModal();
-    return () => {
-      element.close();
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-    };
-  }, [asking]);
 
   useEffect(() => {
     let cancelled = false;
@@ -80,24 +67,21 @@ export function WebsitePublishDialog({ publicationId, workspace, onGoTo, onClose
     setAttempt((current) => current + 1);
   }
   const overview = details?.overview;
-  if (asking)
+  // The warning takes this window's place until it is answered.
+  if (samples.length > 0)
     return (
       <SampleContentDialog website items={samples} onGoTo={onGoTo} onContinue={() => void publish(true)} onClose={onClose} />
     );
   return (
-    <dialog
-      ref={dialog}
-      className={`${styles.pageDialog} ${styles.websitePublishDialog}`}
-      aria-labelledby="website-publish-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!publishing) onClose();
-      }}
+    <EditorDialog
+      title={live && details
+        ? <span className={styles.siteLive}><EditorIcon name="check" size={18} /> Your site is live</span> : "Publish your site"}
+      className={styles.websitePublishDialog}
+      busy={publishing}
+      onClose={onClose}
     >
       {live && details ? (
         <>
-          <div className={styles.siteLiveIcon}><EditorIcon name="check" size={22} /></div>
-          <h2 id="website-publish-title">Your site is live</h2>
           <p>New edits stay in your draft until you publish again.</p>
           <div className={styles.liveSiteLink}>
             <input readOnly aria-label="Live website link" value={details.href}
@@ -119,7 +103,6 @@ export function WebsitePublishDialog({ publicationId, workspace, onGoTo, onClose
         </>
       ) : (
         <>
-          <h2 id="website-publish-title">Publish your site</h2>
           {details && overview ? (
             <>
               <div className={styles.publishAddress}>
@@ -145,6 +128,6 @@ export function WebsitePublishDialog({ publicationId, workspace, onGoTo, onClose
           </div>
         </>
       )}
-    </dialog>
+    </EditorDialog>
   );
 }
