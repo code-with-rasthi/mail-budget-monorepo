@@ -1112,21 +1112,7 @@
 .queryFields {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  font-size: 11px;
-}
-.queryFields label {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.queryFields input,
-.queryFields select {
-  width: 100%;
-  border: 1px solid #dce2eb;
-  padding: 7px;
-  border-radius: 4px;
-  font: inherit;
+  gap: 8px;
 }
 .queryFields small {
   color: #75859a;

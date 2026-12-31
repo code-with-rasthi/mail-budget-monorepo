@@ -149,7 +149,7 @@ export function ModalInspector({ appearance, saveLabel, onChange }: {
         </InspectorSection>
         <InspectorSection title="Background and border" initiallyOpen>
           <ColorField label="Background" value={value.background} onChange={(background) => onChange({ background })} />
-          <Numeric label="Corner radius" value={value.radius} min={0} max={64} unit="px" onChange={(radius) => onChange({ radius })} />
+          <Numeric label="Corners" value={value.radius} min={0} max={64} unit="px" onChange={(radius) => onChange({ radius })} />
           <Numeric label="Border width" value={value.borderWidth} min={0} max={12} unit="px" onChange={(borderWidth) => onChange({ borderWidth })} />
           <ColorField label="Border color" value={value.borderColor} onChange={(borderColor) => onChange({ borderColor })} />
         </InspectorSection>

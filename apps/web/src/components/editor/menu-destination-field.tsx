@@ -2,7 +2,7 @@
 
 import { createUsePuck, useGetPuck } from "@puckeditor/core";
 import type { WebsiteProps } from "@/puck/website/model";
-import { LinkPicker } from "./link-picker";
+import { LinkField } from "./link-picker";
 
 const useMenuPuck = createUsePuck();
 
@@ -24,7 +24,7 @@ export function MenuDestinationField({
     item?.type === "Menu" ? (item.props.items as WebsiteProps["Menu"]["items"]) : undefined;
   const entry = entries?.[index];
   return (
-    <LinkPicker
+    <LinkField
       label="Goes to"
       value={entry ?? { href: value }}
       disabled={readOnly}

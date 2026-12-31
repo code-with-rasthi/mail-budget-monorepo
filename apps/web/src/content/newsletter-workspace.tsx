@@ -60,6 +60,7 @@ import {
 import { NewsletterCanvasContext, useArticleBodyHost, type WebArticleLayout } from "./canvas";
 import { ArticleHeaderContext, EmailArticleContext, EmailBodyMountContext, EmailFooterContext } from "./email-context";
 import { BodyInspector } from "./body-inspector";
+import { BodyButtonInspector } from "./body-button-inspector";
 import { BodyImageInspector } from "./body-image-inspector";
 import { useWorkspace } from "../components/editor/workspace-store";
 import { loadArticleWebsite, loadRemoteWorkspace, type RemoteLoad } from "../components/editor/remote-workspace";
@@ -115,6 +116,7 @@ import {
 import { useEditorPanels } from "../components/editor/phone-panels";
 import { EditorIcon, type IconName } from "../components/editor/editor-icon";
 import { ColorField, Disclosure, StyleInspector } from "../components/editor/style-inspector";
+import { EmailButtonMargin } from "../components/editor/email-button-margin";
 import { InspectorGroup, PaletteColors } from "../components/editor/site-appearance-controls";
 import { InspectorHeader } from "../components/editor/inspector-section";
 import { FontField, fontsInDocument, UsedFontsContext } from "../components/editor/font-picker";
@@ -2358,6 +2360,16 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
               </div>
               <footer className={shell.inspectorFoot}>{props.saveLabel}</footer>
             </aside>
+          ) : selectedItem?.type === "BodyButton" && block ? (
+            <BodyButtonInspector
+              key={block.id}
+              saveLabel={props.saveLabel}
+              block={block}
+              contextLabel={`Button in ${web ? "Article" : "Email body"}`}
+              value={selectedItem.props as BodyProps["BodyButton"]}
+              onChange={replace}
+              actions={actions}
+            />
           ) : selectedItem && block && layout ? (
             <StyleInspector
               key={block.id}
@@ -2383,6 +2395,10 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                   : {}),
               }}
               onContentChange={replace}
+              margin={selectedItem.type === "EmailButton" && (
+                <EmailButtonMargin value={selectedItem.props.style as BlockStyle}
+                  onChange={(patch) => replace({ style: { ...selectedItem.props.style, ...patch } })} />
+              )}
               imageReadOnly={!props.writable || !api.getPermissions({ item: selectedItem }).edit}
               actions={actions}
               extra={
@@ -2423,7 +2439,7 @@ function NewsletterInterface(props: InterfaceProps & { layoutEditor: LayoutContr
                 ) : selectedItem ? (
                   <BodyInspector
                     key={selectedItem.props.id}
-                    type={selectedItem.type as keyof BodyProps}
+                    type={selectedItem.type as Exclude<keyof BodyProps, "BodyButton">}
                     value={selectedItem.props}
                     onChange={replace}
                     disabled={!props.writable}

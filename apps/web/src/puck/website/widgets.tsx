@@ -802,7 +802,7 @@ function ArchivePosts({
     >
       <div className={styles.archiveToolbar}>
         {placeholder && !editorial && (
-          <span className={styles.demoLabel}>Dummy articles · placeholder images</span>
+          <span className={styles.demoLabel}>Sample articles · placeholder images</span>
         )}
         <div className={styles.archiveControls}>
           {showSearch && (

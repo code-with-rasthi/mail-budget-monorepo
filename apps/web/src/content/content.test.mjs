@@ -424,7 +424,8 @@ test("website previews share nine optimized local covers across their published 
     assert.ok(file.length < 50_000, `${cover} should be under 50 KB`);
   }
 });
-import { contentUrl, normalizedBodyStyle, renderBody, renderRichText } from "./render.ts";
+import { bodyButtonCss, bodyButtonStyle, changeBodyButton, contentUrl, normalizedBodyStyle, renderBody, renderRichText } from "./render.ts";
+import { BUTTON_SIZES, NEW_BUTTON, NEW_EMAIL_BUTTON, buttonSizePatch, buttonVariant, buttonVariantPatch } from "../puck/shared/button-presets.ts";
 
 test("inline font, size and color render safely in web and email with palette links intact", () => {
   const source = '<span data-budgetly-font="Georgia" onclick="alert(1)"><span data-budgetly-size="24px"><span data-budgetly-color="#2370D5" style="position:fixed">Styled</span> <span data-budgetly-color="#2370D5FF">Independent</span></span></span>';
@@ -2036,6 +2037,78 @@ for (const file of readdirSync(newsletterCatalog).filter((name) => /newsletter|b
     if (blank) assert.ok(!web.html.includes("Read the full story"));
   });
 }
+const articleButton = (style, href = "https://publication.example/a") =>
+  ({ type: "BodyButton", props: { id: "b", name: "Button", label: "Read more", href, style: { ...defaultBodyStyle, ...style } } });
+const drawButton = (style, channel, href) =>
+  renderBody({ root: { props: {} }, content: [articleButton(style, href)] }, channel).html;
+
+test("buttons saved before the shared panel keep exactly the same HTML", () => {
+  const link = '<a href="https://publication.example/a" style="display:inline-block;background-color:#214C39;color:#ffffff;padding:12px 20px;border-radius:20px;text-decoration:none;font-weight:600;">Read more</a>';
+  const old = { radius: 20, buttonFill: "#214C39" };
+  for (const channel of ["web", "email"]) assert.ok(drawButton(old, channel).includes(link), channel);
+  const layout = (style) => renderNewsletter({ root: { props: {} }, content: [
+    { type: "EmailButton", props: { id: "b", name: "Button", style: emailStyle({ label: "Go", url: "https://publication.example/a", widthMode: "Hug", padding: 14, ...style }) } },
+  ] }).html;
+  assert.ok(layout({}).includes('<tr><td align="left" style="padding:16px 24px;"><table role="presentation" border="0" cellspacing="0" cellpadding="0" align="left"><tr>'));
+  assert.ok(layout({ marginTop: 4, marginLeft: 0 }).includes('<td align="left" style="padding:4px 24px 16px 0px;"><table'));
+});
+
+test("the first change to an old button keeps the rest of its look", () => {
+  const { style } = articleButton({ radius: 20, buttonFill: "#214C39", align: "center" }).props;
+  assert.deepEqual(changeBodyButton(style, { label: "Go" }), { label: "Go" });
+  assert.deepEqual(changeBodyButton(style, { align: "right" }), { style: { ...style, align: "right" } });
+  const saved = changeBodyButton(style, { borderWidth: 2, borderColor: "#111111" }).style;
+  assert.deepEqual({ ...saved, button: undefined }, { ...style, button: undefined });
+  const css = bodyButtonCss(bodyButtonStyle({ style: saved, label: "", href: "" }), "Arial");
+  assert.deepEqual([css.backgroundColor, css.color, css.padding, css.borderRadius, css.fontWeight, css.fontSize, css.borderWidth, css.textAlign],
+    ["#214C39", "#ffffff", "12px 20px 12px 20px", "20px", 600, "16px", "2px", "center"]);
+});
+
+test("an article button has the shared styles, sizes, border and padding on the site and in emails", () => {
+  let style = { ...defaultBodyStyle, button: { ...NEW_EMAIL_BUTTON } };
+  const box = () => bodyButtonStyle({ style, label: "Go", href: "" });
+  assert.equal(buttonVariant(box()), "Filled");
+  style = changeBodyButton(style, buttonVariantPatch(box(), "Outline")).style;
+  style = changeBodyButton(style, { ...buttonSizePatch("L"), paddingLeft: 30 }).style;
+  assert.equal(buttonVariant(box()), "Outline");
+  const web = drawButton(style, "web");
+  assert.match(web, /<a href="https:\/\/publication\.example\/a" style="display:inline-block;[^"]*padding:16px 16px 16px 30px;background-color:transparent;[^"]*border-width:2px;border-color:#2370D5;border-radius:40px;color:#2370D5;[^"]*font-size:16px;/);
+  // Outlook ignores padding on a link, so an email needs the table.
+  const email = drawButton(style, "email");
+  assert.match(email, /<td align="left" bgcolor="transparent" style="background-color:transparent;border:2px solid #2370D5;border-radius:40px;mso-padding-alt:16px 16px 16px 30px;"><a href="https:\/\/publication\.example\/a" style="display:block;padding:16px 16px 16px 30px;/);
+  // Emails collapse table borders, which would square the corners of a button with a border.
+  assert.match(email, /<table [^>]*style="border-collapse:separate;border-spacing:0;"><tr><td align="left" bgcolor="transparent"/);
+  // The space around it is the row's own padding, saved where it always was.
+  style = { ...style, padding: 0 };
+  assert.match(drawButton(style, "web"), /^<div style="padding:0px;/);
+  assert.match(drawButton(style, "web"), /padding:16px 16px 16px 30px/);
+});
+
+test("a new button starts the same in all three places, and without a link in an article", () => {
+  const files = ["./config.tsx", "../puck/newsletter/config.tsx", "../puck/website/block-defaults.ts"]
+    .map((file) => readFileSync(new URL(file, import.meta.url), "utf8"));
+  const blocks = [/ {4}BodyButton: \{[\s\S]*?defaultProps: (\{[\s\S]*?\n {6}\})/, / {4}EmailButton: \{[\s\S]*?defaultProps: (\{[\s\S]*?\n {6}\})/, / {2}(Button: \{[\s\S]*?\n {2}\})/]
+    .map((pattern, index) => files[index].match(pattern)[1]);
+  assert.match(blocks[0], /button: \{ \.\.\.NEW_EMAIL_BUTTON \}/);
+  assert.match(blocks[0], /href: ""/);
+  assert.match(blocks[1], /emailStyle\(\{ \.\.\.NEW_EMAIL_BUTTON \}\)/);
+  assert.match(blocks[2], /\.\.\.NEW_BUTTON,/);
+  assert.deepEqual(NEW_EMAIL_BUTTON, { ...NEW_BUTTON, radius: 40 });
+  assert.deepEqual({ padding: NEW_BUTTON.padding, fontSize: NEW_BUTTON.fontSize }, BUTTON_SIZES.M);
+  assert.equal(drawButton({ button: { ...NEW_EMAIL_BUTTON } }, "web", ""), "");
+});
+
+test("broken saved button settings can't reach the page", () => {
+  const button = { background: "red;position:fixed", color: 'x"><script>', borderColor: "url(x)", radius: "9px;top:0",
+    fontSize: "1;", weight: "900;", font: "Evil;x", paddingTop: "4;", padding: -5, widthMode: "Fixed", width: "1e9" };
+  for (const channel of ["web", "email"]) {
+    const html = drawButton({ button }, channel);
+    assert.doesNotMatch(html, /position|script|url\(|top:0|Evil|1e9/);
+    assert.match(html, /background-color:#FFFFFF/);
+  }
+  for (const broken of ["x", 5, true]) assert.match(drawButton({ button: broken }, "web"), /Read more/);
+});
+
 test("buttons with their own link keep it, and a mistyped link is still reported", () => {
   const button = (href) => ({ type: "BodyButton", props: { id: "b", name: "Go", label: "Go", href, style: defaultBodyStyle } });
   const body = { root: { props: {} }, content: [button("https://example.org/shop"), button(" "), button("not a link")] };

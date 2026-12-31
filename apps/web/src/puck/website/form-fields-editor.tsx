@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useGetPuck } from "@puckeditor/core";
 import { ButtonIconPicker } from "@/components/editor/button-controls";
 import { EditorIcon } from "@/components/editor/editor-icon";
+import { SwitchField } from "@/components/editor/style-inspector";
 import {
   defaultFormSteps,
   fieldsAfterStepChange,
@@ -179,14 +180,7 @@ function FieldSettings({
           ))}
         </select>
       </label>
-      <label className={styles.required}>
-        <input
-          type="checkbox"
-          checked={field.required}
-          onChange={(event) => update({ required: event.target.checked })}
-        />
-        Required
-      </label>
+      <SwitchField label="Required" checked={field.required} onChange={(required) => update({ required })} />
       {field.type === "select" && (
         <label>
           Options (one per line)
@@ -206,14 +200,8 @@ function FieldSettings({
       {field.type === "multi-select" && <ChoiceEditor field={field} update={update} />}
       <details className={styles.disclosure}>
         <summary>Field settings</summary>
-        <label className={styles.required}>
-          <input
-            type="checkbox"
-            checked={field.showLabel !== false}
-            onChange={(event) => update({ showLabel: event.target.checked })}
-          />
-          Show field label
-        </label>
+        <SwitchField label="Show field label" checked={field.showLabel !== false}
+          onChange={(showLabel) => update({ showLabel })} />
         {field.type !== "checkbox" && field.type !== "multi-select" && (
           <label>
             Placeholder

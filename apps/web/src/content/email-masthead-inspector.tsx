@@ -87,7 +87,7 @@ export function EmailMastheadInspector({ value, photo, publicationLogo, disabled
             <RangeField label="Logo size" value={value.logoSize} min={MASTHEAD_LOGO_SIZE.min} max={MASTHEAD_LOGO_SIZE.max} unit="px"
               onChange={(logoSize) => onChange({ logoSize })} />
             <div className={styles.controlRow}>
-              <span>Align</span>
+              <span>Alignment</span>
               <div className={styles.segmented} role="group" aria-label="Logo alignment">
                 {(["left", "center", "right"] as const).map((logoAlign) => <button key={logoAlign} type="button" aria-label={`Align logo ${logoAlign}`}
                   aria-pressed={value.logoAlign === logoAlign} onClick={() => onChange({ logoAlign })}>

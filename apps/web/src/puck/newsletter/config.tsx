@@ -19,6 +19,8 @@ import {
   emailWeight,
   emailFont,
 } from "./render";
+import { emailButtonMargin } from "./email-style";
+import { NEW_EMAIL_BUTTON } from "../shared/button-presets";
 import styles from "./newsletter-blocks.module.css";
 import { ArticleHeaderContext, EmailArticleContext, EmailArticleCanvas, EmailFooterContext, EmailHeaderCopy, EmailHeaderMetadata } from "../../content/email-context";
 import { EmailMastheadCanvas } from "../../content/email-masthead-canvas";
@@ -448,15 +450,7 @@ export const newsletterConfig: Config<NewsletterProps, EmailDetails> = {
       fields: { name: nameField, style: hiddenStyle },
       defaultProps: {
         name: "Button",
-        style: emailStyle({
-          widthMode: "Hug",
-          padding: 14,
-          background: "#E8734F",
-          color: "#FFFFFF",
-          weight: "Bold",
-          fontSize: 14,
-          radius: 5,
-        }),
+        style: emailStyle({ ...NEW_EMAIL_BUTTON }),
       },
       render: function EmailButton({ id, name, style, puck }) {
         const s = resolveEmailStyle(normalizedEmailStyle(style), useEmailAppearance(), "EmailButton");
@@ -465,7 +459,7 @@ export const newsletterConfig: Config<NewsletterProps, EmailDetails> = {
             data-budgetly-block-id={id}
             aria-label={name}
             style={{
-              padding: "16px 24px",
+              padding: Object.values(emailButtonMargin(s)).map((side) => `${side}px`).join(" "),
               textAlign: s.align as CSSProperties["textAlign"],
             }}
           >
