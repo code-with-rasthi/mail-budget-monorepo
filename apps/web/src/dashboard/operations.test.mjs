@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { parse } from "postcss";
 import { previewSubscriberImport, sampleImport } from "./operations.ts";
 import { selectEmailTemplate } from "./email-template-selection.ts";
 import { createDashboardState } from "./data.ts";
@@ -27,6 +29,17 @@ import {
 } from "./campaign-audience-model.ts";
 import { segmentEmailDraft } from "./segment-email-draft.ts";
 import { postEmailFields } from "../puck/newsletter/email-envelope.ts";
+
+test("the featured website image cannot size the in-use template panel", () => {
+  const css = readFileSync(new URL("../components/dashboard/dashboard.module.css", import.meta.url), "utf8");
+  const rule = parse(css).nodes.find((node) =>
+    node.type === "rule" && node.selector === ".featuredVisual .templateVisual img");
+  const declarations = Object.fromEntries((rule?.nodes ?? [])
+    .filter((node) => node.type === "decl")
+    .map((node) => [node.prop, node.value]));
+  assert.equal(declarations.position, "absolute");
+  assert.equal(declarations.inset, "0");
+});
 
 test("subscriber imports normalize addresses and reject existing and within-file duplicates", () => {
   const existing = [{ email: " OlIvIa.RhYe@example.com " }];
@@ -136,7 +149,7 @@ test("a signed-in account's publications get the sample workspace under their ow
   assert.equal(state.subscribers.filter((s) => s.publicationId === "pub-b").length, 240);
   assert.deepEqual(
     state.templates.filter((template) => template.kind !== "Newsletter").map((template) => template.id),
-    ["cloudline", "logoipsum", "aera", "forma"],
+    ["cloudline", "logoipsum", "aera", "forma", "avenue", "daily-edit"],
   );
   assert.ok(state.websites["pub-b"] && state.selectedWeb["pub-b"]);
   assert.ok(state.templates.every((t) => t.publicationId === null || ids.has(t.publicationId)));

@@ -62,6 +62,20 @@ function standardPreview(
 
 // Browse one design without importing the editor's complete template registry.
 const previews: Record<string, () => Promise<Preview>> = {
+  async avenue() {
+    const { avenueTemplate } = await import("./avenue/template");
+    return standardPreview(avenueTemplate);
+  },
+  async "daily-edit"() {
+    const { dailyEditTemplate } = await import("./daily-edit/template");
+    const { dailyEditNewsletterTemplate } = await import("@/content/daily-edit-newsletter");
+    return standardPreview(dailyEditTemplate, {
+      prepareArticle: (article) => ({
+        ...article, publicHref: `${dailyEditTemplate.previewHref}/articles/${article.slug}`,
+        emailTemplate: dailyEditNewsletterTemplate.email,
+      }),
+    });
+  },
   async aera() {
     const { aeraTemplate } = await import("./aera/template");
     return standardPreview(aeraTemplate);

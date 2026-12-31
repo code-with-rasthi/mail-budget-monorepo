@@ -3759,6 +3759,10 @@ input.settingsSwitch:checked {
   height: 100%;
   min-height: clamp(230px, 23vw, 480px);
 }
+.featuredVisual .templateVisual img {
+  position: absolute;
+  inset: 0;
+}
 .featuredInfo {
   min-width: 0;
   background: var(--dashboard-card);

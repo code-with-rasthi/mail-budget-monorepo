@@ -7,6 +7,8 @@ import { EMAIL_SECTION_TYPES } from "./widgets.ts";
 import { planElementDrop, planLayerDrop } from "../../components/editor/layer-drop.ts";
 import { customPaletteColor } from "../shared/palette.ts";
 import { darkPreviewSurface, darkPreviewText } from "../../components/editor/email-preview-theme.ts";
+import { dailyEditNewsletterTemplate } from "../../content/daily-edit-newsletter.ts";
+import { newArticleRecord } from "../../content/fixtures.ts";
 
 const node = (type, props = {}) => ({
   type,
@@ -21,6 +23,22 @@ const footer = () =>
 const document = (content, details = {}) => ({
   root: { props: { subject: "Newsletter", preheader: "Hello", ...details } },
   content,
+});
+
+test("Daily Edit email renders the current post title once and includes the chart and unsubscribe link", () => {
+  const title = "Three useful ideas for Monday";
+  const article = {
+    ...newArticleRecord("daily-test", "2026-12-29").draft,
+    title, publicHref: "https://example.org/articles/monday", body: dailyEditNewsletterTemplate.body,
+  };
+  const result = renderNewsletter(dailyEditNewsletterTemplate.email, {
+    article, baseUrl: "https://example.org", publication: { name: "The Daily Edit" },
+  });
+  assert.deepEqual(result.issues, []);
+  assert.equal(result.html.split(title).length - 1, 1);
+  assert.match(result.html, /href="https:\/\/example\.org\/articles\/monday"[^>]*>Open in browser/);
+  assert.match(result.html, /src="https:\/\/example\.org\/templates\/daily-edit\/chart\.png"/);
+  assert.match(result.html, /href="\{\{unsubscribe_url\}\}"/);
 });
 
 test("email dividers export dotted lines, width, inside padding, and optional label typography", () => {

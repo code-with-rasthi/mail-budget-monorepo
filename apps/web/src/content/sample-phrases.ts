@@ -7,6 +7,27 @@
 
 /** Paragraphs, list items and image descriptions long enough to recognise on their own. */
 export const SAMPLE_PHRASES: string[] = [
+  "The Daily Edit",
+  "Good morning! Start with one useful thing readers will learn from this issue.",
+  "Summarize your lead story.",
+  "Give readers a reason to keep reading.",
+  "Point to one quick read.",
+  "Your first story headline",
+  "Introduce the first story with one short paragraph. Say what changed and why it matters.",
+  "A person reading on a phone",
+  "Your second story headline",
+  "Add one useful detail your readers can take into their day.",
+  "A laptop and notebook on a desk",
+  "Your example chart headline",
+  "Replace this example with your own data and explain the takeaway in plain English.",
+  "Sample chart showing values rising and then leveling off",
+  "Your next story headline",
+  "Tell readers what you learned and point them to a source for more detail.",
+  "A train and rail lines viewed from above",
+  "Your final story headline",
+  "Finish the issue with one idea worth taking into the day.",
+  "An airy interior with tall windows",
+  "Add a few short links readers can explore later.",
   // Ready-made email sections
   "Your story goes here",
   "Share an idea, a recent discovery, or something your readers can try.",
@@ -373,6 +394,8 @@ export const SAMPLE_LABELS: [string, string][] = [
 
 /** Titles, email subjects and preview texts. */
 export const SAMPLE_TITLES: string[] = [
+  "Your Daily Edit subject",
+  "One short line about today’s issue.",
   "Untitled post",
   "Untitled newsletter",
   "Untitled article",
@@ -395,6 +418,12 @@ export const SAMPLE_TITLES: string[] = [
 ];
 
 export const SAMPLE_IMAGES: string[] = [
+  "/templates/daily-edit/masthead.png",
+  "/templates/daily-edit/chart.png",
+  "/templates/daily-edit/email-work.jpg",
+  "/templates/daily-edit/email-technology.jpg",
+  "/templates/daily-edit/email-transport.jpg",
+  "/templates/daily-edit/email-design.jpg",
   "/templates/aera/ocean-view-room.png",
   "/templates/aera/about-city.png",
   "/templates/aera/chrome-sculpture.png",
