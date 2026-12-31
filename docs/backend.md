@@ -275,6 +275,245 @@ Notification rules:
 
 Treat authored HTML/CSS as untrusted stored content. Retain the empty iframe sandbox and fixed CSP in public rendering, and never execute it on the server or feed it into the email renderer. Do not add an allow-scripts switch. HTML/CSS bounds and document validation must be enforced server-side as well as in the local prototype.
 
+## Automations
+
+Email workflows. What exists so far: the catalog, drafts, their emails, copies, preflight, activation (`FUTURE` and `INCLUDE_LAST_30_DAYS`), signup signals, consent epochs, and the engine that lets readers in, moves them through waits, checks and tags, sends their emails and records what the provider reports about them. `SIGNUP` is the only trigger that works (`ENABLED_TRIGGERS` in `automations.module.ts`); the others come one by one. Values that need deliveries are `null` with `unavailableReason`, never zero.
+
+| Route (under `/v1/publications/:publicationId/automations`) | Permission                        | What it does                                                                 |
+| ----------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------- |
+| `GET /`                                                     | `analytics.read`                  | Automations, last changed first, with a cursor; counts by state              |
+| `GET /catalog`, `GET /options`                              | `publication.update`              | Goals, triggers, limits and capabilities; choices for the editor             |
+| `POST /`                                                    | `publication.update`              | New draft: `name`, optional `starterKey`. Needs `Idempotency-Key`            |
+| `GET /:id`, `PATCH /:id`                                    | `publication.update`              | Graph, schedule, problems, live version and email summaries; rename          |
+| `PUT /:id/draft`                                            | `publication.update`              | Save the graph                                                               |
+| `GET` and `PUT /:id/emails/:stepId`                         | `publication.update`              | One email: save a `design`, or only `subject` and `preheader`                |
+| `POST /:id/emails/:stepId/copy`                             | `publication.update`              | Fill the step from `source: { type, id }`. Needs `Idempotency-Key`           |
+| `POST /:id/preflight`                                       | `publication.update`              | Check a draft before turning it on: `expectedRevision`, `intent`             |
+| `POST /:id/activate`                                        | `publication.update` + `posts.publish` | Turn a ready automation on (`FUTURE` → 200, `INCLUDE_LAST_30_DAYS` → 202). Needs `Idempotency-Key` |
+| `GET /:id/operations/:operationId`                          | Original op permission (requester only) | Batch status, counts, skipped by reason and failure summary              |
+| `POST /:id/copy`                                            | `publication.update`              | A separate automation with its own emails. Needs `Idempotency-Key`           |
+
+- **Revisions.** Every edit sends `expectedRevision`, the automation's `revision` it was based on, and gets the new one back. A stale edit gets 409 `version_conflict` with `details.currentRevision`, and nothing is saved.
+- **Emails.** A save adds a row to `automation_email_revisions` and points the step at it. Rows are never changed: a database trigger refuses it. `source` says where the content came from and stays when the email is edited. The subject and preview text live in `design.email.root.props`. A graph may only use an `emailRevisionId` saved for the same step of the same automation; otherwise 422 `invalid_email_revision`.
+- **Drafts** may be unfinished: `issues` lists what is still missing, with `stepId` and `path`. An unknown step type, a duplicate step ID or an unsafe link is refused with 400 (`invalid_workflow`, `invalid_email`).
+- **Copy sources.** `SENT_EMAIL` (an ID from `/options?kind=sent_emails`), `TEMPLATE`, `STARTER` and `AUTOMATION_EMAIL` (an `emailRevisionId`). The copy is detached. `notices` in the answer says in plain words what was changed, such as preview text cut at 300 characters. A sent email must have reached at least one reader. It is rebuilt from the snapshot and layout that were sent, with the post's title, byline, date and pictures written in as normal blocks and without the "Read online" link. The first-name field becomes `{{first_name|fallback}}`, which `personalize` in `src/email/subscriber-mailer.ts` fills in. Buttons that led to the post lead to its current address: it is the same post, and the old domain may be gone. When the layout was not kept, the answer is 422 `source_unavailable`. The sent HTML is never returned.
+- **Paid posts.** A paid post is sent in two versions: `FULL` for paid readers and `OPENING` for free readers. Copying one needs `source.variant` to choose a version; without it the answer is 422 `variant_required`. The send's audience is not used to guess, because it doesn't record who got which version. Every other email, and a paid post sent before openings existed, has one version: `FULL` is the default and `OPENING` gets 422 `variant_unavailable`. Any other value gets 400 `validation_failed`. The email's `source` keeps `variant` and `paidPost`, also through edits and further copies, so a later check can warn before full paid content goes to free readers.
+- **`Idempotency-Key`** (1 to 200 characters, no spaces) belongs to one person and one operation. The same request again gets the first answer, even if the automation changed since. The same key with another request gets 409 `idempotency_mismatch`. A refused request leaves the key free. `runCommand` in `src/automations/automation-commands.ts` reauthorizes active membership and the operation's permissions inside its transaction before returning a stored result or mismatch.
+- **An automation's copy** is off when the original was ever turned on, otherwise a draft. It has no history.
+
+### Preflight
+
+`POST /:id/preflight` with `{"expectedRevision":12,"intent":"ACTIVATE"}` checks the saved draft. It renders every email with the real renderer, outside any transaction, and never sends, queues or enrolls. The only thing it saves is a confirmation. One person can check 10 times a minute, then gets 429. `PUBLISH_CHANGES` is a known intent, but gets 422 `intent_unavailable` until automations can be on.
+
+A problem that can be corrected is not an error: the answer is 200 with `ready: false`.
+
+```json
+{
+  "revision": 12, "intent": "ACTIVATE", "ready": false,
+  "issues": [
+    { "code": "subject_required", "stepId": "email_3", "path": "email.root.props.subject", "message": "Enter a subject line for this email" }
+  ],
+  "warnings": [], "emailCount": 3,
+  "linkChecks": [
+    { "stepId": "email_1", "blockId": "cta", "url": "https://jane.example.com/about", "syntax": "valid", "internal": "valid", "reachability": "unverified" }
+  ],
+  "affectedReaders": { "future": 0, "last30Days": 40, "last30DaysNotWelcomed": 12 },
+  "estimatedMonthly": 38, "estimatedMonthlyUnavailableReason": null,
+  "eligibleRecent": 40, "alreadyWelcomed": 28,
+  "conflicts": { "welcomeEmail": { "choices": ["REPLACE", "BOTH"], "queuedToCancel": 2, "sending": 0 }, "otherSignupAutomations": [] },
+  "checkedAt": "2026-12-28T19:00:00.000Z", "confirmationId": null, "expiresAt": null
+}
+```
+
+When it is ready, `ready` is `true`, `issues` is empty, `confirmationId` is a UUID and `expiresAt` is 15 minutes after `checkedAt`. `warnings` never stop it.
+
+Errors look like `{"code":"version_conflict","message":"This automation changed since you opened it. Load it again to check it.","details":{"currentRevision":13}}`: 400 `validation_failed`, 403 `forbidden`, 404 `automation_not_found`, 409 `version_conflict` (also when the draft changes during the check), 409 `already_on`, 409 `preflight_stale` (the publication's name, logo or mailing address changed during the check), 422 `intent_unavailable`.
+
+- **Issues** come from the graph, its references, the trigger (`trigger_unavailable`, `form_identity_unavailable`; only `SIGNUP` works yet), each email (`subject_required`, `preheader_required`, `empty_body`, `blank_link`, `unsafe_link`, `invalid_link`, `cannot_render`, `address_not_in_email`, `unsubscribe_link_missing`, `unsubscribe_link_misused`...), clicks a check can never see (`check_link_not_in_email`, `check_email_without_links`), opens or clicks that a check needs but aren't tracked (`open_tracking_off`, `click_tracking_off`, `tracking_unavailable` when emails go through SES without `EMAIL_EVENTS_QUEUE_URL`), and sending (`sender_required`, `mailing_address_required`, `email_unavailable`, `emails_paused`). `render_unavailable` means the renderer didn't answer: try again.
+- **Rendering.** An email with issues of its own isn't rendered, so the address, the unsubscribe link and clicks are checked once those are corrected. The address and the unsubscribe link must be visible in the rendered email. The address has to be there as a whole: `1 Main St` is not found in `11 Main St`, `2/1 Main St` or `1 Main Street`. A link counts as clickable only with visible text or a picture in it. Text is judged as a reader without a name gets it, so `{{first_name|…}}` needs a visible fallback. **Known limit:** text in the same colour as its background counts as visible. Email colours are inherited in ways that can't be worked out reliably, and a publisher would have to choose this on purpose. At most five emails are rendered at once per API process. The subject, preview text and body are judged after the same placeholders are removed as when sending: the automation mailer must use `sendableEmail` in `src/automations/email-placeholders.ts` too.
+- **Checked again at the end.** Everything that can change outside the draft (references, tracking, sender, address, plan and own pages) is read in one snapshot after rendering, by `AutomationReadinessService.check`. Activation must call it again in its transaction, together with `requireConfirmation`.
+- **Links.** `syntax` is `valid`, `blank` or `unsafe`. `internal` is only for links to this publication's website: `valid`, `missing` (an issue, `internal_link_not_found`), or `unknown` when the database can't tell, such as a file. Under `/subscribe` only the pages the web app has are valid; addresses that only take a form, such as `/subscribe/unsubscribe`, are `missing`. The lists are in `workflow-links.service.ts`, and a test compares them with the web app. `reachability` is `unverified` for every web address: the API never opens one, so this must not be shown as "works". A link without a host, such as `/about` or `#top`, is an issue (`relative_link`), because in an email it would lead to the dashboard's address. A placeholder in the website or email address of a link, such as `https://{{company}}`, is an issue (`invalid_link`, `syntax` is `unsafe`), because the sent link would lead nowhere; in the rest of the address it is fine.
+- **Numbers** are for `SIGNUP` automations and `null` otherwise. `eligibleRecent` is the website signups of the last 30 days who are active, not on the do-not-send list and in the audience's segment. `alreadyWelcomed` of them have a welcome email that was sent, is being sent or failed. `estimatedMonthly` is website signups per 30 days over at most 90 days, whatever happened to them since; with a segment, those in it now. It is `null` with a reason (`no_signup_history`, `not_enough_history` for less than 30 days, `audience_incomplete`, `not_a_signup_automation`).
+- **Paid content.** `paid_content_for_free_readers` warns about an email copied from the full version of a paid post, unless only paying readers can reach it: right after `STARTS_PAYING` or the "yes" side of a paid check, with no wait in between.
+- **The confirmation** (`automation_confirmations`) belongs to one person, automation, revision, live version and intent. It keeps the welcome email's switch and revision, a digest of the name, logo and address the emails were rendered with, a digest of the displayed active `SIGNUP` automations and their live versions (`otherSignupDigest`), and counts with SHA-256 digests of the recent signups and, when the welcome email is on, of the queued welcome emails: no names, addresses or IDs of readers. Preflight retries `RepeatableRead` serialization conflicts (`P2034` / `40001`) up to 3 times before returning 409 `preflight_stale`. Activation loads the confirmation with `requireConfirmation` in `src/automations/automation-confirmations.ts`, inside its transaction and under its locks. That gives 404 `confirmation_not_found`, 409 `version_conflict`, or 409 `preflight_stale` with the new counts or `otherSignupAutomations`.
+
+### Activation, signals and consent epochs
+
+`POST /:id/activate` requires both `publication.update` and `posts.publish` (rechecked inside `runCommand` before any replay/mismatch and again under lock), plus an `Idempotency-Key` header. Email designs are preloaded and validated in bounded batches (5 per batch) outside the exclusive lock; if preloaded revisions do not match the locked automation, activation returns `409 version_conflict` without loading designs under the lock. Inside the transaction, activation takes the blocking per-publication registry lock first and every subsequent row lock (`publications`, `publication_members`, `automations`, `domains`, `email_settings`, `websites`, `segments`, `tags`, `paid_plans`, `forms`, `posts`, `email_sends`, `automation_confirmations`, and queued `welcome_emails` under `REPLACE`) with `NOWAIT`. On lock contention (`55P03`) or deadlock/serialization (`40P01`/`P2034`), activation rolls back immediately (releasing the registry lock for signups and worker retries), retries briefly outside the transaction, and then returns `409 busy` (`"Something else is changing right now. Try again."`) with the `Idempotency-Key` still free. Account billing and subscriber limits (`emailsPaused`) are checked by readiness without an owner-level lock because they can change at any moment after activation and the milestone 4 sender rechecks them before every send. Expired confirmation cleanup uses `FOR UPDATE SKIP LOCKED` so it never deletes a confirmation currently locked by activation.
+
+Request (`welcomePolicy` is required when `SIGNUP` conflicts with an enabled legacy welcome email, and omitted otherwise):
+
+```json
+{
+  "expectedRevision": 12,
+  "confirmationId": "00000000-0000-4000-8000-000000000001",
+  "audience": "FUTURE",
+  "welcomePolicy": "REPLACE"
+}
+```
+
+Response (`200 OK` for `FUTURE`, `202 Accepted` for `INCLUDE_LAST_30_DAYS`): returns the updated automation view (`state: "ON"`, bumped `revision`, `liveVersion`, `hasUnpublishedChanges: false`, `firstActivatedAt`, `lastActivatedAt`, `allowedCommands`) together with the activation metadata (`batchId` is `null` for `FUTURE`, and the frozen batch UUID for `INCLUDE_LAST_30_DAYS`, preserved identically on replay):
+
+```json
+{
+  "id": "01900000-0000-7000-8000-000000000010",
+  "state": "ON",
+  "revision": 13,
+  "liveVersion": { "id": "01900000-0000-7000-8000-000000000020", "number": 1, "sourceRevision": 12, "trigger": { "type": "SIGNUP" }, "emailCount": 3, "publishedAt": "2026-12-28T20:00:00.000Z" },
+  "hasUnpublishedChanges": false,
+  "generation": { "id": "01900000-0000-7000-8000-000000000030", "number": 1, "openedAt": "2026-12-28T20:00:00.000Z" },
+  "audience": "INCLUDE_LAST_30_DAYS",
+  "welcomePolicy": "REPLACE",
+  "canceledWelcomes": 2,
+  "replacedQueuedIncluded": 1,
+  "batchId": "01900000-0000-7000-8000-000000000040"
+}
+```
+
+`GET /:id/operations/:operationId` returns requester-scoped batch progress and enforces the original operation's permissions (404 for another requester or publication, 403 if the requester lost permission):
+
+```json
+{
+  "id": "01900000-0000-7000-8000-000000000040",
+  "automationId": "01900000-0000-7000-8000-000000000010",
+  "versionId": "01900000-0000-7000-8000-000000000020",
+  "generationId": "01900000-0000-7000-8000-000000000030",
+  "generation": 1,
+  "kind": "BACKFILL_30D",
+  "status": "PENDING",
+  "total": 12,
+  "pending": 12,
+  "processed": 0,
+  "enrolled": 0,
+  "failed": 0,
+  "skipped": 0,
+  "skippedByReason": {},
+  "excludedAtActivation": { "already_welcomed": 28 },
+  "replacedQueuedIncluded": 1,
+  "failureSummary": null,
+  "lookbackStart": "2026-11-28T20:00:00.000Z",
+  "cutoffAt": "2026-12-28T20:00:00.000Z",
+  "createdAt": "2026-12-28T20:00:00.000Z",
+  "completedAt": null
+}
+```
+
+Errors:
+- `400 validation_failed` / `400 idempotency_key_required`
+- `403 forbidden` (role lacks `publication.update` or `posts.publish`, including demotion while waiting)
+- `404 publication_not_found` / `404 automation_not_found` / `404 confirmation_not_found` / `404 operation_not_found`
+- `409 version_conflict` (`details.currentRevision`), `409 already_on`, `409 busy` (`"Something else is changing right now. Try again."`), `409 preflight_stale` (expired/missing confirmation, changed live version, changed publication render inputs, changed active signup automations, or changed eligible 30-day IDs/epochs/welcome/queued snapshot or post-cutoff signups with updated `details`), `409 idempotency_mismatch`
+- `422 audience_not_allowed` (`INCLUDE_LAST_30_DAYS` is only for `SIGNUP` automations), `422 welcome_policy_required`, `422 welcome_conflict_absent`, `422 automation_not_ready` (`details.issues` from re-running `AutomationReadinessService.check` under lock)
+
+- **30-day backfill batches (`automation_batches` / `automation_batch_members`).** `INCLUDE_LAST_30_DAYS` is allowed for `SIGNUP` automations only. Preview and activation both use `confirmation.checkedAt` as the fixed cutoff (`[lookbackStart, checkedAt]`), while any eligible signup after `checkedAt` still returns `409 preflight_stale`. Under the exclusive registry lock (with a short `lock_timeout` so locked subscriber or welcome rows retry cleanly and return `409 busy` instead of timing out), activation runs one single-pass set-based insert into `automation_batch_members` that also computes and verifies the exact sort-free multiset digest (rolling back on any drift). Under `REPLACE`, `SENT`, `SENDING` and `FAILED` legacy welcomes are reported separately in `excludedAtActivation.already_welcomed` while eligible canceled `QUEUED` welcomes are included and counted in `replacedQueuedIncluded`. `total = pending + enrolled + skipped + failed` and `processed + pending = total` always hold; deleting the last `PENDING` member (single, bulk, or cascade) automatically transitions the batch to `COMPLETED`. Batches stay `PENDING` until milestone 4 adds the chunked admission worker.
+- **Before launch:** Backfill member insertion runs under the exclusive registry lock (measured for ~50,000 readers); for 200,000+ readers or live-traffic deployments, stage member inserts outside the lock and deploy the `automation_batch_members` foreign-key migration to `subscribers` at a quiet time.
+
+- **Immutable versions & generations.** Activation publishes an immutable `automation_versions` row (enforced by a database trigger; only `published_by_id` may be cleared) and opens a monotonic `automation_activation_generations` row (at most one open per automation, recording `welcome_policy`). No external or renderer calls run inside the activation transaction.
+- **Registry lock & cutover invariant.** `src/automations/automation-registry-lock.ts` takes a per-publication PostgreSQL transactional advisory lock (`automation-registry:<publicationId>`): **shared** before website signup routing (`SubscribersService.addFromWebsite`), before the final `QUEUED -> SENDING` claim of the legacy welcome worker and of automation emails, and before any worker retry transitioning back to `QUEUED` (`WelcomeEmailsService`); and **exclusive** for activation (with a ~3 s `lock_timeout` bounded across retries before `409 busy`, then a 250 ms `lock_timeout` + `NOWAIT` row locks after acquiring it) and for all legacy welcome-setting writes (`PublicationsService`). The lock is never held during mail or renderer I/O. Canonical lock order: registry lock → `publications` (`FOR NO KEY UPDATE`) → `publication_members` → `automations` → `domains` → `email_settings` → `websites` → `segments` → `tags`/`paid_plans`/`forms`/`posts`/`email_sends` → `subscribers` → `do_not_send` → `welcome_emails` → `automation_batch_members` → `automation_batches` (`ORDER BY publication_id, id`) → `automation_enrollments` → `automation_step_executions` → `automation_deliveries`.
+- **Legacy welcome cutover & web contract.** `REPLACE` uses shared transaction-aware logic (`disableLegacyWelcomeEmail` in `src/publications/publications.service.ts`) to disable `welcomeEmailEnabled`, bump `welcomeEmailRevision` (invalidating stale editors), keep saved content, and cancel only the exact confirmed `QUEUED` `welcome_emails` set (`SENT`, `SENDING`, `FAILED` stay untouched; a count mismatch rolls back with 409 `preflight_stale`). `BOTH` leaves the legacy welcome enabled. **Note for the web team:** while an open `SIGNUP` automation activated with `REPLACE` is live, turning the legacy welcome email back on via `PUT /welcome-email` or `PATCH /welcome-email` requires the caller's current `revision` (optional field in both schemas, from `GET /welcome-email/design`), otherwise the API returns `409 version_conflict` with `details.currentRevision`. Content-only edits (`enabled: false` or `PUT /welcome-email/design`) stay allowed, and when no open `REPLACE` signup automation exists, omitting `revision` behaves unchanged.
+- **`SIGNUP` signals.** `SubscribersService.addFromWebsite` calls `recordSignupSignals` in the same transaction only for genuinely new eligible website readers (not existing addresses, reactivations, imports, manual creates or suppressed attempts). Signals are written only for currently open `SIGNUP` generations, capture `generationId`, `generation`, `versionId` and `Subscriber.automationConsentEpoch`, and are unique per `(publicationId, eventKey, automationId)`.
+- **Consent epoch.** `subscribers.automation_consent_epoch` defaults to `0` and is incremented by a database trigger on every transition away from `ACTIVE` (unsubscribe links, reader routes, bounces/complaints, suppression imports, segment bulk unsubscribe, raw SQL). Reactivation never decrements or restores it.
+
+### Admission and the engine
+
+Two switches, both off by default and independent of each other (`GET /catalog` shows them):
+
+| Switch | On | Off |
+| --- | --- | --- |
+| `AUTOMATIONS_ADMISSION_ENABLED` | Signals and batches become enrollments. | They stay pending and enter when it is turned on. Runs already inside go on. |
+| `AUTOMATIONS_DISPATCH_ENABLED` | Email steps send. | Nothing is handed to the provider. Waits, checks and tags go on. A run at an email is held with `dispatch_disabled` and goes on when the switch is on again. |
+
+Emails go out with the same mail modes as newsletters, in every environment. So a development server sends real emails through SES if someone sets `SES_CONFIGURATION_SET` there and turns `AUTOMATIONS_DISPATCH_ENABLED` on. Both take a deliberate change; dispatch is off by default.
+
+**Workers.** `AutomationAdmissionService`, `AutomationExecutionService` and `AutomationSendingService` (see Emails) run every 2 seconds and keep going while there is work; not in test mode, where tests call `runPass(now)` or `work(now)`. The first two claim with `FOR UPDATE SKIP LOCKED`, take turns between publications, and hold a claim for 2 minutes. Each signal, each chunk of 100 batch members and each step is one transaction, so a crash loses nothing and repeats nothing. A write needs the same lease token, revision, step and status, so a worker that lost its claim changes nothing. An error is tried again after 15 s, 1 min, 5 min and 30 min; the fifth makes the signal, batch member or run `FAILED`. Members of a chunk that failed are tried again one by one, and later batches don't wait for them; a member that keeps failing gets `admission_error`, and the batch still completes, with a `failureSummary`. When the server stops, it finishes the step it is in and gives the rest back.
+
+**Who enters.** Admission locks the reader, ends runs that lost their consent, and then checks in this order. A signal keeps the answer in `status` and `skip_reason`, a batch member too, and `GET /:id/operations/:operationId` counts them.
+
+| `skip_reason` | Meaning |
+| --- | --- |
+| `publication_deleted`, `automation_deleted` | Deleted before the reader entered. |
+| `generation_canceled`, `generation_closed` | The activation that saw the event was stopped or has ended. |
+| `subscriber_not_active` | Unsubscribed, bounced, complained or suppressed. |
+| `consent_changed` | Left and came back since the event. |
+| `do_not_send` | The address is on the do-not-send list. |
+| `not_in_segment` | Not in the audience's segment now. Rule-based segments are usually refreshed daily. |
+| `duplicate_event` | This event already started a run, even one that ended. A 30-day batch and the signup signal share the key `signup:<subscriberId>`. |
+| `already_enrolled` | `ONCE`: was inside before, in any version. Also for readers added by hand, whatever the rule. |
+| `already_inside` | `EVERY_TIME`: still inside, or the event happened during an earlier run, however late it is processed. A run lasts from the event that started it (`occurred_at`) until just before `ended_at`: an event at the end or later may enter. Runs from before the reader left and came back don't count. |
+
+The audience decides who may enter. It isn't checked again during a run: to stop readers who left the segment, use an "in segment" check.
+
+**Runs** (`automation_enrollments.status`). One `RUNNING` run per automation and reader, kept by a partial unique index.
+
+| Status | `reason` |
+| --- | --- |
+| `RUNNING` | None. A held run has `hold_reason` and `held_at`. |
+| `COMPLETED` | `completed`: reached an End step or the end of a path. |
+| `EXITED` (can't go on) | `unsubscribed`, `bounced`, `complained`, `suppressed`, `consent_changed`, `do_not_send`, `publication_deleted` |
+| `REMOVED` (taken out on purpose) | `generation_canceled`, `automation_deleted` |
+| `FAILED` (something broke) | `tag_not_found`, `step_not_found`, `execution_error`, and for emails `send_unknown`, `send_failed`, `send_rejected`, `cannot_render`, `email_not_found`, `hold_expired` |
+
+All of this is checked again before every step. Unsubscribing, a hard bounce, a complaint, a suppression import, a bulk unsubscribe and deleting the publication also end runs at once, in the same transaction, through `automation-reconciliation.ts`. New code that takes a reader out of `ACTIVE` must call `endRunsWithoutConsent`. For changes made straight in the database, the worker looks once a minute, 500 readers at a time; the counts leave such runs out at once. A run that ended never comes back. Deleting a reader deletes their signals, runs and steps.
+
+**Steps** (`automation_step_executions`, one row per run and step). `WAITING`, `HELD`, `COMPLETED`, `CANCELED` or `FAILED`, with the due time of a wait and the answer of a check. Up to ten steps follow each other in one turn.
+
+- **Wait:** the due time is calculated once, from the end of the step before it, by `computeWaitDueAt` in `workflow-schedule.ts`, the function the schedule preview uses. Hours are elapsed time; days and weeks keep the local time of day. A local time that doesn't exist moves forward, one that happens twice uses the first, and `skipWeekends` moves Saturday and Sunday to Monday. The zone is the publication's, or UTC. The row's `metadata` says which was used. Changing the publication's timezone doesn't move a wait that has started. After an email, the wait counts from `accepted_at`; as the first step, from when the reader entered. A worker that comes late doesn't move it: `started_at` is that same moment, not when the worker came.
+- **Check:** paid (the reader's tier, or a paid subscription to the chosen plan) and segment membership are read at the step. What is missing never counts as "no": the run is held with `plan_not_found`, `segment_not_found` or `segment_not_ready` (rules not calculated yet) and looked at again every hour.
+- **Add tag:** adds the tag in the step's transaction, once. If the publisher takes it off later, it stays off.
+- **Email:** the step is `WAITING` until `AutomationSendingService` has sent its email. The step ends when the provider accepted it.
+- **Checks for opens and clicks:** yes if the reader opened the email, or clicked it (any link, or the chosen one), while the check's wait lasted: from its start up to, but not including, its due time, however late the worker comes. The wait is the `waitStepId` of the rule, or the one right before the check. Without a wait, it is the time from the acceptance until the check is first looked at. The answer comes from what has arrived when the check is decided, and is final: a later event is recorded but moves nobody. Nothing seen is only a "no" if it would have been seen. Otherwise the run is held: `open_tracking_off` or `click_tracking_off` (the email was sent untracked), `open_tracking_interrupted` or `click_tracking_interrupted` (tracking was turned off after it was sent, an early event had to be dropped, or this server can't receive events now: SES without `EMAIL_EVENTS_QUEUE_URL`, or production without SES). A held check is looked at again every hour, and goes on if an open or click from the right time still arrives. Nothing else ends such a hold yet; it shows in `metrics.held` and `attentionReason`.
+
+**Emails** (`automation_deliveries`, one per email step of a run). The engine queues the row in the step's transaction. The sender takes one email at a time, taking turns between publications, and shares `SendPacer`, the transport, the mail modes, the sender address and the unsubscribe links with newsletters through `PublicationMailService`. It renders the design (kept in memory, as it is the same for every reader), checks that the finished email still has the publication's mailing address (not only as what stands in for a missing name) and an unsubscribe link, fills in what is the reader's own, and waits for its turn, all without holding locks. Then one short transaction, the final gate, checks everything again: its claim, the run, the generation, the reader's consent and status, do-not-send, the switch, the plan, the address, the content, the publication's details, the sender, and the reader's address and name. It takes the registry lock first, shared, so an automation can't be turned off halfway, then the email settings, so tracking can't either. If the run is over, nothing is sent. If the content, sender or reader changed, it starts over. Otherwise the row turns `SENDING`, and only the transport call is left. That must start within 30 seconds and may take 60, less than the 2 minutes of the claim. A worker that is later than that sends nothing and puts the email back; if it was called `UNKNOWN` in the meantime, the row becomes `FAILED` (`not_handed_over`), as nothing was sent.
+
+| `state` | Meaning |
+| --- | --- |
+| `QUEUED` | Not sent. Waiting for its turn, for another attempt or for a hold to end. |
+| `SENDING` | Handed to the provider, or about to be. Never sent again from here unless it certainly wasn't sent. |
+| `ACCEPTED` | The provider took it. `message_id`, `accepted_at` and the run's next position are saved together. |
+| `FAILED` | Certainly not sent. The run is `FAILED` with the same reason; `error` has the details. |
+| `CANCELED` | The run ended first. |
+| `UNKNOWN` | It may have been sent. The run is `FAILED` with `send_unknown`. |
+
+Only a short list counts as certainly not sent (`automation-send-errors.ts`): throttling and failures before there was a connection are tried again after 15 s, 1 min, 5 min and 30 min, and the fifth is `send_failed`; a refusal of the message is `send_rejected`; a refusal of our account or credentials holds the email. Everything else is `UNKNOWN`, a 5xx answer too, because SES can give one after it accepted the email, and an acceptance by SES without a message id, because no event could be matched to it. Newsletters and the welcome email keep their own rule (`certainlyNotSent`). `error` and the log only have a known code and a fixed description, never the provider's words, which can hold the reader's address. `email_revision_id`, `track_opens` and `track_clicks` are what applied when it was sent. The columns for delivery, opens, clicks, bounces and complaints are filled from provider events.
+
+*Provider events.* They come through the one consumer for all email, `EmailEventsService`, which matches them by `message_id`; `automation-feedback.ts` applies them. First and last times are kept, so repeated and late events change nothing they shouldn't. A permanent bounce or a complaint stops all email to the reader, as for newsletters, and ends their runs at once. Opens and clicks only count if the email was sent with tracking and it isn't turned off now, and not if SES says that a bot probably made them (`isBotEvent`: `Likely`). Newsletters still count those. An event whose message id is another than the saved one of its email, or that of its early events, is dropped, and suppresses nobody. Newsletter and welcome events are handled as before, and automation emails are not in newsletter figures.
+
+| Table | What it holds |
+| --- | --- |
+| `automation_deliveries` | First delivery, first and last open, first click, bounce and complaint. `opens_incomplete` and `clicks_incomplete` are set by a database trigger when the publication turns tracking off after the email went out, and by the API when an early event had to be dropped. |
+| `automation_clicks` | Each link clicked, once per email, with the first time. Unsubscribe links are left out. |
+| `automation_observations` | Every open and click that a check of a running run may still ask about, and nothing else. Deleted when no check can ask any more, or the run ends. |
+| `automation_unmatched_events` | Events that came before `message_id` was saved: type, link and times, or only the proof that SES took the email while tracking is off. At most 100 per email. Applied together with the acceptance, and deleted then. If the run ended before that, the email still becomes `ACCEPTED` within a minute, and the run stays as it is. |
+
+All of them are deleted with the reader. No IP address, device or address is kept.
+
+Early events are recognised by the SES message tag `automation_delivery`, which every automation email carries. It is the `EmailTags` field of `SendEmail`, which `TaggingSesTransport` adds to Nest's transport and signs. Events without it and without a known message id are dropped, so nothing about other email, such as a sign-in link, is kept. The tag also settles an `UNKNOWN` email: any event for it proves that SES took it, and the row becomes `ACCEPTED` with the time SES gives. Its run stays `FAILED` with `send_unknown`, and nothing is sent. If an event shows that an email that is still queued went out after all, it isn't sent again either: the row is settled within a minute, also while dispatch is off.
+
+*Personal parts.* The unsubscribe address is signed for one reader, so SES is told not to track that link (`ses:no-track`), and `email-placeholders.ts` keeps `{{unsubscribe_url}}` only as the whole address of a link and takes it out anywhere else, and preflight refuses those (`unsubscribe_link_misused`). A placeholder with markup in it, such as `{{first_<b>name</b>}}`, is put together first. Preflight and the sender use the same functions.
+
+*Holds.* What stops one email stops its whole publication, so its runs at an email are held together, and one is tried again every 5 minutes. The holds marked * are about one email's content and only hold the runs at that email of that version. Only the worker that still has the claim can hold anything. Holds don't use up attempts. `hold_reason` is one of:
+
+| `hold_reason` | Ends when |
+| --- | --- |
+| `emails_paused` | The owner's plan allows emails again. |
+| `sender_required`, `mailing_address_required` | The publisher completes the email settings. |
+| `email_unavailable` | The server can send email (mode `off` has no SES). |
+| `render_unavailable` * | The web app answers. |
+| `address_not_in_email`, `unsubscribe_link_missing` * | The finished email has the publication's current mailing address and an unsubscribe link again. The address was typed by hand and is out of date: turn on a version with the new one, or put the address back. |
+| `provider_unavailable` | SES accepts our account or credentials again. |
+| `dispatch_disabled` | An operator turns `AUTOMATIONS_DISPATCH_ENABLED` on. |
+
+An email that is still blocked 72 hours after it was first due and blocked makes its run `FAILED` with `hold_expired`; the delivery's `error` names the hold. Time with dispatch off doesn't count, and the 72 hours start again after it: the limit is there for what a publisher can fix, the switch is ours and off until rollout, and counting it would fail every waiting reader when it is turned on. Before turning dispatch on after a long time, turn off automations whose emails are out of date.
+
+*Unknown sends.* A timeout, a lost connection, a 5xx answer or a server that stopped between the handover and saving the answer leaves no way to tell whether the reader got the email. A row that stays `SENDING` for 2 minutes becomes `UNKNOWN`. It is never sent again automatically, and its run doesn't go on. Most settle by themselves: once SES reports anything about the email, the row becomes `ACCEPTED`, so what stays `UNKNOWN` for a few hours was probably never sent. What an operator does:
+
+1. Find them: `GET /:id` shows `metrics.failures` with `send_unknown`, and the log has a warning per email. `SELECT id, subscriber_id, step_id, claimed_at, error FROM automation_deliveries WHERE state = 'UNKNOWN'`.
+2. Look for the reader's address around `claimed_at` in SES message insights, if those are turned on. Otherwise only the reader can tell.
+3. Many at once mean a provider or network problem, or a server that was killed: turn dispatch off, solve that first, then turn it on again.
+4. Leave the rows as they are. Don't set one back to `QUEUED`: if it did go out, the reader gets it twice. There is no command yet to continue such a run.
+
+**Counts.** `metrics.inside` (running, held ones included) and `metrics.completed` cover all versions. `GET /:id` also has `metrics.held`, `metrics.failed` with `metrics.failures` (`reason` and `count`), and `attentionReason` is the most common hold reason when the automation isn't off for a reason of its own. In the list, held runs set `needsAttention`. Drafts have `null` with `unavailableReason: "draft"`.
+
 ## External sharing references
 
 Article share controls open provider share dialogs for the current public article URL; they do not post from the user's account automatically. Production public metadata must be available to link crawlers. Provider references: [X Web Intent](https://developer.x.com/en/docs/x-for-websites/tweet-button/guides/web-intent), [LinkedIn Share plugin](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/plugins/share-plugin), [Facebook Share button](https://developers.facebook.com/docs/plugins/share-button/). Recheck provider behavior during deployment.

@@ -180,7 +180,7 @@ export class PublicSitesService {
    * Published posts readers may see. Visibility comes from the published
    * snapshot, so an unpublished edit to the draft changes nothing here.
    */
-  private livePosts(publicationId: string, slug?: string) {
+  livePosts(publicationId: string, slug?: string | { in: string[] }) {
     return {
       publicationId,
       deletedAt: null,
