@@ -187,6 +187,7 @@ export const SAMPLE_PHRASES: string[] = [
   "Fourth item – add one short tip",
   "Ask your readers a short question",
   "Ask readers to reply with one of the answers above. Then add a line about your next edition.",
+  "Ask readers to choose an answer above, and link each button to a form or an email address. Then add a line about your next edition.",
   // Avenue
   "Welcome back. Open your letter with two or three sentences. Say what this issue is about, what caught your eye, and why you wanted to share it.",
   "Add one more line to invite readers in, as if you were writing to a friend.",
@@ -225,6 +226,7 @@ export const SAMPLE_PHRASES: string[] = [
   "Where to find it · how long it takes to hear",
   "“ADD A SHORT QUOTE YOUR READERS WILL REMEMBER.”",
   "Ask readers to reply with one of the answers above, and say how it helps you.",
+  "Ask readers to choose an answer above, and say how it helps you. Link each button to a form or an email address.",
   // Logoipsum
   "Good morning. Add a line here to greet your readers.",
   "Introduce your main story in two or three sentences. Say what is new, who it affects, and why it is worth reading today.",

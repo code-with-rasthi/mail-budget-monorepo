@@ -96,7 +96,7 @@ export function blankNewsletterDesign(): NewsletterDesign {
     root: { props: { subject: "", preheader: "", layoutVersion: 2 } },
     content: [
       emailSection("blank-brand", "Introduction", [
-        emailWidget("EmailPublicationName", "blank-publication", { color: "#FF704B", weight: "Bold" }),
+        emailWidget("EmailPublicationName", "blank-publication", { color: "#C2410C", weight: "Bold" }),
         emailWidget("EmailPostTitle", "blank-title", { paddingTop: 12 }),
         emailWidget("EmailExcerpt", "blank-excerpt", { paddingTop: 6 }),
         emailWidget("EmailAuthors", "blank-authors", { paddingTop: 8 }),
@@ -105,7 +105,7 @@ export function blankNewsletterDesign(): NewsletterDesign {
       { type: "EmailArticleBody", props: {
         id: "shared-article-body", name: "Article Content", showTitle: false, showMeta: false, style: emailStyle(),
       } },
-      footerSection({ id: "blank-footer", style: emailStyle({ fontSize: 12, padding: 24, color: "#8A91A0" }) }),
+      footerSection({ id: "blank-footer", style: emailStyle({ fontSize: 12, padding: 24, color: "#637085" }) }),
     ],
   };
   return {

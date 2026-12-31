@@ -5,7 +5,7 @@ import { aeraAssets } from "../puck/website/templates/aera/assets.ts";
 
 const black = "#101010";
 const neutral = "#414141";
-const muted = "#777777";
+const muted = "#666666";
 const light = "#F5F5F4";
 const white = "#FFFFFF";
 const inset = 34;
@@ -20,15 +20,18 @@ function text(id: string, name: string, html: string, style: Partial<BodyStyle> 
   return { type: "BodyText", props: { id: "aera-email-" + id, name, html, style: { ...plain, ...style } } };
 }
 
-function heading(id: string, label: string, level: "h1" | "h2" = "h2"): Block {
+function heading(id: string, label: string, level: "h1" | "h2" = "h2", style: Partial<BodyStyle> = {}): Block {
   return {
     type: "BodyHeading",
     props: {
       id: "aera-email-" + id, name: label, html: label, level,
-      style: { ...plain, color: black, lineHeight: 1.2, fontSize: level === "h1" ? 34 : 24, padding: 2 },
+      style: { ...plain, color: black, lineHeight: 1.2, fontSize: level === "h1" ? 34 : 24, paddingBottom: 12, ...style },
     },
   };
 }
+
+/** The gap between a photo and the words under it. */
+const underPhoto = { paddingTop: 14 };
 
 function photo(id: string, src: string, alt: string, padding = 0): Block {
   return {
@@ -71,13 +74,19 @@ function section(id: string, number: string, title: string, right: Block[], back
   };
 }
 
+// The space between the pills sits around them: an email's column gap would make the middle one narrower.
 function feedbackChoice(index: number, choice: string): Block {
   return {
-    type: "BodyContainer",
+    type: "BodyButton",
     props: {
-      id: "aera-email-feedback-pill-" + index, name: choice,
-      style: { ...plain, padding: 8, radius: 24, background: white, borderWidth: 1, borderColor: "#D8D8D8" },
-      content: [text("feedback-choice-" + index, choice, choice, { align: "center", fontSize: 12, color: black })],
+      id: "aera-email-feedback-pill-" + index, name: choice, label: choice, href: "",
+      style: {
+        ...plain, align: "center", paddingLeft: 4, paddingRight: 4,
+        button: {
+          widthMode: "Fill", background: white, color: black, borderWidth: 1, borderColor: "#D8D8D8",
+          fontSize: 12, lineHeight: 1.55, weight: "Regular", radius: 24, padding: 8,
+        },
+      },
     },
   };
 }
@@ -103,7 +112,7 @@ const gallery = [
 ];
 const galleryCards = gallery.map(([src, alt, caption], index) => [
   photo("gallery-" + index, src, alt),
-  text("caption-" + index, "Caption", "<p>" + caption + "</p>", { fontSize: 11 }),
+  text("caption-" + index, "Caption", "<p>" + caption + "</p>", { fontSize: 12, paddingTop: 8 }),
 ]);
 
 export const aeraNewsletterTemplate: NewsletterDesign & { id: string; description: string } = {
@@ -128,7 +137,7 @@ export const aeraNewsletterTemplate: NewsletterDesign & { id: string; descriptio
       },
       section("lead", "01", "Lead", [
         photo("lead-photo", aeraAssets.oceanRoom, "An empty room with a wide window overlooking the ocean"),
-        heading("lead-title", "Your main story headline goes here"),
+        heading("lead-title", "Your main story headline goes here", "h2", underPhoto),
         text("lead-intro", "Lead story", "<p>Write two or three sentences about your main story. Say what happened, who it affects, and what readers will learn.</p><p><strong>Key points</strong></p>"),
         list("lead-points", ["Add the first thing readers should remember.", "Add a second point that supports your story.", "Add a third point, or delete this line."]),
         text("lead-close", "Why it matters", "<p><strong>Why it matters:</strong> Explain in one or two sentences why this story matters to your readers.</p>"),
@@ -139,7 +148,7 @@ export const aeraNewsletterTemplate: NewsletterDesign & { id: string; descriptio
       ])),
       section("partner", "03", "Partner", [
         photo("partner-photo", aeraAssets.aboutCity, "Modern glass buildings seen across a city park"),
-        heading("partner-title", "Your partner’s headline goes here"),
+        heading("partner-title", "Your partner’s headline goes here", "h2", underPhoto),
         text("partner-intro", "Partner story", "<p>Describe your partner in one or two sentences. Say what they offer and why your readers might like it.</p>"),
         list("partner-points", ["Add one thing your partner offers", "Add a second detail that helps readers decide", "Add a third detail, or delete this line"]),
       ], light),
@@ -172,13 +181,13 @@ export const aeraNewsletterTemplate: NewsletterDesign & { id: string; descriptio
             id: "aera-email-feedback-choices", name: "Feedback choices",
             columnLayout: { desktop: [33.34, 33.33, 33.33], tablet: [33.34, 33.33, 33.33], mobile: [100] },
             stackOnMobile: true,
-            style: { ...plain, gap: 8 },
+            style: { ...plain, gap: 0, paddingBottom: 16 },
             left: [feedbackChoice(1, "First answer")],
             right: [feedbackChoice(2, "Second answer")],
             third: [feedbackChoice(3, "Third answer")],
           },
         },
-        text("sign-off", "Sign-off", "<p>Ask readers to reply with one of the answers above. Then add a line about your next edition.</p><p>Write your sign-off here,<br><strong>Your name</strong></p>"),
+        text("sign-off", "Sign-off", "<p>Ask readers to choose an answer above, and link each button to a form or an email address. Then add a line about your next edition.</p><p>Write your sign-off here,<br><strong>Your name</strong></p>"),
       ]),
     ],
   },
@@ -209,7 +218,7 @@ export const aeraNewsletterTemplate: NewsletterDesign & { id: string; descriptio
               type: "EmailText",
               props: {
                 id: "aera-email-credit", name: "Publinn credit", text: "Powered by\nPublinn",
-                style: emailStyle({ padding: 0, background: black, color: white, fontSize: 11, align: "right" }),
+                style: emailStyle({ padding: 0, background: black, color: white, fontSize: 12, align: "right" }),
               },
             }],
           },
