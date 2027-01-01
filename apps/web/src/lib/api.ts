@@ -112,11 +112,6 @@ export interface Me {
   publications: MePublication[];
 }
 
-/** Only same-site relative paths, so `?next=` can't send people to another site. */
-export function safeNext(value: string | null | undefined, fallback = "/dashboard") {
-  return value && /^\/(?![/\\])/.test(value) ? value : fallback;
-}
-
 /** Where a signed-in user belongs: onboarding until one publication is set up. */
 export function homeFor(me: Me, next: string) {
   return isInvitationPath(next) || me.publications.some((p) => p.onboardingCompletedAt)

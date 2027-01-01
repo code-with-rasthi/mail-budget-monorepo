@@ -1,4 +1,5 @@
 import { API_URL, ApiError } from "./api";
+import { localPath } from "./local-path.ts";
 import { money } from "./money.ts";
 
 export { money };
@@ -11,12 +12,7 @@ export const planPath = (next: string) => `${PLAN_PATH}?next=${encodeURIComponen
 
 /** The `next` of the plan screen's address: a path on this website, or null. */
 export function nextFrom(search: string): string | null {
-  const next = new URLSearchParams(search).get("next");
-  if (!next?.startsWith("/")) return null;
-  const url = new URL(next, "https://website.invalid");
-  return url.origin === "https://website.invalid" && !url.pathname.startsWith("//")
-    ? url.pathname + url.search
-    : null;
+  return localPath(new URLSearchParams(search).get("next"));
 }
 
 export type BillingPeriod = "MONTHLY" | "YEARLY";

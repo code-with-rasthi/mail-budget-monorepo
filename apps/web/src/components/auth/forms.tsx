@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
-import { api, ApiError, homeFor, isInvitationPath, safeNext, type Me } from "@/lib/api";
+import { api, ApiError, homeFor, isInvitationPath, type Me } from "@/lib/api";
+import { safeNext } from "@/lib/local-path";
 import { keepsLoginForm } from "@/lib/sign-in-again";
 import {
   AuthHeading,

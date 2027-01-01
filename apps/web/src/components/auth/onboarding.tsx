@@ -1,7 +1,8 @@
 "use client";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
-import { api, ApiError, safeNext, type Me, type MePublication } from "@/lib/api";
+import { api, ApiError, type Me, type MePublication } from "@/lib/api";
+import { safeNext } from "@/lib/local-path";
 import { CATEGORIES, SITE_DOMAIN, slugify } from "@/lib/publication";
 import { replyDefaultNotice } from "@/lib/reply-address";
 import { imageProblem, uploadImage } from "@/lib/upload";
