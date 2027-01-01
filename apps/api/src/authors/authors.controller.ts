@@ -28,6 +28,7 @@ export class AuthorsController {
   constructor(private readonly authors: AuthorsService) {}
 
   @Get()
+  @RequirePermission('publication.read')
   list(
     @CurrentMembership() m: Membership,
     @Query({ schema: listAuthorsQuerySchema }) q: { status?: AuthorStatus },

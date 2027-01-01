@@ -54,8 +54,12 @@ export class MembersController {
     return this.members.update(m, userId, body);
   }
 
-  /** Remove a member, or `DELETE …/members/<your id>` to leave. Rules are in member-rules.ts. */
+  /**
+   * Any active member may leave with their own id. MembersService checks
+   * members.manage for removing someone else.
+   */
   @Delete(':userId')
+  @RequirePermission('publication.read')
   @HttpCode(204)
   async remove(
     @CurrentMembership() m: Membership,

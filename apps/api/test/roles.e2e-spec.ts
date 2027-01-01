@@ -32,6 +32,9 @@ const importBody = {
   mode: 'audience',
   mapping: { email: 0 },
 };
+const suppressionBody = { ...importBody, mode: 'suppression' };
+const commitAudienceBody = { ...importBody, confirmed: true };
+const commitSuppressionBody = { ...suppressionBody, confirmed: true };
 
 /**
  * One request per route. Those with a missing id or an empty body are refused
@@ -70,9 +73,15 @@ const ROUTES: [Level, Method, string, object?][] = [
   ['members', 'patch', `/categories/${NOWHERE}`, { name: 'x' }],
   ['members', 'delete', `/categories/${NOWHERE}`],
   ['everyone', 'get', '/assets'],
+  ['everyone', 'post', '/assets/uploads', {}],
+  ['everyone', 'post', '/assets/not-a-uuid/complete'],
   ['everyone', 'get', '/templates?kind=email'],
   ['everyone', 'post', '/templates', {}],
+  ['everyone', 'get', `/templates/${NOWHERE}`],
+  ['everyone', 'get', `/templates/${NOWHERE}/versions`],
+  ['everyone', 'patch', `/templates/${NOWHERE}`, {}],
   ['everyone', 'put', `/templates/${NOWHERE}/draft`, {}],
+  ['everyone', 'delete', `/templates/${NOWHERE}/draft?revision=1`],
   ['everyone', 'post', `/templates/${NOWHERE}/save`, { revision: 1 }],
   ['members', 'delete', `/templates/${NOWHERE}`],
   ['everyone', 'get', '/email-sections'],
@@ -80,15 +89,20 @@ const ROUTES: [Level, Method, string, object?][] = [
   // Website
   ['everyone', 'get', '/website/article-preview'],
   ['members', 'get', '/website'],
+  ['members', 'post', '/website'],
   ['members', 'get', '/website/versions'],
   ['members', 'get', '/website/pages/:page'],
   ['members', 'get', '/website/parts/header'],
   ['members', 'post', '/website/pages', {}],
+  ['members', 'put', '/website/pages/order', {}],
+  ['members', 'patch', `/website/pages/${NOWHERE}`, {}],
+  ['members', 'delete', `/website/pages/${NOWHERE}`],
   ['members', 'put', '/website/parts/header', {}],
   ['members', 'post', '/website/publish', {}],
   ['members', 'post', '/website/apply-template', {}],
   ['members', 'get', '/website/subscriber-onboarding'],
   ['members', 'put', '/website/subscriber-onboarding', {}],
+  ['members', 'put', '/website/subscriber-onboarding/template', {}],
   // Settings
   ['members', 'patch', '', { nothing: true }],
   ['members', 'put', '/mailing-address', {}],
@@ -97,11 +111,15 @@ const ROUTES: [Level, Method, string, object?][] = [
   ['members', 'get', '/welcome-email'],
   ['members', 'get', '/welcome-email/design'],
   ['members', 'put', '/welcome-email', {}],
+  ['members', 'put', '/welcome-email/design', {}],
+  ['members', 'patch', '/welcome-email', {}],
   // Subscribers, reports and forms
   ['members', 'get', '/subscribers'],
   ['members', 'get', '/subscribers/summary'],
   ['members', 'get', `/subscribers/${NOWHERE}/interests`],
+  ['members', 'post', `/subscribers/${NOWHERE}/unsubscribe-link`],
   ['members', 'get', '/forms'],
+  ['members', 'get', `/forms/${NOWHERE}`],
   ['members', 'get', `/forms/${NOWHERE}/submissions`],
   ['members', 'get', `/forms/${NOWHERE}/submissions/${NOWHERE}`],
   ['members', 'patch', `/forms/${NOWHERE}`, { name: 'x' }],
@@ -114,6 +132,19 @@ const ROUTES: [Level, Method, string, object?][] = [
   ['members', 'get', '/subscriber-transfers/history'],
   ['members', 'post', '/subscriber-transfers/inspect', { csv: importBody.csv }],
   ['members', 'post', '/subscriber-transfers/preview', importBody],
+  ['admins', 'post', '/subscriber-transfers/preview', suppressionBody],
+  [
+    'members',
+    'post',
+    `/subscriber-transfers/${NOWHERE}/commit`,
+    commitAudienceBody,
+  ],
+  [
+    'admins',
+    'post',
+    `/subscriber-transfers/${NOWHERE}/commit`,
+    commitSuppressionBody,
+  ],
   ['admins', 'post', '/subscriber-transfers/export', { format: 'generic', audience: 'eligible' }],
   ['admins', 'post', '/subscriber-transfers/export', { format: 'generic', audience: 'records' }],
   ['members', 'post', `/segments/${NOWHERE}/bulk`, { action: 'tag', tag: 'vip' }],
@@ -123,16 +154,19 @@ const ROUTES: [Level, Method, string, object?][] = [
   // Domains, content import and team
   ['members', 'get', '/sending-domains'],
   ['admins', 'post', '/sending-domains', {}],
+  ['admins', 'patch', `/sending-domains/${NOWHERE}`, {}],
   ['admins', 'post', `/sending-domains/${NOWHERE}/check`],
   ['admins', 'delete', `/sending-domains/${NOWHERE}`],
   ['admins', 'get', '/domains'],
   ['admins', 'post', '/domains', {}],
+  ['admins', 'post', `/domains/${NOWHERE}/check`],
   ['admins', 'get', `/domains/${NOWHERE}/forwarding`],
   ['admins', 'delete', `/domains/${NOWHERE}`],
   ['admins', 'get', '/imports'],
   ['admins', 'post', '/imports', {}],
   ['admins', 'get', '/members'],
   ['admins', 'patch', `/members/${NOWHERE}`, { role: 'WRITER' }],
+  ['admins', 'delete', `/members/${NOWHERE}`],
   ['admins', 'get', '/invitations'],
   ['admins', 'post', '/invitations', {}],
   ['admins', 'delete', `/invitations/${NOWHERE}`],
@@ -326,8 +360,13 @@ describe('What each role can do (e2e)', () => {
   it('lets everyone except the owner leave, and only the owner delete', async () => {
     for (const role of ['ADMIN', 'EDITOR', 'WRITER'] as const)
       await send(role, 'delete', '').expect(403);
+    await send('WRITER', 'delete', `/members/${users.EDITOR.id}`).expect(403);
     for (const role of ['WRITER', 'EDITOR', 'ADMIN'] as const) {
-      await send(role, 'delete', `/members/${users[role].id}`).expect(204);
+      await send(
+        role,
+        'delete',
+        `/members/${users[role].id.toUpperCase()}`,
+      ).expect(204);
       await send(role, 'get', '').expect(404);
     }
     await send('OWNER', 'delete', `/members/${users.OWNER.id}`).expect(409);

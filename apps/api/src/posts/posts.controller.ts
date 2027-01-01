@@ -44,6 +44,7 @@ export class PostsController {
   constructor(private readonly posts: PostsService) {}
 
   @Get()
+  @RequirePermission('publication.read')
   list(
     @CurrentMembership() m: Membership,
     @Query({ schema: listPostsQuerySchema }) query: ListPostsQuery,
@@ -88,6 +89,7 @@ export class PostsController {
   }
 
   @Get(':postId')
+  @RequirePermission('publication.read')
   get(
     @CurrentMembership() m: Membership,
     @Param('postId', { schema: uuidParam }) postId: string,

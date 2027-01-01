@@ -42,6 +42,7 @@ export class SavedEmailSectionsController {
   constructor(private readonly sections: SavedEmailSectionsService) {}
 
   @Get()
+  @RequirePermission('publication.read')
   list(@CurrentMembership() member: Membership) {
     return this.sections.list(member.publicationId);
   }
@@ -77,6 +78,7 @@ export class TemplatesController {
   constructor(private readonly templates: TemplatesService) {}
 
   @Get()
+  @RequirePermission('publication.read')
   list(
     @CurrentMembership() m: Membership,
     @Query({ schema: templateKindQuerySchema }) query: { kind: 'EMAIL' },
@@ -94,6 +96,7 @@ export class TemplatesController {
   }
 
   @Get(':templateId')
+  @RequirePermission('publication.read')
   get(
     @CurrentMembership() m: Membership,
     @Param('templateId', { schema: uuidParam }) id: string,
@@ -102,6 +105,7 @@ export class TemplatesController {
   }
 
   @Get(':templateId/versions')
+  @RequirePermission('publication.read')
   versions(
     @CurrentMembership() m: Membership,
     @Param('templateId', { schema: uuidParam }) id: string,

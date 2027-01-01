@@ -44,10 +44,11 @@ export async function requireMembership(
 }
 
 /**
- * Global guard (runs after AuthGuard). Any route with a `:publicationId` param
- * requires an ACTIVE membership in a live publication; otherwise it answers
- * 404, so nobody can tell whether a publication they can't see exists. Then
- * it checks the route's @RequirePermission (default: 'publication.read').
+ * Global guard (runs after AuthGuard). Any non-@Public route with a
+ * `:publicationId` param must declare @RequirePermission (missing metadata
+ * fails closed), and requires an ACTIVE membership in a live publication with
+ * that permission; otherwise non-members get 404 so nobody can tell whether a
+ * publication they can't see exists.
  */
 @Injectable()
 export class PublicationAccessGuard implements CanActivate {
@@ -64,9 +65,8 @@ export class PublicationAccessGuard implements CanActivate {
     );
     const req = ctx.switchToHttp().getRequest<Request>();
     const raw: unknown = req.params?.publicationId;
-    const publicationId = typeof raw === 'string' ? raw : undefined;
 
-    if (!publicationId) {
+    if (raw === undefined) {
       if (permission)
         throw new Error(
           '@RequirePermission needs a :publicationId route param',
@@ -75,13 +75,18 @@ export class PublicationAccessGuard implements CanActivate {
     }
     if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets))
       return true;
-    if (!req.user || !UUID.test(publicationId)) throw publicationNotFound();
+    if (!permission)
+      throw new Error(
+        `Route ${ctx.getClass().name}.${ctx.getHandler().name} has :publicationId without @RequirePermission`,
+      );
+    if (!req.user || typeof raw !== 'string' || !UUID.test(raw))
+      throw publicationNotFound();
 
     req.membership = await requireMembership(
       this.prisma,
-      publicationId,
+      raw,
       req.user.id,
-      permission ?? 'publication.read',
+      permission,
     );
     return true;
   }

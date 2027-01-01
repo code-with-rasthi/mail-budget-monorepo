@@ -68,6 +68,7 @@ export class PublicationsController {
   }
 
   @Get(':publicationId')
+  @RequirePermission('publication.read')
   get(@CurrentMembership() m: Membership) {
     return this.publications.get(m.publicationId, m.role);
   }
@@ -93,6 +94,7 @@ export class PublicationsController {
 
   @Get(':publicationId/email-settings')
   @Header('Cache-Control', 'private, no-store')
+  @RequirePermission('publication.read')
   getEmailSettings(@CurrentMembership() m: Membership) {
     return this.publications.getEmailSettings(m.publicationId, m.role);
   }

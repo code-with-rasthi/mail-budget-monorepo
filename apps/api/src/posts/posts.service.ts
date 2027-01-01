@@ -622,7 +622,7 @@ export class PostsService {
           'forbidden',
           'Your role in this publication does not allow this',
         );
-      await lockPostRow(tx, postId);
+      await lockPostRow(tx, actor.publicationId, postId);
       return action(tx);
     });
   }

@@ -393,7 +393,7 @@ export class NewslettersService {
     });
     if (!send) throw apiError(404, 'not_found', 'Email not found');
     await this.prisma.$transaction(async (tx) => {
-      if (send.postId) await lockPostRow(tx, send.postId);
+      if (send.postId) await lockPostRow(tx, publicationId, send.postId);
       const waiting = {
         id: sendId,
         status: 'QUEUED' as const,
