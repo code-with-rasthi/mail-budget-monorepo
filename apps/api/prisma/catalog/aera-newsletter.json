@@ -37,11 +37,12 @@
                     "color": "#101010",
                     "background": "transparent",
                     "lineHeight": 1.2,
-                    "padding": 2,
+                    "padding": 0,
                     "gap": 24,
                     "radius": 0,
                     "align": "left",
-                    "fontSize": 34
+                    "fontSize": 34,
+                    "paddingBottom": 12
                   }
                 }
               },
@@ -230,7 +231,7 @@
                   "name": "Lead label",
                   "html": "<p>(01)<br><strong>Lead</strong></p>",
                   "style": {
-                    "color": "#777777",
+                    "color": "#666666",
                     "background": "transparent",
                     "lineHeight": 1.55,
                     "padding": 0,
@@ -273,11 +274,13 @@
                     "color": "#101010",
                     "background": "transparent",
                     "lineHeight": 1.2,
-                    "padding": 2,
+                    "padding": 0,
                     "gap": 24,
                     "radius": 0,
                     "align": "left",
-                    "fontSize": 24
+                    "fontSize": 24,
+                    "paddingBottom": 12,
+                    "paddingTop": 14
                   }
                 }
               },
@@ -375,7 +378,7 @@
                   "name": "Briefly label",
                   "html": "<p>(02)<br><strong>Briefly</strong></p>",
                   "style": {
-                    "color": "#777777",
+                    "color": "#666666",
                     "background": "transparent",
                     "lineHeight": 1.55,
                     "padding": 0,
@@ -557,7 +560,7 @@
                   "name": "Partner label",
                   "html": "<p>(03)<br><strong>Partner</strong></p>",
                   "style": {
-                    "color": "#777777",
+                    "color": "#666666",
                     "background": "transparent",
                     "lineHeight": 1.55,
                     "padding": 0,
@@ -600,11 +603,13 @@
                     "color": "#101010",
                     "background": "transparent",
                     "lineHeight": 1.2,
-                    "padding": 2,
+                    "padding": 0,
                     "gap": 24,
                     "radius": 0,
                     "align": "left",
-                    "fontSize": 24
+                    "fontSize": 24,
+                    "paddingBottom": 12,
+                    "paddingTop": 14
                   }
                 }
               },
@@ -684,7 +689,7 @@
                   "name": "Seen label",
                   "html": "<p>(04)<br><strong>Seen</strong></p>",
                   "style": {
-                    "color": "#777777",
+                    "color": "#666666",
                     "background": "transparent",
                     "lineHeight": 1.55,
                     "padding": 0,
@@ -762,7 +767,8 @@
                           "gap": 24,
                           "radius": 0,
                           "align": "left",
-                          "fontSize": 11
+                          "fontSize": 12,
+                          "paddingTop": 8
                         }
                       }
                     }
@@ -801,7 +807,8 @@
                           "gap": 24,
                           "radius": 0,
                           "align": "left",
-                          "fontSize": 11
+                          "fontSize": 12,
+                          "paddingTop": 8
                         }
                       }
                     }
@@ -840,7 +847,8 @@
                           "gap": 24,
                           "radius": 0,
                           "align": "left",
-                          "fontSize": 11
+                          "fontSize": 12,
+                          "paddingTop": 8
                         }
                       }
                     }
@@ -887,7 +895,7 @@
                   "name": "Using label",
                   "html": "<p>(05)<br><strong>Using</strong></p>",
                   "style": {
-                    "color": "#777777",
+                    "color": "#666666",
                     "background": "transparent",
                     "lineHeight": 1.55,
                     "padding": 0,
@@ -911,11 +919,12 @@
                     "color": "#101010",
                     "background": "transparent",
                     "lineHeight": 1.2,
-                    "padding": 2,
+                    "padding": 0,
                     "gap": 24,
                     "radius": 0,
                     "align": "left",
-                    "fontSize": 24
+                    "fontSize": 24,
+                    "paddingBottom": 12
                   }
                 }
               },
@@ -977,7 +986,7 @@
                   "name": "Before you go label",
                   "html": "<p>(06)<br><strong>Before you go</strong></p>",
                   "style": {
-                    "color": "#777777",
+                    "color": "#666666",
                     "background": "transparent",
                     "lineHeight": 1.55,
                     "padding": 0,
@@ -1001,11 +1010,12 @@
                     "color": "#101010",
                     "background": "transparent",
                     "lineHeight": 1.2,
-                    "padding": 2,
+                    "padding": 0,
                     "gap": 24,
                     "radius": 0,
                     "align": "left",
-                    "fontSize": 24
+                    "fontSize": 24,
+                    "paddingBottom": 12
                   }
                 }
               },
@@ -1035,131 +1045,114 @@
                     "background": "transparent",
                     "lineHeight": 1.55,
                     "padding": 0,
-                    "gap": 8,
+                    "gap": 0,
                     "radius": 0,
                     "align": "left",
-                    "fontSize": 14
+                    "fontSize": 14,
+                    "paddingBottom": 16
                   },
                   "left": [
                     {
-                      "type": "BodyContainer",
+                      "type": "BodyButton",
                       "props": {
                         "id": "aera-email-feedback-pill-1",
                         "name": "First answer",
+                        "label": "First answer",
+                        "href": "",
                         "style": {
                           "color": "#414141",
-                          "background": "#FFFFFF",
+                          "background": "transparent",
                           "lineHeight": 1.55,
-                          "padding": 8,
+                          "padding": 0,
                           "gap": 24,
-                          "radius": 24,
-                          "align": "left",
+                          "radius": 0,
+                          "align": "center",
                           "fontSize": 14,
-                          "borderWidth": 1,
-                          "borderColor": "#D8D8D8"
-                        },
-                        "content": [
-                          {
-                            "type": "BodyText",
-                            "props": {
-                              "id": "aera-email-feedback-choice-1",
-                              "name": "First answer",
-                              "html": "First answer",
-                              "style": {
-                                "color": "#101010",
-                                "background": "transparent",
-                                "lineHeight": 1.55,
-                                "padding": 0,
-                                "gap": 24,
-                                "radius": 0,
-                                "align": "center",
-                                "fontSize": 12
-                              }
-                            }
+                          "paddingLeft": 4,
+                          "paddingRight": 4,
+                          "button": {
+                            "widthMode": "Fill",
+                            "background": "#FFFFFF",
+                            "color": "#101010",
+                            "borderWidth": 1,
+                            "borderColor": "#D8D8D8",
+                            "fontSize": 12,
+                            "lineHeight": 1.55,
+                            "weight": "Regular",
+                            "radius": 24,
+                            "padding": 8
                           }
-                        ]
+                        }
                       }
                     }
                   ],
                   "right": [
                     {
-                      "type": "BodyContainer",
+                      "type": "BodyButton",
                       "props": {
                         "id": "aera-email-feedback-pill-2",
                         "name": "Second answer",
+                        "label": "Second answer",
+                        "href": "",
                         "style": {
                           "color": "#414141",
-                          "background": "#FFFFFF",
+                          "background": "transparent",
                           "lineHeight": 1.55,
-                          "padding": 8,
+                          "padding": 0,
                           "gap": 24,
-                          "radius": 24,
-                          "align": "left",
+                          "radius": 0,
+                          "align": "center",
                           "fontSize": 14,
-                          "borderWidth": 1,
-                          "borderColor": "#D8D8D8"
-                        },
-                        "content": [
-                          {
-                            "type": "BodyText",
-                            "props": {
-                              "id": "aera-email-feedback-choice-2",
-                              "name": "Second answer",
-                              "html": "Second answer",
-                              "style": {
-                                "color": "#101010",
-                                "background": "transparent",
-                                "lineHeight": 1.55,
-                                "padding": 0,
-                                "gap": 24,
-                                "radius": 0,
-                                "align": "center",
-                                "fontSize": 12
-                              }
-                            }
+                          "paddingLeft": 4,
+                          "paddingRight": 4,
+                          "button": {
+                            "widthMode": "Fill",
+                            "background": "#FFFFFF",
+                            "color": "#101010",
+                            "borderWidth": 1,
+                            "borderColor": "#D8D8D8",
+                            "fontSize": 12,
+                            "lineHeight": 1.55,
+                            "weight": "Regular",
+                            "radius": 24,
+                            "padding": 8
                           }
-                        ]
+                        }
                       }
                     }
                   ],
                   "third": [
                     {
-                      "type": "BodyContainer",
+                      "type": "BodyButton",
                       "props": {
                         "id": "aera-email-feedback-pill-3",
                         "name": "Third answer",
+                        "label": "Third answer",
+                        "href": "",
                         "style": {
                           "color": "#414141",
-                          "background": "#FFFFFF",
+                          "background": "transparent",
                           "lineHeight": 1.55,
-                          "padding": 8,
+                          "padding": 0,
                           "gap": 24,
-                          "radius": 24,
-                          "align": "left",
+                          "radius": 0,
+                          "align": "center",
                           "fontSize": 14,
-                          "borderWidth": 1,
-                          "borderColor": "#D8D8D8"
-                        },
-                        "content": [
-                          {
-                            "type": "BodyText",
-                            "props": {
-                              "id": "aera-email-feedback-choice-3",
-                              "name": "Third answer",
-                              "html": "Third answer",
-                              "style": {
-                                "color": "#101010",
-                                "background": "transparent",
-                                "lineHeight": 1.55,
-                                "padding": 0,
-                                "gap": 24,
-                                "radius": 0,
-                                "align": "center",
-                                "fontSize": 12
-                              }
-                            }
+                          "paddingLeft": 4,
+                          "paddingRight": 4,
+                          "button": {
+                            "widthMode": "Fill",
+                            "background": "#FFFFFF",
+                            "color": "#101010",
+                            "borderWidth": 1,
+                            "borderColor": "#D8D8D8",
+                            "fontSize": 12,
+                            "lineHeight": 1.55,
+                            "weight": "Regular",
+                            "radius": 24,
+                            "padding": 8
                           }
-                        ]
+                        }
                       }
                     }
                   ]
@@ -1170,7 +1163,7 @@
                 "props": {
                   "id": "aera-email-sign-off",
                   "name": "Sign-off",
-                  "html": "<p>Ask readers to reply with one of the answers above. Then add a line about your next edition.</p><p>Write your sign-off here,<br><strong>Your name</strong></p>",
+                  "html": "<p>Ask readers to choose an answer above, and link each button to a form or an email address. Then add a line about your next edition.</p><p>Write your sign-off here,<br><strong>Your name</strong></p>",
                   "style": {
                     "color": "#414141",
                     "background": "transparent",
@@ -1309,7 +1302,7 @@
                           "font": "Arial",
                           "weight": "Regular",
                           "color": "#FFFFFF",
-                          "fontSize": 11,
+                          "fontSize": 12,
                           "fontUnit": "Px",
                           "letterSpacing": 0,
                           "lineHeight": 1.6,
@@ -1740,5 +1733,5 @@
       ]
     }
   },
-  "version": 4
+  "version": 5
 }

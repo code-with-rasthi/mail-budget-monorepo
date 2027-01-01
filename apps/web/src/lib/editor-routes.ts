@@ -19,9 +19,11 @@ export function isEditorId(value: string | null): value is string {
   return value !== null && UUID.test(value);
 }
 
-export function publicationEditorHref(publicationId: string, pageId?: string) {
+/** `goTo` is a block for the editor to open at (a SampleTarget). */
+export function publicationEditorHref(publicationId: string, pageId?: string, goTo?: string) {
   const query = new URLSearchParams({ publication: publicationId });
   if (pageId) query.set("page", pageId);
+  if (goTo) query.set("goto", goTo);
   return "/editor?" + query;
 }
 
@@ -33,6 +35,11 @@ export function welcomeEmailEditorHref(publicationId: string, starter?: string) 
   const query = new URLSearchParams({ publication: publicationId, welcome: "1" });
   if (starter) query.set("starter", starter);
   return "/content?" + query;
+}
+
+/** The email builder, on one email of an automation. */
+export function automationEmailHref(publicationId: string, automationId: string, stepId: string) {
+  return "/content?" + new URLSearchParams({ publication: publicationId, automation: automationId, step: stepId });
 }
 
 export function publicationWebsiteHref(publicationId: string) {

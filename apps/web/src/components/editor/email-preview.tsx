@@ -5,13 +5,14 @@ import type { NewsletterData } from "@/puck/newsletter/model";
 import type { EmailFooterPublication } from "@/puck/newsletter/footer";
 import { renderNewsletter } from "@/puck/newsletter/render";
 import { withHiddenScrollbars } from "@/lib/preview-scrollbars";
+import { DialogClose, useOpenDialog } from "./editor-dialog";
 import { EditorIcon } from "./editor-icon";
 import styles from "./editor-shell.module.css";
 import previewStyles from "./email-preview.module.css";
 import { emailPreviewDocument, type EmailPreviewTheme } from "./email-preview-theme";
 import type { ArticleDocument, BodyData } from "@/content/model";
 import { welcomePersonalization } from "@/content/welcome-email";
-import { articlePreviewRecord } from "@/content/fixtures";
+import { articlePreviewRecord } from "@/content/article-record";
 import { useContentLibrary } from "@/content/store";
 import { FIRST_NAME_SAMPLE, postHasFirstName } from "@/puck/shared/first-name";
 
@@ -32,6 +33,7 @@ export function EmailPreview({
   article,
   templatePreview,
   publication,
+  linkUrl,
   welcomeBody,
   onArticleChange,
   onFixHeader,
@@ -43,6 +45,8 @@ export function EmailPreview({
   article?: ArticleDocument;
   templatePreview?: boolean;
   publication?: EmailFooterPublication;
+  /** The page short links start from, as in the sent email. */
+  linkUrl?: string;
   welcomeBody?: BodyData;
   onArticleChange?: (id: string) => void;
   onFixHeader?: () => void;
@@ -60,32 +64,24 @@ export function EmailPreview({
   const baseUrl = typeof window === "undefined" ? undefined : window.location.origin;
   const result = useMemo(
     () => renderNewsletter(data, {
-      article: selectedArticle, templatePreview, body: welcomeBody, baseUrl, publication, allowLocalImages: true,
+      article: selectedArticle, templatePreview, body: welcomeBody, baseUrl, linkUrl, publication, allowLocalImages: true,
       personalize: welcomeBody ? welcomePersonalization("Sara") : undefined,
     }),
-    [data, selectedArticle, templatePreview, welcomeBody, baseUrl, publication],
+    [data, selectedArticle, templatePreview, welcomeBody, baseUrl, linkUrl, publication],
   );
   const shared = data.content.some((node) => node.type === "EmailArticleBody");
   const preview = useMemo(() => {
     const html = showFirstNameSample && postHasFirstName(selectedArticle?.body, data)
       ? renderNewsletter(data, {
-          article: selectedArticle, templatePreview, baseUrl, publication, allowLocalImages: true, firstName: FIRST_NAME_SAMPLE,
+          article: selectedArticle, templatePreview, baseUrl, linkUrl, publication, allowLocalImages: true, firstName: FIRST_NAME_SAMPLE,
         }).html
       : result.html;
     return emailPreviewDocument(html, theme);
-  }, [baseUrl, data, publication, result.html, selectedArticle, showFirstNameSample, templatePreview, theme]);
+  }, [baseUrl, data, linkUrl, publication, result.html, selectedArticle, showFirstNameSample, templatePreview, theme]);
   const subject = result.subject || "Untitled email";
   const sender = publication?.name.trim() || "Your publication";
-  useEffect(() => {
-    const previous = document.activeElement;
-    const element = dialog.current!;
-    element.showModal();
-    closeButton.current?.focus();
-    return () => {
-      element.close();
-      if (previous instanceof HTMLElement) previous.focus();
-    };
-  }, []);
+  useOpenDialog(dialog);
+  useEffect(() => closeButton.current?.focus(), []);
   return (
     <dialog
       ref={dialog}
@@ -96,12 +92,12 @@ export function EmailPreview({
         onClose();
       }}
     >
-      <header className={onSendTest ? `${styles.previewHeader} ${previewStyles.sendHeader}` : styles.previewHeader}>
+      <header className={styles.previewHeader}>
         <div>
-          <h2 id="email-preview-title">Email preview</h2>
+          <h2 id="email-preview-title" className={styles.dialogTitle}>Email preview</h2>
           <p>{subject}</p>
         </div>
-        <div className={onSendTest ? `${styles.previewHeaderActions} ${previewStyles.sendHeaderActions}` : styles.previewHeaderActions}>
+        <div className={styles.previewHeaderActions}>
           {shared && selectedArticle && onArticleChange && records.length > 0 && (
             <select
               aria-label="Preview article"
@@ -125,16 +121,8 @@ export function EmailPreview({
           >
             Download HTML
           </button>
-          <button
-            type="button"
-            ref={closeButton}
-            aria-label="Close email preview"
-            className={styles.closePreview}
-            onClick={onClose}
-          >
-            ×
-          </button>
         </div>
+        <DialogClose ref={closeButton} label="Close email preview" onClick={onClose} />
       </header>
       <div className={styles.previewTabs}>
         <div role="tablist" aria-label="Email preview view">

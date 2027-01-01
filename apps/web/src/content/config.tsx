@@ -8,9 +8,10 @@ import type { Config, Fields } from "@puckeditor/core";
 import type { BodyHeadingLevel, BodyProps, BodyStyle } from "./model";
 import { BODY_FONTS, BODY_TYPES, bodyHeadingLevel, defaultBodyHeadingStyle, defaultBodyStyle } from "./model";
 import { HEADING_LEVEL_OPTIONS } from "../puck/shared/heading-levels";
-import { bodyButtonColors, bodyFont, linearBackground, contentUrl, contentImageUrl, normalizedBodyStyle, normalizedBodyDividerStyle, renderBodyVideo } from "./render";
+import { bodyButtonCss, bodyButtonFont, bodyButtonStyle, bodyFont, linearBackground, contentUrl, contentImageUrl, normalizedBodyStyle, normalizedBodyDividerStyle, renderBodyVideo } from "./render";
 import { DividerRule } from "../components/editor/divider-rule";
 import { paddingStyles } from "../puck/shared/padding";
+import { NEW_EMAIL_BUTTON } from "../puck/shared/button-presets";
 import { EditorImage } from "../components/editor/editor-image";
 import { DEFAULT_EMAIL_IMAGE } from "../puck/newsletter/render";
 import styles from "./content.module.css";
@@ -70,16 +71,14 @@ const styleField: Extract<Fields<{ style: BodyStyle }>["style"], { type: "object
       { label: "Regular", value: "normal" }, { label: "Italic", value: "italic" },
     ] },
     lineHeight: { type: "number", label: "Line height", min: 1, max: 3, step: 0.1 },
-    color: puckColorField("Text colour"),
-    background: puckColorField("Background colour", true),
-    buttonFill: puckColorField("Button fill"),
-    buttonTextColor: puckColorField("Button text color"),
-    gradientTo: puckColorField("Gradient end colour"),
+    color: puckColorField("Text color"),
+    background: puckColorField("Background color", true),
+    gradientTo: puckColorField("Gradient end color"),
     gradientAngle: { type: "number", label: "Angle", min: 0, max: 360 },
     borderColor: puckColorField("Border color"),
     borderWidth: { type: "number", label: "Border width", min: 0, max: 8 },
     padding: { type: "number", label: "Padding (px)", min: 0, max: 80 },
-    radius: { type: "number", label: "Radius (px)", min: 0, max: 40 },
+    radius: { type: "number", label: "Corners (px)", min: 0, max: 40 },
     gap: { type: "number", label: "Column gap (px)", min: 0, max: 60 },
     align: {
       type: "select",
@@ -268,25 +267,26 @@ export const bodyConfig: Config<BodyProps> = {
       label: "Button",
       fields: {
         ...common,
-        style: appearance(["padding", "background", "buttonFill", "buttonTextColor", "radius", "fontSize", "lineHeight", "align"]),
+        style: appearance(["padding", "background", "align"]),
         label: { type: "text" },
         href: { type: "custom", label: "Link", render: ({ value, onChange, readOnly }) =>
           <LinkPicker label="Link" disabled={readOnly} value={{ href: value }} onSave={({ href }) => onChange(href)} /> },
       },
       defaultProps: {
         name: "Button",
-        style: { ...defaultBodyStyle },
+        style: { ...defaultBodyStyle, button: { ...NEW_EMAIL_BUTTON } },
         label: "Read more",
-        href: "https://example.com",
+        href: "",
       },
       render: function BodyButton({ style, label, href, puck }) {
         const surface = useBodyStyle(style);
+        const button = resolvePalettePaint(bodyButtonStyle({ style, label, href }), surface.appearance);
         return <div style={surface.css}>
           <a
             href={contentUrl(href, { web: true }) ?? "#"}
             onClick={puck.isEditing ? (event) => event.preventDefault() : undefined}
             className={styles.bodyButton}
-            style={resolvePalettePaint(bodyButtonColors(style), surface.appearance)}
+            style={bodyButtonCss(button, bodyButtonFont(button, "inherit", true))}
           >
             {label}
           </a>

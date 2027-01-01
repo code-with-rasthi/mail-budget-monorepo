@@ -9,6 +9,7 @@ import { welcomeEmailEditorHref } from "@/lib/editor-routes";
 import { canEditPublication } from "@/dashboard/account";
 import type { Publication } from "@/dashboard/model";
 import { api } from "@/lib/api";
+import { siteUrl } from "@/lib/publication";
 import { EmailTemplateThumbnail } from "./email-template-thumbnail";
 import { Button, Panel } from "./ui";
 import { SettingsToggle } from "./settings-toggle";
@@ -152,6 +153,7 @@ export function WelcomeEmailSettings({ publication }: { publication: Publication
         data={preview.email}
         welcomeBody={preview.body}
         publication={{ name, logoUrl, mailingAddress }}
+        linkUrl={siteUrl(publication.slug)}
         onClose={() => setPreview(undefined)}
       />
     )}

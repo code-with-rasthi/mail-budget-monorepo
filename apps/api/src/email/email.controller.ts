@@ -166,6 +166,7 @@ export class EmailSendsController {
 }
 
 @Controller('publications/:publicationId/posts/:postId/test-email')
+@UseFilters(MissingTableFilter)
 export class TestEmailController {
   constructor(private readonly newsletters: NewslettersService) {}
 

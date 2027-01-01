@@ -23,7 +23,7 @@ export function BorderWidthControl({
         <span>Border width</span>
         <span className={styles.paddingUnit}>px</span>
       </div>
-      <div className={styles.paddingInputs + " " + styles.borderInputs}>
+      <div className={styles.spacingDiagram}>
         {BORDER_WIDTH_FIELDS.map(([side, key]) => {
           const inherited =
             responsiveDevice && own[key] === undefined && own.borderWidth === undefined;
@@ -35,6 +35,7 @@ export function BorderWidthControl({
                 max={12}
                 step="any"
                 aria-label={side + " border width"}
+                data-inherited={inherited || undefined}
                 value={inherited ? "" : widths[key]}
                 placeholder={inherited ? String(widths[key]) : undefined}
                 title={
@@ -52,10 +53,10 @@ export function BorderWidthControl({
                   }
                 }}
               />
-              <span>{side}</span>
             </label>
           );
         })}
+        <span className={styles.spacingDiagramContent}>Content</span>
       </div>
     </fieldset>
   );

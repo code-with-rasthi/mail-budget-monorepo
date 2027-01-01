@@ -72,11 +72,11 @@ export function PageSettingsInspector({
           <InspectorGroup title="Page">
             <div className={controlStyles.row}>
               <span>Background</span>
-              <ColorPicker label="Page background colour" value={background} palette={appearance} scope="site"
+              <ColorPicker label="Page background color" value={background} palette={appearance} scope="site"
                 onChange={(background) => onChange({ background })}
                 triggerButton={{
                   className: pageStyles.backgroundButton,
-                  "aria-label": "Page background colour picker",
+                  "aria-label": "Page background color picker",
                   children: <>
                     <span className={pageStyles.backgroundSwatch} style={{ backgroundColor: displayedBackground }} />
                     <span>{backgroundLabel}</span>

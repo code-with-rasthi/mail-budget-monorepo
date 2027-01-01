@@ -6,10 +6,11 @@ import { ButtonHoverControl, SignupIconToggle } from "@/components/editor/button
 import { ColorMenuField } from "@/components/editor/color-picker";
 import { FontField } from "@/components/editor/font-picker";
 import { InspectorSection } from "@/components/editor/inspector-section";
+import { PaddingControl } from "@/components/editor/padding-control";
 import { Numeric, SelectField } from "@/components/editor/style-inspector";
 import shell from "@/components/editor/editor-shell.module.css";
 import { FormFieldsEditor, FormStepsEditor } from "./form-fields-editor";
-import { normalizeFormTheme, type FormTheme } from "./builder-model";
+import { formButtonPadding, normalizeFormTheme, type FormTheme } from "./builder-model";
 import { normalizeSubscribeTheme, type SubscribeTheme } from "./widget-style";
 import {
   FormChipControls,
@@ -311,6 +312,7 @@ function GeneralFormSettings({
 }) {
   const multiStep = props.formMode === "multi-step";
   const theme = normalizeFormTheme(props.theme);
+  const buttonSides = formButtonPadding(theme);
   const setTheme = (patch: Partial<FormTheme>) => onChange({ theme: { ...props.theme, ...patch } });
   return (
     <>
@@ -388,13 +390,10 @@ function GeneralFormSettings({
               unit="px"
               onChange={(buttonRadius) => setTheme({ buttonRadius })}
             />
-            <Numeric
-              label="Padding"
-              value={theme.buttonPadding}
-              min={4}
-              max={40}
-              unit="px"
-              onChange={(buttonPadding) => setTheme({ buttonPadding })}
+            <PaddingControl
+              value={buttonSides}
+              pixelsOnly
+              onChange={(patch) => setTheme({ buttonSides: { ...buttonSides, ...patch } })}
             />
             <SelectField
               label="Width"
@@ -406,7 +405,7 @@ function GeneralFormSettings({
               onChange={(value) => setTheme({ buttonWidth: value === "full" ? "full" : "auto" })}
             />
             <SelectField
-              label="Align"
+              label="Alignment"
               value={theme.buttonAlign}
               options={[
                 { value: "left", label: "Left" },

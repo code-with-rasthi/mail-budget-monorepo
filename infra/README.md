@@ -188,6 +188,25 @@ keys is missing from the secret, the new version can't start and the deploy roll
 Before real payments, test subscriptions and connected accounts must be cleared from the database,
 because they don't exist in Stripe's live mode.
 
+## Automations
+
+Four settings in `cdk.json`, all `false` until launch. Each needs a deploy, and applies to every
+publication. Check the "Rollout" steps in [backend.md](../docs/backend.md) before changing one.
+
+| Setting | `true` means | Variable |
+| --- | --- | --- |
+| `automationsAdmissionEnabled` | Owners can turn automations on, and readers enter them | `AUTOMATIONS_ADMISSION_ENABLED` |
+| `automationsDispatchEnabled` | Automations send emails | `AUTOMATIONS_DISPATCH_ENABLED` |
+| `automationsScreensEnabled` | The dashboard shows the Automations screens | `NEXT_PUBLIC_AUTOMATIONS=api`, when the web image is built |
+| `automationsFormConfirmationEnabled` | A form can start an automation, after the reader confirms by email | `AUTOMATIONS_FORM_CONFIRMATION_ENABLED` |
+
+Turn on admission and dispatch together, and the form setting last. The screens can come in an earlier
+deploy, to send test emails first: until both are on, nobody can turn an automation on. The address of the confirmation page
+(`AUTOMATIONS_FORM_CONFIRMATION_URL`) follows `domain` by itself.
+
+To stop all automation emails in an emergency, set `automationsDispatchEnabled` to `false` and deploy.
+Emails then wait, and go out when it is on again.
+
 ## Every later deploy
 
 ```bash

@@ -123,6 +123,111 @@ enum WelcomeEmailStatus {
   CANCELED // unsubscribed, switched off or publication deleted before it was sent
 }
 
+enum AutomationState {
+  DRAFT // never turned on
+  ON
+  OFF
+}
+
+enum AutomationSignalStatus {
+  PENDING
+  ADMITTED
+  SKIPPED
+  FAILED
+}
+
+enum AutomationBatchKind {
+  BACKFILL_30D
+  MANUAL_ADD
+}
+
+enum AutomationBatchStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  CANCELED
+  FAILED
+}
+
+enum AutomationBatchMemberStatus {
+  PENDING
+  ENROLLED
+  SKIPPED
+  FAILED
+}
+
+enum AutomationEnrollmentStatus {
+  RUNNING
+  COMPLETED
+  EXITED
+  REMOVED
+  FAILED
+}
+
+enum AutomationEnrollmentEntryKind {
+  SIGNAL
+  BACKFILL_30D
+  MANUAL_ADD
+}
+
+enum AutomationStepExecutionState {
+  WAITING
+  HELD
+  COMPLETED
+  CANCELED
+  FAILED
+}
+
+enum AutomationDeliveryState {
+  QUEUED
+  SENDING // handed to the provider, or about to be; never sent again from here
+  ACCEPTED
+  FAILED // certainly not sent
+  CANCELED // the run ended first
+  UNKNOWN // may have been sent
+}
+
+enum AutomationFormEventStatus {
+  PENDING
+  PROCESSED
+  EXPIRED
+}
+
+enum AutomationFormProofStatus {
+  QUEUED // waiting for the verification notice worker to dispatch
+  SENDING // handed to the mail provider; never resent from here if unclear
+  SENT // accepted by the provider; awaiting explicit confirmation
+  CONSUMED // confirmed once and converted into FORM_SUBMITTED signal(s)
+  INVALIDATED // form/fields/generation/consent changed, throttled or expired
+  FAILED // certainly not sent after retries, or unclear/interrupted send
+}
+
+enum AutomationFormThrottleKind {
+  IP_EVENT // charged for every opted-in event (matched or not)
+  PUB_NOTICE // charged when a verification notice is queued for a publication
+  ADDR_NOTICE // charged when a verification notice is queued for an address
+  ADDR_SENT // charged when a verification notice is handed to the mail provider
+}
+
+enum AutomationTestTiming {
+  NOW // skips the waits
+  REAL_WAITS
+}
+
+enum AutomationUndoOperation {
+  TURN_OFF_FINISH
+  TURN_OFF_STOP
+  DELETE
+  PUBLISH_CHANGES
+}
+
+enum AutomationUndoStatus {
+  ACTIVE
+  USED
+  EXPIRED
+  INVALIDATED
+}
+
 enum EmailEventType {
   DELIVERED
   OPENED
@@ -351,6 +456,11 @@ model Publication {
   readerCheckouts ReaderCheckout[]
   readerSubscriptions ReaderSubscription[]
   readerPayments  ReaderPayment[]
+  automations     Automation[]
+  automationCommands AutomationCommand[]
+  automationEnrollments AutomationEnrollment[]
+  automationFormEvents AutomationFormEvent[]
+  automationFormProofs AutomationFormProof[]
 
   @@map("publications")
 }
@@ -366,6 +476,7 @@ model PublicationMember {
 
   publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
   user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  automationTestRuns AutomationTestRun[]
 
   @@id([publicationId, userId])
   @@index([userId])
@@ -476,6 +587,7 @@ model EmailSettings {
   defaultTemplateId String?  @map("default_template_id") @db.Uuid
   trackOpens        Boolean  @default(true) @map("track_opens")
   trackClicks       Boolean  @default(true) @map("track_clicks")
+  opensTrackedSince DateTime? @map("opens_tracked_since") @db.Timestamptz(3) // when it was last turned on again
   showReadOnline    Boolean  @default(true) @map("show_read_online")
   paywallPreview    Boolean  @default(false) @map("paywall_preview")
   welcomeEmailEnabled Boolean @default(false) @map("welcome_email_enabled")
@@ -709,10 +821,13 @@ model Form {
   publication    Publication      @relation(fields: [publicationId], references: [id], onDelete: Cascade)
   website        Website          @relation(fields: [websiteId], references: [id], onDelete: Cascade)
   page           WebsitePage?     @relation(fields: [pageId], references: [id], onDelete: SetNull)
-  currentVersion FormVersion?     @relation("FormCurrentVersion", fields: [currentVersionId], references: [id], onDelete: SetNull)
-  versions       FormVersion[]    @relation("FormVersions")
+  currentVersion FormVersion?          @relation("FormCurrentVersion", fields: [currentVersionId], references: [id], onDelete: SetNull)
+  versions       FormVersion[]         @relation("FormVersions")
   submissions    FormSubmission[]
+  formEvents     AutomationFormEvent[]
+  formProofs     AutomationFormProof[]
 
+  @@unique([publicationId, id])
   @@unique([pageId, blockId])
   @@index([publicationId, isLive])
   @@map("forms")
@@ -726,10 +841,13 @@ model FormVersion {
   definition Json
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  form        Form             @relation("FormVersions", fields: [formId], references: [id], onDelete: Cascade)
-  currentFor  Form?            @relation("FormCurrentVersion")
+  form        Form                  @relation("FormVersions", fields: [formId], references: [id], onDelete: Cascade)
+  currentFor  Form?                 @relation("FormCurrentVersion")
   submissions FormSubmission[]
+  formEvents  AutomationFormEvent[]
+  formProofs  AutomationFormProof[]
 
+  @@unique([formId, id])
   @@unique([formId, version])
   @@map("form_versions")
 }
@@ -746,12 +864,15 @@ model FormSubmission {
   userAgent      String?  @map("user_agent")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
-  form        Form        @relation(fields: [formId], references: [id], onDelete: Cascade)
-  formVersion FormVersion @relation(fields: [formVersionId], references: [id], onDelete: NoAction)
+  publication   Publication           @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  form          Form                  @relation(fields: [formId], references: [id], onDelete: Cascade)
+  formVersion   FormVersion           @relation(fields: [formVersionId], references: [id], onDelete: NoAction)
   emailCheck    FormEmailCheck?
   notifications FormNotification[]
+  formEvents    AutomationFormEvent[]
+  formProofs    AutomationFormProof[]
 
+  @@unique([publicationId, id])
   @@unique([formId, idempotencyKey])
   @@index([formId, createdAt])
   @@index([publicationId, createdAt])
@@ -1028,11 +1149,13 @@ model Subscriber {
   region             String?
   city               String?
   metadata           Json?
-  subscribedAt       DateTime         @default(now()) @map("subscribed_at") @db.Timestamptz(3)
-  confirmedAt        DateTime?        @map("confirmed_at") @db.Timestamptz(3) // double opt-in
-  unsubscribedAt     DateTime?        @map("unsubscribed_at") @db.Timestamptz(3)
-  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  subscribedAt           DateTime         @default(now()) @map("subscribed_at") @db.Timestamptz(3)
+  confirmedAt            DateTime?        @map("confirmed_at") @db.Timestamptz(3) // double opt-in
+  unsubscribedAt         DateTime?        @map("unsubscribed_at") @db.Timestamptz(3)
+  automationConsentEpoch Int              @default(0) @map("automation_consent_epoch")
+  automationConsentSince DateTime?        @map("automation_consent_since") @db.Timestamptz(3) // when they last became active again
+  createdAt              DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   publication          Publication               @relation(fields: [publicationId], references: [id], onDelete: Cascade)
   emailEvents          EmailEvent[]
@@ -1045,12 +1168,20 @@ model Subscriber {
   checkouts            ReaderCheckout[]
   subscriptions        ReaderSubscription[]
   signInLinks          ReaderSignInLink[]
-  sessions             ReaderSession[]
+  sessions               ReaderSession[]
+  automationSignals      AutomationSignal[]
+  automationBatchMembers AutomationBatchMember[]
+  automationEnrollments  AutomationEnrollment[]
+  automationDeliveries   AutomationDelivery[]
+  automationSelections   AutomationReaderSelection[]
+  automationFormProofs   AutomationFormProof[]
+  automationEngagements  AutomationEngagement[]
 
   @@unique([publicationId, email])
   @@unique([publicationId, id])
   @@index([publicationId, status, tier])
   @@index([publicationId, subscribedAt])
+  @@index([publicationId, source, createdAt])
   @@index([publicationId, countryCode])
   @@map("subscribers")
 }
@@ -1132,6 +1263,7 @@ model Segment {
   publication Publication               @relation(fields: [publicationId], references: [id], onDelete: Cascade)
   members     SegmentMember[]
   changes     SegmentMembershipChange[]
+  automationSelections AutomationReaderSelection[]
 
   @@unique([publicationId, id])
   @@unique([publicationId, systemKey])
@@ -1620,6 +1752,7 @@ model ReaderSubscription {
   endedAt              DateTime?                @map("ended_at") @db.Timestamptz(3)
   checkedAt            DateTime                 @map("checked_at") @db.Timestamptz(3) // when Stripe was asked; older answers never replace newer ones
   paymentsCheckedAt    DateTime?                @map("payments_checked_at") @db.Timestamptz(3) // when Stripe was asked for invoices; gates stale answers
+  transitionSeq        Int                      @default(0) @map("transition_seq") // increments on each saved sync; keys STARTS_PAYING/STOPS_PAYING transitions
   nextCheckAt          DateTime?                @default(now()) @map("next_check_at") @db.Timestamptz(3) // when the daily job next checks Stripe; null once long ended or disconnected
   createdAt            DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -1661,9 +1794,10 @@ model ReaderPayment {
   periodEnd       DateTime?           @map("period_end") @db.Timestamptz(3)
   attemptCount    Int                 @map("attempt_count")
   nextAttemptAt   DateTime?           @map("next_attempt_at") @db.Timestamptz(3)
-  invoicedAt      DateTime            @map("invoiced_at") @db.Timestamptz(3)
-  paidAt          DateTime?           @map("paid_at") @db.Timestamptz(3)
-  checkedAt       DateTime            @map("checked_at") @db.Timestamptz(3) // when Stripe was asked; older answers never replace newer ones
+  invoicedAt       DateTime            @map("invoiced_at") @db.Timestamptz(3)
+  paidAt           DateTime?           @map("paid_at") @db.Timestamptz(3)
+  paymentProblemAt DateTime?           @map("payment_problem_at") @db.Timestamptz(3) // when this invoice first qualified as a failed-card payment problem
+  checkedAt        DateTime            @map("checked_at") @db.Timestamptz(3) // when Stripe was asked; older answers never replace newer ones
   createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -1673,4 +1807,758 @@ model ReaderPayment {
   @@index([publicationId, invoicedAt])
   @@index([subscriptionId, invoicedAt])
   @@map("reader_payments")
+}
+
+// ─── Automations ─────────────────────────────────────────────────────────────
+
+/// An email workflow. `draftGraph` is the editable graph; it points at email revisions by id.
+model Automation {
+  id               String          @id @default(uuid(7)) @db.Uuid
+  publicationId    String          @map("publication_id") @db.Uuid
+  name             String          @db.VarChar(120)
+  state            AutomationState @default(DRAFT)
+  revision         Int             @default(1) // optimistic lock: +1 on every change
+  draftGraph       Json            @map("draft_graph")
+  liveVersionId    String?         @map("live_version_id") @db.Uuid
+  firstActivatedAt DateTime?       @map("first_activated_at") @db.Timestamptz(3) // null = never published
+  lastActivatedAt  DateTime?       @map("last_activated_at") @db.Timestamptz(3)
+  offReason        String?         @map("off_reason") @db.VarChar(64)
+  drainMode        String?         @map("drain_mode") @db.VarChar(20)
+  lastFormId       String?         @map("last_form_id") @db.Uuid // retained when a trigger form is removed/deleted
+  lastFormName     String?         @map("last_form_name") @db.VarChar(120)
+  createdById      String?         @map("created_by_id") @db.Uuid // audit only, no FK
+  updatedById      String?         @map("updated_by_id") @db.Uuid // audit only, no FK
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt        DateTime?       @map("deleted_at") @db.Timestamptz(3)
+
+  publication           Publication                      @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  emailRevisions        AutomationEmailRevision[]
+  versions              AutomationVersion[]              @relation("AutomationVersions")
+  liveVersion           AutomationVersion?               @relation("AutomationLiveVersion", fields: [publicationId, id, liveVersionId], references: [publicationId, automationId, id], onDelete: NoAction, onUpdate: NoAction, map: "automations_live_version_fkey")
+  activationGenerations AutomationActivationGeneration[]
+  signals               AutomationSignal[]
+  batches               AutomationBatch[]
+  enrollments           AutomationEnrollment[]
+  confirmations         AutomationConfirmation[]
+  readerSelections      AutomationReaderSelection[]
+  formProofTargets      AutomationFormProofTarget[]
+  undos                 AutomationUndo[]
+  testRuns              AutomationTestRun[]
+
+  @@unique([publicationId, id])
+  @@unique([publicationId, id, liveVersionId])
+  @@index([publicationId, deletedAt, updatedAt, id])
+  @@map("automations")
+}
+
+/// An immutable published snapshot of an automation. A trigger refuses changes to it.
+model AutomationVersion {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  publicationId      String   @map("publication_id") @db.Uuid
+  automationId       String   @map("automation_id") @db.Uuid
+  number             Int // 1, 2, 3 ... monotonic per automation
+  schemaVersion      Int      @map("schema_version")
+  sourceRevision     Int      @map("source_revision") // draft revision this version was published from
+  graph              Json // frozen workflow graph
+  emailRevisionIds   String[] @default([]) @map("email_revision_ids") @db.Uuid
+  triggerType        String   @map("trigger_type") @db.VarChar(40)
+  triggerResourceId  String?  @map("trigger_resource_id") @db.Uuid
+  activationMetadata Json?    @map("activation_metadata")
+  inheritedWelcomePolicy Boolean @default(false) @map("inherited_welcome_policy")
+  publishedById      String?  @map("published_by_id") @db.Uuid // audit only, no FK
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  automation            Automation                       @relation("AutomationVersions", fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction)
+  liveFor               Automation?                      @relation("AutomationLiveVersion")
+  activationGenerations AutomationActivationGeneration[]
+  signals               AutomationSignal[]
+  batches               AutomationBatch[]
+  enrollments           AutomationEnrollment[]
+  formProofTargets      AutomationFormProofTarget[]
+  emailOverrides        AutomationEmailOverride[]
+
+  @@unique([publicationId, automationId, id])
+  @@unique([automationId, number])
+  @@index([publicationId, triggerType, triggerResourceId])
+  @@map("automation_versions")
+}
+
+/// One continuous activation window of an automation. Monotonic per automation; STOP
+/// fences older generations so a fast reactivation cannot release old work.
+model AutomationActivationGeneration {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  publicationId     String    @map("publication_id") @db.Uuid
+  automationId      String    @map("automation_id") @db.Uuid
+  generation        Int // 1, 2, 3 ... monotonic per automation
+  versionId         String    @map("version_id") @db.Uuid
+  triggerType       String    @map("trigger_type") @db.VarChar(40)
+  triggerResourceId String?   @map("trigger_resource_id") @db.Uuid
+  openedAt          DateTime  @default(now()) @map("opened_at") @db.Timestamptz(3)
+  closedAt           DateTime? @map("closed_at") @db.Timestamptz(3) // null = open for new signals
+  acceptsPinnedAdmissions Boolean @default(false) @map("accepts_pinned_admissions") // closed by a live publish
+  draining           Boolean   @default(false) // true when turned off with FINISH
+  canceled           Boolean   @default(false) // true when fenced permanently by STOP or delete
+  pendingCancelUntil DateTime? @map("pending_cancel_until") @db.Timestamptz(3) // fenced reversibly during the 30s undo window
+  canceledAt         DateTime? @map("canceled_at") @db.Timestamptz(3) // when permanent cancellation took effect
+  cancelSweptAt      DateTime? @map("cancel_swept_at") @db.Timestamptz(3) // when all RUNNING runs were marked REMOVED
+  cancelReason       String?   @map("cancel_reason") @db.VarChar(64) // generation_canceled or automation_deleted
+  welcomePolicy      String?   @map("welcome_policy") @db.VarChar(20) // REPLACE or BOTH when activated against legacy welcome
+
+  automation Automation         @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_generations_automation_fkey")
+  version    AutomationVersion  @relation(fields: [publicationId, automationId, versionId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_generations_version_fkey")
+  signals          AutomationSignal[]
+  batches          AutomationBatch[]
+  enrollments      AutomationEnrollment[]
+  formProofTargets AutomationFormProofTarget[]
+  triggerScans     AutomationTriggerScan[] // at most one, see its PK generationId
+
+  @@unique([publicationId, automationId, id])
+  @@unique([automationId, generation])
+  @@index([publicationId, triggerType, triggerResourceId, closedAt])
+  @@map("automation_activation_generations")
+}
+
+/// A durable domain event captured for an open activation generation. AutomationAdmissionService
+/// turns it into an enrollment, or says in skipReason why not.
+model AutomationSignal {
+  id            String                 @id @default(uuid(7)) @db.Uuid
+  publicationId String                 @map("publication_id") @db.Uuid
+  automationId  String                 @map("automation_id") @db.Uuid
+  versionId     String                 @map("version_id") @db.Uuid
+  generationId  String                 @map("generation_id") @db.Uuid
+  generation    Int
+  sourceKind    String                 @map("source_kind") @db.VarChar(40)
+  eventKey      String                 @map("event_key") @db.VarChar(200)
+  subscriberId  String                 @map("subscriber_id") @db.Uuid
+  consentEpoch  Int                    @map("consent_epoch")
+  occurredAt    DateTime               @map("occurred_at") @db.Timestamptz(3)
+  context       Json?
+  status        AutomationSignalStatus @default(PENDING)
+  availableAt   DateTime               @default(now()) @map("available_at") @db.Timestamptz(3)
+  leaseToken    String?                @map("lease_token") @db.Uuid
+  leasedUntil   DateTime?              @map("leased_until") @db.Timestamptz(3)
+  attempts      Int                    @default(0)
+  skipReason    String?                @map("skip_reason") @db.VarChar(64)
+  error         String?
+  enrollmentId  String?                @map("enrollment_id") @db.Uuid
+  processedAt   DateTime?              @map("processed_at") @db.Timestamptz(3)
+  createdAt     DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  automation    Automation                     @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_signals_automation_fkey")
+  version       AutomationVersion              @relation(fields: [publicationId, automationId, versionId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_signals_version_fkey")
+  generationRef AutomationActivationGeneration @relation(fields: [publicationId, automationId, generationId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_signals_generation_fkey")
+  subscriber    Subscriber                     @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_signals_subscriber_fkey")
+
+  @@unique([publicationId, eventKey, automationId])
+  @@index([status, availableAt, id])
+  @@index([publicationId, subscriberId])
+  @@index([publicationId, automationId, generationId])
+  @@map("automation_signals")
+}
+
+/// One saved version of one email step. Every save adds a row; a trigger refuses changes to it.
+model AutomationEmailRevision {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  publicationId String   @map("publication_id") @db.Uuid
+  automationId  String   @map("automation_id") @db.Uuid
+  stepId        String   @map("step_id") @db.VarChar(64) // stable step id in the graph
+  revision      Int // counts up per step
+  design        Json // detached { name, body, email }
+  subject       String // copies of the fields in design.email.root.props
+  preheader     String
+  source        Json? // where the content came from (see Provenance); null when written from scratch
+  createdById   String?  @map("created_by_id") @db.Uuid // audit only, no FK
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  automation   Automation                @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction)
+  testMessages AutomationTestMessage[]
+  overrides    AutomationEmailOverride[]
+
+  @@unique([publicationId, automationId, stepId, id])
+  @@unique([automationId, stepId, revision])
+  @@map("automation_email_revisions")
+}
+
+model AutomationEmailOverride {
+  publicationId   String @map("publication_id") @db.Uuid
+  automationId    String @map("automation_id") @db.Uuid
+  versionId       String @map("version_id") @db.Uuid // base graph runs are pinned to
+  stepId          String @map("step_id") @db.VarChar(64)
+  publishRevision Int    @map("publish_revision")
+  emailRevisionId String @map("email_revision_id") @db.Uuid
+
+  version       AutomationVersion       @relation(fields: [publicationId, automationId, versionId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_email_overrides_version_fkey")
+  emailRevision AutomationEmailRevision @relation(fields: [publicationId, automationId, stepId, emailRevisionId], references: [publicationId, automationId, stepId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_email_overrides_email_revision_fkey")
+
+  @@id([publicationId, automationId, versionId, stepId, publishRevision])
+  @@index([publicationId, automationId, publishRevision])
+  @@index([publicationId, automationId, stepId, emailRevisionId])
+  @@map("automation_email_overrides")
+}
+
+/// What a person saw when a check found an automation ready, for a few minutes. Readers are
+/// only kept as a count and a SHA-256 of their ids (see automation-audience.ts).
+model AutomationConfirmation {
+  id                   String   @id @default(uuid(7)) @db.Uuid
+  publicationId        String   @map("publication_id") @db.Uuid
+  automationId         String   @map("automation_id") @db.Uuid
+  actorId              String   @map("actor_id") @db.Uuid // no FK
+  intent               String   @db.VarChar(40)
+  revision             Int // the automation's
+  liveVersionId        String?  @map("live_version_id") @db.Uuid // null until automations have live versions
+  welcomeEnabled       Boolean  @map("welcome_enabled")
+  welcomeRevision      Int      @map("welcome_revision")
+  queuedCount          Int?     @map("queued_count") // old welcome emails still waiting; null when there is nothing to replace
+  queuedDigest         String?  @map("queued_digest") @db.Char(64)
+  otherSignupDigest    String?  @map("other_signup_digest") @db.Char(64) // active SIGNUP automations & live versions shown at preflight
+  renderDigest         String?  @map("render_digest") @db.Char(64) // publication name, logo and address in the emails
+  changeScopes         Json?    @map("change_scopes")
+  eligibleCount        Int?     @map("eligible_count") // signups since lookbackStart; null for other triggers
+  alreadyWelcomedCount Int?     @map("already_welcomed_count")
+  eligibleDigest       String?  @map("eligible_digest") @db.Char(64)
+  lookbackStart        DateTime @map("lookback_start") @db.Timestamptz(3)
+  checkedAt            DateTime @map("checked_at") @db.Timestamptz(3) // the cutoff of the counts
+  expiresAt            DateTime @map("expires_at") @db.Timestamptz(3)
+
+  automation Automation @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([publicationId, automationId, expiresAt])
+  @@map("automation_confirmations")
+}
+
+/// The answer to a request with an Idempotency-Key, saved in the same transaction as its change.
+model AutomationCommand {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  publicationId String   @map("publication_id") @db.Uuid
+  actorId       String   @map("actor_id") @db.Uuid // no FK
+  operation     String   @db.VarChar(40)
+  key           String   @db.VarChar(200)
+  fingerprint   String   @db.Char(64) // SHA-256 of the request; the same key with another request is refused
+  result        Json? // set before the transaction commits; never holds reader data
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@unique([publicationId, actorId, operation, key])
+  @@map("automation_commands")
+}
+
+/// Short-lived undo token (30 s) bound to one actor, publication, automation and revision.
+model AutomationUndo {
+  id                  String                  @id @default(uuid(7)) @db.Uuid
+  publicationId       String                  @map("publication_id") @db.Uuid
+  automationId        String                  @map("automation_id") @db.Uuid
+  actorId             String                  @map("actor_id") @db.Uuid // no FK
+  tokenHash           String                  @unique @map("token_hash") @db.Char(64)
+  operation           AutomationUndoOperation
+  status              AutomationUndoStatus    @default(ACTIVE)
+  requiredPermissions String[]                @default([]) @map("required_permissions")
+  beforeRevision      Int                     @map("before_revision")
+  resultRevision      Int                     @map("result_revision")
+  snapshot            Json
+  expiresAt           DateTime                @map("expires_at") @db.Timestamptz(3)
+  usedAt              DateTime?               @map("used_at") @db.Timestamptz(3)
+  createdAt           DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  automation Automation @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_undos_automation_fkey")
+
+  @@index([publicationId, automationId, actorId, status, expiresAt])
+  @@index([status, expiresAt])
+  @@map("automation_undos")
+}
+
+/// A test of an automation's emails. It has nothing to do with readers, runs or counts. It goes when
+/// its requester leaves the team, and a few days after it finished.
+model AutomationTestRun {
+  id            String               @id @default(uuid(7)) @db.Uuid
+  publicationId String               @map("publication_id") @db.Uuid
+  automationId  String               @map("automation_id") @db.Uuid
+  requesterId   String               @map("requester_id") @db.Uuid
+  timing        AutomationTestTiming
+  nextAttemptAt DateTime?            @map("next_attempt_at") @db.Timestamptz(3) // null = finished
+  attempts      Int                  @default(0) // at the next message
+  leaseToken    String?              @map("lease_token") @db.Uuid
+  leasedUntil   DateTime?            @map("leased_until") @db.Timestamptz(3)
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  finishedAt    DateTime?            @map("finished_at") @db.Timestamptz(3)
+
+  automation Automation              @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_test_runs_automation_fkey")
+  requester  PublicationMember       @relation(fields: [publicationId, requesterId], references: [publicationId, userId], onDelete: Cascade, onUpdate: NoAction, map: "automation_test_runs_requester_fkey")
+  messages   AutomationTestMessage[]
+
+  @@unique([publicationId, automationId, id], map: "automation_test_runs_scope_key")
+  @@index([publicationId, requesterId])
+  @@index([nextAttemptAt])
+  @@index([finishedAt])
+  @@map("automation_test_runs")
+}
+
+/// One email of a test to one address, with the content it had when the test started.
+model AutomationTestMessage {
+  id                  String                  @id @default(uuid(7)) @db.Uuid
+  publicationId       String                  @map("publication_id") @db.Uuid
+  automationId        String                  @map("automation_id") @db.Uuid
+  runId               String                  @map("run_id") @db.Uuid
+  position            Int // by path order of the emails, then by address
+  stepId              String                  @map("step_id") @db.VarChar(64)
+  emailRevisionId     String                  @map("email_revision_id") @db.Uuid
+  email               String
+  ownAddressAtRequest Boolean                 @default(false) @map("own_address_at_request")
+  dueAt               DateTime                @map("due_at") @db.Timestamptz(3)
+  state               AutomationDeliveryState @default(QUEUED)
+  handoverToken       String?                 @map("handover_token") @db.Uuid
+  failure             String?                 @db.VarChar(64) // a code, see TEST_FAILURES
+  sentAt              DateTime?               @map("sent_at") @db.Timestamptz(3)
+
+  run           AutomationTestRun       @relation(fields: [publicationId, automationId, runId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_test_messages_run_fkey")
+  emailRevision AutomationEmailRevision @relation(fields: [publicationId, automationId, stepId, emailRevisionId], references: [publicationId, automationId, stepId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_test_messages_revision_fkey")
+
+  @@unique([runId, position])
+  @@index([emailRevisionId])
+  @@map("automation_test_messages")
+}
+
+/// What someone saw before adding readers by hand. It holds no reader's name or address.
+model AutomationReaderSelection {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  publicationId String   @map("publication_id") @db.Uuid
+  automationId  String   @map("automation_id") @db.Uuid
+  versionId     String   @map("version_id") @db.Uuid // the live version readers would enter
+  actorId       String   @map("actor_id") @db.Uuid // no FK
+  subscriberId  String?  @map("subscriber_id") @db.Uuid // either one reader
+  segmentId     String?  @map("segment_id") @db.Uuid // or everyone in a segment
+  digest        String   @db.Char(64) // SHA-256 of the entering readers' IDs and consent epochs
+  expiresAt     DateTime @map("expires_at") @db.Timestamptz(3)
+
+  automation Automation  @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_reader_selections_automation_fkey")
+  subscriber Subscriber? @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_reader_selections_subscriber_fkey")
+  segment    Segment?    @relation(fields: [publicationId, segmentId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_reader_selections_segment_fkey")
+
+  @@index([publicationId, automationId])
+  @@index([publicationId, subscriberId])
+  @@index([publicationId, segmentId])
+  @@map("automation_reader_selections")
+}
+
+/// A durable, frozen set of subscribers queued for chunked enrollment (e.g. 30-day
+/// activation backfill or milestone 6 manual additions). Never grows after creation.
+model AutomationBatch {
+  id                  String                @id @default(uuid(7)) @db.Uuid
+  publicationId       String                @map("publication_id") @db.Uuid
+  automationId        String                @map("automation_id") @db.Uuid
+  versionId           String                @map("version_id") @db.Uuid
+  generationId        String                @map("generation_id") @db.Uuid
+  generation          Int
+  actorId             String                @map("actor_id") @db.Uuid // requester (no FK); GET /operations/:id is requester-scoped
+  kind                AutomationBatchKind
+  requiredPermissions String[]              @default([]) @map("required_permissions") // original operation permissions enforced on read
+  status              AutomationBatchStatus @default(PENDING)
+  lookbackStart       DateTime?             @map("lookback_start") @db.Timestamptz(3)
+  cutoffAt            DateTime?             @map("cutoff_at") @db.Timestamptz(3)
+  totalCount          Int                   @default(0) @map("total_count")
+  replacedQueuedCount Int                   @default(0) @map("replaced_queued_count")
+  preSkipped          Json?                 @map("pre_skipped") // counts excluded when freezing the batch (e.g. { already_welcomed })
+  failureSummary      String?               @map("failure_summary")
+  createdAt           DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  completedAt         DateTime?             @map("completed_at") @db.Timestamptz(3)
+
+  automation    Automation                     @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_batches_automation_fkey")
+  version       AutomationVersion              @relation(fields: [publicationId, automationId, versionId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_batches_version_fkey")
+  generationRef AutomationActivationGeneration @relation(fields: [publicationId, automationId, generationId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_batches_generation_fkey")
+  members       AutomationBatchMember[]
+
+  @@unique([publicationId, id])
+  @@unique([publicationId, automationId, id])
+  @@index([publicationId, automationId, createdAt])
+  @@index([status, createdAt])
+  @@map("automation_batches")
+}
+
+/// One frozen subscriber in an AutomationBatch. Stores subscriberId, captured consent
+/// epoch, status, skipReason and attempts only (no email/name PII). Safe for single and bulk delete.
+model AutomationBatchMember {
+  batchId       String                      @map("batch_id") @db.Uuid
+  publicationId String                      @map("publication_id") @db.Uuid
+  subscriberId  String                      @map("subscriber_id") @db.Uuid
+  consentEpoch  Int                         @map("consent_epoch")
+  status        AutomationBatchMemberStatus @default(PENDING)
+  skipReason    String?                     @map("skip_reason") @db.VarChar(64) // also why it FAILED
+  attempts      Int                         @default(0)
+  nextAttemptAt DateTime?                   @map("next_attempt_at") @db.Timestamptz(3) // after an error; null before the first one
+
+  batch      AutomationBatch @relation(fields: [publicationId, batchId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_batch_members_batch_fkey")
+  subscriber Subscriber      @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_batch_members_subscriber_fkey")
+
+  @@id([batchId, subscriberId])
+  @@index([publicationId, subscriberId])
+  @@index([publicationId, batchId, status])
+  @@index([batchId, status])
+  @@map("automation_batch_members")
+}
+
+/// One reader's journey through one published version of an automation.
+/// A partial unique index enforces at most one RUNNING enrollment per (automationId, subscriberId).
+model AutomationEnrollment {
+  id            String                        @id @default(uuid(7)) @db.Uuid
+  publicationId String                        @map("publication_id") @db.Uuid
+  automationId  String                        @map("automation_id") @db.Uuid
+  versionId     String                        @map("version_id") @db.Uuid
+  generationId  String                        @map("generation_id") @db.Uuid
+  generation    Int
+  subscriberId  String                        @map("subscriber_id") @db.Uuid
+  consentEpoch  Int                           @map("consent_epoch")
+  eventKey      String                        @map("event_key") @db.VarChar(200)
+  entryKind     AutomationEnrollmentEntryKind @map("entry_kind")
+  entrySourceId String?                       @map("entry_source_id") @db.Uuid // signal or batch id, audit only
+  occurredAt    DateTime                      @map("occurred_at") @db.Timestamptz(3) // when the event that started this run happened
+  enteredAt     DateTime                      @default(now()) @map("entered_at") @db.Timestamptz(3)
+  currentStepId String?                       @map("current_step_id") @db.VarChar(64)
+  nextRunAt     DateTime?                     @map("next_run_at") @db.Timestamptz(3)
+  status        AutomationEnrollmentStatus    @default(RUNNING)
+  endedAt       DateTime?                     @map("ended_at") @db.Timestamptz(3)
+  reason        String?                       @db.VarChar(64)
+  holdReason    String?                       @map("hold_reason") @db.VarChar(64)
+  heldAt        DateTime?                     @map("held_at") @db.Timestamptz(3)
+  revision      Int                           @default(1) // fencing + optimistic lock
+  leaseToken    String?                       @map("lease_token") @db.Uuid
+  leasedUntil   DateTime?                     @map("leased_until") @db.Timestamptz(3)
+  attempts      Int                           @default(0)
+  createdAt     DateTime                      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  publication   Publication                    @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  automation    Automation                     @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_enrollments_automation_fkey")
+  version       AutomationVersion              @relation(fields: [publicationId, automationId, versionId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_enrollments_version_fkey")
+  generationRef AutomationActivationGeneration @relation(fields: [publicationId, automationId, generationId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_enrollments_generation_fkey")
+  subscriber    Subscriber                     @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_enrollments_subscriber_fkey")
+  steps         AutomationStepExecution[]
+  deliveries    AutomationDelivery[]
+
+  @@unique([publicationId, automationId, id])
+  @@unique([publicationId, automationId, id, subscriberId])
+  @@unique([automationId, subscriberId, eventKey])
+  @@index([publicationId, automationId, status, enteredAt, id])
+  @@index([publicationId, subscriberId, status])
+  @@index([publicationId, automationId, generationId, status])
+  @@map("automation_enrollments")
+}
+
+/// Durable record of one step execution inside an acyclic enrollment graph.
+/// Persists wait start/due instants and check branch decisions once.
+model AutomationStepExecution {
+  id                      String                       @id @default(uuid(7)) @db.Uuid
+  publicationId           String                       @map("publication_id") @db.Uuid
+  automationId            String                       @map("automation_id") @db.Uuid
+  enrollmentId            String                       @map("enrollment_id") @db.Uuid
+  stepId                  String                       @map("step_id") @db.VarChar(64)
+  stepType                String                       @map("step_type") @db.VarChar(20)
+  resolvedVersionId       String                       @map("resolved_version_id") @db.Uuid
+  resolvedEmailRevisionId String?                      @map("resolved_email_revision_id") @db.Uuid
+  state                   AutomationStepExecutionState
+  startedAt               DateTime                     @default(now()) @map("started_at") @db.Timestamptz(3)
+  dueAt                   DateTime?                    @map("due_at") @db.Timestamptz(3)
+  completedAt             DateTime?                    @map("completed_at") @db.Timestamptz(3)
+  decision                String?                      @db.VarChar(20)
+  metadata                Json?
+  failureCode             String?                      @map("failure_code") @db.VarChar(64)
+  failureMessage          String?                      @map("failure_message")
+  attempts                Int                          @default(1)
+  createdAt               DateTime                     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime                     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  enrollment AutomationEnrollment @relation(fields: [publicationId, automationId, enrollmentId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_step_executions_enrollment_fkey")
+  deliveries AutomationDelivery[] // at most one, see its unique executionId
+
+  @@unique([publicationId, automationId, enrollmentId, stepId, id])
+  @@unique([enrollmentId, stepId])
+  @@index([publicationId, enrollmentId])
+  @@index([publicationId, automationId, stepId, state])
+  @@map("automation_step_executions")
+}
+
+/// The one email of an email step's execution, from its queue to what became of it.
+model AutomationDelivery {
+  id               String                  @id @default(uuid(7)) @db.Uuid
+  publicationId    String                  @map("publication_id") @db.Uuid
+  automationId     String                  @map("automation_id") @db.Uuid
+  stepId           String                  @map("step_id") @db.VarChar(64)
+  enrollmentId     String                  @map("enrollment_id") @db.Uuid
+  executionId      String                  @unique @map("execution_id") @db.Uuid
+  subscriberId     String                  @map("subscriber_id") @db.Uuid
+  emailRevisionId  String?                 @map("email_revision_id") @db.Uuid // the content that was sent, set right before sending
+  state            AutomationDeliveryState @default(QUEUED)
+  nextAttemptAt    DateTime                @map("next_attempt_at") @db.Timestamptz(3)
+  attempts         Int                     @default(0)
+  leaseToken       String?                 @map("lease_token") @db.Uuid
+  leasedUntil      DateTime?               @map("leased_until") @db.Timestamptz(3)
+  claimedAt        DateTime?               @map("claimed_at") @db.Timestamptz(3) // when it was handed to the provider
+  messageId        String?                 @unique @map("message_id") // SES message id once accepted
+  acceptedAt       DateTime?               @map("accepted_at") @db.Timestamptz(3)
+  error            String?
+  // The publication's settings when it was sent. Events of an untracked email don't count.
+  trackOpens       Boolean                 @default(false) @map("track_opens")
+  trackClicks      Boolean                 @default(false) @map("track_clicks")
+  // From provider events, as in email_deliveries.
+  deliveredAt      DateTime?               @map("delivered_at") @db.Timestamptz(3)
+  openedAt         DateTime?               @map("opened_at") @db.Timestamptz(3)
+  lastOpenedAt     DateTime?               @map("last_opened_at") @db.Timestamptz(3)
+  clickedAt        DateTime?               @map("clicked_at") @db.Timestamptz(3)
+  bouncedAt        DateTime?               @map("bounced_at") @db.Timestamptz(3)
+  complainedAt     DateTime?               @map("complained_at") @db.Timestamptz(3)
+  // Tracking was interrupted after the email went out, so no open or click proves nothing.
+  opensIncomplete  Boolean                 @default(false) @map("opens_incomplete")
+  clicksIncomplete Boolean                 @default(false) @map("clicks_incomplete")
+  createdAt        DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // Together they keep a delivery to the step, run, reader and publication that belong together.
+  execution  AutomationStepExecution @relation(fields: [publicationId, automationId, enrollmentId, stepId, executionId], references: [publicationId, automationId, enrollmentId, stepId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_deliveries_execution_fkey")
+  enrollment AutomationEnrollment    @relation(fields: [publicationId, automationId, enrollmentId, subscriberId], references: [publicationId, automationId, id, subscriberId], onDelete: Cascade, onUpdate: NoAction, map: "automation_deliveries_enrollment_fkey")
+  subscriber Subscriber              @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_deliveries_subscriber_fkey")
+
+  clicks          AutomationClick[]
+  observations    AutomationObservation[]
+  unmatchedEvents AutomationUnmatchedEvent[]
+
+  @@unique([publicationId, id])
+  @@unique([enrollmentId, stepId])
+  @@index([publicationId, automationId, stepId, acceptedAt])
+  @@index([publicationId, subscriberId, acceptedAt])
+  @@map("automation_deliveries")
+}
+
+/// The links a reader clicked in one automation email, each once.
+model AutomationClick {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  publicationId String   @map("publication_id") @db.Uuid
+  deliveryId    String   @map("delivery_id") @db.Uuid
+  url           String
+  linkKey       String   @map("link_key") @db.VarChar(64) // sha256 of url, which can be too long for an index
+  clickedAt     DateTime @map("clicked_at") @db.Timestamptz(3) // the first time
+
+  delivery AutomationDelivery @relation(fields: [publicationId, deliveryId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_clicks_delivery_fkey")
+
+  @@unique([deliveryId, linkKey])
+  @@index([publicationId, deliveryId])
+  @@map("automation_clicks")
+}
+
+/// Every open and click that a check of a running run may still ask about. Deleted once none can.
+model AutomationObservation {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  publicationId String         @map("publication_id") @db.Uuid
+  deliveryId    String         @map("delivery_id") @db.Uuid
+  kind          EmailEventType // OPENED or CLICKED
+  linkKey       String         @default("") @map("link_key") @db.VarChar(64) // as in automation_clicks
+  occurredAt    DateTime       @map("occurred_at") @db.Timestamptz(3)
+  receivedAt    DateTime       @map("received_at") @db.Timestamptz(3)
+
+  delivery AutomationDelivery @relation(fields: [publicationId, deliveryId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_observations_delivery_fkey")
+
+  @@unique([deliveryId, kind, occurredAt, linkKey])
+  @@index([publicationId, deliveryId])
+  @@map("automation_observations")
+}
+
+/// Provider events that came before their email's message id was saved. Applied when it is.
+model AutomationUnmatchedEvent {
+  id            String          @id @default(uuid(7)) @db.Uuid
+  publicationId String          @map("publication_id") @db.Uuid
+  deliveryId    String          @map("delivery_id") @db.Uuid
+  messageId     String          @map("message_id")
+  type          EmailEventType? // null when it only proves that the email was accepted
+  url           String?
+  sentAt        DateTime        @map("sent_at") @db.Timestamptz(3)
+  occurredAt    DateTime        @map("occurred_at") @db.Timestamptz(3)
+  receivedAt    DateTime        @map("received_at") @db.Timestamptz(3)
+
+  delivery AutomationDelivery @relation(fields: [publicationId, deliveryId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_unmatched_events_delivery_fkey")
+
+  @@index([publicationId, deliveryId])
+  @@index([receivedAt])
+  @@map("automation_unmatched_events")
+}
+
+/// Raw opted-in form submission event captured in FormsService.submit in one uniform statement
+/// whether or not the submitted email belongs to a subscriber. No FK to subscribers so a
+/// concurrent subscriber delete can never fail a public submission. Reader-identifying fields
+/// are cleared when the event finishes or when the reader is deleted.
+model AutomationFormEvent {
+  id            String                    @id @default(uuid(7)) @db.Uuid
+  publicationId String                    @map("publication_id") @db.Uuid
+  formId        String                    @map("form_id") @db.Uuid
+  formVersionId String                    @map("form_version_id") @db.Uuid
+  submissionId  String?                   @map("submission_id") @db.Uuid // cleared when finished or reader deleted
+  emailHash     Bytes?                    @map("email_hash") // SHA-256(lower(email)); cleared when finished or reader deleted
+  ipHash        String?                   @map("ip_hash") @db.VarChar(64)
+  targets       Json // [{ automationId, versionId, generationId, generation, emailFieldId, consentFieldId }]
+  subscriberId  String?                   @map("subscriber_id") @db.Uuid // no FK: captured at submit time only if ACTIVE & unsuppressed
+  consentEpoch  Int?                      @map("consent_epoch")
+  status        AutomationFormEventStatus @default(PENDING)
+  attempts      Int                       @default(0)
+  nextAttemptAt DateTime                  @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  submittedAt   DateTime                  @map("submitted_at") @db.Timestamptz(3)
+  processedAt   DateTime?                 @map("processed_at") @db.Timestamptz(3)
+  createdAt     DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  publication Publication     @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  form        Form            @relation(fields: [publicationId, formId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_form_events_form_fkey")
+  formVersion FormVersion     @relation(fields: [formId, formVersionId], references: [formId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_form_events_form_version_fkey")
+  submission  FormSubmission? @relation(fields: [publicationId, submissionId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_form_events_submission_fkey")
+
+  @@unique([submissionId, emailHash])
+  @@index([status, nextAttemptAt, id])
+  @@index([status, processedAt])
+  @@index([publicationId, subscriberId])
+  @@index([publicationId, submittedAt])
+  @@map("automation_form_events")
+}
+
+/// One verification notice and its single-use proof per (submission, address). Lists one or
+/// more bound automation targets in AutomationFormProofTarget. Only the SHA-256 digest of the
+/// token generated at dispatch is stored, never the raw token.
+model AutomationFormProof {
+  id                String                    @id @default(uuid(7)) @db.Uuid
+  publicationId     String                    @map("publication_id") @db.Uuid
+  formId            String                    @map("form_id") @db.Uuid
+  formVersionId     String                    @map("form_version_id") @db.Uuid
+  submissionId      String                    @map("submission_id") @db.Uuid
+  subscriberId      String                    @map("subscriber_id") @db.Uuid
+  consentEpoch      Int                       @map("consent_epoch")
+  emailHash         Bytes                     @map("email_hash") // SHA-256(lower(email))
+  ipHash            String?                   @map("ip_hash") @db.VarChar(64)
+  submittedAt       DateTime                  @map("submitted_at") @db.Timestamptz(3) // 1-hour dispatch freshness cutoff
+  purpose           String                    @default("FORM_AUTOMATION_CONFIRM") @db.VarChar(40)
+  status            AutomationFormProofStatus @default(QUEUED)
+  tokenHash         String?                   @unique @map("token_hash") @db.Char(64)
+  attempts          Int                       @default(0)
+  nextAttemptAt     DateTime                  @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  claimedAt         DateTime?                 @map("claimed_at") @db.Timestamptz(3)
+  sentAt            DateTime?                 @map("sent_at") @db.Timestamptz(3)
+  expiresAt         DateTime?                 @map("expires_at") @db.Timestamptz(3)
+  consumedAt        DateTime?                 @map("consumed_at") @db.Timestamptz(3)
+  invalidatedAt     DateTime?                 @map("invalidated_at") @db.Timestamptz(3)
+  invalidatedReason String?                   @map("invalidated_reason") @db.VarChar(64)
+  messageId         String?                   @unique @map("message_id")
+  error             String?
+  createdAt         DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  publication Publication                 @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  form        Form                        @relation(fields: [publicationId, formId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_form_proofs_form_fkey")
+  formVersion FormVersion                 @relation(fields: [formId, formVersionId], references: [formId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_form_proofs_form_version_fkey")
+  submission  FormSubmission              @relation(fields: [publicationId, submissionId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_form_proofs_submission_fkey")
+  subscriber  Subscriber                  @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_form_proofs_subscriber_fkey")
+  targets     AutomationFormProofTarget[]
+
+  @@unique([publicationId, id])
+  @@unique([submissionId, emailHash])
+  @@index([status, nextAttemptAt, id])
+  @@index([status, submittedAt])
+  @@index([publicationId, formId, status])
+  @@index([publicationId, subscriberId, status])
+  @@map("automation_form_proofs")
+}
+
+/// One automation + generation bound to a form verification proof. Confirming the proof creates
+/// a signal for every target that is still valid, in one transaction.
+model AutomationFormProofTarget {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  publicationId     String    @map("publication_id") @db.Uuid
+  proofId           String    @map("proof_id") @db.Uuid
+  automationId      String    @map("automation_id") @db.Uuid
+  versionId         String    @map("version_id") @db.Uuid
+  generationId      String    @map("generation_id") @db.Uuid
+  generation        Int
+  emailFieldId      String    @map("email_field_id") @db.VarChar(100)
+  consentFieldId    String    @map("consent_field_id") @db.VarChar(100)
+  signalId          String?   @map("signal_id") @db.Uuid
+  invalidatedAt     DateTime? @map("invalidated_at") @db.Timestamptz(3)
+  invalidatedReason String?   @map("invalidated_reason") @db.VarChar(64)
+
+  proof         AutomationFormProof            @relation(fields: [publicationId, proofId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_form_proof_targets_proof_fkey")
+  automation    Automation                     @relation(fields: [publicationId, automationId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_form_proof_targets_automation_fkey")
+  version       AutomationVersion              @relation(fields: [publicationId, automationId, versionId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_form_proof_targets_version_fkey")
+  generationRef AutomationActivationGeneration @relation(fields: [publicationId, automationId, generationId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_form_proof_targets_generation_fkey")
+
+  @@unique([proofId, automationId])
+  @@index([publicationId, proofId])
+  @@index([publicationId, automationId, generationId])
+  @@map("automation_form_proof_targets")
+}
+
+/// Hash-only throttle ledger that survives submission, proof and subscriber deletion.
+/// Pruned by the worker after the longest throttle window (24h).
+model AutomationFormThrottleEvent {
+  id            String                     @id @default(uuid(7)) @db.Uuid
+  kind          AutomationFormThrottleKind
+  publicationId String?                    @map("publication_id") @db.Uuid // no FK
+  keyHash       String                     @map("key_hash") @db.VarChar(64)
+  proofId       String?                    @map("proof_id") @db.Uuid // no FK; prevents double-charge on retry
+  createdAt     DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([kind, proofId])
+  @@index([kind, keyHash, createdAt])
+  @@index([createdAt])
+  @@map("automation_form_throttle_events")
+}
+
+/// An email a reader opened or a link they clicked, for automations that start with that. Written with
+/// the provider event, turned into signals by AutomationScanService. Clicks are deleted after that,
+/// opens stay until the reader leaves.
+model AutomationEngagement {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  publicationId  String         @map("publication_id") @db.Uuid
+  subscriberId   String         @map("subscriber_id") @db.Uuid
+  sourceKind     String         @map("source_kind") @db.VarChar(16) // NEWSLETTER or AUTOMATION
+  sourceId       String         @map("source_id") @db.Uuid // email_sends or automation_deliveries
+  messageId      String         @map("message_id") // SES message id of the email
+  kind           EmailEventType // OPENED or CLICKED
+  linkKey        String         @map("link_key") @db.VarChar(64) // sha256 of the complete url, '' for an open
+  consentEpoch   Int            @map("consent_epoch")
+  readerFree     Boolean        @map("reader_free")
+  occurredAt     DateTime       @map("occurred_at") @db.Timestamptz(3) // the first time
+  lastOccurredAt DateTime       @map("last_occurred_at") @db.Timestamptz(3)
+  nextAttemptAt  DateTime?      @map("next_attempt_at") @db.Timestamptz(3) // null once it was turned into signals
+  attempts       Int            @default(0)
+
+  subscriber Subscriber @relation(fields: [publicationId, subscriberId], references: [publicationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_engagements_subscriber_fkey")
+
+  @@unique([subscriberId, kind, messageId, linkKey, consentEpoch])
+  @@index([nextAttemptAt, publicationId])
+  @@map("automation_engagements")
+}
+
+/// One row: how far the queue with the provider's email events has been read.
+model EmailEventReading {
+  id            Int      @id
+  emptyAt       DateTime @map("empty_at") @db.Timestamptz(3) // the last time it was empty
+  completeSince DateTime @map("complete_since") @db.Timestamptz(3) // no event since then can have been lost
+
+  @@map("email_event_reading")
+}
+
+/// Persisted watermark, chunk cursor and worker lease for time-based trigger scans (QUIET, SPECIAL_DATE).
+model AutomationTriggerScan {
+  generationId          String    @id @map("generation_id") @db.Uuid
+  publicationId         String    @map("publication_id") @db.Uuid
+  automationId          String    @map("automation_id") @db.Uuid
+  triggerType           String    @map("trigger_type") @db.VarChar(40)
+  watermarkDate         String?   @map("watermark_date") @db.VarChar(10)
+  activeDate            String?   @map("active_date") @db.VarChar(10)
+  cursorSubscriberId    String?   @map("cursor_subscriber_id") @db.Uuid
+  timeZone              String?   @map("time_zone") // of the day being scanned, whatever the publication's is now
+  leaseToken            String?   @map("lease_token") @db.Uuid
+  leasedUntil           DateTime? @map("leased_until") @db.Timestamptz(3)
+  nextRunAt             DateTime  @default(now()) @map("next_run_at") @db.Timestamptz(3)
+  attempts              Int       @default(0)
+  lastError             String?   @map("last_error")
+  updatedAt             DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  generationRef AutomationActivationGeneration @relation(fields: [publicationId, automationId, generationId], references: [publicationId, automationId, id], onDelete: Cascade, onUpdate: NoAction, map: "automation_trigger_scans_generation_fkey")
+
+  @@index([nextRunAt, leasedUntil])
+  @@index([publicationId, triggerType])
+  @@map("automation_trigger_scans")
 }

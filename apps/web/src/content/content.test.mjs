@@ -1,19 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
+import { templateWebImage } from "../lib/template-images.ts";
 import { postAccessHint } from "./post-access.ts";
 import { postChanges, remotePostTarget, templateOps, toArticle } from "./remote-post.ts";
 import { MAX_POST_CATEGORIES, withPostCategory } from "./post-categories.ts";
 import { createDemoArticleDataset, DEMO_PUBLICATION_ID, isDemoArticle } from "./demo/articles.ts";
-import { articlesForSource, sectionArticles } from "../puck/website/article-source.ts";
+import { articlesForSource, publishedDemoArticles, sectionArticles } from "../puck/website/article-source.ts";
 import { cloudlinePreviewLibrary, localDraftLibrary, newArticleRecord } from "./fixtures.ts";
 import { queryArticles } from "../puck/website/queries.ts";
 import { upgradeContentBranding } from "../puck/website/templates/cloudline/branding.ts";
 import { logoipsumNewsletterTemplate } from "./logoipsum-newsletter.ts";
+import { defaultNewsletterTemplates } from "./template-defaults.ts";
 import { logoipsumSampleIssue } from "../puck/website/templates/logoipsum/article-preview.ts";
 import { insertNewsletterSection, newsletterSectionTemplates } from "./section-templates.ts";
 import { snapshotEmailSection, isSavedEmailSection, reusableEmailSection, savedSectionImages } from "./saved-email-section.ts";
-import { defaultEmailMasthead, emailHeaderBanner, postHeaderSection } from "../puck/newsletter/masthead.ts";
+import { defaultEmailMasthead, emailHeaderBanner, postHeaderSection, selectsPostHeader } from "../puck/newsletter/masthead.ts";
+import { pressesEmailLayout, showCanvasBlock } from "./canvas-blocks.ts";
+import postcss from "postcss";
+import { returnFocus } from "../components/editor/return-focus.ts";
 import { clonePageData } from "../components/editor/workspace-model.ts";
 import { withoutPostEnvelope } from "../puck/newsletter/email-envelope.ts";
 import {
@@ -72,6 +77,43 @@ test("a clean email has three checks and never claims its links work", () => {
   assert.deepEqual(checks.map(({ kind }) => kind), ["links", "envelope", "pictures"]);
   assert.match(checks[0].detail, /format checked/);
   assert.doesNotMatch(checks[0].title + checks[0].detail, /links work|just now/i);
+});
+
+test("the check before sending blocks exactly what the server refuses", () => {
+  const style = { ...defaultBodyStyle };
+  const body = (type, props) => (draft) =>
+    draft.body.content.push({ type, props: { id: "problem", name: "Problem", style, ...props } });
+  const layout = (type, props) => (draft) =>
+    draft.email.content.splice(-1, 0, { type, props: { id: "problem", name: "Problem", ...props } });
+  const cases = {
+    "a mistyped button link": [body("BodyButton", { label: "Go", href: "not a link" }), true],
+    "a mistyped picture link": [body("BodyImage", { src: "https://example.org/a.png", alt: "A", href: "not a link" }), true],
+    "a picture without an address": [body("BodyImage", { src: "", alt: "A" }), true],
+    "a video without an address": [body("BodyVideo", { url: "", thumbnail: "", title: "" }), true],
+    "an email button without a link": [layout("EmailButton", { style: { url: "", label: "Go" } }), true],
+    "a mistyped profile link": [layout("EmailSocialLinks", { profiles: { x: "not a link" }, style: {} }), true],
+    // It gets the post's address, or is left out of an email-only post.
+    "an article button without a link": [body("BodyButton", { label: "Go", href: "" }), false],
+    "a text link without an address": [body("BodyText", { html: "<p><a>Go</a></p>" }), false],
+    "a picture without a description": [body("BodyImage", { src: "https://example.org/a.png", alt: "" }), false],
+    // The server fills in the unsubscribe link itself.
+    "a footer without its unsubscribe address": [(draft) => {
+      draft.email.content.push({ type: "EmailFooter", props: { id: "footer", name: "Footer", text: "", unsubscribeUrl: "", style: emailStyle({}) } });
+    }, false],
+  };
+  for (const [name, [change, refused]] of Object.entries(cases)) {
+    const draft = structuredClone(logoipsumNewsletterTemplate);
+    change(draft);
+    const send = () => prepareArticleEmail({ ...logoipsumSampleIssue, body: draft.body, emailTemplate: draft.email }, draft.email,
+      "https://app.example", "2026-12-29", { unsubscribeUrl: "{{unsubscribe_url}}", postUrl: "https://jane.example/articles/story" });
+    if (refused) assert.throws(send, undefined, name);
+    else assert.doesNotThrow(send, name);
+    const { checks } = reviewEmail(draft, logoipsumSampleIssue, undefined, "https://app.example");
+    const blocking = checks.filter(({ tone }) => tone === "blocking");
+    if (blocking[0]?.kind === "links") assert.equal(blocking[0].title, "One link needs attention", name);
+    assert.equal(blocking.length > 0, refused, name);
+    if (refused) assert.deepEqual(blocking.map(({ fix }) => fix), [{ label: "Show me", blockId: "problem" }], name);
+  }
 });
 
 test("post destinations round-trip through the website and email switches", () => {
@@ -394,7 +436,7 @@ test("local drafts preserve edited samples and skip untouched preview posts", ()
   assert.deepEqual(stored, before);
 });
 
-test("all shared demo covers and author avatars are bundled local SVG placeholders", () => {
+test("the demo dataset contains local fallback illustrations and author avatars", () => {
   const dataset = createDemoArticleDataset();
   for (const post of dataset.articles) {
     const svg = readFileSync(new URL(`../../public${post.image}`, import.meta.url), "utf8");
@@ -409,7 +451,20 @@ test("all shared demo covers and author avatars are bundled local SVG placeholde
     assert.match(svg, /fictional demo author/);
   }
 });
-import { contentUrl, normalizedBodyStyle, renderBody, renderRichText } from "./render.ts";
+
+test("website previews share nine optimized local covers across their published demo articles", () => {
+  const covers = new Set(publishedDemoArticles.map(({ image }) => image));
+  assert.equal(covers.size, 9);
+  assert.equal(publishedDemoArticles.length, 18);
+  for (const cover of covers) {
+    assert.match(cover, /^\/demo-content\/articles\/[a-z-]+\.webp$/);
+    const file = readFileSync(new URL(`../../public${cover}`, import.meta.url));
+    assert.equal(file.toString("ascii", 8, 12), "WEBP");
+    assert.ok(file.length < 50_000, `${cover} should be under 50 KB`);
+  }
+});
+import { bodyButtonCss, bodyButtonStyle, changeBodyButton, contentUrl, normalizedBodyStyle, renderBody, renderRichText } from "./render.ts";
+import { BUTTON_SIZES, NEW_BUTTON, NEW_EMAIL_BUTTON, buttonSizePatch, buttonVariant, buttonVariantPatch } from "../puck/shared/button-presets.ts";
 
 test("inline font, size and color render safely in web and email with palette links intact", () => {
   const source = '<span data-budgetly-font="Georgia" onclick="alert(1)"><span data-budgetly-size="24px"><span data-budgetly-color="#2370D5" style="position:fixed">Styled</span> <span data-budgetly-color="#2370D5FF">Independent</span></span></span>';
@@ -724,6 +779,105 @@ const design = () => ({
   body: body(),
   email: articleEmailTemplate(template()),
 });
+const starterEmails = [...defaultNewsletterTemplates, { ...blankNewsletterDesign(), id: "blank" }];
+const bodyBlocks = (nodes) => nodes.flatMap((node) => [node,
+  ...["left", "right", "third", "fourth", "content"].flatMap((slot) => bodyBlocks(node.props[slot] ?? []))]);
+
+test("headlines, text and pictures in the starter emails share one left edge", () => {
+  const side = ({ style }, name) => style[`padding${name}`] ?? style.padding;
+  for (const { id, body } of starterEmails) {
+    const blocks = bodyBlocks(body.content);
+    for (const { type, props } of blocks) {
+      const indented = type === "BodyColumns" ? props.style.background === "transparent"
+        : /^Body(Text|Heading|List|Image)$/.test(type) && props.style.align !== "center";
+      if (indented) assert.equal(side(props, "Left"), 0, `${id}: ${props.name}`);
+    }
+    // A picture, its headline and the text below keep some air between them.
+    for (const { props } of [{ props: body }, ...blocks]) {
+      for (const items of [props.content, props.left, props.right]) items?.forEach((block, index) => {
+        const next = items[index + 1];
+        if (!next || ![block, next].some(({ type }) => type === "BodyHeading") || block.type === "BodyText") return;
+        if (!/^Body(Heading|Image|Text|List)$/.test(next.type) || !/^Body(Heading|Image)$/.test(block.type)) return;
+        const gap = side(block.props, "Bottom") + side(next.props, "Top");
+        assert.ok(gap >= 12 && gap <= 16, `${id}: ${gap}px between ${block.props.name} and ${next.props.name}`);
+      });
+    }
+  }
+});
+
+test("the ready-made picture story leaves room between the picture, headline and text", () => {
+  const [, headline] = newsletterSectionTemplates.find(({ id }) => id === "picture-story").section.props.content;
+  assert.deepEqual([headline.props.style.paddingTop, headline.props.style.paddingBottom], [14, 12]);
+});
+
+test("text in the starter emails is at least 12px and dark enough to read", () => {
+  const luminance = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255)
+    .map((value) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+  const contrast = (one, two) => {
+    const [dark, light] = [luminance(one), luminance(two)].sort((a, b) => a - b);
+    return (light + 0.05) / (dark + 0.05);
+  };
+  for (const { id, email, body } of starterEmails) {
+    const { html } = prepareArticleEmail({ ...article(), body }, email, "https://publication.example", "2026-12-31", {
+      publication: { name: "Garden Notes", mailingAddress: "1 Sample Street" }, unsubscribeUrl: "https://publication.example/leave",
+    });
+    const open = [{ size: 16, color: "#000000", backgrounds: ["#ffffff"] }];
+    let checked = 0;
+    for (const [token] of html.slice(html.indexOf("<body")).replace(/<!--[\s\S]*?-->/g, "").matchAll(/<[^>]+>|[^<]+/g)) {
+      const now = open.at(-1);
+      if (token.startsWith("</")) open.pop();
+      else if (/^<(img|br|hr|meta|link)\b/.test(token)) continue;
+      else if (token.startsWith("<")) {
+        const style = token.match(/\sstyle="([^"]*)"/)?.[1] ?? "";
+        const value = (name) => style.match(new RegExp(`(?:^|;)\\s*${name}:\\s*([^;]+)`))?.[1];
+        const gradient = value("background-image")?.match(/#[0-9a-f]{6}/gi);
+        const background = value("background-color")?.match(/^#[0-9a-f]{6}$/i);
+        open.push({
+          hidden: now.hidden || /display:\s*none/.test(style),
+          size: parseFloat(value("font-size") ?? now.size), color: value("color") ?? now.color,
+          backgrounds: gradient ?? background ?? now.backgrounds,
+        });
+      } else if (!now.hidden && now.size > 2 && token.replace(/&[^;]+;|[\s\u200b]/g, "")) {
+        checked++;
+        assert.ok(now.size >= 12, `${id}: "${token.trim()}" is ${now.size}px`);
+        for (const background of now.backgrounds) {
+          const ratio = contrast(now.color, background);
+          assert.ok(ratio >= 4.5, `${id}: "${token.trim()}" has a contrast of ${ratio.toFixed(2)}`);
+        }
+      }
+    }
+    assert.ok(checked > 4, id);
+  }
+});
+
+test("the starters' answer boxes are equally wide buttons, and the check before sending finds one without a link", () => {
+  for (const id of ["aera-newsletter", "forma-newsletter"]) {
+    const draft = structuredClone(starterEmails.find((starter) => starter.id === id));
+    const row = bodyBlocks(draft.body.content).find(({ props }) => /choices$/.test(props.id)).props;
+    const answers = [row.left, row.right, row.third].flat();
+    assert.deepEqual(answers.map(({ type, props }) => [type, props.href, props.style.button.widthMode]),
+      Array(3).fill(["BodyButton", "", "Fill"]), id);
+    // Equal columns without a gap: a gap takes room from the middle column twice.
+    assert.equal(row.style.gap, 0);
+    assert.deepEqual(row.columnLayout.desktop, [33.34, 33.33, 33.33]);
+    const room = answers.map(({ props: { style } }) => (style.paddingLeft ?? 0) + (style.paddingRight ?? 0));
+    assert.equal(new Set(room).size, 1, id);
+
+    const links = () => reviewEmail(draft, logoipsumSampleIssue, undefined, "https://publication.test").checks[0];
+    for (const { type, props } of bodyBlocks(draft.body.content)) {
+      if (type === "BodyButton" && !answers.some((answer) => answer.props === props)) props.href = "https://example.org/story";
+    }
+    for (const { props } of answers) {
+      assert.equal(links().tone, "warning");
+      assert.match(links().detail, new RegExp(props.label));
+      assert.deepEqual(links().fix, { label: "Show me", blockId: props.id });
+      props.href = "mailto:hello@example.org?subject=" + encodeURIComponent(props.label);
+    }
+    assert.equal(links().tone, "pass", id);
+  }
+});
+
 test("all starters share one editable story and isolate the email sections from the website", async () => {
   const { avenueNewsletterTemplate } = await import("./avenue-newsletter.ts");
   const { aeraNewsletterTemplate } = await import("./aera-newsletter.ts");
@@ -946,7 +1100,7 @@ test("Logoipsum's sample issue applies email canvas styling around its shared ed
   const images = imagesIn(issue.body.content);
   assert.equal(images.length, 4);
   for (const { props } of images) {
-    assert.ok(web.html.includes(`src="${props.src}"`));
+    assert.ok(web.html.includes(`src="${templateWebImage(props.src)}"`));
     assert.ok(email.html.includes(`src="${origin}${props.src}"`));
   }
 
@@ -989,6 +1143,23 @@ test("post dividers keep their label typography, line settings and four padding 
     saved.content[0].props.label = item.props.label;
   }
   assert.deepEqual(saved, draft);
+});
+
+test("article blocks with one padding number keep their HTML, and four sides work on the web and in email", () => {
+  const image = (style) => block("BodyImage", "photo", { src: "https://example.com/a.jpg", alt: "", style: { ...defaultBodyStyle, ...style } });
+  const render = (style, view) => renderBody({ root: { props: {} }, content: [image(style)] }, view).html;
+  assert.match(render({ padding: 16 }, "web"), /^<div style="padding:16px;background-color:/);
+  assert.match(render({ padding: 16, borderWidth: 2 }, "email"), /<td style="padding:16px;[^>]*><img [^>]*width="516"/);
+
+  const sides = { padding: 16, paddingLinked: false, paddingTop: 4, paddingRight: 40, paddingLeft: 10 };
+  assert.match(render(sides, "web"), /^<div style="padding:4px 40px 16px 10px;background-color:/);
+  assert.match(render({ ...sides, borderWidth: 2 }, "email"), /<td style="padding:4px 40px 16px 10px;[^>]*><img [^>]*width="498"/);
+  const rem = { paddingUnit: "rem", padding: 1, paddingLeft: 2 };
+  assert.match(render(rem, "email"), /padding:16px 16px 16px 32px;padding:1rem 1rem 1rem 2rem;[^>]*><img [^>]*width="504"/);
+  assert.match(render({ padding: 16, paddingTop: 900, paddingLeft: -5 }, "web"), /padding:80px 16px 16px 0px;/);
+
+  const nested = block("BodyContainer", "box", { style: { ...defaultBodyStyle, ...sides, padding: 0, paddingTop: 0 }, content: [image({ padding: 0 })] });
+  assert.match(renderBody({ root: { props: {} }, content: [nested] }, "email").html, /width="502"/);
 });
 
 test("Avenue shares its editable dividers and serif headings across email and web", async () => {
@@ -1046,10 +1217,9 @@ test("custom column widths preserve the row total and Aera renders its third slo
   assert.ok(web.html.includes("--column-tracks-mobile:minmax(0,100fr)"));
   assert.match(email.html, /width="20%" valign="top"/);
   assert.match(email.html, /width="33\.34%" valign="top"/);
-  for (const html of [web.html, email.html]) {
-    assert.ok(html.includes("chrome-sculpture.png"));
-    assert.ok(html.includes("cultural-portrait.png"));
-    assert.ok(html.includes("glass-tower.png"));
+  for (const photo of ["chrome-sculpture", "cultural-portrait", "glass-tower"]) {
+    assert.ok(web.html.includes(`/template-images/aera/${photo}.webp`));
+    assert.ok(email.html.includes(`/templates/aera/${photo}.png`));
   }
   assert.match(email.html, /Powered by<br \/>Publinn/);
   assert.match(email.html, /{{unsubscribe_url}}/);
@@ -2005,6 +2175,78 @@ for (const file of readdirSync(newsletterCatalog).filter((name) => /newsletter|b
     if (blank) assert.ok(!web.html.includes("Read the full story"));
   });
 }
+const articleButton = (style, href = "https://publication.example/a") =>
+  ({ type: "BodyButton", props: { id: "b", name: "Button", label: "Read more", href, style: { ...defaultBodyStyle, ...style } } });
+const drawButton = (style, channel, href) =>
+  renderBody({ root: { props: {} }, content: [articleButton(style, href)] }, channel).html;
+
+test("buttons saved before the shared panel keep exactly the same HTML", () => {
+  const link = '<a href="https://publication.example/a" style="display:inline-block;background-color:#214C39;color:#ffffff;padding:12px 20px;border-radius:20px;text-decoration:none;font-weight:600;">Read more</a>';
+  const old = { radius: 20, buttonFill: "#214C39" };
+  for (const channel of ["web", "email"]) assert.ok(drawButton(old, channel).includes(link), channel);
+  const layout = (style) => renderNewsletter({ root: { props: {} }, content: [
+    { type: "EmailButton", props: { id: "b", name: "Button", style: emailStyle({ label: "Go", url: "https://publication.example/a", widthMode: "Hug", padding: 14, ...style }) } },
+  ] }).html;
+  assert.ok(layout({}).includes('<tr><td align="left" style="padding:16px 24px;"><table role="presentation" border="0" cellspacing="0" cellpadding="0" align="left"><tr>'));
+  assert.ok(layout({ marginTop: 4, marginLeft: 0 }).includes('<td align="left" style="padding:4px 24px 16px 0px;"><table'));
+});
+
+test("the first change to an old button keeps the rest of its look", () => {
+  const { style } = articleButton({ radius: 20, buttonFill: "#214C39", align: "center" }).props;
+  assert.deepEqual(changeBodyButton(style, { label: "Go" }), { label: "Go" });
+  assert.deepEqual(changeBodyButton(style, { align: "right" }), { style: { ...style, align: "right" } });
+  const saved = changeBodyButton(style, { borderWidth: 2, borderColor: "#111111" }).style;
+  assert.deepEqual({ ...saved, button: undefined }, { ...style, button: undefined });
+  const css = bodyButtonCss(bodyButtonStyle({ style: saved, label: "", href: "" }), "Arial");
+  assert.deepEqual([css.backgroundColor, css.color, css.padding, css.borderRadius, css.fontWeight, css.fontSize, css.borderWidth, css.textAlign],
+    ["#214C39", "#ffffff", "12px 20px 12px 20px", "20px", 600, "16px", "2px", "center"]);
+});
+
+test("an article button has the shared styles, sizes, border and padding on the site and in emails", () => {
+  let style = { ...defaultBodyStyle, button: { ...NEW_EMAIL_BUTTON } };
+  const box = () => bodyButtonStyle({ style, label: "Go", href: "" });
+  assert.equal(buttonVariant(box()), "Filled");
+  style = changeBodyButton(style, buttonVariantPatch(box(), "Outline")).style;
+  style = changeBodyButton(style, { ...buttonSizePatch("L"), paddingLeft: 30 }).style;
+  assert.equal(buttonVariant(box()), "Outline");
+  const web = drawButton(style, "web");
+  assert.match(web, /<a href="https:\/\/publication\.example\/a" style="display:inline-block;[^"]*padding:16px 16px 16px 30px;background-color:transparent;[^"]*border-width:2px;border-color:#2370D5;border-radius:40px;color:#2370D5;[^"]*font-size:16px;/);
+  // Outlook ignores padding on a link, so an email needs the table.
+  const email = drawButton(style, "email");
+  assert.match(email, /<td align="left" bgcolor="transparent" style="background-color:transparent;border:2px solid #2370D5;border-radius:40px;mso-padding-alt:16px 16px 16px 30px;"><a href="https:\/\/publication\.example\/a" style="display:block;padding:16px 16px 16px 30px;/);
+  // Emails collapse table borders, which would square the corners of a button with a border.
+  assert.match(email, /<table [^>]*style="border-collapse:separate;border-spacing:0;"><tr><td align="left" bgcolor="transparent"/);
+  // The space around it is the row's own padding, saved where it always was.
+  style = { ...style, padding: 0 };
+  assert.match(drawButton(style, "web"), /^<div style="padding:0px;/);
+  assert.match(drawButton(style, "web"), /padding:16px 16px 16px 30px/);
+});
+
+test("a new button starts the same in all three places, and without a link in an article", () => {
+  const files = ["./config.tsx", "../puck/newsletter/config.tsx", "../puck/website/block-defaults.ts"]
+    .map((file) => readFileSync(new URL(file, import.meta.url), "utf8"));
+  const blocks = [/ {4}BodyButton: \{[\s\S]*?defaultProps: (\{[\s\S]*?\n {6}\})/, / {4}EmailButton: \{[\s\S]*?defaultProps: (\{[\s\S]*?\n {6}\})/, / {2}(Button: \{[\s\S]*?\n {2}\})/]
+    .map((pattern, index) => files[index].match(pattern)[1]);
+  assert.match(blocks[0], /button: \{ \.\.\.NEW_EMAIL_BUTTON \}/);
+  assert.match(blocks[0], /href: ""/);
+  assert.match(blocks[1], /emailStyle\(\{ \.\.\.NEW_EMAIL_BUTTON \}\)/);
+  assert.match(blocks[2], /\.\.\.NEW_BUTTON,/);
+  assert.deepEqual(NEW_EMAIL_BUTTON, { ...NEW_BUTTON, radius: 40 });
+  assert.deepEqual({ padding: NEW_BUTTON.padding, fontSize: NEW_BUTTON.fontSize }, BUTTON_SIZES.M);
+  assert.equal(drawButton({ button: { ...NEW_EMAIL_BUTTON } }, "web", ""), "");
+});
+
+test("broken saved button settings can't reach the page", () => {
+  const button = { background: "red;position:fixed", color: 'x"><script>', borderColor: "url(x)", radius: "9px;top:0",
+    fontSize: "1;", weight: "900;", font: "Evil;x", paddingTop: "4;", padding: -5, widthMode: "Fixed", width: "1e9" };
+  for (const channel of ["web", "email"]) {
+    const html = drawButton({ button }, channel);
+    assert.doesNotMatch(html, /position|script|url\(|top:0|Evil|1e9/);
+    assert.match(html, /background-color:#FFFFFF/);
+  }
+  for (const broken of ["x", 5, true]) assert.match(drawButton({ button: broken }, "web"), /Read more/);
+});
+
 test("buttons with their own link keep it, and a mistyped link is still reported", () => {
   const button = (href) => ({ type: "BodyButton", props: { id: "b", name: "Go", label: "Go", href, style: defaultBodyStyle } });
   const body = { root: { props: {} }, content: [button("https://example.org/shop"), button(" "), button("not a link")] };
@@ -2029,6 +2271,54 @@ test("the welcome email is rendered for sending with absolute images and the API
     for (const src of images) assert.ok(src.startsWith("https://"), src);
     assert.ok(html.includes("18 Test Lane"));
   }
+});
+
+const shortLinks = {
+  root: { props: {} },
+  content: [
+    { type: "BodyText", props: { id: "links", name: "Links", style: defaultBodyStyle,
+      html: '<p><a href="/about">About</a> <a href="#pricing">Pricing</a> <a href="https://example.org/x">Other</a> <a href="mailto:hi@example.org">Mail</a></p>' } },
+    { type: "BodyButton", props: { id: "button", name: "Button", label: "Contact", href: "/contact", style: defaultBodyStyle } },
+    { type: "BodyImage", props: { id: "picture", name: "Picture", src: "/templates/cover.png", alt: "Cover", href: "/shop", style: defaultBodyStyle } },
+  ],
+};
+const layoutLink = { type: "EmailText", props: { id: "layout-link", name: "Team", text: "Team",
+  inlineContent: { html: '<p><a href="/team">Team</a></p>' }, style: emailStyle({}) } };
+const hrefs = (html) => [...html.matchAll(/<a[^>]+href="([^"]+)"/g)].map((match) => match[1]);
+
+test("short links in a newsletter open the writer's website, and pictures keep the app's address", () => {
+  const email = { root: { props: { subject: "Hi", preheader: "" } }, content: [
+    layoutLink,
+    { type: "EmailArticleBody", props: { id: "body", name: "Article Content", showTitle: false, showMeta: false, style: emailStyle({}) } },
+    emailWidget("EmailUnsubscribe", "unsubscribe"),
+  ] };
+  const send = (options) => prepareArticleEmail({ ...newRecord("story").draft, body: shortLinks }, email,
+    "https://app.example", "2026-12-29", { unsubscribeUrl: "{{unsubscribe_url}}", ...options }).html;
+
+  const onSite = send({ siteUrl: "https://news.jane.example", postUrl: "https://news.jane.example/articles/story" });
+  assert.deepEqual(hrefs(onSite), [
+    "https://news.jane.example/team", "https://news.jane.example/about", "https://news.jane.example/articles/story#pricing",
+    "https://example.org/x", "mailto:hi@example.org", "https://news.jane.example/contact", "https://news.jane.example/shop",
+    "{{unsubscribe_url}}",
+  ]);
+  assert.ok(onSite.includes('src="https://app.example/templates/cover.png"'));
+
+  // An email-only post has no page of its own, so a section link opens the home page.
+  const emailOnly = send({ siteUrl: "https://news.jane.example", postUrl: null });
+  assert.ok(hrefs(emailOnly).includes("https://news.jane.example/#pricing"));
+  assert.ok(hrefs(emailOnly).includes("https://news.jane.example/about"));
+});
+
+test("short links in the welcome email open the writer's website, and pictures keep the app's address", () => {
+  const design = createWelcomeDesign("logoipsum", "Morning Post");
+  const email = structuredClone(design.email);
+  email.content.unshift(layoutLink);
+  const { html } = renderWelcomeEmail({ subject: "Hi", body: "", design: { ...design, body: shortLinks, email } },
+    { name: "Morning Post", logoUrl: "/logo.png" }, "https://app.example", "https://news.jane.example");
+  for (const path of ["team", "about", "#pricing", "contact", "shop"])
+    assert.ok(hrefs(html).includes(`https://news.jane.example/${path}`), path);
+  assert.ok(!hrefs(html).some((href) => href.startsWith("https://app.example")));
+  assert.ok(html.includes('src="https://app.example/templates/cover.png"'));
 });
 
 test("older welcome emails with only a subject and message can still be sent", () => {
@@ -2070,4 +2360,101 @@ test("the access hint matches where the post goes", () => {
   assert.match(postAccessHint("FREE", { web: false, email: true }), /only applies on your website/);
   assert.match(postAccessHint("PAID", { web: true, email: true }), /In the email, others get only the opening/);
   assert.doesNotMatch(postAccessHint("PAID", { web: true, email: false }), /email/);
+});
+
+test("an email without a banner shows its inbox settings until the header is selected", async () => {
+  const { aeraNewsletterTemplate: { email } } = await import("./aera-newsletter.ts");
+  const header = postHeaderSection(email);
+  assert.equal(emailHeaderBanner(email), undefined);
+  assert.equal(selectsPostHeader(email, undefined), false);
+  assert.equal(selectsPostHeader(email, header.props.id), true);
+  assert.equal(selectsPostHeader(email, header.props.content[0].props.id), false);
+});
+
+test("the article's block bar keeps the article selected; the rest of the layout selects the layout", () => {
+  const layout = {};
+  // Both bars are drawn inside the layout, whichever editor they belong to.
+  const target = (overlay) => ({ closest: (selector) => selector === "[data-puck-overlay]" ? overlay : layout });
+  assert.equal(pressesEmailLayout(target({}), layout, "content"), false);
+  assert.equal(pressesEmailLayout(target({}), layout, "layout"), true);
+  assert.equal(pressesEmailLayout(target(null), layout, "content"), true);
+  const article = { closest: (selector) => selector === "[data-puck-overlay]" ? null : {} };
+  assert.equal(pressesEmailLayout(article, layout, "layout"), false);
+});
+
+test("choosing a layer scrolls to article blocks as well as layout blocks", (t) => {
+  globalThis.CSS = { escape: (value) => value };
+  t.after(() => delete globalThis.CSS);
+  const scrolls = [];
+  const page = { querySelector: (selector) => selector === '[data-puck-component="article-button"]'
+    ? { scrollIntoView: (options) => scrolls.push(options) } : null };
+  showCanvasBlock(page, "article-button");
+  assert.deepEqual(scrolls, [{ block: "nearest", inline: "nearest" }]);
+  showCanvasBlock(page, "missing");
+  assert.equal(scrolls.length, 1);
+});
+
+test("email columns stack on the phone canvas and stay side by side in the desktop email", () => {
+  const limits = (file, columns) => {
+    const found = {};
+    postcss.parse(readFileSync(new URL(file, import.meta.url), "utf8")).walkAtRules("container", (container) =>
+      container.walkRules(columns, ({ selector }) => {
+        if (/:not\(\[data-channel="email"\]\)|\[data-channel="web"\]/.test(selector)) return;
+        found[selector.match(/^\.\w+/)[0]] = container.params;
+      }));
+    return found;
+  };
+  // The phone canvas is 375px wide. In a small window the desktop email can be about 400px.
+  assert.deepEqual(limits("./content.module.css", /^\.(columns|responsiveColumns)\b/),
+    { ".responsiveColumns": "(max-width: 380px)", ".columns": "(max-width: 380px)" });
+  assert.deepEqual(limits("../puck/newsletter/newsletter-blocks.module.css", /^\.columns\b/),
+    { ".columns": "(max-width: 380px)" });
+});
+
+test("editor pop-ups share one frame, title, close button and way to open", () => {
+  // The sign-in pop-up is the publication's own design, shown the way its readers see it.
+  const own = ["sign-in-modal.tsx", "sign-in-modal.module.css"];
+  for (const folder of ["../components/editor/", "./"]) {
+    for (const file of readdirSync(new URL(folder, import.meta.url)).filter((name) => !own.includes(name))) {
+      const read = () => readFileSync(new URL(folder + file, import.meta.url), "utf8");
+      if (file.endsWith(".tsx") && file !== "editor-dialog.tsx" && read().includes("<dialog")) {
+        for (const shared of ["useOpenDialog(dialog)", ".dialogTitle}", "<DialogClose "]) {
+          assert.ok(read().includes(shared), `${file} has its own pop-up without ${shared}`);
+        }
+      }
+      if (file.endsWith(".module.css")) postcss.parse(read()).walkRules(/dialog[^,]* h[12]$/i, (rule) =>
+        assert.fail(`${file} gives a pop-up its own title: ${rule.selector}`));
+    }
+  }
+  const style = {};
+  postcss.parse(readFileSync(new URL("../components/editor/editor-shell.module.css", import.meta.url), "utf8")).walkRules(
+    /^(h2\.dialogTitle|button\.dialogClose|\.pageDialogActions :is\(button, a\)|\.pageDialog)$/, (rule) =>
+      rule.walkDecls(/^(font-size|width|min-height|border-radius)$/, ({ prop, value }) => {
+        (style[rule.selector] ??= {})[prop] ??= value;
+      }));
+  assert.deepEqual(style, {
+    ".pageDialog": { width: "min(440px, calc(100vw - 28px))", "border-radius": "16px" },
+    "h2.dialogTitle": { "font-size": "20px" },
+    "button.dialogClose": { width: "32px", "border-radius": "8px" },
+    ".pageDialogActions :is(button, a)": { "min-height": "40px", "border-radius": "8px", "font-size": "13px" },
+  });
+});
+
+test("closing a pop-up puts the keyboard back, or on the menu it was opened from", () => {
+  const page = { activeElement: null };
+  const element = (more = {}) => ({
+    isConnected: true, ownerDocument: page, closest: () => null, focus() { page.activeElement = this; }, ...more,
+  });
+  const button = element();
+  returnFocus(button);
+  assert.equal(page.activeElement, button);
+  const menuButton = element();
+  // A closed menu hides its items, and a hidden item cannot take the keyboard.
+  returnFocus(element({ focus() {}, closest: () => ({ querySelector: () => menuButton }) }));
+  assert.equal(page.activeElement, menuButton);
+  returnFocus(element({ isConnected: false }));
+  returnFocus(null);
+  assert.equal(page.activeElement, menuButton);
+  // A button that turns off while its window loads has already lost the keyboard.
+  assert.doesNotMatch(readFileSync(new URL("./newsletter-workspace.tsx", import.meta.url), "utf8"), /\sdisabled=\{props\.openingDelivery\}/);
 });

@@ -1,4 +1,4 @@
-import { api } from "@/lib/api";
+import { api } from "../lib/api.ts";
 
 export type SubscriberPeriod = "30d" | "90d" | "12m";
 export type SignupBucket = { start: string; end: string; count: number };

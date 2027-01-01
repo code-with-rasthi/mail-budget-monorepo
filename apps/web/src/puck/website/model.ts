@@ -90,7 +90,7 @@ export type WebsiteProps = {
   Heading: SharedProps & { text: string; inlineContent?: { html: string }; level: HeadingLevel };
   Text: SharedProps & { text: string; inlineContent?: { html: string }; accentColor?: string };
   Divider: SharedProps & { label?: string };
-  Image: SharedProps & { src: string; href?: string; crop?: ImageCrop };
+  Image: SharedProps & { src: string; href?: string; crop?: ImageCrop; loading?: "eager" | "lazy" };
   Logo: SharedProps & { src: string; href: string };
   Button: SharedProps & {
     pageId?: string;
@@ -113,8 +113,8 @@ export type WebsiteProps = {
   SubscribeForm: SharedProps & EmailFormStyle & { afterSubmit?: FormCompletion };
   Posts: SharedProps & {
     query: PostQuery;
-    layout: "lead-list" | "grid" | "list" | "alternating" | "image-reveal";
-    cardAppearance?: "standard" | "editorial";
+    layout: "lead-list" | "grid" | "list" | "alternating" | "archive-grid" | "image-reveal";
+    cardAppearance?: "standard" | "editorial" | "overlay";
     dataSource?: ArticleDataSource;
     archive?: ArchiveSettings;
     showMeta: boolean;
@@ -391,6 +391,10 @@ export const WEBSITE_BLOCKS: {
     description: "Reference the site's global header or footer",
   },
 ];
+/** Article widgets show the article being read, so only the article layout offers them. */
+export function offeredWebsiteBlocks<Block extends { type: string }>(blocks: Block[], target: string) {
+  return target === "article-template" ? blocks : blocks.filter(({ type }) => !type.startsWith("Article"));
+}
 export function websiteStyle(type: WebsiteBlockType, patch: Partial<BlockStyle> = {}): BlockStyle {
   const kind = WEBSITE_BLOCKS.find((block) => block.type === type)!.kind;
   return {

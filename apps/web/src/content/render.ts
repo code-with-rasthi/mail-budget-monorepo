@@ -1,14 +1,18 @@
-import type { BodyData, BodyHeadingLevel, BodyStyle } from "./model";
+import type { BlockStyle } from "../components/editor/mock-data";
+import type { BodyData, BodyHeadingLevel, BodyProps, BodyStyle } from "./model";
 import { BODY_FONTS, BODY_HEADING_SIZES, bodyHeadingLevel, defaultBodyStyle } from "./model.ts";
 import { youtubeId } from "../puck/website/queries.ts";
 import { resolveSitePaint, siteFontRole, siteFontStack, type SiteAppearance } from "../puck/website/site-appearance.ts";
-import { emailBodyFont, type EmailAppearance } from "../puck/newsletter/email-appearance.ts";
+import { emailBodyFont, emailFont, followsEmailFont, type EmailAppearance } from "../puck/newsletter/email-appearance.ts";
+import { emailButton, emailWeight, normalizedEmailStyle } from "../puck/newsletter/email-style.ts";
+import { borderWidthCss } from "../puck/shared/border.ts";
 import { isPaintHex, resolvePaletteColor, resolvePalettePaint, type ColorPalette } from "../puck/shared/palette.ts";
 import { inlineTypographyAttribute, inlineTypographyStyle } from "../puck/shared/inline-typography.ts";
 import { columnDeviceWidths, columnTrackStyles } from "../puck/shared/columns.ts";
 import { localRasterImage } from "../puck/shared/image-crop.ts";
+import { templateWebImage } from "../lib/template-images.ts";
 import { dividerLabel, dividerLine, dividerPaint, type DividerPaint } from "../puck/shared/divider.ts";
-import { emailPadding, paddingDeclaration, paddingLimit, paddingNumber, PADDING_SIDES, safePaddingUnit } from "../puck/shared/padding.ts";
+import { emailPadding, hasPaddingSides, paddingDeclaration, paddingPixels, paddingShorthand, savedPadding } from "../puck/shared/padding.ts";
 import { emailColumnsTable, newsletterColumnSlots, newsletterColumnWidths } from "./columns.ts";
 import { postEmailImageWidth, postImageStyle } from "./post-image-style.ts";
 import { FIRST_NAME_PLACEHOLDER, FIRST_NAME_TAG, firstNameAttributes, firstNameFallback, firstNameMarkup, firstNameOwner } from "../puck/shared/first-name.ts";
@@ -48,7 +52,8 @@ export function contentUrl(
     try {
       const base = new URL(options.baseUrl ?? "");
       if (!["https:", "http:"].includes(base.protocol)) return null;
-      return new URL(source, base.origin).href;
+      // A section link stays on the page; any other short link starts from the home page.
+      return new URL(source, source.startsWith("#") ? base : base.origin).href;
     } catch {
       return null;
     }
@@ -69,6 +74,9 @@ const bounded = (value: unknown, fallback: number, min: number, max: number) =>
     : fallback;
 const color = (value: unknown, fallback: string) =>
   isPaintHex(value) ? value : fallback;
+
+const cssText = (style: object) => Object.entries(style)
+  .map(([key, value]) => `${key.replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase())}:${value};`).join("");
 
 export function bodyButtonColors(style?: Partial<BodyStyle>) {
   return {
@@ -91,22 +99,77 @@ export function normalizedBodyStyle(value: Partial<BodyStyle> = {}, heading?: Bo
     ...(borderWidth ? { borderWidth, borderColor: color(value.borderColor, "#E4D8D4") } : {}),
     fontSize: bounded(value.fontSize, heading ? BODY_HEADING_SIZES[heading] : defaultBodyStyle.fontSize, 10, 48),
     lineHeight: bounded(value.lineHeight, 1.7, 1, 3),
-    padding: bounded(value.padding, 12, 0, 80),
+    ...savedPadding(value, 12),
     gap: bounded(value.gap, 24, 0, 60),
     radius: bounded(value.radius, 8, 0, 40),
     align: ["left", "center", "right"].includes(value.align ?? "") ? value.align! : "left",
   };
 }
+/** What `style.button` holds. Buttons saved before it existed keep their first, fixed look. */
+function savedButton(style: Partial<BodyStyle>): Partial<BlockStyle> {
+  if (style.button && typeof style.button === "object") return style.button;
+  const colors = bodyButtonColors(style);
+  const { font, fontSize, lineHeight, radius } = normalizedBodyStyle(style);
+  return {
+    background: colors.backgroundColor, color: colors.color, borderColor: colors.backgroundColor,
+    ...(font ? { font } : {}), fontSize, lineHeight, radius, weight: "Semibold", widthMode: "Hug",
+    padding: 12, paddingUnit: "px", paddingLinked: false,
+    paddingTop: 12, paddingRight: 20, paddingBottom: 12, paddingLeft: 20,
+  };
+}
+
+/** An article's button in the same shape as the email layout's, for the shared panel and renderer. */
+export function bodyButtonStyle({ style, label, href }: Pick<BodyProps["BodyButton"], "label" | "href" | "style">): BlockStyle {
+  const { align } = normalizedBodyStyle(style);
+  return normalizedEmailStyle({ ...savedButton(style ?? {}), align, label, url: href });
+}
+
+/** Save a change from the shared panel. The link, text and alignment stay where posts always kept them. */
+export function changeBodyButton(style: BodyStyle, { label, align, ...button }: Partial<BlockStyle>) {
+  return {
+    ...(label === undefined ? {} : { label }),
+    ...(align === undefined && !Object.keys(button).length ? {} : {
+      style: {
+        ...style,
+        ...(align === undefined ? {} : { align: align as BodyStyle["align"] }),
+        ...(Object.keys(button).length ? { button: { ...savedButton(style), ...button } } : {}),
+      },
+    }),
+  };
+}
+
+export function bodyButtonFont(button: BlockStyle, inherited: string, canvas = false) {
+  return followsEmailFont(button) ? inherited : emailFont(button.font, canvas);
+}
+
+/** The button on a website and on the canvas. Emails use a table instead: see emailButton. */
+export function bodyButtonCss(button: BlockStyle, fontFamily: string) {
+  return {
+    display: "inline-block",
+    boxSizing: "border-box" as const,
+    maxWidth: "100%",
+    ...(button.widthMode === "Hug" ? {} : { width: button.widthMode === "Fill" ? "100%" : `${button.width}px` }),
+    padding: paddingShorthand(button),
+    backgroundColor: button.background,
+    borderStyle: "solid",
+    borderWidth: borderWidthCss(button),
+    borderColor: button.borderColor,
+    borderRadius: `${button.radius}px`,
+    color: button.color,
+    fontFamily,
+    fontSize: `${button.fontSize}px`,
+    fontWeight: emailWeight(button.weight),
+    lineHeight: button.lineHeight,
+    letterSpacing: `${button.letterSpacing}px`,
+    textAlign: button.align as BodyStyle["align"],
+    textDecoration: "none",
+  };
+}
+
 export function normalizedBodyDividerStyle(value: Partial<BodyStyle> = {}): BodyStyle {
   const style = normalizedBodyStyle(value);
-  const paddingUnit = safePaddingUnit(value?.paddingUnit);
-  const limit = paddingLimit(paddingUnit, true);
-  const padding = paddingNumber(value?.padding, Math.min(12, limit), limit);
   return {
-    ...style, ...dividerLine(value ?? {}), padding, paddingUnit, paddingLinked: value?.paddingLinked,
-    ...Object.fromEntries(PADDING_SIDES.map((side) => [
-      `padding${side}`, paddingNumber(value?.[`padding${side}`], padding, limit),
-    ])),
+    ...style, ...dividerLine(value ?? {}),
     borderWidth: Math.max(1, style.borderWidth ?? 1),
     borderColor: color(value?.borderColor, style.borderColor ?? "#dce5ef"),
   };
@@ -275,13 +338,16 @@ export function renderBody(
   resolveHref?: (href: string) => string,
   preview = false,
   personalize?: (text: string) => string,
-  theming: { websiteAppearance?: SiteAppearance; emailAppearance?: EmailAppearance; allowLocalImages?: boolean; firstName?: string } = {},
+  theming: { websiteAppearance?: SiteAppearance; emailAppearance?: EmailAppearance; allowLocalImages?: boolean; firstName?: string;
+    /** Where short links go, when that isn't where the pictures are. */
+    linkUrl?: string } = {},
 ) {
   const issues: { blockId: string; message: string }[] = [];
   const email = target === "email";
   const appearance = email ? undefined : theming.websiteAppearance;
   const emailAppearance = email ? theming.emailAppearance : undefined;
   const linkColor = emailAppearance ? resolvePaletteColor("#2370d5", emailAppearance) : undefined;
+  const linkUrl = theming.linkUrl ?? baseUrl;
   const row = (body: string, style: string, fallback?: string) =>
     email ? `<tr><td${fallback ? ` bgcolor="${fallback}"` : ""} style="${style}">${body}</td></tr>`
       : `<div style="${style}">${body}</div>`;
@@ -307,13 +373,15 @@ export function renderBody(
         const gradient = node.type === "BodyContainer" ? linearBackground(s) : undefined;
         const borderWidth = node.type === "BodyContainer" || node.type === "BodyImage" ? s.borderWidth ?? 0 : 0;
         const border = borderWidth ? `border:${borderWidth}px solid ${s.borderColor};` : "";
-        const padding = node.type === "BodyDivider"
+        // Posts saved with one padding number keep exactly the HTML they always had.
+        const padding = node.type === "BodyDivider" || hasPaddingSides(s)
           ? email ? emailPadding(s, available) : paddingDeclaration(s)
           : `padding:${s.padding}px;`;
         const surface = `${padding}background-color:${s.background};${gradient ? `background-image:${gradient};` : ""}${border}border-radius:${s.radius}px;${typography}`;
-        const inner = Math.max(24, available - (s.padding + borderWidth) * 2);
+        const inner = Math.max(24, available
+          - (paddingPixels(s, "Left", available) + paddingPixels(s, "Right", available) + borderWidth * 2));
         let html = "";
-        const copyOptions = { email, baseUrl, resolveHref, personalize, linkColor, palette: appearance ?? emailAppearance,
+        const copyOptions = { email, baseUrl: linkUrl, resolveHref, personalize, linkColor, palette: appearance ?? emailAppearance,
           blockId: p.id, firstName: email ? theming.firstName : undefined };
         if (node.type === "BodyText" || node.type === "BodyList")
           html = renderRichText(p.html, copyOptions);
@@ -328,14 +396,13 @@ export function renderBody(
             });
           const fixedWidth = email ? postEmailImageWidth(p.emailWidth) : 0;
           const width = Math.round(Math.min(inner, fixedWidth || inner));
-          const pictureStyle = Object.entries(postImageStyle(p, s, target))
-            .map(([key, value]) => `${key.replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase())}:${value};`).join("");
+          const pictureStyle = cssText(postImageStyle(p, s, target));
           const frameClass = !email && p.webFrame ? ' class="post-image-frame"' : "";
           html = src
-            ? `<img src="${escapeContent(src)}" alt="${escapeContent(p.alt)}"${frameClass}${email ? ` width="${width}"` : ""} style="${pictureStyle}" />`
+            ? `<img src="${escapeContent(email ? src : templateWebImage(src))}" alt="${escapeContent(p.alt)}"${frameClass}${email ? ` width="${width}"` : ' loading="lazy"'} style="${pictureStyle}" />`
             : "<p>Choose an image URL</p>";
           if (src && p.href) {
-            const source = contentUrl(p.href, { web: !email || preview, baseUrl });
+            const source = contentUrl(p.href, { web: !email || preview, baseUrl: linkUrl });
             const href = source && (resolveHref?.(source) ?? source);
             if (href) html = `<a href="${escapeContent(href)}" style="display:block;text-decoration:none;">${html}</a>`;
             else issues.push({ blockId: p.id, message: `${p.name ?? "Image"}: enter a valid image link URL.` });
@@ -353,13 +420,22 @@ export function renderBody(
           // A template's button the writer didn't link would lead nowhere on the site.
           // Emails get the post's address instead: see linkBlankButtons.
           if (blank && !email) return "";
-          const source = contentUrl(p.href, { web: !email || preview, baseUrl });
+          const source = contentUrl(p.href, { web: !email || preview, baseUrl: linkUrl });
           const href = source && (resolveHref?.(source) ?? source);
           if (!href && !blank)
             issues.push({ blockId: p.id, message: `${p.name ?? "Button"}: enter a valid link.` });
-          const colors = bodyButtonColors(p.style);
-          const button = resolvePalettePaint(colors, appearance ?? emailAppearance);
-          html = `<a${href ? ` href="${escapeContent(href)}"` : ""} style="display:inline-block;background-color:${button.backgroundColor};color:${button.color};padding:12px 20px;border-radius:${s.radius}px;text-decoration:none;font-weight:600;">${escapeContent(personalize?.(String(p.label ?? "")) ?? p.label)}</a>`;
+          const label = escapeContent(personalize?.(String(p.label ?? "")) ?? p.label);
+          const link = href ? escapeContent(href) : "";
+          const palette = appearance ?? emailAppearance;
+          if (p.style?.button) {
+            const button = resolvePalettePaint(bodyButtonStyle(node.props), palette);
+            const font = bodyButtonFont(button, family);
+            html = email ? emailButton(button, inner, link, label, { family: font, roundBorder: true })
+              : `<a${link && ` href="${link}"`} style="${cssText(bodyButtonCss(button, font))}">${label}</a>`;
+          } else {
+            const button = resolvePalettePaint(bodyButtonColors(p.style), palette);
+            html = `<a${link && ` href="${link}"`} style="display:inline-block;background-color:${button.backgroundColor};color:${button.color};padding:12px 20px;border-radius:${s.radius}px;text-decoration:none;font-weight:600;">${label}</a>`;
+          }
         } else if (node.type === "BodyDivider") {
           html = renderDivider(p.label, s, typography + (s.fontWeight ? `font-weight:${s.fontWeight};` : ""));
         } else if (node.type === "BodyContainer")

@@ -1,4 +1,5 @@
-import { bounded, safeHex, type FormTheme } from "./builder-model.ts";
+import { paddingValues, type PaddingStyle } from "../shared/padding.ts";
+import { bounded, formButtonPadding, safeHex, type FormTheme } from "./builder-model.ts";
 import type { ButtonIconName } from "./button-icons.ts";
 import type { ButtonHoverStyle, ButtonIconStyle } from "./button-style.ts";
 import { SITE_FONTS } from "./site-appearance.ts";
@@ -136,15 +137,22 @@ export function normalizeFormAction(
   value: Partial<FormActionStyle> | undefined,
   theme: FormTheme,
   primary: boolean,
-): FormActionStyle {
+): FormActionStyle & { sides: PaddingStyle } {
+  const base = primary ? paddingValues(formButtonPadding(theme)) : { Top: 4, Right: 0, Bottom: 4, Left: 0 };
+  const across = (side: "Left" | "Right") => bounded(value?.paddingX, base[side], 0, 64);
+  const down = (side: "Top" | "Bottom") => bounded(value?.paddingY, base[side], 0, 48);
   return {
     background: surface(value?.background, primary ? theme.buttonBackground : "transparent"),
     color: safeHex(value?.color, primary ? theme.buttonColor : theme.labelColor),
     borderColor: safeHex(value?.borderColor, primary ? theme.buttonBackground : theme.borderColor),
     borderWidth: bounded(value?.borderWidth, 0, 0, 8),
     radius: bounded(value?.radius, theme.buttonRadius, 0, 99),
-    paddingX: bounded(value?.paddingX, primary ? theme.buttonPadding * 1.5 : 0, 0, 64),
-    paddingY: bounded(value?.paddingY, primary ? theme.buttonPadding : 4, 0, 48),
+    paddingX: across("Right"),
+    paddingY: down("Top"),
+    sides: {
+      paddingTop: down("Top"), paddingRight: across("Right"),
+      paddingBottom: down("Bottom"), paddingLeft: across("Left"),
+    },
     fontSize: bounded(value?.fontSize, theme.buttonSize, 10, 36),
     fontWeight: bounded(value?.fontWeight, primary ? 600 : 400, 100, 900),
     hover: value?.hover,

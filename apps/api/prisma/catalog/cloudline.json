@@ -683,7 +683,7 @@
                           "type": "Posts",
                           "props": {
                             "name": "Latest article collection",
-                            "dataSource": "publication",
+                            "dataSource": "shared-demo",
                             "archive": {
                               "initialCount": 10,
                               "batchSize": 5,
@@ -963,25 +963,25 @@
                             },
                             "videos": [
                               {
-                                "title": "Gemini 4 Argon vs Gemini Flash and Pro: Which Model Should You Use?",
-                                "thumbnail": "",
-                                "url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
-                                "date": "Nov 10, 2026",
-                                "duration": "23:19"
+                                "title": "Sample video · Compare two writing tools",
+                                "thumbnail": "/demo-content/articles/open-magazine.webp",
+                                "url": "",
+                                "date": "",
+                                "duration": ""
                               },
                               {
-                                "title": "What’s New With GPT-Live-1.1? ChatGPT’s New Voices and Accents",
-                                "thumbnail": "/templates/cloudline/academy/chatgpt-voices.png",
-                                "url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
-                                "date": "Nov 10, 2026",
-                                "duration": "24:18"
+                                "title": "Sample video · Plan a research brief",
+                                "thumbnail": "/demo-content/articles/reading-glasses.webp",
+                                "url": "",
+                                "date": "",
+                                "duration": ""
                               },
                               {
-                                "title": "Turn Your X Bookmarks Into a Personal Research Brief With Grok",
-                                "thumbnail": "/templates/cloudline/academy/grok-bookmarks.png",
-                                "url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
-                                "date": "Nov 10, 2026",
-                                "duration": "24:19"
+                                "title": "Sample video · Organize your notes",
+                                "thumbnail": "/demo-content/articles/ocean-view-room.webp",
+                                "url": "",
+                                "date": "",
+                                "duration": ""
                               }
                             ],
                             "settings": {
@@ -1032,6 +1032,7 @@
                               "columns": 2,
                               "styleVersion": 1
                             },
+                            "dataSource": "shared-demo",
                             "id": "cloudline-block-22"
                           }
                         },
@@ -1259,25 +1260,25 @@
                             },
                             "videos": [
                               {
-                                "title": "Gemini 4 Argon vs Gemini Flash and Pro: Which Model Should You Use?",
-                                "thumbnail": "",
-                                "url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
-                                "date": "Nov 10, 2026",
-                                "duration": "23:19"
+                                "title": "Sample video · Compare two writing tools",
+                                "thumbnail": "/demo-content/articles/open-magazine.webp",
+                                "url": "",
+                                "date": "",
+                                "duration": ""
                               },
                               {
-                                "title": "What’s New With GPT-Live-1.1? ChatGPT’s New Voices and Accents",
-                                "thumbnail": "/templates/cloudline/academy/chatgpt-voices.png",
-                                "url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
-                                "date": "Nov 10, 2026",
-                                "duration": "24:18"
+                                "title": "Sample video · Plan a research brief",
+                                "thumbnail": "/demo-content/articles/reading-glasses.webp",
+                                "url": "",
+                                "date": "",
+                                "duration": ""
                               },
                               {
-                                "title": "Turn Your X Bookmarks Into a Personal Research Brief With Grok",
-                                "thumbnail": "/templates/cloudline/academy/grok-bookmarks.png",
-                                "url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
-                                "date": "Nov 10, 2026",
-                                "duration": "24:19"
+                                "title": "Sample video · Organize your notes",
+                                "thumbnail": "/demo-content/articles/ocean-view-room.webp",
+                                "url": "",
+                                "date": "",
+                                "duration": ""
                               }
                             ],
                             "settings": {
@@ -1328,6 +1329,7 @@
                               "columns": 2,
                               "styleVersion": 1
                             },
+                            "dataSource": "shared-demo",
                             "id": "cloudline-block-28"
                           }
                         }
@@ -3340,7 +3342,7 @@
                           "type": "Posts",
                           "props": {
                             "name": "Newsletter archive posts",
-                            "dataSource": "placeholder",
+                            "dataSource": "shared-demo",
                             "archive": {
                               "initialCount": 10,
                               "batchSize": 5,
@@ -6387,7 +6389,7 @@
                                                 "font": "Geist",
                                                 "weight": "Regular",
                                                 "color": "#71819A",
-                                                "fontSize": 10,
+                                                "fontSize": 12,
                                                 "fontUnit": "Px",
                                                 "letterSpacing": 0,
                                                 "lineHeight": 1.6,
@@ -11138,7 +11140,7 @@
                                         "font": "Geist",
                                         "weight": "Regular",
                                         "color": "#173953",
-                                        "fontSize": 11,
+                                        "fontSize": 12,
                                         "fontUnit": "Px",
                                         "letterSpacing": 0,
                                         "lineHeight": 1.5,
@@ -11178,7 +11180,7 @@
                                         "font": "Geist",
                                         "weight": "Semibold",
                                         "color": "#173953",
-                                        "fontSize": 11,
+                                        "fontSize": 12,
                                         "fontUnit": "Px",
                                         "letterSpacing": 0,
                                         "lineHeight": 1.5,
@@ -11304,7 +11306,7 @@
                                         "font": "Geist",
                                         "weight": "Bold",
                                         "color": "#173953",
-                                        "fontSize": 10,
+                                        "fontSize": 11,
                                         "fontUnit": "Px",
                                         "letterSpacing": 1,
                                         "lineHeight": 1.5,
@@ -11443,7 +11445,7 @@
                                         "font": "Geist",
                                         "weight": "Bold",
                                         "color": "#173953",
-                                        "fontSize": 10,
+                                        "fontSize": 11,
                                         "fontUnit": "Px",
                                         "letterSpacing": 1,
                                         "lineHeight": 1.5,
@@ -11587,7 +11589,7 @@
                                         "font": "Geist",
                                         "weight": "Bold",
                                         "color": "#173953",
-                                        "fontSize": 10,
+                                        "fontSize": 11,
                                         "fontUnit": "Px",
                                         "letterSpacing": 1,
                                         "lineHeight": 1.5,
@@ -11783,7 +11785,7 @@
                             "font": "Geist",
                             "weight": "Regular",
                             "color": "#173953",
-                            "fontSize": 10,
+                            "fontSize": 12,
                             "fontUnit": "Px",
                             "letterSpacing": 0,
                             "lineHeight": 1.5,
@@ -12323,5 +12325,5 @@
       }
     }
   },
-  "version": 4
+  "version": 6
 }

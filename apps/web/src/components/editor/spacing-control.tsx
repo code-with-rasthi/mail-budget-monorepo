@@ -5,22 +5,17 @@ import {
   PADDING_SIDES,
   changePadding,
   changePaddingUnit,
-  hasPhonePadding,
   paddingLimit,
   paddingUnit,
   paddingValues,
-  resetPhonePadding,
-  type PaddingDevice,
   type PaddingUnit,
 } from "@/puck/shared/padding";
 import {
   changeMargin,
   changeMarginUnit,
-  hasPhoneMargin,
   marginStyles,
   marginUnit,
   marginValues,
-  resetPhoneMargin,
 } from "@/puck/shared/margin";
 import type { BlockStyle } from "./mock-data";
 import { EditorIcon } from "./editor-icon";
@@ -80,14 +75,20 @@ function SpacingValue({
   );
 }
 
-export function SpacingControl(props: {
+type SpacingProps = {
   kind: "padding" | "margin";
-  value: BlockStyle;
+  /** Another name for the setting, such as Margin for the padding around a button. */
+  label?: string;
+  value: Partial<BlockStyle>;
   onChange: (patch: Partial<BlockStyle>) => void;
   email?: boolean;
-}) {
+  /** For a box that is one size on every device and always in pixels, such as a pop-up. */
+  pixelsOnly?: boolean;
+};
+
+export function SpacingControl(props: SpacingProps) {
   const { enabled } = useResponsiveInspector();
-  return enabled && !props.email ? (
+  return enabled && !props.email && !props.pixelsOnly ? (
     <ResponsiveSpacingControl {...props} />
   ) : (
     <LegacySpacingControl {...props} />
@@ -96,68 +97,42 @@ export function SpacingControl(props: {
 
 function LegacySpacingControl({
   kind,
+  label = kind === "padding" ? "Padding" : "Margin",
   value,
   onChange,
   email = false,
-}: {
-  kind: "padding" | "margin";
-  value: BlockStyle;
-  onChange: (patch: Partial<BlockStyle>) => void;
-  email?: boolean;
-}) {
-  const [device, setDevice] = useState<PaddingDevice>("desktop");
+  pixelsOnly = false,
+}: SpacingProps) {
   const api =
     kind === "padding"
       ? {
           values: paddingValues,
           unit: paddingUnit,
           change: changePadding,
-          hasPhone: hasPhonePadding,
-          reset: resetPhonePadding,
         }
       : {
           values: marginValues,
           unit: marginUnit,
           change: changeMargin,
-          hasPhone: hasPhoneMargin,
-          reset: resetPhoneMargin,
         };
-  const label = kind === "padding" ? "Padding" : "Margin";
-  const values = api.values(value, device);
-  const unit = api.unit(value, device);
-  const desktopMargins = marginStyles(value);
-  const renderedMargins = marginStyles(value, device);
+  const values = api.values(value);
+  const unit = api.unit(value);
+  const renderedMargins = marginStyles(value);
   const linked =
-    value[`${kind}Linked${device === "phone" ? "Mobile" : ""}`] ??
+    value[`${kind}Linked`] ??
     PADDING_SIDES.every(
       (side) =>
         values[side] === values.Top &&
         (kind === "padding" || renderedMargins[`margin${side}`] !== "auto"),
     );
-  const max = paddingLimit(unit, email);
+  const max = paddingLimit(unit, email || pixelsOnly);
   const min = kind === "margin" ? -max : 0;
   return (
     <fieldset className={styles.paddingControl}>
       <legend className={styles.srOnly}>{label}</legend>
       <div className={styles.paddingHeader}>
         <span>{label}</span>
-        {!email && (
-          <div className={styles.paddingDevices} aria-label={`${label} device`}>
-            {(["desktop", "phone"] as const).map((item) => (
-              <button
-                key={item}
-                type="button"
-                aria-label={`Edit ${item} ${kind}`}
-                aria-pressed={device === item}
-                title={`${item === "desktop" ? "Desktop" : "Phone"} ${kind}`}
-                onClick={() => setDevice(item)}
-              >
-                <EditorIcon name={item} size={13} />
-              </button>
-            ))}
-          </div>
-        )}
-        <label className={styles.paddingUnit}>
+        {pixelsOnly ? <span className={styles.paddingUnit}>px</span> : <label className={styles.paddingUnit}>
           <span className={styles.srOnly}>{label} unit</span>
           <select
             aria-label={`${label} unit`}
@@ -166,8 +141,8 @@ function LegacySpacingControl({
             onChange={(event) =>
               onChange(
                 kind === "padding"
-                  ? changePaddingUnit(value, event.target.value as PaddingUnit, device, email)
-                  : changeMarginUnit(value, event.target.value as PaddingUnit, device),
+                  ? changePaddingUnit(value, event.target.value as PaddingUnit, "desktop", email)
+                  : changeMarginUnit(value, event.target.value as PaddingUnit, "desktop"),
               )
             }
           >
@@ -175,37 +150,28 @@ function LegacySpacingControl({
             <option value="%">%</option>
             <option value="rem">rem</option>
           </select>
-        </label>
+        </label>}
       </div>
-      <div className={`${styles.paddingInputs} ${kind === "padding" ? styles.spacingDiagram : ""}`}>
+      <div className={styles.spacingDiagram}>
         {PADDING_SIDES.map((side) => {
-          const inherited = device === "phone" && value[`${kind}${side}Mobile`] === undefined;
           const automatic = kind === "margin" && renderedMargins[`margin${side}`] === "auto";
-          const inheritedValue =
-            kind === "padding"
-              ? `${paddingValues(value)[side]}${paddingUnit(value)}`
-              : desktopMargins[`margin${side}`];
           return (
             <label key={side}>
               <SpacingValue
-                key={`${device}-${unit}`}
-                label={`${device === "phone" ? `Phone ${kind}` : label} ${side.toLowerCase()}`}
+                key={unit}
+                label={`${label} ${side.toLowerCase()}`}
                 min={min}
                 max={max}
-                value={inherited || automatic ? "" : values[side]}
-                placeholder={inherited ? inheritedValue : automatic ? "auto" : undefined}
+                value={automatic ? "" : values[side]}
+                placeholder={automatic ? "auto" : undefined}
                 title={
-                  inherited
-                    ? `Inherited from desktop: ${inheritedValue}`
-                    : automatic
-                      ? "Automatic margin for alignment. Clear this side to restore it."
-                      : `${side} ${kind} (${unit})`
+                  automatic
+                    ? "Automatic margin for alignment. Clear this side to restore it."
+                    : `${side} ${label.toLowerCase()} (${unit})`
                 }
-                onChange={(next) => onChange(api.change(value, side, next, device, linked))}
+                onChange={(next) => onChange(api.change(value, side, next, "desktop", linked))}
                 onClear={() => {
-                  if (device === "phone")
-                    onChange(linked ? api.reset() : { [`${kind}${side}Mobile`]: undefined });
-                  else if (kind === "margin")
+                  if (kind === "margin")
                     onChange(
                       linked
                         ? Object.fromEntries(
@@ -213,46 +179,30 @@ function LegacySpacingControl({
                           )
                         : { [`margin${side}`]: undefined },
                     );
-                  else onChange(changePadding(value, side, 0, device, linked));
+                  else onChange(changePadding(value, side, 0, "desktop", linked));
                 }}
               />
-              <span>{side}</span>
             </label>
           );
         })}
-        {kind === "padding" && <span className={styles.spacingDiagramContent}>Content</span>}
+        <span className={styles.spacingDiagramContent}>{label === "Padding" ? "Content" : "Widget"}</span>
         <button
           type="button"
           className={styles.paddingLink}
-          aria-label={`Link ${kind} sides`}
+          aria-label={`Link ${label.toLowerCase()} sides`}
           aria-pressed={linked}
           title={linked ? "Unlink sides to edit separately" : "Link sides using the top value"}
           onClick={() =>
             onChange(
               linked
-                ? device === "phone"
-                  ? { [`${kind}LinkedMobile`]: false }
-                  : { [`${kind}Linked`]: false }
-                : api.change(value, "Top", values.Top, device, true),
+                ? { [`${kind}Linked`]: false }
+                : api.change(value, "Top", values.Top, "desktop", true),
             )
           }
         >
           <EditorIcon name={linked ? "link" : "unlink"} size={15} />
         </button>
       </div>
-      {device === "phone" && (
-        <div className={styles.paddingHint}>
-          <span>Empty sides inherit desktop.</span>
-          <button
-            type="button"
-            disabled={!api.hasPhone(value)}
-            onClick={() => onChange(api.reset())}
-            aria-label={`Reset phone ${kind}`}
-          >
-            Reset
-          </button>
-        </div>
-      )}
     </fieldset>
   );
 }

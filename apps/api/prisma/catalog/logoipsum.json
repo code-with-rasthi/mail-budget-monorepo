@@ -178,8 +178,7 @@
                           },
                           "mobile": {
                             "top": "40px",
-                            "left": "24px",
-                            "fontSize": 11
+                            "left": "24px"
                           }
                         }
                       },
@@ -2101,7 +2100,7 @@
                                 }
                               }
                             },
-                            "dataSource": "demo",
+                            "dataSource": "shared-demo",
                             "query": {
                               "source": "latest",
                               "count": 6,
@@ -2221,9 +2220,9 @@
                             "id": "logoipsum-block-45",
                             "name": "About the newsletter heading",
                             "style": {
-                              "width": 586,
+                              "width": 1200,
                               "height": 420,
-                              "widthMode": "Fixed",
+                              "widthMode": "Hug",
                               "heightMode": "Hug",
                               "align": "left",
                               "verticalAlign": "top",
@@ -2254,6 +2253,7 @@
                               "position": "absolute",
                               "top": "0px",
                               "left": "0px",
+                              "right": "69%",
                               "zIndex": 1,
                               "responsive": {
                                 "tablet": {
@@ -2321,7 +2321,7 @@
                                     "font": "Geist",
                                     "weight": "Regular",
                                     "color": "#061B29",
-                                    "fontSize": 48,
+                                    "fontSize": 44,
                                     "fontUnit": "Px",
                                     "letterSpacing": -2,
                                     "lineHeight": 1.06,
@@ -2339,9 +2339,12 @@
                                     "alt": "",
                                     "columns": 2,
                                     "styleVersion": 2,
+                                    "fluidText": true,
+                                    "minFontSize": 35,
                                     "responsive": {
                                       "tablet": {
-                                        "fontSize": 37
+                                        "fontSize": 37,
+                                        "fluidText": false
                                       },
                                       "mobile": {
                                         "fontSize": 32,
@@ -2987,7 +2990,7 @@
                                 }
                               }
                             },
-                            "dataSource": "demo",
+                            "dataSource": "shared-demo",
                             "query": {
                               "source": "featured",
                               "count": 4,
@@ -7278,7 +7281,7 @@
                         "columns": 2,
                         "styleVersion": 2
                       },
-                      "dataSource": "demo",
+                      "dataSource": "shared-demo",
                       "query": {
                         "source": "latest",
                         "count": 24,
@@ -16118,7 +16121,7 @@
                           "paddingRight": 14,
                           "paddingBottom": 10,
                           "paddingLeft": 14,
-                          "fontSize": 11
+                          "fontSize": 12
                         }
                       }
                     },
@@ -16591,9 +16594,12 @@
                                   "alt": "",
                                   "columns": 2,
                                   "styleVersion": 2,
+                                  "fluidText": true,
+                                  "minFontSize": 34,
                                   "responsive": {
                                     "tablet": {
-                                      "fontSize": 32
+                                      "fontSize": 32,
+                                      "fluidText": false
                                     },
                                     "mobile": {
                                       "fontSize": 29,
@@ -17481,7 +17487,7 @@
                             "font": "Geist",
                             "weight": "Regular",
                             "color": "#F0DAD5",
-                            "fontSize": 11,
+                            "fontSize": 12,
                             "fontUnit": "Px",
                             "letterSpacing": 0,
                             "lineHeight": 1.5,
@@ -18412,7 +18418,7 @@
                       "columns": 2,
                       "styleVersion": 2
                     },
-                    "dataSource": "publication",
+                    "dataSource": "shared-demo",
                     "query": {
                       "source": "related",
                       "count": 3,
@@ -18472,5 +18478,5 @@
       }
     }
   },
-  "version": 3
+  "version": 5
 }

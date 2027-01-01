@@ -31,7 +31,11 @@ import { createContentRepository, updateArticleDraft } from "./library";
 import { MAX_POST_CATEGORIES, withPostCategory } from "./post-categories";
 import { upgradeContentBranding } from "../puck/website/templates/cloudline/branding";
 import {
+  copyName,
+  isSavedPost,
+  isSavedTemplate,
   postChanges,
+  postCopy,
   remotePostTarget,
   templateOps,
   toArticle,
@@ -90,6 +94,8 @@ type Snapshot = {
   writable: boolean;
   /** API mode only: the draft has edits the API hasn't stored yet. */
   saving?: boolean;
+  /** API mode only: someone else saved first, so these edits can only be kept as a copy. */
+  conflict?: boolean;
   remote?: RemotePost;
   postCategories?: CategoryDirectory;
   /** API mode only: the post isn't ready to edit. */
@@ -114,10 +120,22 @@ let remote: {
   timer?: ReturnType<typeof setTimeout>;
   running: Promise<void> | null;
   again: boolean;
-  /** Someone else saved first. Nothing more is sent until the editor reloads. */
-  conflict?: boolean;
+  /** Drafts sent without getting an answer: one of them may be what the API has now. */
+  unanswered: { post: ArticleDocument[]; templates: SavedNewsletterTemplate[] };
+  /** The last save failed, so the latest edits are only in this page. */
+  failed?: boolean;
+  /** Saves again by itself after a connection problem. */
+  retry?: ReturnType<typeof setTimeout>;
+  retries: number;
+  /** Someone else saved this first. Nothing more is sent until the editor reloads. */
+  conflict?: { kind: "post" | "template"; id: string };
+  /** The copy that keeps this version after a conflict. */
+  copy?: Promise<{ kind: "post" | "template"; id: string }>;
+  /** The person chose to leave without saving. */
+  leaving?: boolean;
 } | null = null;
 const SAVE_DELAY = 800;
+const RETRY_DELAYS = [2_000, 5_000, 15_000, 30_000];
 const postUrl = () => "/publications/" + remote!.publicationId + "/posts/" + remote!.postId;
 
 function initialize() {
@@ -133,9 +151,14 @@ function initialize() {
       again: false,
       savedTemplates: [],
       revisions: new Map(),
+      unanswered: { post: [], templates: [] },
+      retries: 0,
     };
     window.addEventListener("beforeunload", (event) => {
-      if (remote?.timer || remote?.running) event.preventDefault();
+      if (remote && !remote.leaving && (remote.timer || remote.running || remote.failed)) event.preventDefault();
+    });
+    window.addEventListener("online", () => {
+      if (remote?.retry) void syncRemote();
     });
     void openRemote();
     return (snapshot = {
@@ -341,34 +364,96 @@ async function openRemote() {
   }
 }
 
-/** Sends a template change; returns the template's new revision. */
-async function sendTemplate(op: ReturnType<typeof templateOps>[number], revision: number) {
-  const url = templatesUrl() + "/" + op.id;
-  const putDraft = (design: NewsletterDesign, rev: number) =>
-    api<ApiTemplate>(url + "/draft", { method: "PUT", body: { revision: rev, ...design } });
-  if (op.type === "discard")
-    return (await api<ApiTemplate>(url + "/draft", { method: "DELETE", body: { revision } }))
-      .revision;
-  const drafted = await putDraft(op.design, revision);
-  if (op.type === "draft") return drafted.revision;
-  return (
-    await api<ApiTemplate>(url + "/save", { method: "POST", body: { revision: drafted.revision } })
-  ).revision;
+const noAnswer = (error: ApiError) => !error.status || error.status >= 500;
+
+/** Remembers what the API has of the post, so the next save starts from there. */
+function postSaved(draft: ArticleDocument, post: ApiFullPost) {
+  const r = remote!;
+  r.version = post.version;
+  r.saved = draft;
+  r.unanswered.post = [];
+  emit({ ...snapshot!, remote: remoteInfo(post, snapshot!.remote!) });
 }
 
-function stopForConflict(what: string) {
+/**
+ * After a conflict: whether the API has a version this editor sent or loaded, so only an answer
+ * got lost. The next save then starts from that version.
+ */
+function isOwnPost(error: ApiError, sent: ArticleDocument) {
+  const r = remote!;
+  const post = error.current as ApiFullPost | undefined;
+  const mine = post && [sent, ...r.unanswered.post, r.saved!].find((draft) => isSavedPost(post, draft, r.known));
+  if (mine) postSaved(mine, post);
+  return !!mine;
+}
+
+async function sendPost(draft: ArticleDocument, changes: Record<string, unknown>) {
+  const r = remote!;
+  try {
+    postSaved(draft, await api<ApiFullPost>(postUrl(), { method: "PATCH", body: { version: r.version, ...changes } }));
+  } catch (err) {
+    const error = err as ApiError;
+    if (error.code === "version_conflict" && isOwnPost(error, draft)) {
+      r.again = true;
+      return;
+    }
+    if (noAnswer(error)) r.unanswered.post.unshift(draft);
+    throw err;
+  }
+}
+
+/** Sends a template change, and remembers what the API has after each of its requests. */
+async function sendTemplate(op: ReturnType<typeof templateOps>[number]) {
+  const r = remote!;
+  const saved = (template: SavedNewsletterTemplate, revision: number) => {
+    r.revisions.set(op.id, revision);
+    r.savedTemplates = r.savedTemplates.map((t) => (t.id === op.id ? template : t));
+    r.unanswered.templates = r.unanswered.templates.filter((t) => t.id !== op.id);
+  };
+  /** False when an earlier request had reached the API: what is still missing is worked out again. */
+  const send = async (method: string, path: string, after: Partial<SavedNewsletterTemplate>, design?: NewsletterDesign) => {
+    const before = r.savedTemplates.find((t) => t.id === op.id)!;
+    const template = { ...before, ...after };
+    try {
+      const { revision } = await api<ApiTemplate>(templatesUrl() + "/" + op.id + path, {
+        method,
+        body: { revision: r.revisions.get(op.id)!, ...design },
+      });
+      saved(template, revision);
+      return true;
+    } catch (err) {
+      const error = err as ApiError;
+      const current = error.current as ApiTemplate | undefined;
+      const mine = error.code === "version_conflict" && current &&
+        [template, ...r.unanswered.templates.filter((t) => t.id === op.id), before].find((t) => isSavedTemplate(current, t));
+      if (mine) {
+        saved(mine, current.revision);
+        r.again = true;
+        return false;
+      }
+      if (noAnswer(error)) r.unanswered.templates.unshift(template);
+      throw err;
+    }
+  };
+  if (op.type === "discard") return send("DELETE", "/draft", { draft: undefined });
+  return await send("PUT", "/draft", { draft: op.design }, op.design) &&
+    (op.type === "draft" || send("POST", "/save", { ...op.design, draft: undefined }));
+}
+
+function stopForConflict(kind: "post" | "template", id: string) {
   const r = remote!;
   clearTimeout(r.timer);
-  Object.assign(r, { conflict: true, timer: undefined, again: false });
+  Object.assign(r, { conflict: { kind, id }, failed: true, timer: undefined, again: false });
   emit({
     ...snapshot!,
     status: "Not saved",
     saving: false,
     writable: false,
+    conflict: true,
     error:
       "Someone else saved this " +
-      what +
-      " while you were editing. Reload the editor to get the latest version; your unsaved changes here will be lost.",
+      kind +
+      " while you were editing. Save yours as a copy, or reload the editor to get their version without your latest changes.",
   });
 }
 
@@ -376,7 +461,8 @@ function stopForConflict(what: string) {
 function syncRemote(): Promise<void> {
   if (!remote || remote.conflict) return Promise.resolve();
   clearTimeout(remote.timer);
-  remote.timer = undefined;
+  clearTimeout(remote.retry);
+  remote.timer = remote.retry = undefined;
   if (remote.running) {
     remote.again = true;
     return remote.running;
@@ -386,28 +472,19 @@ function syncRemote(): Promise<void> {
     do {
       r.again = false;
       const library = snapshot!.library;
-      let what = "post";
+      let sending: { kind: "post" | "template"; id: string } = { kind: "post", id: r.postId ?? "" };
       try {
         if (r.postId) {
           const draft = library.records[0].draft;
           const changes = postChanges(r.saved!, draft, r.known);
-          if (Object.keys(changes).length) {
-            const post = await api<ApiFullPost>(postUrl(), {
-              method: "PATCH",
-              body: { version: r.version, ...changes },
-            });
-            r.version = post.version;
-            r.saved = draft;
-            emit({ ...snapshot!, remote: remoteInfo(post, snapshot!.remote!) });
-          }
+          if (Object.keys(changes).length) await sendPost(draft, changes);
         }
-        const templates = library.templates ?? [];
-        what = "template";
-        for (const op of templateOps(r.savedTemplates, templates)) {
-          r.revisions.set(op.id, await sendTemplate(op, r.revisions.get(op.id)!));
-          const sent = templates.find((t) => t.id === op.id)!;
-          r.savedTemplates = r.savedTemplates.map((t) => (t.id === op.id ? sent : t));
+        for (const op of templateOps(r.savedTemplates, library.templates ?? [])) {
+          sending = { kind: "template", id: op.id };
+          if (!(await sendTemplate(op))) break;
         }
+        r.failed = false;
+        r.retries = 0;
         emit({
           ...snapshot!,
           status: r.again || r.timer ? "Saving…" : "All changes saved",
@@ -416,8 +493,11 @@ function syncRemote(): Promise<void> {
         });
       } catch (err) {
         const e = err as ApiError;
-        if (e.code === "version_conflict") stopForConflict(what);
-        else
+        if (e.code === "version_conflict") stopForConflict(sending.kind, sending.id);
+        else {
+          r.failed = true;
+          if (noAnswer(e))
+            r.retry = setTimeout(() => void syncRemote(), RETRY_DELAYS[Math.min(r.retries++, RETRY_DELAYS.length - 1)]);
           emit({
             ...snapshot!,
             status: "Not saved",
@@ -425,6 +505,7 @@ function syncRemote(): Promise<void> {
             writable: true,
             error: e.fieldErrors[0]?.message ?? e.message,
           });
+        }
         return;
       }
     } while (r.again);
@@ -434,9 +515,41 @@ function syncRemote(): Promise<void> {
   return r.running;
 }
 
-/** Saves any pending edits now, e.g. before leaving the editor. */
-export function flushRemotePost() {
-  return syncRemote();
+/** Saves any pending edits now, e.g. before leaving the editor. False when some still aren't saved. */
+export async function flushRemotePost() {
+  do await syncRemote();
+  while (remote && !remote.failed && (remote.running || remote.timer));
+  return !remote?.failed;
+}
+
+/** Opens `href` without the browser asking again about edits the person chose to leave behind. */
+export function leaveWithoutSaving(href: string) {
+  if (remote) remote.leaving = true;
+  window.location.assign(href);
+}
+
+/** After a conflict: saves this version as a new post or template, once, and returns which. */
+export function saveConflictCopy() {
+  const r = remote!;
+  const { kind, id } = r.conflict!;
+  const body = () => {
+    if (kind === "post") return postCopy(snapshot!.library.records[0].draft);
+    const template = snapshot!.library.templates!.find((t) => t.id === id)!;
+    const { name, body, email } = template.draft ?? template;
+    return { name: copyName(name, 80), body, email };
+  };
+  r.copy ??= api<{ id: string }>("/publications/" + r.publicationId + "/" + kind + "s", { method: "POST", body: body() }).then(
+    (copy) => {
+      r.failed = false; // Nothing is lost by leaving now.
+      return { kind, id: copy.id };
+    },
+    (error: ApiError) => {
+      r.copy = undefined;
+      emit({ ...snapshot!, error: "Your copy wasn’t saved. " + (error.fieldErrors[0]?.message ?? error.message) });
+      throw error;
+    },
+  );
+  return r.copy;
 }
 
 export async function saveRemoteCampaignAudience(
@@ -469,9 +582,15 @@ export async function saveRemoteCampaignAudience(
     r.version = post.version;
     emit({ ...snapshot!, remote: remoteInfo(post, snapshot!.remote!) });
   } catch (err) {
-    if ((err as ApiError).code !== "version_conflict") throw err;
-    stopForConflict("post");
-    throw new Error("The audience wasn’t changed because someone else saved this post.");
+    const error = err as ApiError;
+    if (error.code !== "version_conflict") throw err;
+    if (!isOwnPost(error, r.saved!)) {
+      stopForConflict("post", r.postId);
+      throw new Error("The audience wasn’t changed because someone else saved this post.");
+    }
+    // Only the audience differs. It may be this same change, when its first answer got lost.
+    if (!sameCampaignAudience(audience, snapshot!.remote!.campaignAudience))
+      throw new Error("This draft’s audience changed. Reopen the audience picker to review it.");
   } finally {
     r.running = null;
     if (r.again) void syncRemote();
@@ -541,7 +660,9 @@ async function sendRemotePost(request: EmailDispatch): Promise<EmailSend> {
     });
   } catch (error) {
     if ((error as ApiError).code === "version_conflict") {
-      stopForConflict("post");
+      if (isOwnPost(error as ApiError, remote!.saved!))
+        throw new Error("This email wasn’t sent because the draft had just changed. Review it, then send again.");
+      stopForConflict("post", postId!);
       throw new Error("This email wasn’t sent because someone else saved this post.");
     }
     // Sent from another tab or by someone else, or the first answer got lost: show that email.

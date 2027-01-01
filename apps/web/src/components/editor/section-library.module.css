@@ -33,7 +33,7 @@
   margin: auto;
   padding: 0;
   border: 1px solid #e2e6ec;
-  border-radius: 14px;
+  border-radius: 16px;
   background: #fff;
   color: #243247;
   color-scheme: light;
@@ -48,7 +48,7 @@
   flex-direction: column;
 }
 .dialog::backdrop {
-  background: #18263888;
+  background: #172b4d55;
 }
 .dialog * {
   box-sizing: border-box;
@@ -78,11 +78,6 @@
   border-bottom: 1px solid #e9ecf1;
   flex-shrink: 0;
 }
-.header h2 {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-}
 .header p {
   margin: 4px 0 0;
   color: #7e8998;
@@ -93,17 +88,10 @@
   align-items: center;
   gap: 12px;
 }
-.headerActions button {
+.back {
   border: 0;
   background: transparent;
   color: #617087;
-}
-.headerActions .close {
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  font-size: 26px;
-  line-height: 1;
 }
 .body {
   display: flex;
@@ -118,6 +106,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  overflow-y: auto;
 }
 .categories button {
   padding: 11px 13px;
@@ -259,9 +248,7 @@
   box-shadow: 0 3px 16px #172a4212;
 }
 .footer {
-  display: flex;
   align-items: center;
-  gap: 10px;
   border-top: 1px solid #e9ecf1;
   padding: 16px 24px;
   flex-shrink: 0;
@@ -271,18 +258,6 @@
   min-width: 0;
   color: #8994a4;
   font-size: 12px;
-}
-.footer button {
-  padding: 9px 15px;
-  border: 1px solid #dce2eb;
-  border-radius: 6px;
-  background: #fff;
-  color: #526178;
-}
-.footer .apply {
-  background: #2370d5;
-  border-color: #2370d5;
-  color: #fff;
 }
 .error {
   color: #b53939;

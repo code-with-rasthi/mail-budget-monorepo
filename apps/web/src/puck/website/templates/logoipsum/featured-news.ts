@@ -32,7 +32,7 @@ export const logoipsumFeaturedNews = section(
           "Featured articles",
           { align: "left", marginTop: 24, responsive: { mobile: { marginTop: 12 } } },
           {
-            dataSource: "demo",
+            dataSource: "shared-demo",
             query: { source: "featured", count: 4, order: "newest", category: "", ids: [] },
             layout: "lead-list",
             showMeta: true,

@@ -5,7 +5,7 @@ import {
   ButtonIconPicker,
   ButtonIconStyleControl,
 } from "@/components/editor/button-controls";
-import { ColorField, Numeric, SelectField } from "@/components/editor/style-inspector";
+import { ColorField, Numeric, SelectField, SwitchField } from "@/components/editor/style-inspector";
 import { ColorMenuField } from "@/components/editor/color-picker";
 import { FontField } from "@/components/editor/font-picker";
 import { type ReactNode } from "react";
@@ -45,14 +45,8 @@ function SurfaceField({
 }) {
   return (
     <>
-      <label className={styles.transparent}>
-        <input
-          type="checkbox"
-          checked={value === "transparent"}
-          onChange={(event) => onChange(event.target.checked ? "transparent" : "#FFFFFF")}
-        />
-        Transparent {label.toLowerCase()}
-      </label>
+      <SwitchField label={`Transparent ${label.toLowerCase()}`} checked={value === "transparent"}
+        onChange={(transparent) => onChange(transparent ? "transparent" : "#FFFFFF")} />
       {value !== "transparent" && <ColorField label={label} value={value} onChange={onChange} />}
     </>
   );
@@ -62,7 +56,7 @@ const chipSizes = [
   ["gap", "Chip gap", 0, 40],
   ["paddingX", "Horizontal padding", 0, 40],
   ["paddingY", "Vertical padding", 0, 40],
-  ["radius", "Corner radius", 0, 99],
+  ["radius", "Corners", 0, 99],
   ["borderWidth", "Border width", 0, 8],
   ["iconSize", "Icon size", 8, 48],
   ["iconGap", "Icon spacing", 0, 32],
@@ -154,7 +148,7 @@ export function FormChipControls({ value, onChange, theme }: StyleControl<FormCh
 
 const actionSizes = [
   ["borderWidth", "Border width", 0, 8],
-  ["radius", "Corner radius", 0, 99],
+  ["radius", "Corners", 0, 99],
   ["paddingX", "Horizontal padding", 0, 64],
   ["paddingY", "Vertical padding", 0, 48],
   ["fontSize", "Text size", 10, 36],
@@ -185,12 +179,12 @@ function FormActionControls({
         allowTransparent
       />
       <ColorField
-        label="Button text colour"
+        label="Button text color"
         value={value?.color ?? style.color}
         onChange={(color) => onChange({ ...value, color })}
       />
       <ColorField
-        label="Button border colour"
+        label="Button border color"
         value={value?.borderColor ?? style.borderColor}
         onChange={(borderColor) => onChange({ ...value, borderColor })}
       />
@@ -332,7 +326,7 @@ function StepTypographyControls({
         onChange={(lineHeight) => onChange({ ...value, lineHeight })}
       />
       <ColorField
-        label="Text colour"
+        label="Text color"
         value={value?.color ?? style.color}
         onChange={(color) => onChange({ ...value, color })}
       />
@@ -344,22 +338,10 @@ export function FormStepHeadingControls({ value, theme, onChange }: StyleControl
   const heading = normalizeFormStepHeading(value, theme);
   return (
     <div className={styles.formControls}>
-      <label className={styles.transparent}>
-        <input
-          type="checkbox"
-          checked={heading.showTitle}
-          onChange={(event) => onChange({ ...value, showTitle: event.target.checked })}
-        />
-        Show step name as title
-      </label>
-      <label className={styles.transparent}>
-        <input
-          type="checkbox"
-          checked={heading.showDescription}
-          onChange={(event) => onChange({ ...value, showDescription: event.target.checked })}
-        />
-        Show step description
-      </label>
+      <SwitchField label="Show step name as title" checked={heading.showTitle}
+        onChange={(showTitle) => onChange({ ...value, showTitle })} />
+      <SwitchField label="Show step description" checked={heading.showDescription}
+        onChange={(showDescription) => onChange({ ...value, showDescription })} />
       {heading.showTitle && heading.showDescription && (
         <Numeric
           label="Title and description gap"
@@ -441,7 +423,7 @@ export function FormProgressControls({ value, onChange, theme }: StyleControl<Fo
           {(["current", "completed", "upcoming"] as const).map((key) => (
             <ColorField
               key={key}
-              label={`${key[0].toUpperCase()}${key.slice(1)} step colour`}
+              label={`${key[0].toUpperCase()}${key.slice(1)} step color`}
               value={value?.[key] ?? style[key]}
               onChange={(color) => onChange({ ...value, [key]: color })}
             />

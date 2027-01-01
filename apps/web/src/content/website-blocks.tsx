@@ -5,7 +5,8 @@ import { BlockFrame } from "../puck/website/widgets";
 import { imageObjectFit } from "../puck/website/widget-style";
 import { templatePagePath } from "../puck/website/page-links";
 import { useWebsiteEnvironment } from "../puck/website/environment";
-import { articlePreviewRecord } from "./fixtures";
+import { templateWebImage } from "../lib/template-images";
+import { articlePreviewRecord } from "./article-record";
 import { contentUrl } from "./render";
 import { WebArticleBody, type ArticleBodyLayout } from "./web-body";
 import { LivePaywall } from "@/sites/live-paywall";
@@ -188,7 +189,7 @@ export function ArticleWidget({
       {kind === "cover" && contentUrl(article.image, { web: true, image: true }) && (
         <img
           data-responsive-image
-          src={contentUrl(article.image, { web: true, image: true })!}
+          src={templateWebImage(contentUrl(article.image, { web: true, image: true })!)}
           alt={article.title}
           style={{
             display: "block",

@@ -2,7 +2,10 @@ import { Injectable } from '@nestjs/common';
 import type { Membership } from '../access/access.decorators.js';
 import { hasPermission, type Permission } from '../access/permissions.js';
 import { requireMembership } from '../access/publication-access.guard.js';
+import { lockAutomationRegistryShared } from '../automations/automation-registry-lock.js';
+import { copyName } from '../common/copy-name.js';
 import { apiError } from '../common/errors.js';
+import { literalContains } from '../common/pagination.js';
 import { Prisma, type SegmentType } from '../generated/prisma/client.js';
 import { lockPublication } from '../members/members.service.js';
 import type { RateField } from './segment-activity.js';
@@ -40,11 +43,7 @@ const conflict = () =>
     'The segment changed. Reopen it and try again.',
   );
 
-/** Prisma's contains maps to ILIKE. Treat search input as literal text. */
-const containing = (text: string) => ({
-  contains: text.replace(/[\\%_]/g, '\\$&'),
-  mode: 'insensitive' as const,
-});
+const containing = literalContains;
 
 const hasMonthlyChange = (
   segment: { type: SegmentType; createdAt: Date },
@@ -72,21 +71,6 @@ function handleWriteError(error: unknown): never {
     ]);
   }
   throw error;
-}
-
-function copyName(name: string, copies: { name: string }[]) {
-  const taken = new Set(copies.map((copy) => copy.name.toLowerCase()));
-  const base = 'Copy of ' + name;
-  for (let index = 1; ; index++) {
-    const suffix = index === 1 ? '' : ' (' + index + ')';
-    // Keep room for the suffix without splitting a surrogate pair.
-    const candidate =
-      base
-        .slice(0, 120 - suffix.length)
-        .replace(/[\uD800-\uDBFF]$/, '')
-        .trimEnd() + suffix;
-    if (!taken.has(candidate.toLowerCase())) return candidate;
-  }
 }
 
 @Injectable()
@@ -292,10 +276,11 @@ export class SegmentsService {
           select: SEGMENT_SELECT,
         });
         if (!input.rules) return created;
-        const { segment } = await this.membership.calculate(tx, {
-          ...created,
-          publicationId,
-        });
+        const { segment } = await this.membership.calculate(
+          tx,
+          { ...created, publicationId, calculatedAt: null },
+          { emitSignals: false },
+        );
         return segment;
       },
     ).catch(handleWriteError);
@@ -312,6 +297,7 @@ export class SegmentsService {
     /** Null when the change needs a calculation and this isn't one. Nothing is written. */
     const save =
       (calculation: boolean) => async (tx: Prisma.TransactionClient) => {
+        if (calculation) await lockAutomationRegistryShared(tx, publicationId);
         const current = await this.membership.lock(tx, publicationId, id);
         if (!current) throw notFound();
         if (version !== current.version) throw conflict();
@@ -343,6 +329,7 @@ export class SegmentsService {
         const { segment } = await this.membership.calculate(tx, {
           ...updated,
           publicationId,
+          calculatedAt: current.calculatedAt,
         });
         return segment;
       };
@@ -375,6 +362,7 @@ export class SegmentsService {
   async recalculate(actor: Membership, id: string) {
     const { publicationId } = actor;
     return this.write(actor, 'calculation', async (tx) => {
+      await lockAutomationRegistryShared(tx, publicationId);
       const current = await this.membership.lock(tx, publicationId, id);
       if (!current) throw notFound();
       if (current.type !== 'DYNAMIC')

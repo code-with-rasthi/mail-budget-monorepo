@@ -10,7 +10,7 @@ The cloud-only hero, services cards, process section, Why Your Publication secti
 
 The services cards use exactly one placeholder image each, from `public/templates/cloudline/services/`. The desktop three-column grid has a tall left card and a wide lower-right card. The wide card has its title on the left and description on the right; they stack on phones. Container column/row spans reset on tablet/phone, giving two regular columns on tablet and one on phone. Text and images are individually editable.
 
-The Why Your Publication paragraph uses Puck's native rich-text field. Bold text takes the block's **Bold / highlight colour**, while ordinary text keeps the base typography colour. Existing Text blocks keep their current behavior. No additional rich-text editor dependency was added.
+The Why Your Publication paragraph uses Puck's native rich-text field. Bold text takes the block's **Bold / highlight color**, while ordinary text keeps the base typography colour. Existing Text blocks keep their current behavior. No additional rich-text editor dependency was added.
 
 ## Process Steps
 
@@ -28,7 +28,7 @@ A form only works on a website page. A Form placed in the header, the footer or 
 
 ## Custom HTML test
 
-Select the Custom HTML block on Services HTML test. Edit **HTML markup**, **Isolated CSS**, and desktop/phone frame heights. Use Preview website to inspect the result. Source edits save with this local draft; the source Services template remains unchanged.
+Select the Custom HTML block on Services HTML test. Edit **HTML**, **CSS**, and desktop/phone frame heights. Use Preview website to inspect the result. Source edits save with this local draft; the source Services template remains unchanged.
 
 The block is a separate iframe with an empty sandbox and a fixed Content Security Policy. Its CSS can style its own body, headings and buttons without changing the parent page/editor. Scripts, form submission, embedded frames, plugins, remote stylesheets and remote fonts are blocked. HTTP(S) and data images are allowed. The containing editor and native widgets keep their normal application behavior.
 

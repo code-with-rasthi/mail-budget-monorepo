@@ -19,7 +19,7 @@ import {
 
 export const logoipsumTemplate: WebsiteTemplate = {
   id: "logoipsum",
-  version: logoipsumTemplateVersion + 1,
+  version: logoipsumTemplateVersion + 2,
   workspaceDefaults: { logoipsumAboutRevision },
   name: "Logoipsum",
   tone: "sand",
@@ -80,7 +80,7 @@ export const logoipsumTemplate: WebsiteTemplate = {
     },
     Button: { icon: "none", style: { background: "#7B3030", color: "#FFFFFF", radius: 4 } },
     SubscribeForm: { icon: "", showIcon: false, theme: logoipsumSignupTheme },
-    Posts: { dataSource: "demo" },
-    Carousel: { dataSource: "demo" },
+    Posts: { dataSource: "shared-demo" },
+    Carousel: { dataSource: "shared-demo" },
   },
 };

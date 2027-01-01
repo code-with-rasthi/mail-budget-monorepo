@@ -261,6 +261,9 @@ export const WEBSITE_SPEC: DocumentSpec = {
     Image: { check: block((p, r) => {
       text('src', 2048)(p, r);
       if (p.href !== undefined) text('href', 2048)(p, r);
+      if (p.loading !== undefined && p.loading !== 'eager' && p.loading !== 'lazy') {
+        r('loading', 'Choose eager or lazy image loading');
+      }
       checkImageCrop(p, r, false);
     }) },
     Logo: {
@@ -391,6 +394,10 @@ const SIGN_IN_MODAL_SPEC: DocumentSpec = {
     if (!isObject(props.appearance)) return;
     for (const key of ['width', 'padding', 'gap', 'radius', 'borderWidth', 'opacity'])
       if (!Number.isFinite(props.appearance[key])) report(`appearance.${key}`, 'Use a number');
+    // Saved only once a side has been changed; until then every side uses `padding`.
+    for (const key of ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'])
+      if (props.appearance[key] !== undefined && !Number.isFinite(props.appearance[key]))
+        report(`appearance.${key}`, 'Use a number');
     for (const key of ['background', 'borderColor', 'backdrop'])
       if (typeof props.appearance[key] !== 'string' || !/^#[\da-f]{6}$/i.test(props.appearance[key]))
         report(`appearance.${key}`, 'Use a six-digit hex color');

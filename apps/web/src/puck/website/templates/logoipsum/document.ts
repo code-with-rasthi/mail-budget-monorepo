@@ -133,7 +133,7 @@ export const logoipsumHeader: TemplateDocument = {
                 paddingRight: 14,
                 paddingBottom: 10,
                 paddingLeft: 14,
-                fontSize: 11,
+                fontSize: 12,
               },
             },
           },
@@ -203,7 +203,7 @@ export const logoipsumHero: ComponentData = section(
         url: logoipsumNewsletterPage.path,
         responsive: {
           tablet: { top: "42px", left: "32px" },
-          mobile: { top: "40px", left: "24px", fontSize: 11 },
+          mobile: { top: "40px", left: "24px" },
         },
       },
       {
@@ -470,10 +470,12 @@ export const logoipsumFooter: TemplateDocument = {
                     align: "center",
                     color: "#FFFFFF",
                     fontSize: 38,
+                    fluidText: true,
+                    minFontSize: 34,
                     lineHeight: 1.15,
                     letterSpacing: -1.2,
                     responsive: {
-                      tablet: { fontSize: 32 },
+                      tablet: { fontSize: 32, fluidText: false },
                       mobile: { fontSize: 29, letterSpacing: -0.9 },
                     },
                   },
@@ -608,7 +610,7 @@ export const logoipsumFooter: TemplateDocument = {
           "Copyright and social links",
           [
             text("logoipsum-copyright", "© 2026 Logoipsum. All rights reserved.", {
-              fontSize: 11,
+              fontSize: 12,
               color: "#F0DAD5",
             }),
             container(

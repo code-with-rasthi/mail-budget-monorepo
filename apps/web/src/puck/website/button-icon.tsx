@@ -40,7 +40,8 @@ export function ButtonContent({
   icon?: unknown;
   iconStyle?: Partial<ButtonIconStyle>;
 }) {
-  if (normalizeButtonIcon(icon) === "none") return label;
+  if (normalizeButtonIcon(icon) === "none")
+    return label && <span className={styles.buttonLabel}>{label}</span>;
   const style = normalizeButtonIconStyle(iconStyle);
   const glyph = <ButtonIconGlyph name={icon} className={styles.buttonIcon} />;
   return (

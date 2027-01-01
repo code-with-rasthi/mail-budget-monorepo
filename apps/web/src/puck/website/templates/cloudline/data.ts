@@ -67,28 +67,27 @@ export const defaultMenu = [
   { label: "Services", href: "#footer" },
   { label: "Advertise", href: "#footer" },
 ];
-// Deliberately replaceable demo links; the supplied thumbnails are preserved as supplied.
-const demoVideo = "https://www.youtube.com/watch?v=aqz-KE-bpKQ";
+// Sample cards stay inactive until a publisher adds a video URL.
 export const demoVideos = [
   {
-    title: "Gemini 4 Argon vs Gemini Flash and Pro: Which Model Should You Use?",
-    thumbnail: "",
-    url: demoVideo,
-    date: "Nov 10, 2026",
-    duration: "23:19",
+    title: "Sample video · Compare two writing tools",
+    thumbnail: "/demo-content/articles/open-magazine.webp",
+    url: "",
+    date: "",
+    duration: "",
   },
   {
-    title: "What’s New With GPT-Live-1.1? ChatGPT’s New Voices and Accents",
-    thumbnail: a.chatgpt,
-    url: demoVideo,
-    date: "Nov 10, 2026",
-    duration: "24:18",
+    title: "Sample video · Plan a research brief",
+    thumbnail: "/demo-content/articles/reading-glasses.webp",
+    url: "",
+    date: "",
+    duration: "",
   },
   {
-    title: "Turn Your X Bookmarks Into a Personal Research Brief With Grok",
-    thumbnail: a.grok,
-    url: demoVideo,
-    date: "Nov 10, 2026",
-    duration: "24:19",
+    title: "Sample video · Organize your notes",
+    thumbnail: "/demo-content/articles/ocean-view-room.webp",
+    url: "",
+    date: "",
+    duration: "",
   },
 ];

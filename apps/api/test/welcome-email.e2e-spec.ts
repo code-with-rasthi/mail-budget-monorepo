@@ -31,6 +31,7 @@ const at = (name: string) => `${name}@${runId}.test`;
 type Design = {
   starter: string;
   email: { root: { props: { subject: string } }; content: object[] };
+  body: { content: object[] };
 };
 const web = await editorModule<{
   createWelcomeDesign: (starter: string, name: string) => Design;
@@ -38,6 +39,7 @@ const web = await editorModule<{
     saved: WelcomeRenderInput['welcome'],
     publication: WelcomeRenderInput['publication'],
     baseUrl: string,
+    siteUrl?: string,
   ) => { html: string; subject: string; preheader: string };
 }>('content/welcome-email.ts');
 
@@ -60,6 +62,7 @@ const renderer = {
         input.welcome,
         input.publication,
         input.baseUrl,
+        input.siteUrl,
       );
     } catch (err) {
       throw new RenderError((err as Error).message);
@@ -282,6 +285,45 @@ describe('Welcome email (e2e)', () => {
       expect((await subscriber(name)).welcomeEmail).toBeNull();
       expect(mailsTo(name)).toHaveLength(0);
     }
+  });
+
+  it('opens short links on the publication’s website, on its own domain once verified', async () => {
+    const { platformDomain, webOrigin } = app.get(EmailConfig);
+    await saveDesign((design) => {
+      design.body.content.push({
+        type: 'BodyText',
+        props: {
+          id: 'short-link',
+          name: 'About',
+          html: '<p><a href="/about">About us</a></p>',
+          style: {},
+        },
+      });
+    });
+    await subscribe('free-address');
+    await drain();
+    const [free] = mailsTo('free-address');
+    expect(free.html).toContain(
+      `href="https://${slug}.${platformDomain}/about"`,
+    );
+    expect(free.html).toContain(`src="${webOrigin}/`);
+
+    const { id } = await prisma.domain.create({
+      data: {
+        publicationId,
+        hostname: `www.${runId}.test`,
+        purpose: 'WEBSITE',
+        status: 'VERIFIED',
+        verifiedAt: new Date(),
+      },
+    });
+    await subscribe('own-domain');
+    await drain();
+    expect(mailsTo('own-domain')[0].html).toContain(
+      `href="https://www.${runId}.test/about"`,
+    );
+    await prisma.domain.delete({ where: { id } });
+    await saveDesign();
   });
 
   it('cancels when the person or the publisher changed their mind first', async () => {

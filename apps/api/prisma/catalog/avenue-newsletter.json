@@ -61,14 +61,15 @@
               "color": "#3D2A20",
               "background": "transparent",
               "lineHeight": 1.2,
-              "padding": 2,
+              "padding": 0,
               "gap": 24,
               "radius": 0,
               "align": "left",
               "fontSize": 27,
               "font": "Georgia",
               "fontStyle": "italic",
-              "fontWeight": 400
+              "fontWeight": 400,
+              "paddingBottom": 14
             }
           }
         },
@@ -83,11 +84,12 @@
               "color": "#625249",
               "background": "transparent",
               "lineHeight": 1.55,
-              "padding": 4,
+              "padding": 0,
               "gap": 24,
               "radius": 0,
               "align": "left",
-              "fontSize": 14
+              "fontSize": 14,
+              "paddingBottom": 14
             }
           }
         },
@@ -160,14 +162,15 @@
               "color": "#3D2A20",
               "background": "transparent",
               "lineHeight": 1.2,
-              "padding": 2,
+              "padding": 0,
               "gap": 24,
               "radius": 0,
               "align": "left",
               "fontSize": 27,
               "font": "Georgia",
               "fontStyle": "italic",
-              "fontWeight": 400
+              "fontWeight": 400,
+              "paddingBottom": 14
             }
           }
         },
@@ -182,11 +185,12 @@
               "color": "#625249",
               "background": "transparent",
               "lineHeight": 1.55,
-              "padding": 4,
+              "padding": 0,
               "gap": 24,
               "radius": 0,
               "align": "left",
-              "fontSize": 14
+              "fontSize": 14,
+              "paddingBottom": 14
             }
           }
         },
@@ -259,14 +263,15 @@
               "color": "#3D2A20",
               "background": "transparent",
               "lineHeight": 1.2,
-              "padding": 2,
+              "padding": 0,
               "gap": 24,
               "radius": 0,
               "align": "left",
               "fontSize": 27,
               "font": "Georgia",
               "fontStyle": "italic",
-              "fontWeight": 400
+              "fontWeight": 400,
+              "paddingBottom": 14
             }
           }
         },
@@ -318,7 +323,7 @@
                     "gap": 24,
                     "radius": 0,
                     "align": "center",
-                    "fontSize": 10
+                    "fontSize": 12
                   }
                 }
               },
@@ -356,7 +361,7 @@
                     "gap": 24,
                     "radius": 0,
                     "align": "center",
-                    "fontSize": 10
+                    "fontSize": 12
                   }
                 }
               }
@@ -374,14 +379,16 @@
               "color": "#3D2A20",
               "background": "transparent",
               "lineHeight": 1.2,
-              "padding": 2,
+              "padding": 0,
               "gap": 24,
               "radius": 0,
               "align": "left",
               "fontSize": 27,
               "font": "Georgia",
               "fontStyle": "italic",
-              "fontWeight": 400
+              "fontWeight": 400,
+              "paddingBottom": 14,
+              "paddingTop": 20
             }
           }
         },
@@ -449,13 +456,14 @@
               "color": "#3D2A20",
               "background": "transparent",
               "lineHeight": 1.55,
-              "padding": 6,
+              "padding": 0,
               "gap": 24,
               "radius": 0,
               "align": "left",
               "fontSize": 20,
               "font": "Georgia",
-              "fontStyle": "italic"
+              "fontStyle": "italic",
+              "paddingBottom": 6
             }
           }
         }
@@ -494,7 +502,7 @@
                     "font": "Arial",
                     "weight": "Regular",
                     "color": "#3D2A20",
-                    "fontSize": 11,
+                    "fontSize": 12,
                     "fontUnit": "Px",
                     "letterSpacing": 0,
                     "lineHeight": 1.4,
@@ -706,7 +714,7 @@
                     "font": "Arial",
                     "weight": "Regular",
                     "color": "#625249",
-                    "fontSize": 10,
+                    "fontSize": 12,
                     "fontUnit": "Px",
                     "letterSpacing": 0,
                     "lineHeight": 1.6,
@@ -920,5 +928,5 @@
       ]
     }
   },
-  "version": 5
+  "version": 6
 }

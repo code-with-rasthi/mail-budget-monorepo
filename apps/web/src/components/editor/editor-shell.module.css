@@ -100,7 +100,7 @@
   margin: auto;
   padding: 0;
   border: 1px solid #dddfe6;
-  border-radius: 12px;
+  border-radius: 16px;
   background: #fff;
   color: #343b4a;
   color-scheme: light;
@@ -113,9 +113,6 @@
 .emailDialog[open] {
   display: flex;
   flex-direction: column;
-}
-.emailDialog::backdrop {
-  background: #18203366;
 }
 .emailDialog * {
   box-sizing: border-box;
@@ -138,16 +135,14 @@
 .previewHeader {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 15px;
   padding: 15px 20px;
   border-bottom: 1px solid #ededf1;
   flex-shrink: 0;
 }
-.previewHeader h2 {
-  margin: 0 0 3px;
-  font-size: 15px;
-  font-weight: 600;
+.previewHeader > div:first-child {
+  flex: 1;
+  min-width: 0;
 }
 .previewHeader p {
   margin: 0;
@@ -160,6 +155,18 @@
   gap: 12px;
   flex-shrink: 0;
 }
+/* On a phone the controls go under the title, so the close button stays in view. */
+@media (max-width: 650px) {
+  .previewHeader {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .previewHeaderActions {
+    flex-wrap: wrap;
+    order: 1;
+    width: 100%;
+  }
+}
 .exportButton {
   border: 0;
   background: #ff704b;
@@ -167,15 +174,6 @@
   padding: 8px 14px;
   border-radius: 6px;
   font-size: 11px !important;
-}
-.closePreview {
-  width: 30px;
-  height: 30px;
-  background: #f5f5f8;
-  color: #8a92a1;
-  border: 0;
-  border-radius: 5px;
-  font-size: 22px !important;
 }
 .previewTabs {
   display: flex;
@@ -912,7 +910,7 @@ body:has(.shell) {
   border-radius: 50%;
 }
 .libraryPanel {
-  padding: 15px 12px;
+  padding: 15px 10px;
 }
 .libraryHeading {
   margin-bottom: 16px;
@@ -1045,8 +1043,9 @@ body:has(.shell) {
 }
 .elementGrid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  /* A card is at least as wide as the longest word in a name, so a narrow panel shows two in a row. */
+  grid-template-columns: repeat(auto-fill, minmax(68px, 1fr));
+  gap: 4px;
 }
 .elementCard {
   touch-action: none;
@@ -1058,17 +1057,18 @@ body:has(.shell) {
   flex-direction: column;
   justify-content: center;
   gap: 8px;
+  padding: 4px 3px;
   border: 1px solid #e9eaf0;
   border-radius: 6px;
   background: #fff;
-  font-size: 10px !important;
+  font-size: 11px !important;
 }
 .elementCard svg {
   color: #8b96af;
 }
 .elementCard strong {
-  max-width: 100%;
-  overflow-wrap: anywhere;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
   text-align: center;
   font-weight: 500;
 }
@@ -1555,7 +1555,7 @@ body:has(.shell) {
   box-shadow: 0 6px 20px #1c2d4520;
 }
 .inspectorActionPopup .blockActions { display: grid; padding: 0; border: 0; gap: 3px; }
-.inspectorActionPopup .blockActions button { width: 100%; text-align: left; min-height: 30px; padding: 5px 8px; background: transparent; }
+.inspectorActionPopup .blockActions button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 5px 8px; background: transparent; }
 .inspectorActionPopup .blockActions button:hover:enabled { background: #f1f1f1; }
 .inspectorSegments {
   display: flex;
@@ -1642,25 +1642,6 @@ body:has(.shell) {
   color: var(--inspector-ink);
   font-size: var(--inspector-label-size);
 }
-.paddingDevices {
-  display: flex;
-  gap: 2px;
-}
-.paddingDevices button {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: 3px;
-  background: transparent;
-  color: #9ba3b3;
-}
-.paddingDevices button[aria-pressed="true"] {
-  background: #edf1f6;
-  color: #43566e;
-}
 .paddingUnit {
   position: relative;
   margin-left: auto;
@@ -1678,84 +1659,52 @@ body:has(.shell) {
   font-size: var(--inspector-label-size);
   cursor: pointer;
 }
-.paddingInputs {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) 30px;
-  align-items: start;
-}
-.paddingInputs label {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  text-align: center;
-}
-.paddingInputs input,
-.paddingLink {
-  width: 100%;
-  min-width: 0;
-  height: 30px;
-  margin: 0;
-  border: 1px solid #d9dde5;
-  border-radius: 0;
-  background: #fff;
-  color: #4a566b;
-}
-.paddingInputs input {
-  padding: 3px 1px;
-  text-align: center;
-  font-size: var(--inspector-label-size);
-}
-.paddingInputs label:first-child input {
-  border-radius: 3px 0 0 3px;
-}
-.paddingInputs label + label input,
-.paddingLink {
-  border-left: 0;
-}
-.borderInputs {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-.borderInputs label:last-child input {
-  border-radius: 0 3px 3px 0;
-}
-.paddingInputs input::placeholder {
-  color: #a2aab7;
-  font-size: var(--inspector-hint-size);
-}
-.paddingInputs label > span {
-  padding-top: 5px;
-  color: var(--inspector-muted);
-  font-size: var(--inspector-hint-size);
-}
 .spacingDiagram {
   display: grid;
-  grid-template-columns: minmax(31px, .8fr) minmax(56px, 2fr) minmax(31px, .8fr);
+  grid-template-columns: minmax(42px, .8fr) minmax(56px, 2fr) minmax(42px, .8fr);
   grid-template-rows: 24px 30px 24px;
   align-items: center;
   gap: 5px 8px;
-  position: relative;
   padding: 8px 8px 13px;
   background: #f1f1f1;
   border-radius: 8px;
 }
+.spacingDiagram label { display: flex; min-width: 0; }
 .spacingDiagram label:nth-child(1) { grid-row: 1; grid-column: 2; justify-self: center; width: 42px; }
 .spacingDiagram label:nth-child(2) { grid-row: 2; grid-column: 3; }
 .spacingDiagram label:nth-child(3) { grid-row: 3; grid-column: 2; justify-self: center; width: 42px; }
 .spacingDiagram label:nth-child(4) { grid-row: 2; grid-column: 1; }
-.spacingDiagram label input, .spacingDiagram label + label input, .spacingDiagram label:first-child input {
+.spacingDiagram input {
+  width: 100%;
+  min-width: 0;
   height: 23px;
+  margin: 0;
+  padding: 3px 1px;
   border: 1px solid #e0e0e4;
   border-radius: 4px;
   background: #fff;
+  color: #4a566b;
+  text-align: center;
+  font-size: var(--inspector-label-size);
 }
-.spacingDiagram label > span { display: none; }
+.spacingDiagram input::placeholder {
+  color: #a2aab7;
+  font-size: var(--inspector-hint-size);
+}
 .spacingDiagramContent { grid-row: 2; grid-column: 2; display: grid; place-items: center; height: 27px; border-radius: 5px; background: #fce4d9; color: #df542a; font-size: var(--inspector-hint-size); }
-.spacingDiagram .paddingLink { grid-row: 3; grid-column: 3; justify-self: end; width: 24px; height: 23px; border: 1px solid #e0e0e4; border-radius: 4px; }
 .paddingLink {
+  grid-row: 3;
+  grid-column: 3;
+  justify-self: end;
   display: grid;
   place-items: center;
+  width: 24px;
+  height: 23px;
+  margin: 0;
   padding: 0;
-  border-radius: 0 3px 3px 0;
+  border: 1px solid #e0e0e4;
+  border-radius: 4px;
+  background: #fff;
   color: #8e98a9;
 }
 .paddingLink[aria-pressed="true"] {
@@ -2049,9 +1998,28 @@ body:has(.shell) {
   margin-top: 15px;
 }
 .widgetFields {
+  --puck-field-font-size: var(--inspector-label-size);
+  --puck-field-radius: 6px;
+  --puck-field-color-text: var(--inspector-ink);
+  --puck-field-color-border: #e6e6e8;
+  --puck-field-color-border-focus: #f46b42;
+  --puck-field-color-bg-hover: #f7f7f9;
+  --puck-field-color-bg-active: #fdf0e9;
+  --puck-field-color-text-active: #dd542a;
+  --puck-field-array-add-color-icon: #dd542a;
+  --puck-field-space-surface-x: 8px;
+  --puck-field-space-surface-y: 8px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   font-size: var(--inspector-label-size);
+}
+.widgetFields * {
+  box-sizing: border-box;
+}
+.widgetFields > div,
+.plainFieldset {
+  min-width: 0;
 }
 .widgetFields input,
 .widgetFields select {
@@ -2060,6 +2028,26 @@ body:has(.shell) {
 }
 .widgetFields label {
   font-size: var(--inspector-label-size);
+}
+.plainFieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.fieldGroup {
+  --puck-field-border-width: 0px;
+  --puck-field-space-surface-x: 0px;
+  --puck-field-space-surface-y: 0px;
+}
+.fieldHeading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.fieldHeading > span {
+  color: var(--inspector-ink);
+  font-size: var(--inspector-label-size);
+  font-weight: 500;
 }
 .pageSettingsField {
   display: flex;
@@ -2227,29 +2215,74 @@ body:has(.shell) {
   opacity: 0.4;
   cursor: default;
 }
+/* Every pop-up in the editors shares this frame, title, close button and row of buttons. */
 .pageDialog {
-  width: min(440px, calc(100vw - 40px));
-  max-height: calc(100dvh - 48px);
+  --dialog-padding: 24px;
+  box-sizing: border-box;
+  width: min(440px, calc(100vw - 28px));
+  max-width: none;
+  max-height: calc(100dvh - 28px);
   margin: auto;
-  padding: 28px;
+  padding: var(--dialog-padding);
   overflow: auto;
   border: 1px solid #e5e7eb;
-  border-radius: 14px;
+  border-radius: 16px;
   color: #172b4d;
   background: white;
   box-shadow: 0 20px 80px #172b4d30;
+  font:
+    13px/1.5 var(--font-geist-sans),
+    Arial,
+    sans-serif;
 }
-.pageDialog::backdrop {
+.dialogHeading {
+  margin-bottom: 18px;
+  padding-right: 42px;
+}
+h2.dialogTitle {
+  margin: 0;
+  color: #172b4d;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 32px;
+}
+button.dialogClose {
+  display: grid;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: #f3f3f5;
+  color: #555861;
+  cursor: pointer;
+}
+button.dialogClose:hover:enabled {
+  background: #e9e9ed;
+}
+.pageDialog > .dialogClose {
+  position: absolute;
+  top: var(--dialog-padding);
+  right: var(--dialog-padding);
+}
+@media (max-width: 480px) {
+  .pageDialog {
+    --dialog-padding: 18px;
+  }
+}
+.pageDialog:focus {
+  outline: none;
+}
+.pageDialog::backdrop,
+.emailDialog::backdrop {
   background: #172b4d55;
 }
 .pageDialog form {
   display: flex;
   flex-direction: column;
   gap: 18px;
-}
-.pageDialog h2 {
-  margin: 0;
-  font-size: 21px;
 }
 .pageDialog p {
   margin: 0;
@@ -2263,7 +2296,7 @@ body:has(.shell) {
   font-size: 13px;
   font-weight: 500;
 }
-.pageDialog input,
+.pageDialog input:where(:not([type="checkbox"])),
 .pageDialog select {
   width: 100%;
   box-sizing: border-box;
@@ -2280,10 +2313,37 @@ body:has(.shell) {
 }
 .pageDialogActions {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   justify-content: flex-end;
 }
-.pageDialogActions button,
+.pageDialogActions :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 8px 15px;
+  border: 1px solid #d7dde5;
+  border-radius: 8px;
+  background: white;
+  color: #172b4d;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.pageDialogActions button:disabled,
+.dialogClose:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.pageDialogActions :is(button, a):focus-visible,
+.dialogClose:focus-visible {
+  outline: 2px solid #ef9b7f;
+  outline-offset: 2px;
+}
 .saveNotice button,
 .recoveryScreen button {
   padding: 9px 13px;
@@ -2461,7 +2521,7 @@ body:has(.shell) {
   opacity: 0.45;
   cursor: default;
 }
-.paddingInputs input[data-inherited] {
+.spacingDiagram input[data-inherited] {
   color: #8090a6;
   background: #fafbfd;
 }
@@ -2556,16 +2616,10 @@ body:has(.shell) {
 .emailShell .libraryPanel {
   padding: 11px 10px 3px;
 }
-.emailShell .elementGrid {
-  gap: 5px;
-}
 .emailShell .elementCard {
   min-height: 64px;
-  padding: 4px 2px;
   gap: 5px;
   background: #f8f8fa;
-  overflow-wrap: anywhere;
-  line-height: 1.2;
 }
 .emailShell .elementCard:hover:enabled {
   border-color: #f8a58b;
@@ -2737,7 +2791,6 @@ body:has(.shell) {
   gap: 5px;
   overflow-x: auto;
   padding: 8px 2px 5px;
-  scrollbar-width: thin;
 }
 .sectionFilters button {
   flex: none;
@@ -2874,25 +2927,6 @@ body:has(.shell) {
 .websiteMediaDialog {
   width: min(560px, calc(100% - 24px));
   max-height: 85vh;
-  padding: 18px;
-}
-.websiteMediaDialog > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-.websiteMediaDialog > header h2 {
-  margin: 0;
-  font-size: 16px;
-}
-.websiteMediaDialog > header button {
-  border: 0;
-  border-radius: 5px;
-  width: 30px;
-  height: 30px;
-  background: #f5f5f7;
 }
 .websiteMediaDialog .assetGrid {
   grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
@@ -2901,14 +2935,6 @@ body:has(.shell) {
   border-color: #ffe4d7;
   color: #bb4728;
   background: #fff2eb;
-}
-.websitePublishDialog {
-  width: min(400px, calc(100% - 24px));
-  padding: 22px;
-}
-.websitePublishDialog h2 {
-  margin: 0 0 12px;
-  font-size: 16px;
 }
 .websitePublishDialog p {
   margin: 10px 0;
@@ -2927,21 +2953,19 @@ body:has(.shell) {
   min-width: 0;
 }
 .publishAddress > svg,
-.siteLiveIcon {
+.siteLive > svg {
   color: #177454;
 }
-.siteLiveIcon {
-  display: grid;
-  place-items: center;
-  width: 46px;
-  height: 46px;
-  margin: 0 auto 14px;
+.siteLive {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.siteLive > svg {
+  box-sizing: content-box;
+  padding: 7px;
   border-radius: 50%;
   background: #e8f6ee;
-}
-.siteLiveIcon + h2,
-.siteLiveIcon + h2 + p {
-  text-align: center;
 }
 .liveSiteLink > input {
   flex: 1 1 auto;
@@ -2952,13 +2976,6 @@ body:has(.shell) {
 }
 .liveSiteLink > button {
   white-space: nowrap;
-}
-.websitePublishDialog .pageDialogActions a {
-  display: inline-flex;
-  align-items: center;
-  padding: 9px 13px;
-  border-radius: 6px;
-  text-decoration: none;
 }
 @media (max-width: 1100px) {
   .websiteShell {
@@ -2979,6 +2996,14 @@ body:has(.shell) {
     overflow: hidden;
     text-overflow: ellipsis;
   }
+}
+@media (max-width: 900px) {
+  :is(.websiteShell, .emailShell) .canvasTools {
+    justify-content: center;
+    flex-wrap: wrap;
+    width: max-content;
+  }
+  :is(.websiteShell, .emailShell) .liveCanvasArea { padding-bottom: 120px; scroll-padding-bottom: 120px; }
 }
 @media (max-width: 760px) {
   .websiteShell,
@@ -3007,12 +3032,6 @@ body:has(.shell) {
   :is(.websiteShell, .emailShell).panelCollapsed .liveCanvasArea {
     padding-top: 16px;
   }
-  :is(.websiteShell, .emailShell) .canvasTools {
-    justify-content: center;
-    flex-wrap: wrap;
-    width: max-content;
-  }
-  :is(.websiteShell, .emailShell) .liveCanvasArea { padding-bottom: 120px; scroll-padding-bottom: 120px; }
 }
 @media (hover: none) {
   .sectionTemplatePreview {

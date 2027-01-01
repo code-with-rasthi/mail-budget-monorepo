@@ -137,19 +137,20 @@
     --post-image-rail-max-height: var(--post-image-mobile-rail-max-height);
   }
 }
-@container (max-width: 440px) {
-  .responsiveColumns[data-channel="email"] {
-    grid-template-columns: var(--column-tracks-mobile);
-  }
-}
 .columns {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+/* Just above the 375px phone canvas, so a desktop email keeps its columns in a smaller window. */
+@container (max-width: 380px) {
+  .responsiveColumns[data-channel="email"] {
+    grid-template-columns: var(--column-tracks-mobile);
+  }
+  .columns[data-channel="email"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .bodyButton {
-  display: inline-block;
-  padding: 12px 20px;
-  border-radius: 8px;
   text-decoration: none !important;
 }
 .shell {
@@ -267,7 +268,7 @@
   .body :global(.content-columns) {
     grid-template-columns: minmax(0, 1fr) !important;
   }
-  .columns {
+  .columns:not([data-channel="email"]) {
     grid-template-columns: minmax(0, 1fr);
   }
 }

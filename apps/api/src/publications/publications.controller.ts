@@ -32,6 +32,7 @@ import {
   type UpdateEmailSettings,
   type UpdateWelcomeDesign,
   type WelcomeEmailInput,
+  type WelcomeEnabledInput,
 } from './publications.schemas.js';
 import { PublicationsService } from './publications.service.js';
 
@@ -141,9 +142,9 @@ export class PublicationsController {
   @RequirePermission('publication.update')
   setWelcomeEnabled(
     @CurrentMembership() m: Membership,
-    @Body({ schema: welcomeEnabledSchema }) { enabled }: { enabled: boolean },
+    @Body({ schema: welcomeEnabledSchema }) { enabled, revision }: WelcomeEnabledInput,
   ) {
-    return this.publications.setWelcomeEnabled(m.publicationId, enabled);
+    return this.publications.setWelcomeEnabled(m.publicationId, enabled, revision);
   }
 
   @Delete(':publicationId')

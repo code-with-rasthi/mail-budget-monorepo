@@ -3,9 +3,11 @@ import type { PaddingStyle } from "@/puck/shared/padding";
 import { SpacingControl } from "./spacing-control";
 
 export function PaddingControl(props: {
-  value: BlockStyle;
+  label?: string;
+  value: Partial<BlockStyle>;
   onChange: (patch: Partial<PaddingStyle>) => void;
-  email: boolean;
+  email?: boolean;
+  pixelsOnly?: boolean;
 }) {
   return <SpacingControl kind="padding" {...props} />;
 }

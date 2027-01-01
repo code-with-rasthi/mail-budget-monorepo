@@ -1,6 +1,8 @@
 "use client";
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { SampleItem } from "@/content/sample-content";
 import { can } from "@/dashboard/access";
 import { useDashboard } from "@/dashboard/store";
 import {
@@ -18,6 +20,7 @@ import {
   createBlankWebsite,
   templatePagePaths,
   useWebsiteOverview,
+  websiteSampleContent,
   type WebsiteOverview,
   type WebsitePageSummary,
   type WebsitePart,
@@ -29,6 +32,12 @@ import { Icon } from "./icon";
 import { Badge, Button, Empty, Field, Modal, Panel } from "./ui";
 import { TemplateVisual } from "./templates";
 import s from "./dashboard.module.css";
+
+// The editor's pop-up brings the editor's styles with it. Without a loading state the whole page would wait for it.
+const SampleContentDialog = dynamic(
+  () => import("@/content/sample-content-dialog").then((module) => module.SampleContentDialog),
+  { loading: () => null },
+);
 
 type Place = "header" | "footer";
 interface Editing {
@@ -402,6 +411,8 @@ function Website({
   const canEdit = canEditWebsite(publication);
   const [pagePaths, setPagePaths] = useState<Record<string, string>>({});
   const [publishing, setPublishing] = useState(false);
+  const [sampleWarning, setSampleWarning] = useState<SampleItem[]>([]);
+  const publishButton = useRef<HTMLButtonElement>(null);
   const templateId = site.template?.id;
   const samples = templates.filter((t) => t.kind !== "Newsletter" && t.publicationId === null);
   const design = site.template
@@ -432,9 +443,13 @@ function Website({
   const changed = () =>
     onUpdate({ ...site, revision: site.revision + 1, hasUnpublishedChanges: true });
 
-  async function publish() {
+  /** Publishing with leftover template content is allowed, but only on purpose. */
+  async function publish(anyway = false) {
     setPublishing(true);
+    setSampleWarning([]);
     try {
+      const left = anyway ? [] : await websiteSampleContent(publication.id, site);
+      if (left.length) return setSampleWarning(left);
       await api("/publications/" + publication.id + "/website/publish", {
         method: "POST",
         body: { revision: site.revision },
@@ -522,8 +537,9 @@ function Website({
           <div className={s.publishActions}>
             {canEdit && (
               <Button
+                ref={publishButton}
                 variant="primary"
-                onClick={publish}
+                onClick={() => void publish()}
                 disabled={publishing || (!!site.published && !site.hasUnpublishedChanges)}
               >
                 {publishing
@@ -546,6 +562,19 @@ function Website({
           </div>
         </Panel>
       </div>
+      {sampleWarning.length > 0 && (
+        <SampleContentDialog
+          website
+          items={sampleWarning}
+          onGoTo={(target) => window.location.assign(publicationEditorHref(publication.id, undefined, target))}
+          onContinue={() => void publish(true)}
+          onClose={() => {
+            setSampleWarning([]);
+            // The button lost focus while it was disabled for the check.
+            requestAnimationFrame(() => publishButton.current?.focus());
+          }}
+        />
+      )}
       {!canEdit && (
         <p className={s.info}>
           Only Members, Admins and the Owner can change and publish the website.

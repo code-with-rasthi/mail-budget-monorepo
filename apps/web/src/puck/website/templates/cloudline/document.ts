@@ -1,13 +1,12 @@
 import type { ComponentData, Data } from "@puckeditor/core";
 import type { BlockStyle } from "@/components/editor/mock-data";
-import { websiteConfig } from "../../config";
+import { websiteBlockDefaults } from "../../block-defaults";
 import { cloudlineBlockDefaults } from "./block-defaults";
 import {
   accountWidgetProps,
   websiteStyle,
   defaultCarousel,
   defaultQuery,
-  type WebsiteBlockType,
   type WebsiteRoot,
 } from "../../model";
 import { demoVideos } from "./data";
@@ -33,7 +32,7 @@ import {
 } from "./advertise";
 
 function b(
-  type: WebsiteBlockType,
+  type: keyof typeof websiteBlockDefaults,
   id: string,
   name: string,
   style: Partial<BlockStyle> = {},
@@ -42,7 +41,7 @@ function b(
   return {
     type,
     props: {
-      ...structuredClone(websiteConfig.components[type].defaultProps),
+      ...structuredClone(websiteBlockDefaults[type]),
       ...structuredClone(cloudlineBlockDefaults[type] ?? {}),
       id,
       name,
@@ -291,6 +290,7 @@ export const cloudlineLatest = container(
       "Latest article collection",
       {},
       {
+        dataSource: "shared-demo",
         query: { ...defaultQuery, count: 4 },
         layout: "lead-list",
         showMeta: true,
@@ -327,6 +327,7 @@ export const cloudlineFeatured = container(
       {},
       {
         source: "posts",
+        dataSource: "shared-demo",
         query: { ...defaultQuery, source: "featured", count: 6 },
         settings: { ...defaultCarousel, layout: "center", gap: 24 },
       },
@@ -456,7 +457,7 @@ const footerMenu = (id: string, title: string, items: { label: string; href: str
     [
       text(`${id}-title`, title, {
         align: "left",
-        fontSize: 10,
+        fontSize: 11,
         weight: "Bold",
         letterSpacing: 1,
         color: "#173953",
@@ -507,14 +508,14 @@ export const cloudlineFooter: TemplateData = {
                         {
                           align: "left",
                           color: "#173953",
-                          fontSize: 11,
+                          fontSize: 12,
                           lineHeight: 1.5,
                         },
                       ),
                       text("footer-subscribe-label", "Subscribe for Newsletters", {
                         align: "left",
                         color: "#173953",
-                        fontSize: 11,
+                        fontSize: 12,
                         weight: "Semibold",
                       }),
                       b(
@@ -556,7 +557,7 @@ export const cloudlineFooter: TemplateData = {
               gap: 0,
             }),
             text("footer-copyright", "© 2026 Your Publication. All rights reserved.", {
-              fontSize: 10,
+              fontSize: 12,
               align: "left",
               color: "#173953",
             }),
@@ -719,7 +720,7 @@ export const cloudlineArchive: TemplateData = {
               {},
               {
                 layout: "alternating",
-                dataSource: "placeholder",
+                dataSource: "shared-demo",
                 showMeta: true,
                 cardRadius: 12,
                 query: { ...defaultQuery, count: 24 },

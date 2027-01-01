@@ -4,6 +4,7 @@ import Link from "next/link";
 import { articlePaywall, type PaywallVariant } from "@/puck/website/article-paywall";
 import {
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -17,6 +18,7 @@ import {
 } from "@puckeditor/core";
 import {
   websiteConfigWithDefaults,
+  offeredWebsiteBlocks,
   WEBSITE_BLOCKS,
 } from "@/puck/website/config";
 import { DEFAULT_WEBSITE_TEMPLATE, websiteTemplates } from "@/puck/website/templates/registry";
@@ -43,6 +45,7 @@ import {
   SectionInsertionControl,
   sectionEditorOverrides,
 } from "./section-inserter";
+import { puckFields } from "./puck-fields";
 import { SectionLibrary } from "./section-library";
 import {
   WebsiteEnvironmentContext,
@@ -60,7 +63,8 @@ import { saveSiteAppearance, siteAppearance } from "@/puck/website/site-appearan
 import { EditorSidebar, NavigationRail, PhonePanelBar } from "./editor-sidebar";
 import { useEditorPanels } from "./phone-panels";
 import { EditorDragProvider } from "./editor-drag";
-import { planElementDrop } from "./layer-drop";
+import { BlockActions } from "./inspector-section";
+import { clickedWidgetPlace, planElementDrop } from "./layer-drop";
 import {
   WEBSITE_WIDTHS,
   type WebsiteDevice,
@@ -134,11 +138,13 @@ import { useContentLibrary } from "@/content/store";
 import { articlePreviewRecord, emptyContentLibrary } from "@/content/fixtures";
 import { usePosts, websiteArticles } from "@/dashboard/posts-api";
 import { publishedArticles } from "@/content/library";
+import type { SampleTarget } from "@/content/sample-content";
 import { articleEmailTemplate } from "@/content/email-template";
 import { EmailArticleContext } from "@/content/email-context";
 import { localDraftsHref, publicationWebsiteHref, type PublicationEditorTarget } from "@/lib/editor-routes";
 
 const useEditorPuck = createUsePuck();
+const websiteEditorOverrides = { ...sectionEditorOverrides, ...puckFields };
 const websiteBlocks: EditorBlockOption[] = WEBSITE_BLOCKS.map((block) => ({
   ...block,
   slots: block.slots ?? [],
@@ -162,6 +168,10 @@ export function EditorShell({ target }: { target: PublicationEditorTarget | null
   const state = useWorkspace(target);
   const [sessions, setSessions] = useState<Record<string, EditorSession>>({});
   const [editingModal, setEditingModal] = useState(false);
+  // `?goto=` is how the dashboard opens the block its own warning points at.
+  const [goTo, setGoTo] = useState<SampleTarget | null>(() =>
+    typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("goto"),
+  );
   if (!state || state.blocked === "loading") return <EditorLoading />;
   if (state.blocked === "forbidden")
     return (
@@ -254,6 +264,8 @@ export function EditorShell({ target }: { target: PublicationEditorTarget | null
       saveError={state.error}
       recoveryRaw={state.recoveryRaw}
       onTarget={transition}
+      goTo={goTo}
+      onGoTo={setGoTo}
       onPageCommit={(action, id, values, session) => {
         if (editingModal) return;
         setSessions((previous) => ({ ...previous, [documentKey]: session }));
@@ -325,7 +337,7 @@ function DocumentEditor({
         }
         iframe={{ enabled: false }}
         dnd={{ enableDragHandle: false, behavior: "static" }}
-        overrides={sectionEditorOverrides}
+        overrides={websiteEditorOverrides}
         height="100dvh"
       >
         <EditorDragProvider>
@@ -348,6 +360,8 @@ function EditorInterface({
   savedCopies,
   onWebsiteChoice,
   remote,
+  goTo,
+  onGoTo,
 }: {
   remote?: RemoteInfo;
   mode: EditorMode;
@@ -368,6 +382,9 @@ function EditorInterface({
     session: EditorSession,
   ) => void;
   onTarget: (target: string, session: EditorSession) => void;
+  /** A block to open, on this page or another one. */
+  goTo: SampleTarget | null;
+  onGoTo: (target: SampleTarget | null) => void;
 }) {
   const api = useEditorPuck((state) => state);
   const {
@@ -517,6 +534,7 @@ function EditorInterface({
     id?: string;
   } | null>(null);
   const blocks = email ? NEWSLETTER_BLOCKS : editingModal ? websiteBlocks.filter(({ type }) => !!api.config.components[type]) : websiteBlocks;
+  const offeredBlocks = email ? blocks : offeredWebsiteBlocks(blocks, websiteTarget);
   const design = websiteTemplates.get(workspace.templateId);
   const template = email
     ? templates.newsletter
@@ -604,7 +622,7 @@ function EditorInterface({
       recordHistory: false,
     });
   }
-  function selectLayer(layer: MockLayer) {
+  function selectLayer(layer: Pick<MockLayer, "id">) {
     const target = getSelectorForId(layer.id);
     if (target)
       dispatch({
@@ -618,6 +636,26 @@ function EditorInterface({
       )
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
+  const arrive = useEffectEvent((target: SampleTarget) => {
+    const [view, id] = target.split("#");
+    // Another page starts its own editor, which carries on from here.
+    if (view !== websiteTarget && documentNames[view]) {
+      onTarget(view, captureEditorSession(api));
+      return;
+    }
+    onGoTo(null);
+    // On a phone, show the canvas instead of a panel.
+    panels.setSettings(false);
+    selectLayer({ id });
+    // Once the page has its size on the canvas.
+    setTimeout(() => document.querySelector(`[data-budgetly-block-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center" }), 100);
+  });
+  useEffect(() => {
+    if (!goTo) return;
+    // Wait for the closed warning to hand focus back first.
+    const timer = setTimeout(() => arrive(goTo));
+    return () => clearTimeout(timer);
+  }, [goTo]);
   function replaceProps(patch: Record<string, unknown>) {
     if (!selectedItem || !selector) return;
     dispatch({
@@ -631,13 +669,8 @@ function EditorInterface({
     });
   }
   function insertBlock(type: string) {
-    if (!blocks.some((block) => block.type === type)) return;
-    const footerIndex = accountPage
-      ? appState.data.content.findIndex((item) => item.type === "SitePart" && item.props.part === "footer")
-      : -1;
-    let destination = selector
-      ? { zone: selector.zone, index: selector.index + 1 }
-      : { zone: "root:default-zone", index: footerIndex < 0 ? appState.data.content.length : footerIndex };
+    if (!offeredBlocks.some((block) => block.type === type)) return;
+    let destination = clickedWidgetPlace(appState.data.content, selector);
     const slots =
       selectedItem?.type === "Carousel" &&
       selectedItem.props.source !== "custom"
@@ -989,7 +1022,7 @@ function EditorInterface({
                 savedCopies={savedCopies}
                 currentWebsiteId={workspace.instanceId}
                 currentWebsiteName={workspace.websiteName}
-                blocks={blocks}
+                blocks={offeredBlocks}
                 onSignInModal={!email ? () => {
                   if (editingModal) dispatch({ type: "setUi", ui: { itemSelector: null }, recordHistory: false });
                   else onTarget(SIGN_IN_MODAL, captureEditorSession(api));
@@ -1368,51 +1401,17 @@ function EditorInterface({
                         <EmailFormSettings props={signInForm} onChange={replaceProps} />
                       ) : selectedItem?.type === "Form" || selectedItem?.type === "SubscribeForm" ? (
                         <WebsiteFormInspector />
-                      ) : selectedItem?.type !== "Divider" && <Puck.Fields />}
+                      ) : selectedItem?.type !== "Divider" && <Puck.Fields wrapFields={false} />}
                     </>
                   ) : undefined
                 }
                 actions={!signInForm && !accountPanel && (
-                  <div
-                    className={styles.blockActions}
-                    aria-label="Selected block actions"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => moveBlock(-1)}
-                      disabled={!selector || selector.index === 0}
-                      title="Move up"
-                      aria-label="Move block up"
-                    >
-                      ↑
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => moveBlock(1)}
-                      disabled={
-                        !selector || selector.index === siblings.length - 1
-                      }
-                      title="Move down"
-                      aria-label="Move block down"
-                    >
-                      ↓
-                    </button>
-                    <button
-                      type="button"
-                      onClick={duplicateBlock}
-                      aria-label="Duplicate block"
-                    >
-                      Duplicate
-                    </button>
-                    <button
-                      type="button"
-                      onClick={deleteBlock}
-                      className={styles.deleteBlock}
-                      aria-label="Delete block"
-                    >
-                      Delete
-                    </button>
-                  </div>
+                  <BlockActions
+                    onMoveUp={selector && selector.index > 0 ? () => moveBlock(-1) : undefined}
+                    onMoveDown={selector && selector.index < siblings.length - 1 ? () => moveBlock(1) : undefined}
+                    onDuplicate={duplicateBlock}
+                    onDelete={deleteBlock}
+                  />
                 )}
               />
             ) : !email ? (
@@ -1560,7 +1559,12 @@ function EditorInterface({
             />
           )}
           {publishOpen && remote && (
-            <WebsitePublishDialog publicationId={remote.publicationId} onClose={() => setPublishOpen(false)} />
+            <WebsitePublishDialog publicationId={remote.publicationId} workspace={workspace}
+              onGoTo={(target) => {
+                setPublishOpen(false);
+                onGoTo(target);
+              }}
+              onClose={() => setPublishOpen(false)} />
           )}
           <SectionInsertionControl />
           {sectionLibrary && (

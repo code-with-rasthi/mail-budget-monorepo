@@ -4,7 +4,6 @@ import { fromNodeProviderChain } from '@aws-sdk/credential-providers';
 import {
   InMemoryMailTransport,
   LogMailTransport,
-  SesTransport,
   type MailTransport,
 } from '@nestjs/mail';
 import type { Env } from '../config/env.js';
@@ -13,6 +12,22 @@ import {
   SimulatedIdentities,
   type SenderIdentities,
 } from './sender-identities.js';
+import { TaggingSesTransport } from './ses-transport.js';
+
+export function emailMode(config: ConfigService<Env, true>) {
+  const env = config.get('NODE_ENV', { infer: true });
+  if (env === 'test') return 'test';
+  if (config.get('SES_CONFIGURATION_SET', { infer: true })) return 'ses';
+  return env === 'production' ? 'off' : 'log';
+}
+
+/** False when nothing reads what SES reports: its queue isn't set, or in production SES isn't. */
+export function receivesEmailEvents(config: ConfigService<Env, true>) {
+  const mode = emailMode(config);
+  if (mode === 'ses')
+    return !!config.get('EMAIL_EVENTS_QUEUE_URL', { infer: true });
+  return mode !== 'off';
+}
 
 /**
  * How email leaves the API, decided once from the environment:
@@ -36,7 +51,6 @@ export class EmailConfig {
   readonly region: string | null;
 
   constructor(config: ConfigService<Env, true>) {
-    const env = config.get('NODE_ENV', { infer: true });
     const configurationSet = config.get('SES_CONFIGURATION_SET', {
       infer: true,
     });
@@ -47,21 +61,14 @@ export class EmailConfig {
     this.webOrigin = config.get('WEB_ORIGIN', { infer: true });
     this.apiUrl = config.get('API_URL', { infer: true });
     this.region = config.get('AWS_REGION', { infer: true }) ?? null;
-    this.mode =
-      env === 'test'
-        ? 'test'
-        : configurationSet
-          ? 'ses'
-          : env === 'production'
-            ? 'off'
-            : 'log';
+    this.mode = emailMode(config);
 
     if (this.mode === 'ses') {
       if (!this.region)
         throw new Error(
           'AWS_REGION is required when SES_CONFIGURATION_SET is set',
         );
-      this.transport = new SesTransport({
+      this.transport = new TaggingSesTransport({
         region: this.region,
         configurationSetName: configurationSet,
         credentials: fromNodeProviderChain(),

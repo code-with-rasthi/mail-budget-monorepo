@@ -4,7 +4,8 @@ import { defaultMenu, demoVideos } from "./data";
 // These belong to this design, rather than the shared Puck component registry.
 export const cloudlineBlockDefaults: Record<string, Record<string, unknown>> = {
   Menu: { items: defaultMenu },
-  Carousel: { videos: demoVideos },
+  Posts: { dataSource: "shared-demo" },
+  Carousel: { videos: demoVideos, dataSource: "shared-demo" },
   Logo: { src: assets.logo },
   SubscribeForm: { icon: assets.arrow },
   SocialLinks: {

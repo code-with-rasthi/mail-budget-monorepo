@@ -23,24 +23,22 @@ import { BlockFrame, CarouselWidget, MenuWidget, PostsWidget, SubscribeWidget } 
 import { useHiddenLink, useSiteAppearance, useWebsiteEnvironment, WebsiteEnvironmentContext } from "./environment";
 import {
   accountWidgetProps,
-  defaultCarousel,
-  defaultQuery,
   websiteStyle,
   type WebsiteProps,
   type WebsiteRoot,
 } from "./model";
 import { safeWebsiteLink, type PostQuery } from "./queries";
 import {
-  defaultWebsiteMenu as defaultMenu,
   defaultWebsiteVideos as demoVideos,
   websiteAssets,
 } from "./defaults";
+import { websiteBlockDefaults } from "./block-defaults";
 import type { BlockStyle } from "@/components/editor/mock-data";
 import { footerOverlapInsets, layoutSharedFooter } from "./site-part-layout";
 import { overlapLength } from "../shared/margin";
 import { carouselFieldVisible, carouselSettingVisible } from "../shared/inspector-controls";
 import { defaultArchive, archiveSearchOptions } from "./archive";
-import { sectionArticles, type ArticleDataSource } from "./article-source";
+import { articleSourceOptions, sectionArticles, type ArticleDataSource } from "./article-source";
 import styles from "./website-blocks.module.css";
 import { ArticleWidget } from "../../content/website-blocks";
 import { gridColumnStyles, websiteColumnTracks } from "../shared/grid";
@@ -49,22 +47,23 @@ import { resolveResponsiveStyle, WEBSITE_DEVICES } from "../shared/responsive-st
 import articleStyles from "../../content/article-header.module.css";
 import { builderComponents } from "./builder-config";
 import { WebsiteFormInspector } from "./form-inspector";
-import { LinkPicker } from "@/components/editor/link-picker";
+import { LinkField } from "@/components/editor/link-picker";
 import { MenuDestinationField } from "@/components/editor/menu-destination-field";
 import { InlineCopy } from "../../components/editor/inline-copy";
 import { EditorImage } from "../../components/editor/editor-image";
+import { templateWebImage, websitePhotoLoading } from "../../lib/template-images";
 import { DividerRule } from "../../components/editor/divider-rule";
 import { dividerPaint } from "../shared/divider";
 import { HEADING_LEVEL_OPTIONS, isHeadingLevel } from "../shared/heading-levels";
 import { safeHex } from "./builder-model";
 import { ColorPicker } from "@/components/editor/color-picker";
-import { TextField } from "@/components/editor/style-inspector";
+import { Numeric, SelectField, TextField } from "@/components/editor/style-inspector";
 import { testimonialComponents } from "./testimonials";
 import { teamCarousel } from "./team-carousel";
 import { WebsiteLink } from "./website-link";
 import { WebsitePageFrame } from "./page-frame";
 import { resolveSiteBlockStyle, resolveSitePaint } from "./site-appearance";
-export { WEBSITE_BLOCKS, websiteStyle } from "./model";
+export { offeredWebsiteBlocks, WEBSITE_BLOCKS, websiteStyle } from "./model";
 export type { WebsiteProps, WebsiteBlockType } from "./model";
 export const safeLink = safeWebsiteLink;
 export function safeImage(url: string) {
@@ -84,14 +83,12 @@ const boolOptions = [
   { label: "Disabled", value: false },
 ];
 const articleDataSourceField: Fields<{ dataSource?: ArticleDataSource }>["dataSource"] = {
-  type: "select",
+  type: "custom",
   label: "Article collection",
-  options: [
-    { label: "Publication articles", value: "publication" },
-    { label: "Shared dummy articles", value: "shared-demo" },
-    { label: "Template demo articles", value: "demo" },
-    { label: "Archive placeholders", value: "placeholder" },
-  ],
+  render: ({ value, onChange }) => (
+    <SelectField label="Article collection" value={value ?? "publication"} options={articleSourceOptions(value)}
+      onChange={(source) => onChange(source as ArticleDataSource)} />
+  ),
 };
 const buttonHoverField = (
   allowIconColour = true,
@@ -130,81 +127,29 @@ const queryField: Fields<{ query: PostQuery }>["query"] = {
   label: "Article query",
   render: ({ value, onChange }) => (
     <div className={styles.queryFields}>
-      <label>
-        Source
-        <select
-          value={value.source}
-          onChange={(event) =>
-            onChange({
-              ...value,
-              source: event.target.value as PostQuery["source"],
-            })
-          }
-        >
-          <option value="latest">Latest articles</option>
-          <option value="featured">Featured articles</option>
-          <option value="related">Related to the current article</option>
-          <option value="manual">Manual selection</option>
-        </select>
-      </label>
-      <label>
-        Article count
-        <input
-          type="number"
-          min={1}
-          max={24}
-          value={value.count}
-          onChange={(event) =>
-            onChange({
-              ...value,
-              count: Math.max(1, Math.min(24, Number(event.target.value))),
-            })
-          }
-        />
-      </label>
+      <SelectField label="Articles to show" value={value.source}
+        options={[
+          { value: "latest", label: "Latest articles" },
+          { value: "featured", label: "Featured articles" },
+          { value: "related", label: "Related to the current article" },
+          { value: "manual", label: "Manual selection" },
+        ]}
+        onChange={(source) => onChange({ ...value, source: source as PostQuery["source"] })} />
+      <Numeric label="Article count" value={value.count} min={1} max={24}
+        onChange={(count) => onChange({ ...value, count })} />
       {value.source !== "manual" && (
-        <label>
-          Order
-          <select
-            value={value.order}
-            onChange={(event) =>
-              onChange({
-                ...value,
-                order: event.target.value as PostQuery["order"],
-              })
-            }
-          >
-            <option value="newest">Newest first</option>
-            <option value="oldest">Oldest first</option>
-          </select>
-        </label>
+        <SelectField label="Order" value={value.order}
+          options={[{ value: "newest", label: "Newest first" }, { value: "oldest", label: "Oldest first" }]}
+          onChange={(order) => onChange({ ...value, order: order as PostQuery["order"] })} />
       )}
       {value.source !== "related" && (
-        <label>
-          Category
-          <input
-            placeholder="All categories"
-            value={value.category}
-            onChange={(event) => onChange({ ...value, category: event.target.value })}
-          />
-        </label>
+        <TextField label="Category" placeholder="All categories" value={value.category}
+          onChange={(category) => onChange({ ...value, category })} />
       )}
       {value.source === "manual" && (
-        <label>
-          Article IDs (comma separated)
-          <input
-            value={value.ids.join(", ")}
-            onChange={(event) =>
-              onChange({
-                ...value,
-                ids: event.target.value
-                  .split(",")
-                  .map((id) => id.trim())
-                  .filter(Boolean),
-              })
-            }
-          />
-        </label>
+        <TextField label="Article IDs (comma separated)" value={value.ids.join(", ")}
+          onChange={(ids) =>
+            onChange({ ...value, ids: ids.split(",").map((id) => id.trim()).filter(Boolean) })} />
       )}
       {value.source === "related" && (
         <small>Shows articles in the same category first, then fills with other articles.</small>
@@ -306,7 +251,7 @@ function renderLayout(minEmptyHeight: number): Config<WebsiteProps>["components"
 const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
   root: {
     fields: {
-      title: { type: "text" },
+      title: { type: "text", label: "Page title" },
       contentWidth: {
         type: "number",
         label: "Shared content width",
@@ -406,7 +351,8 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         },
         avatarSize: {
           type: "number",
-          label: "Avatar size (px)",
+          label: "Avatar size",
+          metadata: { unit: "px" },
           min: 20,
           max: 80,
         },
@@ -549,11 +495,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       inline: true,
       fields: slotFields,
       renderFields: renderExtra,
-      defaultProps: {
-        name: "Section",
-        style: websiteStyle("Section", { padding: 32, gap: 18 }),
-        content: [],
-      },
+      defaultProps: websiteBlockDefaults.Section,
       render: renderLayout(80),
     },
     Container: {
@@ -561,11 +503,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       inline: true,
       fields: slotFields,
       renderFields: renderExtra,
-      defaultProps: {
-        name: "Container",
-        style: websiteStyle("Container", { contentWidth: true, gap: 18 }),
-        content: [],
-      },
+      defaultProps: websiteBlockDefaults.Container,
       render: renderLayout(70),
     },
     Heading: {
@@ -575,20 +513,12 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         ...copyFields,
         level: {
           type: "select",
+          label: "Heading level",
           options: HEADING_LEVEL_OPTIONS,
         },
       },
       renderFields: renderExtra,
-      defaultProps: {
-        name: "Heading",
-        text: "A new idea starts here",
-        level: "h2",
-        style: websiteStyle("Heading", {
-          fontSize: 36,
-          weight: "Semibold",
-          lineHeight: 1.2,
-        }),
-      },
+      defaultProps: websiteBlockDefaults.Heading,
       render: (props) => <WebsiteCopy {...props} level={isHeadingLevel(props.level) ? props.level : "h2"} />,
     },
     Text: {
@@ -597,21 +527,17 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       fields: {
         ...copyFields,
         accentColor: {
-          type: "custom", label: "Bold / highlight colour",
+          type: "custom", label: "Bold / highlight color",
           render: ({ value, onChange }) => (
             <div>
-              <ColorPicker label="Bold / highlight colour" value={value ?? "#2370D5"} onChange={onChange} />
+              <ColorPicker label="Bold / highlight color" value={value ?? "#2370D5"} onChange={onChange} />
               {value && <button type="button" onClick={() => onChange(undefined)}>Reset</button>}
             </div>
           ),
         },
       },
       renderFields: renderExtra,
-      defaultProps: {
-        name: "Text",
-        text: "Share a thought, tell a story, or give your readers something to look forward to.",
-        style: websiteStyle("Text", { lineHeight: 1.7 }),
-      },
+      defaultProps: websiteBlockDefaults.Text,
       render: (props) => <WebsiteCopy {...props} />,
     },
     Divider: {
@@ -640,19 +566,24 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
     Image: {
       label: "Image",
       inline: true,
-      fields: { ...common, src: { type: "text" } },
-      renderFields: renderExtra,
-      defaultProps: {
-        name: "Image",
-        src: "/editor/landscape.svg",
-        style: websiteStyle("Image", {
-          heightMode: "Fixed",
-          height: 220,
-          radius: 12,
-        }),
+      fields: {
+        ...common,
+        src: { type: "text" },
+        loading: {
+          type: "select",
+          label: "Image loading",
+          options: [
+            { label: "Load with page", value: "eager" },
+            { label: "Load near viewport", value: "lazy" },
+          ],
+        },
       },
-      render: ({ src, href, ...props }) => {
-        const picture = <EditorImage id={props.id} editing={props.puck.isEditing} className={styles.image} src={safeImage(src)} alt={props.style.alt}
+      renderFields: renderExtra,
+      defaultProps: websiteBlockDefaults.Image,
+      render: ({ src, href, loading, ...props }) => {
+        const image = safeImage(src);
+        const picture = <EditorImage id={props.id} editing={props.puck.isEditing} className={styles.image} src={image}
+          previewSrc={templateWebImage(image)} loading={websitePhotoLoading(image, loading)} alt={props.style.alt}
           style={{ objectFit: imageObjectFit(props.style.fit), borderRadius: "inherit",
             flex: props.style.heightMode !== "Hug" ? 1 : undefined, minHeight: 0 }} />;
         return <BlockFrame {...props}>
@@ -668,19 +599,10 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         ...common,
         src: { type: "text" },
         href: { type: "custom", label: "Logo link", render: ({ value, onChange, readOnly }) =>
-          <LinkPicker label="Logo link" value={{ href: value }} disabled={readOnly} onSave={({ href }) => onChange(href)} /> },
+          <LinkField label="Logo link" value={{ href: value }} disabled={readOnly} onSave={({ href }) => onChange(href)} /> },
       },
       renderFields: renderExtra,
-      defaultProps: {
-        name: "Logo",
-        src: websiteAssets.logo,
-        href: "#home",
-        style: websiteStyle("Logo", {
-          widthMode: "Fixed",
-          width: 200,
-          alt: "Your Publication",
-        }),
-      },
+      defaultProps: websiteBlockDefaults.Logo,
       render: ({ src, href, ...props }) => (
         <BlockFrame {...props}>
           <WebsiteLink href={href} editing={props.puck.isEditing}>
@@ -702,22 +624,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       },
       renderFields: renderExtra,
       resolveFields: ({ props }, { fields }) => resolveButtonFields(fields, props.icon),
-      defaultProps: {
-        name: "Button",
-        pageId: "",
-        newTab: false,
-        style: websiteStyle("Button", {
-          widthMode: "Hug",
-          padding: 12,
-          fontSize: 14,
-          weight: "Medium",
-          radius: 99,
-          color: "#FFFFFF",
-          background: "#2370D5",
-          label: "Explore the latest",
-          url: "#latest",
-        }),
-      },
+      defaultProps: websiteBlockDefaults.Button,
       render: LinkButton,
     },
     Account: {
@@ -738,8 +645,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           ),
         },
         iconOnly: {
-          type: "radio", label: "Display",
-          options: [{ label: "Show text", value: false }, { label: "Icon only", value: true }],
+          type: "radio", label: "Icon only", options: boolOptions,
         },
         ...buttonIconFields,
       },
@@ -753,11 +659,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
       inline: true,
       fields: { ...slotFields, columnLayout: { type: "custom", render: () => <></> } },
       renderFields: renderExtra,
-      defaultProps: {
-        name: "Columns",
-        style: websiteStyle("Columns", { padding: 0, columns: 2, gap: 22 }),
-        content: [],
-      },
+      defaultProps: websiteBlockDefaults.Columns,
       render: ({ content: Content, columnLayout, ...props }) => (
         <BlockFrame {...props}>
           <Content
@@ -795,6 +697,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         },
         layout: {
           type: "select",
+          label: "Direction",
           options: [
             { label: "Horizontal", value: "horizontal" },
             { label: "Vertical", value: "vertical" },
@@ -802,8 +705,9 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         },
         items: {
           type: "array",
+          label: "Links",
           arrayFields: {
-            label: { type: "text" },
+            label: { type: "text", label: "Text" },
             href: { type: "custom", label: "Goes to", render: (props) => <MenuDestinationField {...props} /> },
           },
           defaultItemProps: { label: "New link", href: "#home" },
@@ -811,13 +715,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         },
       },
       renderFields: renderExtra,
-      defaultProps: {
-        name: "Menu",
-        layout: "horizontal",
-        theme: {},
-        items: defaultMenu,
-        style: websiteStyle("Menu", { fontSize: 14, color: "#566B82" }),
-      },
+      defaultProps: websiteBlockDefaults.Menu,
       render: ({ items, layout, theme, ...props }) => (
         <BlockFrame {...props}>
           <MenuWidget
@@ -832,22 +730,14 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
     SubscribeForm: {
       label: "Subscribe form",
       inline: true,
-      fields: { ...common, label: { type: "text" }, placeholder: { type: "text" }, compact: common.style },
-      renderFields: () => <WebsiteFormInspector />,
-      defaultProps: {
-        name: "Subscribe form",
-        layout: "auto",
-        placeholder: "Email address",
-        label: "Subscribe",
-        compact: false,
-        theme: {},
-        icon: websiteAssets.arrow,
-        style: websiteStyle("SubscribeForm", {
-          widthMode: "Fixed",
-          width: 460,
-          align: "center",
-        }),
+      fields: {
+        ...common,
+        label: { type: "text", label: "Button text" },
+        placeholder: { type: "text", label: "Placeholder" },
+        compact: common.style,
       },
+      renderFields: () => <WebsiteFormInspector />,
+      defaultProps: websiteBlockDefaults.SubscribeForm,
       render: ({ placeholder, label, compact, icon, showIcon, hover, theme, layout, afterSubmit, font, ...props }) => (
         <BlockFrame {...props}>
           <SubscribeWidget
@@ -882,18 +772,20 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
             { label: "Image reveal cards", value: "image-reveal" },
             { label: "List", value: "list" },
             { label: "Alternating rows (2 / 3)", value: "alternating" },
+            { label: "Archive grid (3 columns)", value: "archive-grid" },
           ],
         },
-        showMeta: { type: "radio", options: boolOptions },
+        showMeta: { type: "radio", label: "Show date and author", options: boolOptions },
         cardAppearance: {
           type: "select",
           label: "Card appearance",
           options: [
             { label: "Standard", value: "standard" },
             { label: "Editorial", value: "editorial" },
+            { label: "Image with text overlay", value: "overlay" },
           ],
         },
-        cardRadius: { type: "number", label: "Image radius", min: 0, max: 80 },
+        cardRadius: { type: "number", label: "Image corners", metadata: { unit: "px" }, min: 0, max: 80 },
         archive: {
           type: "object",
           label: "Archive layout",
@@ -925,39 +817,16 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
               label: "Load more button",
               options: boolOptions,
             },
-            showSearch: {
-              type: "custom",
-              label: "Enable search",
-              render: ({ value, onChange }) => (
-                <div className={styles.queryFields}>
-                  <select
-                    aria-label="Enable search"
-                    value={
-                      archiveSearchOptions({ showSearch: value }).enabled ? "enabled" : "disabled"
-                    }
-                    onChange={(event) => onChange(event.target.value === "enabled")}
-                  >
-                    <option value="enabled">Enabled</option>
-                    <option value="disabled">Disabled</option>
-                  </select>
-                </div>
-              ),
-            },
+            showSearch: { type: "radio", label: "Search", options: boolOptions },
             searchPlaceholder: {
               type: "custom",
               label: "Search placeholder",
               render: ({ value, onChange }) => (
-                <div className={styles.queryFields}>
-                  <input
-                    aria-label="Search placeholder"
-                    value={archiveSearchOptions({ searchPlaceholder: value }).placeholder}
-                    maxLength={120}
-                    onChange={(event) => onChange(event.target.value)}
-                  />
-                </div>
+                <TextField label="Search placeholder" value={archiveSearchOptions({ searchPlaceholder: value }).placeholder}
+                  onChange={(text) => onChange(text.slice(0, 120))} />
               ),
             },
-            gap: { type: "number", label: "Card spacing", min: 0, max: 80 },
+            gap: { type: "number", label: "Space between cards", metadata: { unit: "px" }, min: 0, max: 80 },
           },
         },
       },
@@ -966,8 +835,8 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         const result = Object.fromEntries(
           Object.entries(fields).filter(
             ([key]) =>
-              (key !== "archive" || props.layout === "alternating") &&
-              (key !== "cardAppearance" || ["lead-list", "grid", "alternating"].includes(props.layout)),
+              (key !== "archive" || ["alternating", "archive-grid"].includes(props.layout)) &&
+              (key !== "cardAppearance" || ["lead-list", "grid", "alternating", "archive-grid"].includes(props.layout)),
           ),
         ) as typeof fields;
         if (result.archive?.type === "object")
@@ -983,16 +852,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           };
         return result;
       },
-      defaultProps: {
-        name: "Posts",
-        dataSource: "publication",
-        archive: defaultArchive,
-        query: defaultQuery,
-        layout: "lead-list",
-        showMeta: true,
-        cardRadius: 12,
-        style: websiteStyle("Posts"),
-      },
+      defaultProps: websiteBlockDefaults.Posts,
       render: ({
         query,
         layout,
@@ -1024,6 +884,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         dataSource: articleDataSourceField,
         source: {
           type: "select",
+          label: "Slides",
           options: [
             { label: "Articles", value: "posts" },
             { label: "YouTube videos", value: "videos" },
@@ -1033,26 +894,27 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         query: queryField,
         videos: {
           type: "array",
-          label: "Video items (demo URLs)",
+          label: "Videos",
           arrayFields: {
-            title: { type: "text" },
-            thumbnail: { type: "text" },
+            title: { type: "text", label: "Title" },
+            thumbnail: { type: "text", label: "Image URL" },
             url: { type: "text", label: "YouTube URL" },
-            date: { type: "text" },
-            duration: { type: "text" },
+            date: { type: "text", label: "Date" },
+            duration: { type: "text", label: "Length" },
           },
           defaultItemProps: demoVideos[0],
           getItemSummary: (item) => item.title,
         },
         settings: {
           type: "object",
-          label: "Carousel behaviour",
+          label: "Carousel settings",
           objectFields: {
             layout: {
               type: "select",
+              label: "Slide layout",
               options: [
                 { label: "Equal cards", value: "equal" },
-                { label: "Large centre card", value: "center" },
+                { label: "Large center card", value: "center" },
               ],
             },
             articleCard: {
@@ -1064,20 +926,22 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
                 { label: "Image reveal cards", value: "image-reveal" },
               ],
             },
-            autoplay: { type: "radio", options: boolOptions },
+            autoplay: { type: "radio", label: "Play automatically", options: boolOptions },
             interval: {
               type: "number",
-              label: "Autoplay interval (ms)",
+              label: "Autoplay interval",
+              metadata: { unit: "ms" },
               min: 1000,
               max: 60000,
             },
             transition: {
               type: "number",
-              label: "Transition (ms)",
+              label: "Transition",
+              metadata: { unit: "ms" },
               min: 0,
               max: 2000,
             },
-            loop: { type: "radio", options: boolOptions },
+            loop: { type: "radio", label: "Repeat", options: boolOptions },
             infinite: { type: "radio", label: "Infinite", options: boolOptions },
             slidesToMove: {
               type: "number",
@@ -1093,8 +957,8 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
               min: 1,
               max: 2,
             },
-            gap: { type: "number", min: 0, max: 80 },
-            cardRadius: { type: "number", min: 0, max: 80 },
+            gap: { type: "number", label: "Space between cards", metadata: { unit: "px" }, min: 0, max: 80 },
+            cardRadius: { type: "number", label: "Image corners", metadata: { unit: "px" }, min: 0, max: 80 },
             startingSlide: { type: "number", label: "Starting slide", min: 1 },
             slideAlignment: {
               type: "select",
@@ -1105,7 +969,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
                 { label: "Bottom", value: "bottom" },
               ],
             },
-            arrows: { type: "radio", options: boolOptions },
+            arrows: { type: "radio", label: "Arrows", options: boolOptions },
             arrowPlacement: {
               type: "select",
               label: "Arrow placement",
@@ -1114,7 +978,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
                 { label: "Top right", value: "top-right" },
               ],
             },
-            dots: { type: "radio", options: boolOptions },
+            dots: { type: "radio", label: "Dots", options: boolOptions },
           },
         },
         content: { type: "slot", allow: ["Container", "Slide"] },
@@ -1135,15 +999,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
           };
         return result;
       },
-      defaultProps: {
-        name: "Carousel",
-        source: "posts",
-        query: { ...defaultQuery, source: "featured", count: 6 },
-        videos: demoVideos,
-        settings: { ...defaultCarousel, startingSlide: 1, slideAlignment: "top", arrowPlacement: "split" },
-        content: [],
-        style: websiteStyle("Carousel"),
-      },
+      defaultProps: websiteBlockDefaults.Carousel,
       render: ({ source, dataSource, query, videos, settings, content: Content, ...props }) => (
         <BlockFrame {...props}>
           <QueriedCarousel
@@ -1186,11 +1042,12 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         ...common,
         items: {
           type: "array",
+          label: "Links",
           arrayFields: {
-            label: { type: "text" },
+            label: { type: "text", label: "Name" },
             icon: { type: "text", label: "Icon URL" },
-            href: { type: "custom", label: "Link", render: ({ value, onChange, readOnly }) =>
-              <LinkPicker value={{ href: value }} disabled={readOnly} onSave={({ href }) => onChange(href)} /> },
+            href: { type: "custom", label: "Goes to", render: ({ value, onChange, readOnly }) =>
+              <LinkField label="Goes to" value={{ href: value }} disabled={readOnly} onSave={({ href }) => onChange(href)} /> },
           },
           defaultItemProps: {
             label: "Social profile",
@@ -1201,30 +1058,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         },
       },
       renderFields: renderExtra,
-      defaultProps: {
-        name: "Social links",
-        items: [
-          {
-            label: "Instagram",
-            icon: websiteAssets.instagram,
-            href: "https://www.instagram.com/",
-          },
-          {
-            label: "LinkedIn",
-            icon: websiteAssets.linkedin,
-            href: "https://www.linkedin.com/",
-          },
-          {
-            label: "Facebook",
-            icon: websiteAssets.facebook,
-            href: "https://www.facebook.com/",
-          },
-        ],
-        style: websiteStyle("SocialLinks", {
-          widthMode: "Hug",
-          align: "right",
-        }),
-      },
+      defaultProps: websiteBlockDefaults.SocialLinks,
       render: ({ items, ...props }) => (
         <BlockFrame {...props}>
           <div className={styles.socialLinks}>
@@ -1249,6 +1083,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         ...common,
         part: {
           type: "select",
+          label: "Shared part",
           options: [
             { label: "Global header", value: "header" },
             { label: "Global footer", value: "footer" },
@@ -1256,11 +1091,7 @@ const baseWebsiteConfig: Config<WebsiteProps, WebsiteRoot> = {
         },
       },
       renderFields: renderExtra,
-      defaultProps: {
-        name: "Shared header",
-        part: "header",
-        style: websiteStyle("SitePart"),
-      },
+      defaultProps: websiteBlockDefaults.SitePart,
       render: ({ part, ...props }) => <SitePartBlock part={part} {...props} />,
     },
   },
@@ -1314,7 +1145,7 @@ function LinkButton({ icon, iconStyle, hover, ...props }: Parameters<Config<Webs
   const hidden = useHiddenLink();
   if (hidden({ label: props.style.label, href: props.style.url })) return <></>;
   return (
-    <BlockFrame {...props} buttonHover={hover} className={styles.buttonFrame}>
+    <BlockFrame {...props} button buttonHover={hover}>
       <WebsiteLink
         className={styles.button}
         href={props.style.url}
@@ -1340,7 +1171,7 @@ function AccountButton({
   const label = accountTier ? accountLabel?.trim() || "My account" : signInLabel?.trim() || "Sign in";
   const glyph = iconOnly && normalizeButtonIcon(icon) === "none" ? "person" : icon;
   return (
-    <BlockFrame {...props} buttonHover={hover} className={styles.buttonFrame}>
+    <BlockFrame {...props} button buttonHover={hover}>
       <WebsiteLink className={styles.button} editing={props.puck.isEditing}
         href={accountTier ? MY_ACCOUNT_PATH : SIGN_IN_MODAL_HREF} ariaLabel={iconOnly ? label : undefined}>
         <ButtonContent label={iconOnly ? "" : label} icon={glyph} iconStyle={iconStyle} />

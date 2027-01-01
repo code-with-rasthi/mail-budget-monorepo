@@ -1,3 +1,5 @@
+import { paddingStyles, type PaddingStyle } from "../shared/padding.ts";
+
 export type PaywallVariant = "signIn" | "paid";
 
 export type PaywallCopy = {
@@ -10,7 +12,7 @@ export type PaywallCopy = {
   dismiss: string;
 };
 
-export type PaywallDesign = {
+export type PaywallDesign = PaddingStyle & {
   background: string;
   headingColor: string;
   headingSize: number;
@@ -45,6 +47,12 @@ const EARLIER_SAMPLES: { [K in keyof PaywallCopy]?: string[] } = {
 export function isPaidSample(field: keyof PaywallCopy, text: string) {
   const samples = [articlePaywall().paid[field], ...(EARLIER_SAMPLES[field] ?? [])];
   return samples.includes(text.trim());
+}
+
+/** On a narrow screen the sides shrink, so the text keeps its room. */
+export function paywallPadding(design: PaddingStyle) {
+  const { paddingTop, paddingRight, paddingBottom, paddingLeft } = paddingStyles(design);
+  return `${paddingTop} min(${paddingRight}, 8cqi) ${paddingBottom} min(${paddingLeft}, 8cqi)`;
 }
 
 export type PaywallPreview = { variant: PaywallVariant; settings: ArticlePaywall };
