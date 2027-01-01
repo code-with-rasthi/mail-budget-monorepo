@@ -5,7 +5,8 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import {
-  DeleteMessageCommand,
+  DeleteMessageBatchCommand,
+  type Message,
   ReceiveMessageCommand,
   SQSClient,
 } from '@aws-sdk/client-sqs';
@@ -45,6 +46,9 @@ function eventTime(value: unknown, receivedAt: Date) {
 
 /** How long SQS keeps retrying an event that failed: five times, a minute apart. */
 const RETRIES_MS = 5 * 60_000;
+
+/** Emails whose events are recorded at the same time. Leaves database connections for requests. */
+const EMAILS_AT_ONCE = 5;
 
 export const MAX_TRACKED_LINK_LENGTH = 2000;
 
@@ -108,23 +112,17 @@ export class EmailEventsService
           { abortSignal: this.stop.signal },
         );
         if (!Messages.length) await this.noteEmptyQueue(new Date());
-        for (const message of Messages) {
-          try {
-            await this.record(JSON.parse(message.Body ?? '{}') as SesEvent);
-          } catch (err) {
-            // Not deleted: SQS retries it, then moves it to the dead-letter queue.
-            // Its message can quote the event.
-            this.failedAt = Date.now();
-            this.logger.warn(`Couldn't record an email event: ${errorName(err)}`);
-            continue;
-          }
-          await sqs.send(
-            new DeleteMessageCommand({
-              QueueUrl: queueUrl,
-              ReceiptHandle: message.ReceiptHandle,
-            }),
-          );
-        }
+        const recorded = await this.recordAll(Messages);
+        if (!recorded.length) continue;
+        const { Failed = [] } = await sqs.send(
+          new DeleteMessageBatchCommand({
+            QueueUrl: queueUrl,
+            Entries: recorded.map(({ ReceiptHandle }, i) => ({ Id: `${i}`, ReceiptHandle })),
+          }),
+        );
+        // SQS delivers these again, which is safe.
+        if (Failed.length)
+          this.logger.warn(`Couldn't delete ${Failed.length} recorded email events: ${Failed.map(({ Code }) => Code).join(', ')}`);
       } catch (err) {
         if (this.stop.signal.aborted) return;
         this.logger.warn(`Reading email events failed: ${errorName(err)}`);
@@ -138,6 +136,38 @@ export class EmailEventsService
     if (now.getTime() - this.notedAt < 60_000 || now.getTime() - this.failedAt < RETRIES_MS) return;
     await noteQueueRead(this.prisma, now);
     this.notedAt = now.getTime();
+  }
+
+  /**
+   * Records a batch and returns the messages that can be deleted. Events of one email stay in
+   * order, as the first bounce or complaint decides the subscriber's status.
+   */
+  private async recordAll(messages: Message[]) {
+    const recorded: Message[] = [];
+    const emails = new Map<string | undefined, (() => Promise<void>)[]>();
+    // Not returned: SQS retries it, then moves it to the dead-letter queue.
+    // Its message can quote the event.
+    const failed = (err: unknown) => {
+      this.failedAt = Date.now();
+      this.logger.warn(`Couldn't record an email event: ${errorName(err)}`);
+    };
+    for (const message of messages) {
+      try {
+        const event = JSON.parse(message.Body ?? '{}') as SesEvent;
+        const id = event.mail?.messageId;
+        const record = () => this.record(event).then(() => void recorded.push(message), failed);
+        emails.set(id, [...(emails.get(id) ?? []), record]);
+      } catch (err) {
+        failed(err);
+      }
+    }
+    const waiting = emails.values(); // shared: each worker takes the next email
+    await Promise.all(
+      Array.from({ length: EMAILS_AT_ONCE }, async () => {
+        for (const records of waiting) for (const record of records) await record();
+      }),
+    );
+    return recorded;
   }
 
   /** Applies one SES event. Safe to repeat: SQS may deliver a message twice. */
@@ -245,6 +275,7 @@ export class EmailEventsService
         await tx.emailSend.update({
           where: { id: sendId },
           data: { [counter]: { increment: 1 } },
+          select: { id: true }, // not the email's whole HTML
         });
       if (subscriberStatus)
         await suppress(tx, subscriberId, subscriberStatus, now);
