@@ -3,16 +3,16 @@ import { api, ApiError } from "../lib/api.ts";
 import type { NewsletterDesign } from "../content/model.ts";
 import { createEmailDesign, readyEmails } from "./automation-emails.ts";
 import {
-  toApiGraph, toDetail, toEmail, toList, toOperation, toOption, toPreflight, toSentEmail, toTest, toUnavailable, usedOptions, whyPaused, withNewestEmails, withSavedEmail,
+  toApiGraph, toDetail, toEmail, toList, toOperation, toOption, toPreflight, toSentEmail, toTest, toUnavailable, undoWords, usedOptions, whyPaused, withNewestEmails, withSavedEmail,
   type ApiAutomation, type ApiAutomationList, type ApiAutomationRow, type ApiCatalog, type ApiCopiedEmail, type ApiEmail,
-  type ApiOperation, type ApiOptions, type ApiPreflight, type ApiSentEmail, type ApiTest, type Page,
+  type ApiOperation, type ApiOptions, type ApiPreflight, type ApiSentEmail, type ApiTest, type ApiUndo, type Page,
 } from "./automation-mapping.ts";
 import { command } from "./automation-requests.ts";
 import { findStarter, startChoices, type StarterKey } from "./automation-starters.ts";
 import { blankGraph, emailSteps, type EmailWords, type WorkflowGraph, type WorkflowIssue, type WorkflowTrigger } from "./automation-workflow.ts";
 import type { Names } from "./automation-words.ts";
 import type {
-  ActivateInput, AutomationDetail, AutomationEmail, AutomationOption, AutomationRow, AutomationVersion, DrainMode, EmailSource, OptionKind, TestInput,
+  ActivateInput, AutomationDetail, AutomationEmail, AutomationOption, AutomationRow, AutomationVersion, DrainMode, EmailSource, OptionKind, TestInput, UndoToken,
 } from "./automations-api";
 
 const base = (publicationId: string) => `/publications/${encodeURIComponent(publicationId)}/automations`;
@@ -151,10 +151,19 @@ export async function turnOff(publicationId: string, automation: AutomationDetai
   const off = await complete(publicationId, answer, automation);
   return { ...off, drainsUntil: answer.estimatedLastDueAt ?? null, wasInside: answer.insideCount, undo: { token: answer.undo.token, revision: answer.revision } };
 }
-export async function undo(publicationId: string, automation: AutomationDetail, told: (summary: string) => void) {
-  if (!automation.undo) throw new Error("This can no longer be undone.");
-  const { token, revision } = automation.undo;
-  const answer = await command<ApiAutomation & { summary: string }>(one(publicationId, automation.id) + "/undo", { expectedRevision: revision, token });
-  told(answer.summary);
+/** Afterwards GET answers 404, so the undo is the only way back. */
+export async function remove(publicationId: string, { id, revision }: Saved): Promise<UndoToken> {
+  const answer = await command<{ revision: number; undo: { token: string } }>(one(publicationId, id), undefined, undefined,
+    { method: "DELETE", headers: { "If-Match": `"${revision}"` } });
+  return { token: answer.undo.token, revision: answer.revision };
+}
+const sendUndo = (publicationId: string, id: string, { token, revision }: UndoToken) =>
+  command<ApiUndo>(one(publicationId, id) + "/undo", { expectedRevision: revision, token });
+/** Answers with what came back and what did not. */
+export const undo = async (publicationId: string, id: string, token: UndoToken) => undoWords(await sendUndo(publicationId, id, token));
+/** The same for the automation that is open. */
+export async function undoOpen(publicationId: string, automation: AutomationDetail, token: UndoToken, told: (words: string) => void) {
+  const answer = await sendUndo(publicationId, automation.id, token);
+  told(undoWords(answer));
   return complete(publicationId, answer, automation);
 }
