@@ -189,6 +189,8 @@ export function ArticleWidget({
       {kind === "cover" && contentUrl(article.image, { web: true, image: true }) && (
         <img
           data-responsive-image
+          loading="eager"
+          fetchPriority="high"
           src={templateWebImage(contentUrl(article.image, { web: true, image: true })!)}
           alt={article.title}
           style={{
