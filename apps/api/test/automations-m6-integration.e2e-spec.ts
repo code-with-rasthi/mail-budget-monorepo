@@ -306,7 +306,7 @@ describe('Automations Milestone 6 cross-slice integration (e2e)', () => {
       })
       .compile();
 
-    app = module.createNestApplication();
+    app = module.createNestApplication({ bodyParser: false });
     setupApp(app);
     await app.init();
 

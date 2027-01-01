@@ -72,7 +72,7 @@ describe('Paid Plans reports (e2e)', () => {
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = setupApp(module.createNestApplication());
+    app = setupApp(module.createNestApplication({ bodyParser: false }));
     await app.init();
     prisma = app.get(PrismaService);
     vi.useFakeTimers({ toFake: ['Date'], now });

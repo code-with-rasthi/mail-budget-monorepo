@@ -51,7 +51,7 @@ async function start(triggers?: Set<string>) {
     .useValue(renderer);
   if (triggers)
     builder.overrideGuard(ThrottlerGuard).useValue({ canActivate: () => true }).overrideProvider(ENABLED_TRIGGERS).useValue(triggers);
-  const app: INestApplication<App> = setupApp((await builder.compile()).createNestApplication());
+  const app: INestApplication<App> = setupApp((await builder.compile()).createNestApplication({ bodyParser: false }));
   await app.listen(0);
   return app;
 }

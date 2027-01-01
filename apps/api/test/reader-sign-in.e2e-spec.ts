@@ -26,7 +26,7 @@ class StripeOn extends StripeGateway {
 async function launch(throttle = false) {
   let builder = Test.createTestingModule({ imports: [AppModule] }).overrideProvider(StripeGateway).useValue(new StripeOn());
   if (!throttle) builder = builder.overrideGuard(ThrottlerGuard).useValue({ canActivate: () => true });
-  const app = setupApp((await builder.compile()).createNestApplication()) as INestApplication<App>;
+  const app = setupApp((await builder.compile()).createNestApplication({ bodyParser: false })) as INestApplication<App>;
   await app.init();
   return app;
 }

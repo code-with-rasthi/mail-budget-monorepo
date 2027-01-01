@@ -10,6 +10,7 @@ import { SegmentRulesService } from '../src/segments/segment-rules.service.js';
 import { segmentRulesSchema } from '../src/segments/segments.schemas.js';
 import { setupApp } from '../src/setup.js';
 
+const origin = process.env.WEB_ORIGIN ?? 'http://localhost:3000';
 const rules = {
   match: 'all',
   conditions: [{ field: 'tier', operator: 'is', value: 'PAID' }],
@@ -34,13 +35,13 @@ describe('Segment management', () => {
   const base = (id: string) => '/v1/publications/' + id + '/segments';
   const path = base(publicationId);
   const api = (method: 'get' | 'patch' | 'post' | 'delete', url: string) =>
-    request(app.getHttpServer())[method](url).set('Cookie', cookie);
+    request(app.getHttpServer())[method](url).set('Cookie', cookie).set('Origin', origin);
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
-    app = setupApp(moduleRef.createNestApplication());
+    app = setupApp(moduleRef.createNestApplication({ bodyParser: false }));
     await app.init();
     db = app.get(PrismaService);
     const signup = await request(app.getHttpServer())

@@ -202,7 +202,7 @@ describe('Readers of an automation: add, send next, take out (e2e)', () => {
       .overrideProvider(NewsletterRenderer)
       .useValue(renderer)
       .compile();
-    app = setupApp(moduleRef.createNestApplication());
+    app = setupApp(moduleRef.createNestApplication({ bodyParser: false }));
     await app.init();
     prisma = app.get(PrismaService);
     admission = app.get(AutomationAdmissionService);

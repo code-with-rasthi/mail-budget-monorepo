@@ -171,7 +171,7 @@ describe('Publishing changes to an automation (e2e)', () => {
         },
       })
       .compile();
-    app = setupApp(module.createNestApplication());
+    app = setupApp(module.createNestApplication({ bodyParser: false }));
     await app.init();
     prisma = app.get(PrismaService);
     realTransaction = prisma.$transaction.bind(prisma);

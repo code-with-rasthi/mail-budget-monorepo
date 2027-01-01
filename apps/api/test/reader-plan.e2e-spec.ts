@@ -126,7 +126,7 @@ describe('Reader’s own plan (e2e)', () => {
       .overrideGuard(ThrottlerGuard).useValue({ canActivate: () => true })
       .overrideProvider(StripeGateway).useValue(stripe)
       .compile();
-    app = setupApp(module.createNestApplication()) as INestApplication<App>;
+    app = setupApp(module.createNestApplication({ bodyParser: false })) as INestApplication<App>;
     await app.init();
     prisma = app.get(PrismaService);
   });

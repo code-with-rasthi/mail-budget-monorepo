@@ -19,6 +19,7 @@ import { setupApp } from '../src/setup.js';
 import { PUBLINN_SECRET, PublinnStripeStandIn, sign } from './publinn-stripe-stand-in.js';
 import { testPlans } from './publinn-test-plans.js';
 
+const origin = process.env.WEB_ORIGIN ?? 'http://localhost:3000';
 // Seed: free, 4 subscribers. Tree: 7.50, 6 subscribers. Grove: 20, 9 subscribers. Forest: on request.
 const runId = `bil${Date.now().toString(36)}`;
 const DAY = 86_400_000;
@@ -49,7 +50,7 @@ describe('Paying for a Publinn plan (e2e)', () => {
       .overrideGuard(ThrottlerGuard).useValue({ canActivate: () => true })
       .overrideProvider(PUBLINN_PLANS).useValue(own);
     if (gateway) builder = builder.overrideProvider(PublinnStripe).useValue(gateway);
-    const started = setupApp((await builder.compile()).createNestApplication());
+    const started = setupApp((await builder.compile()).createNestApplication({ bodyParser: false }));
     await started.init();
     return started as INestApplication<App>;
   }
@@ -83,7 +84,7 @@ describe('Paying for a Publinn plan (e2e)', () => {
     const cookie = (res.headers['set-cookie'] as unknown as string[])
       .find((c) => c.startsWith('mb_access='))!.split(';')[0];
     const send = (method: 'get' | 'post', path: string, body?: object, to = app) =>
-      request(to.getHttpServer())[method](path).set('Cookie', cookie).send(body);
+      request(to.getHttpServer())[method](path).set('Cookie', cookie).set('Origin', origin).send(body);
     return {
       id: res.body.id as string, email, send,
       post: (path: string, body?: object) => send('post', BILLING + path, body),

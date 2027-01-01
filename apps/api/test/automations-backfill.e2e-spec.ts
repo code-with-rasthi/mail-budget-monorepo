@@ -186,7 +186,7 @@ describe('Automation 30-day backfill batches & operations (e2e)', () => {
       .useValue(() => nowDate())
       .overrideProvider(ENABLED_TRIGGERS)
       .useValue(new Set(['SIGNUP', 'QUIET']));
-    app = setupApp((await builder.compile()).createNestApplication());
+    app = setupApp((await builder.compile()).createNestApplication({ bodyParser: false }));
     await app.init();
     prisma = app.get(PrismaService);
 

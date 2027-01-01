@@ -141,7 +141,7 @@ describe('Welcome email (e2e)', () => {
       .overrideProvider(NewsletterRenderer)
       .useValue(renderer)
       .compile();
-    app = setupApp(moduleRef.createNestApplication());
+    app = setupApp(moduleRef.createNestApplication({ bodyParser: false }));
     await app.init();
     prisma = app.get(PrismaService);
     mailbox = app.get(MailTransport) as InMemoryMailTransport;

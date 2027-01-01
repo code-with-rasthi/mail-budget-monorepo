@@ -293,7 +293,7 @@ describe('Reader checkout (e2e)', () => {
       .overrideGuard(ThrottlerGuard)
       .useValue({ canActivate: () => true });
     if (gateway) builder = builder.overrideProvider(StripeGateway).useValue(gateway);
-    const started = setupApp((await builder.compile()).createNestApplication());
+    const started = setupApp((await builder.compile()).createNestApplication({ bodyParser: false }));
     await started.init();
     return started as INestApplication<App>;
   }

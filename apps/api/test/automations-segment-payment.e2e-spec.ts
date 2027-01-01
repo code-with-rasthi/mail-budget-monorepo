@@ -445,7 +445,7 @@ describe('Automations slice 5a: SEGMENT_JOINED, STARTS_PAYING, STOPS_PAYING & PA
       .useValue(() => fakeNow)
       .compile();
 
-    app = setupApp(moduleRef.createNestApplication()) as INestApplication<App>;
+    app = setupApp(moduleRef.createNestApplication({ bodyParser: false })) as INestApplication<App>;
     await app.init();
 
     prisma = app.get(PrismaService);

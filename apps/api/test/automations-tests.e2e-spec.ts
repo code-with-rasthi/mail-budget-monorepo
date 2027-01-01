@@ -152,7 +152,7 @@ describe('Automation test emails (e2e)', () => {
       .useValue(renderer)
       .overrideProvider(AUTOMATIONS_CLOCK)
       .useValue(() => now);
-    app = setupApp((await builder.compile()).createNestApplication());
+    app = setupApp((await builder.compile()).createNestApplication({ bodyParser: false }));
     await app.init();
     prisma = app.get(PrismaService);
     mailbox = app.get(MailTransport) as InMemoryMailTransport;

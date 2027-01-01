@@ -16,6 +16,7 @@ import { SegmentRulesService } from '../src/segments/segment-rules.service.js';
 import { SegmentsService } from '../src/segments/segments.service.js';
 import { setupApp } from '../src/setup.js';
 
+const origin = process.env.WEB_ORIGIN ?? 'http://localhost:3000';
 const DAY = 86_400_000;
 const all = (...conditions: object[]) => ({
   match: 'all',
@@ -42,7 +43,7 @@ describe('Segment membership', () => {
   const email = randomUUID() + '@example.test';
 
   const api = (method: 'get' | 'patch' | 'post' | 'delete', url: string) =>
-    request(app.getHttpServer())[method](url).set('Cookie', cookie);
+    request(app.getHttpServer())[method](url).set('Cookie', cookie).set('Origin', origin);
   const create = async (
     name: string,
     type: SegmentType = 'DYNAMIC',
@@ -119,7 +120,7 @@ describe('Segment membership', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
-    app = setupApp(moduleRef.createNestApplication());
+    app = setupApp(moduleRef.createNestApplication({ bodyParser: false }));
     await app.init();
     db = app.get(PrismaService);
     membership = app.get(SegmentMembershipService);

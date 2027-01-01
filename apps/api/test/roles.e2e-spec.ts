@@ -214,7 +214,7 @@ describe('What each role can do (e2e)', () => {
         catalog: new PlanCatalog({ ...testPlans(), startPlan: 'tree' }),
       })
       .compile();
-    app = setupApp(moduleRef.createNestApplication());
+    app = setupApp(moduleRef.createNestApplication({ bodyParser: false }));
     await app.init();
     prisma = app.get(PrismaService);
     for (const role of ROLES) {

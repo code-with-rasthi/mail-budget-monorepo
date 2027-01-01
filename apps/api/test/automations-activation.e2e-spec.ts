@@ -242,7 +242,7 @@ describe('Automation activation, signals, cutover & consent epochs (e2e)', () =>
         .overrideProvider(AUTOMATIONS_CLOCK)
         .useValue(() => new Date(fakeNow));
       if (triggers) builder.overrideProvider(ENABLED_TRIGGERS).useValue(triggers);
-      const nest = setupApp((await builder.compile()).createNestApplication());
+      const nest = setupApp((await builder.compile()).createNestApplication({ bodyParser: false }));
       await nest.init();
       return nest;
     };

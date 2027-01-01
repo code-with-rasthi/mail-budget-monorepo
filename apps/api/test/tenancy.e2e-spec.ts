@@ -11,6 +11,7 @@ import { MembersService } from '../src/members/members.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { setupApp } from '../src/setup.js';
 
+const origin = process.env.WEB_ORIGIN ?? 'http://localhost:3000';
 // Everything this suite creates is tagged with runId and deleted afterwards.
 const runId = `t${Date.now().toString(36)}`;
 const emailFor = (name: string) => `${name}@${runId}.test`;
@@ -33,14 +34,16 @@ describe('Publications, members, invitations and authors (e2e)', () => {
       request(app.getHttpServer())
         .post(url)
         .set('Cookie', user.cookie)
+        .set('Origin', origin)
         .send(body),
     patch: (url: string, body: object) =>
       request(app.getHttpServer())
         .patch(url)
         .set('Cookie', user.cookie)
+        .set('Origin', origin)
         .send(body),
     delete: (url: string) =>
-      request(app.getHttpServer()).delete(url).set('Cookie', user.cookie),
+      request(app.getHttpServer()).delete(url).set('Cookie', user.cookie).set('Origin', origin),
   });
 
   async function signUp(name: string): Promise<TestUser> {
@@ -90,7 +93,7 @@ describe('Publications, members, invitations and authors (e2e)', () => {
       .overrideProvider(InvitationMailer)
       .useValue({ available: true, send: sendMail })
       .compile();
-    app = setupApp(moduleRef.createNestApplication());
+    app = setupApp(moduleRef.createNestApplication({ bodyParser: false }));
     await app.init();
     prisma = app.get(PrismaService);
     [ada, bob, cy, dee, eve] = await Promise.all(
@@ -251,6 +254,7 @@ describe('Publications, members, invitations and authors (e2e)', () => {
         request(app.getHttpServer())
           .put(endpoint)
           .set('Cookie', user.cookie)
+          .set('Origin', origin)
           .send(body);
 
       expect((await as(ada).get(endpoint).expect(200)).body).toEqual(empty);
@@ -287,7 +291,7 @@ describe('Publications, members, invitations and authors (e2e)', () => {
       const endpoint = `/v1/publications/${pub.id}/welcome-email`;
       const designEndpoint = endpoint + '/design';
       const legacy = { enabled: false, subject: 'Saved subject', body: 'Keep this legacy message.' };
-      await request(app.getHttpServer()).put(endpoint).set('Cookie', ada.cookie).send(legacy).expect(200);
+      await request(app.getHttpServer()).put(endpoint).set('Cookie', ada.cookie).set('Origin', origin).send(legacy).expect(200);
       const { body: start } = await as(ada).get(designEndpoint).expect(200);
       expect(start).toMatchObject({ ...legacy, design: null });
       await as(eve).get(designEndpoint).expect(404);

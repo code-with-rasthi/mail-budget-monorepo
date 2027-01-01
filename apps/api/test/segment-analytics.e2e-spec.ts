@@ -20,6 +20,7 @@ import { SegmentRulesService } from '../src/segments/segment-rules.service.js';
 import { SegmentsService } from '../src/segments/segments.service.js';
 import { setupApp } from '../src/setup.js';
 
+const origin = process.env.WEB_ORIGIN ?? 'http://localhost:3000';
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const everyone = {
@@ -48,7 +49,7 @@ describe('Segment members and analytics', () => {
   const ago = (ms: number) => new Date(now.getTime() - ms);
 
   const api = (method: 'get' | 'post' | 'patch', url: string) =>
-    request(app.getHttpServer())[method](url).set('Cookie', cookie);
+    request(app.getHttpServer())[method](url).set('Cookie', cookie).set('Origin', origin);
   const get = async (url: string, query = {}) =>
     (await api('get', url).query(query).expect(200)).body;
 
@@ -223,7 +224,7 @@ describe('Segment members and analytics', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
-    app = setupApp(moduleRef.createNestApplication());
+    app = setupApp(moduleRef.createNestApplication({ bodyParser: false }));
     await app.init();
     db = app.get(PrismaService);
     events = app.get(EmailEventsService);

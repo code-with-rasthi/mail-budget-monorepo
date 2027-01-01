@@ -343,7 +343,7 @@ describe('Automations slice 5c: LINK_CLICKED, QUIET, SPECIAL_DATE, FREE_OPEN_THR
       .useValue(ALL_5C_TRIGGERS)
       .overrideProvider(AUTOMATIONS_CLOCK)
       .useValue(() => now);
-    app = setupApp((await builder.compile()).createNestApplication());
+    app = setupApp((await builder.compile()).createNestApplication({ bodyParser: false }));
     await app.init();
     prisma = app.get(PrismaService);
     config = app.get(ConfigService);

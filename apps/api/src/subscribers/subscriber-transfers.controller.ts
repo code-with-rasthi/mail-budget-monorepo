@@ -3,13 +3,11 @@ import {
   Controller,
   Get,
   Header,
-  Headers,
   HttpCode,
   Param,
   Post,
   UseGuards,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { z } from 'zod';
 import {
@@ -21,7 +19,6 @@ import { hasPermission } from '../access/permissions.js';
 import { CurrentUser } from '../auth/auth.decorators.js';
 import type { AuthUser } from '../auth/token.service.js';
 import { apiError } from '../common/errors.js';
-import type { Env } from '../config/env.js';
 import {
   commitSchema,
   exportSchema,
@@ -35,33 +32,15 @@ import { SubscriberTransfersService } from './subscriber-transfers.service.js';
 @RequirePermission('subscribers.import')
 @UseGuards(ThrottlerGuard)
 export class SubscriberTransfersController {
-  constructor(
-    private readonly transfers: SubscriberTransfersService,
-    private readonly config: ConfigService<Env, true>,
-  ) {}
-
-  private verifyOrigin(origin: string | undefined) {
-    // Transfers are dashboard operations, including exports that generate a receipt.
-    // Check the origin on the server even if CORS blocked reading the response.
-    if (
-      origin !== new URL(this.config.get('WEB_ORIGIN', { infer: true })).origin
-    )
-      throw apiError(
-        403,
-        'transfer_origin',
-        'Open the dashboard to perform this transfer.',
-      );
-  }
+  constructor(private readonly transfers: SubscriberTransfersService) {}
 
   @Post('inspect')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
   @Throttle({ default: { limit: 18, ttl: 60_000 } })
   inspect(
-    @Headers('origin') origin: string | undefined,
     @Body({ schema: inspectSchema }) { csv }: z.infer<typeof inspectSchema>,
   ) {
-    this.verifyOrigin(origin);
     this.transfers.assertEnabled();
     const { columns, rows, suggested } = readCsv(csv);
     return {
@@ -79,11 +58,9 @@ export class SubscriberTransfersController {
   @Header('Cache-Control', 'private, no-store')
   @Throttle({ default: { limit: 12, ttl: 60_000 } })
   preview(
-    @Headers('origin') origin: string | undefined,
     @CurrentMembership() membership: Membership,
     @Body({ schema: importSchema }) input: z.infer<typeof importSchema>,
   ) {
-    this.verifyOrigin(origin);
     return this.transfers.preview(membership, input);
   }
 
@@ -92,13 +69,11 @@ export class SubscriberTransfersController {
   @Header('Cache-Control', 'private, no-store')
   @Throttle({ default: { limit: 12, ttl: 60_000 } })
   commit(
-    @Headers('origin') origin: string | undefined,
     @CurrentMembership() membership: Membership,
     @CurrentUser() user: AuthUser,
     @Param('previewId', { schema: z.uuid() }) previewId: string,
     @Body({ schema: commitSchema }) input: z.infer<typeof commitSchema>,
   ) {
-    this.verifyOrigin(origin);
     return this.transfers.commit(membership, user, previewId, input);
   }
 
@@ -108,12 +83,10 @@ export class SubscriberTransfersController {
   @Header('Cache-Control', 'private, no-store')
   @Throttle({ default: { limit: 6, ttl: 60_000 } })
   export(
-    @Headers('origin') origin: string | undefined,
     @CurrentMembership() membership: Membership,
     @CurrentUser() user: AuthUser,
     @Body({ schema: exportSchema }) input: z.infer<typeof exportSchema>,
   ) {
-    this.verifyOrigin(origin);
     if (
       input.audience === 'records' &&
       !hasPermission(membership.role, 'subscribers.exportRecords')

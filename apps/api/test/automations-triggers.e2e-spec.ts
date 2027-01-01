@@ -222,7 +222,7 @@ describe('Automation triggers, from event to email (e2e)', () => {
     const real = config.get.bind(config) as (key: string, options?: object) => unknown;
     vi.spyOn(config, 'get').mockImplementation(((key: string, options?: object) =>
       key in switches ? switches[key as keyof Env] : real(key, options)) as typeof config.get);
-    app = setupApp(module.createNestApplication());
+    app = setupApp(module.createNestApplication({ bodyParser: false }));
     await app.init();
     prisma = app.get(PrismaService);
     mailbox = app.get(MailTransport) as InMemoryMailTransport;

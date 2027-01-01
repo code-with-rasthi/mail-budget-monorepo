@@ -26,6 +26,7 @@ import { MAX_RECEIVERS } from '../src/forms/receiver-rules.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { setupApp } from '../src/setup.js';
 
+const origin = process.env.WEB_ORIGIN ?? 'http://localhost:3000';
 const runId = `cfe${Date.now().toString(36)}`;
 const at = (name: string) => `${name}@${runId}.test`;
 
@@ -81,10 +82,10 @@ describe('Contact form emails (e2e)', () => {
   const as = (user: TestUser) => ({
     get: (url: string) => http().get(url).set('Cookie', user.cookie),
     post: (url: string, data?: object) =>
-      http().post(url).set('Cookie', user.cookie).send(data),
+      http().post(url).set('Cookie', user.cookie).set('Origin', origin).send(data),
     patch: (url: string, data: object) =>
-      http().patch(url).set('Cookie', user.cookie).send(data),
-    delete: (url: string) => http().delete(url).set('Cookie', user.cookie),
+      http().patch(url).set('Cookie', user.cookie).set('Origin', origin).send(data),
+    delete: (url: string) => http().delete(url).set('Cookie', user.cookie).set('Origin', origin),
   });
   const answer = (
     site: Site,
@@ -206,7 +207,7 @@ describe('Contact form emails (e2e)', () => {
       .overrideGuard(ThrottlerGuard)
       .useValue({ canActivate: () => true })
       .compile();
-    app = setupApp(moduleRef.createNestApplication());
+    app = setupApp(moduleRef.createNestApplication({ bodyParser: false }));
     await app.init();
     prisma = app.get(PrismaService);
     mailbox = app.get(MailTransport) as InMemoryMailTransport;

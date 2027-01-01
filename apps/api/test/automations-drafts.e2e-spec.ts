@@ -111,7 +111,7 @@ describe('Automation drafts, emails and copies (e2e)', () => {
       .overrideGuard(ThrottlerGuard)
       .useValue({ canActivate: () => true })
       .compile();
-    app = setupApp(moduleRef.createNestApplication());
+    app = setupApp(moduleRef.createNestApplication({ bodyParser: false }));
     // Listening once lets requests of one test run at the same time.
     await app.listen(0);
     prisma = app.get(PrismaService);

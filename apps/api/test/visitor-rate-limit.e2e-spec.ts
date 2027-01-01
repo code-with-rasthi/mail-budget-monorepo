@@ -27,7 +27,7 @@ describe('Rate limits per visitor (e2e)', () => {
     const testing = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
-    app = setupApp(testing.createNestApplication()) as INestApplication<App>;
+    app = setupApp(testing.createNestApplication({ bodyParser: false })) as INestApplication<App>;
     await app.listen(0);
     port = (app.getHttpServer() as unknown as { address(): AddressInfo }).address().port;
   });
