@@ -67,7 +67,7 @@ export type AttentionItem = {
 };
 export type UndoToken = { token: string; revision: number };
 /** How far adding readers is. */
-export type Operation = { done: boolean; failed: boolean; processed: number; total: number };
+export type Operation = { done: boolean; failed: boolean; processed: number; total: number; /** Who really came in. */ added: number };
 export type AutomationList = {
   items: AutomationRow[];
   summary: { sent: number; sentChange: number; opened: number | null; openedChange: number | null; newsletterOpened: number | null; insideNow: number };
@@ -168,10 +168,26 @@ export type AutomationReader = {
   /** How many of the emails they got and opened. */
   received: number;
   opened: number;
-  next: { stepId: string; at: string } | null;
+  /** `at` is null when it goes out now. The subject is the one this reader gets. */
+  next: { stepId: string; at: string | null; subject?: string } | null;
+  /** Goes up by itself when they move on. The samples have none of the ones below. */
+  revision?: number;
+  timeZone?: string;
+  /** What they wait for, when it is not just the time of the next email. */
+  waiting?: string;
+  hold?: { summary: string; action: string };
+  canSendNext?: boolean;
 };
+export type ReaderList = { items: AutomationReader[]; more: boolean };
 export type ReaderChoice = Pick<AutomationReader, "id" | "name" | "email">;
 export type AddReaders = { segmentId: string } | { readerId: string };
+export type AddPreview = {
+  count: number;
+  skipped: { reason: string; count: number }[];
+  warnings: WorkflowIssue[];
+  /** What to add them with. Null when nobody can start, and in the samples. */
+  selection: { id: string; revision: number } | null;
+};
 
 const notReady = () => new Error("This is not ready yet.");
 /** Sample data only. In the connected mode it fails, so that nothing seems to work when it did not. */
@@ -236,7 +252,7 @@ export const activate = async (publicationId: string, automation: AutomationDeta
   automationsConnected ? live.activate(publicationId, automation, input) : runs.activate(publicationId, automation.id, input);
 /** GET /:id/operations/:operationId */
 export const getOperation = async (publicationId: string, id: string, operationId: string): Promise<Operation> =>
-  automationsConnected ? live.operation(publicationId, id, operationId) : { done: true, failed: false, processed: 0, total: 0 };
+  automationsConnected ? live.operation(publicationId, id, operationId) : { done: true, failed: false, processed: 0, total: 0, added: 0 };
 /** POST /:id/tests. Real emails go out. Answers with the id to follow it with. */
 export const startTest = async (publicationId: string, automation: AutomationDetail, input: TestInput): Promise<string> => {
   if (!automationsConnected) throw notReady();
@@ -288,15 +304,25 @@ export const undoOpenChange = async (publicationId: string, automation: Automati
 /** GET /:id/results. Null until the first reader came in. */
 export const getResults = async (publicationId: string, id: string): Promise<AutomationResults | null> =>
   automationsConnected ? live.results(publicationId, id) : runs.results(publicationId, id);
-/** Not connected yet: GET /:id/readers */
-export const listReaders = (publicationId: string, id: string): Promise<AutomationReader[]> => sample(() => runs.readers(publicationId, id));
-/** Not connected yet: POST /:id/readers/:enrollmentId/send-next. Null when it was the last one. */
-export const sendNextNow = (publicationId: string, id: string, readerId: string) => sample(() => runs.sendNextNow(publicationId, id, readerId));
-/** Not connected yet: DELETE /:id/readers/:enrollmentId */
-export const takeOutReader = (publicationId: string, id: string, readerId: string) => sample(() => runs.takeOutReader(publicationId, id, readerId));
-/** Not connected yet: GET /subscribers?q= */
-export const searchReaders = (publicationId: string, query: string): Promise<ReaderChoice[]> => sample(() => runs.searchReaders(publicationId, query));
-/** Not connected yet: POST /:id/readers/preview. How many would start, and how many already got these emails. */
-export const previewAddReaders = (publicationId: string, id: string, choice: AddReaders) => sample(() => runs.previewAddReaders(publicationId, id, choice));
-/** Not connected yet: POST /:id/readers */
-export const addReaders = (publicationId: string, id: string, choice: AddReaders) => sample(() => runs.addReaders(publicationId, id, choice));
+/** GET /:id/readers?search=&cursor=, a hundred for each page that is asked for. */
+export const listReaders = async (publicationId: string, id: string, search: string, pages: number): Promise<ReaderList> =>
+  automationsConnected ? live.readers(publicationId, id, search, pages) : runs.readersPage(publicationId, id, search, pages);
+/** POST /:id/readers/:enrollmentId/send-next. Answers with the name of the email. */
+export const sendNextNow = async (publicationId: string, id: string, reader: AutomationReader): Promise<string> =>
+  automationsConnected ? live.sendNext(publicationId, id, reader) : runs.sendNextNow(publicationId, id, reader.id);
+/** DELETE /:id/readers/:enrollmentId. True when one more email was already on its way. */
+export const takeOutReader = async (publicationId: string, id: string, reader: AutomationReader): Promise<boolean> =>
+  automationsConnected ? live.takeOut(publicationId, id, reader) : runs.takeOutReader(publicationId, id, reader.id);
+/** GET /publications/:publicationId/subscribers?q= */
+export const searchReaders = async (publicationId: string, query: string): Promise<ReaderChoice[]> =>
+  automationsConnected ? live.searchReaders(publicationId, query) : runs.searchReaders(publicationId, query);
+/** POST /:id/readers/preview. Who would start, and who is skipped and why. */
+export const previewAddReaders = async (publicationId: string, id: string, choice: AddReaders): Promise<AddPreview> =>
+  automationsConnected ? live.previewAdd(publicationId, id, choice) : runs.previewAddReaders(publicationId, id, choice);
+/** POST /:id/readers. They come in one after another: getOperation follows it. */
+export const addReaders = async (publicationId: string, id: string, selection: NonNullable<AddPreview["selection"]>): Promise<string> => {
+  if (!automationsConnected) throw notReady();
+  return live.addReaders(publicationId, id, selection);
+};
+/** In the samples they are in at once. */
+export const addSampleReaders = (publicationId: string, id: string, choice: AddReaders) => sample(() => runs.addReaders(publicationId, id, choice));

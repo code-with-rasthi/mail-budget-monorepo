@@ -4,7 +4,7 @@ import { activeVersion, change, find, newsletterOpenRate, nextEmail, read, segme
 import { createSampleReaders, sampleReaderPool } from "./automation-demo-seed.ts";
 import { emailName, emailSteps, hoursBefore, lengthInDays, orderedSteps, type WorkflowGraph, type WorkflowTrigger } from "./automation-workflow.ts";
 import { findIssues } from "./automation-words.ts";
-import type { ActivateInput, AddReaders, AutomationReader, AutomationResults, DrainMode, Preflight } from "./automations-api";
+import type { ActivateInput, AddPreview, AddReaders, AutomationReader, AutomationResults, DrainMode, Preflight } from "./automations-api";
 
 const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
 const lostConnection = () => new Error("We lost the connection for a moment. Your steps and emails are safe.");
@@ -127,6 +127,11 @@ export function results(publicationId: string, id: string): AutomationResults | 
   };
 }
 export const readers = (publicationId: string, id: string) => find(read(publicationId), id).readers;
+const matches = (query: string) => ({ name, email }: { name: string; email: string }) => (name + " " + email).toLowerCase().includes(query.trim().toLowerCase());
+export function readersPage(publicationId: string, id: string, search: string, pages: number) {
+  const found = readers(publicationId, id).filter(matches(search));
+  return { items: found.slice(0, pages * 25), more: found.length > pages * 25 };
+}
 export function sendNextNow(publicationId: string, id: string, readerId: string) {
   let sent = "";
   change(publicationId, id, null, (automation) => {
@@ -143,23 +148,29 @@ export function sendNextNow(publicationId: string, id: string, readerId: string)
   });
   return sent;
 }
-export const takeOutReader = (publicationId: string, id: string, readerId: string) =>
-  void change(publicationId, id, null, (automation) => { automation.readers = automation.readers.filter((reader) => reader.id !== readerId); });
+export function takeOutReader(publicationId: string, id: string, readerId: string) {
+  change(publicationId, id, null, (automation) => {
+    automation.readers = automation.readers.filter((reader) => reader.id !== readerId);
+    automation.takenOut = [...(automation.takenOut ?? []), readerId];
+  });
+  return false;
+}
 
 export function searchReaders(_publicationId: string, query: string) {
-  const text = query.trim().toLowerCase();
-  return text ? sampleReaderPool.filter(({ name, email }) => (name + " " + email).toLowerCase().includes(text)).slice(0, 6) : [];
+  return query.trim() ? sampleReaderPool.filter(matches(query)).slice(0, 6) : [];
 }
+const preview = (count: number, skipped: number): AddPreview =>
+  ({ count, skipped: skipped ? [{ reason: "already_enrolled", count: skipped }] : [], warnings: [], selection: null });
 export function previewAddReaders(publicationId: string, id: string, choice: AddReaders) {
   const automation = find(read(publicationId), id);
   if ("readerId" in choice) {
-    const inside = automation.readers.some((reader) => reader.id === choice.readerId);
-    return { count: inside ? 0 : 1, skipped: inside ? 1 : 0 };
+    const inside = automation.readers.some((reader) => reader.id === choice.readerId) || !!automation.takenOut?.includes(choice.readerId);
+    return preview(inside ? 0 : 1, inside ? 1 : 0);
   }
   const count = segments.find((segment) => segment.id === choice.segmentId)?.count ?? 0;
   // Of a segment, 15 in 100 already got these emails. After adding it, all of them did.
   const skipped = automation.addedSegments.includes(choice.segmentId) ? count : automation.firstActivatedAt ? Math.round(count * 0.15) : 0;
-  return { count: count - skipped, skipped };
+  return preview(count - skipped, skipped);
 }
 export function addReaders(publicationId: string, id: string, choice: AddReaders) {
   const { count } = previewAddReaders(publicationId, id, choice);

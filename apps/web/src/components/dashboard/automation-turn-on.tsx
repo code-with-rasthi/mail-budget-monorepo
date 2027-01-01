@@ -1,14 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { needsNewCheck } from "@/dashboard/automation-live";
 import { automationsConnected } from "@/dashboard/automation-source";
 import { emailSteps, hoursBefore, plural, type WorkflowGraph, type WorkflowIssue } from "@/dashboard/automation-workflow";
 import { issueText, journeySentence, triggerDoes, triggerText } from "@/dashboard/automation-words";
-import { getOperation, preflight, type ActivateInput, type AutomationDetail, type Operation, type Preflight } from "@/dashboard/automations-api";
+import { preflight, type ActivateInput, type AutomationDetail, type Preflight } from "@/dashboard/automations-api";
 import { useDashboard } from "@/dashboard/store";
 import { AutomationDialog, AutomationIcon, AutomationNote, automationPath, automationsPath, Choices, count } from "./automation-shared";
+import { useOperation } from "./automation-state";
 import { Icon } from "./icon";
 import { errorMessage, SegmentProblem, useLoad } from "./segment-shared";
 import { Button } from "./ui";
@@ -191,8 +192,7 @@ export function IsOnDialog({ automation, recent = 0, close }: { automation: Auto
       </div>
       <div className={css.dialogActions}>
         <Link className={`${s.button} ${s.secondary}`} href={automationsPath} onClick={close}>Back to my list</Link>
-        {automationsConnected ? <Button variant="primary" onClick={close}>Close</Button>
-          : <Link className={`${s.button} ${s.primary} ${css.linkButton}`} href={automationPath(id, "results")} onClick={close}>See results</Link>}
+        <Link className={`${s.button} ${s.primary} ${css.linkButton}`} href={automationPath(id, "results")} onClick={close}>See results</Link>
       </div>
     </AutomationDialog>
   );
@@ -200,22 +200,7 @@ export function IsOnDialog({ automation, recent = 0, close }: { automation: Auto
 
 /** Follows the readers of the last 30 days until all of them are in. */
 function Adding({ id, operationId }: { id: string; operationId: string }) {
-  const { publication } = useDashboard();
-  const [now, setNow] = useState<Operation | null>(null);
-  useEffect(() => {
-    let timer: number | undefined;
-    let active = true;
-    const ask = () => getOperation(publication.id, id, operationId).then(
-      (next) => {
-        if (!active) return;
-        setNow(next);
-        if (!next.done) timer = window.setTimeout(ask, 2500);
-      },
-      () => { if (active) timer = window.setTimeout(ask, 5000); },
-    );
-    void ask();
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [publication.id, id, operationId]);
+  const now = useOperation(id, operationId);
   return (
     <p role="status"><strong>{!now ? "Adding the readers from the last 30 days…"
       : now.failed ? `Adding the readers from the last 30 days stopped at ${count(now.processed)} of ${count(now.total)}.`

@@ -92,8 +92,7 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
   const { state: power, graph } = automation;
   const router = useRouter();
   const ran = !!automation.firstActivatedAt;
-  // The readers inside are not connected yet.
-  const view = ran && !(asked === "readers" && automationsConnected) ? asked : "steps";
+  const view = ran ? asked : "steps";
   const go = (next: AutomationView) => router.push(automationPath(automation.id, next));
   const unpublished = power === "ON" && automation.hasUnpublishedChanges;
   const [badge, state] = states[automation.state];
@@ -136,8 +135,8 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
         </section>
       ) : <SegmentProblem error={error} />}
       {power === "OFF" && <OffBanner automation={automation} pickForm={() => setDialog("form")} />}
-      {!!automation.attention?.length && <Attention items={automation.attention} />}
-      {ran && <Tabs label="Parts of this automation" items={automationsConnected ? tabs.filter(({ value }) => value !== "readers") : tabs} value={view} onChange={(next) => go(next as AutomationView)} />}
+      {!!automation.attention?.length && <Attention items={automation.attention} seeReaders={view === "readers" ? undefined : () => go("readers")} />}
+      {ran && <Tabs label="Parts of this automation" items={tabs} value={view} onChange={(next) => go(next as AutomationView)} />}
       {view === "steps" && (power !== "ON" || unpublished || found?.testing) && issues.length > 0 && <Problems graph={graph} before={found?.testing ? "before you test it" : power === "ON" ? "before you save your change" : "before you turn it on"} issues={issues} open={(stepId) => open(stepId, true)} />}
       {view === "results" && <Results automation={automation} changeEmail={(stepId) => { open(stepId, true); go("steps"); }} />}
       {view === "readers" && (

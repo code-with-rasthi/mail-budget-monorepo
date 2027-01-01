@@ -4,7 +4,7 @@ import type { StarterKey } from "./automation-starters.ts";
 import { emailSteps, plural, type EmailWords, type TriggerType, type WorkflowGraph, type WorkflowIssue, type WorkflowTrigger } from "./automation-workflow.ts";
 import type { Names } from "./automation-words.ts";
 import type {
-  AttentionItem, AutomationDetail, AutomationEmail, AutomationList, AutomationOption, AutomationResults, AutomationRow, AutomationState, DrainMode, Operation, OptionKind, Preflight,
+  AddPreview, AttentionItem, AutomationDetail, AutomationEmail, AutomationList, AutomationOption, AutomationReader, AutomationResults, AutomationRow, AutomationState, DrainMode, Operation, OptionKind, Preflight,
   SentEmail, TestRun,
 } from "./automations-api";
 
@@ -39,6 +39,7 @@ export type ApiAutomation = ApiBase & {
   emails: (EmailWords & { stepId: string; emailRevisionId: string })[];
   metrics: { inside: number | null; completed: number | null };
   attention: { items: AttentionItem[] } | null;
+  liveVersion: { trigger: WorkflowTrigger } | null;
 };
 /** `revision` is the automation's. The design is null for a step without content. */
 export type ApiEmail = EmailWords & { stepId: string; revision: number } &
@@ -87,7 +88,8 @@ export const toEmail = ({ stepId, emailRevisionId, subject, preheader, design }:
   emailRevisionId === null ? null : { stepId, emailRevisionId, subject, preheader, design };
 
 export const toDetail = (answer: ApiAutomation, emails: Record<string, AutomationEmail>, names: Names): AutomationDetail => ({
-  ...base(answer), trigger: answer.graph.trigger, graph: answer.graph, emails, names,
+  // What readers start with now, which is not always what is being changed.
+  ...base(answer), trigger: (answer.state === "ON" && answer.liveVersion?.trigger) || answer.graph.trigger, graph: answer.graph, emails, names,
   emailCount: emailSteps(answer.graph).length,
   // An automation by itself has no open rate. That is in its results.
   metrics: { inside: answer.metrics.inside, completed: answer.metrics.completed, openRate: null },
@@ -240,9 +242,9 @@ export function undoWords({ undoneOperation, restored, notRestored }: Pick<ApiUn
   ].filter(Boolean).join(" ");
 }
 
-export type ApiOperation = { status: string; processed: number; total: number };
-export const toOperation = ({ status, processed, total }: ApiOperation): Operation =>
-  ({ done: ["COMPLETED", "CANCELED", "FAILED"].includes(status), failed: status === "FAILED" || status === "CANCELED", processed, total });
+export type ApiOperation = { status: string; processed: number; total: number; enrolled: number };
+export const toOperation = ({ status, processed, total, enrolled }: ApiOperation): Operation =>
+  ({ done: ["COMPLETED", "CANCELED", "FAILED"].includes(status), failed: status === "FAILED" || status === "CANCELED", processed, total, added: enrolled });
 
 type ApiRate = "no_deliveries" | "tracking_off" | "tracking_interrupted" | "tracking_unknown";
 type ApiEmailResult = {
@@ -285,3 +287,32 @@ export function toResults({ firstActivatedAt, activityState, hasConditionalPaths
     emails: rows, least: rows.find(({ stepId }) => stepId === weakestStep?.stepId) ?? null,
   };
 }
+
+export type ApiReader = {
+  enrollmentId: string;
+  revision: number;
+  subscriber: { id: string; name: string | null; email: string; subscribedAt: string };
+  nextEmail: { stepId: string; subject: string; dueAt: string } | null;
+  timeZone: string;
+  opened: number;
+  delivered: number;
+  status: "WAITING" | "DUE" | "SENDING" | "HELD";
+  waitingReason: string | null;
+  waitingMessage: string | null;
+  hold: { summary: string; action: string } | null;
+  allowedActions: ("SEND_NEXT" | "TAKE_OUT")[];
+};
+export const toReader = ({ enrollmentId, revision, subscriber, nextEmail, timeZone, status, hold, ...reader }: ApiReader): AutomationReader => ({
+  id: enrollmentId, revision, name: subscriber.name || subscriber.email, email: subscriber.email, signedUpAt: subscriber.subscribedAt,
+  received: reader.delivered, opened: reader.opened, timeZone,
+  next: nextEmail && { stepId: nextEmail.stepId, subject: nextEmail.subject, at: status === "WAITING" ? nextEmail.dueAt : null },
+  waiting: (reader.waitingReason !== "waiting_for_email" && reader.waitingMessage) || undefined,
+  hold: hold ? { summary: hold.summary, action: hold.action } : undefined,
+  canSendNext: reader.allowedActions.includes("SEND_NEXT"),
+});
+
+export type ApiAddPreview = { revision: number; entering: number; skippedByReason: Record<string, number>; selectionId: string | null; warnings?: WorkflowIssue[] };
+export const toAddPreview = ({ revision, entering, skippedByReason, selectionId, warnings = [] }: ApiAddPreview): AddPreview => ({
+  count: entering, skipped: Object.entries(skippedByReason).map(([reason, count]) => ({ reason, count })), warnings,
+  selection: selectionId ? { id: selectionId, revision } : null,
+});

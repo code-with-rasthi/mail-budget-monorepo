@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { isVersionConflict } from "@/dashboard/automation-requests";
-import { listOptions, listUnavailable, type AutomationDetail, type OptionKind } from "@/dashboard/automations-api";
+import { getOperation, listOptions, listUnavailable, type AutomationDetail, type Operation, type OptionKind } from "@/dashboard/automations-api";
 import { useDashboard } from "@/dashboard/store";
 import { errorMessage, useLoad } from "./segment-shared";
 
@@ -54,4 +54,37 @@ export function useOptions(kind: OptionKind) {
 export function useUnavailable() {
   const { publication } = useDashboard();
   return useLoad(useCallback(() => listUnavailable(publication.id), [publication.id])).data;
+}
+
+/** Follows adding readers until all of them are in. */
+export function useOperation(id: string, operationId: string, finished?: (operation: Operation) => void) {
+  const { publication } = useDashboard();
+  const [now, setNow] = useState<Operation | null>(null);
+  const told = useEffectEvent((operation: Operation) => finished?.(operation));
+  useEffect(() => {
+    let timer: number | undefined;
+    let active = true;
+    const ask = () => getOperation(publication.id, id, operationId).then(
+      (next) => {
+        if (!active) return;
+        setNow(next);
+        if (next.done) told(next);
+        else timer = window.setTimeout(ask, 2500);
+      },
+      () => { if (active) timer = window.setTimeout(ask, 5000); },
+    );
+    void ask();
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [publication.id, id, operationId]);
+  return now;
+}
+
+/** What is typed in a search field, a moment after the last key. */
+export function useTyped(text: string) {
+  const [typed, setTyped] = useState(text);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setTyped(text), 300);
+    return () => window.clearTimeout(timer);
+  }, [text]);
+  return typed.trim();
 }

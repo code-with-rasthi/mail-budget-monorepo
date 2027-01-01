@@ -2,7 +2,7 @@ import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { api, ApiError } from "../lib/api.ts";
 import * as live from "./automation-live.ts";
-import { toApiGraph, toPreflight, toResults, toTest, undoWords, whyPaused, withNewestEmails } from "./automation-mapping.ts";
+import { toAddPreview, toApiGraph, toPreflight, toResults, toTest, undoWords, whyPaused, withNewestEmails } from "./automation-mapping.ts";
 import { command, isGone, isVersionConflict } from "./automation-requests.ts";
 import { findStarter } from "./automation-starters.ts";
 import { canUndo, keepUndo, pendingUndo, watchUndo } from "./automation-undo.ts";
@@ -213,8 +213,8 @@ test("turning on sends a welcome choice only when there is one, and follows earl
   assert.deepEqual([on.state, on.revision, on.adding], ["ON", 6, "b1"]);
   await live.activate("pub", automation, { ...input, welcomePolicy: "BOTH" });
   assert.equal(calls[3].body.welcomePolicy, "BOTH");
-  answers = [[200, { status: "RUNNING", processed: 3, total: 9 }], [200, { status: "COMPLETED", processed: 9, total: 9 }]];
-  assert.deepEqual(await live.operation("pub", "a1", "b1"), { done: false, failed: false, processed: 3, total: 9 });
+  answers = [[200, { status: "PROCESSING", processed: 3, total: 9, enrolled: 2 }], [200, { status: "COMPLETED", processed: 9, total: 9 }]];
+  assert.deepEqual(await live.operation("pub", "a1", "b1"), { done: false, failed: false, processed: 3, total: 9, added: 2 });
   assert.equal((await live.operation("pub", "a1", "b1")).done, true);
 });
 
@@ -353,4 +353,54 @@ test("what needs attention comes along with the automation", async () => {
   const item = { kind: "HOLD", code: "plan_not_found", count: 3, summary: "Held.", action: "Take them out." };
   answers = [[200, answer({ graph: { ...toApiGraph(graph), steps: [], first: null }, attention: { reason: "plan_not_found", items: [item] } })]];
   assert.deepEqual((await live.get("pub", "a1")).attention, [item]);
+});
+
+test("the readers inside load page by page, and each one keeps their own revision", async () => {
+  const reader = (id, over = {}) => ({
+    enrollmentId: id, revision: 3, subscriber: { id: "s-" + id, name: null, email: id + "@example.com", subscribedAt: "2027-01-01T00:00:00.000Z" },
+    nextEmail: { stepId: "email_2", subject: "Two", dueAt: "2027-01-03T04:00:00.000Z" }, timeZone: "Asia/Karachi", opened: 0, delivered: 1,
+    status: "WAITING", waitingReason: "waiting_for_email", waitingMessage: "Waiting for the next email.", hold: null, allowedActions: ["SEND_NEXT", "TAKE_OUT"], ...over,
+  });
+  const check = { nextEmail: null, waitingReason: "check_comes_first", waitingMessage: "A check comes first.", allowedActions: ["TAKE_OUT"] };
+  const held = { status: "HELD", waitingReason: null, waitingMessage: null, hold: { reason: "x", heldAt: null, summary: "Held.", action: "Fix it." } };
+  answers = [
+    [200, { items: [reader("a"), reader("b", check)], nextCursor: "c2" }],
+    [200, { items: [reader("c", held), reader("d", { status: "DUE", waitingReason: "email_due", waitingMessage: "It is due." })], nextCursor: "c3" }],
+  ];
+  const { items, more } = await live.readers("pub", "a1", "ann b", 2);
+  assert.deepEqual(calls.map(({ path }) => path), ["/a1/readers?search=ann%20b&limit=100", "/a1/readers?search=ann%20b&limit=100&cursor=c2"]);
+  assert.equal(more, true);
+  assert.deepEqual(items.map(({ name, waiting, canSendNext, hold }) => [name, waiting, canSendNext, hold]), [
+    ["a@example.com", undefined, true, undefined], ["b@example.com", "A check comes first.", false, undefined],
+    ["c@example.com", undefined, true, { summary: "Held.", action: "Fix it." }], ["d@example.com", "It is due.", true, undefined],
+  ]);
+  assert.deepEqual(items.map(({ next }) => next && next.at), ["2027-01-03T04:00:00.000Z", null, null, null]);
+
+  calls = [];
+  answers = [[200, {}], [200, { emailBeingSent: true }]];
+  assert.equal(await live.sendNext("pub", "a1", items[0]), "“Two”");
+  assert.equal(await live.takeOut("pub", "a1", items[0]), true);
+  assert.deepEqual(calls.map(({ path, method, body }) => [path, method, body]), [
+    ["/a1/readers/a/send-next", "POST", { expectedEnrollmentRevision: 3, expectedStepId: "email_2" }], ["/a1/readers/a", "DELETE", undefined],
+  ]);
+  assert.equal(calls[1].headers["If-Match"], '"3"');
+});
+
+test("adding readers shows who is skipped, and uses the revision of that preview", async () => {
+  answers = [[200, { revision: 13, chosen: 5, entering: 3, skipped: 2, skippedByReason: { already_enrolled: 1, do_not_send: 1 }, selectionId: "sel" }], [202, { operationId: "op" }]];
+  const preview = await live.previewAdd("pub", "a1", { readerId: "s1" });
+  assert.deepEqual(preview, { count: 3, skipped: [{ reason: "already_enrolled", count: 1 }, { reason: "do_not_send", count: 1 }], warnings: [], selection: { id: "sel", revision: 13 } });
+  assert.equal(await live.addReaders("pub", "a1", preview.selection), "op");
+  assert.deepEqual(calls.map(({ path, body }) => [path, body]), [["/a1/readers/preview", { subscriberId: "s1" }], ["/a1/readers", { expectedRevision: 13, selectionId: "sel" }]]);
+  assert.equal(toAddPreview({ revision: 1, entering: 0, skippedByReason: {}, selectionId: null }).selection, null);
+  assert.deepEqual(["preflight_stale", "selection_not_found", "version_conflict", "forbidden"].map((code) => live.needsNewPreview(new ApiError(409, code, ""))), [true, true, true, false]);
+});
+
+test("what readers start with now is not the change that is being made", async () => {
+  const liveVersion = { trigger: { type: "PAYMENT_PROBLEM" } };
+  const empty = { graph: { ...toApiGraph(graph), steps: [], first: null }, liveVersion };
+  answers = [[200, answer({ ...empty, state: "ON" })]];
+  assert.equal((await live.get("pub", "a1")).trigger.type, "PAYMENT_PROBLEM");
+  answers = [[200, answer({ ...empty, state: "OFF" })]];
+  assert.equal((await live.get("pub", "a1")).trigger.type, "SIGNUP");
 });

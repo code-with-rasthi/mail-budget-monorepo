@@ -76,16 +76,21 @@ test("readers can be sent on, taken out and added", () => {
   assert.equal(row(id).metrics.inside, 84);
 
   const segment = { segmentId: "segment-instagram" };
-  assert.deepEqual(demo.previewAddReaders(pub, id, segment), { count: 272, skipped: 48 });
+  assert.deepEqual(demo.previewAddReaders(pub, id, segment), { count: 272, skipped: [{ reason: "already_enrolled", count: 48 }], warnings: [], selection: null });
   assert.equal(demo.addReaders(pub, id, segment), 272);
   assert.equal(row(id).metrics.inside, 356);
-  assert.deepEqual(demo.previewAddReaders(pub, id, segment), { count: 0, skipped: 320 });
+  assert.equal(demo.previewAddReaders(pub, id, segment).count, 0);
 
   const [found] = demo.searchReaders(pub, second.email);
   assert.equal(found.id, second.id);
-  assert.equal(demo.addReaders(pub, id, { readerId: found.id }), 1);
+  // Who was taken out stays out.
+  assert.equal(demo.previewAddReaders(pub, id, { readerId: found.id }).count, 0);
+  const other = demo.searchReaders(pub, "nov").find((reader) => !demo.readers(pub, id).some((inside) => inside.id === reader.id));
+  assert.equal(demo.addReaders(pub, id, { readerId: other.id }), 1);
   assert.equal(row(id).metrics.inside, 357);
-  assert.equal(demo.addReaders(pub, id, { readerId: found.id }), 0);
+  assert.equal(demo.addReaders(pub, id, { readerId: other.id }), 0);
+  assert.deepEqual([demo.readersPage(pub, id, "", 2).items.length, demo.readersPage(pub, id, "", 2).more], [50, true]);
+  assert.ok(demo.readersPage(pub, id, other.email, 1).items.some((reader) => reader.id === other.id));
 });
 
 test("a test with real waits sends only the first email now", () => {
