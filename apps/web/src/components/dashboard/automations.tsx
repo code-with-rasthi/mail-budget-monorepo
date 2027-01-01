@@ -131,7 +131,7 @@ function Row({ row, copy, remove, turn }: { row: AutomationRow; copy: () => void
           <AutomationIcon name={triggerIcon(row.trigger.type)} />
           <span>
             <strong>{row.name}</strong>
-            {row.offReason && <small className={css.problemText}>We turned this off. Its form was deleted.</small>}
+            {row.offReason && <small className={css.problemText}>We turned this off. Its form {row.offReason === "form_deleted" ? "was deleted" : "changed"}.</small>}
             {row.needsAttention && !row.offReason && <small className={css.problemText}>Needs your attention</small>}
           </span>
         </Link>

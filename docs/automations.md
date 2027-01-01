@@ -66,6 +66,13 @@ To connect the next one: write its call in `automation-live.ts`, use it in `auto
 - The window asks every 2.5 seconds while an email is on its way, and stops when the next one is for later.
 - `UNKNOWN` never counts as sent. An address that is not confirmed yet counts as somebody else's for the limits.
 
+## Repairing a form
+
+- When its form is removed, or its email field or box changes, the API turns the automation off. `attention` has the words, and `offReason` becomes `form_deleted` or `form_changed` for the list.
+- "Repair form" shows when `allowedCommands` has `REPAIR_FORM` (`canRepairForm`). It turns the automation on again at once, without a check and without an undo. The window says this first.
+- With other changes there is no `REPAIR_FORM`. The button is then "Pick the form" and opens the start. A 409 `unpublished_changes` leads there too, after loading the newest version.
+- A form that is not live or that is part of signing up cannot be chosen. The box for the agreement is always the person's own choice.
+
 ## Turning on and off
 
 - Turning on needs a check first (`POST /:id/preflight`). Its `confirmationId` goes with the turn on. When the check is out of date (`needsNewCheck`), the window checks again and asks the person to look once more.

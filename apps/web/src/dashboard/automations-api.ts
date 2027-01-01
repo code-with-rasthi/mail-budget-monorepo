@@ -1,8 +1,8 @@
 /**
  * Everything the Automations screens ask for. With NEXT_PUBLIC_AUTOMATIONS=api the answers come from
  * the API (automation-live.ts), with "demo" from sample data in the browser. The comments name the
- * routes, all under /publications/:publicationId/automations. What says "Not connected yet" never
- * answers with sample data in the connected mode, and the screens switch it off there.
+ * routes, all under /publications/:publicationId/automations. What is only for the samples fails in
+ * the connected mode, and the screens do not show it there.
  */
 import type { NewsletterDesign } from "@/content/model";
 import type { Names } from "./automation-words";
@@ -34,7 +34,7 @@ export type AutomationRow = {
   emailCount: number;
   hasUnpublishedChanges: boolean;
   /** Why Publinn turned it off by itself. */
-  offReason: "form_deleted" | null;
+  offReason: "form_deleted" | "form_changed" | null;
   drainMode: DrainMode | null;
   /** Null until there is something to measure. */
   metrics: { inside: number | null; completed: number | null; openRate: number | null };
@@ -56,6 +56,8 @@ export type AutomationDetail = AutomationRow & AutomationVersion & {
   adding?: string;
   /** What stops readers, or why it turned itself off. */
   attention?: AttentionItem[];
+  /** Only the form has to be chosen again. Not when there are other changes too. */
+  canRepairForm?: boolean;
 };
 export type AttentionItem = {
   /** FAILURE is about readers who stopped in the last 30 days. */
@@ -116,6 +118,8 @@ export type ActivateInput = {
   audience: "FUTURE" | "INCLUDE_LAST_30_DAYS";
   welcomePolicy: "REPLACE" | "BOTH" | null;
 };
+/** The form, its email field and its checkbox. */
+export type FormChoice = { formId: string; emailFieldId: string; consentFieldId: string };
 export type PublishInput = Pick<ActivateInput, "expectedRevision" | "confirmationId" | "welcomePolicy"> & { readers: "EVERYONE" | "NEW_READERS" };
 export type TestInput = { to: string[]; timing: "NOW" | "REAL_WAITS" };
 export type TestMessage = {
@@ -280,6 +284,11 @@ export const publishChanges = async (publicationId: string, automation: Automati
 export const publishSample = (publicationId: string, id: string, expectedRevision: number, readers: "EVERYONE" | "NEW_READERS") =>
   sample(() => runs.publishChanges(publicationId, id, expectedRevision, readers));
 export const undoSamplePublish = (publicationId: string, id: string) => sample(() => runs.undoPublish(publicationId, id));
+/** POST /:id/repair-form. It is on again with the answer, and nothing can undo it. */
+export const repairForm = async (publicationId: string, automation: AutomationDetail, form: FormChoice): Promise<AutomationDetail> => {
+  if (!automationsConnected) throw notReady();
+  return live.repairForm(publicationId, automation, form);
+};
 /** POST /:id/turn-off */
 export const turnOff = async (publicationId: string, automation: AutomationDetail, readers: DrainMode): Promise<AutomationDetail> =>
   automationsConnected ? live.turnOff(publicationId, automation, readers) : runs.turnOff(publicationId, automation.id, readers);
