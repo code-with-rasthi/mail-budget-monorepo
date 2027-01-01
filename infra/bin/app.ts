@@ -31,4 +31,10 @@ new AppStack(app, "MoneyvaaApp", {
   publinnContactEmail: (app.node.tryGetContext("publinnContactEmail") as string | undefined) ?? "",
   readerPaymentFeePercent:
     (app.node.tryGetContext("readerPaymentFeePercent") as number | undefined) ?? 0,
+  automations: {
+    admission: app.node.tryGetContext("automationsAdmissionEnabled") === true,
+    dispatch: app.node.tryGetContext("automationsDispatchEnabled") === true,
+    formConfirmation: app.node.tryGetContext("automationsFormConfirmationEnabled") === true,
+    screens: app.node.tryGetContext("automationsScreensEnabled") === true,
+  },
 });
