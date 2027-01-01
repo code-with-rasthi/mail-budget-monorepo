@@ -5,6 +5,7 @@ import { EmailConfig } from '../email/email.config.js';
 import { SendPacer } from '../email/send-pacer.js';
 import {
   certainlyNotSent,
+  finalErrorMessage,
   mailErrorMessage,
 } from '../email/subscriber-mailer.js';
 import type { FormEmailOutcome, Prisma } from '../generated/prisma/client.js';
@@ -276,7 +277,7 @@ export class FormNotificationsService implements OnModuleDestroy {
     } catch (err) {
       return certainlyNotSent(err)
         ? this.retry(claim, err)
-        : this.fail(claim, mailErrorMessage(err));
+        : this.fail(claim, finalErrorMessage(err));
     }
     await this.finish(claim, {
       status: 'SENT',

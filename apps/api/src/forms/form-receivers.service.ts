@@ -381,6 +381,8 @@ export class FormReceiversService {
         subject: 'Confirm that you want to receive website messages',
         // Text only: SES rewrites links in HTML for click tracking, and this link is a secret.
         text: `${name} wants to send messages from its website’s contact forms to this address.\n\nOpen this link and press the button to agree. It works once and expires in 3 days:\n\n${link}\n\nIf you did not expect this, ignore this email. You won’t receive any messages.`,
+        // Whether the link went out must be certain after the last attempt, so nothing unclear is repeated.
+        retry: { attempts: 3, retryIf: certainlyNotSent },
       });
       await this.prisma.formReceiverConfirmation.updateMany({
         where: { id: pending.id },

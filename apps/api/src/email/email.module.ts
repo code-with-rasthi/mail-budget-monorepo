@@ -35,8 +35,8 @@ export class EmailConfigModule {}
       inject: [EmailConfig],
       useFactory: (config: EmailConfig) => ({
         transport: config.transport,
-        // The newsletter worker records a failure per recipient and moves on; a send
-        // that SES throttles is retried here, a few times, before that.
+        // For account emails, such as a password reset. Emails to subscribers and from forms
+        // have their own rule, as those must not arrive twice.
         retry: { attempts: 3 },
       }),
     }),

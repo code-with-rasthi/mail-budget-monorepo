@@ -399,13 +399,13 @@ describe('Welcome email (e2e)', () => {
     await subscribe('unlucky');
     const unlucky = await subscriber('unlucky');
     for (let i = 0; i < 5; i++) {
-      mailbox.failNext(new MailProviderError({ provider: 'ses', status: 503 }));
+      mailbox.failNext(new MailProviderError({ provider: 'ses', status: 429 }));
       await makeDue(unlucky.id);
       await drain();
     }
     ({ welcomeEmail } = await subscriber('unlucky'));
     expect(welcomeEmail).toMatchObject({ status: 'FAILED', attempts: 5 });
-    expect(welcomeEmail?.error).toContain('503');
+    expect(welcomeEmail?.error).toContain('429');
   });
 
   it('records permanent failures and never repeats an unclear one', async () => {
@@ -425,11 +425,20 @@ describe('Welcome email (e2e)', () => {
       error: expect.stringContaining('MessageRejected'),
     });
 
-    await subscribe('unclear');
-    await makeDue((await subscriber('unclear')).id);
-    mailbox.failNext(new MailTimeoutError('request', 30_000));
-    await drain();
-    expect((await subscriber('unclear')).welcomeEmail?.status).toBe('FAILED');
+    for (const [name, error] of [
+      ['unclear', new MailTimeoutError('request', 30_000)],
+      ['server-error', new MailProviderError({ provider: 'ses', status: 503 })],
+    ] as const) {
+      await subscribe(name);
+      await makeDue((await subscriber(name)).id);
+      mailbox.failNext(error);
+      await drain();
+      expect((await subscriber(name)).welcomeEmail).toMatchObject({
+        status: 'FAILED',
+        attempts: 1,
+        error: expect.stringContaining('may have been sent'),
+      });
+    }
 
     // The process died: before sending it is picked up again, during sending it isn't.
     await subscribe('restarted');
