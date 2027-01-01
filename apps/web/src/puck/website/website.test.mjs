@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import postcss from "postcss";
+import ts from "typescript";
 import { BUTTON_ICONS, normalizeButtonIcon } from "./button-icons.ts";
 import { HEADING_LEVEL_OPTIONS, isHeadingLevel } from "../shared/heading-levels.ts";
 import { adjustCrop, cropPixels, FULL_CROP, isFullCrop, readImageCrop, replaceImageSource } from "../shared/image-crop.ts";
@@ -32,6 +35,39 @@ import {
   buttonHoverPresentation,
   subscribeButtonPresentation,
 } from "./button-style.ts";
+
+test("published sites do not import the editor or ProseMirror at runtime", () => {
+  const src = fileURLToPath(new URL("../../", import.meta.url));
+  const seen = new Set();
+  const editorImports = new Set();
+  function visit(path) {
+    if (seen.has(path)) return;
+    seen.add(path);
+    const source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest);
+    for (const statement of source.statements) {
+      if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) continue;
+      if (statement.importClause?.isTypeOnly || statement.isTypeOnly) continue;
+      const bindings = statement.importClause?.namedBindings ?? statement.exportClause;
+      if (!statement.importClause?.name && bindings && ts.isNamedImports(bindings) &&
+          bindings.elements.length && bindings.elements.every((binding) => binding.isTypeOnly)) continue;
+      const name = statement.moduleSpecifier?.text;
+      if (!name) continue;
+      if (/^(@puckeditor\/core$|@puckeditor\/core\/puck\.css$|@tiptap\/pm\b|prosemirror-|.*\/provide-editor-tools$)/.test(name)) {
+        editorImports.add(`${path.slice(src.length)} → ${name}`);
+        continue;
+      }
+      const base = name.startsWith("@/") ? resolve(src, name.slice(2))
+        : name.startsWith(".") ? resolve(dirname(path), name) : null;
+      if (!base) continue;
+      const next = [base, `${base}.ts`, `${base}.tsx`, resolve(base, "index.ts"), resolve(base, "index.tsx")]
+        .find((candidate) => /\.tsx?$/.test(candidate) && existsSync(candidate));
+      if (next) visit(next);
+    }
+  }
+  visit(resolve(src, "app/sites/[host]/[[...path]]/page.tsx"));
+  visit(resolve(src, "sites/subscribe-screen.tsx"));
+  assert.deepEqual([...editorImports].sort(), []);
+});
 
 test("compact cards show a publication post's author", () => {
   assert.equal(articleCardByline({ author: "Alex Rivera" }, "compact", "Dec 3, 2026"), "Alex Rivera");

@@ -35,7 +35,8 @@
   align-items: center;
   justify-content: space-between;
 }
-.byline > * {
+/* :where() lets a block's own flex rules win, whichever stylesheet loads first. */
+:where(.byline) > * {
   flex: 0 1 auto;
   min-width: 0;
 }

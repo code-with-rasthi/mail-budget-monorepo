@@ -3,7 +3,7 @@
 /* eslint-disable @next/next/no-img-element */
 import type { Config } from "@puckeditor/core";
 import { useRef, useState, type CSSProperties } from "react";
-import { InspectorFields } from "@/components/editor/responsive-inspector";
+import { InspectorFields } from "@/components/editor/editor-slots";
 import { safeBackgroundImage } from "./background";
 import { templateWebImage } from "../../lib/template-images";
 import { useWebsiteEnvironment } from "./environment";

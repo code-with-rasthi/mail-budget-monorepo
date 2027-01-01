@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Render } from "@puckeditor/core";
+import { WebsiteRender } from "@/puck/website/render";
 import { websiteConfig } from "../../config";
 import { WebsiteEnvironmentContext } from "../../environment";
 import { standaloneSections } from "../../section-library";
@@ -85,7 +85,7 @@ export function SectionPresetPreview({ presetId }: { presetId: string }) {
           <WebsiteEnvironmentContext.Provider
             value={{ articles: sharedDemoArticles, publicationId: DEMO_PUBLICATION_ID, editing: false }}
           >
-            <Render
+            <WebsiteRender
               config={websiteConfig}
               data={{
                 root: {

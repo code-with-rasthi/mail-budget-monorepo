@@ -276,11 +276,3 @@ export function ColorMenuField({ emptyLabel = "Use normal", ...props }: PickerPr
     </div>
   </div>;
 }
-
-export function puckColorField(label: string, allowTransparent = false) {
-  return {
-    type: "custom" as const, label,
-    render: ({ value, onChange, readOnly }: { value?: string; onChange: (value: string) => void; readOnly?: boolean }) =>
-      <ColorPicker value={value} onChange={onChange} label={label} disabled={readOnly} allowTransparent={allowTransparent} />,
-  };
-}

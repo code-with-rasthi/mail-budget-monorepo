@@ -9,7 +9,7 @@ import { BlockFrame } from "./widgets";
 import { useSiteAppearance, useWebsiteEnvironment } from "./environment";
 import { resolveSitePaint, SITE_FONTS, siteFontStack, type SiteFont } from "./site-appearance";
 import { paddingShorthand } from "../shared/padding";
-import { InlineCopy } from "../../components/editor/inline-copy";
+import { InlineCopy } from "../../components/editor/inline-copy-view";
 import {
   customHtmlDocument,
   formButtonPadding,

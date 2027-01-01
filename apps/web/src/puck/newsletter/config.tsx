@@ -1,5 +1,5 @@
 import { createContext, useContext, type CSSProperties, type ReactNode } from "react";
-import { puckColorField } from "@/components/editor/color-picker";
+import { puckColorField } from "@/components/editor/editor-slots";
 import type { Config } from "@puckeditor/core";
 import type { BlockStyle } from "@/components/editor/mock-data";
 import type { EditorBlockOption } from "@/components/editor/editor-model";
@@ -29,8 +29,8 @@ import { existingEmailMasthead, headerPhotoPatch, isPlainMasthead } from "./mast
 import { emailHeaderFieldStyle } from "./article-header";
 import { contentUrl, contentImageUrl } from "../../content/render";
 import { DividerRule } from "../../components/editor/divider-rule";
-import { InlineCopy } from "../../components/editor/inline-copy";
-import { EditorImage } from "../../components/editor/editor-image";
+import { InlineCopy } from "../../components/editor/inline-copy-view";
+import { EditorImage } from "../../components/editor/editor-image-view";
 import { newsletterColumnWidths } from "../../content/columns";
 import { COLUMN_SLOTS } from "../shared/columns";
 import { EMAIL_FOOTER_BRAND, emailFooterContent, emailFooterInset, emailFooterLogoWidth } from "./footer";

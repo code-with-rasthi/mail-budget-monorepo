@@ -4,7 +4,8 @@ import { deviceIcon, deviceLabel } from "./responsive-inspector";
 import { DialogClose, useOpenDialog } from "./editor-dialog";
 import { EditorIcon } from "./editor-icon";
 import { useEffect, useRef, useState } from "react";
-import { Render, type Data } from "@puckeditor/core";
+import type { Data } from "@puckeditor/core";
+import { WebsiteRender } from "@/puck/website/render";
 import { websiteConfig } from "@/puck/website/config";
 import { WebsiteEnvironmentContext, type SiteParts } from "@/puck/website/environment";
 import { emptyContentLibrary } from "@/content/fixtures";
@@ -21,7 +22,8 @@ import styles from "./editor-shell.module.css";
 import { draftPreviewHref } from "@/puck/website/page-links";
 import { flushWorkspace } from "./workspace-store";
 import { WebsiteModalHost } from "./sign-in-modal";
-import { AccountPreviewSwitch, accountPageConfig } from "./my-account";
+import { AccountPreviewSwitch } from "./my-account-settings";
+import { accountPageConfig } from "./my-account-view";
 import { MY_ACCOUNT, MY_ACCOUNT_PATH, accountPageFromHeader, type AccountPreviewState } from "./my-account-model";
 
 const accountConfig = accountPageConfig(websiteConfig);
@@ -254,7 +256,7 @@ export function WebsitePreview({
             }}
           >
             <WebsiteModalHost viewportWidth={WEBSITE_WIDTHS[device]}>
-              <Render config={account ? accountConfig : websiteConfig} data={previewData} />
+              <WebsiteRender config={account ? accountConfig : websiteConfig} data={previewData} />
             </WebsiteModalHost>
           </WebsiteEnvironmentContext.Provider>
         </div>

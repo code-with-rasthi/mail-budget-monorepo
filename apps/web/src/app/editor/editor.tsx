@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useEffect } from "react";
 import { EditorLoading } from "@/components/editor/editor-loading";
+import { EditorToolsProvider } from "@/components/editor/provide-editor-tools";
 import { EditorShell } from "@/components/editor/editor-shell";
 import styles from "@/components/editor/editor-shell.module.css";
 import { AccountProvider, useAccount } from "@/dashboard/account";
@@ -24,7 +25,9 @@ function OpenSelectedPublication() {
 export function Editor() {
   const query = useSearchParams();
   const target = publicationEditorTarget(query);
-  if (target || query.get("local") === "1") return <EditorShell target={target} />;
+  if (target || query.get("local") === "1") {
+    return <EditorToolsProvider><EditorShell target={target} /></EditorToolsProvider>;
+  }
   return (
     <AccountProvider
       fallback={(status) =>

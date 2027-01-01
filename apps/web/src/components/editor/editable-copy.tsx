@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext, useLayoutEffect, useRef, useState, useEffect, type CSSProperties } from "react";
+import { useContext, useLayoutEffect, useRef, useState, useEffect } from "react";
 import { createUsePuck, registerOverlayPortal, useGetPuck } from "@puckeditor/core";
 import { baseKeymap, chainCommands, toggleMark } from "@tiptap/pm/commands";
 import { keymap } from "@tiptap/pm/keymap";
@@ -8,67 +8,14 @@ import { DOMParser, DOMSerializer } from "@tiptap/pm/model";
 import { liftListItem, sinkListItem, splitListItem } from "@tiptap/pm/schema-list";
 import { EditorState, TextSelection, type Command } from "@tiptap/pm/state";
 import { EditorView } from "@tiptap/pm/view";
-import { escapeContent, renderRichText } from "../../content/render";
-import { useEmailAppearance } from "../../puck/newsletter/email-appearance-context";
-import { useSiteAppearance } from "../../puck/website/environment";
-import { useSiteAppearanceInspector } from "./site-appearance-context";
-import { inlineColorVariable } from "../../puck/shared/inline-typography";
 import { addFirstName, editFirstName, firstNameSelection, inlineSchema, linkRange, pasteWithoutFirstName, richSchema } from "./inline-format";
 import { FIRST_NAME_FALLBACK, firstNameFallback, postHasFirstName, supportsFirstName } from "../../puck/shared/first-name";
 import { FirstNamePicker, PostFirstNameContext } from "./first-name-picker";
 import { FormattingToolbar, LinkDialog } from "./formatting-toolbar";
 import styles from "./formatting-toolbar.module.css";
+import type { EditableCopyProps } from "./inline-copy-view";
+
 const useInlinePuck = createUsePuck();
-
-type CopyProps = {
-  id: string;
-  editing: boolean;
-  as?: "p" | "div" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
-  text?: unknown;
-  html?: unknown;
-  compact?: boolean;
-  resolveHref?: (href: string) => string;
-  className?: string;
-  style?: CSSProperties;
-};
-
-export function InlineCopy({
-  id,
-  editing,
-  as: Tag = "div",
-  text,
-  html,
-  compact,
-  resolveHref,
-  className,
-  style,
-}: CopyProps) {
-  const emailAppearance = useEmailAppearance();
-  const siteInspector = useSiteAppearanceInspector();
-  const siteAppearance = useSiteAppearance();
-  const palette = emailAppearance ?? siteInspector ?? siteAppearance;
-  const copyStyle: CSSProperties = {
-    ...style,
-    ...Object.fromEntries((palette?.colors ?? []).map(({ source, value }) => [inlineColorVariable(source), value])),
-  };
-  const markup =
-    typeof html === "string"
-      ? renderRichText(html, {
-          inlineOnly: Tag !== "div",
-          compactParagraphs: compact,
-          resolveHref: editing ? undefined : resolveHref,
-          palette,
-          canvas: editing,
-          blockId: id,
-        })
-      : escapeContent(text).replace(/\r\n?|\n/g, "<br>");
-  const classes = [styles.copy, compact && styles.compact, className].filter(Boolean).join(" ");
-  return editing ? (
-    <EditableCopy id={id} as={Tag} markup={markup} className={classes} style={copyStyle} />
-  ) : (
-    <Tag className={classes} style={copyStyle} dangerouslySetInnerHTML={{ __html: markup }} />
-  );
-}
 
 function readDocument(markup: string, schema: typeof inlineSchema) {
   const template = document.createElement("template");
@@ -97,19 +44,13 @@ function textProps(doc: EditorState["doc"]) {
 // focus across that commit only, scoped to the owning Puck document.
 const remounts = new WeakMap<ReturnType<typeof useGetPuck>, { id: string; state: EditorState; focused: boolean }>();
 
-function EditableCopy({
+export function EditableCopy({
   id,
   as: Tag,
   markup,
   className,
   style,
-}: {
-  id: string;
-  as: NonNullable<CopyProps["as"]>;
-  markup: string;
-  className: string;
-  style?: CSSProperties;
-}) {
+}: EditableCopyProps) {
   const getPuck = useGetPuck();
   const selected = useInlinePuck((state) => state.selectedItem?.props.id === id);
   const type = useInlinePuck((state) => state.getItemById(id)?.type ?? "");

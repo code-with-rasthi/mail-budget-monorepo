@@ -1,6 +1,7 @@
 "use client";
 
-import { Render, type Data } from "@puckeditor/core";
+import type { Data } from "@puckeditor/core";
+import { WebsiteRender } from "@/puck/website/render";
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import { WebsiteModalHost } from "@/components/editor/sign-in-modal";
@@ -71,7 +72,7 @@ export function TemplatePreviewView({
           }}
         >
           <WebsiteModalHost>
-            <Render config={websiteConfig} data={data} />
+            <WebsiteRender config={websiteConfig} data={data} />
           </WebsiteModalHost>
         </WebsiteEnvironmentContext.Provider>
       </main>

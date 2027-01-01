@@ -1,7 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
-import { useLayoutEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { createUsePuck, registerOverlayPortal, useGetPuck } from "@puckeditor/core";
 import { contentImageUrl } from "@/content/render";
@@ -14,31 +14,11 @@ import { LinkPicker } from "./link-picker";
 import toolbar from "./formatting-toolbar.module.css";
 import styles from "./image-tools.module.css";
 
-type ImageProps = {
-  id: string;
-  editing: boolean;
-  src: string | null;
-  previewSrc?: string;
-  loading?: "eager" | "lazy";
-  alt: string;
-  className?: string;
-  style?: CSSProperties;
-  fallback?: ReactNode;
-  children?: ReactNode;
-  renderReplacement?: (replace: (patch: Record<string, unknown>) => boolean, close: () => void) => ReactNode;
-  canCrop?: boolean;
-};
+import type { ImageProps } from "./editor-image-view";
 
-export function EditorImage({ editing, ...props }: ImageProps) {
-  if (editing) return <EditableImage {...props} />;
-  if (props.children) return props.children;
-  if (!props.src) return props.fallback ?? null;
-  return <img src={props.previewSrc ?? props.src} alt={props.alt} className={props.className}
-    style={props.style} loading={props.loading} />;
-}
 const useImagePuck = createUsePuck();
 
-function EditableImage({ id, src, alt, className, style, fallback, children, renderReplacement, canCrop }: Omit<ImageProps, "editing">) {
+export function EditableImage({ id, src, alt, className, style, fallback, children, renderReplacement, canCrop }: Omit<ImageProps, "editing">) {
   const selected = useImagePuck((state) => state.selectedItem?.props.id === id);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   return (

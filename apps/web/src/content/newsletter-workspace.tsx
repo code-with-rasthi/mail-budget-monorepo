@@ -9,6 +9,7 @@ import {
   PostCanvasDragHandle,
   useLayerDrag,
 } from "@/components/editor/editor-drag";
+import { EditorToolsProvider } from "@/components/editor/provide-editor-tools";
 import { planElementDrop, ROOT_ZONE } from "@/components/editor/layer-drop";
 import "@puckeditor/core/puck.css";
 import { bodyConfig, BODY_BLOCKS } from "./config";
@@ -216,7 +217,9 @@ function NewsletterDocument({
       permissions={permissions}
       height="100dvh"
     >
-      <EditorDragProvider disabled={!writable} scope={scope}>{children}</EditorDragProvider>
+      <EditorToolsProvider>
+        <EditorDragProvider disabled={!writable} scope={scope}>{children}</EditorDragProvider>
+      </EditorToolsProvider>
     </Puck>
   );
 }
