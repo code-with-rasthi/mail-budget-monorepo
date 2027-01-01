@@ -603,7 +603,13 @@ describe('The Send window (e2e)', () => {
       await as.post(`${base}/email-sends/${body.id}/retry`).expect(409);
     });
 
-    it('sends the rest only to people who were certainly not reached', async () => {
+    it.each([
+      ['a timeout', () => new MailTimeoutError('request', 1000)],
+      [
+        'a server error',
+        () => new MailProviderError({ provider: 'ses', status: 503 }),
+      ],
+    ])('sends the rest only to people who were certainly not reached, after %s', async (_, unclear) => {
       const post = await draft('Bumpy ride');
       const { body } = await send(post).expect(200);
       const real = SubscriberMailer.prototype.send;
@@ -611,7 +617,7 @@ describe('The Send window (e2e)', () => {
         .spyOn(app.get(SubscriberMailer), 'send')
         .mockImplementation((email, subscriber) =>
           subscriber.email === at('ada')
-            ? Promise.reject(new MailTimeoutError('request', 1000))
+            ? Promise.reject(unclear())
             : Promise.reject(
                 new MailProviderError({ provider: 'ses', status: 400 }),
               ),

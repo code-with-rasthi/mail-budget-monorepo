@@ -338,7 +338,7 @@ describe('Contact form emails (e2e)', () => {
       }
       let row = (await notifications(site)).at(-1)!;
       await makeDue(row.id);
-      mailbox.failNext(new MailProviderError({ provider: 'ses', status: 503 }));
+      mailbox.failNext(new MailProviderError({ provider: 'ses', status: 429 }));
       await worker.drain();
       row = (await notifications(site)).at(-1)!;
       expect(row).toMatchObject({ status: 'QUEUED', attempts: 1 });
@@ -374,17 +374,23 @@ describe('Contact form emails (e2e)', () => {
         attempts: 5,
       });
 
-      await answer(site).expect(201);
-      while (await worker.queueNext()) {
-        /* until every answer is looked at */
+      for (const error of [
+        new MailTimeoutError('request', 30_000),
+        new MailProviderError({ provider: 'ses', status: 503 }),
+      ]) {
+        await answer(site).expect(201);
+        while (await worker.queueNext()) {
+          /* until every answer is looked at */
+        }
+        await makeDue((await notifications(site)).at(-1)!.id);
+        mailbox.failNext(error);
+        await worker.drain();
+        expect((await notifications(site)).at(-1)).toMatchObject({
+          status: 'FAILED',
+          attempts: 1,
+          error: expect.stringContaining('may have been sent'),
+        });
       }
-      await makeDue((await notifications(site)).at(-1)!.id);
-      mailbox.failNext(new MailTimeoutError('request', 30_000));
-      await worker.drain();
-      expect((await notifications(site)).at(-1)).toMatchObject({
-        status: 'FAILED',
-        attempts: 1,
-      });
 
       // The process died while sending: it may have gone out.
       const past = new Date(Date.now() - 1000);

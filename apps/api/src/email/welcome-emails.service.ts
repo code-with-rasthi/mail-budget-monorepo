@@ -13,6 +13,7 @@ import { SenderDomainsService } from './sender-domains.service.js';
 import { siteAddress, websiteDomain } from './site-address.js';
 import {
   certainlyNotSent,
+  finalErrorMessage,
   mailErrorMessage,
   SubscriberMailer,
 } from './subscriber-mailer.js';
@@ -278,7 +279,7 @@ export class WelcomeEmailsService implements OnModuleDestroy {
     } catch (err) {
       return certainlyNotSent(err)
         ? this.retry(claim, publication.id, err, claimResult.replacedBefore)
-        : this.fail(claim, mailErrorMessage(err));
+        : this.fail(claim, finalErrorMessage(err));
     }
     await this.finish(claim, {
       status: 'SENT',
