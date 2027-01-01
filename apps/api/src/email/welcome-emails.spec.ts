@@ -21,6 +21,26 @@ describe('tidyPlaceholders', () => {
     );
   });
 
+  it('keeps the unsubscribe address only as a whole link', () => {
+    const link = '<a href="{{unsubscribe_url}}">x</a>';
+    expect(tidyPlaceholders(link)).toBe(link);
+    expect(
+      tidyPlaceholders('<a href="%7B%7BUnsubscribe_URL%7D%7D">x</a>'),
+    ).toBe(link);
+    for (const placeholder of [
+      '{{unsubscribe_url}}',
+      '%7B%7Bunsubscribe_url%7D%7D',
+      '%7b%7bUnsubscribe_URL%7d%7d',
+    ])
+      expect(
+        tidyPlaceholders(
+          `<img src="https://a.example/${placeholder}"><a href="https://a.example/?u=${placeholder}">x</a><p>${placeholder}</p>`,
+        ),
+      ).toBe(
+        '<img src="https://a.example/"><a href="https://a.example/?u=">x</a><p></p>',
+      );
+  });
+
   it('finds them percent-encoded in links, and leaves CSS alone', () => {
     expect(tidyPlaceholders('https://a.example/%7B%7Bfirst_name%7D%7D')).toBe(
       'https://a.example/{{first_name}}',

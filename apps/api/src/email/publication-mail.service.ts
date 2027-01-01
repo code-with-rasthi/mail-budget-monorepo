@@ -54,7 +54,6 @@ export class PublicationMailService {
     return this.mailer.prepare(
       { publicationId, from: { name: sender.name, address: sender.address }, replyTo: sender.replyTo, ...email },
       reader,
-      { wholeLinksOnly: true },
     );
   }
 

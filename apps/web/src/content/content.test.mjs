@@ -2167,6 +2167,8 @@ for (const file of readdirSync(newsletterCatalog).filter((name) => /newsletter|b
     const blank = (JSON.stringify(source.body).match(/"href":""/g) ?? []).length;
     assert.equal(send(postUrl).split(`href="${postUrl}"`).length - 1, blank);
     const emailOnly = send(null);
+    assert.equal(emailOnly.split(' href="{{unsubscribe_url}}"').length, 2);
+    assert.equal(emailOnly.split("{{unsubscribe_url}}").length, 2);
     assert.ok(!emailOnly.includes(postUrl));
     assert.ok(!/<a(?![^>]*href)/.test(emailOnly));
     if (blank) assert.ok(!emailOnly.includes("Read the full story"));
