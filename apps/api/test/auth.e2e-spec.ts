@@ -1,13 +1,20 @@
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, StandardSchemaValidationPipe } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
+import { AuthGuard } from '../src/auth/auth.guard.js';
+import { AuthModule } from '../src/auth/auth.module.js';
 import {
   OAuthProviders,
   type OAuthProfile,
 } from '../src/auth/oauth-providers.js';
+import { HttpErrorFilter, validationException } from '../src/common/errors.js';
+import { validateEnv } from '../src/config/env.js';
+import { PrismaModule } from '../src/prisma/prisma.module.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { setupApp } from '../src/setup.js';
 
@@ -349,6 +356,182 @@ describe('Auth (e2e)', () => {
       const res = await googleSignIn(profile, '//evil.com');
       expect(res.headers.location).toBe('http://localhost:3000/');
     });
+  });
+});
+
+const cookieHeader = (res: request.Response, name: string) =>
+  cookiesOf(res).find((c) => c.startsWith(`${name}=`));
+
+function expectHostCookie(header: string | undefined) {
+  expect(header).toBeDefined();
+  expect(header).toMatch(/;\s*Secure\b/);
+  expect(header).toMatch(/;\s*HttpOnly\b/);
+  expect(header).toMatch(/;\s*Path=\/(?:;|$)/);
+  expect(header).toMatch(/;\s*SameSite=Lax\b/);
+  expect(header).not.toMatch(/;\s*Domain=/i);
+}
+
+describe('Auth cookies in production (e2e)', () => {
+  let app: INestApplication<App>;
+  let prisma: PrismaService;
+  const http = () => request(app.getHttpServer());
+
+  beforeAll(async () => {
+    const mod = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({
+          isGlobal: true,
+          cache: true,
+          validate: (cfg) => validateEnv({ ...cfg, NODE_ENV: 'production' }),
+        }),
+        PrismaModule,
+        AuthModule,
+      ],
+      providers: [
+        { provide: APP_GUARD, useExisting: AuthGuard },
+        {
+          provide: APP_PIPE,
+          useValue: new StandardSchemaValidationPipe({
+            exceptionFactory: validationException,
+          }),
+        },
+        { provide: APP_FILTER, useClass: HttpErrorFilter },
+      ],
+    })
+      .overrideProvider(OAuthProviders)
+      .useValue(fakeProviders)
+      .overrideGuard(ThrottlerGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
+
+    app = setupApp(mod.createNestApplication()) as INestApplication<App>;
+    await app.init();
+    prisma = app.get(PrismaService);
+  });
+
+  afterAll(async () => {
+    await prisma.user.deleteMany({
+      where: { email: { endsWith: `@${runId}.test` } },
+    });
+    await app.close();
+  });
+
+  it('uses __Host- cookies for login, refresh and logout, rejects old names, and clears legacy cookies', async () => {
+    const email = emailFor('prod-user');
+    const password = 'a-long-enough-password';
+
+    const signedUp = await http()
+      .post('/v1/auth/signup')
+      .send({ email, password, name: 'Prod' })
+      .expect(201);
+    expectHostCookie(cookieHeader(signedUp, '__Host-mb_access'));
+    expectHostCookie(cookieHeader(signedUp, '__Host-mb_refresh'));
+    expect(cookieValue(signedUp, 'mb_access')).toBe('');
+    expect(cookieValue(signedUp, 'mb_refresh')).toBe('');
+
+    const loggedIn = await http()
+      .post('/v1/auth/login')
+      .send({ email, password })
+      .expect(200);
+    expectHostCookie(cookieHeader(loggedIn, '__Host-mb_access'));
+    expectHostCookie(cookieHeader(loggedIn, '__Host-mb_refresh'));
+    expect(cookieValue(loggedIn, 'mb_access')).toBe('');
+    expect(cookieValue(loggedIn, 'mb_refresh')).toBe('');
+
+    const access = cookieValue(loggedIn, '__Host-mb_access')!;
+    const refresh = cookieValue(loggedIn, '__Host-mb_refresh')!;
+    expect(access).toBeTruthy();
+    expect(refresh).toBeTruthy();
+
+    // Old-name cookies are rejected in production (prevents cookie tossing).
+    await http()
+      .get('/v1/auth/me')
+      .set('Cookie', `mb_access=${access}`)
+      .expect(401);
+    await http()
+      .post('/v1/auth/refresh')
+      .set('Cookie', `mb_refresh=${refresh}`)
+      .expect(401);
+
+    // __Host- cookies work for authenticated routes and refresh.
+    await http()
+      .get('/v1/auth/me')
+      .set('Cookie', `__Host-mb_access=${access}`)
+      .expect(200);
+
+    const refreshed = await http()
+      .post('/v1/auth/refresh')
+      .set('Cookie', `__Host-mb_refresh=${refresh}`)
+      .expect(200);
+    expectHostCookie(cookieHeader(refreshed, '__Host-mb_access'));
+    expectHostCookie(cookieHeader(refreshed, '__Host-mb_refresh'));
+    expect(cookieValue(refreshed, 'mb_access')).toBe('');
+    expect(cookieValue(refreshed, 'mb_refresh')).toBe('');
+    const newRefresh = cookieValue(refreshed, '__Host-mb_refresh')!;
+    expect(newRefresh).not.toBe(refresh);
+
+    // Logout revokes the session and clears both __Host- and old names.
+    const loggedOut = await http()
+      .post('/v1/auth/logout')
+      .set('Cookie', `__Host-mb_refresh=${newRefresh}`)
+      .expect(204);
+    expectHostCookie(cookieHeader(loggedOut, '__Host-mb_access'));
+    expectHostCookie(cookieHeader(loggedOut, '__Host-mb_refresh'));
+    expect(cookieValue(loggedOut, '__Host-mb_access')).toBe('');
+    expect(cookieValue(loggedOut, '__Host-mb_refresh')).toBe('');
+    expect(cookieValue(loggedOut, 'mb_access')).toBe('');
+    expect(cookieValue(loggedOut, 'mb_refresh')).toBe('');
+    expect(cookieHeader(loggedOut, 'mb_refresh')).toMatch(
+      /;\s*Path=\/v1\/auth(?:;|$)/,
+    );
+
+    await http()
+      .post('/v1/auth/refresh')
+      .set('Cookie', `__Host-mb_refresh=${newRefresh}`)
+      .expect(401);
+  });
+
+  it('uses __Host- OAuth state cookies and rejects old-name OAuth state cookies', async () => {
+    nextProfile = {
+      providerAccountId: `prod-acct-${runId}`,
+      email: emailFor('prod-google'),
+      emailVerified: true,
+      name: 'Prod Google',
+      avatarUrl: null,
+    };
+
+    const start = await http()
+      .get('/v1/auth/google?redirectTo=/dashboard')
+      .set('Host', API_HOST)
+      .expect(302);
+    const state = new URL(start.headers.location as string).searchParams.get(
+      'state',
+    )!;
+    const oauthName = `__Host-mb_oauth_${state.slice(0, 16)}`;
+    const oauthHeader = cookieHeader(start, oauthName);
+    expectHostCookie(oauthHeader);
+
+    // An old-name cookie carrying the same payload is rejected in production.
+    const oauthVal = cookieValue(start, oauthName)!;
+    const legacyAttempt = await http()
+      .get(`/v1/auth/google/callback?code=abc&state=${state}`)
+      .set('Cookie', `mb_oauth_${state.slice(0, 16)}=${oauthVal}`)
+      .expect(302);
+    expect(legacyAttempt.headers.location).toBe(
+      'http://localhost:3000/login?error=invalid_state',
+    );
+
+    const callback = await http()
+      .get(`/v1/auth/google/callback?code=abc&state=${state}`)
+      .set('Cookie', `${oauthName}=${oauthVal}`)
+      .expect(302);
+    expect(callback.headers.location).toBe('http://localhost:3000/onboarding');
+    expectHostCookie(cookieHeader(callback, oauthName));
+    expect(cookieValue(callback, oauthName)).toBe('');
+    expectHostCookie(cookieHeader(callback, '__Host-mb_access'));
+    expectHostCookie(cookieHeader(callback, '__Host-mb_refresh'));
+    expect(cookieValue(callback, 'mb_access')).toBe('');
+    expect(cookieValue(callback, 'mb_refresh')).toBe('');
   });
 });
 

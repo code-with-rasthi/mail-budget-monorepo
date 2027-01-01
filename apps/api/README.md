@@ -64,8 +64,10 @@ Users sign up with **email and password** or **Google**. Code lives in `src/auth
 | `GET /v1/auth/me` | signed in | Current user, `emailVerified`, `hasPassword`, linked providers, publications |
 
 - **Passwords**: 8–128 characters, hashed with scrypt (`users.password_hash`).
-- **Access token**: 15-minute JWT in the `mb_access` cookie (or `Authorization: Bearer`).
-- **Refresh token**: random, 30 days, `mb_refresh` cookie scoped to `/v1/auth`; only its SHA-256 hash is stored in `sessions`. Each refresh replaces it.
+- **Access token**: 15-minute JWT in the `__Host-mb_access` cookie in production (`mb_access` locally, or `Authorization: Bearer`).
+- **Refresh token**: a random 30-day token. Production uses `__Host-mb_refresh` with `Path=/`. Local HTTP uses `mb_refresh` scoped to `/v1/auth`. The database stores only the token's SHA-256 hash, and each refresh replaces the token.
+- **OAuth state**: one short-lived `__Host-mb_oauth_<state>` cookie per attempt in production and `mb_oauth_<state>` on local HTTP.
+- **Production cookie change**: staff need to sign in once after rollout. Production accepts only the prefixed cookie names. These cookies have `Secure`, `HttpOnly`, `SameSite=Lax`, and `Path=/`, and are scoped to the API host.
 - **Every route needs sign-in** (global `AuthGuard`) unless marked `@Public()`. Use `@CurrentUser()` to get `{ id, sessionId }`.
 - **Google + existing email**: signing in with Google links to an existing account with the same email. Sign-up emails aren't verified yet, so if that account's email was unverified, its password and sessions are removed (Google proved who owns the inbox).
 - **Password reset**: the emailed link works once, for 1 hour. A new link replaces the old one; repeat requests within a minute send nothing. It also verifies the email address, and lets Google-only users add a password (Google sign-in keeps working).
