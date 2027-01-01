@@ -63,14 +63,12 @@ import { teamCarousel } from "./team-carousel";
 import { WebsiteLink } from "./website-link";
 import { WebsitePageFrame } from "./page-frame";
 import { resolveSiteBlockStyle, resolveSitePaint } from "./site-appearance";
+import { contentImageUrl } from "../../content/safe-url";
 export { offeredWebsiteBlocks, WEBSITE_BLOCKS, websiteStyle } from "./model";
 export type { WebsiteProps, WebsiteBlockType } from "./model";
 export const safeLink = safeWebsiteLink;
 export function safeImage(url: string) {
-  return /^(https?:\/\/|\/(?!\/))/i.test(url) ||
-    /^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/=]+$/i.test(url)
-    ? url
-    : "/editor/landscape.svg";
+  return contentImageUrl(url, { web: true, allowLocal: true }) ?? "/editor/landscape.svg";
 }
 
 const common = {

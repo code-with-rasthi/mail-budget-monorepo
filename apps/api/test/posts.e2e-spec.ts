@@ -324,6 +324,25 @@ describe('Posts and categories (e2e)', () => {
     });
   });
 
+  it('rejects unsafe social profile URLs in a post email layout', async () => {
+    for (const x of ['javascript:alert(1)', 'data:image/svg+xml,invalid']) {
+      const { body: error } = await as(ada).post(`${base}/posts`, {
+        title: 'Newsletter URL validation',
+        emailLayout: {
+          root: { props: { layoutVersion: 2 } },
+          content: [{
+            type: 'EmailSocialLinks',
+            props: { id: 'social', style, display: 'Icons only', iconTone: 'Dark', iconSize: 16, profiles: { x } },
+          }],
+        },
+      }).expect(400);
+      expect(error.fieldErrors).toEqual([{
+        path: 'emailLayout.content.0.props.profiles.x',
+        message: 'Use a valid profile URL',
+      }]);
+    }
+  });
+
   describe('review and publishing', () => {
     let postId: string;
     let version: number;

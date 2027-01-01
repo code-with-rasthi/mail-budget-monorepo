@@ -1,3 +1,5 @@
+import { contentUrl } from "../../content/safe-url.ts";
+
 export type Article = {
   id: string;
   publicationId: string;
@@ -54,7 +56,7 @@ export function queryArticles(
   return ordered.slice(0, Math.max(0, Math.min(24, Math.floor(query.count) || 0)));
 }
 export function safeWebsiteLink(url: string) {
-  return /^(https?:\/\/|mailto:|tel:|\/(?!\/)|#)/i.test(url) ? url : "#";
+  return contentUrl(url, { web: true }) ?? "#";
 }
 
 export function isCurrentPageLink(href: string, pagePath: string) {

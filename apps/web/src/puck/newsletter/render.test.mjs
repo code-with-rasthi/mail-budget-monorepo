@@ -7,6 +7,7 @@ import { EMAIL_SECTION_TYPES } from "./widgets.ts";
 import { planElementDrop, planLayerDrop } from "../../components/editor/layer-drop.ts";
 import { customPaletteColor } from "../shared/palette.ts";
 import { darkPreviewSurface, darkPreviewText } from "../../components/editor/email-preview-theme.ts";
+import { socialProfileUrl } from "./social-links.ts";
 
 const node = (type, props = {}) => ({
   type,
@@ -490,6 +491,14 @@ test("renders side-by-side columns and configurable footer Social Links", () => 
   assert.match(html, /{{unsubscribe_url}}/);
   social.props.display = "Text only";
   assert.doesNotMatch(renderNewsletter(data, context).html, /instagram-light\.png/);
+});
+
+test("social profiles keep HTTPS links and reject controls and backslashes", () => {
+  assert.equal(socialProfileUrl("https://example.test/profile"), "https://example.test/profile");
+  assert.equal(socialProfileUrl("https://example.test/pro\u0000file"), "");
+  assert.equal(socialProfileUrl("https://example.test/\\profile"), "");
+  assert.equal(socialProfileUrl("/\\example.test"), "");
+  assert.equal(socialProfileUrl("/\t/example.test"), "");
 });
 
 test("reports unsupported content instead of silently losing it", () => {

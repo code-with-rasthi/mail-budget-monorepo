@@ -1,5 +1,5 @@
 import { check, checkInlineCopy, type BlockSpec, type DocumentSpec, type PuckBlock, type PuckDocument } from './puck-document.js';
-import { isSafeUrl } from './safe-url.js';
+import { isSafeUrl, socialProfileKeys } from './safe-url.js';
 import { checkColumnLayout } from './column-layout.js';
 import { checkImageCrop } from './image-crop.js';
 
@@ -362,11 +362,12 @@ export const EMAIL_LAYOUT_SPEC: DocumentSpec = {
         check.object(p, 'profiles', r);
         const profiles = p.profiles;
         if (profiles && typeof profiles === 'object' && !Array.isArray(profiles)) {
-          const names = ['instagram', 'facebook', 'linkedin', 'tiktok', 'x'];
           for (const [key, value] of Object.entries(profiles)) {
-            if (!names.includes(key)) r('profiles', 'Use the supported social platforms');
+            if (!socialProfileKeys.has(key)) r('profiles', 'Use the supported social platforms');
             else if (typeof value !== 'string' || value.length > 2048)
               r(`profiles.${key}`, 'Use a link of at most 2048 characters');
+            else if (!isSafeUrl(value))
+              r(`profiles.${key}`, 'Use a valid profile URL');
           }
         }
       }),

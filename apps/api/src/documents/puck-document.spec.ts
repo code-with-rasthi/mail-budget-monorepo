@@ -11,6 +11,19 @@ const body = (content: unknown[]) => ({ root: { props: {} }, content });
 const paths = (doc: unknown, spec = BODY_SPEC) =>
   documentIssues(doc, spec).map((i) => i.path.join('.'));
 
+it('validates profile URLs in newsletter social links', () => {
+  const social = (x: string) => body([{
+    type: 'EmailSocialLinks',
+    props: { id: 'social', style, display: 'Icons only', iconSize: 16, iconTone: 'Dark', profiles: { x } },
+  }]);
+  for (const url of ['', 'https://example.test/profile']) {
+    expect(paths(social(url), EMAIL_LAYOUT_SPEC)).toEqual([]);
+  }
+  for (const url of ['javascript:alert(1)', 'data:image/svg+xml,invalid', 'https://example.test/pro\u0000file']) {
+    expect(paths(social(url), EMAIL_LAYOUT_SPEC)).toEqual(['content.0.props.profiles.x']);
+  }
+});
+
 it('accepts article blocks with one padding number or four sides', () => {
   const block = text('t');
   const padded = (padding: Record<string, unknown>) =>

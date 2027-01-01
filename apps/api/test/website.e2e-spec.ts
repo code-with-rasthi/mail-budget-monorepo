@@ -185,6 +185,35 @@ describe('Website (e2e)', () => {
     expect(saved.data).toEqual(page.data);
   });
 
+  it('rejects unsafe carousel thumbnails when saving a page', async () => {
+    const { body: publication } = await as(ada)
+      .post('/v1/publications', { name: `${runId} Carousel` }).expect(201);
+    const website = `/v1/publications/${publication.id}/website`;
+    const { body: created } = await as(ada).post(website).expect(201);
+    const { id, version } = created.pages[0];
+    const path = `${website}/pages/${id}`;
+    const page = (thumbnail: string) => ({
+      root: { props: {} },
+      content: [{
+        type: 'Carousel',
+        props: {
+          id: 'videos', style, query: {}, settings: {}, content: [],
+          videos: [{ title: 'A video', url: '', thumbnail, date: '', duration: '' }],
+        },
+      }],
+    });
+
+    for (const thumbnail of ['javascript:alert(1)', 'data:image/svg+xml,invalid']) {
+      const { body: error } = await as(ada)
+        .patch(path, { version, data: page(thumbnail) }).expect(400);
+      expect(error.fieldErrors).toEqual([{
+        path: 'data.content.0.props.videos.0.thumbnail',
+        message: 'Use an http(s) or site-relative image URL',
+      }]);
+    }
+    await as(ada).patch(path, { version, data: page('/cover.png') }).expect(200);
+  });
+
   it('publishes a shared sign-in modal with its button and menu links, keeping later edits private', async () => {
     const { body: publication } = await as(ada)
       .post('/v1/publications', { name: `${runId} Modal Site` }).expect(201);

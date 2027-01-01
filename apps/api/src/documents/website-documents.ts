@@ -1,5 +1,5 @@
 import { check, checkInlineCopy, documentIssues, type BlockSpec, type DocumentSpec } from './puck-document.js';
-import { isSafeUrl } from './safe-url.js';
+import { unsafeUrlFields } from './safe-url.js';
 import { checkColumnLayout } from './column-layout.js';
 import { checkImageCrop } from './image-crop.js';
 
@@ -9,54 +9,15 @@ type Report = (field: string, message: string) => void;
 const isObject = (v: unknown): v is Props =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
 
-/**
- * Every link or image anywhere in a block's props (including nested items
- * and style) must be a safe URL: keys named href/url are links, src/image
- * are images. Mirrors the editor's `contentUrl` used when rendering.
- */
-function safeUrls(props: Props, report: Report) {
-  const visit = (value: unknown, path: string, depth: number) => {
-    if (depth > 6) return;
-    if (Array.isArray(value))
-      value.forEach((v, i) => visit(v, `${path}.${i}`, depth + 1));
-    else if (isObject(value)) {
-      for (const [key, v] of Object.entries(value)) {
-        const field = path ? `${path}.${key}` : key;
-        // Nested blocks are checked as blocks of their own.
-        if (
-          Array.isArray(v) &&
-          v.every(
-            (x) =>
-              isObject(x) && typeof x.type === 'string' && isObject(x.props),
-          )
-        )
-          continue;
-        if (
-          typeof v === 'string' &&
-          ['href', 'url', 'src', 'image'].includes(key)
-        ) {
-          const image = key === 'src' || key === 'image';
-          if (v.length > 2048) report(field, `${key} is too long`);
-          else if (!isSafeUrl(v, { image })) {
-            report(
-              field,
-              image
-                ? 'Use an http(s) or site-relative image URL'
-                : 'Use an http(s), relative, mailto: or tel: link',
-            );
-          }
-        } else visit(v, field, depth + 1);
-      }
-    }
-  };
-  visit(props, '', 0);
-}
+const WEBSITE_SLOTS = ['content', 'left', 'right'];
 
 const block =
   (extra?: (p: Props, r: Report) => void): NonNullable<BlockSpec['check']> =>
   (p, r) => {
     check.object(p, 'style', r);
-    safeUrls(p, r);
+    for (const { path, message } of unsafeUrlFields(p, WEBSITE_SLOTS)) {
+      r(path, message);
+    }
     extra?.(p, r);
   };
 
@@ -205,10 +166,6 @@ const testimonials = (p: Props, r: Report) => {
         `items.${i}`,
         'Each testimonial needs a quote (up to 5,000 characters), name, role, image and logo',
       );
-    // image is checked by safeUrls; logo isn't one of its keys.
-    const logo = (item as Props).logo as string;
-    if (logo.length > 2048 || !isSafeUrl(logo, { image: true }))
-      r(`items.${i}.logo`, 'Use an http(s) or site-relative image URL');
   });
   check.object(p, 'theme', r);
   check.object(p, 'settings', r);
@@ -233,7 +190,7 @@ export const WEBSITE_SPEC: DocumentSpec = {
     }
   },
   allowZones: true,
-  optionalSlots: ['content', 'left', 'right'],
+  optionalSlots: WEBSITE_SLOTS,
   blocks: {
     Section: { slots: ['content'], check: block() },
     Container: { slots: ['content'], check: block() },
@@ -244,7 +201,21 @@ export const WEBSITE_SPEC: DocumentSpec = {
       check: block((p, r) => {
         check.object(p, 'query', r);
         check.object(p, 'settings', r);
-        if (!Array.isArray(p.videos)) r('videos', 'videos must be a list');
+        const { videos } = p;
+        if (!Array.isArray(videos) || videos.length > 50)
+          return r('videos', 'Use at most 50 videos');
+        videos.forEach((video, index) => {
+          const path = `videos.${index}`;
+          if (!isObject(video)) return r(path, 'Expected a video');
+          const report: Report = (field, message) => r(`${path}.${field}`, message);
+          check.string(video, 'title', report, 500);
+          check.string(video, 'date', report, 200);
+          check.string(video, 'duration', report, 200);
+          // The shared URL check handles length and allowed URLs for these fields.
+          for (const field of ['url', 'thumbnail']) {
+            if (typeof video[field] !== 'string') report(field, `${field} must be text`);
+          }
+        });
       }),
     },
     ArticleByline: { slots: ['content'], check: block() },
@@ -413,8 +384,7 @@ const SIGN_IN_MODAL_SPEC: DocumentSpec = {
         check.boolean(props, 'compact', report);
         check.boolean(props, 'showIcon', report);
         check.oneOf(props, 'layout', report, ['auto', 'inline', 'stacked']);
-        if (props.icon !== undefined && (typeof props.icon !== 'string' ||
-          props.icon.length > 2048 || !isSafeUrl(props.icon, { image: true })))
+        if (props.icon !== undefined && typeof props.icon !== 'string')
           report('icon', 'Use an http(s) or site-relative image URL');
       },
     },

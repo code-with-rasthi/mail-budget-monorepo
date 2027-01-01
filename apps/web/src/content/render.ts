@@ -9,7 +9,8 @@ import { borderWidthCss } from "../puck/shared/border.ts";
 import { isPaintHex, resolvePaletteColor, resolvePalettePaint, type ColorPalette } from "../puck/shared/palette.ts";
 import { inlineTypographyAttribute, inlineTypographyStyle } from "../puck/shared/inline-typography.ts";
 import { columnDeviceWidths, columnTrackStyles } from "../puck/shared/columns.ts";
-import { localRasterImage } from "../puck/shared/image-crop.ts";
+import { contentImageUrl, contentUrl } from "./safe-url.ts";
+export { contentImageUrl, contentUrl } from "./safe-url.ts";
 import { templateWebImage } from "../lib/template-images.ts";
 import { dividerLabel, dividerLine, dividerPaint, type DividerPaint } from "../puck/shared/divider.ts";
 import { emailPadding, hasPaddingSides, paddingDeclaration, paddingPixels, paddingShorthand, savedPadding } from "../puck/shared/padding.ts";
@@ -39,35 +40,6 @@ export const decodeEntities = (value: string) =>
       ? String.fromCodePoint(code)
       : "\ufffd";
   });
-export function contentUrl(
-  value: unknown,
-  options: { baseUrl?: string; image?: boolean; web?: boolean } = {},
-) {
-  if (typeof value !== "string") return null;
-  const source = value.trim();
-  if (!source || /[\u0000-\u0020\u007f\\]/.test(source) || source.startsWith("//")) return null;
-  if (!options.image && /^(mailto:[^<>"\s]+|tel:\+?[\d().-]+)$/i.test(source)) return source;
-  if (source.startsWith("/") || (!options.image && source.startsWith("#"))) {
-    if (options.web) return source;
-    try {
-      const base = new URL(options.baseUrl ?? "");
-      if (!["https:", "http:"].includes(base.protocol)) return null;
-      // A section link stays on the page; any other short link starts from the home page.
-      return new URL(source, source.startsWith("#") ? base : base.origin).href;
-    } catch {
-      return null;
-    }
-  }
-  try {
-    const url = new URL(source);
-    return ["https:", "http:"].includes(url.protocol) && url.hostname ? url.href : null;
-  } catch {
-    return null;
-  }
-}
-export function contentImageUrl(value: unknown, options: { baseUrl?: string; web?: boolean; allowLocal?: boolean } = {}) {
-  return options.allowLocal && localRasterImage(value) ? value : contentUrl(value, { ...options, image: true });
-}
 const bounded = (value: unknown, fallback: number, min: number, max: number) =>
   typeof value === "number" && Number.isFinite(value)
     ? Math.max(min, Math.min(max, value))
