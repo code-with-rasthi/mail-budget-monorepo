@@ -63,7 +63,7 @@ export function AutomationsScreen() {
   return (
     <div className={css.page}>
       {automationsConnected
-        ? <AutomationNote>You can make and change automations here. Test emails, results and deleting are not ready yet.</AutomationNote>
+        ? <AutomationNote>Results and deleting are not ready yet.</AutomationNote>
         : <SampleBar publicationId={publicationId} changed={refresh} />}
       {error ? <Panel className={css.padded}><SegmentProblem error={error} retry={refresh} /></Panel>
         : !data ? <AutomationsLoading />

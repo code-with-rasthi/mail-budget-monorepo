@@ -1,6 +1,6 @@
 # Automations
 
-Emails that send themselves when a reader does something. The screens and the API are both built. Making, changing, turning on and turning off automations is connected. Test emails, publishing changes, results and readers are not connected yet, so the screens stay hidden from everyone.
+Emails that send themselves when a reader does something. The screens and the API are both built. Making, changing, testing, turning on and turning off automations is connected. Publishing changes, results and readers are not connected yet, so the screens stay hidden from everyone.
 
 ## Turning the screens on
 
@@ -22,6 +22,7 @@ Open **Automations** under **Email** in the menu. People need the `publication.u
 | `automation-live.ts` | The calls to the API |
 | `automation-mapping.ts` | What the API answers, and how that becomes what the screens show |
 | `automation-requests.ts` | One `Idempotency-Key` for each click, sent again when the API is busy or the answer got lost |
+| `automation-last-test.ts` | The id of the last test of each automation, kept in the browser |
 | `automation-demo.ts`, `automation-demo-runs.ts`, `automation-demo-seed.ts` | The sample answers |
 | `automation-workflow.ts` | The steps of an automation in the API's shape, and the rules for changing them |
 | `automation-words.ts` | Sentences, day labels, problems and changes in words |
@@ -36,7 +37,8 @@ The screens are in `apps/web/src/components/dashboard`, in the files that start 
 | List and its totals, make, rename, copy | Delete, and its undo |
 | Which goals and starts can be picked now | |
 | Check before turning on, turn on, turn off and its undo | |
-| Steps: add, change, remove, undo a removal | "Try it on me" test emails |
+| "Try it on me" test emails and their progress | |
+| Steps: add, change, remove, undo a removal | |
 | Choices of forms, segments, plans, tags and links | Publish changes to one that is on |
 | Emails: open, change, copy a sent or ready-made one | Results, "needs attention", readers inside, adding readers |
 | | The confirmation page for the form start |
@@ -51,6 +53,15 @@ To connect the next one: write its call in `automation-live.ts`, use it in `auto
 - `toApiGraph` leaves out `stopsEmails` and a reader's own time zone. The API refuses the first and does not have the second.
 - A new step gets an id that was never used, because results are kept by these ids.
 - A number that is `null` shows as a dash.
+
+## Test emails
+
+- **These are real emails** as soon as the server has SES, even when the automation is off. Without SES a local server only logs them.
+- A test uses what is saved. When the last change was not saved, sending is switched off.
+- `email_not_ready` shows the problems on the steps, with "before you test it". Other refusals, such as `address_blocked` and `too_many_tests`, show the API's message in the window.
+- The API has no list of tests, so the browser keeps the id of the last one for each person. "Try it on me" opens that test first. The API forgets a test seven days after it finished.
+- The window asks every 2.5 seconds while an email is on its way, and stops when the next one is for later.
+- `UNKNOWN` never counts as sent. An address that is not confirmed yet counts as somebody else's for the limits.
 
 ## Turning on and off
 

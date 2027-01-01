@@ -36,8 +36,7 @@ export function openIssues(found: { issues: WorkflowIssue[] } & Pick<AutomationD
   return [...now, ...elsewhere];
 }
 
-export function Problems({ graph, on, issues, open }: { graph: WorkflowGraph; on: boolean; issues: WorkflowIssue[]; open: (stepId: string) => void }) {
-  const before = on ? "before you save your change" : "before you turn it on";
+export function Problems({ graph, before, issues, open }: { graph: WorkflowGraph; before: string; issues: WorkflowIssue[]; open: (stepId: string) => void }) {
   return (
     <section className={css.banner} data-tone="red" role="alert">
       <Icon name="info" size={17} />

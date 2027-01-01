@@ -3,16 +3,16 @@ import { api, ApiError } from "../lib/api.ts";
 import type { NewsletterDesign } from "../content/model.ts";
 import { createEmailDesign, readyEmails } from "./automation-emails.ts";
 import {
-  toApiGraph, toDetail, toEmail, toList, toOperation, toOption, toPreflight, toSentEmail, toUnavailable, usedOptions, whyPaused, withNewestEmails, withSavedEmail,
+  toApiGraph, toDetail, toEmail, toList, toOperation, toOption, toPreflight, toSentEmail, toTest, toUnavailable, usedOptions, whyPaused, withNewestEmails, withSavedEmail,
   type ApiAutomation, type ApiAutomationList, type ApiAutomationRow, type ApiCatalog, type ApiCopiedEmail, type ApiEmail,
-  type ApiOperation, type ApiOptions, type ApiPreflight, type ApiSentEmail, type Page,
+  type ApiOperation, type ApiOptions, type ApiPreflight, type ApiSentEmail, type ApiTest, type Page,
 } from "./automation-mapping.ts";
 import { command } from "./automation-requests.ts";
 import { findStarter, startChoices, type StarterKey } from "./automation-starters.ts";
-import { blankGraph, emailSteps, type EmailWords, type WorkflowGraph, type WorkflowTrigger } from "./automation-workflow.ts";
+import { blankGraph, emailSteps, type EmailWords, type WorkflowGraph, type WorkflowIssue, type WorkflowTrigger } from "./automation-workflow.ts";
 import type { Names } from "./automation-words.ts";
 import type {
-  ActivateInput, AutomationDetail, AutomationEmail, AutomationOption, AutomationRow, AutomationVersion, DrainMode, EmailSource, OptionKind,
+  ActivateInput, AutomationDetail, AutomationEmail, AutomationOption, AutomationRow, AutomationVersion, DrainMode, EmailSource, OptionKind, TestInput,
 } from "./automations-api";
 
 const base = (publicationId: string) => `/publications/${encodeURIComponent(publicationId)}/automations`;
@@ -135,6 +135,15 @@ export const needsNewCheck = (problem: unknown) =>
   problem instanceof ApiError && ["preflight_stale", "confirmation_not_found", "version_conflict", "automation_not_ready"].includes(problem.code);
 export const operation = async (publicationId: string, id: string, operationId: string) =>
   toOperation(await api<ApiOperation>(`${one(publicationId, id)}/operations/${encodeURIComponent(operationId)}`));
+
+/** Tests what is saved now. Every email goes out once, also the ones behind a check. */
+export const startTest = async (publicationId: string, { id, revision }: Saved, { to, timing }: TestInput) =>
+  (await command<{ testRunId: string }>(one(publicationId, id) + "/tests", { expectedRevision: revision, to, timing })).testRunId;
+export const test = async (publicationId: string, id: string, testId: string) =>
+  toTest(await api<ApiTest>(`${one(publicationId, id)}/tests/${encodeURIComponent(testId)}`));
+/** What has to be fixed in the emails before they can be tested. */
+export const testIssues = (problem: unknown) =>
+  problem instanceof ApiError && problem.code === "email_not_ready" && Array.isArray(problem.details.issues) ? problem.details.issues as WorkflowIssue[] : [];
 
 export async function turnOff(publicationId: string, automation: AutomationDetail, mode: DrainMode) {
   const answer = await command<ApiAutomation & { insideCount: number; estimatedLastDueAt?: string | null; undo: { token: string } }>(

@@ -5,7 +5,7 @@ import { emailSteps, type EmailWords, type TriggerType, type WorkflowGraph, type
 import type { Names } from "./automation-words.ts";
 import type {
   AutomationDetail, AutomationEmail, AutomationList, AutomationOption, AutomationRow, AutomationState, DrainMode, Operation, OptionKind, Preflight,
-  SentEmail,
+  SentEmail, TestRun,
 } from "./automations-api";
 
 export type Page<T> = { items: T[]; nextCursor: string | null };
@@ -193,6 +193,27 @@ export const toPreflight = (check: ApiPreflight, blocked: string | null): Prefli
   welcomeEmailOn: !!check.conflicts.welcomeEmail, welcomeEmailsWaiting: check.conflicts.welcomeEmail?.queuedToCancel ?? 0,
   otherSignupAutomations: check.conflicts.otherSignupAutomations.map(({ name }) => name),
   confirmationId: check.ready ? check.confirmationId : null,
+});
+
+export type ApiTest = {
+  finished: boolean;
+  startedAt: string;
+  sent: number;
+  messages: {
+    stepId: string; subject: string; to: string; dueAt: string;
+    state: "QUEUED" | "SENDING" | "ACCEPTED" | "FAILED" | "UNKNOWN" | "CANCELED";
+    failure: { code: string; message: string } | null;
+  }[];
+};
+const testStates = { QUEUED: "WAITING", SENDING: "WAITING", ACCEPTED: "SENT", UNKNOWN: "UNKNOWN", FAILED: "NOT_SENT", CANCELED: "NOT_SENT" } as const;
+export const toTest = ({ finished, startedAt, sent, messages }: ApiTest, now = Date.now()): TestRun => ({
+  finished, startedAt, sent,
+  messages: messages.map(({ stepId, subject, to, dueAt, state, failure }) => ({
+    stepId, subject, to, at: dueAt, state: testStates[state],
+    // The API looks for emails to send every two seconds.
+    later: state === "QUEUED" && new Date(dueAt).getTime() > now + 5000,
+    reason: failure?.message ?? null, canFix: failure?.code === "cannot_render",
+  })),
 });
 
 export type ApiOperation = { status: string; processed: number; total: number };

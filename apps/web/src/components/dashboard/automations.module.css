@@ -205,6 +205,10 @@
 .checked svg { flex: none; margin-top: 2px; color: var(--dashboard-success); }
 .checked strong { display: block; font-weight: 600; }
 .checked small { color: var(--dashboard-muted); font-size: 13px; }
+.checked li > span { min-width: 0; overflow-wrap: anywhere; }
+.checked li > span > small { display: block; }
+.checked [data-problem="true"] svg { color: var(--dashboard-danger); }
+.checked button { padding: 0; border: 0; color: var(--dashboard-accent-ink); background: none; font-size: 13px; font-weight: 600; text-decoration: underline; cursor: pointer; }
 .isOn { display: grid; justify-items: center; gap: 12px; text-align: center; line-height: 1.5; }
 .isOn .icon { width: 56px; height: 56px; border-radius: 50%; }
 .sendTo { display: grid; justify-items: start; gap: 9px; }

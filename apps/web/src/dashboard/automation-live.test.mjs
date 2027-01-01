@@ -2,8 +2,8 @@ import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { api, ApiError } from "../lib/api.ts";
 import * as live from "./automation-live.ts";
-import { toApiGraph, toPreflight, whyPaused, withNewestEmails } from "./automation-mapping.ts";
-import { command, isVersionConflict } from "./automation-requests.ts";
+import { toApiGraph, toPreflight, toTest, whyPaused, withNewestEmails } from "./automation-mapping.ts";
+import { command, isGone, isVersionConflict } from "./automation-requests.ts";
 import { findStarter } from "./automation-starters.ts";
 import { blankGraph, uniqueId } from "./automation-workflow.ts";
 
@@ -235,4 +235,37 @@ test("turning off can be undone with the token and revision of that answer", asy
   assert.deepEqual(calls[1].body, { expectedRevision: 8, token: "t0k" });
   assert.deepEqual([back.state, back.undo, told], ["ON", undefined, ["It is on again."]]);
   await assert.rejects(live.undo("pub", back, () => {}), /no longer/);
+});
+
+const sentTo = (to, state, dueAt, failure = null) => ({ stepId: "email_1", subject: "Hello", to, dueAt, state, failure });
+test("a test uses the newest revision and tells what happened to each email", async () => {
+  const automation = await open();
+  answers = [[202, { testRunId: "t1", messageCount: 4, estimatedLastSendAt: "2027-01-03T09:00:00.000Z" }]];
+  assert.equal(await live.startTest("pub", { ...automation, revision: 7 }, { to: ["a@example.com"], timing: "REAL_WAITS" }), "t1");
+  assert.deepEqual(calls[0].body, { expectedRevision: 7, to: ["a@example.com"], timing: "REAL_WAITS" });
+  assert.ok(calls[0].headers["Idempotency-Key"]);
+  const now = Date.parse("2027-01-01T09:00:00.000Z");
+  const run = toTest({
+    finished: false, startedAt: "2027-01-01T09:00:00.000Z", sent: 1,
+    messages: [
+      sentTo("a", "ACCEPTED", "2027-01-01T09:00:00.000Z"), sentTo("b", "SENDING", "2027-01-01T09:00:00.000Z"),
+      sentTo("c", "QUEUED", "2027-01-03T09:00:00.000Z"), sentTo("d", "UNKNOWN", "2027-01-01T09:00:00.000Z", { code: "send_unknown", message: "We can’t tell" }),
+      sentTo("e", "FAILED", "2027-01-01T09:00:00.000Z", { code: "cannot_render", message: "We couldn’t build this email." }),
+    ],
+  }, now);
+  assert.deepEqual(run.messages.map(({ state, later, reason, canFix }) => [state, later, reason, canFix]), [
+    ["SENT", false, null, false], ["WAITING", false, null, false], ["WAITING", true, null, false],
+    ["UNKNOWN", false, "We can’t tell", false], ["NOT_SENT", false, "We couldn’t build this email.", true],
+  ]);
+});
+
+test("a test that is refused gives the problems of its emails, or only a message", async () => {
+  const automation = await open();
+  const issue = { code: "subject_required", stepId: "email_1", path: "subject", message: "Add a subject" };
+  const refused = async (status, body) => { answers = [[status, body]]; return live.startTest("pub", automation, { to: ["a@example.com"], timing: "NOW" }).catch((problem) => problem); };
+  assert.deepEqual(live.testIssues(await refused(422, { code: "email_not_ready", message: "Not ready", details: { issues: [issue] } })), [issue]);
+  const limited = await refused(429, { code: "too_many_tests", message: "You’ve sent a lot of test emails" });
+  assert.deepEqual([live.testIssues(limited), limited.message], [[], "You’ve sent a lot of test emails"]);
+  answers = [[404, { code: "test_not_found", message: "Test not found" }]];
+  await assert.rejects(live.test("pub", "a1", "t1"), isGone);
 });

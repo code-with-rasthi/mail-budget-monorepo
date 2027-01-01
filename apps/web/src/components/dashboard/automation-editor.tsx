@@ -69,12 +69,12 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
   const [dialog, setDialog] = useState<"rename" | "try" | "turn on" | "turn off" | "form" | "is on" | "save" | null>(null);
   const close = () => setDialog(null);
   /** What the last try to turn it on found, and the step to open for it. */
-  const [found, setFound] = useState<Parameters<typeof openIssues>[0]>(null);
+  const [found, setFound] = useState<(NonNullable<Parameters<typeof openIssues>[0]> & { testing: boolean }) | null>(null);
   const [opening, setOpening] = useState({ step, opened: false, times: 0 });
   const open = (stepId: string | undefined, opened: boolean) => setOpening(({ times }) => ({ step: stepId, opened, times: times + 1 }));
   const issues = openIssues(found, automation);
-  function showProblems(next: WorkflowIssue[]) {
-    setFound({ issues: next, graph: automation.graph, emails: automation.emails });
+  function showProblems(next: WorkflowIssue[], testing = false) {
+    setFound({ issues: next, graph: automation.graph, emails: automation.emails, testing });
     close();
     const first = next.find((issue) => issue.stepId) ?? next.find((issue) => /^(trigger|audience)/.test(issue.path));
     if (first) open(first.stepId ?? "start", false);
@@ -99,8 +99,8 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
         <span className={css.saved} role="status">{error ? "Not saved" : saving ? "Saving…" : unpublished ? "Readers do not get your change yet" : <><Icon name="check" size={14} /> Saved</>}</span>
         {!automationsConnected && <span className={css.sampleTag}>Sample data</span>}
         <div className={css.headerActions}>
-          {automationsConnected && <span className={css.quiet}>{unpublished ? "To give readers your change, turn it off and on again" : "Test emails are not ready yet"}</span>}
-          {!automationsConnected && view === "steps" && emailSteps(graph).length > 0 && <Button onClick={() => setDialog("try")}>Try it on me</Button>}
+          {automationsConnected && unpublished && <span className={css.quiet}>To give readers your change, turn it off and on again</span>}
+          {view === "steps" && emailSteps(graph).length > 0 && <Button onClick={() => setDialog("try")}>Try it on me</Button>}
           {unpublished && !automationsConnected && <Button variant="primary" onClick={() => setDialog("save")}>Save changes</Button>}
           {power === "ON" ? (!unpublished || view !== "steps" || automationsConnected) && <Button onClick={() => setDialog("turn off")}>Turn off</Button>
             : <Button variant="primary" disabled={!graph.first} onClick={() => setDialog(lostForm(automation) ? "form" : "turn on")}>Turn on</Button>}
@@ -118,13 +118,16 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
       ) : <SegmentProblem error={error} />}
       {power === "OFF" && <OffBanner automation={automation} pickForm={() => setDialog("form")} />}
       {ran && <Tabs label="Parts of this automation" items={tabs} value={view} onChange={(next) => go(next as AutomationView)} />}
-      {view === "steps" && (power !== "ON" || unpublished) && issues.length > 0 && <Problems graph={graph} on={power === "ON"} issues={issues} open={(stepId) => open(stepId, true)} />}
+      {view === "steps" && (power !== "ON" || unpublished || found?.testing) && issues.length > 0 && <Problems graph={graph} before={found?.testing ? "before you test it" : power === "ON" ? "before you save your change" : "before you turn it on"} issues={issues} open={(stepId) => open(stepId, true)} />}
       {view === "results" && <Results automation={automation} changeEmail={(stepId) => { open(stepId, true); go("steps"); }} />}
       {view === "readers" && (
         <Readers automation={automation} show={show} refresh={() => change((current) => getAutomation(publication.id, current.id))} />
       )}
       {view === "steps" && <StepsEditor key={opening.times} automation={automation} change={change} settled={settled} issues={issues} show={show} firstStep={opening.step} opened={opening.opened} />}
-      {dialog === "try" && <TryDialog automation={automation} close={close} sent={(message) => { close(); show(message); }} />}
+      {dialog === "try" && (
+        <TryDialog automation={automation} change={change} notSaved={!!error || conflict} close={close} sent={(message) => { close(); show(message); }}
+          problems={(next) => showProblems(next, true)} openStep={(stepId) => { close(); open(stepId, true); }} />
+      )}
       {dialog === "turn on" && (
         <TurnOnFlow close={close} problems={showProblems} done={() => setFound(null)}
           // After the changes that are still being saved.
