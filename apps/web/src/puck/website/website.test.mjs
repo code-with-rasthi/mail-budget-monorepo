@@ -47,6 +47,20 @@ test("website templates use compressed photos and keep lead images eager", () =>
   assert.equal(templateWebImage("https://example.test/hero.png"), "https://example.test/hero.png");
 });
 
+test("bundled photos resolve to their compressed copy however the path is spelled", () => {
+  const spaced = "/templates/logoipsum/about/team/image 44.png";
+  const encoded = "/templates/logoipsum/about/team/image%2044.png";
+  for (const src of [spaced, encoded]) {
+    assert.equal(templateWebImage(src), "/template-images/logoipsum/about/team/image%2044.webp");
+    assert.equal(websitePhotoLoading(src), "lazy");
+    assert.equal(websitePhotoLoading(src, "eager"), "eager");
+  }
+  for (const src of ["/uploads/100%.png", "/uploads/my%20photo.png", `https://example.test${encoded}`]) {
+    assert.equal(templateWebImage(src), src);
+    assert.equal(websitePhotoLoading(src), "eager");
+  }
+});
+
 test("the archive grid keeps three articles per row and honors search and pagination", () => {
   const posts = Array.from({ length: 8 }, (_, index) => ({
     id: String(index),

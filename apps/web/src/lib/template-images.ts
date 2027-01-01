@@ -58,14 +58,25 @@ const optimized: Record<string, string> = {
   "/templates/logoipsum/privacy/privacy-policy-hero.png": "/template-images/logoipsum/privacy/privacy-policy-hero.webp"
 };
 
+// Saved documents may spell a bundled path with "%20" or a literal space.
+function bundledPath(src: string): string {
+  if (!src.startsWith("/") || !src.includes("%")) return src;
+  try {
+    return decodeURI(src);
+  } catch {
+    return src;
+  }
+}
+
 export function templateWebImage(src: string): string {
-  return Object.hasOwn(optimized, src) ? optimized[src] : src;
+  const path = bundledPath(src);
+  return Object.hasOwn(optimized, path) ? encodeURI(optimized[path]) : src;
 }
 
 export function websitePhotoLoading(src: string, preference?: "eager" | "lazy"): "eager" | "lazy" {
   if (preference === "eager" || preference === "lazy") return preference;
   // Keep existing uploads and lead photos eager unless the author opts into lazy loading.
-  if (!Object.hasOwn(optimized, src) || /(?:\/hero\/|(?:^|[/-])hero\.|\/aera\/futuristic-bridge\.png$)/.test(src)) {
+  if (!Object.hasOwn(optimized, bundledPath(src)) || /(?:\/hero\/|(?:^|[/-])hero\.|\/aera\/futuristic-bridge\.png$)/.test(src)) {
     return "eager";
   }
   return "lazy";
