@@ -10,8 +10,9 @@ import type { Permission } from './permissions.js';
 export const PERMISSION_KEY = 'access:permission';
 
 /**
- * Permission needed on a `/publications/:publicationId/...` route. Routes with
- * that param but no decorator need 'publication.read' (any active member).
+ * Permission needed on a `/publications/:publicationId/...` route. Required on
+ * every non-@Public route with `:publicationId`; PublicationAccessGuard refuses
+ * routes without it.
  */
 export const RequirePermission = (permission: Permission) =>
   SetMetadata(PERMISSION_KEY, permission);

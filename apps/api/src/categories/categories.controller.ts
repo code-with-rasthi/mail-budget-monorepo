@@ -27,6 +27,7 @@ export class CategoriesController {
   constructor(private readonly categories: CategoriesService) {}
 
   @Get()
+  @RequirePermission('publication.read')
   list(@CurrentMembership() m: Membership) {
     return this.categories.list(m.publicationId);
   }

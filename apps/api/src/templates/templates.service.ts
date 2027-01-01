@@ -337,7 +337,7 @@ export class TemplatesService {
     change: (tx: Tx, row: Row) => Promise<Row>,
   ) {
     return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM templates WHERE id = ${templateId}::uuid FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM templates WHERE id = ${templateId}::uuid AND publication_id = ${actor.publicationId}::uuid FOR UPDATE`;
       const row = await this.find(tx, actor.publicationId, templateId);
       if (row.revision !== revision) {
         throw apiError(

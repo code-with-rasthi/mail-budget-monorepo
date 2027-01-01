@@ -183,6 +183,17 @@ export class MembersService {
     changes: MemberChange[],
   ) {
     const current = await lockedActor(tx, actor);
+    const isSelfLeave =
+      current.userId === targetUserId.toLowerCase() &&
+      changes.length > 0 &&
+      changes.every((change) => change.kind === 'remove');
+    if (!isSelfLeave && !hasPermission(current.role, 'members.manage')) {
+      throw apiError(
+        403,
+        'forbidden',
+        'Only the Owner and Admins can manage the team',
+      );
+    }
     const target = await tx.publicationMember.findUnique({
       where: {
         publicationId_userId: {

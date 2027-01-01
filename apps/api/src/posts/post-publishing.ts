@@ -33,14 +33,18 @@ export function publishLockTransaction<T>(
     });
 }
 
-export async function lockPostRow(tx: Tx, postId: string) {
-  await tx.$queryRaw`SELECT id FROM posts WHERE id = ${postId}::uuid FOR UPDATE`;
+export async function lockPostRow(
+  tx: Tx,
+  publicationId: string,
+  postId: string,
+) {
+  await tx.$queryRaw`SELECT id FROM posts WHERE id = ${postId}::uuid AND publication_id = ${publicationId}::uuid FOR UPDATE`;
 }
 
 /** Serialize with other operations that can change a published URL. */
 export async function lockPost(tx: Tx, publicationId: string, postId: string) {
   await lockPublication(tx, publicationId);
-  await lockPostRow(tx, postId);
+  await lockPostRow(tx, publicationId, postId);
 }
 
 /** Whether another article on the website already has this URL. */
