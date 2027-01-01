@@ -11,6 +11,40 @@ const paths = (d: unknown) =>
   documentIssues(d, WEBSITE_SPEC).map((i) => i.path.join('.'));
 
 describe('website documents', () => {
+  it('validates video count, card fields, and image URLs in carousels', () => {
+    const video = { title: 'A video', url: 'https://youtu.be/abcdefghijk', thumbnail: '/cover.png', date: '', duration: '3:20' };
+    const carousel = (videos: unknown[]) => doc([{
+      type: 'Carousel', props: { id: 'videos', style, content: [], query: {}, settings: {}, videos },
+    }]);
+    expect(paths(carousel([video, { ...video, thumbnail: 'https://example.test/cover.png' }]))).toEqual([]);
+    for (const thumbnail of ['javascript:alert(1)', 'data:image/svg+xml,invalid', 'mailto:reader@example.test', '/\\other.test', '/\t/other.test', '/'.repeat(2049), 42]) {
+      expect(paths(carousel([{ ...video, thumbnail }]))).toContain('content.0.props.videos.0.thumbnail');
+    }
+    expect(paths(carousel([{ ...video, title: 'x'.repeat(501), date: 42, duration: 'x'.repeat(201) }]))).toEqual([
+      'content.0.props.videos.0.title',
+      'content.0.props.videos.0.date',
+      'content.0.props.videos.0.duration',
+    ]);
+    expect(paths(carousel(Array.from({ length: 51 }, () => video)))).toContain('content.0.props.videos');
+  });
+
+  it('checks image and link fields in deep props and preserves named icons', () => {
+    const nested = {
+      icon: 'javascript:alert(1)',
+      backgroundImage: 'data:image/svg+xml,invalid',
+      backgroundImageMobile: '/\\other.test',
+      logoSrc: 'mailto:reader@example.test',
+      logoAlt: 'A short description',
+    };
+    const deep = Array.from({ length: 10 }).reduce<object>((layer) => ({ layer }), nested);
+    const input = (style: object) => doc([{ type: 'Button', props: { id: 'button', icon: 'arrow-right', style } }]);
+    const prefix = 'content.0.props.style.' + 'layer.'.repeat(10);
+    expect(paths(input(deep))).toEqual(['icon', 'backgroundImage', 'backgroundImageMobile', 'logoSrc'].map((field) => prefix + field));
+    expect(paths(input({ backgroundImage: '/cover.png', logoSrc: 'https://example.test/logo.png' }))).toEqual([]);
+    expect(paths(input({ content: [{ type: 'Data', props: { url: 'javascript:alert(1)' } }] })))
+      .toEqual(['content.0.props.style.content.0.props.url']);
+  });
+
   it('accepts an Account widget in a header row and validates the signed-in and signed-out labels', () => {
     const withAccount = (props: Record<string, unknown>) => doc([{
       type: 'Container',

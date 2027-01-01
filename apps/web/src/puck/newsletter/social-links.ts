@@ -1,3 +1,5 @@
+import { contentUrl } from "../../content/safe-url.ts";
+
 export const SOCIAL_PLATFORMS = [
   { id: "instagram", label: "Instagram" },
   { id: "linkedin", label: "LinkedIn" },
@@ -16,7 +18,7 @@ export type SocialProfiles = Partial<Record<SocialPlatform, string>>;
 export function socialProfileUrl(value: unknown) {
   if (typeof value !== "string") return "";
   const input = value.trim();
-  return /^https?:\/\/[^\s]+$/i.test(input) && URL.canParse(input) ? input : "";
+  return /^https?:\/\/[^\s]+$/i.test(input) && contentUrl(input) ? input : "";
 }
 
 export function socialLinks(profiles: SocialProfiles = {}, showEmpty = false) {

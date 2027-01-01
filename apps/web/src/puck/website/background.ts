@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import type { BlockStyle } from "@/components/editor/mock-data";
+import { contentUrl } from "../../content/safe-url.ts";
 import { templateWebImage } from "../../lib/template-images.ts";
 
 type Background = Pick<
@@ -8,17 +9,11 @@ type Background = Pick<
 >;
 
 export function safeBackgroundImage(value: unknown): string {
-  if (typeof value !== "string" || value.length > 4096 || /[\u0000-\u001f\u007f]/.test(value))
-    return "";
-  if (/^\/(?!\/)/.test(value)) return value;
-  try {
-    const url = new URL(value);
-    return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password
-      ? value
-      : "";
-  } catch {
-    return "";
-  }
+  if (typeof value !== "string" || value.length > 4096) return "";
+  const src = contentUrl(value, { web: true, image: true });
+  if (!src || src.startsWith("/")) return src ?? "";
+  const { username, password } = new URL(src);
+  return username || password ? "" : src;
 }
 export const BACKGROUND_POSITIONS = [
   "left top",

@@ -33,4 +33,29 @@ describe('import helpers', () => {
     expect(splitByline('Ada & Bob, Cy, Ada')).toEqual(['Ada', 'Bob', 'Cy']);
     expect(splitByline('  ')).toEqual([]);
   });
+
+  it('blanks unsafe image fields while preserving named icons and safe URLs', () => {
+    const doc = {
+      icon: 'arrow-right',
+      style: {
+        icon: '/\\other.test',
+        backgroundImage: 'javascript:alert(1)',
+        backgroundImageMobile: 'data:image/svg+xml,invalid',
+        logoUrl: 'blob:https://example.test/logo',
+      },
+      videos: [{ thumbnail: '/cover.png' }, { thumbnail: 'data:image/svg+xml,invalid' }],
+      profiles: { x: 'javascript:alert(1)', instagram: 'https://example.test/profile' },
+    };
+    expect(blankUnsafeUrls(doc)).toEqual({
+      doc: {
+        icon: 'arrow-right',
+        style: { icon: '', backgroundImage: '', backgroundImageMobile: '', logoUrl: '' },
+        videos: [{ thumbnail: '/cover.png' }, { thumbnail: '' }],
+        profiles: { x: '', instagram: 'https://example.test/profile' },
+      },
+      blanked: [
+        'style.icon', 'style.backgroundImage', 'style.backgroundImageMobile', 'style.logoUrl', 'videos.1.thumbnail', 'profiles.x',
+      ],
+    });
+  });
 });

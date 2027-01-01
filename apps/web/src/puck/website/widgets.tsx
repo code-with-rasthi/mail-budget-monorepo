@@ -16,6 +16,7 @@ import {
 import type { PuckContext } from "@puckeditor/core";
 import { API_URL } from "@/lib/api";
 import { templateWebImage } from "../../lib/template-images";
+import { contentUrl } from "../../content/safe-url";
 import { rememberOnboardingSignup } from "@/lib/subscriber-onboarding";
 import { PLAN_PATH, rememberSignup } from "@/lib/reader-checkout";
 import { formCompletionResult, type FormCompletion } from "./form-completion";
@@ -344,6 +345,7 @@ export function EmailForm({
   const emailId = useId();
   const button = subscribeButtonPresentation(compact, showIcon, label, fallbackLabel);
   const interaction = buttonHoverPresentation(hover);
+  const iconSrc = contentUrl(icon, { web: true, image: true });
 
   return (
     <div
@@ -377,8 +379,8 @@ export function EmailForm({
           {button.label}
           {button.showIcon && (
             <span aria-hidden className={styles.subscribeIcon}>
-              {icon && /^(https?:\/\/|\/(?!\/))/i.test(icon) ? (
-                <img src={icon} alt="" width={20} height={20} />
+              {iconSrc ? (
+                <img src={iconSrc} alt="" width={20} height={20} />
               ) : (
                 "→"
               )}
@@ -937,6 +939,7 @@ export function VideoCard({
   const { editing } = useWebsiteEnvironment();
   const [playing, setPlaying] = useState(false);
   const id = youtubeId(video.url);
+  const thumbnail = contentUrl(video.thumbnail, { web: true, image: true });
   const close = () => {
     setPlaying(false);
     onPlaying(false);
@@ -956,15 +959,15 @@ export function VideoCard({
           }
         }}
       >
-        {video.thumbnail ? (
-          <img loading="lazy" src={templateWebImage(video.thumbnail)} alt="" />
+        {thumbnail ? (
+          <img loading="lazy" src={templateWebImage(thumbnail)} alt="" />
         ) : (
           <span className={styles.geminiThumb}>
             <small>✦ Gemini 4 Argon</small>
             <strong>4</strong>
           </span>
         )}
-        {!video.thumbnail && (
+        {!thumbnail && (
           <span className={styles.playIcon} aria-hidden>
             ▶
           </span>

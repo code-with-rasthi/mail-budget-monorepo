@@ -1645,6 +1645,17 @@ test("links reject executable and protocol-relative URLs", () => {
   assert.equal(safeWebsiteLink("//evil.test"), "#");
   assert.equal(safeWebsiteLink("#latest"), "#latest");
 });
+
+test("website links and background images keep safe URLs and reject ambiguous relative URLs", () => {
+  for (const url of ["/\\example.test", "/\t/example.test"]) {
+    assert.equal(safeWebsiteLink(url), "#");
+    assert.equal(safeBackgroundImage(url), "");
+  }
+  for (const url of ["/images/cover.png", "https://example.test/cover.png"]) {
+    assert.equal(safeWebsiteLink(url), url);
+    assert.equal(safeBackgroundImage(url), url);
+  }
+});
 test("carousel advances, wraps and respects finite boundaries", () => {
   assert.deepEqual(carouselWindow(5, 3, 100, false).order, [2, 3, 4]);
   assert.equal(carouselWindow(3, 3, 2, false).stops, 1);
