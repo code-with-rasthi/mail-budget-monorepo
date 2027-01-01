@@ -1,6 +1,6 @@
-/* eslint-disable @next/next/no-img-element */
 import { useState } from "react";
 import { imageProblem, IMAGE_TYPES } from "@/lib/upload";
+import { ResponsiveWebImage } from "../responsive-web-image";
 import { EditorIcon } from "./editor-icon";
 import { useEditorMedia } from "./editor-media";
 import { formatImageBytes, useMediaLibrary } from "./use-media-library";
@@ -118,7 +118,7 @@ export function UploadsPanel({ onAsset }: { onAsset?: (src: string) => void }) {
             if (!selecting && onAsset) onAsset(image.url);
             else { setSelecting(true); setSelectedId(image.id); }
           }}>
-          <img src={image.url} alt="" loading="lazy" />
+          <ResponsiveWebImage src={image.url} alt="" sizes="auto, 200px" />
         </button>;
       })}
     </div>

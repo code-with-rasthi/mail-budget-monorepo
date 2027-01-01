@@ -14,7 +14,9 @@ import {
   type ReactNode,
 } from "react";
 import type { PuckContext } from "@puckeditor/core";
+import { ResponsiveWebImage } from "@/components/responsive-web-image";
 import { API_URL } from "@/lib/api";
+import { articleCardSizes } from "../../lib/responsive-images";
 import { templateWebImage } from "../../lib/template-images";
 import { rememberOnboardingSignup } from "@/lib/subscriber-onboarding";
 import { PLAN_PATH, rememberSignup } from "@/lib/reader-checkout";
@@ -513,12 +515,14 @@ export function PostCard({
   showMeta = true,
   radius = 10,
   showCategory,
+  resizeImage = true,
 }: {
   post: Article;
   variant?: "standard" | "compact" | "lead" | "archive" | "image-reveal" | "editorial" | "overlay";
   showMeta?: boolean;
   radius?: number;
   showCategory?: boolean;
+  resizeImage?: boolean;
 }) {
   const env = useWebsiteEnvironment();
   const { editing } = env;
@@ -527,6 +531,12 @@ export function PostCard({
   const [open, setOpen] = useState(false);
   const overlay = variant === "overlay";
   const reveal = variant === "image-reveal" || overlay;
+  const image = {
+    src: templateWebImage(post.image),
+    sizes: articleCardSizes(variant),
+    className: styles.postImage,
+    resize: resizeImage,
+  };
   return (
     <>
       <article
@@ -569,7 +579,7 @@ export function PostCard({
           {reveal ? (
             <>
               {post.image && (
-                <img loading="lazy" src={templateWebImage(post.image)} alt="" className={styles.postImage} />
+                <ResponsiveWebImage {...image} alt="" />
               )}
               <div className={styles.revealDetails}>
                 {showMeta && (
@@ -594,7 +604,7 @@ export function PostCard({
           ) : variant === "editorial" ? (
             <>
               {post.image && (
-                <img loading="lazy" src={templateWebImage(post.image)} alt={demo ? post.imageAlt : ""} className={styles.postImage} />
+                <ResponsiveWebImage {...image} alt={demo ? post.imageAlt : ""} />
               )}
               <div className={styles.postBody}>
                 {(showCategory ?? showMeta) && post.category && (
@@ -610,12 +620,7 @@ export function PostCard({
               {variant === "archive" ? (
                 <div className={styles.archiveImage}>
                   {post.image && (
-                    <img
-                      loading="lazy"
-                      src={templateWebImage(post.image)}
-                      alt={demo ? post.imageAlt : post.title}
-                      className={styles.postImage}
-                    />
+                    <ResponsiveWebImage {...image} alt={demo ? post.imageAlt : post.title} />
                   )}
                   {showCategory && post.category && (
                     <span className={styles.categoryBadge} data-category={post.category}>
@@ -624,12 +629,7 @@ export function PostCard({
                   )}
                 </div>
               ) : post.image ? (
-                <img
-                  loading="lazy"
-                  src={templateWebImage(post.image)}
-                  alt={demo ? post.imageAlt : post.title}
-                  className={styles.postImage}
-                />
+                <ResponsiveWebImage {...image} alt={demo ? post.imageAlt : post.title} />
               ) : null}
               <div className={styles.postBody}>
                 {showMeta && variant === "compact" && (
@@ -1016,6 +1016,7 @@ export function CarouselWidget({
   const carousel = useRef<HTMLDivElement>(null);
   const touch = useRef<number | null>(null);
   const center = settings.layout === "center" && length >= 3;
+  const fullWidthSlide = !center && Math.min(settings.visible, length) === 1;
   const {
     start: indexSafe,
     stops,
@@ -1171,6 +1172,7 @@ export function CarouselWidget({
                   post={posts[item]}
                   radius={settings.cardRadius}
                   variant={settings.articleCard}
+                  resizeImage={!fullWidthSlide}
                 />
               ) : (
                 <VideoCard
