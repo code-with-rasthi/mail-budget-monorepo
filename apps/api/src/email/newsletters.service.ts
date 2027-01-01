@@ -753,6 +753,7 @@ export class NewslettersService {
     };
 
     for (;;) {
+      const after = afterId ? { gt: afterId } : undefined;
       const batch: TieredRecipient[] = hasSegments
         ? await this.nextSegmentBatch(sendId, send.publicationId, afterId)
         : await this.prisma.subscriber.findMany({
@@ -760,14 +761,22 @@ export class NewslettersService {
               publicationId: send.publicationId,
               status: 'ACTIVE',
               ...audienceFilter(send.audience),
-              deliveries: { none: { sendId } },
+              id: after,
+              // The same bound again, so PostgreSQL skips the deliveries before it too.
+              deliveries: { none: { sendId, subscriberId: after } },
             },
             orderBy: { id: 'asc' },
             take: BATCH,
             select: { id: true, email: true, name: true, subscribedAt: true, tier: true },
           });
-      if (!batch.length) break;
-      if (hasSegments) afterId = batch.at(-1)!.id;
+      if (!batch.length) {
+        if (hasSegments || !afterId) break;
+        // Readers can become eligible behind the cursor, for example by subscribing
+        // again. The send is done once a pass from the start finds nobody.
+        afterId = null;
+        continue;
+      }
+      afterId = batch.at(-1)!.id;
       for (const subscriber of batch) {
         await keepLease();
         await this.pacer.turn();

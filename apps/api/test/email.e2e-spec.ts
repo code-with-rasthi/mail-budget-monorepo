@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ThrottlerGuard } from '@nestjs/throttler';
@@ -12,6 +13,7 @@ import {
   type RenderInput,
 } from '../src/email/newsletter-renderer.js';
 import { NewslettersService } from '../src/email/newsletters.service.js';
+import { SendPacer } from '../src/email/send-pacer.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { setupApp } from '../src/setup.js';
 
@@ -75,9 +77,9 @@ describe('Newsletters by email (e2e)', () => {
     delete: (url: string) => api().delete(url).set('Cookie', cookie),
   };
 
-  async function sendPost(title: string, fields: object = {}) {
+  async function sendPost(title: string, fields: object = {}, url = base) {
     const created = await as
-      .post(`${base}/posts`, {
+      .post(`${url}/posts`, {
         title,
         body,
         emailLayout,
@@ -85,7 +87,7 @@ describe('Newsletters by email (e2e)', () => {
       })
       .expect(201);
     const sent = await as
-      .post(`${base}/posts/${created.body.id}/send`, {
+      .post(`${url}/posts/${created.body.id}/send`, {
         version: created.body.version,
         audience: 'EVERYONE',
       })
@@ -451,6 +453,138 @@ describe('Newsletters by email (e2e)', () => {
         where: { publicationId, email: `ada@${runId}.test` },
       });
       expect(row.status).toBe('UNSUBSCRIBED');
+    });
+  });
+
+  describe('a send of several batches', () => {
+    const TOTAL = 120; // batches of 50, 50 and 20
+    let pubId: string;
+    let ids: string[];
+    let sendId: string;
+    let emails: Map<string, string>;
+
+    /** Runs `action` right before the nth email. */
+    function beforeEmail(nth: number, action: () => Promise<unknown>) {
+      let turns = 0;
+      vi.spyOn(app.get(SendPacer), 'turn').mockImplementation(async () => {
+        if (++turns === nth) await action();
+      });
+    }
+
+    const drain = async () => {
+      while (await newsletters.work()) {
+        // until the queue is empty
+      }
+    };
+
+    /** Everyone got exactly one email, and the send's numbers agree. */
+    async function expectEveryoneOnce(expected: string[]) {
+      const got = mailbox
+        .filter((m) => m.to[0].address.endsWith(`@batches.${runId}.test`))
+        .map((m) => m.to[0].address);
+      expect(got.sort()).toEqual(expected.map((id) => emails.get(id)!).sort());
+      expect(
+        await prisma.emailSend.findUniqueOrThrow({ where: { id: sendId } }),
+      ).toMatchObject({
+        status: 'SENT',
+        recipientCount: expected.length,
+        sentCount: expected.length,
+        failedCount: 0,
+      });
+    }
+
+    beforeEach(async () => {
+      await drain(); // leftovers, before the mailbox is cleared
+      const pub = await as
+        .post('/v1/publications', { name: `${runId} Batches` })
+        .expect(201);
+      pubId = pub.body.id;
+      // Lower-case hex sorts the way PostgreSQL sorts uuids.
+      ids = Array.from({ length: TOTAL }, () => randomUUID()).sort();
+      emails = new Map(
+        ids.map((id, i) => [id, `reader-${i}@batches.${runId}.test`]),
+      );
+      await prisma.subscriber.createMany({
+        data: ids.map((id) => ({
+          id,
+          publicationId: pubId,
+          email: emails.get(id)!,
+        })),
+      });
+      const postId = await sendPost(
+        'Several batches',
+        {},
+        `/v1/publications/${pubId}`,
+      );
+      sendId = (await prisma.emailSend.findFirstOrThrow({ where: { postId } }))
+        .id;
+      mailbox.clear();
+      // Nothing waits for the sending pace.
+      vi.spyOn(app.get(SendPacer), 'turn').mockResolvedValue(undefined);
+    });
+
+    afterEach(async () => {
+      vi.restoreAllMocks();
+      await prisma.publication.delete({ where: { id: pubId } });
+    });
+
+    it('continues each batch after the last, then checks once more from the start', async () => {
+      const findMany = vi.spyOn(prisma.subscriber, 'findMany');
+      await drain();
+      const cursors = findMany.mock.calls
+        .map(([args]) => args?.where)
+        .filter((where) => where?.publicationId === pubId && where.deliveries)
+        .map((where) => where!.id);
+      expect(cursors).toEqual([
+        undefined,
+        { gt: ids[49] },
+        { gt: ids[99] },
+        { gt: ids[119] },
+        undefined,
+      ]);
+      await expectEveryoneOnce(ids);
+    });
+
+    it('reaches readers who subscribe behind the batch being sent', async () => {
+      const [back, joined] = [ids[10], '00000000-0000-4000-8000-' + randomUUID().slice(-12)];
+      await prisma.subscriber.update({
+        where: { id: back },
+        data: { status: 'UNSUBSCRIBED', unsubscribedAt: new Date() },
+      });
+      emails.set(joined, `joined@batches.${runId}.test`);
+      beforeEmail(75, async () => {
+        await prisma.subscriber.update({
+          where: { id: back },
+          data: { status: 'ACTIVE', unsubscribedAt: null },
+        });
+        await prisma.subscriber.create({
+          data: { id: joined, publicationId: pubId, email: emails.get(joined)! },
+        });
+      });
+      await drain();
+      await expectEveryoneOnce([...ids, joined]);
+    });
+
+    it('resumes a stopped send without skipping or repeating anyone', async () => {
+      // Unsubscribed while the first worker passes, back before the second starts.
+      const back = ids[10];
+      await prisma.subscriber.update({
+        where: { id: back },
+        data: { status: 'UNSUBSCRIBED', unsubscribedAt: new Date() },
+      });
+      beforeEmail(75, () => Promise.reject(new Error('Worker stopped')));
+      expect(await newsletters.work()).toBe(false);
+      expect(await prisma.emailDelivery.count({ where: { sendId } })).toBe(74);
+      await prisma.subscriber.update({
+        where: { id: back },
+        data: { status: 'ACTIVE', unsubscribedAt: null },
+      });
+      await prisma.emailSend.update({
+        where: { id: sendId },
+        data: { lockedUntil: new Date(Date.now() - 1000) },
+      });
+      await drain();
+      await expectEveryoneOnce(ids);
     });
   });
 
