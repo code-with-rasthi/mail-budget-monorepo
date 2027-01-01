@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import { findIssues, issueText } from "@/dashboard/automation-words";
-import { findStep, type WorkflowGraph, type WorkflowIssue } from "@/dashboard/automation-workflow";
-import { activate, preflight, saveDraft, type AutomationDetail } from "@/dashboard/automations-api";
+import { findStep, plural, type WorkflowGraph, type WorkflowIssue } from "@/dashboard/automation-workflow";
+import { activate, preflight, saveDraft, type AttentionItem, type AutomationDetail } from "@/dashboard/automations-api";
 import { useDashboard } from "@/dashboard/store";
 import { AutomationDialog, Choices, count } from "./automation-shared";
 import { useOptions, type ChangeAutomation } from "./automation-state";
@@ -48,6 +48,26 @@ export function Problems({ graph, before, issues, open }: { graph: WorkflowGraph
               {issueText(graph, issue)}{" "}
               {issue.code === "mailing_address_required" ? <Link href="/dashboard/email">Add your address</Link>
                 : (issue.stepId || /^(trigger|audience)/.test(issue.path)) && <button type="button" onClick={() => open(issue.stepId ?? "start")}>Show me</button>}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+/** What stops readers, or why it turned itself off. The words come from the API. */
+export function Attention({ items }: { items: AttentionItem[] }) {
+  const off = items.some(({ kind }) => kind === "OFF");
+  return (
+    <section className={css.banner} data-tone={off ? "red" : "yellow"}>
+      <Icon name="info" size={17} />
+      <div>
+        <strong>{off ? "We turned this off for you" : "This needs your attention"}</strong>
+        <ul className={css.problems}>
+          {items.map(({ kind, code, count: readers, summary, action }) => (
+            <li key={kind + code}>
+              {summary} {action}{readers !== null && ` (${plural(readers, "reader")}${kind === "FAILURE" ? " in the last 30 days" : ""})`}
             </li>
           ))}
         </ul>

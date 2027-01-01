@@ -3,9 +3,9 @@ import { api, ApiError } from "../lib/api.ts";
 import type { NewsletterDesign } from "../content/model.ts";
 import { createEmailDesign, readyEmails } from "./automation-emails.ts";
 import {
-  toApiGraph, toDetail, toEmail, toList, toOperation, toOption, toPreflight, toSentEmail, toTest, toUnavailable, undoWords, usedOptions, whyPaused, withNewestEmails, withSavedEmail,
+  toApiGraph, toDetail, toEmail, toList, toOperation, toOption, toPreflight, toResults, toSentEmail, toTest, toUnavailable, undoWords, usedOptions, whyPaused, withNewestEmails, withSavedEmail,
   type ApiAutomation, type ApiAutomationList, type ApiAutomationRow, type ApiCatalog, type ApiCopiedEmail, type ApiEmail,
-  type ApiOperation, type ApiOptions, type ApiPreflight, type ApiSentEmail, type ApiTest, type ApiUndo, type Page,
+  type ApiOperation, type ApiOptions, type ApiPreflight, type ApiResults, type ApiSentEmail, type ApiTest, type ApiUndo, type Page,
 } from "./automation-mapping.ts";
 import { command } from "./automation-requests.ts";
 import { findStarter, startChoices, type StarterKey } from "./automation-starters.ts";
@@ -174,3 +174,5 @@ export async function undoOpen(publicationId: string, automation: AutomationDeta
   told(undoWords(answer));
   return complete(publicationId, answer, automation);
 }
+
+export const results = async (publicationId: string, id: string) => toResults(await api<ApiResults>(one(publicationId, id) + "/results"));

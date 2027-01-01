@@ -4,7 +4,7 @@ import type { StarterKey } from "./automation-starters.ts";
 import { emailSteps, plural, type EmailWords, type TriggerType, type WorkflowGraph, type WorkflowIssue, type WorkflowTrigger } from "./automation-workflow.ts";
 import type { Names } from "./automation-words.ts";
 import type {
-  AutomationDetail, AutomationEmail, AutomationList, AutomationOption, AutomationRow, AutomationState, DrainMode, Operation, OptionKind, Preflight,
+  AttentionItem, AutomationDetail, AutomationEmail, AutomationList, AutomationOption, AutomationResults, AutomationRow, AutomationState, DrainMode, Operation, OptionKind, Preflight,
   SentEmail, TestRun,
 } from "./automations-api";
 
@@ -23,7 +23,7 @@ type ApiBase = {
 export type ApiAutomationRow = ApiBase & {
   trigger: WorkflowTrigger;
   emailCount: number;
-  metrics: { inside: number | null; completed: number | null; openRate: number | null };
+  metrics: { inside: number | null; completed: number | null; openRate: number | null; needsAttention: boolean | null };
 };
 export type ApiAutomationList = Page<ApiAutomationRow> & {
   summary: {
@@ -38,6 +38,7 @@ export type ApiAutomation = ApiBase & {
   /** Without their designs. */
   emails: (EmailWords & { stepId: string; emailRevisionId: string })[];
   metrics: { inside: number | null; completed: number | null };
+  attention: { items: AttentionItem[] } | null;
 };
 /** `revision` is the automation's. The design is null for a step without content. */
 export type ApiEmail = EmailWords & { stepId: string; revision: number } &
@@ -71,6 +72,7 @@ const base = ({ id, name, state, revision, hasUnpublishedChanges, offReason, dra
 export const toRow = (row: ApiAutomationRow): AutomationRow => ({
   ...base(row), trigger: row.trigger, emailCount: row.emailCount,
   metrics: { inside: row.metrics.inside, completed: row.metrics.completed, openRate: row.metrics.openRate },
+  needsAttention: !!row.metrics.needsAttention,
 });
 
 export const toList = (rows: ApiAutomationRow[], { metrics }: ApiAutomationList["summary"]): AutomationList => ({
@@ -90,7 +92,7 @@ export const toDetail = (answer: ApiAutomation, emails: Record<string, Automatio
   // An automation by itself has no open rate. That is in its results.
   metrics: { inside: answer.metrics.inside, completed: answer.metrics.completed, openRate: null },
   // The API tells that there is a live version, but not its steps or emails.
-  live: null, drainsUntil: null,
+  live: null, drainsUntil: null, attention: answer.attention?.items,
 });
 
 /** The step points to the email that was just saved. The older one would come back with the next save of the steps. */
@@ -241,3 +243,45 @@ export function undoWords({ undoneOperation, restored, notRestored }: Pick<ApiUn
 export type ApiOperation = { status: string; processed: number; total: number };
 export const toOperation = ({ status, processed, total }: ApiOperation): Operation =>
   ({ done: ["COMPLETED", "CANCELED", "FAILED"].includes(status), failed: status === "FAILED" || status === "CANCELED", processed, total });
+
+type ApiRate = "no_deliveries" | "tracking_off" | "tracking_interrupted" | "tracking_unknown";
+type ApiEmailResult = {
+  stepId: string;
+  ordinal: number | null;
+  removed: boolean;
+  subject: string;
+  accepted: number;
+  delivered: number;
+  openRate: number | null;
+  openRateUnavailableReason: ApiRate | null;
+  clickRate: number | null;
+  clickRateUnavailableReason: ApiRate | null;
+};
+export type ApiResults = {
+  firstActivatedAt: string | null;
+  activityState: "draft" | "empty" | "has_activity";
+  hasConditionalPaths: boolean;
+  summary: { insideNow: number; completed: number; completedThisMonth: number; openRate: number | null; newsletterBenchmark: { openRate: number | null } };
+  weakestStep: { stepId: string } | null;
+  emails: ApiEmailResult[];
+};
+function whyNoRate(reason: ApiRate | null, signal: "Open" | "Click", accepted: number) {
+  if (!reason) return undefined;
+  if (reason === "no_deliveries") return accepted ? "No inbox has confirmed it yet" : "Nobody got it yet";
+  if (reason === "tracking_off") return signal + " tracking was off";
+  return reason === "tracking_interrupted" ? `Some ${signal.toLowerCase()}s were missed` : "Not measured";
+}
+export function toResults({ firstActivatedAt, activityState, hasConditionalPaths, summary, weakestStep, emails }: ApiResults): AutomationResults | null {
+  if (activityState !== "has_activity" || !firstActivatedAt) return null;
+  const rows = emails.map(({ stepId, ordinal, removed, subject, accepted, delivered, ...email }) => ({
+    stepId, subject, removed, name: removed ? "Removed email" : ordinal ? "Email " + ordinal : "Email",
+    sent: accepted, got: delivered, opened: email.openRate, clicked: email.clickRate,
+    whyNotOpened: whyNoRate(email.openRateUnavailableReason, "Open", accepted),
+    whyNotClicked: whyNoRate(email.clickRateUnavailableReason, "Click", accepted),
+  }));
+  return {
+    since: firstActivatedAt, finished: summary.completed, finishedThisMonth: summary.completedThisMonth, hasPaths: hasConditionalPaths,
+    openRate: summary.openRate, newsletterOpenRate: summary.newsletterBenchmark.openRate, inside: summary.insideNow,
+    emails: rows, least: rows.find(({ stepId }) => stepId === weakestStep?.stepId) ?? null,
+  };
+}

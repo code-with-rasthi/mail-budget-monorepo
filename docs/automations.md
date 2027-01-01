@@ -1,6 +1,6 @@
 # Automations
 
-Emails that send themselves when a reader does something. The screens and the API are both built. Making, changing, testing, turning on, turning off, publishing changes and deleting is connected. Results and readers are not connected yet, so the screens stay hidden from everyone.
+Emails that send themselves when a reader does something. The screens and the API are both built. Making, changing, testing, turning on, turning off, publishing changes, deleting and the results are connected. The readers inside are not connected yet, so the screens stay hidden from everyone.
 
 ## Turning the screens on
 
@@ -43,7 +43,8 @@ The screens are in `apps/web/src/components/dashboard`, in the files that start 
 | "Try it on me" test emails and their progress | |
 | Steps: add, change, remove, undo a removal | |
 | Choices of forms, segments, plans, tags and links | |
-| Emails: open, change, copy a sent or ready-made one | Results, "needs attention", readers inside, adding readers |
+| Emails: open, change, copy a sent or ready-made one | Readers inside, adding readers |
+| Results, "needs attention" | |
 | | The confirmation page for the form start |
 
 To connect the next one: write its call in `automation-live.ts`, use it in `automations-api.ts` instead of `sample(…)`, and take away the `automationsConnected` check that switches it off on the screen.
@@ -88,6 +89,14 @@ To connect the next one: write its call in `automation-live.ts`, use it in `auto
 - Every other change ends the undo, even a new name. `canUndo` compares the revision, and the bar is hidden while something is being saved.
 - When a published change turned the older welcome email off, the undo does not turn it on again. The message says so.
 - `undoWords` writes what came back and what did not. The API's `summary` is not shown.
+
+## Results and "needs attention"
+
+- A number that is `null` shows as a dash with its reason under it, such as "Nobody got it yet" or "Open tracking was off". `toResults` writes these.
+- "Got it" counts what an inbox confirmed. When more emails were sent, "of 65 sent" is under it. A local server without SES never gets that confirmation.
+- With a check in the steps, readers can finish without every email. The total then says "Got to the end".
+- Removed emails stay at the end of the table. The tip about the least opened email comes from `weakestStep`.
+- `attention.items` has ready sentences, also for an automation that turned itself off. They are above the tabs, and the list says "Needs your attention".
 
 ## Where the API and the screens differ
 

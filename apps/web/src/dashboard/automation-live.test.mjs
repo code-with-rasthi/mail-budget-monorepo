@@ -2,7 +2,7 @@ import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { api, ApiError } from "../lib/api.ts";
 import * as live from "./automation-live.ts";
-import { toApiGraph, toPreflight, toTest, undoWords, whyPaused, withNewestEmails } from "./automation-mapping.ts";
+import { toApiGraph, toPreflight, toResults, toTest, undoWords, whyPaused, withNewestEmails } from "./automation-mapping.ts";
 import { command, isGone, isVersionConflict } from "./automation-requests.ts";
 import { findStarter } from "./automation-starters.ts";
 import { canUndo, keepUndo, pendingUndo, watchUndo } from "./automation-undo.ts";
@@ -322,4 +322,35 @@ test("a change of an automation that is on is checked, published and undone", as
   assert.deepEqual(calls[1].body, { expectedRevision: 5, confirmationId: "c1", scope: "NEW_ONLY", welcomePolicy: "BOTH" });
   assert.match(undoWords({ undoneOperation: "PUBLISH_CHANGES" , restored: {}, notRestored: {} }), /before your change/);
   assert.ok(live.needsNewCheck(new ApiError(409, "scope_not_allowed", "New readers only")));
+});
+
+test("results say why a number is missing, and keep removed emails apart", async () => {
+  const sent = { accepted: 3, delivered: 3, openRate: 66.7, openRateUnavailableReason: null, clickRate: null, clickRateUnavailableReason: "tracking_off" };
+  const nobody = { accepted: 0, delivered: 0, openRate: null, openRateUnavailableReason: "no_deliveries", clickRate: null, clickRateUnavailableReason: "no_deliveries" };
+  const results = {
+    firstActivatedAt: "2027-01-01T00:00:00.000Z", activityState: "has_activity", hasConditionalPaths: false,
+    summary: { insideNow: 2, completed: 1, completedThisMonth: 1, openRate: 66.7, newsletterBenchmark: { openRate: null } },
+    weakestStep: { stepId: "email_1" },
+    emails: [
+      { stepId: "email_1", ordinal: 1, removed: false, subject: "One", ...sent },
+      { stepId: "email_2", ordinal: 2, removed: false, subject: "Two", ...nobody },
+      { stepId: "old", ordinal: null, removed: true, subject: "Old", ...sent, delivered: 0, openRate: null, openRateUnavailableReason: "no_deliveries" },
+    ],
+  };
+  answers = [[200, results]];
+  const shown = await live.results("pub", "a1");
+  assert.equal(calls[0].path, "/a1/results");
+  assert.deepEqual(shown.emails.map(({ name, sent: out, got, opened }) => [name, out, got, opened]), [["Email 1", 3, 3, 66.7], ["Email 2", 0, 0, null], ["Removed email", 3, 0, null]]);
+  assert.deepEqual(shown.emails.map(({ whyNotOpened, whyNotClicked }) => [whyNotOpened, whyNotClicked]), [
+    [undefined, "Click tracking was off"], ["Nobody got it yet", "Nobody got it yet"], ["No inbox has confirmed it yet", "Click tracking was off"],
+  ]);
+  assert.deepEqual([shown.least.name, shown.newsletterOpenRate, shown.inside], ["Email 1", null, 2]);
+  assert.equal(toResults({ ...results, activityState: "empty" }), null);
+  assert.equal(toResults({ ...results, weakestStep: null }).least, null);
+});
+
+test("what needs attention comes along with the automation", async () => {
+  const item = { kind: "HOLD", code: "plan_not_found", count: 3, summary: "Held.", action: "Take them out." };
+  answers = [[200, answer({ graph: { ...toApiGraph(graph), steps: [], first: null }, attention: { reason: "plan_not_found", items: [item] } })]];
+  assert.deepEqual((await live.get("pub", "a1")).attention, [item]);
 });
