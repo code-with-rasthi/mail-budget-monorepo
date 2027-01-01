@@ -130,7 +130,7 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
         <TurnOffDialog id={automation.id} close={close} done={(next) => {
           void change(async () => next);
           close();
-          show({ title: next.name + " is off", detail: afterTurningOff(next, automation.metrics.inside) });
+          show({ title: next.name + " is off", detail: afterTurningOff(next, automation.metrics.inside ?? 0) });
         }} />
       )}
       {dialog === "rename" && (

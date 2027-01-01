@@ -222,7 +222,7 @@ export const copyEmail = (publicationId: string, publicationName: string, id: st
     const starter = startChoices.find((choice) => choice.type === source.id)?.first.email ?? emailTemplates.find((template) => template.id === source.id)?.email;
     if (!sent && !starter) throw new Error("This email is not here anymore. Pick another one.");
     const email: ReadyEmail = sent
-      ? { subject: sent.subject, preheader: "A story worth your time", title: sent.subject, text: "This is a copy of an email you already sent. Change any part of it.", button: "Read the story", image: sent.image }
+      ? { subject: sent.subject, preheader: "A story worth your time", title: sent.subject, text: "This is a copy of an email you already sent. Change any part of it.", button: "Read the story", image: sent.image ?? undefined }
       : readyEmails[starter!];
     Object.assign(automation, withEmail(automation, makeEmail(stepId, email, publicationName)));
   });

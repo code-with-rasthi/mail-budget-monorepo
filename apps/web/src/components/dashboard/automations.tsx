@@ -97,7 +97,7 @@ export function AutomationsScreen() {
         <TurnOffDialog id={turningOff.id} close={() => setTurningOff(null)} done={(automation) => {
           setTurningOff(null);
           refresh();
-          show({ title: automation.name + " is off", detail: afterTurningOff(automation, turningOff.metrics.inside) });
+          show({ title: automation.name + " is off", detail: afterTurningOff(automation, turningOff.metrics.inside ?? 0) });
         }} />
       )}
       {turningOn && (
@@ -173,7 +173,7 @@ function Totals({ summary }: { summary: AutomationList["summary"] }) {
 }
 
 function DeleteDialog({ row, close, remove, turnOff }: { row: AutomationRow; close: () => void; remove: () => void; turnOff: () => void }) {
-  const { inside } = row.metrics;
+  const inside = row.metrics.inside ?? 0;
   return (
     <AutomationDialog
       title={`Delete “${row.name}”?`}

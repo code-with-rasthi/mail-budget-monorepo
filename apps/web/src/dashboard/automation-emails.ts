@@ -80,7 +80,7 @@ export type ReadyEmailKey = keyof typeof emails;
 export const readyEmails: Record<ReadyEmailKey, ReadyEmail> = emails;
 
 /** A full email in the shape the email builder opens. */
-export function createEmailDesign(email: ReadyEmail, publicationName: string): NewsletterDesign {
+export function createEmailDesign(email: ReadyEmail, publicationName: string, link = "https://example.com/story"): NewsletterDesign {
   const fill = (text: string) => text.replaceAll("{name}", publicationName);
   const style = { ...defaultBodyStyle, padding: 8 };
   const content: BodyData["content"] = [
@@ -90,7 +90,7 @@ export function createEmailDesign(email: ReadyEmail, publicationName: string): N
     { type: "BodyHeading", props: { id: "title", name: "Title", level: "h2", html: `<p>${fill(email.title)}</p>`, style: { ...style, fontSize: 26, lineHeight: 1.25 } } },
     { type: "BodyText", props: { id: "text", name: "Text", html: `<p>${fill(email.text)}</p>`, style } },
     ...(email.button
-      ? [{ type: "BodyButton" as const, props: { id: "button", name: "Button", label: email.button, href: "https://example.com/story", style: { ...style, buttonFill: "#208149", buttonTextColor: "#FFFFFF" } } }]
+      ? [{ type: "BodyButton" as const, props: { id: "button", name: "Button", label: email.button, href: link, style: { ...style, buttonFill: "#208149", buttonTextColor: "#FFFFFF" } } }]
       : []),
   ];
   return {

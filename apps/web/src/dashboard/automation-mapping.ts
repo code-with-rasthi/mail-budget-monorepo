@@ -1,0 +1,166 @@
+/** What the automation API answers, and how that becomes what the screens show. */
+import type { NewsletterDesign } from "../content/model.ts";
+import type { StarterKey } from "./automation-starters.ts";
+import { emailSteps, type EmailWords, type TriggerType, type WorkflowGraph, type WorkflowTrigger } from "./automation-workflow.ts";
+import type { Names } from "./automation-words.ts";
+import type {
+  AutomationDetail, AutomationEmail, AutomationList, AutomationOption, AutomationRow, AutomationState, DrainMode, OptionKind, SentEmail,
+} from "./automations-api";
+
+export type Page<T> = { items: T[]; nextCursor: string | null };
+type ApiBase = {
+  id: string;
+  name: string;
+  state: AutomationState;
+  revision: number;
+  hasUnpublishedChanges: boolean;
+  offReason: string | null;
+  lastForm: { id: string; name: string | null } | null;
+  drainMode: DrainMode | null;
+  firstActivatedAt: string | null;
+};
+export type ApiAutomationRow = ApiBase & {
+  trigger: WorkflowTrigger;
+  emailCount: number;
+  metrics: { inside: number | null; completed: number | null; openRate: number | null };
+};
+export type ApiAutomationList = Page<ApiAutomationRow> & {
+  summary: {
+    metrics: {
+      sent: number; sentDelta: number; opened: number | null; openedDeltaPp: number | null;
+      newsletterOpened: number | null; insideNow: number;
+    };
+  };
+};
+export type ApiAutomation = ApiBase & {
+  graph: WorkflowGraph;
+  /** Without their designs. */
+  emails: (EmailWords & { stepId: string; emailRevisionId: string })[];
+  metrics: { inside: number | null; completed: number | null };
+};
+/** `revision` is the automation's. The design is null for a step without content. */
+export type ApiEmail = EmailWords & { stepId: string; revision: number } &
+  ({ emailRevisionId: string; design: NewsletterDesign } | { emailRevisionId: null; design: null });
+export type ApiCopiedEmail = Extract<ApiEmail, { emailRevisionId: string }> & { notices: { code: string; message: string }[] };
+type Availability = { available: boolean; unavailableReason: string | null };
+export type ApiCatalog = {
+  goals: (Availability & { key: StarterKey })[];
+  triggers: (Availability & { type: TriggerType })[];
+  emailStarters: { key: string; name: string; description: string }[];
+};
+export type ApiSentEmail = { id: string; subject: string; sentAt: string };
+type FormField = { id: string; label: string };
+type ApiNamed = { id: string; name: string };
+export type ApiOptions = {
+  forms: ApiNamed & { isLive: boolean; subscriberOnboarding: boolean; monthSubmissions: number; emailFields: FormField[]; checkboxFields: FormField[] };
+  segments: ApiNamed & { memberCount: number };
+  plans: ApiNamed;
+  tags: ApiNamed;
+  tracked_links: { url: string };
+};
+
+/** The API's reasons for "its form is gone". Others are shown as a plain "off". */
+const lostForm = ["form_removed", "form_page_deleted"];
+const base = ({ id, name, state, revision, hasUnpublishedChanges, offReason, drainMode, firstActivatedAt }: ApiBase) => ({
+  id, name, state, revision, hasUnpublishedChanges, drainMode, firstActivatedAt,
+  offReason: offReason && lostForm.includes(offReason) ? "form_deleted" as const : null,
+});
+
+export const toRow = (row: ApiAutomationRow): AutomationRow => ({
+  ...base(row), trigger: row.trigger, emailCount: row.emailCount,
+  metrics: { inside: row.metrics.inside, completed: row.metrics.completed, openRate: row.metrics.openRate },
+});
+
+export const toList = (rows: ApiAutomationRow[], { metrics }: ApiAutomationList["summary"]): AutomationList => ({
+  items: rows.map(toRow),
+  summary: {
+    sent: metrics.sent, sentChange: metrics.sentDelta, opened: metrics.opened, openedChange: metrics.openedDeltaPp,
+    newsletterOpened: metrics.newsletterOpened, insideNow: metrics.insideNow,
+  },
+});
+
+export const toEmail = ({ stepId, emailRevisionId, subject, preheader, design }: ApiEmail): AutomationEmail | null =>
+  emailRevisionId === null ? null : { stepId, emailRevisionId, subject, preheader, design };
+
+export const toDetail = (answer: ApiAutomation, emails: Record<string, AutomationEmail>, names: Names): AutomationDetail => ({
+  ...base(answer), trigger: answer.graph.trigger, graph: answer.graph, emails, names,
+  emailCount: emailSteps(answer.graph).length,
+  // An automation by itself has no open rate. That is in its results.
+  metrics: { inside: answer.metrics.inside, completed: answer.metrics.completed, openRate: null },
+  // The API tells that there is a live version, but not its steps or emails.
+  live: null, drainsUntil: null,
+});
+
+/** The step points to the email that was just saved. The older one would come back with the next save of the steps. */
+export function withSavedEmail(automation: AutomationDetail, saved: AutomationEmail, revision: number): AutomationDetail {
+  return {
+    ...automation, revision, hasUnpublishedChanges: true,
+    emails: { ...automation.emails, [saved.stepId]: saved },
+    graph: {
+      ...automation.graph,
+      steps: automation.graph.steps.map((step) =>
+        step.type === "EMAIL" && step.id === saved.stepId ? { ...step, emailRevisionId: saved.emailRevisionId } : step),
+    },
+  };
+}
+
+/** The API refuses fields it does not know, and it has no time zones of readers. */
+export const toApiGraph = (graph: WorkflowGraph): WorkflowGraph => ({
+  ...graph,
+  steps: graph.steps.map((step) => {
+    if (step.type === "END") return { id: step.id, type: step.type };
+    if (step.type !== "WAIT") return step;
+    const wait = { ...step };
+    delete wait.useReaderTimezone;
+    return wait;
+  }),
+});
+
+/** An earlier version of the steps, with the newest words of the emails that are still there. */
+export const withNewestEmails = (earlier: WorkflowGraph, { graph }: Pick<AutomationDetail, "graph">): WorkflowGraph => {
+  const newest = new Map(emailSteps(graph).map((step) => [step.id, step.emailRevisionId]));
+  return {
+    ...earlier,
+    steps: earlier.steps.map((step) => (step.type === "EMAIL" ? { ...step, emailRevisionId: newest.get(step.id) ?? step.emailRevisionId } : step)),
+  };
+};
+
+/** The forms, segments, plans and tags that the steps use. */
+export function usedOptions({ trigger, audience, steps }: WorkflowGraph) {
+  const used: { kind: Exclude<OptionKind, "tracked_links">; id: string }[] = [];
+  const add = (kind: (typeof used)[number]["kind"], id: string | null | undefined) => { if (id) used.push({ kind, id }); };
+  if (trigger.type === "FORM_SUBMITTED") add("forms", trigger.formId);
+  if (trigger.type === "SEGMENT_JOINED") add("segments", trigger.segmentId);
+  if (trigger.type === "STARTS_PAYING" || trigger.type === "STOPS_PAYING") add("plans", trigger.planId);
+  if (audience.type === "SEGMENT") add("segments", audience.segmentId);
+  for (const step of steps) {
+    if (step.type === "ADD_TAG") add("tags", step.tagId);
+    if (step.type !== "CHECK") continue;
+    if (step.rule.type === "PAID") add("plans", step.rule.planId);
+    if (step.rule.type === "IN_SEGMENT") add("segments", step.rule.segmentId);
+  }
+  return used;
+}
+
+export const toOption: { [K in OptionKind]: (item: ApiOptions[K]) => AutomationOption } = {
+  forms: ({ id, name, isLive, subscriberOnboarding, monthSubmissions, emailFields, checkboxFields }) =>
+    ({ id, name, count: monthSubmissions, unusable: !isLive || subscriberOnboarding, emailFields, checkboxFields }),
+  segments: ({ id, name, memberCount }) => ({ id, name, count: memberCount }),
+  plans: ({ id, name }) => ({ id, name }),
+  tags: ({ id, name }) => ({ id, name }),
+  tracked_links: ({ url }) => ({ id: url, name: url.replace(/^https?:\/\//, "") }),
+};
+export const toSentEmail = ({ id, subject, sentAt }: ApiSentEmail): SentEmail => ({ id, subject, sentAt, openRate: null, image: null });
+
+const reasons: Record<string, string> = {
+  form_identity_unavailable: "Not ready yet",
+  trigger_not_yet_available: "Not ready yet",
+  tracking_unavailable: "Needs open and click tracking, which is off",
+};
+const unavailable = <T extends Availability>(items: T[], key: (item: T) => string) =>
+  Object.fromEntries(items.filter((item) => !item.available).map((item) => [key(item), reasons[item.unavailableReason ?? ""] ?? "Not ready yet"]));
+/** Why a goal or a start cannot be picked now. */
+export const toUnavailable = ({ goals, triggers }: Pick<ApiCatalog, "goals" | "triggers">) => ({
+  goals: unavailable(goals, (goal) => goal.key) as Partial<Record<StarterKey, string>>,
+  triggers: unavailable(triggers, (trigger) => trigger.type) as Partial<Record<TriggerType, string>>,
+});

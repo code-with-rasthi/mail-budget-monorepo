@@ -56,7 +56,7 @@ export function OffBanner({ automation, pickForm }: { automation: AutomationDeta
     return (
       <section className={css.banner} data-tone="yellow">
         <Icon name="pause" size={17} />
-        <p>This is off. {afterTurningOff(automation, automation.metrics.inside)}</p>
+        <p>This is off. {afterTurningOff(automation, automation.metrics.inside ?? 0)}</p>
       </section>
     );
   const { trigger } = automation.graph;
