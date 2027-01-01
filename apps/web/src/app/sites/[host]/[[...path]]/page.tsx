@@ -7,6 +7,7 @@ import { MY_ACCOUNT_PATH, accountPageFromHeader } from "@/components/editor/my-a
 import { currentReader, readerPost } from "@/sites/reader-session";
 import { getPlansForSale, getPost, getSite, type PublicSite } from "@/sites/site-api";
 import { SiteView } from "@/sites/site-view";
+import { siteForPage } from "@/sites/site-for-page";
 import { pageMetadataText, pageSeo } from "@/puck/website/page-seo";
 
 // Public sites: proxy.ts rewrites <host>/<path> here. Each request waits for
@@ -97,9 +98,12 @@ export default async function SitePage(props: Props) {
   const reader = await currentReader(slug);
   if (to.kind === "account") {
     const data = accountPageFromHeader(site.website.parts.header ?? { root: { props: {} }, content: [] });
-    return <SiteView site={site} data={data} pagePath={pagePath} reader={reader} />;
+    return <SiteView site={siteForPage(site, data, pagePath)} data={data} pagePath={pagePath} reader={reader} />;
   }
-  if (to.kind === "page") return <SiteView site={site} data={to.page.data} pagePath={pagePath} reader={reader} />;
+  if (to.kind === "page") {
+    const { data } = to.page;
+    return <SiteView site={siteForPage(site, data, pagePath)} data={data} pagePath={pagePath} reader={reader} />;
+  }
 
   const opening = await getPost(host, to.slug);
   if (!opening) notFound();
@@ -118,7 +122,7 @@ export default async function SitePage(props: Props) {
       forSale: plans?.length !== 0,
     } as const;
   }
-  return <SiteView site={site} data={layout} pagePath={pagePath} article={post} paywall={paywall} reader={reader} />;
+  return <SiteView site={siteForPage(site, layout)} data={layout} pagePath={pagePath} article={post} paywall={paywall} reader={reader} />;
 }
 
 function ComingSoon({ name }: { name?: string }) {
