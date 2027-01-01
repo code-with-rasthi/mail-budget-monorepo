@@ -136,7 +136,7 @@ export function TurnOnFlow({ load, activate, problems, close, done }: {
     <AutomationDialog title="Ready to turn on?" detail={journeySentence(automation.graph, automation.names)} close={close}>
       {checkedAgain && <AutomationNote tone="yellow">Something changed since the last check, so we checked again. Look at the numbers before you turn it on.</AutomationNote>}
       <Checked result={result} />
-      {result.warnings.map((warning) => <AutomationNote key={warning} tone="yellow">{warning}</AutomationNote>)}
+      {result.warnings.map((warning) => <AutomationNote key={warning.code + warning.stepId} tone="yellow">{issueText(automation.graph, warning)}</AutomationNote>)}
       {result.otherSignupAutomations.length > 0 && (
         <AutomationNote>“{result.otherSignupAutomations.join("” and “")}” also starts when someone signs up. New readers get both.</AutomationNote>
       )}

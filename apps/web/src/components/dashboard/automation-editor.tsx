@@ -20,6 +20,7 @@ import { automationEmailHref } from "@/lib/editor-routes";
 import { AutomationCanvas, type StepType } from "./automation-canvas";
 import { EmailPanel, FirstStepHint, NoEmailPanel, SidePanel } from "./automation-email-panel";
 import { EmailPicker, VariantDialog } from "./automation-email-picker";
+import { PublishDialog } from "./automation-publish";
 import { Readers } from "./automation-readers";
 import { Results } from "./automation-results";
 import { SaveChangesDialog } from "./automation-save-changes";
@@ -30,7 +31,7 @@ import { CheckPanel, StartPanel, TagPanel, WaitPanel } from "./automation-step-p
 import { TryDialog } from "./automation-try";
 import { afterTurningOff, TurnOffDialog } from "./automation-turn-off";
 import { IsOnDialog, TurnOnFlow } from "./automation-turn-on";
-import { UndoBar, undoneTitle } from "./automation-undo";
+import { UndoBar, undoneMessage } from "./automation-undo";
 import { Icon } from "./icon";
 import { errorMessage, SegmentProblem, useLoad } from "./segment-shared";
 import { Badge, Button, Empty, Field, Panel, Tabs } from "./ui";
@@ -50,7 +51,7 @@ export function AutomationScreen({ id, view, step }: { id: string; view: Automat
       <Panel>
         {/* It may be the one that was just deleted. */}
         {toast || <UndoBar valid={() => true} undo={(pending) => void undoChange(publication.id, pending.id, pending).then(
-          (detail) => { show({ title: undoneTitle(pending), detail }); refresh(); },
+          (words) => { show(undoneMessage(pending, words)); refresh(); },
           (problem) => show({ title: "That was not undone", detail: errorMessage(problem), tone: "error" }),
         )} />}
         <Empty title="Automation not found" description="It may have been deleted, or the link may be wrong.">
@@ -98,7 +99,11 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
   const [badge, state] = states[automation.state];
   /** Of this automation, or of another one that was just turned off or deleted. */
   function undoLast(pending: PendingUndo) {
-    const told = (detail: string) => show({ title: undoneTitle(pending), detail });
+    const told = (words: string) => {
+      show(undoneMessage(pending, words));
+      // The fields start again, from the older words.
+      if (pending.kind === "published") open(opening.step, false);
+    };
     const task = pending.id !== automation.id ? undoChange(publication.id, pending.id, pending).then(told)
       : change((current) => undoOpenChange(publication.id, current, pending, told), true);
     task.catch((problem) => show({ title: "That was not undone", detail: errorMessage(problem), tone: "error" }));
@@ -114,9 +119,8 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
         <span className={css.saved} role="status">{error ? "Not saved" : saving ? "Saving…" : unpublished ? "Readers do not get your change yet" : <><Icon name="check" size={14} /> Saved</>}</span>
         {!automationsConnected && <span className={css.sampleTag}>Sample data</span>}
         <div className={css.headerActions}>
-          {automationsConnected && unpublished && <span className={css.quiet}>To give readers your change, turn it off and on again</span>}
           {view === "steps" && emailSteps(graph).length > 0 && <Button onClick={() => setDialog("try")}>Try it on me</Button>}
-          {unpublished && !automationsConnected && <Button variant="primary" onClick={() => setDialog("save")}>Save changes</Button>}
+          {unpublished && <Button variant="primary" onClick={() => setDialog("save")}>Save changes</Button>}
           {power === "ON" ? (!unpublished || view !== "steps" || automationsConnected) && <Button onClick={() => setDialog("turn off")}>Turn off</Button>
             : <Button variant="primary" disabled={!graph.first} onClick={() => setDialog(lostForm(automation) ? "form" : "turn on")}>Turn on</Button>}
         </div>
@@ -149,7 +153,10 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
           load={() => change(async (current) => (automationsConnected ? getAutomation(publication.id, current.id) : current), true)}
           activate={(input) => change((current) => activate(publication.id, current, input), true)} />
       )}
-      {dialog === "save" && (
+      {dialog === "save" && automationsConnected && (
+        <PublishDialog change={change} problems={showProblems} close={close} published={() => { setFound(null); show(null); }} />
+      )}
+      {dialog === "save" && !automationsConnected && (
         <SaveChangesDialog automation={automation} change={change} close={close} show={show} problems={showProblems}
           // The fields start again, from the older words.
           undone={() => open(opening.step, false)} />

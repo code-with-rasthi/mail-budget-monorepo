@@ -18,7 +18,7 @@ import {
 import { Goals } from "./automation-start";
 import { afterTurningOff, TurnOffDialog } from "./automation-turn-off";
 import { TurnOnFlow } from "./automation-turn-on";
-import { UndoBar, undoneTitle } from "./automation-undo";
+import { UndoBar, undoneMessage } from "./automation-undo";
 import { Icon } from "./icon";
 import { ActionPopover } from "./segment-actions";
 import { errorMessage, SegmentProblem, useLoad } from "./segment-shared";
@@ -118,7 +118,7 @@ export function AutomationsScreen() {
       )}
       {toast || (
         <UndoBar valid={(pending) => canUndo(pending, data?.items.find((row) => row.id === pending.id))}
-          undo={(pending) => run(async () => show({ title: undoneTitle(pending), detail: await undoChange(publicationId, pending.id, pending) }))} />
+          undo={(pending) => run(async () => show(undoneMessage(pending, await undoChange(publicationId, pending.id, pending))))} />
       )}
     </div>
   );

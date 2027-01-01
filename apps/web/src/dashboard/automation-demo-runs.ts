@@ -42,6 +42,7 @@ export function preflight(publicationId: string, id: string): Preflight {
       ? state.automations.filter((item) => item.id !== id && !item.deleted && item.state === "ON" && item.live?.graph.trigger.type === "SIGNUP").map((item) => item.name)
       : [],
     confirmationId: `${id}:${automation.revision}`,
+    insideCanGet: null,
   };
 }
 export function activate(publicationId: string, id: string, input: ActivateInput) {

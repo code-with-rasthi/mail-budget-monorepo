@@ -10,6 +10,7 @@ import {
 } from "@/dashboard/automation-workflow";
 import { waitExample } from "@/dashboard/automation-words";
 import { createTag, preflight, type AutomationDetail, type AutomationOption, type OptionKind } from "@/dashboard/automations-api";
+import { ApiError } from "@/lib/api";
 import { useDashboard } from "@/dashboard/store";
 import { RemoveStep, SidePanel } from "./automation-email-panel";
 import { AutomationNote, Choices, count } from "./automation-shared";
@@ -31,20 +32,22 @@ function OptionField({ kind, label, value, any, onChange, error, more }: {
   /** What else to ask about the chosen one. */
   more?: (option: AutomationOption) => ReactNode;
 }) {
-  const { data, error: loadError, refresh } = useOptions(kind);
+  const { data, error: loadError, reason, refresh } = useOptions(kind);
+  // A Member may not see the paid plans.
+  const closed = reason instanceof ApiError && reason.status === 403;
   const chosen = data?.find((option) => option.id === value);
   const lost = !!value && !!data && !chosen;
   return (
     <>
       <Field label={label} error={lost ? "This one was deleted. Pick another." : chosen?.unusable ? "This form cannot be used. Pick another." : error}>
         <select value={lost ? "" : value ?? ""} disabled={!data} onChange={(event) => onChange(event.target.value || null, data?.find((option) => option.id === event.target.value))}>
-          <option value="" disabled={!any}>{!data ? "Loading…" : any ?? "Choose one"}</option>
+          <option value="" disabled={!any}>{closed ? (value ? "One you cannot see" : any ?? "None") : !data ? "Loading…" : any ?? "Choose one"}</option>
           {data?.map((option) => (
             <option key={option.id} value={option.id} disabled={option.unusable}>{option.name}{option.count !== undefined && kind === "segments" ? `, ${count(option.count)}` : ""}</option>
           ))}
         </select>
       </Field>
-      <SegmentProblem error={loadError} retry={refresh} />
+      {closed ? <p className={css.quiet}>Only an Owner or Admin can choose here.</p> : <SegmentProblem error={loadError} retry={refresh} />}
       {chosen && more?.(chosen)}
     </>
   );
