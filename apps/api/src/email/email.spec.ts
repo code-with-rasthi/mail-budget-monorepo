@@ -1,6 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import {
+  AlreadyExistsException,
+  CreateEmailIdentityCommand,
+  GetEmailIdentityCommand,
+  PutEmailIdentityMailFromAttributesCommand,
+  SESv2Client,
+} from '@aws-sdk/client-sesv2';
+import { describe, expect, it, vi } from 'vitest';
 import { formatFrom, parseFrom } from './newsletters.service.js';
-import { fromSes } from './sender-identities.js';
+import { fromSes, SesIdentities } from './sender-identities.js';
 import { personalize } from './subscriber-mailer.js';
 
 describe('newsletter helpers', () => {
@@ -59,5 +66,55 @@ describe('fromSes', () => {
         DkimAttributes: { Status: 'TEMPORARY_FAILURE' },
       }),
     ).toMatchObject({ verified: false, dkim: 'pending' });
+  });
+});
+
+describe('registering an SES identity', () => {
+  const domain = 'writer.example';
+  const publicationId = 'writer-publication';
+  const alreadyExists = new AlreadyExistsException({
+    $metadata: {},
+    message: 'The identity already exists',
+  });
+
+  function existingIdentity(owner?: string) {
+    const client = new SESv2Client({ region: 'eu-west-1' });
+    const send = vi.spyOn(client, 'send').mockImplementation((command) => {
+      if (command instanceof CreateEmailIdentityCommand)
+        return Promise.reject(alreadyExists);
+      if (command instanceof GetEmailIdentityCommand)
+        return Promise.resolve({
+          VerifiedForSendingStatus: true,
+          DkimAttributes: { Status: 'SUCCESS' },
+          Tags: owner ? [{ Key: 'publinn:publication-id', Value: owner }] : [],
+        });
+      return Promise.resolve({});
+    });
+    return { identities: new SesIdentities('eu-west-1', 'test', client), send };
+  }
+
+  it.each([undefined, 'another-publication'])(
+    'refuses to adopt a verified identity with owner %s',
+    async (owner) => {
+      const { identities, send } = existingIdentity(owner);
+      await expect(identities.create(domain, publicationId)).rejects.toBe(alreadyExists);
+      expect(send.mock.calls.map(([command]) => command.constructor)).toEqual([
+        CreateEmailIdentityCommand,
+        GetEmailIdentityCommand,
+      ]);
+    },
+  );
+
+  it('tags the create request and can retry an identity owned by this publication', async () => {
+    const { identities, send } = existingIdentity(publicationId);
+    await expect(identities.create(domain, publicationId)).resolves.toMatchObject({
+      verified: true,
+    });
+    expect(send).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      input: expect.objectContaining({
+        Tags: [{ Key: 'publinn:publication-id', Value: publicationId }],
+      }),
+    }), expect.anything());
+    expect(send).toHaveBeenNthCalledWith(3, expect.any(PutEmailIdentityMailFromAttributesCommand), expect.anything());
   });
 });

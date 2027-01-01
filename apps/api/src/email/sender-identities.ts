@@ -9,6 +9,8 @@ import {
   type GetEmailIdentityCommandOutput,
 } from '@aws-sdk/client-sesv2';
 
+const PUBLICATION_TAG = 'publinn:publication-id';
+
 /** A writer's sending domain as SES sees it. */
 export interface SenderIdentity {
   /** SES may send From this domain: DKIM is verified. */
@@ -29,7 +31,7 @@ export interface SenderIdentities {
   readonly simulated: boolean;
   /** For the MX record of mail.<domain>: feedback-smtp.<region>.amazonses.com. */
   readonly region: string;
-  create(domain: string): Promise<SenderIdentity>;
+  create(domain: string, publicationId: string): Promise<SenderIdentity>;
   get(domain: string): Promise<SenderIdentity | null>;
   remove(domain: string): Promise<void>;
 }
@@ -43,18 +45,26 @@ export class SesIdentities implements SenderIdentities {
     private readonly client = new SESv2Client({ region }),
   ) {}
 
-  async create(domain: string): Promise<SenderIdentity> {
+  async create(domain: string, publicationId: string): Promise<SenderIdentity> {
+    const options = { abortSignal: AbortSignal.timeout(15_000) };
     try {
       await this.client.send(
         new CreateEmailIdentityCommand({
           EmailIdentity: domain,
           ConfigurationSetName: this.configurationSetName,
           DkimSigningAttributes: { NextSigningKeyLength: 'RSA_2048_BIT' },
+          Tags: [{ Key: PUBLICATION_TAG, Value: publicationId }],
         }),
+        options,
       );
     } catch (err) {
-      // Left over from an earlier attempt (the database write failed): adopt it.
       if (!(err instanceof AlreadyExistsException)) throw err;
+      // A retry can resume only an identity created for this publication.
+      const existing = await this.read(domain, options);
+      if (!existing?.Tags?.some(
+        (tag) => tag.Key === PUBLICATION_TAG && tag.Value === publicationId,
+      ))
+        throw err;
     }
     await this.client.send(
       new PutEmailIdentityMailFromAttributesCommand({
@@ -63,18 +73,23 @@ export class SesIdentities implements SenderIdentities {
         // Until the MX record exists, bounces use SES's own domain instead of failing.
         BehaviorOnMxFailure: 'USE_DEFAULT_VALUE',
       }),
+      options,
     );
-    const identity = await this.get(domain);
+    const identity = await this.read(domain, options);
     if (!identity) throw new Error(`SES lost the identity ${domain}`);
-    return identity;
+    return fromSes(identity);
   }
 
   async get(domain: string): Promise<SenderIdentity | null> {
+    const identity = await this.read(domain);
+    return identity ? fromSes(identity) : null;
+  }
+
+  private async read(domain: string, options?: { abortSignal: AbortSignal }) {
     try {
-      return fromSes(
-        await this.client.send(
-          new GetEmailIdentityCommand({ EmailIdentity: domain }),
-        ),
+      return await this.client.send(
+        new GetEmailIdentityCommand({ EmailIdentity: domain }),
+        options,
       );
     } catch (err) {
       if (err instanceof NotFoundException) return null;

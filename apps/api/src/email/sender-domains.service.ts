@@ -126,31 +126,40 @@ export class SenderDomainsService {
     )
       throw this.taken();
 
-    let identity: SenderIdentity;
-    try {
-      identity = await identities.create(domain);
-    } catch (err) {
-      this.logger.error(`Couldn't register ${domain} with SES: ${String(err)}`);
-      throw this.unreachable();
-    }
+    const address = `${local}@${domain}`;
     try {
       const row = await this.prisma.$transaction(async (tx) => {
+        // Claim the hostname before calling SES. A provider failure rolls back the claim.
         const created = await tx.domain.create({
           data: {
             publicationId,
             hostname: domain,
             purpose: 'SENDING',
-            ...this.state(null, domain, identity, new Date()),
-            lastCheckedAt: new Date(),
+            status: 'PENDING',
+          },
+          select: { id: true },
+        });
+        let identity: SenderIdentity;
+        try {
+          identity = await identities.create(domain, publicationId);
+        } catch (err) {
+          this.logger.error(`Couldn't register ${domain} with SES: ${String(err)}`);
+          throw this.unreachable();
+        }
+        const now = new Date();
+        const updated = await tx.domain.update({
+          where: { id: created.id, publicationId },
+          data: {
+            ...this.state(null, domain, identity, now),
+            lastCheckedAt: now,
           },
           select: SELECT,
         });
-        await this.saveAddress(tx, publicationId, `${local}@${domain}`);
-        return created;
-      });
-      return this.view(row, `${local}@${domain}`);
+        await this.saveAddress(tx, publicationId, address);
+        return updated;
+      }, { timeout: 35_000 });
+      return this.view(row, address);
     } catch (err) {
-      await identities.remove(domain).catch(() => {});
       if (
         err instanceof Prisma.PrismaClientKnownRequestError &&
         err.code === 'P2002'
