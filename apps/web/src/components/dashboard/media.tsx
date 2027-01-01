@@ -3,6 +3,7 @@ import { useState } from "react";
 import Image from "next/image";
 import { useDashboard } from "@/dashboard/store";
 import { formatDate } from "@/dashboard/model";
+import { ResponsiveWebImage } from "../responsive-web-image";
 import { PublicationEditorMediaProvider, useEditorMedia } from "../editor/editor-media";
 import { ImageUploadArea } from "../editor/uploads-panel";
 import { formatImageBytes, useMediaLibrary, type GalleryImage } from "../editor/use-media-library";
@@ -47,7 +48,8 @@ function PublicationMedia() {
     {!!library.items.length && <div className={view === "grid" ? s.mediaGrid : s.assetList}>
       {library.items.map((asset) => <button key={asset.id} type="button" className={s.assetCard}
         onClick={() => setDetail(asset)}>
-        <Image width={1200} height={800} unoptimized src={asset.url} alt="" />
+        <ResponsiveWebImage width={1200} height={800} src={asset.url} alt=""
+          sizes={view === "grid" ? "auto, (max-width: 1000px) 50vw, 33vw" : "auto, 80px"} />
         <span className={s.assetInfo}>
           <strong>{asset.originalFilename || "Uploaded image"}</strong>
           <small>{formatImageBytes(asset.sizeBytes)} · {formatDate(asset.createdAt.slice(0, 10))}</small>

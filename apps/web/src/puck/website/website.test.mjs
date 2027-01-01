@@ -13,6 +13,7 @@ import { dividerPaint } from "../shared/divider.ts";
 import { offeredWebsiteBlocks, WEBSITE_BLOCKS, websiteStyle } from "./model.ts";
 import { articleCardByline } from "./queries.ts";
 import { templateWebImage, websitePhotoLoading } from "../../lib/template-images.ts";
+import { articleCardSizes, responsiveImageSources } from "../../lib/responsive-images.ts";
 import { archivePage as gridArchivePage } from "./archive.ts";
 import { customPaletteColor, resolvePalettePaint } from "../shared/palette.ts";
 import { contrastRatio, hexToHsv, hsvToHex } from "../../components/editor/color-picker-model.ts";
@@ -2740,6 +2741,59 @@ test("a crowded phone header keeps its menu button in reach", () => {
     && rule.nodes.some((node) => node.prop === prop && node.value === value));
   assert.ok(declares('.block:has(> .menu[data-layout="horizontal"])', "min-width", "min-content"));
   assert.ok(declares(".buttonIcon + .buttonLabel", "flex-shrink", "1"));
+});
+
+test("Cloudinary uploads use only the three width limits and preserve the rest of the URL", () => {
+  const base = "https://res.cloudinary.com/demo/image/upload/";
+  // The first path is what the API stores for an upload: mail-budget/<publication id>/<asset id>.
+  for (const path of ["mail-budget/0199c3a2-7b1e-7c40-9d52-3f6a8e21b704/5b0e7c1a-92d4-4f3e-8a67-c1d20f9b3e58", "v123/gallery/my%20photo.jpg?cache=1#photo"]) {
+    const original = base + "f_auto,q_auto/" + path;
+    const variant = (width) => base + `c_limit,w_${width},f_auto,q_auto/` + path;
+    assert.deepEqual(responsiveImageSources(original), {
+      src: variant(1600),
+      srcSet: `${variant(400)} 400w, ${variant(800)} 800w, ${variant(1600)} 1600w`,
+    });
+    assert.equal(templateWebImage(original), original);
+    assert.equal(sharingImageUrl(original), original);
+  }
+
+  const original = base + "f_auto,q_auto/photo";
+  const body = { root: { props: {} }, content: [
+    { type: "BodyImage", props: { id: "photo", src: original, alt: "Sample photo", style: {} } },
+  ] };
+  for (const target of ["web", "email"]) {
+    assert.ok(renderBody(body, target).html.includes(`src="${original}"`));
+  }
+});
+
+test("responsive uploads leave other URLs and existing transformations alone", () => {
+  const base = "https://res.cloudinary.com/demo/image/upload/";
+  for (const src of [
+    base + "c_fill,w_800,f_auto,q_auto/photo",
+    base + "f_auto,q_auto/c_fill,w_800/v123/photo",
+    base + "f_auto,q_auto/t_thumbnail/photo",
+    base + "f_auto,q_auto/%74_thumbnail/photo",
+    base + "f_auto,q_auto/$size_400/w_$size/photo",
+    base + "s--abcd1234--/f_auto,q_auto/photo",
+    base + "f_auto,q_auto/photo?__cld_token__=example",
+    base + "photo",
+    base + "f_auto,q_auto/",
+    "https://res.cloudinary.com.example.test/demo/image/upload/f_auto,q_auto/photo",
+    "https://res.cloudinary.com/demo/video/upload/f_auto,q_auto/photo",
+    "https://res.cloudinary.com/demo/image/fetch/f_auto,q_auto/https://example.test/photo",
+    "https://example.test/demo/image/upload/f_auto,q_auto/photo",
+    "/templates/forma/hero.png",
+    "data:image/png;base64,AAAA",
+  ]) {
+    assert.deepEqual(responsiveImageSources(src), { src });
+  }
+});
+
+test("tall article cards ask for a photo wider than the card", () => {
+  for (const variant of ["image-reveal", "editorial", "overlay"]) assert.match(articleCardSizes(variant), /^\d+px$/);
+  for (const variant of ["standard", "compact", "lead", "archive"]) {
+    assert.match(articleCardSizes(variant), /^auto, /);
+  }
 });
 
 test("the Logoipsum headline and the Aera photos stay clear of what is next to them", () => {
