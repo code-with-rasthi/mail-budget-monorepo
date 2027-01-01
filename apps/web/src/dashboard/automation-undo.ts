@@ -12,6 +12,8 @@ export type PendingUndo = UndoToken & {
   /** What the bar says. */
   title: string;
   detail?: string;
+  /** What stays as it is after the undo. */
+  stays?: string;
 };
 
 /** The API allows 30 seconds. Counted here from its answer, because the clock of this computer can be wrong. */

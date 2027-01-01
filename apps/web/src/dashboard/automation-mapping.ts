@@ -176,6 +176,8 @@ export type ApiPreflight = {
   linkChecks: { url: string | null; syntax: string; internal: string | null; reachability: "unverified" | null }[];
   affectedReaders: { last30Days: number | null; last30DaysNotWelcomed: number | null };
   estimatedMonthly: number | null;
+  /** Only with the intent PUBLISH_CHANGES. */
+  changeScopes?: { UNSENT_AND_NEW: { available: boolean; reason: string | null; impactedCount: number } };
   conflicts: { welcomeEmail: { queuedToCancel: number } | null; otherSignupAutomations: { id: string; name: string }[] };
   confirmationId: string | null;
 };
@@ -184,7 +186,7 @@ export const whyPaused = ({ capabilities }: Pick<ApiCatalog, "capabilities">) =>
   capabilities.admissionEnabled && capabilities.dispatchEnabled ? null
     : "Automations are paused at Publinn right now. Readers would not get these emails, so you cannot turn this on yet.";
 export const toPreflight = (check: ApiPreflight, blocked: string | null): Preflight => ({
-  issues: check.issues, warnings: check.warnings.map(({ message }) => message), blocked, emails: check.emailCount,
+  issues: check.issues, warnings: check.warnings, blocked, emails: check.emailCount,
   // The API does not open links, so none of them is known to work.
   links: 0, uncheckedLinks: check.linkChecks.filter(({ reachability }) => reachability === "unverified").length,
   affectedReaders: {
@@ -193,6 +195,7 @@ export const toPreflight = (check: ApiPreflight, blocked: string | null): Prefli
   welcomeEmailOn: !!check.conflicts.welcomeEmail, welcomeEmailsWaiting: check.conflicts.welcomeEmail?.queuedToCancel ?? 0,
   otherSignupAutomations: check.conflicts.otherSignupAutomations.map(({ name }) => name),
   confirmationId: check.ready ? check.confirmationId : null,
+  insideCanGet: check.changeScopes?.UNSENT_AND_NEW.available ? check.changeScopes.UNSENT_AND_NEW.impactedCount : null,
 });
 
 export type ApiTest = {

@@ -6,8 +6,10 @@ import { useDashboard } from "@/dashboard/store";
 import { Toast } from "./ui";
 
 /** What the message says after an undo worked. */
-export const undoneTitle = ({ kind, name }: PendingUndo) =>
-  kind === "deleted" ? `${name} is back` : kind === "off" ? `${name} is on again` : "Your change is undone";
+export const undoneMessage = ({ kind, name, stays }: PendingUndo, words: string) => ({
+  title: kind === "deleted" ? `${name} is back` : kind === "off" ? `${name} is on again` : "Your change is undone",
+  detail: stays ? `${words} ${stays}` : words,
+});
 
 /** Stays until the time is up, also on another page. `valid` hides it when something else was changed since. */
 export function UndoBar({ valid, undo }: { valid: (pending: PendingUndo) => boolean; undo: (pending: PendingUndo) => void }) {

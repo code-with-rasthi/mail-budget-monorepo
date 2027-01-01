@@ -1,6 +1,6 @@
 # Automations
 
-Emails that send themselves when a reader does something. The screens and the API are both built. Making, changing, testing, turning on and turning off automations is connected. Publishing changes, results and readers are not connected yet, so the screens stay hidden from everyone.
+Emails that send themselves when a reader does something. The screens and the API are both built. Making, changing, testing, turning on, turning off, publishing changes and deleting is connected. Results and readers are not connected yet, so the screens stay hidden from everyone.
 
 ## Turning the screens on
 
@@ -22,6 +22,7 @@ Open **Automations** under **Email** in the menu. People need the `publication.u
 | `automation-live.ts` | The calls to the API |
 | `automation-mapping.ts` | What the API answers, and how that becomes what the screens show |
 | `automation-requests.ts` | One `Idempotency-Key` for each click, sent again when the API is busy or the answer got lost |
+| `automation-undo.ts` | The last change that can be undone, kept in memory |
 | `automation-last-test.ts` | The id of the last test of each automation, kept in the browser |
 | `automation-demo.ts`, `automation-demo-runs.ts`, `automation-demo-seed.ts` | The sample answers |
 | `automation-workflow.ts` | The steps of an automation in the API's shape, and the rules for changing them |
@@ -34,12 +35,14 @@ The screens are in `apps/web/src/components/dashboard`, in the files that start 
 
 | Connected | Not connected yet |
 | --- | --- |
-| List and its totals, make, rename, copy | Delete, and its undo |
+| List and its totals, make, rename, copy, delete | |
+| Publish changes to one that is on | |
+| Undo after turning off, deleting and publishing | |
 | Which goals and starts can be picked now | |
 | Check before turning on, turn on, turn off and its undo | |
 | "Try it on me" test emails and their progress | |
 | Steps: add, change, remove, undo a removal | |
-| Choices of forms, segments, plans, tags and links | Publish changes to one that is on |
+| Choices of forms, segments, plans, tags and links | |
 | Emails: open, change, copy a sent or ready-made one | Results, "needs attention", readers inside, adding readers |
 | | The confirmation page for the form start |
 
@@ -70,8 +73,21 @@ To connect the next one: write its call in `automation-live.ts`, use it in `auto
 - The check does not open links. The window says how many were not checked and never says they work.
 - The older welcome email is only asked about when it is on too. `REPLACE` turns it off, `BOTH` keeps it on. Turning the automation off later does not turn the older one back on.
 - With earlier readers the API can answer 202. The window then follows the progress until they are all added.
-- Undo after turning off works for 30 seconds, and only with the `revision` of that same answer.
-- Changes made while it is on do not reach readers yet. Publishing them is not connected, so the screen says to turn it off and on again.
+
+## Publishing changes
+
+- Changes to one that is on reach readers only after "Save changes". That checks with the intent `PUBLISH_CHANGES` and sends `POST /:id/changes`.
+- New readers always get the change. Readers inside can get it only when nothing but the content of emails changed (`changeScopes.UNSENT_AND_NEW`), and only for emails they have not had yet. Otherwise the window says that they keep the older version.
+- The API does not send the live steps or emails, so the window does not say what was changed.
+- Undoing it also puts the steps and emails on the screen back to the older version.
+
+## Undo
+
+- Turning off, deleting and publishing can be undone for 30 seconds, only by the same person, and only with the token and `revision` of that same answer.
+- The API gives the token once, so `automation-undo.ts` keeps it in memory. The bar stays on the list and in every automation, also on "Automation not found" after a delete. Reloading the page loses it.
+- Every other change ends the undo, even a new name. `canUndo` compares the revision, and the bar is hidden while something is being saved.
+- When a published change turned the older welcome email off, the undo does not turn it on again. The message says so.
+- `undoWords` writes what came back and what did not. The API's `summary` is not shown.
 
 ## Where the API and the screens differ
 
@@ -79,5 +95,10 @@ To connect the next one: write its call in `automation-live.ts`, use it in `auto
 - "Stop emailing them" at the end of "Win back quiet readers" is only in the samples. In the API the automation just ends, and the reader stays subscribed.
 - The API has three ready-made emails, the screens have one for each start. "Use the ready-made one" saves the screens' text without a photo. Its button has no link yet, which the API asks for before it can be turned on.
 - The API gives sent emails without a picture or an open rate, so these are left out.
-- `GET /:id` tells that there is a live version, but not its steps or emails. The words for "You changed …" need another source before publishing changes is connected.
-- A member may not see the paid plans. The steps then say "a paid plan" without its name.
+- `GET /:id` tells that there is a live version, but not its steps or emails.
+- A Member may not see the paid plans. The steps then say "a paid plan" without its name, and the choice of one plan is closed.
+
+## Small wishes for the API
+
+- `too_many_tests` tells people to send the test to themselves. That does not help someone whose own address is not confirmed yet, because it counts as somebody else's.
+- `summary` after an undo is written for developers. The screens have their own words.

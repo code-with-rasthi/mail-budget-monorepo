@@ -12,7 +12,7 @@ import { findStarter, startChoices, type StarterKey } from "./automation-starter
 import { blankGraph, emailSteps, type EmailWords, type WorkflowGraph, type WorkflowIssue, type WorkflowTrigger } from "./automation-workflow.ts";
 import type { Names } from "./automation-words.ts";
 import type {
-  ActivateInput, AutomationDetail, AutomationEmail, AutomationOption, AutomationRow, AutomationVersion, DrainMode, EmailSource, OptionKind, TestInput, UndoToken,
+  ActivateInput, AutomationDetail, AutomationEmail, AutomationOption, AutomationRow, AutomationVersion, DrainMode, EmailSource, OptionKind, PublishInput, TestInput, UndoToken,
 } from "./automations-api";
 
 const base = (publicationId: string) => `/publications/${encodeURIComponent(publicationId)}/automations`;
@@ -114,9 +114,9 @@ export async function copyEmail(
 }
 
 type Saved = Pick<AutomationDetail, "id" | "revision">;
-export async function preflight(publicationId: string, { id, revision }: Saved) {
+export async function preflight(publicationId: string, { id, revision }: Saved, intent: "ACTIVATE" | "PUBLISH_CHANGES" = "ACTIVATE") {
   const [check, all] = await Promise.all([
-    api<ApiPreflight>(one(publicationId, id) + "/preflight", { method: "POST", body: { expectedRevision: revision, intent: "ACTIVATE" } }),
+    api<ApiPreflight>(one(publicationId, id) + "/preflight", { method: "POST", body: { expectedRevision: revision, intent } }),
     catalog(publicationId),
   ]);
   return toPreflight(check, whyPaused(all));
@@ -130,9 +130,16 @@ export async function activate(publicationId: string, automation: AutomationDeta
   });
   return { ...(await complete(publicationId, answer, automation)), adding: answer.batchId ?? undefined };
 }
+/** Gives readers what was changed while it was on. */
+export async function publishChanges(publicationId: string, automation: AutomationDetail, { expectedRevision, confirmationId, readers, welcomePolicy }: PublishInput) {
+  const answer = await command<ApiAutomation & { undo: { token: string } }>(one(publicationId, automation.id) + "/changes", {
+    expectedRevision, confirmationId, scope: readers === "EVERYONE" ? "UNSENT_AND_NEW" : "NEW_ONLY", ...(welcomePolicy && { welcomePolicy }),
+  });
+  return { ...(await complete(publicationId, answer, automation)), undo: { token: answer.undo.token, revision: answer.revision } };
+}
 /** Something changed after the check, so it has to be done again. */
 export const needsNewCheck = (problem: unknown) =>
-  problem instanceof ApiError && ["preflight_stale", "confirmation_not_found", "version_conflict", "automation_not_ready"].includes(problem.code);
+  problem instanceof ApiError && ["preflight_stale", "confirmation_not_found", "version_conflict", "automation_not_ready", "scope_not_allowed"].includes(problem.code);
 export const operation = async (publicationId: string, id: string, operationId: string) =>
   toOperation(await api<ApiOperation>(`${one(publicationId, id)}/operations/${encodeURIComponent(operationId)}`));
 

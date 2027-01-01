@@ -49,7 +49,7 @@ export type AutomationDetail = AutomationRow & AutomationVersion & {
   names: Names;
   /** How many readers were inside when it was turned off, only on that answer. */
   wasInside?: number;
-  /** Right after turning it off: the only way to undo that, for 30 seconds. */
+  /** Right after turning it off or publishing a change: the only way to undo that, for 30 seconds. */
   undo?: UndoToken;
   /** Right after turning it on: earlier readers are still being added. */
   adding?: string;
@@ -80,7 +80,7 @@ export type EmailVariant = "FULL" | "OPENING";
 export type EmailSource = { type: "SENT_EMAIL"; id: string; variant?: EmailVariant } | { type: "TEMPLATE"; id: string } | { type: "STARTER"; id: string };
 export type Preflight = {
   issues: WorkflowIssue[];
-  warnings: string[];
+  warnings: WorkflowIssue[];
   /** Why nothing can be turned on now, whatever is in the automation. */
   blocked: string | null;
   emails: number;
@@ -96,6 +96,8 @@ export type Preflight = {
   otherSignupAutomations: string[];
   /** Null as long as something has to be fixed. */
   confirmationId: string | null;
+  /** Of a change: how many readers inside can still get it. Null when it is only for new readers. */
+  insideCanGet: number | null;
 };
 export type ActivateInput = {
   expectedRevision: number;
@@ -103,6 +105,7 @@ export type ActivateInput = {
   audience: "FUTURE" | "INCLUDE_LAST_30_DAYS";
   welcomePolicy: "REPLACE" | "BOTH" | null;
 };
+export type PublishInput = Pick<ActivateInput, "expectedRevision" | "confirmationId" | "welcomePolicy"> & { readers: "EVERYONE" | "NEW_READERS" };
 export type TestInput = { to: string[]; timing: "NOW" | "REAL_WAITS" };
 export type TestMessage = {
   stepId: string;
@@ -217,11 +220,20 @@ export const getTest = async (publicationId: string, id: string, testId: string)
 /** The samples only count what would go out. */
 export const sendSampleTest = (publicationId: string, id: string, input: TestInput) =>
   sample(() => runs.sendTest(publicationId, id, input));
-/** Not connected yet: POST /:id/preflight with the intent PUBLISH_CHANGES, then POST /:id/changes */
-export const publishChanges = (publicationId: string, id: string, expectedRevision: number, readers: "EVERYONE" | "NEW_READERS") =>
+/** POST /:id/preflight with the intent PUBLISH_CHANGES. */
+export const checkChanges = async (publicationId: string, automation: AutomationDetail): Promise<Preflight> => {
+  if (!automationsConnected) throw notReady();
+  return live.preflight(publicationId, automation, "PUBLISH_CHANGES");
+};
+/** POST /:id/changes. The answer has the token to undo it. */
+export const publishChanges = async (publicationId: string, automation: AutomationDetail, input: PublishInput): Promise<AutomationDetail> => {
+  if (!automationsConnected) throw notReady();
+  return live.publishChanges(publicationId, automation, input);
+};
+/** The samples publish without a check. */
+export const publishSample = (publicationId: string, id: string, expectedRevision: number, readers: "EVERYONE" | "NEW_READERS") =>
   sample(() => runs.publishChanges(publicationId, id, expectedRevision, readers));
-/** Not connected yet: POST /:id/undo */
-export const undoPublish = (publicationId: string, id: string) => sample(() => runs.undoPublish(publicationId, id));
+export const undoSamplePublish = (publicationId: string, id: string) => sample(() => runs.undoPublish(publicationId, id));
 /** POST /:id/turn-off */
 export const turnOff = async (publicationId: string, automation: AutomationDetail, readers: DrainMode): Promise<AutomationDetail> =>
   automationsConnected ? live.turnOff(publicationId, automation, readers) : runs.turnOff(publicationId, automation.id, readers);

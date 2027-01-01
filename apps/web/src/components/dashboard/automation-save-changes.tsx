@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { describeChanges, joinWords } from "@/dashboard/automation-words";
 import type { WorkflowIssue } from "@/dashboard/automation-workflow";
-import { preflight, publishChanges, undoPublish, type AutomationDetail } from "@/dashboard/automations-api";
+import { preflight, publishSample, undoSamplePublish, type AutomationDetail } from "@/dashboard/automations-api";
 import { useDashboard } from "@/dashboard/store";
 import { AutomationDialog, Choices, count } from "./automation-shared";
 import type { ChangeAutomation } from "./automation-state";
@@ -11,7 +11,7 @@ import { errorMessage, SegmentProblem } from "./segment-shared";
 import { Button, type ToastMessage } from "./ui";
 import css from "./automations.module.css";
 
-/** Gives readers what was changed while it was on. */
+/** The samples only. PublishDialog is for the API. */
 export function SaveChangesDialog({ automation, change, problems, close, show, undone }: {
   automation: AutomationDetail;
   change: ChangeAutomation;
@@ -34,14 +34,14 @@ export function SaveChangesDialog({ automation, change, problems, close, show, u
     try {
       const { issues } = await preflight(publication.id, automation);
       if (issues.length) return problems(issues);
-      await change((current) => publishChanges(publication.id, current.id, current.revision, readers), true);
+      await change((current) => publishSample(publication.id, current.id, current.revision, readers), true);
       close();
       show({
         title: "Change saved",
         detail: !inside ? "All new readers get it." : readers === "EVERYONE" ? "New readers and everyone still inside get it." : "Only new readers get it. " + older,
         action: {
           label: "Undo",
-          onClick: () => void change((current) => undoPublish(publication.id, current.id)).then(
+          onClick: () => void change((current) => undoSamplePublish(publication.id, current.id)).then(
             () => {
               undone();
               show({ title: "Your change is undone", detail: "Readers get the older version again." });

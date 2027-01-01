@@ -2,7 +2,7 @@ import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { api, ApiError } from "../lib/api.ts";
 import * as live from "./automation-live.ts";
-import { toApiGraph, toPreflight, toTest, whyPaused, withNewestEmails } from "./automation-mapping.ts";
+import { toApiGraph, toPreflight, toTest, undoWords, whyPaused, withNewestEmails } from "./automation-mapping.ts";
 import { command, isGone, isVersionConflict } from "./automation-requests.ts";
 import { findStarter } from "./automation-starters.ts";
 import { canUndo, keepUndo, pendingUndo, watchUndo } from "./automation-undo.ts";
@@ -189,7 +189,7 @@ test("the check never says that a link works, and keeps what is not known empty"
   assert.equal(result.links, 0);
   assert.equal(result.uncheckedLinks, 1);
   assert.deepEqual(result.affectedReaders, { future: null, last30Days: 40, notWelcomed: 12 });
-  assert.deepEqual([result.welcomeEmailOn, result.welcomeEmailsWaiting, result.otherSignupAutomations, result.warnings], [true, 2, ["Other"], ["Paid content"]]);
+  assert.deepEqual([result.welcomeEmailOn, result.welcomeEmailsWaiting, result.otherSignupAutomations, result.warnings[0].message], [true, 2, ["Other"], "Paid content"]);
   assert.equal(toPreflight(check({ ready: false }), null).confirmationId, null);
 });
 
@@ -299,4 +299,27 @@ test("another change, or the time, ends the undo", async () => {
   await new Promise((resolve) => { setTimeout(resolve, 20); });
   assert.deepEqual([pendingUndo(), told], [null, 2]);
   stop();
+});
+
+test("a change of an automation that is on is checked, published and undone", async () => {
+  const automation = await open();
+  const check = (scope) => ({
+    ready: true, issues: [], warnings: [], emailCount: 2, linkChecks: [], affectedReaders: { last30Days: null, last30DaysNotWelcomed: null }, estimatedMonthly: null,
+    conflicts: { welcomeEmail: null, otherSignupAutomations: [] }, confirmationId: "c1", changeScopes: { UNSENT_AND_NEW: scope },
+  });
+  assert.equal(toPreflight(check({ available: true, reason: null, impactedCount: 3 }), null).insideCanGet, 3);
+  assert.equal(toPreflight(check({ available: false, reason: "structure_changed", impactedCount: 0 }), null).insideCanGet, null);
+  answers = [(path) => [200, path === "/catalog" ? { capabilities: { admissionEnabled: true, dispatchEnabled: true } } : check({ available: true, reason: null, impactedCount: 3 })]];
+  await live.preflight("pub", automation, "PUBLISH_CHANGES");
+  assert.deepEqual(calls.find(({ method }) => method === "POST").body, { expectedRevision: 5, intent: "PUBLISH_CHANGES" });
+  calls = [];
+  answers = [[200, { ...answer({ state: "ON", revision: 6, hasUnpublishedChanges: false }), undo: { token: "t0k" } }]];
+  const input = { expectedRevision: 5, confirmationId: "c1", welcomePolicy: null };
+  const published = await live.publishChanges("pub", automation, { ...input, readers: "EVERYONE" });
+  assert.deepEqual(calls[0].body, { expectedRevision: 5, confirmationId: "c1", scope: "UNSENT_AND_NEW" });
+  assert.deepEqual(published.undo, { token: "t0k", revision: 6 });
+  await live.publishChanges("pub", automation, { ...input, readers: "NEW_READERS", welcomePolicy: "BOTH" });
+  assert.deepEqual(calls[1].body, { expectedRevision: 5, confirmationId: "c1", scope: "NEW_ONLY", welcomePolicy: "BOTH" });
+  assert.match(undoWords({ undoneOperation: "PUBLISH_CHANGES" , restored: {}, notRestored: {} }), /before your change/);
+  assert.ok(live.needsNewCheck(new ApiError(409, "scope_not_allowed", "New readers only")));
 });
