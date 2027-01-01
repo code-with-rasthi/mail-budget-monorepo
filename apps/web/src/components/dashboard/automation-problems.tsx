@@ -4,10 +4,13 @@ import Link from "next/link";
 import { useState } from "react";
 import { findIssues, issueText } from "@/dashboard/automation-words";
 import { findStep, plural, type WorkflowGraph, type WorkflowIssue } from "@/dashboard/automation-workflow";
-import { activate, preflight, saveDraft, type AttentionItem, type AutomationDetail } from "@/dashboard/automations-api";
+import { needsNormalTurnOn, turnOnIssues } from "@/dashboard/automation-live";
+import { isVersionConflict } from "@/dashboard/automation-requests";
+import { activate, getAutomation, preflight, repairForm, saveDraft, type AttentionItem, type AutomationDetail } from "@/dashboard/automations-api";
 import { useDashboard } from "@/dashboard/store";
-import { AutomationDialog, Choices, count } from "./automation-shared";
+import { AutomationDialog, AutomationNote, Choices, count } from "./automation-shared";
 import { useOptions, type ChangeAutomation } from "./automation-state";
+import { FormStart, type FormTrigger } from "./automation-step-panels";
 import { afterTurningOff } from "./automation-turn-off";
 import { Icon } from "./icon";
 import { errorMessage, SegmentProblem } from "./segment-shared";
@@ -57,7 +60,13 @@ export function Problems({ graph, before, issues, open }: { graph: WorkflowGraph
 }
 
 /** What stops readers, or why it turned itself off. The words come from the API. */
-export function Attention({ items, seeReaders }: { items: AttentionItem[]; seeReaders?: () => void }) {
+export function Attention({ items, canRepair, pickForm, seeReaders }: {
+  items: AttentionItem[];
+  canRepair?: boolean;
+  /** Opens the form window, or the start when there are other changes too. */
+  pickForm: () => void;
+  seeReaders?: () => void;
+}) {
   const off = items.some(({ kind }) => kind === "OFF");
   return (
     <section className={css.banner} data-tone={off ? "red" : "yellow"}>
@@ -67,11 +76,12 @@ export function Attention({ items, seeReaders }: { items: AttentionItem[]; seeRe
         <ul className={css.problems}>
           {items.map(({ kind, code, count: readers, summary, action }) => (
             <li key={kind + code}>
-              {summary} {action}{readers !== null && ` (${plural(readers, "reader")}${kind === "FAILURE" ? " in the last 30 days" : ""})`}
+              {summary} {kind === "OFF" && !canRepair ? "You have other changes too, so pick the form in the start. Then turn it on." : action}{readers !== null && ` (${plural(readers, "reader")}${kind === "FAILURE" ? " in the last 30 days" : ""})`}
             </li>
           ))}
         </ul>
       </div>
+      {off && <Button variant="primary" onClick={pickForm}>{canRepair ? "Repair form" : "Pick the form"}</Button>}
       {seeReaders && items.some(({ kind }) => kind === "HOLD") && <Button onClick={seeReaders}>See readers inside</Button>}
     </section>
   );
@@ -141,6 +151,56 @@ export function PickFormDialog({ change, close, done, problems }: {
       <div className={css.dialogActions}>
         <Button onClick={close}>Cancel</Button>
         <Button variant="primary" disabled={busy || !formId} onClick={() => void use()}>{busy ? "Turning on…" : "Use it and turn on"}</Button>
+      </div>
+    </AutomationDialog>
+  );
+}
+
+/** Turns it on again with a form that works. Nothing else may have changed. */
+export function RepairFormDialog({ automation, change, close, done, problems, pickInStart }: {
+  automation: AutomationDetail;
+  change: ChangeAutomation;
+  close: () => void;
+  done: () => void;
+  problems: (issues: WorkflowIssue[]) => void;
+  pickInStart: () => void;
+}) {
+  const { publication } = useDashboard();
+  const { trigger: before } = automation.graph;
+  const name = before.type === "FORM_SUBMITTED" && before.formId ? automation.names[before.formId] : undefined;
+  const [{ formId, emailFieldId, consentFieldId }, setTrigger] = useState<FormTrigger>({ type: "FORM_SUBMITTED", formId: null });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function use() {
+    if (!formId || !emailFieldId || !consentFieldId) return;
+    setBusy(true);
+    setError("");
+    try {
+      await change((current) => repairForm(publication.id, current, { formId, emailFieldId, consentFieldId }), true);
+      done();
+    } catch (problem) {
+      const issues = turnOnIssues(problem);
+      if (issues.length) return problems(issues);
+      if (needsNormalTurnOn(problem)) {
+        // What is open here is older than what the API has.
+        await change((current) => getAutomation(publication.id, current.id), true).catch(() => {});
+        return pickInStart();
+      }
+      // The page behind this window says it, with a button to load the newest version.
+      if (isVersionConflict(problem)) return close();
+      setError(errorMessage(problem));
+      setBusy(false);
+    }
+  }
+  return (
+    <AutomationDialog title="Repair form" detail={name ? `It started with the form “${name}”. Pick the form to use from now on.` : "Pick the form to use from now on."} close={close}>
+      <FormStart trigger={{ type: "FORM_SUBMITTED", formId, emailFieldId, consentFieldId }} onChange={setTrigger} />
+      <AutomationNote tone="yellow">This turns it on again right away, and you cannot undo it. Answers from while it was off do not start anything.</AutomationNote>
+      <SegmentProblem error={error} />
+      <div className={css.dialogActions}>
+        <Button onClick={close}>Cancel</Button>
+        <Button variant="primary" disabled={busy || !formId || !emailFieldId || !consentFieldId} onClick={() => void use()}>{busy ? "Turning on…" : "Use it and turn on"}</Button>
       </div>
     </AutomationDialog>
   );

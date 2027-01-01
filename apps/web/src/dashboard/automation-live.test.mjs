@@ -34,7 +34,7 @@ const graph = {
 };
 const answer = (over = {}) => ({
   id: "a1", name: "Welcome", state: "DRAFT", revision: 5, hasUnpublishedChanges: true, offReason: null, lastForm: null, drainMode: null,
-  firstActivatedAt: null, graph: toApiGraph(graph), emails: [], metrics: { inside: null, completed: null }, ...over,
+  firstActivatedAt: null, graph: toApiGraph(graph), emails: [], metrics: { inside: null, completed: null }, allowedCommands: [], ...over,
 });
 const open = async () => {
   answers = [(path) => [200, path.includes("/emails/email_1") ? email("email_1", "r1") : path.includes("/emails/email_2") ? email("email_2", "r2") : answer()]];
@@ -403,4 +403,37 @@ test("what readers start with now is not the change that is being made", async (
   assert.equal((await live.get("pub", "a1")).trigger.type, "PAYMENT_PROBLEM");
   answers = [[200, answer({ ...empty, state: "OFF" })]];
   assert.equal((await live.get("pub", "a1")).trigger.type, "SIGNUP");
+});
+
+test("a form is repaired with its two fields, and only when nothing else changed", async () => {
+  const off = (over) => answer({ state: "OFF", hasUnpublishedChanges: false, offReason: "form_removed", allowedCommands: ["REPAIR_FORM"], graph: { ...toApiGraph(graph), steps: [], first: null }, ...over });
+  answers = [[200, off()]];
+  const automation = await live.get("pub", "a1");
+  assert.equal(automation.canRepairForm, true);
+  assert.equal(automation.offReason, "form_deleted");
+  answers = [[200, off({ offReason: "form_fields_changed", allowedCommands: [] })]];
+  const changed = await live.get("pub", "a1");
+  assert.deepEqual([changed.offReason, changed.canRepairForm], ["form_changed", false]);
+
+  calls = [];
+  const on = { capabilities: { admissionEnabled: true, dispatchEnabled: true } };
+  answers = [(path) => [200, path.endsWith("/catalog") ? on : answer({ state: "ON", revision: 6, graph: off().graph })]];
+  const repaired = await live.repairForm("pub", automation, { formId: "f2", emailFieldId: "e", consentFieldId: "c" });
+  assert.deepEqual([repaired.state, repaired.revision, repaired.canRepairForm], ["ON", 6, false]);
+  const sent = calls.find(({ path }) => path.endsWith("/repair-form"));
+  assert.deepEqual(sent.body, { expectedRevision: 5, formId: "f2", emailFieldId: "e", consentFieldId: "c" });
+  assert.ok(sent.headers["Idempotency-Key"]);
+
+  calls = [];
+  answers = [[200, { capabilities: { admissionEnabled: false, dispatchEnabled: true } }]];
+  await assert.rejects(live.repairForm("pub", automation, { formId: "f2", emailFieldId: "e", consentFieldId: "c" }));
+  assert.equal(calls.length, 1);
+});
+
+test("a refused repair leads to the start, or to what has to be fixed", () => {
+  const issue = { code: "x", stepId: null, path: "trigger.formId", message: "M" };
+  assert.ok(live.needsNormalTurnOn(new ApiError(409, "unpublished_changes", "")));
+  assert.ok(!live.needsNormalTurnOn(new ApiError(404, "form_not_found", "")));
+  assert.deepEqual(live.turnOnIssues(new ApiError(422, "automation_not_ready", "", [], undefined, { issues: [issue] })), [issue]);
+  assert.deepEqual(live.turnOnIssues(new ApiError(404, "form_not_found", "")), []);
 });

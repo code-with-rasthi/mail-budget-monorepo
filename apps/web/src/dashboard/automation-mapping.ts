@@ -39,6 +39,7 @@ export type ApiAutomation = ApiBase & {
   emails: (EmailWords & { stepId: string; emailRevisionId: string })[];
   metrics: { inside: number | null; completed: number | null };
   attention: { items: AttentionItem[] } | null;
+  allowedCommands: string[];
   liveVersion: { trigger: WorkflowTrigger } | null;
 };
 /** `revision` is the automation's. The design is null for a step without content. */
@@ -63,11 +64,14 @@ export type ApiOptions = {
   tracked_links: { url: string };
 };
 
-/** The API's reasons for "its form is gone". Others are shown as a plain "off". */
-const lostForm = ["form_removed", "form_page_deleted"];
+/** The API's reasons for turning one off by itself. Others are shown as a plain "off". */
+const offReasons: Record<string, AutomationRow["offReason"]> = {
+  form_removed: "form_deleted", form_page_deleted: "form_deleted",
+  form_fields_changed: "form_changed", form_onboarding_not_allowed: "form_changed", form_unavailable: "form_changed",
+};
 const base = ({ id, name, state, revision, hasUnpublishedChanges, offReason, drainMode, firstActivatedAt }: ApiBase) => ({
   id, name, state, revision, hasUnpublishedChanges, drainMode, firstActivatedAt,
-  offReason: offReason && lostForm.includes(offReason) ? "form_deleted" as const : null,
+  offReason: offReasons[offReason ?? ""] ?? null,
 });
 
 export const toRow = (row: ApiAutomationRow): AutomationRow => ({
@@ -94,13 +98,13 @@ export const toDetail = (answer: ApiAutomation, emails: Record<string, Automatio
   // An automation by itself has no open rate. That is in its results.
   metrics: { inside: answer.metrics.inside, completed: answer.metrics.completed, openRate: null },
   // The API tells that there is a live version, but not its steps or emails.
-  live: null, drainsUntil: null, attention: answer.attention?.items,
+  live: null, drainsUntil: null, attention: answer.attention?.items, canRepairForm: answer.allowedCommands.includes("REPAIR_FORM"),
 });
 
 /** The step points to the email that was just saved. The older one would come back with the next save of the steps. */
 export function withSavedEmail(automation: AutomationDetail, saved: AutomationEmail, revision: number): AutomationDetail {
   return {
-    ...automation, revision, hasUnpublishedChanges: true,
+    ...automation, revision, hasUnpublishedChanges: true, canRepairForm: false,
     emails: { ...automation.emails, [saved.stepId]: saved },
     graph: {
       ...automation.graph,

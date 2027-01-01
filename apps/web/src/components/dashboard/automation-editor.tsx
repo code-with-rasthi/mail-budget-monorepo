@@ -25,7 +25,7 @@ import { Readers } from "./automation-readers";
 import { Results } from "./automation-results";
 import { SaveChangesDialog } from "./automation-save-changes";
 import { AutomationDialog, automationPath, automationsPath, useToast, type AutomationView } from "./automation-shared";
-import { Attention, lostForm, OffBanner, openIssues, PickFormDialog, Problems } from "./automation-problems";
+import { Attention, lostForm, OffBanner, openIssues, PickFormDialog, Problems, RepairFormDialog } from "./automation-problems";
 import { useAutomationEdits, type ChangeAutomation } from "./automation-state";
 import { CheckPanel, StartPanel, TagPanel, WaitPanel } from "./automation-step-panels";
 import { TryDialog } from "./automation-try";
@@ -96,6 +96,11 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
   const go = (next: AutomationView) => router.push(automationPath(automation.id, next));
   const unpublished = power === "ON" && automation.hasUnpublishedChanges;
   const [badge, state] = states[automation.state];
+  function pickInStart() {
+    close();
+    open("start", true);
+    if (view !== "steps") go("steps");
+  }
   /** Of this automation, or of another one that was just turned off or deleted. */
   function undoLast(pending: PendingUndo) {
     const told = (words: string) => {
@@ -121,7 +126,7 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
           {view === "steps" && emailSteps(graph).length > 0 && <Button onClick={() => setDialog("try")}>Try it on me</Button>}
           {unpublished && <Button variant="primary" onClick={() => setDialog("save")}>Save changes</Button>}
           {power === "ON" ? (!unpublished || view !== "steps" || automationsConnected) && <Button onClick={() => setDialog("turn off")}>Turn off</Button>
-            : <Button variant="primary" disabled={!graph.first} onClick={() => setDialog(lostForm(automation) ? "form" : "turn on")}>Turn on</Button>}
+            : <Button variant="primary" disabled={!graph.first} onClick={() => setDialog(lostForm(automation) || automation.canRepairForm ? "form" : "turn on")}>Turn on</Button>}
         </div>
       </header>
       {conflict ? (
@@ -135,7 +140,7 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
         </section>
       ) : <SegmentProblem error={error} />}
       {power === "OFF" && <OffBanner automation={automation} pickForm={() => setDialog("form")} />}
-      {!!automation.attention?.length && <Attention items={automation.attention} seeReaders={view === "readers" ? undefined : () => go("readers")} />}
+      {!!automation.attention?.length && <Attention items={automation.attention} canRepair={automation.canRepairForm} pickForm={automation.canRepairForm ? () => setDialog("form") : pickInStart} seeReaders={view === "readers" ? undefined : () => go("readers")} />}
       {ran && <Tabs label="Parts of this automation" items={tabs} value={view} onChange={(next) => go(next as AutomationView)} />}
       {view === "steps" && (power !== "ON" || unpublished || found?.testing) && issues.length > 0 && <Problems graph={graph} before={found?.testing ? "before you test it" : power === "ON" ? "before you save your change" : "before you turn it on"} issues={issues} open={(stepId) => open(stepId, true)} />}
       {view === "results" && <Results automation={automation} changeEmail={(stepId) => { open(stepId, true); go("steps"); }} />}
@@ -161,7 +166,11 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
           // The fields start again, from the older words.
           undone={() => open(opening.step, false)} />
       )}
-      {dialog === "form" && (
+      {dialog === "form" && automationsConnected && (
+        <RepairFormDialog automation={automation} change={change} close={close} problems={showProblems} done={() => { setFound(null); setDialog("is on"); }}
+          pickInStart={() => { pickInStart(); show({ title: "Pick the form here", detail: "Something else changed too. Pick the form in the start, then turn it on." }); }} />
+      )}
+      {dialog === "form" && !automationsConnected && (
         <PickFormDialog change={change} close={close} problems={showProblems} done={() => { setFound(null); setDialog("is on"); }} />
       )}
       {dialog === "is on" && <IsOnDialog automation={automation} close={close} />}

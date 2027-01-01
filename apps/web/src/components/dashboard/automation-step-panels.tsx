@@ -43,7 +43,7 @@ function OptionField({ kind, label, value, any, onChange, error, more }: {
         <select value={lost ? "" : value ?? ""} disabled={!data} onChange={(event) => onChange(event.target.value || null, data?.find((option) => option.id === event.target.value))}>
           <option value="" disabled={!any}>{closed ? (value ? "One you cannot see" : any ?? "None") : !data ? "Loading…" : any ?? "Choose one"}</option>
           {data?.map((option) => (
-            <option key={option.id} value={option.id} disabled={option.unusable}>{option.name}{option.count !== undefined && kind === "segments" ? `, ${count(option.count)}` : ""}</option>
+            <option key={option.id} value={option.id} disabled={option.unusable}>{option.name}{option.unusable && ", cannot be used"}{option.count !== undefined && kind === "segments" ? `, ${count(option.count)}` : ""}</option>
           ))}
         </select>
       </Field>
@@ -53,12 +53,12 @@ function OptionField({ kind, label, value, any, onChange, error, more }: {
   );
 }
 
-type FormTrigger = Extract<WorkflowTrigger, { type: "FORM_SUBMITTED" }>;
+export type FormTrigger = Extract<WorkflowTrigger, { type: "FORM_SUBMITTED" }>;
 /** Which field has the email address, and which checkbox says yes to these emails. */
 function FormFields({ form, trigger, onChange }: { form: AutomationOption; trigger: FormTrigger; onChange: (trigger: FormTrigger) => void }) {
   const field = (key: "emailFieldId" | "consentFieldId", label: string, none: string, items: AutomationOption["emailFields"]) => items && (
     <Field label={label} error={items.length ? undefined : none}>
-      <select value={trigger[key] ?? ""} disabled={!items.length} onChange={(event) => onChange({ ...trigger, [key]: event.target.value })}>
+      <select value={items.some(({ id }) => id === trigger[key]) ? trigger[key]! : ""} disabled={!items.length} onChange={(event) => onChange({ ...trigger, [key]: event.target.value })}>
         <option value="" disabled>Choose one</option>
         {items.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
       </select>
@@ -74,6 +74,12 @@ function FormFields({ form, trigger, onChange }: { form: AutomationOption; trigg
 /** Without a choice to make, the only email field is the right one. The box is always the person's choice. */
 const pickedForm = (formId: string | null, form?: AutomationOption): FormTrigger =>
   ({ type: "FORM_SUBMITTED", formId, ...(form?.emailFields && { emailFieldId: form.emailFields.length === 1 ? form.emailFields[0].id : null, consentFieldId: null }) });
+
+/** Which form starts it, with its email field and its box. */
+export const FormStart = ({ trigger, onChange }: { trigger: FormTrigger; onChange: (trigger: FormTrigger) => void }) => (
+  <OptionField kind="forms" label="Which form?" value={trigger.formId}
+    onChange={(formId, form) => onChange(pickedForm(formId, form))} more={(form) => <FormFields form={form} trigger={trigger} onChange={onChange} />} />
+);
 
 const presets: { amount: number; unit: WaitUnit }[] = [
   { amount: 1, unit: "DAY" }, { amount: 2, unit: "DAY" }, { amount: 3, unit: "DAY" }, { amount: 1, unit: "WEEK" }, { amount: 2, unit: "WEEK" },
@@ -170,8 +176,7 @@ export function StartPanel({ automation, close, save }: { automation: Automation
           ))}
         </select>
       </Field>
-      {trigger.type === "FORM_SUBMITTED" && <OptionField kind="forms" label="Which form?" value={trigger.formId}
-        onChange={(formId, form) => setTrigger(pickedForm(formId, form))} more={(form) => <FormFields form={form} trigger={trigger} onChange={setTrigger} />} />}
+      {trigger.type === "FORM_SUBMITTED" && <FormStart trigger={trigger} onChange={setTrigger} />}
       {trigger.type === "SEGMENT_JOINED" && <OptionField kind="segments" label="Which segment?" value={trigger.segmentId} onChange={(segmentId) => setTrigger({ ...trigger, segmentId })} />}
       {trigger.type === "LINK_CLICKED" && <OptionField kind="tracked_links" label="Which link?" any="Any link" value={trigger.url} onChange={(url) => setTrigger({ ...trigger, url })} />}
       {(trigger.type === "STARTS_PAYING" || trigger.type === "STOPS_PAYING") && (

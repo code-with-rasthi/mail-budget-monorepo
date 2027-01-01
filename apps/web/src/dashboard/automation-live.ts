@@ -13,7 +13,7 @@ import { findStarter, startChoices, type StarterKey } from "./automation-starter
 import { blankGraph, emailSteps, type EmailWords, type WorkflowGraph, type WorkflowIssue, type WorkflowTrigger } from "./automation-workflow.ts";
 import type { Names } from "./automation-words.ts";
 import type {
-  ActivateInput, AddPreview, AddReaders, AutomationDetail, AutomationEmail, AutomationOption, AutomationReader, AutomationRow, AutomationVersion, DrainMode, EmailSource, OptionKind, PublishInput, TestInput, UndoToken,
+  ActivateInput, AddPreview, AddReaders, AutomationDetail, AutomationEmail, AutomationOption, AutomationReader, AutomationRow, AutomationVersion, DrainMode, EmailSource, FormChoice, OptionKind, PublishInput, TestInput, UndoToken,
 } from "./automations-api";
 
 const base = (publicationId: string) => `/publications/${encodeURIComponent(publicationId)}/automations`;
@@ -122,15 +122,31 @@ export async function preflight(publicationId: string, { id, revision }: Saved, 
   ]);
   return toPreflight(check, whyPaused(all));
 }
-export async function activate(publicationId: string, automation: AutomationDetail, { expectedRevision, confirmationId, audience, welcomePolicy }: ActivateInput) {
-  // Asked again, because the check can be minutes old.
+async function notPaused(publicationId: string) {
   const paused = whyPaused(await catalog(publicationId));
   if (paused) throw new Error(paused);
+}
+export async function activate(publicationId: string, automation: AutomationDetail, { expectedRevision, confirmationId, audience, welcomePolicy }: ActivateInput) {
+  // Asked again, because the check can be minutes old.
+  await notPaused(publicationId);
   const answer = await command<ApiAutomation & { batchId: string | null }>(one(publicationId, automation.id) + "/activate", {
     expectedRevision, confirmationId, audience, ...(welcomePolicy && { welcomePolicy }),
   });
   return { ...(await complete(publicationId, answer, automation)), adding: answer.batchId ?? undefined };
 }
+/** Turns it on again with another form. */
+export async function repairForm(publicationId: string, automation: AutomationDetail, { formId, emailFieldId, consentFieldId }: FormChoice) {
+  await notPaused(publicationId);
+  return complete(publicationId, await command<ApiAutomation>(one(publicationId, automation.id) + "/repair-form", {
+    expectedRevision: automation.revision, formId, emailFieldId, consentFieldId,
+  }), automation);
+}
+/** There are other changes too, or its form is fine again. Then the form is picked in the start, and it is turned on as usual. */
+export const needsNormalTurnOn = (problem: unknown) =>
+  problem instanceof ApiError && ["unpublished_changes", "form_repair_not_available"].includes(problem.code);
+/** What has to be fixed before it can be on. */
+export const turnOnIssues = (problem: unknown) =>
+  problem instanceof ApiError && problem.code === "automation_not_ready" && Array.isArray(problem.details.issues) ? problem.details.issues as WorkflowIssue[] : [];
 /** Gives readers what was changed while it was on. */
 export async function publishChanges(publicationId: string, automation: AutomationDetail, { expectedRevision, confirmationId, readers, welcomePolicy }: PublishInput) {
   const answer = await command<ApiAutomation & { undo: { token: string } }>(one(publicationId, automation.id) + "/changes", {
