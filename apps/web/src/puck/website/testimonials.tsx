@@ -1,6 +1,5 @@
 "use client";
-import { puckColorField as color } from "@/components/editor/color-picker";
-import { InspectorFields } from "@/components/editor/responsive-inspector";
+import { InspectorFields, puckColorField as color } from "@/components/editor/editor-slots";
 /* eslint-disable @next/next/no-img-element */
 import type { ComponentProps, CSSProperties } from "react";
 import type { Config } from "@puckeditor/core";

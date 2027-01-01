@@ -1,7 +1,5 @@
 "use client";
-import { puckColorField as colorField } from "@/components/editor/color-picker";
-import shell from "@/components/editor/editor-shell.module.css";
-import { InspectorFields } from "@/components/editor/responsive-inspector";
+import { CodeField, InspectorFields, puckColorField as colorField, WebsiteFormInspector } from "@/components/editor/editor-slots";
 import type { Config, Fields } from "@puckeditor/core";
 import type { ReactNode as Node } from "react";
 import { websiteStyle, type WebsiteProps, type WebsiteRoot } from "./model";
@@ -12,7 +10,6 @@ import {
   defaultProcessSteps,
 } from "./builder-model";
 import { CustomHtmlWidget, FormWidget, ProcessWidget, RichTextWidget } from "./builder-widgets";
-import { WebsiteFormInspector } from "./form-inspector";
 const common = {
   name: { type: "text" },
   style: { type: "custom", render: () => <></> },
@@ -29,14 +26,7 @@ const bool = [
 const codeField = (label: string, limit: number): Fields<{ value: string }>["value"] => ({
   type: "custom",
   label,
-  render: ({ value, onChange }) => (
-    <label className={shell.stackedField}>
-      <span>{label}</span>
-      <textarea value={value} maxLength={limit} spellCheck={false}
-        onChange={(event) => onChange(event.target.value)}
-        style={{ minHeight: 200, font: "12px/1.6 monospace" }} />
-    </label>
-  ),
+  render: ({ value, onChange }) => <CodeField label={label} limit={limit} value={value} onChange={onChange} />,
 });
 export const builderComponents: Pick<
   Config<WebsiteProps, WebsiteRoot>["components"],

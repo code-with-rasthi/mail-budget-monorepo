@@ -4,21 +4,29 @@ import {
   imageObjectFit,
   type MenuTheme,
 } from "./widget-style";
-import { WidgetThemeControl } from "@/components/editor/widget-theme-control";
 import {
+  ButtonHoverControl,
   ButtonIconPicker,
   ButtonIconStyleControl,
-  ButtonHoverControl,
-} from "@/components/editor/button-controls";
+  ColorPicker,
+  InspectorFields,
+  LinkField,
+  MenuDestinationField,
+  Numeric,
+  SelectField,
+  TextField,
+  WebsiteFormInspector,
+  WidgetThemeControl,
+} from "@/components/editor/editor-slots";
 import { normalizeButtonIcon } from "./button-icons";
 import { SIGN_IN_MODAL_HREF } from "./modal-link";
 import { MY_ACCOUNT_PATH } from "../../components/editor/my-account-model";
 import { ButtonContent } from "./button-icon";
 import type { ButtonHoverStyle } from "./button-style";
-import { InspectorFields } from "@/components/editor/responsive-inspector";
 /* eslint-disable @next/next/no-img-element */
 import type { ComponentType, CSSProperties, ReactNode } from "react";
-import { Render, type Config, type Fields } from "@puckeditor/core";
+import type { Config, Fields } from "@puckeditor/core";
+import { WebsiteRender } from "./render";
 import { BlockFrame, CarouselWidget, MenuWidget, PostsWidget, SubscribeWidget } from "./widgets";
 import { useHiddenLink, useSiteAppearance, useWebsiteEnvironment, WebsiteEnvironmentContext } from "./environment";
 import {
@@ -46,18 +54,13 @@ import { layoutAlignment } from "../shared/responsive-layout";
 import { resolveResponsiveStyle, WEBSITE_DEVICES } from "../shared/responsive-style";
 import articleStyles from "../../content/article-header.module.css";
 import { builderComponents } from "./builder-config";
-import { WebsiteFormInspector } from "./form-inspector";
-import { LinkField } from "@/components/editor/link-picker";
-import { MenuDestinationField } from "@/components/editor/menu-destination-field";
-import { InlineCopy } from "../../components/editor/inline-copy";
-import { EditorImage } from "../../components/editor/editor-image";
+import { InlineCopy } from "../../components/editor/inline-copy-view";
+import { EditorImage } from "../../components/editor/editor-image-view";
 import { templateWebImage, websitePhotoLoading } from "../../lib/template-images";
 import { DividerRule } from "../../components/editor/divider-rule";
 import { dividerPaint } from "../shared/divider";
 import { HEADING_LEVEL_OPTIONS, isHeadingLevel } from "../shared/heading-levels";
 import { safeHex } from "./builder-model";
-import { ColorPicker } from "@/components/editor/color-picker";
-import { Numeric, SelectField, TextField } from "@/components/editor/style-inspector";
 import { testimonialComponents } from "./testimonials";
 import { teamCarousel } from "./team-carousel";
 import { WebsiteLink } from "./website-link";
@@ -210,7 +213,7 @@ function SharedPart({ part, placement }: { part: "header" | "footer"; placement:
         </button>
       )}
       <WebsiteEnvironmentContext.Provider value={{ ...env, renderingPart: part }}>
-        <Render config={websiteConfig} data={data} />
+        <WebsiteRender config={websiteConfig} data={data} />
       </WebsiteEnvironmentContext.Provider>
     </>
   );

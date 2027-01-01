@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import { Render, type Data } from "@puckeditor/core";
+import type { Data } from "@puckeditor/core";
+import { WebsiteRender } from "@/puck/website/render";
 import { websiteConfig } from "@/puck/website/config";
 import { WebsitePageFrame } from "@/puck/website/page-frame";
 import { setPageSitePartVisibility } from "@/puck/website/page-site-parts";
@@ -46,7 +47,7 @@ export function SubscribeScreen({ site, step, reader }: { site: PublicSite; step
           background="transparent" showHeader
           contentWidth={home?.contentWidth} gutter={home?.gutter} customCss={home?.customCss}
         >
-          <Render config={websiteConfig} data={HEADER} />
+          <WebsiteRender config={websiteConfig} data={HEADER} />
           <div className={css.screen}>
             {step === "plan" && <ChoosePlan slug={site.publication.slug} />}
             {step === "done" && <Done slug={site.publication.slug} name={site.publication.name} signedIn={reader !== null} />}

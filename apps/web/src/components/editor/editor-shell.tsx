@@ -127,8 +127,9 @@ import {
 } from "./workspace-store";
 import { PublicationEditorMediaProvider } from "./editor-media";
 import { EmailFormSettings, WebsiteFormInspector } from "@/puck/website/form-inspector";
-import { ModalInspector, signInModalConfig } from "./sign-in-modal";
-import { AccountPanelSettings, AccountPreviewSwitch, accountPageConfig } from "./my-account";
+import { ModalInspector, signInModalConfig } from "./sign-in-modal-editor";
+import { AccountPanelSettings, AccountPreviewSwitch } from "./my-account-settings";
+import { accountPageConfig } from "./my-account-view";
 import { ACCOUNT_PANEL, MY_ACCOUNT, type AccountPanelProps, type AccountPreviewState } from "./my-account-model";
 import { SIGN_IN_FORM, SIGN_IN_MODAL, saveSignInModal, signInModalFromHeader, type ModalAppearance, type SignInFormProps } from "./sign-in-modal-model";
 import { fontsInDocument, UsedFontsContext } from "./font-picker";

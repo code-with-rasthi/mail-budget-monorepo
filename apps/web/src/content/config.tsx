@@ -1,5 +1,5 @@
 "use client";
-import { puckColorField } from "../components/editor/color-picker";
+import { puckColorField } from "../components/editor/editor-slots";
 import { FontPicker } from "../components/editor/font-picker";
 import { LinkPicker } from "../components/editor/link-picker";
 import { useSiteAppearanceInspector } from "../components/editor/site-appearance-context";
@@ -12,10 +12,10 @@ import { bodyButtonCss, bodyButtonFont, bodyButtonStyle, bodyFont, linearBackgro
 import { DividerRule } from "../components/editor/divider-rule";
 import { paddingStyles } from "../puck/shared/padding";
 import { NEW_EMAIL_BUTTON } from "../puck/shared/button-presets";
-import { EditorImage } from "../components/editor/editor-image";
+import { EditorImage } from "../components/editor/editor-image-view";
 import { DEFAULT_EMAIL_IMAGE } from "../puck/newsletter/render";
 import styles from "./content.module.css";
-import { InlineCopy } from "../components/editor/inline-copy";
+import { InlineCopy } from "../components/editor/inline-copy-view";
 import { NewsletterBodyCanvas, useNewsletterBodyTarget, useNewsletterColumnDevice } from "./canvas";
 import type { EditorBlockOption } from "../components/editor/editor-model";
 import { COLUMN_SLOTS, columnDeviceWidths, columnTrackStyles } from "../puck/shared/columns";

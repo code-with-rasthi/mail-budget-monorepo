@@ -1,11 +1,12 @@
 "use client";
 import type { ReactNode } from "react";
-import { Render, type Data } from "@puckeditor/core";
+import type { Data } from "@puckeditor/core";
+import { WebsiteRender } from "@/puck/website/render";
 import { websiteConfig } from "@/puck/website/config";
 import { WebsiteEnvironmentContext } from "@/puck/website/environment";
-import { accountPageConfig } from "@/components/editor/my-account";
-import { MY_ACCOUNT_PATH } from "@/components/editor/my-account-model";
 import { WebsiteModalHost } from "@/components/editor/sign-in-modal";
+import { accountPageConfig } from "@/components/editor/my-account-view";
+import { MY_ACCOUNT_PATH } from "@/components/editor/my-account-model";
 import type { Article } from "@/puck/website/queries";
 import type { ArticleDocument } from "@/content/model";
 import { POST_PLACEHOLDER } from "@/puck/website/placeholder-articles";
@@ -125,7 +126,7 @@ export function SiteView({
   return (
     <SiteEnvironment {...props}>
       <main aria-label={props.site.publication.name}>
-        <Render config={props.pagePath === MY_ACCOUNT_PATH ? accountConfig : websiteConfig} data={data} />
+        <WebsiteRender config={props.pagePath === MY_ACCOUNT_PATH ? accountConfig : websiteConfig} data={data} />
       </main>
     </SiteEnvironment>
   );
