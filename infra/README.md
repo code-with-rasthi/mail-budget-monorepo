@@ -190,8 +190,7 @@ because they don't exist in Stripe's live mode.
 
 ## Automations
 
-Four settings in `cdk.json`. The screens are on, so test emails can be tried on live. The other three
-stay `false` until those arrive. Each needs a deploy, and applies to every
+Four settings in `cdk.json`. All are on except the form setting. Each needs a deploy, and applies to every
 publication. Check the "Rollout" steps in [backend.md](../docs/backend.md) before changing one.
 
 | Setting | `true` means | Variable |
