@@ -1,9 +1,8 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Render, type Data } from "@puckeditor/core";
 import { websiteConfig } from "@/puck/website/config";
 import { WebsitePageFrame } from "@/puck/website/page-frame";
-import { setPageSitePartVisibility } from "@/puck/website/page-site-parts";
 import type { WebsiteRoot } from "@/puck/website/model";
 import { ApiError } from "@/lib/api";
 import {
@@ -15,14 +14,9 @@ import { STEP_PATHS, type SubscribeStep } from "./subscribe-steps";
 import { EmailLinkForm, SignInScreen } from "./sign-in-screen";
 import type { ReaderAccount } from "./reader-account";
 import type { PublicSite } from "./site-api";
-import { siteLook } from "./site-look";
+import type { siteLook } from "./site-look";
 import { SiteEnvironment } from "./site-view";
 import css from "./subscribe-screen.module.css";
-
-const { content } = setPageSitePartVisibility(
-  { root: { props: {} }, content: [] } as Data, "header", true, () => "subscribe",
-);
-const HEADER = { root: { props: { partOnly: true } }, content } as Data;
 
 const Tick = () => (
   <svg className={css.tick} viewBox="0 0 16 16" aria-hidden="true">
@@ -31,10 +25,14 @@ const Tick = () => (
 );
 
 /** A screen of ours inside someone's website: their header, colours and fonts around it. */
-export function SubscribeScreen({ site, step, reader }: { site: PublicSite; step: SubscribeStep; reader: ReaderAccount | null }) {
-  const { pages, parts } = site.website;
-  const look = useMemo(() => siteLook({ header: parts.header, pages }), [parts.header, pages]);
-  const home = pages.find(({ path }) => path === "/")?.data.root.props as Partial<WebsiteRoot> | undefined;
+export function SubscribeScreen({ site, header, look, frame, step, reader }: {
+  site: PublicSite;
+  header: Data;
+  look: ReturnType<typeof siteLook>;
+  frame: Partial<Pick<WebsiteRoot, "contentWidth" | "gutter" | "customCss">>;
+  step: SubscribeStep;
+  reader: ReaderAccount | null;
+}) {
   return (
     <SiteEnvironment site={site} pagePath={STEP_PATHS[step]} reader={reader}>
       <main
@@ -42,11 +40,8 @@ export function SubscribeScreen({ site, step, reader }: { site: PublicSite; step
         aria-label={site.publication.name}
         style={{ "--accent": look.accent, "--heading-font": look.headingFont, "--body-font": look.bodyFont } as CSSProperties}
       >
-        <WebsitePageFrame
-          background="transparent" showHeader
-          contentWidth={home?.contentWidth} gutter={home?.gutter} customCss={home?.customCss}
-        >
-          <Render config={websiteConfig} data={HEADER} />
+        <WebsitePageFrame background="transparent" showHeader {...frame}>
+          <Render config={websiteConfig} data={header} />
           <div className={css.screen}>
             {step === "plan" && <ChoosePlan slug={site.publication.slug} />}
             {step === "done" && <Done slug={site.publication.slug} name={site.publication.name} signedIn={reader !== null} />}
