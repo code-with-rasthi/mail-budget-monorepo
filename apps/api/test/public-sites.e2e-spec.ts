@@ -167,6 +167,75 @@ describe('Public sites (e2e)', () => {
       .expect(404);
   });
 
+  it('finds an article by its published slug, in its own publication only', async () => {
+    const publish = async (baseUrl: string, text: string) => {
+      const { id, version } = (
+        await as
+          .post(`${baseUrl}/posts`, {
+            title: text,
+            slug: 'shared-address',
+            body: body(`<p>${text}</p>`),
+          })
+          .expect(201)
+      ).body;
+      await as
+        .post(`${baseUrl}/posts/${id}/publish`, { version, email: false })
+        .expect(200);
+      return id as string;
+    };
+    const read = (host: string, postSlug: string) =>
+      api().get(
+        `/v1/public/sites/posts/${postSlug}?host=${host}.mailbudget.app`,
+      );
+    const other = (
+      await as
+        .post('/v1/publications', { name: `${runId} Other` })
+        .expect(201)
+    ).body;
+    const mine = await publish(base, 'Mine');
+    const theirs = await publish(`/v1/publications/${other.id}`, 'Theirs');
+
+    expect((await read(slug, 'shared-address').expect(200)).body.id).toBe(mine);
+    expect((await read(other.slug, 'shared-address').expect(200)).body.id).toBe(
+      theirs,
+    );
+
+    // A new address in the draft does nothing until it is published.
+    const { version } = (await as.get(`${base}/posts/${mine}`).expect(200)).body;
+    const renamed = await api()
+      .patch(`${base}/posts/${mine}`)
+      .set('Cookie', cookie)
+      .send({ version, slug: 'new-address' })
+      .expect(200);
+    expect((await read(slug, 'shared-address').expect(200)).body).toMatchObject({
+      id: mine,
+      slug: 'shared-address',
+    });
+    await read(slug, 'new-address').expect(404);
+
+    // Republished: only the new version's address works, though the old version is kept.
+    await as
+      .post(`${base}/posts/${mine}/publish`, {
+        version: renamed.body.version,
+        email: false,
+      })
+      .expect(200);
+    expect((await read(slug, 'new-address').expect(200)).body.id).toBe(mine);
+    await read(slug, 'shared-address').expect(404);
+    expect((await read(other.slug, 'shared-address').expect(200)).body.id).toBe(
+      theirs,
+    );
+  });
+
+  it('can look up published versions by slug without reading the whole table', async () => {
+    const plan = await prisma.$transaction(async (tx) => {
+      // The test table is tiny, so Postgres would otherwise not bother with an index.
+      await tx.$executeRaw`SET LOCAL enable_seqscan = off`;
+      return tx.$queryRaw`EXPLAIN (FORMAT JSON) SELECT id FROM post_versions WHERE slug = 'any-article'`;
+    });
+    expect(JSON.stringify(plan)).toContain('post_versions_slug_idx');
+  });
+
   it('lets site hosts call the public routes, and only the app call the rest', async () => {
     const origin = `https://${slug}.mailbudget.app`;
     const preflight = (path: string) =>
