@@ -223,6 +223,8 @@
 .waiting { display: grid; justify-items: center; gap: 9px; padding: 64px 20px; text-align: center; }
 .waiting p { max-width: 400px; color: var(--dashboard-muted); }
 .listPanel td .nameCell small { margin: 0 0 2px; color: var(--dashboard-muted); }
+.listPanel td .nameCell .problemText { color: var(--dashboard-danger); }
+.why { display: block; margin-top: 2px; color: var(--dashboard-muted); font-size: 12px; }
 .bar { display: inline-flex; align-items: center; gap: 9px; white-space: nowrap; }
 .bar > span { width: clamp(40px, 7vw, 90px); height: 6px; overflow: hidden; border-radius: 9px; background: var(--dashboard-line); }
 .bar i { display: block; height: 100%; border-radius: inherit; background: var(--dashboard-accent); }

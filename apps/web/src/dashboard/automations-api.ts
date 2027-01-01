@@ -39,6 +39,7 @@ export type AutomationRow = {
   /** Null until there is something to measure. */
   metrics: { inside: number | null; completed: number | null; openRate: number | null };
   firstActivatedAt: string | null;
+  needsAttention?: boolean;
 };
 export type AutomationDetail = AutomationRow & AutomationVersion & {
   /** What readers get now. Null until it is turned on. */
@@ -53,6 +54,16 @@ export type AutomationDetail = AutomationRow & AutomationVersion & {
   undo?: UndoToken;
   /** Right after turning it on: earlier readers are still being added. */
   adding?: string;
+  /** What stops readers, or why it turned itself off. */
+  attention?: AttentionItem[];
+};
+export type AttentionItem = {
+  /** FAILURE is about readers who stopped in the last 30 days. */
+  kind: "OFF" | "HOLD" | "FAILURE";
+  code: string;
+  count: number | null;
+  summary: string;
+  action: string;
 };
 export type UndoToken = { token: string; revision: number };
 /** How far adding readers is. */
@@ -125,10 +136,29 @@ export type AutomationResults = {
   since: string;
   finished: number;
   finishedThisMonth: number;
+  /** With a check, a reader can finish without every email. */
+  hasPaths: boolean;
   openRate: number | null;
-  newsletterOpenRate: number;
+  newsletterOpenRate: number | null;
   inside: number;
-  emails: { stepId: string; got: number; opened: number | null; clicked: number | null }[];
+  emails: EmailResult[];
+  /** The email that is opened the least, when there is something to compare it with. */
+  least: EmailResult | null;
+};
+export type EmailResult = {
+  stepId: string;
+  /** "Email 2" */
+  name: string;
+  subject: string;
+  /** It is not in the steps any more. */
+  removed: boolean;
+  sent: number;
+  got: number;
+  opened: number | null;
+  clicked: number | null;
+  /** Why there is no number. */
+  whyNotOpened?: string;
+  whyNotClicked?: string;
 };
 export type AutomationReader = {
   id: string;
@@ -255,8 +285,9 @@ export const undoOpenChange = async (publicationId: string, automation: Automati
   return live.undoOpen(publicationId, automation, token, told);
 };
 
-/** Not connected yet: GET /:id/results */
-export const getResults = (publicationId: string, id: string): Promise<AutomationResults | null> => sample(() => runs.results(publicationId, id));
+/** GET /:id/results. Null until the first reader came in. */
+export const getResults = async (publicationId: string, id: string): Promise<AutomationResults | null> =>
+  automationsConnected ? live.results(publicationId, id) : runs.results(publicationId, id);
 /** Not connected yet: GET /:id/readers */
 export const listReaders = (publicationId: string, id: string): Promise<AutomationReader[]> => sample(() => runs.readers(publicationId, id));
 /** Not connected yet: POST /:id/readers/:enrollmentId/send-next. Null when it was the last one. */

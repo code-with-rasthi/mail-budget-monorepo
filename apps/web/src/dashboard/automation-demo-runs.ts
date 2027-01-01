@@ -113,12 +113,17 @@ export const turnOff = (publicationId: string, id: string, readers: DrainMode) =
   });
 export function results(publicationId: string, id: string): AutomationResults | null {
   const automation = find(read(publicationId), id);
-  const steps = emailSteps(activeVersion(automation).graph);
+  const { graph, emails } = activeVersion(automation);
   if (!automation.firstActivatedAt || !Object.values(automation.results).some(({ got }) => got)) return null;
+  const rows = emailSteps(graph).map(({ id: stepId }) => {
+    const { got, opened, clicked } = automation.results[stepId] ?? { got: 0, opened: null, clicked: null };
+    return { stepId, name: emailName(graph, stepId), subject: emails[stepId]?.subject ?? "", removed: false, sent: got, got, opened, clicked };
+  });
+  const measured = rows.filter(({ opened }) => opened !== null);
   return {
     since: automation.firstActivatedAt, finished: automation.finished, finishedThisMonth: automation.finishedThisMonth,
-    openRate: automation.openRate, newsletterOpenRate, inside: automation.readers.length,
-    emails: steps.map(({ id: stepId }) => ({ stepId, ...(automation.results[stepId] ?? { got: 0, opened: null, clicked: null }) })),
+    hasPaths: graph.steps.some(({ type }) => type === "CHECK"), openRate: automation.openRate, newsletterOpenRate, inside: automation.readers.length,
+    emails: rows, least: measured.length < 2 ? null : measured.reduce((least, email) => (email.opened! < least.opened! ? email : least)),
   };
 }
 export const readers = (publicationId: string, id: string) => find(read(publicationId), id).readers;

@@ -64,9 +64,7 @@ export function AutomationsScreen() {
 
   return (
     <div className={css.page}>
-      {automationsConnected
-        ? <AutomationNote>Results are not ready yet.</AutomationNote>
-        : <SampleBar publicationId={publicationId} changed={refresh} />}
+      {!automationsConnected && <SampleBar publicationId={publicationId} changed={refresh} />}
       {error ? <Panel className={css.padded}><SegmentProblem error={error} retry={refresh} /></Panel>
         : !data ? <AutomationsLoading />
         : !data.items.length ? <NoAutomations />
@@ -129,11 +127,12 @@ function Row({ row, copy, remove, turn }: { row: AutomationRow; copy: () => void
   return (
     <tr>
       <td>
-        <Link className={css.nameCell} href={automationPath(row.id, draft || automationsConnected ? "steps" : "results")}>
+        <Link className={css.nameCell} href={automationPath(row.id, draft ? "steps" : "results")}>
           <AutomationIcon name={triggerIcon(row.trigger.type)} />
           <span>
             <strong>{row.name}</strong>
             {row.offReason && <small className={css.problemText}>We turned this off. Its form was deleted.</small>}
+            {row.needsAttention && !row.offReason && <small className={css.problemText}>Needs your attention</small>}
           </span>
         </Link>
       </td>
@@ -153,7 +152,7 @@ function Row({ row, copy, remove, turn }: { row: AutomationRow; copy: () => void
       <td className={css.menuCell}>
         <ActionPopover label={"More for " + row.name} triggerContent={<Icon name="more" size={17} />}>
           <Link href={automationPath(row.id)}><Icon name="edit" size={16} /> Change steps</Link>
-          {!draft && !automationsConnected && <Link href={automationPath(row.id, "results")}><Icon name="openRate" size={16} /> See results</Link>}
+          {!draft && <Link href={automationPath(row.id, "results")}><Icon name="openRate" size={16} /> See results</Link>}
           {!draft && !automationsConnected && <Link href={automationPath(row.id, "readers")}><Icon name="users" size={16} /> See readers inside</Link>}
           <button type="button" onClick={copy}><Icon name="copy" size={16} /> Make a copy</button>
           <hr />
