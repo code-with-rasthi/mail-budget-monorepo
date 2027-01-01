@@ -1082,6 +1082,7 @@ model PostVersion {
   livePostFor Post? @relation("PostPublishedVersion")
 
   @@unique([postId, sourceVersion])
+  @@index([slug]) // readers open a published article by its slug
   @@map("post_versions")
 }
 
