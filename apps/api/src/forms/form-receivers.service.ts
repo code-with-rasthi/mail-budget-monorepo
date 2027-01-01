@@ -11,7 +11,7 @@ import { certainlyNotSent } from '../email/subscriber-mailer.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { lockPublication } from '../members/members.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { oneLine } from './notification-email.js';
+import { nameWithoutLink } from './notification-email.js';
 import {
   MAX_RECEIVERS,
   receiverList,
@@ -435,8 +435,6 @@ const cannotReceive = () =>
  * holds a web address is left out, so it can't be used to advertise a link.
  */
 export function safeName(name: string) {
-  const line = oneLine(name, 80);
-  return !line || /:\/\/|\bwww\.|[\p{L}\p{N}]\.\p{L}{2,}/iu.test(line)
-    ? 'A publication on Publinn'
-    : `“${line}”`;
+  const line = nameWithoutLink(name);
+  return line ? `“${line}”` : 'A publication on Publinn';
 }

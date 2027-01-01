@@ -53,15 +53,17 @@ Users sign up with **email and password** or **Google**. Code lives in `src/auth
 | Route | Auth | What it does |
 | --- | --- | --- |
 | `POST /v1/auth/signup` `{ email, password, name? }` | public, 5/min per IP | Creates the account, signs in, returns the user (409 if the email is taken) |
-| `POST /v1/auth/login` `{ email, password }` | public, 10/min per IP | Signs in, returns the user (401 "Incorrect email or password") |
+| `POST /v1/auth/login` `{ email, password }` | public, 10/min per IP and 20 per 15 min per email | Signs in, returns the user (401 "Incorrect email or password") |
 | `POST /v1/auth/forgot-password` `{ email }` | public, 5/min per IP | Emails a reset link if the account exists. Always 204 (503 when email is off) |
 | `POST /v1/auth/reset-password` `{ token, password }` | public, 10/min per IP | Sets the password and signs out every device (400 `password_reset_invalid` for an old or used link) |
 | `GET /v1/auth/providers` | public | Enabled OAuth providers (`["google"]` when configured) |
-| `GET /v1/auth/google?redirectTo=/path` | public | Redirects to Google |
-| `GET /v1/auth/google/callback` | public | Creates/links the user, sets cookies, redirects to the web app (`/onboarding` for new users, `/login?error=…` on failure) |
-| `POST /v1/auth/refresh` | refresh cookie | Rotates the refresh token, issues a new access token |
+| `GET /v1/auth/google?redirectTo=/path` | public, 30/min per IP | Redirects to Google |
+| `GET /v1/auth/google/callback` | public, 30/min per IP | Creates/links the user, sets cookies, redirects to the web app (`/onboarding` for new users, `/login?error=…` on failure) |
+| `POST /v1/auth/refresh` | refresh cookie, 120/min per IP | Rotates the refresh token, issues a new access token |
 | `POST /v1/auth/logout` | refresh cookie | Revokes the session, clears cookies |
 | `GET /v1/auth/me` | signed in | Current user, `emailVerified`, `hasPassword`, linked providers, publications |
+
+Request throttles use in-memory storage and apply per API process.
 
 - **Passwords**: 8–128 characters, hashed with scrypt (`users.password_hash`).
 - **Access token**: 15-minute JWT in the `mb_access` cookie (or `Authorization: Bearer`).
@@ -93,18 +95,26 @@ Everything under `/v1/publications/:publicationId/…` goes through `Publication
 | `GET …/members` | any member | Paginated |
 | `PATCH …/members/:userId` `{ role?, status? }` | owner, admin | Admins can't touch owners or grant owner |
 | `DELETE …/members/:userId` | owner, admin, or yourself (leave) | |
-| `GET/POST …/invitations`, `DELETE …/invitations/:id` | owner, admin | `POST` returns `acceptUrl` once (share it until email sending exists); re-inviting replaces the old invite; 7-day expiry |
-| `POST /v1/invitations/accept` `{ token }` | signed in, invited email | Single use |
+| `GET …/invitations`, `DELETE …/invitations/:id` | owner, admin | Lists or revokes invitations |
+| `POST …/invitations` | owner, admin, 10/min per user | Returns `acceptUrl` once. Re-inviting replaces the old invite. Invites expire after 7 days. |
+| `POST /v1/invitations/verification` `{ token }` | signed in, invited email, 5 per 10 min per user | Requests a verification email |
+| `POST /v1/invitations/accept` `{ token }` | signed in, invited email, 10/min per user | Single use |
 | `GET …/authors?status=` | any member | Each has `assignable` (writers: only their own profile) |
 | `POST …/authors` | owner, admin, editor | Guest author, or `userId` to link a member |
 | `PATCH …/authors/:id` | editor+, or a writer on their own name/bio/photo | |
+
+When sending an invitation email, the API checks for earlier invitations in the
+last 24 hours, including invitations created as links. It allows up to 20 per
+publication, 20 per sender, and five per address, with a one-minute wait between
+invitations to the same address from the same publication. It refuses email to
+addresses with a recorded bounce or complaint in the applicable suppression records.
 
 Rules worth knowing:
 
 - **Last owner**: the last active owner can't be demoted, suspended or removed (409 `last_owner`). Membership changes lock the publication row, so concurrent edits can't remove every owner.
 - **Suspended** members keep their row and bylines but lose access.
 - **Author profiles** are public bylines, not permissions. Removing a member keeps their profile on old posts.
-- **Assets**: the `assets` table and id checks exist; upload endpoints come with the storage provider.
+- **Assets**: signed upload creation at `POST …/assets/uploads` and completion at `POST …/assets/:assetId/complete` each allow 60 requests per minute per user.
 - **Audit columns** (`created_by_id`, `updated_by_id`, `published_by_id`, `sent_by_id`) have no foreign key on purpose, so history survives a user being deleted.
 
 ## Posts and categories
@@ -245,6 +255,7 @@ Forms are authored as `Form` blocks in website pages. Publishing the website reg
 - `workspace` is the editor's website workspace.
 - `library` is its post library: posts, authors and newsletter templates.
 - The request may be up to 10 MB.
+- Each user can make up to 10 import requests per minute.
 
 Importing is always an explicit action. Nothing is uploaded on sign-in, and the browser copy should be kept until a real run succeeds.
 

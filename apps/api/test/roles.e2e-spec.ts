@@ -70,6 +70,8 @@ const ROUTES: [Level, Method, string, object?][] = [
   ['members', 'patch', `/categories/${NOWHERE}`, { name: 'x' }],
   ['members', 'delete', `/categories/${NOWHERE}`],
   ['everyone', 'get', '/assets'],
+  ['everyone', 'post', '/assets/uploads', {}],
+  ['everyone', 'post', '/assets/invalid-id/complete'],
   ['everyone', 'get', '/templates?kind=email'],
   ['everyone', 'post', '/templates', {}],
   ['everyone', 'put', `/templates/${NOWHERE}/draft`, {}],

@@ -5,6 +5,7 @@ import {
   RequirePermission,
   type Membership,
 } from '../access/access.decorators.js';
+import { LimitPerUser } from '../common/limit-per-user.js';
 import { AssetsService } from './assets.service.js';
 import {
   createUploadSchema,
@@ -32,6 +33,7 @@ export class AssetsController {
 
   @Post('uploads')
   @RequirePermission('assets.upload')
+  @LimitPerUser(60)
   createUpload(
     @CurrentMembership() m: Membership,
     @Body({ schema: createUploadSchema }) body: CreateUploadInput,
@@ -41,6 +43,7 @@ export class AssetsController {
 
   @Post(':assetId/complete')
   @RequirePermission('assets.upload')
+  @LimitPerUser(60)
   @HttpCode(200)
   complete(
     @CurrentMembership() m: Membership,

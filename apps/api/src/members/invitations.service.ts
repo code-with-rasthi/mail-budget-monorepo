@@ -12,6 +12,7 @@ import { apiError } from '../common/errors.js';
 import type { Env } from '../config/env.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { lookupDoNotSendQuery } from '../subscribers/do-not-send.js';
 import { InvitationMailer } from './invitation-mailer.js';
 import { CANNOT_GRANT_OWNER, invitedRole } from './member-rules.js';
 import { lockedActor, lockPublication } from './members.service.js';
@@ -21,6 +22,12 @@ import type {
 } from './members.schemas.js';
 
 export const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const INVITATION_RESEND_MS = 60_000;
+/** Invitation emails in 24 hours, so nobody can use us to write to strangers. */
+export const MAX_INVITATIONS_PER_PUBLICATION = 20;
+/** The same for one address, over all publications together. */
+export const MAX_INVITATIONS_PER_ADDRESS = 5;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const VERIFICATION_TTL_MS = 15 * 60 * 1000;
 const VERIFICATION_RESEND_MS = 60_000;
 const CLEAR_VERIFICATION = {
@@ -121,6 +128,8 @@ export class InvitationsService {
           'This person is already a member',
         );
 
+      if (input.sendEmail) await this.allowEmail(tx, actor, input.email);
+
       const matching = {
         publicationId: actor.publicationId,
         email: input.email,
@@ -157,6 +166,71 @@ export class InvitationsService {
       }
     }
     return { ...view(invitation), acceptUrl, emailSent };
+  }
+
+  /**
+   * Refuses an invitation email to an address that bounced or complained, or too many of
+   * them. Links without an email count too: what was emailed isn't recorded.
+   */
+  private async allowEmail(
+    tx: Prisma.TransactionClient,
+    { publicationId, userId }: Membership,
+    email: string,
+  ) {
+    // The sender and the address may be busy in another publication at this moment.
+    for (const key of [`invitation-from:${userId}`, `invitation-to:${email}`])
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+    const reasons = ['BOUNCED', 'COMPLAINED'] as const;
+    const [receiver, subscriber, [doNotSend]] = await Promise.all([
+      tx.formReceiver.count({ where: { email, blockedReason: { not: null } } }),
+      tx.subscriber.count({
+        where: { publicationId, email, status: { in: [...reasons] } },
+      }),
+      tx.$queryRaw<{ reason: string }[]>(
+        lookupDoNotSendQuery(publicationId, email),
+      ),
+    ]);
+    if (
+      receiver ||
+      subscriber ||
+      reasons.some((reason) => reason === doNotSend?.reason)
+    )
+      throw apiError(
+        409,
+        'invitation_address_blocked',
+        'Emails to this address bounced or were marked as spam. Create a link to share instead.',
+      );
+
+    const now = Date.now();
+    const today = { gt: new Date(now - DAY_MS) };
+    const [recent, forAddress, forPublication, forSender] = await Promise.all([
+      tx.invitation.count({
+        where: {
+          publicationId,
+          email,
+          createdAt: { gt: new Date(now - INVITATION_RESEND_MS) },
+        },
+      }),
+      tx.invitation.count({ where: { email, createdAt: today } }),
+      tx.invitation.count({ where: { publicationId, createdAt: today } }),
+      // Or a new publication would bring a new allowance.
+      tx.invitation.count({ where: { invitedById: userId, createdAt: today } }),
+    ]);
+    if (recent)
+      throw apiError(
+        429,
+        'invitation_wait',
+        'This address was invited just now. Wait a minute before you send an email.',
+      );
+    if (
+      forAddress >= MAX_INVITATIONS_PER_ADDRESS ||
+      Math.max(forPublication, forSender) >= MAX_INVITATIONS_PER_PUBLICATION
+    )
+      throw apiError(
+        429,
+        'invitation_limit',
+        'Too many invitations today. Create a link to share instead, or try again tomorrow.',
+      );
   }
 
   async revoke(actor: Membership, invitationId: string) {

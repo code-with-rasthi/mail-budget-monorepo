@@ -59,6 +59,9 @@ describe('Rate limits per visitor (e2e)', () => {
     ['post', '/v1/auth/forgot-password', {}, 5],
     ['post', '/v1/auth/reset-password', {}, 10],
     ['post', '/v1/public/unsubscribe', {}, 20],
+    ['post', '/v1/auth/refresh', {}, 120],
+    ['get', '/v1/auth/google', {}, 30],
+    ['get', '/v1/auth/google/callback', {}, 30],
   ] as const)('separates visitors on %s %s', async (method, path, body, limit) => {
     const send = async (ip: string) =>
       (
@@ -70,6 +73,34 @@ describe('Rate limits per visitor (e2e)', () => {
     for (let i = 0; i < limit; i++) expect(await send('203.0.113.1')).not.toBe(429);
     expect(await send('203.0.113.1')).toBe(429);
     expect(await send('203.0.113.2')).not.toBe(429);
+  });
+
+  it('limits guesses for one email from many addresses, the same with and without an account', async () => {
+    const prisma = app.get(PrismaService);
+    const known = `known@${runId}.test`;
+    const password = 'a-long-test-password';
+    const attempt = (email: string, visitor: number, guess = 'guess') =>
+      request(app.getHttpServer())
+        .post('/v1/auth/login')
+        .set('CF-Connecting-IP', `203.0.113.${visitor}`)
+        .send({ email, password: guess });
+    try {
+      await request(app.getHttpServer())
+        .post('/v1/auth/signup')
+        .send({ email: known, password })
+        .expect(201);
+      const refusals = [];
+      for (const email of [known, `unknown@${runId}.test`]) {
+        for (let i = 0; i < 20; i++) await attempt(email, i).expect(401);
+        // Writing the address differently doesn't help, and neither does the right password.
+        refusals.push((await attempt(` ${email.toUpperCase()} `, 100, password).expect(429)).body);
+      }
+      expect(refusals[0].code).toBe('too_many_logins');
+      expect(refusals[1]).toEqual(refusals[0]);
+      await attempt(`someone-else@${runId}.test`, 100).expect(401);
+    } finally {
+      await prisma.user.deleteMany({ where: { email: known } });
+    }
   });
 
   it('is not fooled by addresses the visitor adds', async () => {
