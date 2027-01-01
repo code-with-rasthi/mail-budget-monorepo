@@ -8,6 +8,7 @@ import { emailSteps, hoursBefore, plural, type WorkflowGraph, type WorkflowIssue
 import { issueText, journeySentence, triggerDoes, triggerText } from "@/dashboard/automation-words";
 import { preflight, type ActivateInput, type AutomationDetail, type Preflight } from "@/dashboard/automations-api";
 import { useDashboard } from "@/dashboard/store";
+import { ApiError } from "@/lib/api";
 import { AutomationDialog, AutomationIcon, AutomationNote, automationPath, automationsPath, Choices, count } from "./automation-shared";
 import { useOperation } from "./automation-state";
 import { Icon } from "./icon";
@@ -49,6 +50,8 @@ export function TurnOnFlow({ load, activate, problems, close, done }: {
   const [askWelcome, setAskWelcome] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState("");
+  /** No answer came, so it can be on all the same. */
+  const [lost, setLost] = useState(false);
   const [on, setOn] = useState<AutomationDetail | null>(null);
   const [checkedAgain, setCheckedAgain] = useState(false);
 
@@ -101,13 +104,16 @@ export function TurnOnFlow({ load, activate, problems, close, done }: {
         setAskWelcome(false);
         setCheckedAgain(true);
         refresh();
-      } else setFailed(errorMessage(problem));
+      } else {
+        setLost(problem instanceof ApiError && problem.code === "network");
+        setFailed(errorMessage(problem));
+      }
     }
     setBusy(false);
   }
   if (failed)
     return (
-      <AutomationDialog title="It did not turn on" detail={failed} close={close}>
+      <AutomationDialog title={lost ? "We could not see if it turned on" : "It did not turn on"} detail={failed} close={close}>
         <div className={css.dialogActions}>
           <Button onClick={close}>Close</Button>
           <Button variant="primary" disabled={busy} onClick={() => void turnOn()}>{busy ? "Trying again…" : "Try again"}</Button>
@@ -139,7 +145,7 @@ export function TurnOnFlow({ load, activate, problems, close, done }: {
       <Checked result={result} />
       {result.warnings.map((warning) => <AutomationNote key={warning.code + warning.stepId} tone="yellow">{issueText(automation.graph, warning)}</AutomationNote>)}
       {result.otherSignupAutomations.length > 0 && (
-        <AutomationNote>“{result.otherSignupAutomations.join("” and “")}” also starts when someone signs up. New readers get both.</AutomationNote>
+        <AutomationNote>“{result.otherSignupAutomations.join("” and “")}” also {result.otherSignupAutomations.length === 1 ? "starts when someone signs up. New readers get both." : "start when someone signs up. New readers get all of them."}</AutomationNote>
       )}
       <Choices showLabel label="Who should get it?" value={audience} onChange={setAudience} options={[
         { value: "FUTURE", title: "Only new readers, from now on", detail: result.affectedReaders.future === null ? "It starts for each reader when they do this." : `About ${count(result.affectedReaders.future)} people each month.` },
