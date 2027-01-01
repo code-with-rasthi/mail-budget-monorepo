@@ -288,6 +288,16 @@ export class PublicSitesService {
 
   /** The same for a reader who is signed in to this publication's website. */
   async postFor(publicationId: string, slug: string, tier?: SubscriberTier) {
+    const website = await this.prisma.website.findUnique({
+      where: { publicationId },
+      select: { publishedVersionId: true },
+    });
+    if (!website?.publishedVersionId)
+      throw apiError(
+        404,
+        'site_not_published',
+        'This site has not been published yet',
+      );
     const row = await this.prisma.post.findFirst({
       where: this.livePosts(publicationId, slug),
       select: {
