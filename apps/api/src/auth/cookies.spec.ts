@@ -1,18 +1,24 @@
 import { readOAuthCookie, safeRedirectPath } from './cookies.js';
 
 describe('safeRedirectPath', () => {
-  it.each(['/', '/dashboard', '/posts?id=1'])('keeps %s', (p) =>
+  it.each(['/', '/dashboard', '/posts?id=1', '/dashboard?x=1#y'])('keeps %s', (p) =>
     expect(safeRedirectPath(p)).toBe(p),
   );
   it.each([
     '//evil.com',
     '/\\evil.com',
+    '/\t/evil.com',
+    '/\n/evil.com',
+    '/\r/evil.com',
+    decodeURIComponent('/%09/evil.com'),
+    '/\t/[bad',
+    '/a/..//evil.com',
     'https://evil.com',
     'dashboard',
     '',
     undefined,
     ['/a'],
-  ])('replaces %s with /', (p) => expect(safeRedirectPath(p)).toBe('/'));
+  ])('replaces %j with /', (p) => expect(safeRedirectPath(p)).toBe('/'));
 });
 
 describe('readOAuthCookie', () => {

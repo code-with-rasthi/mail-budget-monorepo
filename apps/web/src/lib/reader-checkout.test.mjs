@@ -153,8 +153,14 @@ test("sample text promises nothing without a known price", () => {
 
 test("the plan screen returns only to pages of the same website", () => {
   assert.equal(nextFrom(new URL(planPath("/articles/a?b=c&d"), "https://a.test").search), "/articles/a?b=c&d");
-  for (const bad of ["https://evil.test", "//evil.test", "/\\evil.test", "/a/..//evil.test", ""])
+  assert.equal(nextFrom("?next=" + encodeURIComponent("/dashboard?x=1#y")), "/dashboard?x=1#y");
+  for (const bad of [
+    "https://evil.test", "//evil.test", "/\\evil.test", "/a/..//evil.test", "",
+    "/\t/evil.test", "/\n/evil.test", "/\r/evil.test", "/\t/[bad", "//[bad",
+  ])
     assert.equal(nextFrom("?next=" + encodeURIComponent(bad)), null);
+  for (const bad of ["/%09/evil.test", "/%09/[bad"]) assert.equal(nextFrom("?next=" + bad), null);
+  assert.equal(nextFrom(""), null);
 });
 
 test("a signed-in reader's token replaces the one of an earlier sign-up", () => {

@@ -1,4 +1,5 @@
 import type { CookieOptions, Response } from 'express';
+import { localPath } from '../common/local-path.js';
 import type { IssuedTokens } from './auth.service.js';
 import {
   ACCESS_TOKEN_TTL_SECONDS,
@@ -97,5 +98,5 @@ export function readOAuthCookie(raw: unknown): OAuthTransaction | null {
 
 /** Only same-site relative paths, so the sign-in flow can't be used as an open redirect. */
 export function safeRedirectPath(value: unknown): string {
-  return typeof value === 'string' && /^\/(?![/\\])/.test(value) ? value : '/';
+  return localPath(value) ?? '/';
 }
