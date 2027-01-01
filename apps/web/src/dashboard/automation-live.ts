@@ -46,14 +46,17 @@ export const catalog = (publicationId: string) => api<ApiCatalog>(base(publicati
 export const unavailable = async (publicationId: string) => toUnavailable(await catalog(publicationId));
 
 type Known = { emails?: Record<string, AutomationEmail>; names?: Names };
+/** After a change is saved, an email that cannot be loaded must not make it look unsaved. The next answer asks for it again. */
+const later = () => null;
 /** Adds the designs and names to an answer, and only asks for the ones that are not known yet. */
-async function complete(publicationId: string, answer: ApiAutomation, known: Known = {}): Promise<AutomationDetail> {
+async function complete(publicationId: string, answer: ApiAutomation, known?: Known): Promise<AutomationDetail> {
   const emails = await Promise.all(emailSteps(answer.graph).map(async ({ id, emailRevisionId }) => {
-    const saved = known.emails?.[id];
+    const saved = known?.emails?.[id];
     if (!emailRevisionId || saved?.emailRevisionId === emailRevisionId) return emailRevisionId ? saved! : null;
-    return toEmail(await api<ApiEmail>(emailPath(publicationId, answer.id, id)));
+    const loading = api<ApiEmail>(emailPath(publicationId, answer.id, id)).then(toEmail);
+    return known ? loading.catch(later) : loading;
   }));
-  const names: Names = { ...known.names };
+  const names: Names = { ...known?.names };
   const { lastForm } = answer;
   if (lastForm?.name) names[lastForm.id] = lastForm.name;
   const missing = new Set(usedOptions(answer.graph).filter(({ id }) => !names[id]).map(({ kind }) => kind));

@@ -7,6 +7,7 @@ import { emailName, type EmailWords, type WorkflowIssue } from "@/dashboard/auto
 import { emailTiming } from "@/dashboard/automation-words";
 import type { AutomationDetail, AutomationEmail } from "@/dashboard/automations-api";
 import { Icon } from "./icon";
+import { AutomationNote } from "./automation-shared";
 import { Button, Field } from "./ui";
 import css from "./automations.module.css";
 
@@ -40,9 +41,11 @@ export function EmailPicture({ email }: { email: AutomationEmail }) {
 
 const savePause = 400;
 
-export function EmailPanel({ automation, email, issues, close, save, edit, replace, remove }: {
+export function EmailPanel({ automation, email, unsaved: notSaved, issues, close, save, edit, replace, remove }: {
   automation: AutomationDetail;
   email: AutomationEmail;
+  /** Words that could not be saved. They stay here until they are. */
+  unsaved?: EmailWords;
   issues: WorkflowIssue[];
   close: () => void;
   save: (words: EmailWords) => void;
@@ -51,7 +54,7 @@ export function EmailPanel({ automation, email, issues, close, save, edit, repla
   remove: () => void;
 }) {
   const { graph, names } = automation;
-  const [words, setWords] = useState<EmailWords>({ subject: email.subject, preheader: email.preheader });
+  const [words, setWords] = useState<EmailWords>(notSaved ?? { subject: email.subject, preheader: email.preheader });
   const waiting = useRef<number>(undefined);
   const unsaved = useRef<EmailWords>(undefined);
   const flush = useEffectEvent(() => saveNow());
@@ -76,6 +79,12 @@ export function EmailPanel({ automation, email, issues, close, save, edit, repla
   return (
     <SidePanel title={emailName(graph, email.stepId)} detail={emailTiming(graph, email.stepId, names)} close={close}>
       <EmailPicture email={email} />
+      {notSaved && (
+        <>
+          <AutomationNote tone="red">Your text is not saved yet. It is still here.</AutomationNote>
+          <Button onClick={() => save(words)}>Save my text</Button>
+        </>
+      )}
       <Field label="Subject" error={subjectProblem}>
         <input id="automation-subject" value={words.subject} maxLength={200} aria-invalid={!!subjectProblem}
           onChange={(event) => type({ subject: event.target.value })} onBlur={saveNow} />
@@ -87,6 +96,16 @@ export function EmailPanel({ automation, email, issues, close, save, edit, repla
         <Button variant="primary" onClick={edit}>Change the email</Button>
         <Button onClick={replace}>Use another</Button>
       </div>
+      <RemoveStep label="Remove this email" remove={remove} />
+    </SidePanel>
+  );
+}
+
+/** An email step without an email, for example because its copy did not work. */
+export function NoEmailPanel({ close, pick, remove }: { close: () => void; pick: () => void; remove: () => void }) {
+  return (
+    <SidePanel title="No email picked yet" detail="Pick the email that goes out here." close={close}>
+      <Button variant="primary" onClick={pick}>Pick an email</Button>
       <RemoveStep label="Remove this email" remove={remove} />
     </SidePanel>
   );

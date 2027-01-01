@@ -1,20 +1,27 @@
 # Automations
 
-Emails that send themselves when a reader does something. The screens are built; the API is being built separately. Until the two are connected, the screens work on sample data and are hidden from everyone.
+Emails that send themselves when a reader does something. The screens and the API are both built. Making and changing automations is connected. Testing, turning on, results and readers are not connected yet, so the screens stay hidden from everyone.
 
 ## Turning the screens on
 
-Build or start the web app with `NEXT_PUBLIC_AUTOMATIONS=demo`, then open **Automations** under **Email** in the menu. With any other value, or none, the menu entry is hidden and its pages say that they are not available yet. The value is read when the app is built.
+`NEXT_PUBLIC_AUTOMATIONS` decides what the screens do. The value is read when the web app is built or started.
 
-Everything on these screens is sample data. It is kept in the browser's local storage for each publication. No button calls an automation route or sends an email. The dashed bar at the top of the list says so. From there you can also try a lost connection, a missing mailing address and an empty list, and start again with the first samples.
+| Value | What happens |
+| --- | --- |
+| empty, or anything else | The menu entry is hidden and the pages say that they are not available yet. Use this for customers |
+| `demo` | Sample data, kept in the browser's local storage for each publication. No automation route is called and no email is sent |
+| `api` | The real API. What is not connected yet is switched off on the screens, and its functions fail instead of answering with sample data |
 
-People need the `publication.update` permission.
+Open **Automations** under **Email** in the menu. People need the `publication.update` permission. In `demo`, the dashed bar at the top of the list lets you try a lost connection, a missing mailing address and an empty list, and start again with the first samples.
 
 ## Where things are
 
 | File in `apps/web/src/dashboard` | What it holds |
 | --- | --- |
-| `automations-api.ts` | Every function the screens call, with the API route for each one |
+| `automations-api.ts` | Every function the screens call, with its API route. It picks the API or the samples |
+| `automation-live.ts` | The calls to the API |
+| `automation-mapping.ts` | What the API answers, and how that becomes what the screens show |
+| `automation-requests.ts` | One `Idempotency-Key` for each click, sent again when the API is busy or the answer got lost |
 | `automation-demo.ts`, `automation-demo-runs.ts`, `automation-demo-seed.ts` | The sample answers |
 | `automation-workflow.ts` | The steps of an automation in the API's shape, and the rules for changing them |
 | `automation-words.ts` | Sentences, day labels, problems and changes in words |
@@ -22,10 +29,33 @@ People need the `publication.update` permission.
 
 The screens are in `apps/web/src/components/dashboard`, in the files that start with `automation`.
 
-## Connecting the API
+## What is connected
 
-1. Replace the function bodies in `automations-api.ts` with calls to the routes named above them. The screens import nothing else, apart from the sample bar and `openSamples` in the list, the steps and the email builder.
-2. Delete the three sample files, `SampleBar`, `openSamples`, `sampleNote` and the "Sample data" tag in the editor.
-3. Change `automation-source.ts` so that the API decides whether the pages are shown.
+| Connected | Not connected yet |
+| --- | --- |
+| List and its totals, make, rename, copy | Delete, and undo |
+| Which goals and starts can be picked now | Check before turning on, turn on, turn off |
+| Steps: add, change, remove, undo a removal | "Try it on me" test emails |
+| Choices of forms, segments, plans, tags and links | Publish changes to one that is on |
+| Emails: open, change, copy a sent or ready-made one | Results, "needs attention", readers inside, adding readers |
+| | The confirmation page for the form start |
 
-What the API still needs is listed in `automations-api.ts` as "No route yet". Two things on the screens are not in the API's workflow: "Stop emailing them" at the end of "Win back quiet readers" (`stopsEmails` on an `END` step), and a reader's own time zone, which the API accepts but reports as not available.
+To connect the next one: write its call in `automation-live.ts`, use it in `automations-api.ts` instead of `sample(…)`, and take away the `automationsConnected` check that switches it off on the screen.
+
+## Rules for saving
+
+- An automation has one `revision` for its name, steps and emails. `useAutomationEdits` saves one change after another, each on top of the last answer.
+- Saving an email gives its step a new `emailRevisionId`. `withSavedEmail` puts it in the steps, so the next save of the steps does not bring the older email back.
+- After a `version_conflict` nothing is loaded by itself. The person presses "Get the newest version", and the words they typed in an email stay until they are saved.
+- `toApiGraph` leaves out `stopsEmails` and a reader's own time zone. The API refuses the first and does not have the second.
+- A new step gets an id that was never used, because results are kept by these ids.
+- A number that is `null` shows as a dash.
+
+## Where the API and the screens differ
+
+- There is no route to make a tag, so "New tag" is hidden.
+- "Stop emailing them" at the end of "Win back quiet readers" is only in the samples. In the API the automation just ends, and the reader stays subscribed.
+- The API has three ready-made emails, the screens have one for each start. "Use the ready-made one" saves the screens' text without a photo. Its button has no link yet, which the API asks for before it can be turned on.
+- The API gives sent emails without a picture or an open rate, so these are left out.
+- `GET /:id` tells that there is a live version, but not its steps or emails. The words for "You changed …" need another source before publishing changes is connected.
+- A member may not see the paid plans. The steps then say "a paid plan" without its name.
