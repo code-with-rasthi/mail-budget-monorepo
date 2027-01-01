@@ -1,7 +1,7 @@
 /** What the automation API answers, and how that becomes what the screens show. */
 import type { NewsletterDesign } from "../content/model.ts";
 import type { StarterKey } from "./automation-starters.ts";
-import { emailSteps, type EmailWords, type TriggerType, type WorkflowGraph, type WorkflowIssue, type WorkflowTrigger } from "./automation-workflow.ts";
+import { emailSteps, plural, type EmailWords, type TriggerType, type WorkflowGraph, type WorkflowIssue, type WorkflowTrigger } from "./automation-workflow.ts";
 import type { Names } from "./automation-words.ts";
 import type {
   AutomationDetail, AutomationEmail, AutomationList, AutomationOption, AutomationRow, AutomationState, DrainMode, Operation, OptionKind, Preflight,
@@ -215,6 +215,25 @@ export const toTest = ({ finished, startedAt, sent, messages }: ApiTest, now = D
     reason: failure?.message ?? null, canFix: failure?.code === "cannot_render",
   })),
 });
+
+export type ApiUndo = ApiAutomation & {
+  undoneOperation: "TURN_OFF_FINISH" | "TURN_OFF_STOP" | "DELETE" | "PUBLISH_CHANGES";
+  restored: { state: AutomationState; admissionReopened: boolean; activeRunsResumed: number };
+  notRestored: { consentChangedRuns: number; endedDuringWindowRuns: number };
+};
+/** What came back and what did not. The API's own sentence is for developers. */
+export function undoWords({ undoneOperation, restored, notRestored }: Pick<ApiUndo, "undoneOperation" | "restored" | "notRestored">) {
+  if (undoneOperation === "PUBLISH_CHANGES") return "Readers get the version from before your change. Your steps and emails are back to it too.";
+  const { state, admissionReopened, activeRunsResumed: back } = restored;
+  const { consentChangedRuns: left, endedDuringWindowRuns: ended } = notRestored;
+  return [
+    admissionReopened ? "New readers get these emails again." : undoneOperation === "DELETE" ? (state === "DRAFT" ? "It is in your list again." : "It is in your list again, and still off.") : "It stays off for new readers.",
+    back > 0 && `${plural(back, "reader")} inside ${back === 1 ? "goes" : "go"} on where they were.`,
+    left > 0 && `${plural(left, "reader")} ${left === 1 ? "does" : "do"} not go on, because they unsubscribed or cannot get email now.`,
+    ended > 0 && `${plural(ended, "reader")} ${ended === 1 ? "was" : "were"} already done.`,
+    admissionReopened && "Who came in the meantime is not added.",
+  ].filter(Boolean).join(" ");
+}
 
 export type ApiOperation = { status: string; processed: number; total: number };
 export const toOperation = ({ status, processed, total }: ApiOperation): Operation =>

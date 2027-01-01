@@ -10,9 +10,10 @@ import {
   type EmailWords, type InsertPoint, type NewStep, type WorkflowGraph, type WorkflowIssue, type WorkflowStep,
 } from "@/dashboard/automation-workflow";
 import {
-  activate, copyEmail, undoTurnOff, getAutomation, renameAutomation, restoreVersion, saveDraft, saveEmail, type AutomationDetail, type EmailSource,
+  activate, copyEmail, undoChange, undoOpenChange, getAutomation, renameAutomation, restoreVersion, saveDraft, saveEmail, type AutomationDetail, type EmailSource,
   type EmailVariant,
 } from "@/dashboard/automations-api";
+import { canUndo, keepUndo, type PendingUndo } from "@/dashboard/automation-undo";
 import { useDashboard } from "@/dashboard/store";
 import { ApiError } from "@/lib/api";
 import { automationEmailHref } from "@/lib/editor-routes";
@@ -29,6 +30,7 @@ import { CheckPanel, StartPanel, TagPanel, WaitPanel } from "./automation-step-p
 import { TryDialog } from "./automation-try";
 import { afterTurningOff, TurnOffDialog } from "./automation-turn-off";
 import { IsOnDialog, TurnOnFlow } from "./automation-turn-on";
+import { UndoBar, undoneTitle } from "./automation-undo";
 import { Icon } from "./icon";
 import { errorMessage, SegmentProblem, useLoad } from "./segment-shared";
 import { Badge, Button, Empty, Field, Panel, Tabs } from "./ui";
@@ -42,9 +44,15 @@ export function AutomationScreen({ id, view, step }: { id: string; view: Automat
     return getAutomation(publication.id, id);
   }, [publication.id, publication.name, id]);
   const { data, error, refresh } = useLoad(load);
+  const { show, toast } = useToast();
   if (error === "Automation not found")
     return (
       <Panel>
+        {/* It may be the one that was just deleted. */}
+        {toast || <UndoBar valid={() => true} undo={(pending) => void undoChange(publication.id, pending.id, pending).then(
+          (detail) => { show({ title: undoneTitle(pending), detail }); refresh(); },
+          (problem) => show({ title: "That was not undone", detail: errorMessage(problem), tone: "error" }),
+        )} />}
         <Empty title="Automation not found" description="It may have been deleted, or the link may be wrong.">
           <Link className={`${s.button} ${s.secondary}`} href={automationsPath}>Back to Automations</Link>
         </Empty>
@@ -53,7 +61,7 @@ export function AutomationScreen({ id, view, step }: { id: string; view: Automat
   if (error) return <Panel className={css.padded}><SegmentProblem error={error} retry={refresh} /></Panel>;
   if (!data) return <Panel className={css.padded}><p role="status">Opening your automation…</p></Panel>;
   // Next keeps this page after leaving it. A newer version, from the list or the email builder, starts it again.
-  return <AutomationEditor key={id + ":" + data.revision} initial={data} view={view} step={step} />;
+  return <><AutomationEditor key={id + ":" + data.revision} initial={data} view={view} step={step} />{toast}</>;
 }
 
 const states = { DRAFT: ["Draft", "Not on yet"], ON: ["Active", "On"], OFF: ["Draft", "Off"] } as const;
@@ -88,6 +96,13 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
   const go = (next: AutomationView) => router.push(automationPath(automation.id, next));
   const unpublished = power === "ON" && automation.hasUnpublishedChanges;
   const [badge, state] = states[automation.state];
+  /** Of this automation, or of another one that was just turned off or deleted. */
+  function undoLast(pending: PendingUndo) {
+    const told = (detail: string) => show({ title: undoneTitle(pending), detail });
+    const task = pending.id !== automation.id ? undoChange(publication.id, pending.id, pending).then(told)
+      : change((current) => undoOpenChange(publication.id, current, pending, told), true);
+    task.catch((problem) => show({ title: "That was not undone", detail: errorMessage(problem), tone: "error" }));
+  }
 
   return (
     <div className={css.page}>
@@ -147,13 +162,10 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
         <TurnOffDialog id={automation.id} close={close} done={(next) => {
           void change(async () => next);
           close();
-          const { undo } = next;
-          show({
-            title: next.name + " is off", detail: afterTurningOff(next, next.wasInside ?? automation.metrics.inside ?? 0),
-            action: undo && { label: "Undo", onClick: () => void change((current) => undoTurnOff(publication.id, { ...current, undo },
-              (summary) => show({ title: next.name + " is on again", detail: summary })), true)
-              .catch((problem) => show({ title: "That was not undone", detail: errorMessage(problem), tone: "error" })) },
-          });
+          const { id, name, undo } = next;
+          const message = { title: name + " is off", detail: afterTurningOff(next, next.wasInside ?? automation.metrics.inside ?? 0) };
+          show(undo ? null : message);
+          if (undo) keepUndo({ ...undo, ...message, publicationId: publication.id, id, name, kind: "off" });
         }} />
       )}
       {dialog === "rename" && (
@@ -162,7 +174,7 @@ function AutomationEditor({ initial, view: asked, step }: { initial: AutomationD
           close();
         }} />
       )}
-      {toast}
+      {toast || <UndoBar valid={(pending) => !saving && canUndo(pending, automation)} undo={undoLast} />}
     </div>
   );
 }

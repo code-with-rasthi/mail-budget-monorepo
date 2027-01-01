@@ -5,6 +5,7 @@ import * as live from "./automation-live.ts";
 import { toApiGraph, toPreflight, toTest, whyPaused, withNewestEmails } from "./automation-mapping.ts";
 import { command, isGone, isVersionConflict } from "./automation-requests.ts";
 import { findStarter } from "./automation-starters.ts";
+import { canUndo, keepUndo, pendingUndo, watchUndo } from "./automation-undo.ts";
 import { blankGraph, uniqueId } from "./automation-workflow.ts";
 
 let calls = [];
@@ -230,11 +231,14 @@ test("turning off can be undone with the token and revision of that answer", asy
   assert.deepEqual(calls[0].body, { expectedRevision: 7, mode: "FINISH" });
   assert.deepEqual([off.drainsUntil, off.wasInside], ["2027-01-05T09:00:00.000Z", 5]);
   const told = [];
-  answers = [[200, { ...answer({ state: "ON", revision: 9 }), summary: "It is on again." }]];
-  const back = await live.undo("pub", off, (summary) => told.push(summary));
+  answers = [[200, {
+    ...answer({ state: "ON", revision: 9 }), undoneOperation: "TURN_OFF_FINISH",
+    restored: { state: "ON", admissionReopened: true, activeRunsResumed: 5 }, notRestored: { consentChangedRuns: 1, endedDuringWindowRuns: 0 },
+  }]];
+  const back = await live.undoOpen("pub", off, off.undo, (words) => told.push(words));
   assert.deepEqual(calls[1].body, { expectedRevision: 8, token: "t0k" });
-  assert.deepEqual([back.state, back.undo, told], ["ON", undefined, ["It is on again."]]);
-  await assert.rejects(live.undo("pub", back, () => {}), /no longer/);
+  assert.deepEqual([back.state, back.undo], ["ON", undefined]);
+  assert.deepEqual(told, ["New readers get these emails again. 5 readers inside go on where they were. 1 reader does not go on, because they unsubscribed or cannot get email now. Who came in the meantime is not added."]);
 });
 
 const sentTo = (to, state, dueAt, failure = null) => ({ stepId: "email_1", subject: "Hello", to, dueAt, state, failure });
@@ -268,4 +272,31 @@ test("a test that is refused gives the problems of its emails, or only a message
   assert.deepEqual([live.testIssues(limited), limited.message], [[], "You’ve sent a lot of test emails"]);
   answers = [[404, { code: "test_not_found", message: "Test not found" }]];
   await assert.rejects(live.test("pub", "a1", "t1"), isGone);
+});
+
+test("deleting sends the revision in a header, and only its answer can bring it back", async () => {
+  answers = [[200, { id: "a1", revision: 6, deletedAt: "2027-01-01T09:00:00.000Z", fencedRuns: 2, undo: { token: "t0k" } }]];
+  const token = await live.remove("pub", { id: "a1", revision: 5 });
+  assert.deepEqual([calls[0].method, calls[0].headers["If-Match"], calls[0].body], ["DELETE", '"5"', undefined]);
+  assert.ok(calls[0].headers["Idempotency-Key"]);
+  answers = [[200, {
+    ...answer({ state: "OFF", revision: 7 }), undoneOperation: "DELETE",
+    restored: { state: "OFF", admissionReopened: false, activeRunsResumed: 0 }, notRestored: { consentChangedRuns: 0, endedDuringWindowRuns: 0 },
+  }]];
+  assert.equal(await live.undo("pub", "a1", token), "It is in your list again, and still off.");
+  assert.deepEqual(calls[1].body, { expectedRevision: 6, token: "t0k" });
+});
+
+test("another change, or the time, ends the undo", async () => {
+  const pending = { publicationId: "pub", id: "a1", name: "Welcome", kind: "off", title: "Off", token: "t0k", revision: 6 };
+  assert.equal(canUndo(pending, { id: "a1", revision: 6 }), true);
+  assert.equal(canUndo(pending, { id: "a1", revision: 7 }), false);
+  assert.equal(canUndo(pending, { id: "b", revision: 1 }), true);
+  let told = 0;
+  const stop = watchUndo(() => { told++; });
+  keepUndo(pending, 5);
+  assert.equal(pendingUndo(), pending);
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  assert.deepEqual([pendingUndo(), told], [null, 2]);
+  stop();
 });

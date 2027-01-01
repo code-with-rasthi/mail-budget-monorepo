@@ -8,8 +8,9 @@ import { automationsConnected } from "@/dashboard/automation-source";
 import { plural } from "@/dashboard/automation-workflow";
 import { triggerIcon } from "@/dashboard/automation-starters";
 import {
-  activate, copyAutomation, deleteAutomation, getAutomation, listAutomations, restoreAutomation, undoTurnOff, type AutomationList, type AutomationRow,
+  activate, copyAutomation, deleteAutomation, getAutomation, listAutomations, restoreSample, undoChange, type AutomationList, type AutomationRow,
 } from "@/dashboard/automations-api";
+import { canUndo, keepUndo } from "@/dashboard/automation-undo";
 import { useDashboard } from "@/dashboard/store";
 import {
   AutomationDialog, AutomationIcon, AutomationNote, automationPath, count, newAutomationPath, rate, readersInside, SampleBar, useToast,
@@ -17,6 +18,7 @@ import {
 import { Goals } from "./automation-start";
 import { afterTurningOff, TurnOffDialog } from "./automation-turn-off";
 import { TurnOnFlow } from "./automation-turn-on";
+import { UndoBar, undoneTitle } from "./automation-undo";
 import { Icon } from "./icon";
 import { ActionPopover } from "./segment-actions";
 import { errorMessage, SegmentProblem, useLoad } from "./segment-shared";
@@ -53,17 +55,17 @@ export function AutomationsScreen() {
     show({ title: "Copy made", detail: "It stays off until you turn it on." });
   });
   const remove = (row: AutomationRow) => run(async () => {
-    await deleteAutomation(publicationId, row.id);
-    show({
-      title: row.name + " is deleted", detail: "No more emails go out from it.",
-      action: { label: "Undo", onClick: () => run(() => restoreAutomation(publicationId, row.id)) },
-    });
+    const undo = await deleteAutomation(publicationId, row);
+    const message = { title: row.name + " is deleted", detail: "No more emails go out from it." };
+    show(null);
+    if (undo) keepUndo({ ...undo, ...message, publicationId, id: row.id, name: row.name, kind: "deleted" });
+    else show({ ...message, action: { label: "Undo", onClick: () => run(() => restoreSample(publicationId, row.id)) } });
   });
 
   return (
     <div className={css.page}>
       {automationsConnected
-        ? <AutomationNote>Results and deleting are not ready yet.</AutomationNote>
+        ? <AutomationNote>Results are not ready yet.</AutomationNote>
         : <SampleBar publicationId={publicationId} changed={refresh} />}
       {error ? <Panel className={css.padded}><SegmentProblem error={error} retry={refresh} /></Panel>
         : !data ? <AutomationsLoading />
@@ -104,19 +106,20 @@ export function AutomationsScreen() {
         <TurnOffDialog id={turningOff.id} close={() => setTurningOff(null)} done={(automation) => {
           setTurningOff(null);
           refresh();
-          show({
-            title: automation.name + " is off", detail: afterTurningOff(automation, automation.wasInside ?? turningOff.metrics.inside ?? 0),
-            action: automation.undo && { label: "Undo", onClick: () => run(async () => {
-              await undoTurnOff(publicationId, automation, (summary) => show({ title: automation.name + " is on again", detail: summary }));
-            }) },
-          });
+          const { id, name, undo } = automation;
+          const message = { title: name + " is off", detail: afterTurningOff(automation, automation.wasInside ?? turningOff.metrics.inside ?? 0) };
+          show(undo ? null : message);
+          if (undo) keepUndo({ ...undo, ...message, publicationId, id, name, kind: "off" });
         }} />
       )}
       {turningOn && (
         <TurnOnFlow close={() => setTurningOn(null)} done={refresh} load={() => getAutomation(publicationId, turningOn.id)}
           activate={async (input) => activate(publicationId, await getAutomation(publicationId, turningOn.id), input)} />
       )}
-      {toast}
+      {toast || (
+        <UndoBar valid={(pending) => canUndo(pending, data?.items.find((row) => row.id === pending.id))}
+          undo={(pending) => run(async () => show({ title: undoneTitle(pending), detail: await undoChange(publicationId, pending.id, pending) }))} />
+      )}
     </div>
   );
 }
@@ -153,8 +156,8 @@ function Row({ row, copy, remove, turn }: { row: AutomationRow; copy: () => void
           {!draft && !automationsConnected && <Link href={automationPath(row.id, "results")}><Icon name="openRate" size={16} /> See results</Link>}
           {!draft && !automationsConnected && <Link href={automationPath(row.id, "readers")}><Icon name="users" size={16} /> See readers inside</Link>}
           <button type="button" onClick={copy}><Icon name="copy" size={16} /> Make a copy</button>
-          {!automationsConnected && <hr />}
-          {!automationsConnected && <button type="button" className={table.deleteMenuItem} onClick={remove}><Icon name="trash" size={16} /> Delete</button>}
+          <hr />
+          <button type="button" className={table.deleteMenuItem} onClick={remove}><Icon name="trash" size={16} /> Delete</button>
         </ActionPopover>
       </td>
     </tr>

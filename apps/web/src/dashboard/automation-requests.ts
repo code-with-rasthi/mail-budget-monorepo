@@ -7,11 +7,11 @@ const pause = (milliseconds: number) => new Promise<void>((resolve) => { setTime
  * is busy, or when its answer got lost, the same request goes out again with the same key, so the
  * API answers it again instead of doing it twice.
  */
-export async function command<T>(path: string, body: unknown, waits: readonly number[] = [1000, 2000]): Promise<T> {
-  const headers = { "Idempotency-Key": crypto.randomUUID() };
+export async function command<T>(path: string, body: unknown, waits: readonly number[] = [1000, 2000], { method = "POST", headers: extra = {} }: { method?: string; headers?: Record<string, string> } = {}): Promise<T> {
+  const headers = { ...extra, "Idempotency-Key": crypto.randomUUID() };
   for (let attempt = 0; ; attempt++) {
     try {
-      return await api<T>(path, { method: "POST", body, headers });
+      return await api<T>(path, { method, body, headers });
     } catch (problem) {
       const again = problem instanceof ApiError && (problem.code === "busy" || problem.code === "network");
       if (!again || attempt >= waits.length) throw problem;

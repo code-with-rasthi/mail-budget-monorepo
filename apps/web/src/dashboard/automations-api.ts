@@ -225,15 +225,23 @@ export const undoPublish = (publicationId: string, id: string) => sample(() => r
 /** POST /:id/turn-off */
 export const turnOff = async (publicationId: string, automation: AutomationDetail, readers: DrainMode): Promise<AutomationDetail> =>
   automationsConnected ? live.turnOff(publicationId, automation, readers) : runs.turnOff(publicationId, automation.id, readers);
-/** POST /:id/undo, after turning it off. `told` gets what came back and what did not. */
-export const undoTurnOff = async (publicationId: string, automation: AutomationDetail, told: (summary: string) => void): Promise<AutomationDetail> => {
-  if (!automationsConnected) throw notReady();
-  return live.undo(publicationId, automation, told);
+/** DELETE /:id. The answer is the only way back. The samples come back with restoreSample. */
+export const deleteAutomation = async (publicationId: string, row: Pick<AutomationRow, "id" | "revision">): Promise<UndoToken | null> => {
+  if (automationsConnected) return live.remove(publicationId, row);
+  demo.setDeleted(publicationId, row.id, true);
+  return null;
 };
-/** Not connected yet: DELETE /:id, with a way back for 30 seconds. */
-export const deleteAutomation = (publicationId: string, id: string) => sample(() => demo.setDeleted(publicationId, id, true));
-/** Not connected yet: POST /:id/undo */
-export const restoreAutomation = (publicationId: string, id: string) => sample(() => demo.setDeleted(publicationId, id, false));
+export const restoreSample = (publicationId: string, id: string) => sample(() => demo.setDeleted(publicationId, id, false));
+/** POST /:id/undo, for 30 seconds after turning off, deleting or publishing. Answers with what came back and what did not. */
+export const undoChange = async (publicationId: string, id: string, token: UndoToken): Promise<string> => {
+  if (!automationsConnected) throw notReady();
+  return live.undo(publicationId, id, token);
+};
+/** The same for the automation that is open. `told` gets the words. */
+export const undoOpenChange = async (publicationId: string, automation: AutomationDetail, token: UndoToken, told: (words: string) => void): Promise<AutomationDetail> => {
+  if (!automationsConnected) throw notReady();
+  return live.undoOpen(publicationId, automation, token, told);
+};
 
 /** Not connected yet: GET /:id/results */
 export const getResults = (publicationId: string, id: string): Promise<AutomationResults | null> => sample(() => runs.results(publicationId, id));
