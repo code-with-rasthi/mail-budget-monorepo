@@ -52,7 +52,7 @@ for (const [path] of previewRoutes) {
   verified.add(path);
 }
 
-for (const template of ["aera", "avenue", "cloudline", "daily-edit", "forma", "journia", "logoipsum", "veeera"]) {
+for (const template of ["aera", "avenue", "cloudline", "daily-edit", "forma", "journia", "logoipsum", "noma", "veeera"]) {
   const home = `/templates/${template}`;
   assert.ok(verified.has(home), home);
   assert.ok(
@@ -77,4 +77,17 @@ assert.match(journiaArchive, /Load more/);
 assert.match(previewMarkup(journiaArticle), /<h1\b[^>]*>The art of seeing things differently<\/h1>/);
 assert.match(previewMarkup(journiaArticle), /\/demo-content\/articles\/gallery-interior\.webp/);
 assert.match(previewMarkup(journiaArticle), /Demo article\./);
+const nomaArticle = "/templates/noma/articles/demo-art-of-seeing-differently";
+const nomaHome = previewMarkup("/templates/noma");
+const nomaNewsletter = previewMarkup("/templates/noma/newsletter");
+assert.match(nomaHome, /<h1\b[^>]*>Redefine curiosity<\/h1>/);
+assert.match(nomaHome, /href="\/templates\/noma\/newsletter"/);
+assert.match(nomaNewsletter, /<h1\b[^>]*>Articles<\/h1>/);
+assert.match(nomaNewsletter, /data-grid-archive="true"/);
+assert.ok(nomaNewsletter.includes(`href="${nomaArticle}"`));
+assert.match(previewMarkup(nomaArticle), /<h1\b[^>]*>The art of seeing things differently<\/h1>/);
+assert.match(previewMarkup(nomaArticle), /\/demo-content\/articles\/gallery-interior\.webp/);
+const { redirects } = JSON.parse(readFileSync(join(build, "routes-manifest.json"), "utf8"));
+assert.equal(redirects.find(({ source }) => source === "/templates/noma/articles")?.destination, "/templates/noma/newsletter");
+assert.match(previewMarkup("/templates/noma/contact"), /Your Message/);
 console.log(`Verified initial HTML for ${verified.size} template previews.`);

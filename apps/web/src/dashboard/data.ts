@@ -130,6 +130,17 @@ const templates: DashboardTemplate[] = [
     tags: ["Newsletter", "Blog"],
   },
   {
+    id: "noma",
+    publicationId: null,
+    name: "Noma",
+    kind: "Web",
+    style: "editorial",
+    description: "An independent editorial website with panoramic photography, a searchable article archive, and advertising and contact pages.",
+    preview: { image: "/template-images/noma/preview.webp", href: "/templates/noma" },
+    collection: "Editorial",
+    tags: ["Newsletter", "Blog"],
+  },
+  {
     id: "journia-newsletter",
     publicationId: null,
     name: "Journia Newsletter",

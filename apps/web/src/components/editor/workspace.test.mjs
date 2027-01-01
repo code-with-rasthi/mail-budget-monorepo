@@ -2958,6 +2958,35 @@ test("wider screens keep the settings beside the canvas and their own side panel
 });
 
 
+test("Noma applies six pages with independently editable archives and shared parts", async () => {
+  const { nomaTemplate } = await import("../../puck/website/templates/noma/template.ts");
+  const first = createWebsiteCopy(nomaTemplate, workspace().newsletter, "noma-first");
+  const second = createWebsiteCopy(nomaTemplate, workspace().newsletter, "noma-second");
+  assert.deepEqual(first.pages.map(({ path }) => path), ["/", "/newsletter", "/advertise", "/about", "/contact", "/privacy"]);
+  assert.ok(first.pages.every(({ data }) => data.content[0].props.part === "header" && data.content.at(-1).props.part === "footer"));
+  const header = logoipsumNodes(first.parts.header);
+  const brand = header.find(({ props }) => props.name === "Noma brand");
+  assert.equal(brand.props.style.justifyContent, "start");
+  assert.equal(header.filter(({ type }) => type === "Account").length, 1);
+  const navigation = header.find(({ type }) => type === "Menu");
+  assert.equal(navigation.props.items.find(({ label }) => label === "Contact").pageId, first.pages[4].id);
+  assert.deepEqual(navigation.props.items.find(({ label }) => label === "Newsletter"), {
+    label: "Newsletter", href: "/newsletter", pageId: first.pages[1].id,
+  });
+  const advertising = logoipsumNodes(first.pages[2].data);
+  assert.equal(advertising.find(({ props }) => props.name === "engagement heading").type, "Columns");
+  assert.equal(advertising.find(({ props }) => props.name === "Collaborate and launch").props.content.length, 2);
+  const archive = (site) => logoipsumNodes(site.pages[1].data).find(({ type }) => type === "Posts").props;
+  assert.equal(archive(first).layout, "archive-grid");
+  assert.equal(archive(first).dataSource, "shared-demo");
+  archive(first).archive.searchPlaceholder = "Search this copy";
+  assert.equal(archive(second).archive.searchPlaceholder, "Search newsletters");
+  assert.ok(logoipsumNodes(first.pages[4].data).some(({ type }) => type === "Form"));
+  assert.ok(logoipsumNodes(first.articleTemplate).some(({ type }) => type === "ArticleBody"));
+  assert.equal(pageCssError(first.pages[0].data.root.props.customCss), undefined);
+  assert.match(first.pages[0].data.root.props.customCss, /min\(27%, 367px\)/);
+});
+
 test("Veeera saves independent editable copies of its archive and shared parts", async () => {
   const { veeeraTemplate } = await import("../../puck/website/templates/veeera/template.ts");
   const template = createTemplateRegistry([veeeraTemplate]).get("veeera");

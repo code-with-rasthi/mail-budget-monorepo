@@ -115,7 +115,7 @@ describe('Website (e2e)', () => {
   it('lists the built-in website designs in the catalog', async () => {
     const res = await as(dee).get('/v1/templates?kind=website').expect(200);
     expect(res.body.items.map((template: { catalogKey: string }) => template.catalogKey).sort())
-      .toEqual(['aera', 'avenue', 'cloudline', 'daily-edit', 'forma', 'journia', 'logoipsum', 'veeera']);
+      .toEqual(['aera', 'avenue', 'cloudline', 'daily-edit', 'forma', 'journia', 'logoipsum', 'noma', 'veeera']);
     const aera = res.body.items.find(
       (t: { catalogKey: string }) => t.catalogKey === 'aera',
     );
@@ -199,6 +199,33 @@ describe('Website (e2e)', () => {
         settings: expect.objectContaining({ layout: 'arc' }),
       }),
     }));
+  });
+
+  it('applies Noma with a separate editable archive and shared parts', async () => {
+    const { body: catalog } = await as(ada).get('/v1/templates?kind=website').expect(200);
+    const template = catalog.items.find((item: { catalogKey: string }) => item.catalogKey === 'noma');
+    expect(template).toMatchObject({ name: 'Noma', kind: 'WEB' });
+    const { body: publication } = await as(ada)
+      .post('/v1/publications', { name: `${runId} Noma` }).expect(201);
+    const website = `/v1/publications/${publication.id}/website`;
+    const { body: draft } = await as(ada)
+      .post(`${website}/apply-template`, { templateId: template.id }).expect(200);
+    expect(draft.pages.map((page: { path: string }) => page.path)).toEqual([
+      '/', '/newsletter', '/advertise', '/about', '/contact', '/privacy',
+    ]);
+    expect(draft.parts.map((part: { part: string }) => part.part).sort()).toEqual([
+      'article-layout', 'footer', 'header',
+    ]);
+    const archiveUrl = `${website}/pages/${draft.pages[1].id}`;
+    const { body: archive } = await as(ada).get(archiveUrl).expect(200);
+    const posts = archive.data.content[2].props.content[0];
+    expect(posts).toMatchObject({ type: 'Posts', props: {
+      layout: 'archive-grid', dataSource: 'shared-demo', archive: { showSearch: true, initialCount: 9 },
+    } });
+    posts.props.archive.searchPlaceholder = 'Search Noma QA';
+    await as(ada).patch(archiveUrl, { version: archive.version, data: archive.data }).expect(200);
+    const { body: saved } = await as(ada).get(archiveUrl).expect(200);
+    expect(saved.data.content[2].props.content[0].props.archive.searchPlaceholder).toBe('Search Noma QA');
   });
 
   it('applies Veeera with an editable archive and shared article layout', async () => {
