@@ -226,7 +226,9 @@ describe('Welcome email (e2e)', () => {
     expect(mail.message.replyTo).toMatchObject([{ address: at('owner') }]);
     expect(mail.html).toContain('Hi there,');
     expect(mail.html).not.toMatch(/\{\{|%7B%7B/i);
-    expect(mail.html).toMatch(/href="http[^"]+\/unsubscribe\?token=[^"]+"/);
+    expect(mail.html).toMatch(
+      /<a ses:no-track href="http[^"]+\/unsubscribe\?token=[^"]+"/,
+    );
     const images = [...mail.html!.matchAll(/<img[^>]+src="([^"]+)"/g)];
     expect(images.length).toBeGreaterThan(2);
     for (const [, src] of images) expect(src).toMatch(/^https?:\/\//);
@@ -241,6 +243,39 @@ describe('Welcome email (e2e)', () => {
       messageId: expect.any(String),
       sentAt: expect.any(Date),
     });
+  });
+
+  it('gives the unsubscribe address to nobody but the reader', async () => {
+    const src = (placeholder: string) =>
+      `https://pictures.example.test/a.png?u=${placeholder}`;
+    await saveDesign((design) => {
+      for (const [id, placeholder] of [
+        '{{unsubscribe_url}}',
+        '%7B%7Bunsubscribe_url%7D%7D',
+      ].entries())
+        design.body.content.push({
+          type: 'BodyImage',
+          props: {
+            id: `picture-${id}`,
+            name: 'Picture',
+            src: src(placeholder),
+            alt: '',
+            style: {},
+          },
+        });
+    });
+    await subscribe('tracked');
+    await prisma.subscriber.update({
+      where: { id: (await subscriber('tracked')).id },
+      data: { name: '{{unsubscribe_url}}' },
+    });
+    await drain();
+    const html = mailsTo('tracked')[0].html!;
+    expect(html.split(`src="${src('')}"`)).toHaveLength(3);
+    expect(html).toContain('Hi {{unsubscribe_url}},');
+    expect(html.match(/token=/g)).toHaveLength(1);
+    expect(html).toMatch(/<a ses:no-track href="http[^"]+token=[^"]+"/);
+    await saveDesign();
   });
 
   it('fills in the first name and uses the version saved last', async () => {

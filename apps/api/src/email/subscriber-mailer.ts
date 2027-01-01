@@ -64,15 +64,10 @@ export class SubscriberMailer {
   }
 
   /**
-   * Everything about the message that depends on the reader. With `wholeLinksOnly`, the unsubscribe
-   * address is only filled in where it is all of a link, and before the name, which can hold anything.
-   * SES then doesn't track that link (`ses:no-track`).
+   * Everything about the message that depends on the reader. The unsubscribe address goes in
+   * before the name, which can hold anything.
    */
-  async prepare(
-    email: SubscriberEmail,
-    subscriber: Recipient,
-    { wholeLinksOnly = false }: { wholeLinksOnly?: boolean } = {},
-  ) {
+  async prepare(email: SubscriberEmail, subscriber: Recipient) {
     const token = await this.tokens.sign({
       subscriberId: subscriber.id,
       publicationId: email.publicationId,
@@ -86,31 +81,36 @@ export class SubscriberMailer {
     );
     oneClick.searchParams.set('token', token);
     const firstName = subscriber.name?.trim().split(/\s+/)[0] ?? null;
-    const address = escapeHtml(page.href);
     return {
       from: email.from,
       ...(email.replyTo ? { replyTo: email.replyTo } : {}),
       to: subscriber.email,
       subject: personalize(email.subject, firstName, false),
-      html: wholeLinksOnly
-        ? personalize(
-            email.html.replaceAll(
-              ' href="{{unsubscribe_url}}"',
-              ` ses:no-track href="${address}"`,
-            ),
-            firstName,
-            true,
-          )
-        : personalize(email.html, firstName, true).replaceAll(
-            '{{unsubscribe_url}}',
-            address,
-          ),
+      html: personalize(
+        fillUnsubscribeLinks(email.html, page.href),
+        firstName,
+        true,
+      ),
       headers: {
         'List-Unsubscribe': `<${oneClick.href}>`,
         'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
       },
     };
   }
+}
+
+/**
+ * Fills in the unsubscribe address where it is all of a link, which SES then doesn't track
+ * (`ses:no-track`). Anywhere else, such as in a picture's address, another site could get the
+ * reader's own address, so the placeholder is taken out.
+ */
+export function fillUnsubscribeLinks(html: string, address: string) {
+  return html
+    .replaceAll(
+      ' href="{{unsubscribe_url}}"',
+      () => ` ses:no-track href="${escapeHtml(address)}"`,
+    )
+    .replaceAll('{{unsubscribe_url}}', '');
 }
 
 /** `{{first_name|friend}}` holds the writer's own word, already escaped, for a missing name. */

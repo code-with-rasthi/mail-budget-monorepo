@@ -1,7 +1,7 @@
 import type { Prisma, SubscriberStatus } from '../generated/prisma/client.js';
 import { blockedEmailsQuery } from '../subscribers/do-not-send.js';
 import type { Sender } from './sender-domains.service.js';
-import { escapeHtml, personalize } from './subscriber-mailer.js';
+import { fillUnsubscribeLinks, personalize } from './subscriber-mailer.js';
 
 /** Test emails to other people, so they can't be used to email strangers. */
 const TESTS_PER_HOUR = 30;
@@ -90,9 +90,10 @@ export function testMessage(
     ...(sender.replyTo ? { replyTo: sender.replyTo } : {}),
     to: to.email,
     subject: `[Test] ${personalize(email.subject, firstName, false)}`,
-    html: personalize(email.html, firstName, true).replaceAll(
-      '{{unsubscribe_url}}',
-      escapeHtml(new URL('/unsubscribe?test=1', webOrigin).href),
+    html: personalize(
+      fillUnsubscribeLinks(email.html, new URL('/unsubscribe?test=1', webOrigin).href),
+      firstName,
+      true,
     ),
   };
 }

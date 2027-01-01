@@ -412,15 +412,18 @@ export class WelcomeEmailsService implements OnModuleDestroy {
 /**
  * Leaves only the placeholders we fill in. `{{ First_Name }}` still works; one we don't
  * know, such as `{{company}}`, is removed rather than shown to the reader. Links may hold
- * them percent-encoded.
+ * them percent-encoded. The unsubscribe address only stays where it is all of a link.
  */
 export function tidyPlaceholders(text: string) {
   return text.replace(
     /(?:\{\{|%7B%7B)([^{}<>%]*)(?:\}\}|%7D%7D)/gi,
-    (_, name: string) => {
+    (found, name: string, at: number) => {
       const known = name.trim().toLowerCase();
-      return known === 'first_name' || known === 'unsubscribe_url'
-        ? `{{${known}}}`
+      if (known === 'first_name') return '{{first_name}}';
+      const wholeLink =
+        text.startsWith(' href="', at - 7) && text[at + found.length] === '"';
+      return known === 'unsubscribe_url' && wholeLink
+        ? '{{unsubscribe_url}}'
         : '';
     },
   );

@@ -183,7 +183,7 @@ describe('Newsletters by email (e2e)', () => {
       expect(ada.subject).toBe('News for Ada');
       expect(ada.html).toContain('Hi Ada'); // first name only, escaped
       expect(ada.html).not.toContain('{{');
-      expect(ada.html).toMatch(/href="http[^"]+\/unsubscribe\?token=[^"]+"/);
+      expect(ada.html).toMatch(/<a ses:no-track href="http[^"]+\/unsubscribe\?token=[^"]+"/);
       expect(ada.headers['List-Unsubscribe']).toMatch(
         /^<http.+\/v1\/public\/unsubscribe\/one-click\?token=.+>$/,
       );
