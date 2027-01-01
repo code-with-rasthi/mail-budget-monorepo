@@ -73,14 +73,14 @@ export function checkHostname(
     hostname.endsWith('.localhost')
   )
     return { problem: 'platform_domain' };
-  // Email sending domains may be roots (example.com): DKIM and MX records work there.
-  if (allowRoot) return { hostname };
   if (
     suffixOf(hostname) === hostname ||
     (hostname.startsWith('www.') &&
       getPublicSuffix(hostname) === hostname.slice(4))
   )
     return { problem: 'public_suffix' };
+  // Email sending domains may be roots (example.com): DKIM and MX records work there.
+  if (allowRoot) return { hostname };
   if (!isMainDomain(hostname) || mainDomainOf(hostname)) return { hostname };
   const www = `www.${hostname}`;
   return www.length > 253 ? { problem: 'invalid' } : { hostname: www };

@@ -4,6 +4,7 @@ import { ThrottlerGuard } from '@nestjs/throttler';
 import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
+import { onTestFinished } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { EmailConfig } from '../src/email/email.config.js';
 import { EmailEventsService } from '../src/email/email-events.service.js';
@@ -468,6 +469,89 @@ describe('Newsletters by email (e2e)', () => {
           .expect(400);
         expect(res.body.code).toBe('invalid_address');
       }
+    });
+
+    it('leaves the existing provider identity alone when the claim hits a unique conflict', async () => {
+      const hostname = `taken-${runId}.example`;
+      const owner = await as.post('/v1/publications', { name: `${runId} Owner` }).expect(201);
+      await prisma.domain.create({
+        data: { publicationId: owner.body.id as string, hostname, purpose: 'SENDING' },
+      });
+      // Simulate the hostname being claimed between the availability read and the insert.
+      const absent = prisma.domain.findUnique({
+        where: { hostname_purpose: { hostname: `absent-${runId}.example`, purpose: 'SENDING' } },
+      });
+      const lookup = vi.spyOn(prisma.domain, 'findUnique').mockReturnValueOnce(absent);
+      const identities = app.get(EmailConfig).identities!;
+      const create = vi.spyOn(identities, 'create');
+      const remove = vi.spyOn(identities, 'remove');
+      onTestFinished(() => { lookup.mockRestore(); create.mockRestore(); remove.mockRestore(); });
+
+      const result = await as.post(`${base}/sending-domains`, { address: `hello@${hostname}` }).expect(409);
+      expect(result.body.code).toBe('domain_taken');
+      expect(remove).not.toHaveBeenCalled();
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it('keeps the winning publication and its identity when two publications add the same domain', async () => {
+      const hostname = `race-${runId}.example`;
+      const endpoints = await Promise.all(['First', 'Second'].map(async (name) => {
+        const publication = await as.post('/v1/publications', { name: `${runId} ${name}` }).expect(201);
+        return `/v1/publications/${publication.body.id as string}/sending-domains`;
+      }));
+      // Let both requests observe the hostname as available before SES returns.
+      const ready = Promise.withResolvers<void>();
+      const find = prisma.domain.findUnique.bind(prisma.domain);
+      let reads = 0;
+      const lookup = vi.spyOn(prisma.domain, 'findUnique').mockImplementation((args) => {
+        const result = find(args);
+        if (args.where.hostname_purpose?.hostname === hostname)
+          void result.then(() => {
+            reads += 1;
+            if (reads === 2) ready.resolve();
+          });
+        return result;
+      });
+      const identities = app.get(EmailConfig).identities!;
+      const register = identities.create.bind(identities);
+      const registered = new Set<string>();
+      const create = vi.spyOn(identities, 'create').mockImplementation(async (domain, owner) => {
+        await ready.promise;
+        registered.add(domain);
+        return register(domain, owner);
+      });
+      const remove = vi.spyOn(identities, 'remove').mockImplementation((domain) => {
+        registered.delete(domain);
+        return Promise.resolve();
+      });
+      onTestFinished(() => { lookup.mockRestore(); create.mockRestore(); remove.mockRestore(); });
+
+      const responses = await Promise.all(endpoints.map((url) =>
+        as.post(url, { address: `hello@${hostname}` }),
+      ));
+      expect(responses.map((response) => response.status).sort((a, b) => a - b)).toEqual([201, 409]);
+      expect(responses.find((response) => response.status === 409)?.body.code).toBe('domain_taken');
+      const winner = responses.findIndex((response) => response.status === 201);
+      const rows = await prisma.domain.findMany({ where: { hostname, purpose: 'SENDING' } });
+      expect(rows).toHaveLength(1);
+      expect(endpoints[winner]).toBe(`/v1/publications/${rows[0].publicationId}/sending-domains`);
+      expect(registered.has(hostname)).toBe(true);
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(remove).not.toHaveBeenCalled();
+    });
+
+    it('rolls back the claim when the email provider fails', async () => {
+      const hostname = `unavailable-${runId}.example`;
+      const identities = app.get(EmailConfig).identities!;
+      const create = vi.spyOn(identities, 'create').mockRejectedValueOnce(new Error('SES unavailable'));
+      const remove = vi.spyOn(identities, 'remove');
+      onTestFinished(() => { create.mockRestore(); remove.mockRestore(); });
+
+      const result = await as.post(`${base}/sending-domains`, { address: `hello@${hostname}` }).expect(503);
+      expect(result.body.code).toBe('email_provider_unavailable');
+      const list = await as.get(`${base}/sending-domains`).expect(200);
+      expect(list.body).toMatchObject({ domain: null, sender: { own: false } });
+      expect(remove).not.toHaveBeenCalled();
     });
 
     it('registers the domain and shows the DNS records', async () => {

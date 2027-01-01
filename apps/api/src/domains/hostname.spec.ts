@@ -57,11 +57,16 @@ describe('checkHostname', () => {
       'example.com',
       'example.co.uk',
       'news.example.com',
-      'co.uk',
     ])
       expect(
         checkHostname(hostname, 'moneyvaa.com', { allowRoot: true }),
       ).toEqual({ hostname });
+  });
+
+  it.each(['co.uk', 'github.io'])('rejects %s for email sending', (hostname) => {
+    expect(checkHostname(hostname, 'moneyvaa.com', { allowRoot: true })).toEqual({
+      problem: 'public_suffix',
+    });
   });
 
   it('rejects URLs, ports, paths and bad labels', () => {
