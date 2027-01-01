@@ -119,7 +119,7 @@ Base `/v1/publications/:publicationId/automations`. Below, `A` means `/:automati
 |---|---|---|
 | GET / | R | Paginated list + publication summary in §9. Include draft, on, off, needs-attention and draining indicators. |
 | GET /catalog | M | Six goal descriptions, trigger options, supported rules, defaults and capability flags. No writes. |
-| GET /options | M | kind + search + cursor for forms with month submissions, plans, tags, segments with counts, sent emails, starters and tracked links. Delegate existing queries where possible. Reuse the existing S-protected subscriber list with q, limit and offset for name/email search. Its existing response stays unchanged. |
+| GET /options | M | kind + search + cursor for forms with month submissions, plans, tags, segments with counts, sent emails, starters and tracked links. Delegate existing queries where possible. Reuse the existing S-protected subscriber list with q, limit and offset for name/email search. See [subscriber list pagination](backend.md#subscriber-list). |
 | POST / | M | name and optional starterKey → unsent draft with copied steps and email revisions. |
 | GET A | M | Name, state, revisions, editable graph, live version summary, schedule, counts, attention reason and allowed commands. Distinguish unpublished changes. |
 | PATCH A | M | expectedRevision + name → rename without republishing. |
